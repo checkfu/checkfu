@@ -3,7 +3,7 @@ import { Chip, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -16,7 +16,7 @@ import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-er
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
-import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -112,6 +112,26 @@ const singleColumn = "minmax(0, 1fr)"
 const conversationColumns = "minmax(0, 1.9fr) minmax(16rem, 1fr)"
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
+	sessionHeader: {
+		display: "grid",
+		gap: space.md,
+		borderBottom: `1px solid ${color.border}`,
+		paddingBottom: space.lg,
+	},
+	sessionTitle: {
+		fontSize: "clamp(1.5rem, 3vw, 2rem)",
+		lineHeight: 1.18,
+		letterSpacing: "-0.035em",
+	},
+	sessionActions: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		columnGap: space.control,
+		rowGap: space.xs,
+	},
+	workspaceAction: { fontSize: font.control, fontWeight: 500, paddingBlock: space.sm },
+	lifecycleActions: { display: "flex", alignItems: "center", gap: space.xs },
 	layout: {
 		display: "grid",
 		alignItems: "start",
@@ -150,7 +170,8 @@ const styles = stylex.create({
 		gap: space.lg,
 		padding: space.lg,
 		borderRadius: radius.lg,
-		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+		border: `1px solid ${color.border}`,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 35%, ${color.background})`,
 	},
 	conversationHeader: {
 		display: "flex",
@@ -164,12 +185,26 @@ const styles = stylex.create({
 		bottom: 0,
 		display: "flex",
 		flexDirection: "column",
-		rowGap: space.md,
+		rowGap: space.xs,
 		backgroundColor: color.background,
-		paddingBlock: space.md,
+		borderRadius: "0.875rem",
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: { default: color.border, ":focus-within": color.focus },
+		boxShadow: "0 -1px 10px rgb(0 0 0 / 0.03)",
+		padding: space.md,
 	},
+	composerInput: {
+		borderWidth: 0,
+		backgroundColor: "transparent",
+		outlineOffset: "-2px",
+		maxHeight: "12rem",
+		overflowY: "auto",
+		resize: "none",
+	},
+	composerError: { paddingInline: space.control },
 	composerActions: { display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: space.md },
-	latestAction: { marginInlineEnd: "auto" },
+	attachAction: { marginInlineEnd: "auto" },
 })
 
 const Answer = Schema.Struct({
@@ -977,7 +1012,7 @@ export const SessionDetail = Html.component({
 			const jumpToLatest =
 				latestTranscriptMessage(events) === undefined
 					? null
-					: Button(h, { type: "button", variant: "ghost", size: "sm", style: styles.latestAction })
+					: Button(h, { type: "button", variant: "ghost", size: "sm" })
 							.on("click", Message.JumpToLatest())
 							.children("Jump to latest")
 			const canSend =
@@ -1014,46 +1049,60 @@ export const SessionDetail = Html.component({
 				}
 			}
 			return h.div.attrs(sx(styles.stack)).children(
-				PageHeader(h, {
-					title: title || "Untitled session",
-					id: session.id,
-					breadcrumb: [historyLink()],
-					accessory: [
-						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
-					],
-					actions: [
-						Button(h, { variant: "outline", size: "sm" })
-							.attr("aria-expanded", showingEvents ? "true" : "false")
-							.on("click", Message.ToggleDetails(showingEvents ? {} : { mode: "events" }))
-							.children(showingEvents ? "Close recorded events" : "Recorded events"),
-						actionLink(h, reuseHref, to(reuseHref), "outline").children("Reuse workspace"),
-						actionLink(h, scheduleHref, to(scheduleHref), "outline").children(
-							"Schedule this session",
+				h.div.attrs(sx(styles.sessionHeader)).children(
+					PageHeader(h, {
+						title: title || "Untitled session",
+						titleStyle: styles.sessionTitle,
+						id: session.id,
+						breadcrumb: [historyLink()],
+						accessory: [
+							Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
+						],
+						actions: [
+							Button(h, { variant: "outline", size: "sm" })
+								.attr("aria-expanded", showingEvents ? "true" : "false")
+								.on("click", Message.ToggleDetails(showingEvents ? {} : { mode: "events" }))
+								.children(showingEvents ? "Close recorded events" : "Recorded events"),
+						],
+					}),
+					SessionInspectorSummary(h, {
+						props: { session, environmentName: environmentName ?? null },
+						onEmit: { Link: ({ href }) => to(href) },
+						fallback: () => h.p.attr("role", "status").children("Loading session summary…"),
+					}),
+					h.div
+						.attrs({ role: "group", "aria-label": "Session actions", ...sx(styles.sessionActions) })
+						.children(
+							routeLink(h, reuseHref, to(reuseHref))
+								.attrs(sx(ui.underlined, styles.workspaceAction))
+								.children("Reuse workspace"),
+							routeLink(h, scheduleHref, to(scheduleHref))
+								.attrs(sx(ui.underlined, styles.workspaceAction))
+								.children("Schedule this session"),
+							archived
+								? null
+								: h.div.attrs(sx(styles.lifecycleActions)).children(
+										Button(h, { variant: "ghost", size: "sm" })
+											.ref(RenameTrigger)
+											.attrs({
+												"aria-expanded": rename !== null ? "true" : "false",
+												"aria-controls": rename === null ? undefined : renameFormId,
+											})
+											.disabled(reviewingArchive || rename !== null)
+											.on("click", Message.OpenRename())
+											.children("Rename"),
+										Button(h, { variant: "ghost", size: "sm" })
+											.ref(ArchiveTrigger)
+											.attrs({
+												"aria-expanded": reviewingArchive ? "true" : "false",
+												"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
+											})
+											.disabled(reviewingArchive || rename !== null)
+											.on("click", Message.ReviewArchive())
+											.children("Archive"),
+									),
 						),
-						archived
-							? null
-							: Button(h, { variant: "outline", size: "sm" })
-									.ref(RenameTrigger)
-									.attrs({
-										"aria-expanded": rename !== null ? "true" : "false",
-										"aria-controls": rename === null ? undefined : renameFormId,
-									})
-									.disabled(reviewingArchive || rename !== null)
-									.on("click", Message.OpenRename())
-									.children("Rename"),
-						archived
-							? null
-							: Button(h, { variant: "ghost", size: "sm" })
-									.ref(ArchiveTrigger)
-									.attrs({
-										"aria-expanded": reviewingArchive ? "true" : "false",
-										"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
-									})
-									.disabled(reviewingArchive || rename !== null)
-									.on("click", Message.ReviewArchive())
-									.children("Archive"),
-					],
-				}),
+				),
 				rename === null
 					? null
 					: h.form
@@ -1184,7 +1233,7 @@ export const SessionDetail = Html.component({
 												.attrs(sx(styles.conversationHeader))
 												.children(
 													h.h2.attrs(sx(ui.medium)).children("Conversation"),
-													jumpToLatest,
+													open ? null : jumpToLatest,
 													reviewTool,
 													Button(h, { variant: "ghost", size: "sm" })
 														.ref(FindTrigger)
@@ -1249,7 +1298,7 @@ export const SessionDetail = Html.component({
 									.attrs(sx(styles.composer))
 									.on("submit", Message.Send())
 									.children(
-										Textarea(h, { invalid: draftError !== undefined })
+										Textarea(h, { invalid: draftError !== undefined, style: styles.composerInput })
 											.ref(Composer)
 											.attrs({
 												"aria-label": "Message",
@@ -1270,7 +1319,10 @@ export const SessionDetail = Html.component({
 										draftError === undefined
 											? null
 											: h.p
-													.attrs({ id: "session-message-error", ...sx(ui.controlError) })
+													.attrs({
+														id: "session-message-error",
+														...sx(ui.controlError, styles.composerError),
+													})
 													.children(draftError),
 										model.showImages
 											? SessionImagePicker(h, {
@@ -1286,22 +1338,28 @@ export const SessionDetail = Html.component({
 													fallback: () =>
 														h.p.attr("role", "status").children("Loading image picker…"),
 												})
-											: Button(h, { type: "button", size: "sm", variant: "outline" })
-													.disabled(model.sending)
-													.on("click", Message.ShowImages())
-													.children("Attach images"),
-										h.div
-											.attrs(sx(styles.composerActions))
-											.children(
-												jumpToLatest,
-												session.status === "running" || waiting.size > 0
-													? Button(h, { variant: "outline" })
-															.disabled(model.interrupting)
-															.on("click", Message.Interrupt())
-															.children("Interrupt")
-													: null,
-												Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
-											),
+											: null,
+										h.div.attrs(sx(styles.composerActions)).children(
+											model.showImages
+												? null
+												: Button(h, {
+														type: "button",
+														size: "sm",
+														variant: "ghost",
+														style: styles.attachAction,
+													})
+														.disabled(model.sending)
+														.on("click", Message.ShowImages())
+														.children("Attach images"),
+											jumpToLatest,
+											session.status === "running" || waiting.size > 0
+												? Button(h, { variant: "outline" })
+														.disabled(model.interrupting)
+														.on("click", Message.Interrupt())
+														.children("Interrupt")
+												: null,
+											Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
+										),
 									)
 							: null,
 					),
@@ -1311,11 +1369,6 @@ export const SessionDetail = Html.component({
 							...sx(styles.inspector, showingEvents && styles.eventSettings),
 						})
 						.children(
-							SessionInspectorSummary(h, {
-								props: { session, environmentName: environmentName ?? null },
-								onEmit: { Link: ({ href }) => to(href) },
-								fallback: () => h.p.attr("role", "status").children("Loading session summary…"),
-							}),
 							automation === undefined
 								? null
 								: SessionAutomation(h, {

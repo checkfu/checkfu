@@ -157,7 +157,7 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(`[...document.querySelectorAll(
-									'[aria-label="Session activity and settings"] > dl > dt'
+									'[aria-label="Session summary"] dt'
 								)].some(term => term.textContent === "Tokens" &&
 									term.nextElementSibling?.textContent === "36")`),
 								"36 reported tokens in the Session summary",
