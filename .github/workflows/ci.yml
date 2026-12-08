@@ -41,7 +41,7 @@ env:
 # fixed on main.
 jobs:
   static:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -71,7 +71,7 @@ jobs:
 
   # Its own job so it runs beside lint instead of after it. The required test check waits for it.
   typecheck:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -87,7 +87,7 @@ jobs:
 
   test-packages:
     name: test (${{ matrix.leg.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 6
     strategy:
       fail-fast: false
@@ -120,7 +120,7 @@ jobs:
   test:
     needs: [typecheck, test-packages, journeys]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - run: |
@@ -137,7 +137,7 @@ jobs:
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -189,7 +189,7 @@ jobs:
   domain:
     needs: domain-proofs
     if: ${{ !cancelled() && github.event_name != 'merge_group' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - run: test "$RESULT" = success
@@ -198,7 +198,7 @@ jobs:
 
   domain-checkfu:
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -241,7 +241,7 @@ jobs:
     name: workerd (${{ matrix.leg.name }})
     needs: [static, typecheck]
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     env:
       CHECKFU_MACHINE_CACHE_WRITE: ${{ matrix.leg.name == 'harnesses' }}
@@ -328,7 +328,7 @@ jobs:
   workerd:
     needs: workerd-tests
     if: ${{ github.event_name == 'push' && !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - run: test "$RESULT" = success
@@ -339,7 +339,7 @@ jobs:
     name: journeys (${{ matrix.group }})
     needs: [static, typecheck]
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
     strategy:
       fail-fast: false
@@ -357,11 +357,21 @@ jobs:
         name: Keep container interfaces from changing host addresses
         run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
       - if: matrix.group == 'browser'
-        name: Locate Chrome
+        name: Install pinned Chrome
+        # Chrome for Testing at a fixed version, so a runner image update cannot change the browser.
+        # Downloaded each run (only on main): restoring a cache this size is no faster.
         run: |
-          chrome=$(command -v google-chrome)
+          chrome=""
+          for attempt in 1 2 3; do
+            chrome=$(bun x @puppeteer/browsers@3.3.1 install "chrome@$CHROME_VERSION" --path "$RUNNER_TEMP/chrome" | tail -1 | sed 's/^[^ ]* //') && [ -x "$chrome" ] && break
+            chrome=""
+            sleep 10
+          done
+          [ -n "$chrome" ]
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+        env:
+          CHROME_VERSION: "158.0.8127.88"
       - run: bun run verify ${{ matrix.group }}
         timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
 
@@ -384,7 +394,7 @@ jobs:
         cli-platforms,
       ]
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 3
     permissions:
       contents: read

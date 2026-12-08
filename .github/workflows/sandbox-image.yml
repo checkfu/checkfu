@@ -12,7 +12,7 @@ jobs:
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && 'sandbox-image-publication' || github.run_id }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 12
     permissions:
       contents: read

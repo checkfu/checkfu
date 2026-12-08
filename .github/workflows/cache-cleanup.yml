@@ -14,7 +14,7 @@ concurrency:
 jobs:
   delete:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - run: gh cache delete --all --ref "$REF" --succeed-on-no-caches

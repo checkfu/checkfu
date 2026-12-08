@@ -23,7 +23,7 @@ concurrency:
 jobs:
   contract:
     name: harness-contract (${{ matrix.leg.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.leg.jobTimeout }}
     strategy:
       fail-fast: false

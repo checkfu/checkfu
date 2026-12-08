@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
@@ -54,4 +54,12 @@ it("puts each Workerd file in one group per tag", () => {
 		.filter(isWorkerd)
 		.flatMap((name) => groups[name].files.map((file) => `${groups[name].tag} ${file}`))
 	expect(runs.filter((run, index) => runs.indexOf(run) !== index)).toEqual([])
+})
+
+it("names a fixed runner image in every workflow", () => {
+	const dir = new URL("../../.github/workflows/", import.meta.url)
+	const floating = readdirSync(dir).filter((file) =>
+		readFileSync(new URL(file, dir), "utf8").includes("-latest"),
+	)
+	expect(floating).toEqual([])
 })

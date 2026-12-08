@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   packages:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 8
     outputs:
       groups: ${{ steps.selection.outputs.groups }}
@@ -123,7 +123,7 @@ jobs:
   verify:
     name: Verify (${{ matrix.group }})
     needs: packages
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Keep time for cold dependency setup outside the journey limit.
     timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || matrix.group == 'harnesses' && 55 || 40 }}
     strategy:
@@ -150,12 +150,21 @@ jobs:
         name: Type-check the dashboard and browser tests
         run: bun run --cwd apps/app typecheck
       - if: matrix.group == 'browser'
-        name: Locate Chrome
+        name: Install pinned Chrome
         shell: bash
+        # The same pinned Chrome for Testing as the browser journey in ci.yml.
         run: |
-          chrome=$(command -v google-chrome)
+          chrome=""
+          for attempt in 1 2 3; do
+            chrome=$(bun x @puppeteer/browsers@3.3.1 install "chrome@$CHROME_VERSION" --path "$RUNNER_TEMP/chrome" | tail -1 | sed 's/^[^ ]* //') && [ -x "$chrome" ] && break
+            chrome=""
+            sleep 10
+          done
+          [ -n "$chrome" ]
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+        env:
+          CHROME_VERSION: "158.0.8127.88"
       - if: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -212,7 +221,7 @@ jobs:
     name: Write the deployment bundle
     needs: [packages, verify]
     if: ${{ inputs.group == 'all' && inputs.deployment_tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
