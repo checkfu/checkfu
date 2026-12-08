@@ -62,6 +62,7 @@ export default SessionHostWorker.make(
 			enterHarnessWorkspace: unavailable,
 			runHarnessWorkspaceTool: unavailable,
 			runNativeWorkspaceOperation: unavailable,
+			runColocatedNativeStep: unavailable,
 			stopHarnessWorkspaceTask: unavailable,
 			saveToolResultFiles: unavailable,
 			rewrapVaultSecrets: unavailable,

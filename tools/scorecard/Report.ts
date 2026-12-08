@@ -10,6 +10,8 @@ export const Result = Schema.Struct({
 	turns: Schema.Int,
 	inputTokens: Schema.Int,
 	declarationBytes: Schema.Int,
+	costMicroUsd: Schema.optionalKey(Schema.Int),
+	durationMs: Schema.optionalKey(Schema.Int),
 	error: Schema.optionalKey(Schema.String),
 })
 export type Result = typeof Result.Type
@@ -25,12 +27,30 @@ const summary = (results: ReadonlyArray<Result>) => {
 	const runs = results.length
 	const mean = (pick: (result: Result) => number) =>
 		runs === 0 ? 0 : Math.round(results.reduce((sum, result) => sum + pick(result), 0) / runs)
+	const costResults = results.filter((result) => result.costMicroUsd !== undefined)
+	const durationResults = results.filter((result) => result.durationMs !== undefined)
+	const meanCostMicroUsd =
+		costResults.length === 0
+			? undefined
+			: Math.round(
+					costResults.reduce((sum, result) => sum + (result.costMicroUsd ?? 0), 0) /
+						costResults.length,
+				)
+	const meanDurationMs =
+		durationResults.length === 0
+			? undefined
+			: Math.round(
+					durationResults.reduce((sum, result) => sum + (result.durationMs ?? 0), 0) /
+						durationResults.length,
+				)
 	return {
 		passed: results.filter(({ passed }) => passed).length,
 		runs,
 		turns: mean(({ turns }) => turns),
 		inputTokens: mean(({ inputTokens }) => inputTokens),
 		declarationBytes: mean(({ declarationBytes }) => declarationBytes),
+		meanCostMicroUsd,
+		meanDurationMs,
 		errors: results.filter(({ error }) => error !== undefined).length,
 	}
 }
@@ -43,10 +63,20 @@ const byHarness = (run: Run | undefined) => {
 	return groups
 }
 
-const cell = (side: ReturnType<typeof summary> | undefined) =>
-	side === undefined
-		? "—"
-		: `${side.passed}/${side.runs} · ${side.turns} turns · ${side.inputTokens} tok · ${side.declarationBytes} B${side.errors === 0 ? "" : ` · ${side.errors} errors`}`
+const formatUsd = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(4)}`
+const formatSeconds = (durationMs: number) => `${(durationMs / 1000).toFixed(1)}s`
+
+const cell = (side: ReturnType<typeof summary> | undefined) => {
+	if (side === undefined) {
+		return "—"
+	}
+	const costPart =
+		side.meanCostMicroUsd === undefined ? "" : ` · ${formatUsd(side.meanCostMicroUsd)}`
+	const latencyPart =
+		side.meanDurationMs === undefined ? "" : ` · ${formatSeconds(side.meanDurationMs)}`
+	const errorPart = side.errors === 0 ? "" : ` · ${side.errors} errors`
+	return `${side.passed}/${side.runs} · ${side.turns} turns · ${side.inputTokens} tok · ${side.declarationBytes} B${costPart}${latencyPart}${errorPart}`
+}
 
 export const report = (base: Run | undefined, head: Run) => {
 	const before = byHarness(base)

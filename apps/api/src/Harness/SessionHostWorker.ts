@@ -96,6 +96,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),
 			runNativeWorkspaceOperation: (session, op, token, taskId) =>
 				Effect.orDie(workspace(session).nativeWorkspace(op, token, taskId)),
+			runColocatedNativeStep: (session, step, token, receiptToken) =>
+				Effect.orDie(workspace(session).runColocatedNativeStep(step, token, receiptToken)),
 			stopHarnessWorkspaceTask: (session, token, taskId) =>
 				Effect.orDie(workspace(session).stopTask(token, taskId)),
 			saveToolResultFiles: (session, files, token, taskId) =>

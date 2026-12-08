@@ -153,7 +153,7 @@ Choose a harness when creating or updating an Agent. A Session starts with the h
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets, approvals, and custom tools. `checkfu deploy` pins the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
+Every harness shares Checkfu's workspace mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Pi, DeepSeek, and OpenCode run their own native workspace tools from Durable Objects, while Claude Code, Codex, Grok Build, and Antigravity run in isolated containers with native workspace tools, persistent vendor sessions, and turn-scoped Checkfu relay metering. `checkfu deploy` pins the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
 
 To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the server and select `openrouter/deepseek/deepseek-v4.1-flash`.
 

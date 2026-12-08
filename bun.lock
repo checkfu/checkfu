@@ -264,7 +264,7 @@
     "@alchemy.run/docker": "2.0.0-beta.88",
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/sql": "2.0.0-beta.88",
-    "@checkfu/harnesses": "0.0.34",
+    "@checkfu/harnesses": "0.0.37",
     "@checkfu/integrations": "github:checkfu/integrations#e7cfd8b9a0523b3a74b265e7805eefea8567abf9",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
@@ -458,7 +458,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.34", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/1460ef896d45b0a1a078b83444570a45600868c8", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-jwX4lI6gISWIfT96tF2ClJ6jtatiLENS3e0w3OXTBIr6rSzFC74ptJyzIa1Uo3AdwGqsApGqtCBOW+qRRSx3/w=="],
+    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.37", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/1460ef896d45b0a1a078b83444570a45600868c8", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-CWOQMLZPCt/8qGtwlVHHYW/Hg0aHoxcZdqBfOVKzE3t/Ztw3Uw1WHDdlpTEAzsnWJLhztuNxyw2x6BF5KuKmKg=="],
 
     "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#e7cfd8b", {}, "checkfu-integrations-e7cfd8b", "sha512-icsRH5P7v77aD662CJTWGbnOrhe/C+fzrn/l7gqfxDEeNILL5wvfpPChlEee7Gw9k/mXACMoH/hmMCL2TlSWfA=="],
 

@@ -103,6 +103,8 @@ export type SessionResult = {
 	readonly turns: number
 	readonly inputTokens: number
 	readonly declarationBytes: number
+	readonly costMicroUsd?: number
+	readonly durationMs?: number
 	readonly error?: string
 }
 
@@ -148,6 +150,7 @@ describe.runIf(config !== undefined)("scorecard", () => {
 			answer,
 		})
 		const base = { harness, model, task: task.name, trial }
+		const startedAt = Date.now()
 		try {
 			const agent = await createResource("/v1/agents", {
 				name: "Scorecard",
@@ -216,6 +219,7 @@ describe.runIf(config !== undefined)("scorecard", () => {
 				events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 			const usage = await apiJson<{
 				readonly requests_started: number
+				readonly known_cost_micro_usd: number | null
 				readonly recorded_usage: { readonly input_tokens: number }
 			}>(`/v1/sessions/${session.id}/usage`)
 			const mine = recorded.filter(({ body }) => body.includes(nonce))
@@ -227,6 +231,10 @@ describe.runIf(config !== undefined)("scorecard", () => {
 				turns: usage.body.requests_started,
 				inputTokens: usage.body.recorded_usage.input_tokens,
 				declarationBytes: mine[0]?.declarationBytes ?? 0,
+				...(usage.body.known_cost_micro_usd === null
+					? {}
+					: { costMicroUsd: usage.body.known_cost_micro_usd }),
+				durationMs: Date.now() - startedAt,
 			}
 		} catch (error) {
 			return {
@@ -235,6 +243,7 @@ describe.runIf(config !== undefined)("scorecard", () => {
 				turns: 0,
 				inputTokens: 0,
 				declarationBytes: 0,
+				durationMs: Date.now() - startedAt,
 				error: String(error).slice(0, 500),
 			}
 		} finally {
