@@ -48,6 +48,17 @@ const allowsWorkflowText = (contentType: string) => {
 export const workflowText = (bytes: Uint8Array) =>
 	Effect.try({ try: () => decoder.decode(bytes), catch: () => unsupported })
 
+/** Shared with hosts that reserve durable ownership before writing the File. */
+export const workflowFileId = (
+	digest: Digest.Digest["Service"],
+	workspace: WorkspaceId,
+	run: string,
+	step: string,
+) =>
+	digest
+		.digestHex(Digest.sha256, utf8.encode(JSON.stringify([workspace, run, step])))
+		.pipe(Effect.map((hash) => FileId.make(`file_${hash.slice(0, 32)}`)))
+
 type FileStep = Extract<AutomationResourceNode, { readonly type: "file" }>
 
 export const makeWorkflowFiles = Effect.gen(function* () {
@@ -95,11 +106,7 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		if (bytes.byteLength > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
 			return yield* Effect.fail(oversized)
 		}
-		const hash = yield* digest.digestHex(
-			Digest.sha256,
-			utf8.encode(JSON.stringify([workspace, run, step])),
-		)
-		const id = FileId.make(`file_${hash.slice(0, 32)}`)
+		const id = yield* workflowFileId(digest, workspace, run, step)
 		const outcome = yield* save({
 			id,
 			workspace_id: workspace,
