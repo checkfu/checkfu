@@ -350,7 +350,9 @@ export const makeWorkspaceMachine = (options: {
 		write(machineStartFailed(now, { hasSavedDisk, previousLost }))
 	}
 
-	const settle = async (): Promise<{ readonly sandbox: Sandbox; readonly fresh: boolean }> => {
+	const settle = async (
+		signal?: AbortSignal,
+	): Promise<{ readonly sandbox: Sandbox; readonly fresh: boolean }> => {
 		const before = record()
 		let pending = before
 		let previousLost = before.phase === "starting" && before.incarnation !== ""
@@ -362,7 +364,7 @@ export const makeWorkspaceMachine = (options: {
 			starting()
 		}
 		try {
-			const sandbox = await run(options.sandboxes.open(options.key))
+			const sandbox = await run(options.sandboxes.open(options.key), signal)
 			const fresh = sandbox.incarnation !== before.incarnation
 			if (fresh) {
 				previousLost = before.incarnation !== ""
@@ -454,10 +456,14 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
-	const saveWorkspace = async (mode: "sleep" | "checkpoint"): Promise<void> => {
+	const saveWorkspace = async (
+		mode: "sleep" | "checkpoint",
+		signal?: AbortSignal,
+	): Promise<void> => {
 		attached = undefined
 		await Promise.allSettled(calls)
-		const { sandbox, fresh } = await settle()
+		signal?.throwIfAborted()
+		const { sandbox, fresh } = await settle(signal)
 		if (!fresh) {
 			const startedAt = clock()
 			let bytes = 0
@@ -486,6 +492,9 @@ export const makeWorkspaceMachine = (options: {
 					},
 				})
 			} catch (error) {
+				if (signal?.aborted === true) {
+					throw error
+				}
 				const finishedAt = clock()
 				const previous = storedSave()
 				const failedCount = (previous?.failedCount ?? 0) + 1
@@ -723,10 +732,10 @@ export const makeWorkspaceMachine = (options: {
 				isError: exitCode !== 0 || interrupted(),
 			}
 		},
-		checkpoint: (): Promise<void> =>
+		checkpoint: (signal?: AbortSignal): Promise<void> =>
 			inTurn(async () => {
 				if (record().phase === "awake") {
-					await saveWorkspace("checkpoint")
+					await saveWorkspace("checkpoint", signal)
 				}
 			}),
 		sleep: (): Promise<boolean> =>

@@ -532,10 +532,8 @@ export const SessionHarnessLive = boundedHarness(
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
 			Effect.gen(function* () {
 				if (outcome.ok === true) {
-					yield* record(args, outcome)
-					yield* withRetry(
-						workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }),
-					).pipe(
+					yield* workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
+						Effect.timeoutOption("6 seconds"),
 						Effect.tapError((error) =>
 							Effect.logWarning(
 								"Workspace checkpoint failed at end of turn",
@@ -545,6 +543,7 @@ export const SessionHarnessLive = boundedHarness(
 						),
 						Effect.ignore,
 					)
+					yield* record(args, outcome)
 					return outcome.reply
 				}
 				if (outcome.ok === false) {

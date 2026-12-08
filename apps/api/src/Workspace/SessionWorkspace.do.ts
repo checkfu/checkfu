@@ -782,7 +782,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								await fence.run(token, async (signal) => {
 									await machine.settledSetup()
 									if (!signal.aborted) {
-										await machine.checkpoint()
+										const bounded = new AbortController()
+										const onAbort = () => bounded.abort(signal.reason)
+										signal.addEventListener("abort", onAbort, { once: true })
+										const timer = setTimeout(
+											() => bounded.abort(new Error("Workspace checkpoint timed out.")),
+											5_000,
+										)
+										try {
+											await machine.checkpoint(bounded.signal)
+										} catch (error: unknown) {
+											if (!bounded.signal.aborted) {
+												throw error
+											}
+										} finally {
+											clearTimeout(timer)
+											signal.removeEventListener("abort", onAbort)
+										}
 									}
 								})
 							}
