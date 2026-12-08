@@ -521,6 +521,66 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await evaluate<string>("document.querySelector('tbody')?.textContent"),
 								).not.toContain(addedPath)
+								const retrieveReference = () =>
+									client.memoryStores.memories.retrieve(savedReference.id, {
+										memory_store_id: store.id,
+									})
+								const referenceBeforeArchive = await retrieveReference()
+								const archives = () =>
+									apiRequests.filter(
+										({ method, url }) =>
+											method === "POST" &&
+											new URL(url).pathname === `/v1/memory_stores/${store.id}/archive`,
+									)
+								await click("Archive")
+								const archiveStep = await until(async () => {
+									if (archives().length > 0) {
+										return "request sent"
+									}
+									const reviewOpen = await evaluate<boolean>(`(() => {
+										const review = document.querySelector('#memory-archive-confirmation[role="group"]');
+										return review?.contains(document.activeElement) &&
+											document.activeElement?.textContent.trim() === 'Cancel' &&
+											review.textContent.includes(${JSON.stringify(name)}) && review.textContent.includes('read-only');
+									})()`)
+									return reviewOpen ? "review open" : undefined
+								}, "the Memory Store archive review with focus on Cancel")
+								expect(archiveStep).toBe("review open")
+								expect(archives()).toHaveLength(0)
+								expect((await client.memoryStores.retrieve(store.id)).archived_at).toBeNull()
+								const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", ...escape })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...escape })
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.textContent.trim() === 'Archive' &&
+										document.activeElement.getAttribute('aria-expanded') === 'false' && !document.getElementById('memory-archive-confirmation')`),
+									"focus to return to the Archive button after canceling",
+								)
+								expect(archives()).toHaveLength(0)
+								await click("Archive")
+								const archiveDocument = await expireSignIn()
+								await click("Archive store")
+								await recover(archiveDocument)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('#memory-archive-confirmation')?.contains(document.activeElement) && document.activeElement?.textContent.trim() === 'Cancel'`,
+										),
+									"the same archive review after signing in again",
+								)
+								expect(archives().map(({ headers }) => headers.has("authorization"))).toEqual([
+									false,
+								])
+								expect((await client.memoryStores.retrieve(store.id)).archived_at).toBeNull()
+								await click("Archive store")
+								await hasText("An archived store is read-only")
+								expect(archives().map(({ headers }) => headers.has("authorization"))).toEqual([
+									false,
+									true,
+								])
+								expect((await client.memoryStores.retrieve(store.id)).archived_at).not.toBeNull()
+								expect(await retrieveReference()).toEqual(referenceBeforeArchive)
 								process.stdout.write(
 									JSON.stringify({ browser, memoryId: saved.id, version: saved.version }) + "\n",
 								)

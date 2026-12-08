@@ -181,6 +181,7 @@ it("keeps delayed archive failure feedback isolated between stores", async () =>
 	})
 	try {
 		await click(button(page.container, "Archive"))
+		await click(await page.findByRole("button", { name: "Archive store" }))
 		await started.promise
 		await changeStore(page, other.id)
 		expect(await page.findByRole("heading", { name: other.name })).toBeDefined()
