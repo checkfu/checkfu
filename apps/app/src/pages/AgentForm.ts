@@ -359,7 +359,7 @@ const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProbl
 	const { draft, source, showYaml } = model
 	return (
 		!model.pending &&
-		!model.addingCredential &&
+		model.credentialEditor !== "open" &&
 		!model.scopeChanged &&
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
