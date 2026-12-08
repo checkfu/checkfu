@@ -16,7 +16,7 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
-import { receiveChannel } from "@checkfu/integrations/channel-messages"
+import { receiveChannelDeliveries } from "@checkfu/integrations/channel-messages"
 import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
 import { webhookHandshake } from "@checkfu/integrations/webhooks"
 import { statusOf } from "@checkfu/sdk/Api"
@@ -134,8 +134,11 @@ const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
 
 function deliveryRoute(channel: InboundChannel, event: ChannelDelivery, message: ChannelMessage) {
 	if (channel.identity_id !== undefined) {
+		const proof =
+			catalogChannel(channel.type)?.surface.private_conversation_check?.proof ?? "shared_token"
 		if (
-			event.proof !== "shared_token" ||
+			event.proof !== proof ||
+			(proof === "signature" && event.account !== channel.identity_id) ||
 			message.kind !== "direct" ||
 			message.space !== channel.space ||
 			message.thread !== null ||
@@ -562,6 +565,41 @@ const channelObject = Effect.gen(function* () {
 					}),
 				)
 			})
+			const enqueue = Effect.fnUntraced(function* (incoming: Omit<DeliveryJob, "position">) {
+				const { deliveryId, thread } = incoming
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) === undefined) {
+							return missing
+						}
+						const key = seenKey(deliveryId)
+						if ((yield* storage.get(key)) !== undefined) {
+							return accepted
+						}
+						const threadKey = queueKey(thread)
+						const queue = (yield* storage.get<ThreadQueue>(threadKey)) ?? { head: 1, tail: 0 }
+						const pending = (yield* storage.get<number>(PENDING)) ?? 0
+						const position = queue.tail + 1
+						if (pending >= MAX_PENDING || position - queue.head >= MAX_THREAD_PENDING) {
+							return {
+								status: 429,
+								body: { error: "The channel has too many pending messages." },
+							} satisfies ChannelReply
+						}
+						yield* storage.put(PENDING, pending + 1)
+						yield* storage.put(threadKey, { ...queue, tail: position })
+						yield* storage.put(key, true)
+						yield* storage.put(jobKey(deliveryId), { ...incoming, position } satisfies DeliveryJob)
+						yield* deliver.schedule(deliveryId, {
+							after: "1 second",
+							payload: deliveryId,
+						})
+
+						yield* forget.schedule(key, { after: "1 day", payload: key })
+						return accepted
+					}),
+				)
+			})
 			const receive = Effect.fnUntraced(function* (
 				headers: Readonly<Record<string, string>>,
 				encoded: string,
@@ -592,66 +630,41 @@ const channelObject = Effect.gen(function* () {
 						headers: challenge.respond.headers,
 					} satisfies ChannelReply
 				}
-				const event = yield* Effect.promise(() =>
-					receiveChannel(owned.channel.type, request, secret, { nowMs: now }),
+				const deliveries = yield* Effect.promise(() =>
+					receiveChannelDeliveries(owned.channel.type, request, secret, { nowMs: now }),
 				)
-				if (event === null) {
+				if (deliveries === null) {
 					return unauthorized
 				}
-				const [message] = event.messages
-				if (message === undefined || message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
-					return ignored
-				}
-				const route = deliveryRoute(owned.channel, event, message)
-				if (route === null) {
-					return ignored
-				}
-				const file = channelImage(owned.channel.type, message.files ?? [])
-				if (file === undefined && message.text === "") {
-					return ignored
-				}
-				const text =
-					file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
-				return yield* storage.transaction(
-					Effect.gen(function* () {
-						if ((yield* binding) === undefined) {
-							return missing
+				let queued = false
+				for (const event of deliveries) {
+					for (const message of event.messages) {
+						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+							continue
 						}
-						const key = seenKey(route.deliveryId)
-						if ((yield* storage.get(key)) !== undefined) {
-							return accepted
+						const route = deliveryRoute(owned.channel, event, message)
+						if (route === null) {
+							continue
 						}
-						const thread = route.thread
-						const threadKey = queueKey(thread)
-						const queue = (yield* storage.get<ThreadQueue>(threadKey)) ?? { head: 1, tail: 0 }
-						const pending = (yield* storage.get<number>(PENDING)) ?? 0
-						const position = queue.tail + 1
-						if (pending >= MAX_PENDING || position - queue.head >= MAX_THREAD_PENDING) {
-							return {
-								status: 429,
-								body: { error: "The channel has too many pending messages." },
-							} satisfies ChannelReply
+						const file = channelImage(owned.channel.type, message.files ?? [])
+						if (file === undefined && message.text === "") {
+							continue
 						}
-						yield* storage.put(PENDING, pending + 1)
-						yield* storage.put(threadKey, { ...queue, tail: position })
-						yield* storage.put(key, true)
-						yield* storage.put(jobKey(route.deliveryId), {
-							deliveryId: route.deliveryId,
-							position,
-							thread,
+						const text =
+							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
+						const result = yield* enqueue({
+							...route,
 							text,
 							receivedAt: now,
 							...(file === undefined ? {} : { file }),
-						} satisfies DeliveryJob)
-						yield* deliver.schedule(route.deliveryId, {
-							after: "1 second",
-							payload: route.deliveryId,
 						})
-
-						yield* forget.schedule(key, { after: "1 day", payload: key })
-						return accepted
-					}),
-				)
+						if (result.status !== 200) {
+							return result
+						}
+						queued = true
+					}
+				}
+				return queued ? accepted : ignored
 			})
 			return {
 				create: (id: string, input: ChannelInput, secret: string, workspace: WorkspaceId) =>
