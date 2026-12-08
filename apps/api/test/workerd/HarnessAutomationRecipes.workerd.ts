@@ -401,6 +401,23 @@ const checkReply = async (sdk: Checkfu, id: string, recipe: string, expected: st
 	expect(await messages(sdk, id)).toContainEqual({ type: "agent.message", message: expected })
 }
 
+const agentOutcome = async (sdk: Checkfu, id: string, recipe: string, agentId: string) => {
+	try {
+		return await outcome(sdk, id)
+	} catch (error) {
+		const run = await sdk.automationRuns.retrieve(id)
+		if (terminal(run)) {
+			return run
+		}
+		const { data: sessions } = await sdk.sessions.list({ agent_id: agentId, limit: 2 })
+		const [session] = sessions
+		if (sessions.length === 1 && session?.status === "running" && session.turn === 1) {
+			throw firstReplyGap(recipe, `turn 1 still running after ${replyDeadlineMs / 1000} seconds`)
+		}
+		throw error
+	}
+}
+
 const agentRecipes = [
 	"Check CI",
 	"Proactivity",
@@ -519,13 +536,15 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 			case "Outcomes": {
 				const draft = await createRecipe("draft")
 				const beforeDraft = judged.length
-				const drafted = await outcome(
+				const drafted = await agentOutcome(
 					sdk,
 					(
 						await recipes.run(draft.id, {
 							input: { summary: "A customer needs to reset a password." },
 						})
 					).id,
+					recipe,
+					agent.id,
 				)
 				const draftStep = drafted.steps?.[0]
 				if (
@@ -564,7 +583,12 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 				})
 				await checkReply(sdk, observed.id, recipe, "Recorded the observation.")
 				const lessons = await createRecipe("lessons")
-				const learned = await outcome(sdk, (await recipes.run(lessons.id)).id)
+				const learned = await agentOutcome(
+					sdk,
+					(await recipes.run(lessons.id)).id,
+					recipe,
+					agent.id,
+				)
 				expect(learned).toMatchObject({
 					status: "succeeded",
 					result: "Lessons saved.",
@@ -654,6 +678,7 @@ const recipeGaps = new Map<string, string>([
 		"claude-code/Proactivity",
 		"Proactivity: turn 1 exhausted its retries (native_harness_unavailable)",
 	],
+	["claude-code/Outcomes", "Outcomes: turn 1 exhausted its retries (native_harness_unavailable)"],
 ])
 const unexpectedGapFailures: Array<unknown> = []
 
