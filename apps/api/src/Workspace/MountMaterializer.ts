@@ -1,0 +1,339 @@
+import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
+import {
+	ARTIFACT_MOUNT_ROOT,
+	FILE_MOUNT_ROOT,
+	SKILL_MOUNT_ROOT,
+} from "@checkfu/domain/Session/SessionResource"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import * as Effect from "effect/Effect"
+import { SandboxError } from "../Sandbox/Sandboxes.ts"
+import type { Sandbox } from "../Sandbox/Sandboxes.ts"
+import { AGENT_UNIX_USER, materializeG2Skills } from "./G2Bootstrap.ts"
+import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
+
+const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
+const textEncoder = new TextEncoder()
+const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+interface MaterializedFile {
+	readonly relativePath: string
+	readonly content: string | Uint8Array
+}
+
+interface MaterializedMountEntry {
+	readonly name: string
+	readonly files: ReadonlyArray<MaterializedFile>
+}
+
+interface MaterializedMemoryStore {
+	readonly name: string
+	readonly access: "read_write" | "read_only"
+	readonly files: ReadonlyArray<{
+		readonly relativePath: string
+		readonly content: string
+	}>
+}
+
+interface SandboxMountPlanInput {
+	readonly harness?: G2NativeHarness
+	readonly skills?: ReadonlyArray<G2SkillSource>
+	readonly uploads?: ReadonlyArray<MaterializedFile>
+	readonly artifacts?: ReadonlyArray<MaterializedMountEntry>
+	readonly memoryStores?: ReadonlyArray<MaterializedMemoryStore>
+}
+
+interface MemoryStoreBaseline {
+	readonly name: string
+	readonly access: "read_write" | "read_only"
+	readonly hashes: ReadonlyMap<string, string>
+}
+
+interface SandboxMountSnapshot {
+	readonly memoryStores: ReadonlyArray<MemoryStoreBaseline>
+	readonly writtenFiles: number
+}
+
+interface MemoryWriteBackPort {
+	readonly write: (
+		storeName: string,
+		relativePath: string,
+		content: string,
+	) => Effect.Effect<void, SandboxError>
+	readonly remove: (storeName: string, relativePath: string) => Effect.Effect<void, SandboxError>
+}
+
+interface MemorySyncReport {
+	readonly written: ReadonlyArray<string>
+	readonly deleted: ReadonlyArray<string>
+	readonly unchanged: number
+	readonly skippedReadOnly: ReadonlyArray<string>
+}
+
+const isSafeMountName = (name: string): boolean => MOUNT_NAME_PATTERN.test(name)
+
+export const isSafeMountRelativePath = (relativePath: string): boolean => {
+	if (relativePath === "" || relativePath.startsWith("/") || relativePath.includes("\0")) {
+		return false
+	}
+	return !relativePath
+		.split("/")
+		.some((segment) => segment === "" || segment === "." || segment === "..")
+}
+
+const assertSafeMountName = (label: string, name: string): void => {
+	if (!isSafeMountName(name)) {
+		throw new RangeError(`Invalid ${label} mount name: ${name}`)
+	}
+}
+
+const assertSafeRelativePath = (label: string, relativePath: string): void => {
+	if (!isSafeMountRelativePath(relativePath)) {
+		throw new RangeError(`Invalid relative path '${relativePath}' in ${label} mount.`)
+	}
+}
+
+const toBytes = (content: string | Uint8Array): Uint8Array =>
+	typeof content === "string" ? textEncoder.encode(content) : content
+
+const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
+	const copy = new Uint8Array(bytes.byteLength)
+	copy.set(bytes)
+	const digest = await crypto.subtle.digest("SHA-256", copy)
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+const parentDirectoryOf = (path: string): string => {
+	const slash = path.lastIndexOf("/")
+	return slash <= 0 ? "/" : path.slice(0, slash)
+}
+
+const ensureFileWritten = (
+	sandbox: Sandbox,
+	path: string,
+	content: string | Uint8Array,
+	mode: string,
+): Effect.Effect<void, SandboxError> =>
+	Effect.gen(function* () {
+		yield* sandbox.exec(["mkdir", "-p", "--", parentDirectoryOf(path)])
+		yield* sandbox.writeFile(path, content)
+		yield* sandbox.exec(["chmod", mode, "--", path])
+	})
+
+/**
+ * Materializes skills, session uploads, artifacts, and memory stores as real files inside a
+ * SandboxMachine container before a turn starts, owned by `agent:agent`.
+ */
+export const materializeSandboxMounts = (
+	sandbox: Sandbox,
+	input: SandboxMountPlanInput,
+): Effect.Effect<SandboxMountSnapshot, SandboxError> =>
+	Effect.gen(function* () {
+		let writtenFiles = 0
+
+		const skills = input.skills ?? []
+		if (skills.length > 0) {
+			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
+			yield* sandbox.exec(["mkdir", "-p", "--", SKILL_MOUNT_ROOT])
+			for (const skill of skills) {
+				assertSafeMountName("skill", skill.name)
+				const skillRoot = `${SKILL_MOUNT_ROOT}/${skill.name}`
+				yield* ensureFileWritten(sandbox, `${skillRoot}/SKILL.md`, skill.content, "0444")
+				writtenFiles += 1
+				for (const extra of skill.files ?? []) {
+					assertSafeRelativePath(`skill '${skill.name}'`, extra.relativePath)
+					yield* ensureFileWritten(
+						sandbox,
+						`${skillRoot}/${extra.relativePath}`,
+						extra.content,
+						"0444",
+					)
+					writtenFiles += 1
+				}
+			}
+			yield* sandbox.exec([
+				"chown",
+				"-R",
+				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
+				"--",
+				SKILL_MOUNT_ROOT,
+			])
+			if (input.harness !== undefined) {
+				yield* materializeG2Skills(sandbox, input.harness, skills)
+			}
+		}
+
+		const uploads = input.uploads ?? []
+		if (uploads.length > 0) {
+			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
+			yield* sandbox.exec(["mkdir", "-p", "--", FILE_MOUNT_ROOT])
+			for (const upload of uploads) {
+				assertSafeRelativePath("session upload", upload.relativePath)
+				yield* ensureFileWritten(
+					sandbox,
+					`${FILE_MOUNT_ROOT}/${upload.relativePath}`,
+					upload.content,
+					"0444",
+				)
+				writtenFiles += 1
+			}
+			yield* sandbox.exec([
+				"chown",
+				"-R",
+				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
+				"--",
+				FILE_MOUNT_ROOT,
+			])
+		}
+
+		const artifacts = input.artifacts ?? []
+		if (artifacts.length > 0) {
+			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
+			yield* sandbox.exec(["mkdir", "-p", "--", ARTIFACT_MOUNT_ROOT])
+			for (const artifact of artifacts) {
+				assertSafeMountName("artifact", artifact.name)
+				const artifactRoot = `${ARTIFACT_MOUNT_ROOT}/${artifact.name}`
+				yield* sandbox.exec(["mkdir", "-p", "--", artifactRoot])
+				for (const file of artifact.files) {
+					assertSafeRelativePath(`artifact '${artifact.name}'`, file.relativePath)
+					yield* ensureFileWritten(
+						sandbox,
+						`${artifactRoot}/${file.relativePath}`,
+						file.content,
+						"0444",
+					)
+					writtenFiles += 1
+				}
+			}
+			yield* sandbox.exec([
+				"chown",
+				"-R",
+				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
+				"--",
+				ARTIFACT_MOUNT_ROOT,
+			])
+		}
+
+		const memoryStores = input.memoryStores ?? []
+		const baselines: Array<MemoryStoreBaseline> = []
+		if (memoryStores.length > 0) {
+			yield* sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT])
+			yield* sandbox.exec(["mkdir", "-p", "--", MEMORY_MOUNT_ROOT])
+			for (const store of memoryStores) {
+				assertSafeMountName("memory", store.name)
+				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
+				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
+				const hashes = new Map<string, string>()
+				const mode = store.access === "read_only" ? "0444" : "0644"
+				for (const file of store.files) {
+					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
+					const bytes = toBytes(file.content)
+					const hash = yield* Effect.promise(() => sha256Hex(bytes))
+					hashes.set(file.relativePath, hash)
+					yield* ensureFileWritten(sandbox, `${storeRoot}/${file.relativePath}`, bytes, mode)
+					writtenFiles += 1
+				}
+				if (store.access === "read_only") {
+					yield* sandbox.exec(["chmod", "0555", "--", storeRoot])
+				}
+				baselines.push({ name: store.name, access: store.access, hashes })
+			}
+			yield* sandbox.exec([
+				"chown",
+				"-R",
+				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
+				"--",
+				MEMORY_MOUNT_ROOT,
+			])
+		}
+
+		return { memoryStores: baselines, writtenFiles }
+	})
+
+const decodeStrictMemoryUtf8 = (
+	storeName: string,
+	relativePath: string,
+	bytes: Uint8Array,
+): Effect.Effect<string, SandboxError> => {
+	if (bytes.byteLength > MAX_MEMORY_CONTENT_BYTES) {
+		return Effect.fail(
+			new SandboxError({
+				message: `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
+			}),
+		)
+	}
+	try {
+		return Effect.succeed(strictUtf8Decoder.decode(bytes))
+	} catch {
+		return Effect.fail(
+			new SandboxError({
+				message: `Memory file '${storeName}/${relativePath}' is not valid UTF-8 text.`,
+			}),
+		)
+	}
+}
+
+/**
+ * Compares `/mnt/memory/<store>` regular files against the turn-start SHA-256 baseline and writes
+ * changed or removed files back to persistent memory stores. Ignores symlinks and read-only stores.
+ */
+export const syncMemoryMountsBack = (
+	sandbox: Sandbox,
+	snapshot: SandboxMountSnapshot,
+	writer: MemoryWriteBackPort,
+): Effect.Effect<MemorySyncReport, SandboxError> =>
+	Effect.gen(function* () {
+		const written: Array<string> = []
+		const deleted: Array<string> = []
+		const skippedReadOnly: Array<string> = []
+		let unchanged = 0
+
+		for (const store of snapshot.memoryStores) {
+			if (store.access === "read_only") {
+				skippedReadOnly.push(store.name)
+				continue
+			}
+			const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
+			const listing = yield* sandbox.exec([
+				"find",
+				"-P",
+				storeRoot,
+				"-mindepth",
+				"1",
+				"-type",
+				"f",
+				"-print",
+			])
+			const currentPaths = new Set<string>()
+			if (listing.exitCode === 0) {
+				for (const rawLine of listing.stdout.split("\n")) {
+					const line = rawLine.trim()
+					if (line === "" || !line.startsWith(`${storeRoot}/`)) {
+						continue
+					}
+					const relativePath = line.slice(storeRoot.length + 1)
+					if (!isSafeMountRelativePath(relativePath)) {
+						continue
+					}
+					currentPaths.add(relativePath)
+					const bytes = yield* sandbox.readFile(line)
+					const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
+					if (store.hashes.get(relativePath) === nextHash) {
+						unchanged += 1
+						continue
+					}
+					const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
+					yield* writer.write(store.name, relativePath, text)
+					written.push(`${store.name}/${relativePath}`)
+				}
+			}
+
+			for (const previousPath of store.hashes.keys()) {
+				if (!currentPaths.has(previousPath)) {
+					yield* writer.remove(store.name, previousPath)
+					deleted.push(`${store.name}/${previousPath}`)
+				}
+			}
+		}
+
+		return { written, deleted, unchanged, skippedReadOnly }
+	})

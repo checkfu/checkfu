@@ -29,6 +29,7 @@ import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { eraseObjectStorage } from "./ErasableSession.ts"
 import type { ErasableHarnessSession } from "./ErasableSession.ts"
 import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
+import { G2_WORKSPACE_DIR } from "../Workspace/G2Bootstrap.ts"
 
 export type DurableHarnessSessionShape = ErasableHarnessSession
 
@@ -69,6 +70,10 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 		Config.withDefault(false),
 		Effect.orDie,
 	)
+	const g2NativeHarnesses = yield* Config.Boolean("CHECKFU_G2_NATIVE_HARNESSES").pipe(
+		Config.withDefault(false),
+		Effect.orDie,
+	)
 	const providerConfig: AlternateSessionOptions["providerConfig"] = {
 		...configuredProviders,
 		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
@@ -89,6 +94,9 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 				...modelOptions(run, usage),
 				codeModeLoader: () => workspaceScriptLoader(workerEnv),
 				nativeStep: (step, signal) => runNative(native.step(step), { signal }),
+				...(g2NativeHarnesses
+					? { g2Native: { enabled: true, workspaceDir: G2_WORKSPACE_DIR } }
+					: {}),
 				workspace: workspaceOver(host, run, { native: g1NativeTools }),
 				createMcp: mcpOver(
 					raw.storage,
