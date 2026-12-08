@@ -734,7 +734,7 @@ export const AgentForm = Html.component({
 			const keysError = errorOf(h.queries.keys)
 			const section = (title: string, ...fields: ReadonlyArray<View.Input<Message>>) =>
 				h.section
-					.attrs(sx(styles.formSection))
+					.attrs(sx(styles.formSection, title === "Definition" && styles.formDefinition))
 					.children(
 						h.h2.attrs(sx(styles.sectionTitle)).children(title),
 						h.div.attrs(sx(styles.fields)).children(...fields),
@@ -797,87 +797,110 @@ export const AgentForm = Html.component({
 										})
 								: h.div.attrs(sx(styles.fields)).children(
 										section(
-											"Details",
-											textField(h, "name", "Name", draft.name, true),
-											textField(h, "description", "Description", draft.description ?? "", false),
+											"Definition",
+											h.div
+												.attrs(sx(styles.fieldPair))
+												.children(
+													textField(h, "name", "Name", draft.name, true),
+													textField(
+														h,
+														"description",
+														"Description",
+														draft.description ?? "",
+														false,
+													),
+												),
+											Field(h, { id: "agent-system", label: "System prompt" }, (attrs) => [
+												Textarea(h, { style: styles.prompt })
+													.attrs(attrs)
+													.value(draft.system ?? "")
+													.on("input", ({ value }) =>
+														Message.ChangedText({ field: "system", value }),
+													),
+											]),
 										),
 										section(
 											"Runtime",
-											Field(h, { id: "agent-harness", label: "Harness" }, (attrs) => [
-												Select(h)
-													.attrs(attrs)
-													.value(draft.harness)
-													.on("change", ({ value }) =>
-														isAgentHarness(value)
-															? Message.ChangedHarness({ harness: value })
-															: undefined,
-													)
-													.children(
-														unavailable
-															? h.option
-																	.attrs({ value: "", disabled: "" })
-																	.children("Choose an available harness")
-															: null,
-														AGENT_HARNESSES.map((harness) =>
-															h.option
-																.key(harness)
-																.attr("value", harness)
-																.children(harnessLabels[harness]),
-														),
-													),
-											]),
-											Field(
-												h,
-												{
-													id: "agent-model",
-													label: "Model",
-													description:
-														draft.harness === "custom"
-															? "Enter a harness model ID or choose a Checkfu-managed model."
-															: "Choose a suggestion or enter a configured model ID.",
-												},
-												(attrs) => [
-													Input(h, { style: ui.code })
-														.attrs({
-															...attrs,
-															required: "",
-															autocomplete: "off",
-															list: "agent-model-suggestions",
-														})
-														.value(draft.model)
-														.on("focus", Message.FindModels())
-														.on("input", ({ value }) =>
-															Message.ChangedText({ field: "model", value }),
-														),
-												],
-											),
-											h.datalist
-												.attr("id", "agent-model-suggestions")
-												.children(
-													suggestions?.items.map(({ id }) =>
-														h.option.key(id).attr("value", id).children(id),
-													),
-												),
-											emptyModelCatalog
-												? h.p
-														.attrs({ role: "status", ...sx(ui.controlHint) })
-														.children(
-															"No model suggestions are available for this harness. Add a provider key, enter a model ID, or choose another harness.",
+											h.div.attrs(sx(styles.fieldPair)).children(
+												Field(h, { id: "agent-harness", label: "Harness" }, (attrs) => [
+													Select(h)
+														.attrs(attrs)
+														.value(draft.harness)
+														.on("change", ({ value }) =>
+															isAgentHarness(value)
+																? Message.ChangedHarness({ harness: value })
+																: undefined,
 														)
-												: null,
-											errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
-												? Callout(h, "error", [
-														"Could not load model suggestions. ",
-														Button(h, { variant: "outline", size: "sm" })
-															.on("click", Message.RetryModels())
-															.children("Retry"),
-													])
-												: suggestions === undefined || suggestions.more._tag === "End"
-													? null
-													: Button(h, { size: "sm", variant: "ghost" })
-															.disabled(suggestions.more._tag === "Loading")
-															.on("click", Message.LoadModels())
-															.children("Load more models"),
+														.children(
+															unavailable
+																? h.option
+																		.attrs({ value: "", disabled: "" })
+																		.children("Choose an available harness")
+																: null,
+															AGENT_HARNESSES.map((harness) =>
+																h.option
+																	.key(harness)
+																	.attr("value", harness)
+																	.children(harnessLabels[harness]),
+															),
+														),
+												]),
+												h.div.attrs(sx(styles.modelField)).children(
+													Field(
+														h,
+														{
+															id: "agent-model",
+															label: "Model",
+															description:
+																draft.harness === "custom"
+																	? "Enter a harness model ID or choose a Checkfu-managed model."
+																	: "Choose a suggestion or enter a configured model ID.",
+														},
+														(attrs) => [
+															Input(h, { style: ui.code })
+																.attrs({
+																	...attrs,
+																	required: "",
+																	autocomplete: "off",
+																	list: "agent-model-suggestions",
+																})
+																.value(draft.model)
+																.on("focus", Message.FindModels())
+																.on("input", ({ value }) =>
+																	Message.ChangedText({ field: "model", value }),
+																),
+														],
+													),
+													h.datalist
+														.attr("id", "agent-model-suggestions")
+														.children(
+															suggestions?.items.map(({ id }) =>
+																h.option.key(id).attr("value", id).children(id),
+															),
+														),
+													emptyModelCatalog
+														? h.p
+																.attrs({ role: "status", ...sx(ui.controlHint) })
+																.children(
+																	"No model suggestions are available for this harness. Add a provider key, enter a model ID, or choose another harness.",
+																)
+														: null,
+													errorOf(h.queries.models) !== undefined ||
+														suggestions?.more._tag === "Failed"
+														? Callout(h, "error", [
+																"Could not load model suggestions. ",
+																Button(h, { variant: "outline", size: "sm" })
+																	.on("click", Message.RetryModels())
+																	.children("Retry"),
+															])
+														: suggestions === undefined || suggestions.more._tag === "End"
+															? null
+															: Button(h, { size: "sm", variant: "ghost" })
+																	.disabled(suggestions.more._tag === "Loading")
+																	.on("click", Message.LoadModels())
+																	.children("Load more models"),
+												),
+											),
 											draft.harness === "pi" || draft.modelEffort
 												? Field(
 														h,
@@ -931,17 +954,6 @@ export const AgentForm = Html.component({
 														refresh: Message.RefreshModelKeys(),
 														keyAction: addProviderKey(h, Message.AddCredential()),
 													}),
-										),
-										section(
-											"Instructions",
-											Field(h, { id: "agent-system", label: "System prompt" }, (attrs) => [
-												Textarea(h)
-													.attrs({ ...attrs, rows: "8" })
-													.value(draft.system ?? "")
-													.on("input", ({ value }) =>
-														Message.ChangedText({ field: "system", value }),
-													),
-											]),
 										),
 										section(
 											"Tools",
