@@ -2036,6 +2036,18 @@ export const AutomationDeliveryResource = Schema.Struct({
 	body: Schema.Json,
 }).annotate({ identifier: "AutomationDelivery" })
 
+const AutomationSamplePinResource = Schema.Struct({
+	automation_id: AutomationId,
+	revision: NonNegativeInt,
+	sample: Schema.NullOr(
+		Schema.Struct({
+			run_id: ResourceId,
+			run: PositiveInt,
+			delivery: AutomationDeliveryResource,
+		}),
+	),
+}).annotate({ identifier: "AutomationSamplePin" })
+
 export const AutomationDecisionCalibration = Schema.Struct({
 	samples: NonNegativeInt,
 	ignored: NonNegativeInt,
@@ -4936,6 +4948,46 @@ const Automations = HttpApiGroup.make("automations")
 						description: "The user message later runs start with, as JSON, YAML, or @file",
 					},
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("retrieveSample", "/v1/automations/:automation_id/sample", {
+			params: automationParams,
+			success: AutomationSamplePinResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read the pinned workflow sample")
+			.annotate(
+				OpenApi.Description,
+				"Read the source run and its retained delivery for workflow authoring.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveSample",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveSample" },
+				"x-checkfu-mcp": { name: "automations_retrieveSample", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.put("updateSample", "/v1/automations/:automation_id/sample", {
+			params: automationParams,
+			payload: Schema.Struct({
+				revision: NonNegativeInt,
+				run_id: Schema.NullOr(ResourceId),
+			}),
+			success: AutomationSamplePinResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Pin a run delivery as a workflow sample")
+			.annotate(
+				OpenApi.Description,
+				"Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "updateSample",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "updateSample" },
+				"x-checkfu-mcp": { name: "automations_updateSample" },
 			}),
 	)
 	.add(

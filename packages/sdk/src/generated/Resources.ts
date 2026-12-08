@@ -479,6 +479,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "get">,
 		EndpointJsonBody<"automations", "get">
 	>
+	readonly "automations.retrieveSample": OperationShape<
+		EndpointParams<"automations", "retrieveSample">,
+		EndpointQuery<"automations", "retrieveSample">,
+		RequestBody<"automations", "retrieveSample">,
+		EndpointSuccess<"automations", "retrieveSample">,
+		EndpointJsonSuccess<"automations", "retrieveSample">,
+		EndpointJsonBody<"automations", "retrieveSample">
+	>
 	readonly "automations.retrieveState": OperationShape<
 		EndpointParams<"automations", "retrieveState">,
 		EndpointQuery<"automations", "retrieveState">,
@@ -542,6 +550,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "update">,
 		EndpointJsonSuccess<"automations", "update">,
 		EndpointJsonBody<"automations", "update">
+	>
+	readonly "automations.updateSample": OperationShape<
+		EndpointParams<"automations", "updateSample">,
+		EndpointQuery<"automations", "updateSample">,
+		RequestBody<"automations", "updateSample">,
+		EndpointSuccess<"automations", "updateSample">,
+		EndpointJsonSuccess<"automations", "updateSample">,
+		EndpointJsonBody<"automations", "updateSample">
 	>
 	readonly "automations.runs.list": OperationShape<
 		EndpointParams<"automations", "listRuns">,
@@ -4055,6 +4071,46 @@ export class EffectAutomationsResource {
 		)
 	}
 
+	/** Read the source run and its retained delivery for workflow authoring. */
+	retrieveSample(
+		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveSample">>, CheckfuSdkError>
+	retrieveSample(
+		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "retrieveSample">, CheckfuSdkError>
+	retrieveSample(
+		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "retrieveSample">
+		| WithResponse<EndpointSuccess<"automations", "retrieveSample">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "retrieveSample", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.retrieveSample", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.retrieveSample",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.retrieveSample({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Read the saved state of an Automation */
 	retrieveState(
 		automationId: PathParam<"automations", "retrieveState", "automation_id">,
@@ -4377,6 +4433,51 @@ export class EffectAutomationsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. */
+	updateSample(
+		automationId: PathParam<"automations", "updateSample", "automation_id">,
+		params: RequestBody<"automations", "updateSample">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "updateSample">>, CheckfuSdkError>
+	updateSample(
+		automationId: PathParam<"automations", "updateSample", "automation_id">,
+		params: RequestBody<"automations", "updateSample">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "updateSample">, CheckfuSdkError>
+	updateSample(
+		automationId: PathParam<"automations", "updateSample", "automation_id">,
+		params: RequestBody<"automations", "updateSample">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "updateSample">
+		| WithResponse<EndpointSuccess<"automations", "updateSample">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "updateSample", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.updateSample", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.updateSample",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.updateSample({
+									params: pathParams,
+									payload: requestPayload("automations", "updateSample", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "updateSample" }),
 						),
 					),
 			),
@@ -10520,6 +10621,19 @@ export class AutomationsResource {
 		)
 	}
 
+	/** Read the source run and its retained delivery for workflow authoring. */
+	retrieveSample(
+		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "retrieveSample">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).retrieveSample(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Read the saved state of an Automation */
 	retrieveState(
 		automationId: PathParam<"automations", "retrieveState", "automation_id">,
@@ -10621,6 +10735,20 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).update(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. */
+	updateSample(
+		automationId: PathParam<"automations", "updateSample", "automation_id">,
+		params: RequestBody<"automations", "updateSample">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "updateSample">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).updateSample(automationId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

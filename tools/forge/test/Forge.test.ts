@@ -290,6 +290,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automations",
+				name: "retrieve-sample",
+				httpMethod: "GET",
+				path: "/v1/automations/{automation_id}/sample",
+			},
+			{
+				group: "automations",
 				name: "retrieve-state",
 				httpMethod: "GET",
 				path: "/v1/automations/{automation_id}/state",
@@ -335,6 +341,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}",
+			},
+			{
+				group: "automations",
+				name: "update-sample",
+				httpMethod: "PUT",
+				path: "/v1/automations/{automation_id}/sample",
 			},
 			{
 				group: "automations:runs",

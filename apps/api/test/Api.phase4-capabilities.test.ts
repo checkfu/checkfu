@@ -1,4 +1,5 @@
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { AutomationSamplePin } from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
 import {
 	AutomationState,
 	CommitAutomationState,
@@ -449,6 +450,21 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						body: { values: { n: 42 } },
 					})
 					const otherWorkspace = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const samplePath = `/v1/automations/${automation_id}/sample`
+					const sampleRun = yield* call(
+						"POST",
+						`/v1/automations/${automation_id}/run_with_input`,
+						{ input: { sample: "Erase this delivery" } },
+						wsAHeaders,
+					)
+					expect(sampleRun.status).toBe(201)
+					const pin = { revision: 0, run_id: (sampleRun.body as { readonly id: string }).id }
+					expect(yield* call("PUT", samplePath, pin, wsAHeaders)).toMatchObject({
+						status: 200,
+						body: { sample: { run_id: pin.run_id } },
+					})
+					expect((yield* call("GET", samplePath, undefined, otherWorkspace)).status).toBe(404)
+					expect((yield* call("PUT", samplePath, pin, otherWorkspace)).status).toBe(404)
 					for (const method of ["GET", "DELETE"]) {
 						expect((yield* call(method, statePath, undefined, otherWorkspace)).status).toBe(404)
 					}
@@ -479,6 +495,8 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					})
 
 					expect(yield* states.get(automation_id)).toMatchObject({ sealed: true, values: "{}" })
+					const pins = yield* AutomationSamplePin
+					expect(yield* pins.get(automation_id)).toEqual({ status: "sealed", revision: 2 })
 					const lateCommit = yield* states
 						.send(
 							new CommitAutomationState({

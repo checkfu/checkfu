@@ -236,6 +236,9 @@ const Sample = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 	body: Schema.Json,
 })
+const SamplePin = Component.lazy("WorkflowSamplePin", () =>
+	import("./WorkflowSamplePin.ts").then(({ WorkflowSamplePin }) => WorkflowSamplePin),
+)
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
@@ -385,7 +388,7 @@ const Message = UiSchema.TaggedEnum({
 	Removed: { id: Schema.String, graph: AutomationGraph, target: RemovalTarget },
 	Reference: { reference: Schema.String },
 	Submit: { action: Action },
-	Loaded: { source: Sample },
+	Loaded: { source: Sample, run: Schema.NullOr(Schema.String) },
 	Load: { run: Schema.String },
 	Tested: { result: Outcome },
 	ToolsChecked: { result: ToolCheck },
@@ -639,6 +642,7 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 			try {
 				const delivery = await workflowApi.delivery(run, signal)
 				return Message.Loaded({
+					run,
 					source: {
 						body: delivery.body,
 						source: delivery.source,
@@ -647,7 +651,7 @@ class Load extends Command.Service<Load>()("dashboard/LoadAutomationDelivery", {
 				})
 			} catch (error) {
 				if (error instanceof ApiError && error.status === 404) {
-					return Message.Loaded({ source: { body: null } })
+					return Message.Loaded({ source: { body: null }, run: null })
 				}
 				return Message.Failed({ error: errorMessage(error) })
 			}
@@ -1643,6 +1647,7 @@ const WorkflowEditorModel = Schema.Struct({
 	removalReview: Schema.NullOr(RemovalReview),
 	sample: Schema.String,
 	stepSamples: Schema.String,
+	sampleRun: Schema.NullOr(Schema.String),
 	sampleMeta: Sample,
 	preview: Schema.NullOr(Outcome),
 	toolCheck: Schema.NullOr(ToolCheck),
@@ -1727,6 +1732,7 @@ const AutomationWorkflow = Html.component({
 				removalReview: null,
 				sample: "{}",
 				stepSamples: "{}",
+				sampleRun: null,
 				sampleMeta: { body: null },
 				preview: null,
 				toolCheck: null,
@@ -1783,6 +1789,7 @@ const AutomationWorkflow = Html.component({
 					selected: recipe.graph.start,
 					prompt: recipe.prompt ?? $.model.prompt,
 					sample: JSON.stringify(recipe.sample, null, 2),
+					sampleRun: null,
 					sampleMeta: { body: recipe.sample },
 					preview: null,
 					toolCheck: null,
@@ -1853,7 +1860,7 @@ const AutomationWorkflow = Html.component({
 						})
 			},
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
-			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
+			Sample: ($, { text }) => $.evolve({ sample: text, sampleRun: null, preview: null }),
 			StepSamples: ($, { text }) => $.evolve({ stepSamples: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
 			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newStep: null }),
@@ -2322,10 +2329,11 @@ const AutomationWorkflow = Html.component({
 				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
 			Load: ($, { run }) =>
 				run === "" ? $.model : $.evolve({ busy: true, error: null }).run(Load.make({ run })),
-			Loaded: ($, { source }) =>
+			Loaded: ($, { source, run }) =>
 				$.evolve({
 					busy: false,
 					sampleMeta: source,
+					sampleRun: run,
 					sample: JSON.stringify(source.body, null, 2),
 					preview: null,
 				}),
@@ -3314,6 +3322,16 @@ const AutomationWorkflow = Html.component({
 							"5",
 							true,
 						),
+						SamplePin(h, {
+							key: h.props.id,
+							props: {
+								id: h.props.id,
+								run: model.sampleRun,
+								busy: model.busy,
+								archived: h.props.archived,
+							},
+							onEmit: { Load: Message.Load },
+						}),
 						model.source === null && model.selected !== graph.start
 							? text(
 									"workflow-step-samples",
