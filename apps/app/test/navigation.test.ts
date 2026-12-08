@@ -5,7 +5,7 @@ import { automationLinks } from "../src/automation-catalog-navigation.ts"
 import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
-import { sessionOrigin } from "../src/session-navigation.ts"
+import { sessionOrigin } from "../src/session-origin.ts"
 import { sessionTitle } from "../src/session-summary.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
@@ -22,10 +22,13 @@ it("links Session provenance to its own canonical Automation run", () => {
 	).toBeUndefined()
 })
 
-it("keeps the exact Workflow step when a Session links back to a filtered run", () => {
+it("keeps the exact step or saved files when a Session links back to a filtered run", () => {
 	const run = "/automations/auto_team_report/runs/15"
-	const href = `${run}?runs=completed&page=previous#run-step-3`
-	expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
+	for (const anchor of ["run-step-3", "run-files-sess_team_report_15_draft"]) {
+		const href = `${run}?runs=completed&page=previous#${anchor}`
+		expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
+		expect(sessionOrigin(`//outside.invalid${href}`)).toBeUndefined()
+	}
 	expect(sessionOrigin(`${run}#run-step-0`)).toBeUndefined()
 	expect(sessionOrigin(`${run}#unrelated`)).toBeUndefined()
 })

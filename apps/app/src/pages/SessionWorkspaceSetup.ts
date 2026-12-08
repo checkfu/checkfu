@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
+import { automationRunOrigin } from "../automation-run-origin.ts"
 import { CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -383,5 +384,27 @@ export const SessionWorkspaceNotice = Html.component({
 									.on("click", NoticeMessage.RetrySource({ id: source }))
 									.children("Retry"),
 				])
+	},
+})
+
+const DraftReturn = UiSchema.TaggedEnum({ Open: { href: Schema.String } })
+
+export const SessionDraftReturn = Html.component({
+	name: "SessionDraftReturn",
+	props: Schema.Struct({ from: Schema.String }),
+	model: Schema.Null,
+	message: DraftReturn,
+	events: DraftReturn,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) => {
+		const { from } = h.props
+		const origin = from.startsWith("/files?")
+			? { href: from, label: "Files" }
+			: automationRunOrigin(from)
+		const href = origin?.href ?? "/sessions"
+		return routeLink(h, href, DraftReturn.Open({ href })).children(origin?.label ?? "Sessions")
 	},
 })

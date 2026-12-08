@@ -114,6 +114,7 @@ export const DashboardRoute = Route.union({
 	Files: Route.make("/files", {
 		search: {
 			filename: optionalTextKey,
+			from: optionalTextKey,
 			session_id: optionalTextKey,
 			file: optionalTextKey,
 		},

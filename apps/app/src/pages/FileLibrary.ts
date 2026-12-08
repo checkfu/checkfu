@@ -26,6 +26,7 @@ import {
 } from "../effect-ui/SavedFileDownload.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { previewKind } from "../file-preview-kind.ts"
+import { automationRunOrigin } from "../automation-run-origin.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
@@ -225,6 +226,7 @@ const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHe
 
 const Search = Schema.Struct({
 	filename: Schema.optionalKey(Schema.String),
+	from: Schema.optionalKey(Schema.String),
 	session_id: Schema.optionalKey(Schema.String),
 	file: Schema.optionalKey(Schema.String),
 })
@@ -236,7 +238,12 @@ const searchArgs = ({ filename, session_id }: Search) => ({
 })
 const libraryHref = (search: Search, file?: string) => {
 	const { filename, session_id } = searchArgs(search)
-	return hrefWith("/files", { filename: filename || undefined, file, session_id })
+	return hrefWith("/files", {
+		filename: filename || undefined,
+		file,
+		session_id,
+		from: session_id === undefined ? undefined : automationRunOrigin(search.from)?.href,
+	})
 }
 const fileIsInSession = (file: typeof FileEntry.Type, session: string | undefined) =>
 	!session || (file.origin.type === "session" && file.origin.session_id === session)
@@ -432,6 +439,7 @@ export const FileLibrary = Html.component({
 		},
 		view: (h, { draft, uploadOpen, uploadBlocked, download, deletion, deleted }) => {
 			const { filename, session_id: session } = searchArgs(h.props)
+			const origin = automationRunOrigin(h.props.from)
 			const id = h.props.file || undefined
 			const currentDownload = download?.id === id ? download : null
 			const listError = errorOf(h.queries.files)
@@ -725,7 +733,7 @@ export const FileLibrary = Html.component({
 						})
 					: PageHeader(h, {
 							title: "Session files",
-							breadcrumb: [link("/files", "Files")],
+							breadcrumb: [link(origin?.href ?? "/files", origin?.label ?? "Files")],
 							actions: [link(sessionPath(session, {}), "Open session")],
 						}),
 				session === undefined

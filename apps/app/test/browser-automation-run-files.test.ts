@@ -148,11 +148,13 @@ it.skipIf(!required && !chrome)(
 												"the saved report preview",
 											)
 											expect(contents).toBe(text)
-											expect(
-												await evaluate<string>(
-													`document.querySelector('${disclosure} a[aria-label="Use in new session: report.txt"]')?.getAttribute('href')`,
-												),
-											).toBe("/sessions/new?file=" + id)
+											const handoff = await evaluate<string>(
+												`document.querySelector('${disclosure} a[aria-label="Use in new session: report.txt"]')?.href`,
+											)
+											const draft = new URL(handoff)
+											expect(draft.pathname).toBe("/sessions/new")
+											expect(draft.searchParams.get("file")).toBe(id)
+											return draft.searchParams.get("from")
 										}
 										await send("Emulation.setDeviceMetricsOverride", {
 											width: 390,
@@ -193,7 +195,9 @@ it.skipIf(!required && !chrome)(
 										)
 										const firstText = "First reading report, from the morning run."
 										const firstFile = await save(first.session_id, firstText)
-										await preview(firstFile.id, firstText)
+										expect(await preview(firstFile.id, firstText)).toBe(
+											firstPath + "#run-files-" + first.session_id,
+										)
 										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentAge)
 										expect(await evaluate<string>("location.pathname")).toBe(firstPath)
 
@@ -355,6 +359,52 @@ it.skipIf(!required && !chrome)(
 											expect(searchParams.get("limit")).toBe("1")
 										}
 
+										const controls = connectionControls(browser)
+										const sourceRun = firstPath + "?runs=completed"
+										const sourceFiles = sourceRun + "#run-files-" + first.session_id
+										const reuse = `${panel} a[aria-label="Use in new session: report.txt"]`
+										const returnToFiles = (href: string, disclosure: string) =>
+											until(
+												() =>
+													evaluate<boolean>(`
+													location.href === ${JSON.stringify(origin + href)} &&
+													document.activeElement?.matches(${JSON.stringify(disclosure + "[open] > summary")}) === true
+												`),
+												"the exact run with focus on its open saved files",
+											)
+										const runCrumb = 'main nav[aria-label="Breadcrumb"] a'
+										const backToRun = async (run: number, href: string, disclosure: string) => {
+											await controls.click(`Run #${run}`, runCrumb)
+											await returnToFiles(href, disclosure)
+										}
+										await send("Page.navigate", { url: origin + sourceRun })
+										await click(`${panel}:not([open]) > summary`)
+										await click(reuse)
+										await controls.text("report.txt · read-only")
+										expect(await evaluate(`new URL(location.href).searchParams.get("from")`)).toBe(
+											sourceFiles,
+										)
+										await backToRun(first.run, sourceFiles, panel)
+										await preview(firstFile.id, firstText)
+										await click(reuse)
+										await controls.text("report.txt · read-only")
+										await controls.click("Start session")
+										const reusedSession = await until(
+											() =>
+												evaluate<string | undefined>(`
+												location.pathname.startsWith("/sessions/sess_") &&
+												document.querySelector('[aria-label="Session transcript"]') ?
+													location.pathname.split("/").at(-1) : undefined
+											`),
+											"the newly saved Session from the retained run file",
+										)
+										expect((await owner.sessions.retrieve(reusedSession)).resources).toEqual([
+											expect.objectContaining({ type: "file", file_id: firstFile.id }),
+										])
+										expect(reusedSession).not.toBe(first.session_id)
+										await backToRun(first.run, sourceFiles, panel)
+										await preview(firstFile.id, firstText)
+
 										const workflow = await owner.automations.create(
 											{
 												name: "Compile a reading report",
@@ -394,9 +444,9 @@ it.skipIf(!required && !chrome)(
 											{ node: "draft", session_id: stepSession },
 											{ node: "finish" },
 										])
-										await send("Page.navigate", {
-											url: `${origin}/automations/${workflow.id}/runs/${receipt.run}`,
-										})
+										const stepRun = `/automations/${workflow.id}/runs/${receipt.run}?runs=completed`
+										const stepFiles = stepRun + "#run-files-" + stepSession
+										await send("Page.navigate", { url: origin + stepRun })
 										const stepPanel = 'details[aria-label="Saved files from draft"]'
 										const stepOutputs = `/v1/sessions/${stepSession}/outputs`
 										await until(
@@ -410,7 +460,8 @@ it.skipIf(!required && !chrome)(
 										await click(`${stepPanel} summary`)
 										await preview(stepFile.id, stepText, stepPanel)
 										expect(outputsRead.some(({ pathname }) => pathname === stepOutputs)).toBe(true)
-										const stepLibrary = `/files?session_id=${stepSession}`
+										const stepLibrary =
+											"/files?" + new URLSearchParams({ session_id: stepSession, from: stepFiles })
 										const browse = `${stepPanel} a[href=${JSON.stringify(stepLibrary)}]`
 										expect(
 											await evaluate<string>(
@@ -429,6 +480,17 @@ it.skipIf(!required && !chrome)(
 											})()`),
 											"the workflow step's scoped saved file in the library",
 										)
+										const selectStepFile =
+											"/files?" +
+											new URLSearchParams({
+												file: stepFile.id,
+												session_id: stepSession,
+												from: stepFiles,
+											})
+										await click(`main a[href=${JSON.stringify(selectStepFile)}]`)
+										await controls.text(stepText)
+										await backToRun(receipt.run, stepFiles, stepPanel)
+										await preview(stepFile.id, stepText, stepPanel)
 									}),
 								TEST_API_KEY,
 							)

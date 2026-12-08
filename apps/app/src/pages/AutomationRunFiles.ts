@@ -5,6 +5,9 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
+import { automationRunFilesAnchor } from "../automation-run-path.ts"
+import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
+import { withAnchor } from "../effect-ui/Navigation.ts"
 import { ReadRunSessionStatus } from "../effect-ui/AutomationRunSessionReads.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -65,6 +68,7 @@ export const AutomationRunFiles = Html.component({
 	name: "AutomationRunFiles",
 	props: Schema.Struct({
 		...SessionKey,
+		runHref: Schema.String,
 		expectCapture: Schema.optionalKey(Schema.Boolean),
 		step: Schema.optionalKey(Schema.String),
 	}),
@@ -93,10 +97,13 @@ export const AutomationRunFiles = Html.component({
 	},
 })
 	.make({
-		init: () => false,
+		init: ({ props }) =>
+			typeof window !== "undefined" &&
+			window.location.hash === `#${encodeURIComponent(automationRunFilesAnchor(props.sessionId))}`,
 		update: { Toggle: (_, { open }) => open },
 		view: (h, open) => {
-			const { sessionId, step, expectCapture } = h.props
+			const { sessionId, step, expectCapture, runHref } = h.props
+			const anchor = automationRunFilesAnchor(sessionId)
 			const isStep = step !== undefined
 			const output = isStep ? h.queries.stepOutput : h.queries.runOutput
 			const title = step === undefined ? "Saved files" : `Saved files from ${step}`
@@ -108,13 +115,17 @@ export const AutomationRunFiles = Html.component({
 				})
 				.on("toggle", ({ open }) => Message.Toggle({ open }))
 				.children(
-					h.summary.attrs(sx(styles.summary)).children(title),
+					h.summary
+						.attrs({ id: anchor, ...sx(styles.summary) })
+						.onMount(FocusFragmentTarget({ anchor }))
+						.children(title),
 					!open
 						? null
 						: h.div.attrs(sx(styles.fileBody)).children(
 								SessionOutput(h, {
 									props: {
 										sessionId,
+										from: withAnchor(runHref, anchor),
 										turn: isStep
 											? (valueOf(h.queries.activity)?.captureTurn ?? 0)
 											: expectCapture

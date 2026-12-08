@@ -10,6 +10,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { newIdempotencyKey } from "../api.ts"
+import { returnTo } from "../return-to.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import {
@@ -87,6 +88,9 @@ const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
 	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
 )
 const loadWorkspaceSetup = () => import("./SessionWorkspaceSetup.ts")
+const SessionDraftReturn = Component.lazy("SessionDraftReturn", () =>
+	loadWorkspaceSetup().then(({ SessionDraftReturn }) => SessionDraftReturn),
+)
 const SessionSetupHeading = Component.lazy("SessionSetupHeading", () =>
 	loadWorkspaceSetup().then(({ SessionSetupHeading }) => SessionSetupHeading),
 )
@@ -200,7 +204,8 @@ export const ListState = Schema.Struct({
 	failed: Schema.NullOr(Schema.String),
 })
 const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite })
-const filesOrigin = (from: string | undefined) => (from?.startsWith("/files?") ? from : undefined)
+const draftReturn = (from: string | undefined) =>
+	from?.startsWith("/files?") || from?.startsWith("/automations/") ? returnTo(from) : undefined
 const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
 const UserMessage = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -1130,7 +1135,7 @@ const SessionForm = Html.component({
 				$.evolve({ saving: false, navigation: null, leaving: true }).run(
 					Navigate.make({
 						href: hrefWith(`/sessions/${encodeURIComponent(id)}`, {
-							from: filesOrigin($.props.search.from),
+							from: draftReturn($.props.search.from),
 						}),
 					}),
 				),
@@ -1755,15 +1760,19 @@ export const NewSession = Html.component({
 			}
 			const lists = { agents: list(h.queries.agents), environments: list(h.queries.environments) }
 			const source = h.props.from_session
-			const fromFiles = filesOrigin(h.props.from)
-			const back = fromFiles ?? "/sessions"
+			const from = draftReturn(h.props.from)
 			return h.div.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: "New session",
 					breadcrumb: [
-						routeLink(h, back, PageMessage.Open({ href: back })).children(
-							fromFiles === undefined ? "Sessions" : "Files",
-						),
+						from === undefined
+							? routeLink(h, "/sessions", PageMessage.Open({ href: "/sessions" })).children(
+									"Sessions",
+								)
+							: SessionDraftReturn(h, {
+									props: { from },
+									onEmit: { Open: ({ href }) => PageMessage.Open({ href }) },
+								}),
 					],
 				}),
 				source

@@ -175,6 +175,7 @@ export const SessionOutput = Html.component({
 	name: "SessionOutput",
 	props: Schema.Struct({
 		...SessionKey,
+		from: Schema.optionalKey(Schema.String),
 		turn: Schema.Int,
 		recovery: Schema.Int,
 		output: Schema.optional(LatestOutputs),
@@ -276,7 +277,7 @@ export const SessionOutput = Html.component({
 					? null
 					: h.ul.attrs(sx(styles.files)).children(
 							files.map((file) => {
-								const sessionHref = hrefWith("/sessions/new", { file: file.id })
+								const sessionHref = hrefWith("/sessions/new", { file: file.id, from: h.props.from })
 								const automationHref = hrefWith("/automations/new", { file: file.id })
 								const open = showing === file.id && model.fileGroup === group
 								return h.li
@@ -373,7 +374,7 @@ export const SessionOutput = Html.component({
 									)
 							}),
 						)
-			const library = hrefWith("/files", { session_id: h.props.sessionId })
+			const library = hrefWith("/files", { session_id: h.props.sessionId, from: h.props.from })
 			return h.div.attrs(sx(styles.stack)).children(
 				h.props.heading === null &&
 					h.props.showHistory === false &&

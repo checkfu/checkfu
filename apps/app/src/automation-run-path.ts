@@ -26,6 +26,8 @@ export const automationVersionPath = (
 	page?: string,
 ) => hrefWith(automationPath(id), { version, run, ...historySearch(filter, page) })
 
+export const automationRunFilesAnchor = (sessionId: string) => `run-files-${sessionId}`
+
 export const automationRunHistoryAnchor = (run: number) => `run-history-${run}`
 
 export const automationRunStepAnchor = (index: number) => `run-step-${index + 1}`
