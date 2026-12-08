@@ -212,3 +212,101 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"creates a missing Skill from a Session draft and returns to attach it",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const name = "review-the-catalog"
+						const task = "Review the reading room catalog."
+						const description = "Use this when reviewing a reading room catalog."
+						const [model] = (await owner.models.list({ harness: "pi", limit: 1 })).data
+						assert.ok(model)
+						const agent = await owner.agents.create({ name: "Reading room guide", model: model.id })
+						const environment = await owner.environments.create({ name: "Reading room" })
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const draft = `${origin}/sessions/new?agent=${agent.id}&agent_version=${agent.version}&environment=${environment.id}`
+								await browser.send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await browser.send("Page.navigate", { url: draft })
+								const page = connectionControls(browser)
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await page.click("Sign in")
+								await page.fill("#session-task", task)
+								await page.click("Skill")
+								const link = "Create a skill (new tab)"
+								const href = await page.link(link)
+								expect(href).toBe(`${origin}/artifacts/new-skill`)
+								await browser.evaluate<void>(
+									`document.querySelector('main a[href="/artifacts/new-skill"]').focus()`,
+								)
+								await browser.send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+									text: "\r",
+								})
+								const tab = await browser.waitForTab(href)
+								await tab.send("Page.bringToFront")
+								await until(
+									() => browser.evaluate<boolean>("document.visibilityState === 'hidden'"),
+									"the original Session draft in the background",
+								)
+								const editor = connectionControls(tab)
+								await editor.fill("#skill-name", name)
+								await editor.fill("#skill-description", description)
+								await editor.fill("#skill-instructions", "Keep the original reading order.")
+								await editor.click("Create skill")
+								await editor.text(`${name} (v1)`)
+								const artifact = (await owner.artifacts.list()).data[0]
+								assert.ok(artifact)
+								expect(artifact).toMatchObject({ name, version: 1 })
+								await browser.send("Page.bringToFront")
+								expect(await browser.evaluate<string>("location.href")).toBe(draft)
+								expect(
+									await browser.evaluate<string>("document.querySelector('#session-task').value"),
+								).toBe(task)
+								await until(
+									() =>
+										browser.evaluate<boolean>(`Array.from(document.querySelector("main select[id$='-artifact']")?.options ?? [])
+									.some(option => option.value === ${JSON.stringify(artifact.id)}) &&
+									document.activeElement?.textContent.trim() === ${JSON.stringify(link)}`),
+									"the refreshed Skill picker with focus still on its setup link",
+								)
+								await page.choose("-artifact", artifact.id)
+								await page.click("Start session")
+								const session = await until(
+									async () => (await owner.sessions.list()).data[0],
+									"the saved Session with the selected Skill",
+								)
+								expect((await owner.sessions.retrieve(session.id)).resources).toEqual([
+									expect.objectContaining({ type: "skill", artifact_id: artifact.id, version: 1 }),
+								])
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
