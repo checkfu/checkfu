@@ -280,6 +280,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome)
 		const fixture = makeTranscriptFixture(100)
 		const path = `/sessions/${transcriptSession.id}`
+		const sessionHref = `${path}?from=${encodeURIComponent("/sessions?status=waiting")}`
 		const apiPath = "/v1" + path
 		const earlier: Array<number> = []
 		let writes = 0
@@ -336,27 +337,29 @@ it.skipIf(!required && !chrome)(
 						deviceScaleFactor: 1,
 						mobile: false,
 					})
-					await send("Page.navigate", { url: origin + path })
+					await send("Page.navigate", { url: origin + sessionHref })
 					await enterDashboardKey(browser, key)
 					await click("Sign in")
 					const card = `document.getElementById("session-tool-${fixture.waitingSeq}")`
 					const composer = `document.querySelector('textarea[aria-label="Message"]')`
 					const conversation = `document.querySelector('[aria-label="Conversation"]')`
-					const review = control("Review tool request", conversation)
-					const activateReview = async () => {
+					const activate = async (label: string, parent = "document") => {
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
-					const button = ${review}
-					if (!button || button.disabled) return false
+					const button = ${control(label, parent)}
+					if (!button || button.disabled || !button.getClientRects().length) return false
 					button.focus()
 					return document.activeElement === button
 				})()`),
-							"the review button at the start of the conversation",
+							`${label} ready for keyboard activation`,
 						)
 						const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
 						await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
 						await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+					}
+					const activateReview = async (parent: string) => {
+						await activate("Review tool request", parent)
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
@@ -381,11 +384,32 @@ it.skipIf(!required && !chrome)(
 					for (let attempt = 0; attempt < 2; attempt++) {
 						await evaluate(`(${card}).querySelector("summary").click()`)
 						expect(await evaluate<boolean>(`(${card}).open`)).toBe(false)
-						await activateReview()
+						await activateReview(conversation)
 					}
+					const openEvents = async () => {
+						await activate("Recorded events")
+						await until(
+							() =>
+								evaluate<boolean>(`new URLSearchParams(location.search).get('details') === 'events' &&
+								document.activeElement === document.querySelector('[aria-label="Session activity"] h2') &&
+								${composer}?.getClientRects().length === 0`),
+							"focus in the recorded events view with the conversation hidden",
+						)
+					}
+					await openEvents()
+					await activateReview("document.querySelector('main header')")
+					const sessionRoute = `location.pathname + location.search === ${JSON.stringify(sessionHref)}`
+					await until(() => evaluate<boolean>(sessionRoute), "the original Session history link")
+					await openEvents()
+					await click("Close recorded events")
+					await until(
+						() =>
+							evaluate<boolean>(`document.activeElement === ${control("Recorded events")} &&
+								${composer}?.getClientRects().length > 0 && ${sessionRoute}`),
+						"focus back on the events control with the conversation visible",
+					)
 					expect(await evaluate<string>(`(${composer}).value`)).toBe(draft)
 					expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
-					expect(await evaluate<string>("location.pathname + location.search")).toBe(path)
 					expect(writes).toBe(0)
 					await evaluate(`(${control("Jump to latest", `(${composer}).form`)}).click()`)
 					expect(await evaluate<string>("document.activeElement.innerText")).toContain(

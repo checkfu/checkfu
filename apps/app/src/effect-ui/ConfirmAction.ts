@@ -54,12 +54,10 @@ export const ConfirmAction = <M>(
 
 const ConfirmationEvent = UiSchema.TaggedEnum({ Confirm: {}, Cancel: {} })
 
-export const ActionConfirmation = Html.component({
-	name: "ActionConfirmation",
+export const SessionArchiveConfirmation = Html.component({
+	name: "SessionArchiveConfirmation",
 	props: Schema.Struct({
 		id: Schema.String,
-		label: Schema.String,
-		description: Schema.String,
 		pending: Schema.Boolean,
 	}),
 	model: Schema.Struct({}),
@@ -75,6 +73,9 @@ export const ActionConfirmation = Html.component({
 	view: (h) =>
 		ConfirmAction(h, {
 			...h.props,
+			label: h.props.pending ? "Archiving…" : "Archive session",
+			description:
+				"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
 			confirm: ConfirmationEvent.Confirm(),
 			cancel: ConfirmationEvent.Cancel(),
 		}),

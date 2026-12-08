@@ -15,6 +15,7 @@ import { sessionDetails } from "../session-details-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { listModels } from "../model-search-api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
@@ -27,6 +28,7 @@ import {
 import { agentEffortLabels, harnessLabel, harnessLabels } from "../harness-labels.ts"
 import { sessionModelId } from "../session-summary.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
+import { sessionRecordedEventsTriggerId } from "../session-navigation.ts"
 import { modelRequestsOf } from "../session-model-requests.ts"
 import { toolElapsedOf } from "../session-timing.ts"
 import { toolCallsOf } from "../tool-calls.ts"
@@ -728,6 +730,14 @@ export const SessionDiagnostics = Html.component({
 			const toolbar = h.div.attrs(sx(styles.toolbar)).children(
 				h.h2
 					.attrs(sx(ui.label))
+					.attr("tabindex", h.props.eventView ? "-1" : undefined)
+					.onMount(
+						FocusOnMount({
+							enabled: h.props.eventView === true,
+							onlyWhenUnfocused: true,
+							fromId: sessionRecordedEventsTriggerId,
+						}),
+					)
 					.children(h.props.eventView ? "Recorded events" : "Session details"),
 				h.div.attrs(sx(styles.row)).children(
 					Button(h, { size: "sm", variant: "outline" })

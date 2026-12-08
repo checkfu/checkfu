@@ -11,7 +11,12 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
-import { readSessionPosition, sessionOrigin, sessionPath } from "../session-navigation.ts"
+import {
+	readSessionPosition,
+	sessionOrigin,
+	sessionPath,
+	sessionRecordedEventsTriggerId,
+} from "../session-navigation.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
@@ -58,8 +63,10 @@ import {
 	transcriptMatches,
 } from "./SessionTranscript.ts"
 
-const ArchiveConfirmation = Component.lazy("ActionConfirmation", () =>
-	import("../effect-ui/ConfirmAction.ts").then(({ ActionConfirmation }) => ActionConfirmation),
+const ArchiveConfirmation = Component.lazy("SessionArchiveConfirmation", () =>
+	import("../effect-ui/ConfirmAction.ts").then(
+		({ SessionArchiveConfirmation }) => SessionArchiveConfirmation,
+	),
 )
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
@@ -80,6 +87,7 @@ const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ Sign
 const ResourcesPanel = Html.ref("SessionDetail.resources", "section")
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
+const EventsTrigger = Html.ref(sessionRecordedEventsTriggerId, "button")
 const Composer = Html.ref("SessionDetail.composer", "textarea")
 const ArchiveTrigger = Html.ref("SessionDetail.archiveTrigger", "button")
 const archiveConfirmationId = "session-archive-confirmation"
@@ -483,17 +491,22 @@ export const SessionDetail = Html.component({
 					(request !== undefined && requestBeforeHistory(events, turn, request)))
 			const seekEarlierTool = tool !== undefined && (stored[0]?.seq ?? 0) > tool
 			const seekEarlier = seekEarlierTurn || seekEarlierTool || (open && unseen.length > 0)
+			const showingEvents = details === "events"
+			const setDetails = (mode?: "true" | "events") =>
+				Router.patchSearch(
+					DashboardRoute,
+					{ _tag: "SessionDetail", params: { sessionId }, search: {} },
+					{ details: mode },
+				).pipe(Command.asNoop)
 			switch (message._tag) {
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
-				case "ToggleDetails":
-					return $.run(
-						Router.patchSearch(
-							DashboardRoute,
-							{ _tag: "SessionDetail", params: { sessionId }, search: {} },
-							{ details: message.mode },
-						).pipe(Command.asNoop),
-					)
+				case "ToggleDetails": {
+					const next = $.evolve({ toolReview: null }).run(setDetails(message.mode))
+					return showingEvents && message.mode === undefined
+						? next.run(HtmlCommand.focus(EventsTrigger, () => Component.noop))
+						: next
+				}
 				case "SessionObserved":
 					if (model.signInRequired) {
 						return model
@@ -618,15 +631,20 @@ export const SessionDetail = Html.component({
 							preventScroll: true,
 						}),
 					)
-				case "ReviewTool":
-					return open &&
-						waiting.has(message.id) &&
-						fold.calls.has(message.id) &&
-						answerOf(model.answers, message.id).state === "editing"
-						? $.evolve({
-								toolReview: { id: message.id, request: (model.toolReview?.request ?? 0) + 1 },
-							})
-						: model
+				case "ReviewTool": {
+					if (
+						!open ||
+						!waiting.has(message.id) ||
+						!fold.calls.has(message.id) ||
+						answerOf(model.answers, message.id).state !== "editing"
+					) {
+						return model
+					}
+					const next = $.evolve({
+						toolReview: { id: message.id, request: (model.toolReview?.request ?? 0) + 1 },
+					})
+					return showingEvents ? next.run(setDetails()) : next
+				}
 				case "ToggleFind": {
 					const next = $.evolve({
 						finding: !model.finding,
@@ -1033,6 +1051,7 @@ export const SessionDetail = Html.component({
 					: Button(h, { type: "button", variant: "outline", size: "sm" })
 							.on("click", Message.ReviewTool({ id: pendingTool }))
 							.children(waiting.size === 1 ? "Review tool request" : "Review next tool request")
+			const conversationReview = showingEvents ? null : reviewTool
 			const answer = (id: string) => {
 				if (!open || !waiting.has(id)) {
 					return undefined
@@ -1060,9 +1079,12 @@ export const SessionDetail = Html.component({
 						],
 						actions: [
 							Button(h, { variant: "outline", size: "sm" })
+								.ref(EventsTrigger)
+								.attr("id", sessionRecordedEventsTriggerId)
 								.attr("aria-expanded", showingEvents ? "true" : "false")
 								.on("click", Message.ToggleDetails(showingEvents ? {} : { mode: "events" }))
 								.children(showingEvents ? "Close recorded events" : "Recorded events"),
+							showingEvents ? reviewTool : null,
 						],
 					}),
 					SessionInspectorSummary(h, {
@@ -1149,9 +1171,6 @@ export const SessionDetail = Html.component({
 					? ArchiveConfirmation(h, {
 							props: {
 								id: archiveConfirmationId,
-								label: model.archive === "pending" ? "Archiving…" : "Archive session",
-								description:
-									"Archiving stops any unfinished turn. You can still open this transcript and its saved files from Session history.",
 								pending: model.archive === "pending",
 							},
 							onEmit: {
@@ -1234,7 +1253,7 @@ export const SessionDetail = Html.component({
 												.children(
 													h.h2.attrs(sx(ui.medium)).children("Conversation"),
 													open ? null : jumpToLatest,
-													reviewTool,
+													conversationReview,
 													Button(h, { variant: "ghost", size: "sm" })
 														.ref(FindTrigger)
 														.on("click", Message.ToggleFind())
@@ -1267,7 +1286,7 @@ export const SessionDetail = Html.component({
 											locatingRequest,
 											focusSelection: model.inspectedTurn === undefined,
 											focusTool: model.restoredAnswer ?? review,
-											toolReview: model.toolReview,
+											toolReview: showingEvents ? null : model.toolReview,
 											tool,
 											mcpAccounts: session.mcp_server_credentials,
 											reviewRepositories:
@@ -1290,7 +1309,7 @@ export const SessionDetail = Html.component({
 									h.p.children(
 										`Answer ${waiting.size === 1 ? "the pending tool request" : `the ${waiting.size} pending tool requests`} before sending another message, or interrupt to end the turn.`,
 									),
-									reviewTool,
+									conversationReview,
 								])
 							: null,
 						open
