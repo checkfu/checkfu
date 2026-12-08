@@ -26,7 +26,7 @@ import {
 	unavailableServers,
 	wideArgument,
 } from "./ToolContract.ts"
-import type { CaseName } from "./ToolContract.ts"
+import type { CaseName, ContractShard } from "./ToolContract.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 const declaredTools = Schema.decodeUnknownOption(
@@ -45,7 +45,7 @@ const contractTest = (
 	it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
 }
 
-export const contractSuite = (shard: "core" | "native") => {
+export const contractSuite = (shard: ContractShard) => {
 	const harnesses = AGENT_HARNESSES.filter((harness) => harnessTable[harness].shard === shard)
 	addJourneys(contractJourneys(harnesses))
 

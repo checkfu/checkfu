@@ -43,7 +43,8 @@ const workerdGroups = {
 	]),
 	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
-	"tool-contract-native": workerd("acceptance", ["ToolContractNative"]),
+	"tool-contract-native-a": workerd("acceptance", ["ToolContractNativeA"]),
+	"tool-contract-native-b": workerd("acceptance", ["ToolContractNativeB"]),
 	"provider-turns": workerd("acceptance", [
 		"ProviderCredentials",
 		"TurnExecutor",
