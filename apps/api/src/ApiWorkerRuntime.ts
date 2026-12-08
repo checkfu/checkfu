@@ -399,7 +399,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 				views.get(Session.ref(SessionId.make(sessionId))),
 			).pipe(
 				Effect.map((view) =>
-					Option.isSome(view) && view.value.status !== "terminated"
+					Option.isSome(view) && view.value !== null && view.value.status !== "terminated"
 						? view.value.environment_id
 						: null,
 				),

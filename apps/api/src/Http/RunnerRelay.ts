@@ -71,12 +71,13 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 
 		const method = webRequest.method
 		const hasBody = method !== "GET" && method !== "HEAD" && webRequest.body !== null
-		const forwarded = new Request(targetUrl.href, {
+		const requestInit: RequestInit & { readonly duplex?: "half" } = {
 			method,
 			headers,
-			...(hasBody ? { body: webRequest.body, ...({ duplex: "half" } as object) } : {}),
 			redirect: "manual",
-		})
+			...(hasBody ? { body: webRequest.body, duplex: "half" } : {}),
+		}
+		const forwarded = new Request(targetUrl.href, requestInit)
 		return yield* Effect.promise(() => deps.forwardRelay(conversation, forwarded))
 	})
 
