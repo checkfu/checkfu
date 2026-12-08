@@ -7,6 +7,92 @@ import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { makeInboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 
+it.effect(
+	"checks the same private resource with the held credential before binding and replying",
+	() =>
+		Effect.gen(function* () {
+			const scope = {
+				workspaceId: "workspace-a",
+				credential: { vault_id: "vault-a", credential_id: "bot" },
+			}
+			const space = "15fc5a73-aace-49f4-b303-8ee70851eb7e"
+			const read = `https://api.linqapp.com/api/partner/v3/chats/${space}`
+			const reply = `${read}/messages`
+			const target = { identity: space, space }
+			const address = { route: space, space, thread: null }
+			const captured: Array<string> = []
+			let authorization = "fixture-revision"
+			let replyAllowed = false
+			let receipt = { id: space, is_group: false }
+			let rotateAfterRead = false
+			const channel = makeInboundChannelVault({
+				hasCredential: (workspaceId, _, destination) =>
+					Effect.succeed(
+						workspaceId === scope.workspaceId &&
+							(destination === undefined ||
+								destination === read ||
+								(replyAllowed && destination === reply)),
+					),
+				authorization: () => Effect.succeed(authorization),
+				send: (_, request, _callId, revision) =>
+					Effect.sync(() => {
+						expect(revision).toBe(authorization)
+						captured.push(`${request.method} ${request.url}`)
+						if (request.method === "GET" && rotateAfterRead) {
+							authorization = "changed"
+						}
+						return {
+							ok: true,
+							status: 200,
+							content_type: "application/json",
+							location: null,
+							body: JSON.stringify(
+								request.method === "GET" ? receipt : { message: { id: "reply-fixture" } },
+							),
+						} satisfies ApiAnswer
+					}),
+				file: () => Effect.die(new Error("Unexpected attachment in resource receipt fixture.")),
+			})
+
+			expect(yield* channel.checkPrivate(scope, "linq", target, "lookup-only")).toBeNull()
+			replyAllowed = true
+			expect(
+				yield* channel.checkPrivate(scope, "linq", { ...target, space: "other-chat" }, "foreign"),
+			).toBeNull()
+			expect(captured).toEqual([])
+			receipt = { id: "other-chat", is_group: false }
+			expect(yield* channel.checkPrivate(scope, "linq", target, "bad-receipt")).toBeNull()
+			expect(captured.splice(0)).toEqual([`GET ${read}`])
+			receipt = { id: space, is_group: false }
+			expect(yield* channel.checkPrivate(scope, "linq", target, "setup")).toEqual({
+				identity: space,
+				authorization,
+			})
+			expect(captured.splice(0)).toEqual([`GET ${read}`])
+
+			const bound = { ...scope, authorization }
+			expect(
+				yield* channel.reply(
+					bound,
+					"linq",
+					{ ...address, route: "other-chat" },
+					"Hello",
+					"wrong-route",
+				),
+			).toBe(false)
+			expect(captured).toEqual([])
+			receipt = { id: space, is_group: true }
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "group")).toBe(false)
+			expect(captured.splice(0)).toEqual([`GET ${read}`])
+			receipt = { id: space, is_group: false }
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "reply")).toBe(true)
+			expect(captured.splice(0)).toEqual([`GET ${read}`, `POST ${reply}`])
+			rotateAfterRead = true
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "rotated")).toBe(false)
+			expect(captured).toEqual([`GET ${read}`])
+		}),
+)
+
 it.effect("distinguishes an unavailable Vault revision from replacement and revocation", () =>
 	Effect.gen(function* () {
 		const scope = {

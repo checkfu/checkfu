@@ -31,6 +31,7 @@ import type {
 	ChannelImageRequest,
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
+import { catalogChannel } from "./CatalogChannels.ts"
 
 interface Scope {
 	readonly workspaceId: string
@@ -150,7 +151,9 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		) {
 			const requests = channelPrivateConversationChecks(source, target.space)
 			const signed =
-				requests === null ? channelSignedConversationCheck(source, target.identity) : null
+				requests === null
+					? channelSignedConversationCheck(source, target.identity, target.space)
+					: null
 			const identityRequest = requests?.identity ?? signed?.identity
 			if (identityRequest === undefined) {
 				return null
@@ -241,6 +244,26 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			}).pipe(Effect.option)
 			if (Option.isNone(prepared)) {
 				return false
+			}
+			if (
+				typeof source === "string" &&
+				catalogChannel(source)?.surface.signed_conversation?.request !== undefined
+			) {
+				const checked =
+					address.route === undefined || address.thread !== null
+						? null
+						: channelSignedConversationCheck(source, address.route, address.space)
+				if (checked === null || (yield* active(scope, prepared.value.request.url)) !== "active") {
+					return false
+				}
+				const receipt = yield* send(scope, checked.identity, `${callId}:conversation`)
+				if (
+					receipt === null ||
+					(yield* Effect.promise(() => readChannelSignedConversationIdentity(source, receipt))) !==
+						address.space
+				) {
+					return false
+				}
 			}
 			const response = yield* send(scope, prepared.value.request, callId)
 			if (response === null) {
