@@ -1891,6 +1891,12 @@ it.skipIf(!required && !chrome)(
 								await view(path, "Fix the failing test.")
 								const draftReply = "Bring the result to the next reading group."
 								await fill('textarea[aria-label="Message"]', draftReply)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 1600,
+									height: 900,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
 								await click("button", "Recorded events")
 								await view(path, "recorded events on this page through sequence")
 								const eventsUrl = await evaluate<string>("location.href")
@@ -1902,7 +1908,35 @@ it.skipIf(!required && !chrome)(
 										),
 									"a visible event filter without opening a settings disclosure",
 								)
-								await click("button", "Back to conversation")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const events = document.querySelector('[aria-label="Session activity"]')?.getBoundingClientRect();
+											const conversation = document.querySelector('[aria-label="Conversation"]')?.getBoundingClientRect();
+											const composer = document.querySelector('textarea[aria-label="Message"]');
+											return events?.width > 0 && conversation?.width > 0
+												&& conversation.right <= events.left && events.right <= innerWidth
+												&& composer?.getClientRects().length > 0
+												&& composer.value === ${JSON.stringify(draftReply)};
+										})()`),
+									"recorded events beside the conversation and its unsent reply",
+								)
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 844,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const events = document.querySelector('[aria-label="Session activity"]')?.getBoundingClientRect();
+											return events?.width > 0 && events.right <= innerWidth
+												&& document.querySelector('textarea[aria-label="Message"]')?.getClientRects().length === 0;
+										})()`),
+									"recorded events as the primary view on a phone",
+								)
+								await click("button", "Close recorded events")
 								await until(
 									() =>
 										evaluate<string>(
@@ -1910,9 +1944,10 @@ it.skipIf(!required && !chrome)(
 										).then((value) => value === draftReply),
 									"the unsent reply preserved after inspecting events",
 								)
+								await send("Emulation.clearDeviceMetricsOverride")
 								await send("Page.navigate", { url: eventsUrl })
 								await view(path, "recorded events on this page through sequence")
-								await click("button", "Back to conversation")
+								await click("button", "Close recorded events")
 								await click("button", "Session details")
 								await view(path, "recorded events on this page through sequence")
 								await until(
