@@ -3,6 +3,8 @@ import { Checkfu } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AutomationGraph } from "@checkfu/sdk/Schemas"
+import * as Data from "effect/Data"
+import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
@@ -124,7 +126,10 @@ let providers: Awaited<ReturnType<typeof modelProviders>> | undefined
 let upstream: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 let api: Checkfu
-class FollowUpFirstTurnExhausted extends Error {}
+class FollowUpFirstTurnExhausted extends Data.TaggedError("FollowUpFirstTurnExhausted")<{
+	readonly message: string
+	readonly cause: unknown
+}> {}
 const unexpectedGapFailures: Array<unknown> = []
 
 beforeAll(async () => {
@@ -268,7 +273,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 				{ timeout: 240_000 },
 			)
 			.toBeDefined()
-	} catch (cause) {
+	} catch (error) {
 		const { status, turn } = await api.sessions.retrieve(session.id)
 		const events = (await api.sessions.events.list(session.id, { limit: 100 })).data
 		if (
@@ -279,17 +284,17 @@ const followUpJourney = async (harness: AgentHarness) => {
 					event.stop_reason.type === "retries_exhausted",
 			)
 		) {
-			throw new FollowUpFirstTurnExhausted(
-				"The first turn exhausted its retries before creating a follow-up.",
-				{ cause },
-			)
+			throw new FollowUpFirstTurnExhausted({
+				message: "The first turn exhausted its retries before creating a follow-up.",
+				cause: error,
+			})
 		}
 		const requests = providers?.openAI.requests
 			.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
 			.map(({ model, toolNames }) => ({ model, toolNames }))
 		throw new Error(
 			`No follow-up was saved. ${JSON.stringify({ status, turn, events: events.map(({ type }) => type), requests })}`,
-			{ cause },
+			{ cause: error },
 		)
 	}
 	const { data } = await api.automations.list()
@@ -300,7 +305,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 	expect(saved.creator_session_id).toBe(session.id)
 	expect(saved.schedule).toMatchObject({ expression: "*/5 * * * *" })
 
-	const run = async (status: "skipped" | "succeeded") => {
+	const run = async () => {
 		const queued = await api.automations.run(saved.id)
 		await expect
 			.poll(
@@ -313,14 +318,21 @@ const followUpJourney = async (harness: AgentHarness) => {
 				},
 			)
 			.toBe(true)
-		const finished = await api.automationRuns.retrieve(queued.id)
+		return api.automationRuns.retrieve(queued.id)
+	}
+	const expectStatus = (
+		finished: Awaited<ReturnType<typeof run>>,
+		status: "skipped" | "succeeded",
+	) => {
 		expect(finished.status, JSON.stringify({ error: finished.error, steps: finished.steps })).toBe(
 			status,
 		)
 	}
-	await run("skipped")
+	expectStatus(await run(), "skipped")
 	ci.conclusion = "failure"
-	if (harness === "pi") {
+	const red = harness === "pi" ? undefined : await run()
+	// A scheduled check and a manual check can read the same state before either commits.
+	if (red === undefined || red.error?.type === "code_state_conflict") {
 		await expect
 			.poll(
 				async () => {
@@ -333,9 +345,9 @@ const followUpJourney = async (harness: AgentHarness) => {
 			)
 			.toBe(true)
 	} else {
-		await run("succeeded")
+		expectStatus(red, "succeeded")
 	}
-	await run("skipped")
+	expectStatus(await run(), "skipped")
 	const events = await api.sessions.events.list(session.id, { limit: 100 })
 	expect(
 		events.data.filter(
@@ -381,7 +393,7 @@ it.fails(
 		try {
 			await followUpJourney("claude-code")
 		} catch (error) {
-			if (error instanceof FollowUpFirstTurnExhausted) {
+			if (Predicate.isTagged("FollowUpFirstTurnExhausted")(error)) {
 				throw error
 			}
 			unexpectedGapFailures.push(error)
