@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
+import { actionDocument, openApi } from "@checkfu/integrations/api"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { checkCatalogCredential } from "../../api/src/Connection/CatalogCredential.ts"
@@ -170,6 +172,103 @@ it.skipIf(!required && !chrome)(
 					})
 				}),
 			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"adds a catalog app operation to a workflow using a matching Vault credential",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const stripe = openApi("stripe", {})
+		assert.ok(stripe?.baseUrl)
+		const target = stripe.baseUrl
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const vault = await client.vaults.create({ display_name: "Customer accounts" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("catalog-workflow-fixture"),
+								scope: { match: "prefix", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						})
+						const automation = await client.automations.create({
+							name: "Look up a customer",
+							start: "result",
+							nodes: { result: { type: "end" } },
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await fill("#workflow-sample", '{"customer":"cus_fixture"}')
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "openapi")
+									await choose("workflow-step-position", "entry")
+									await click("Browse apps")
+									await choose("workflow-openapi-add-app", "stripe")
+									await choose("workflow-openapi-add-operation", "get_customer")
+									await click("Choose Vault credential")
+									await choose("workflow-openapi-add-vault", vault.id)
+									await choose("workflow-openapi-add-credential", credential.id)
+									await choose("workflow-openapi-add-map-path-customer", "trigger.body.customer")
+									await click("Insert step")
+									await click("Test workflow")
+									await text("Would call OpenAPI operation")
+									await click("Save workflow")
+									await expect
+										.poll(() => client.automations.retrieve(automation.id))
+										.toMatchObject({
+											start: "tool_1",
+											nodes: {
+												tool_1: {
+													type: "tool",
+													target: {
+														type: "openapi",
+														operation: { name: "get_customer", method: "get" },
+													},
+													vault_id: vault.id,
+													credential_id: credential.id,
+													arguments: { path: { customer: "{{trigger.body.customer}}" } },
+												},
+											},
+										})
+									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{
+								previewOpenApi: (input) => {
+									expect(input["document"]).toEqual(actionDocument("stripe"))
+									return previewOpenApi(input)
+								},
+							},
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
 		)
 	},
 )

@@ -1,7 +1,10 @@
 import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
 import type { OpenApiSourceFields } from "../effect-ui/OpenApiPreview.ts"
 
-export function catalogApiPreset(service: string): typeof OpenApiSourceFields.Type | undefined {
+export function catalogApiPreset(
+	service: string,
+	options?: { readonly source: "curated" },
+): typeof OpenApiSourceFields.Type | undefined {
 	const setup = apiSetup(service)
 	if (setup === null) {
 		return undefined
@@ -25,7 +28,7 @@ export function catalogApiPreset(service: string): typeof OpenApiSourceFields.Ty
 			base: "",
 		}
 	}
-	if (setup.documentUrl === null) {
+	if (options?.source === "curated" || setup.documentUrl === null) {
 		return undefined
 	}
 	let base = ""
