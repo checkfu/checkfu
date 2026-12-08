@@ -1,0 +1,63 @@
+name: Pins
+
+# Daily: opens or updates one pull request per sister-repository pin that is behind, then starts CI
+# on it. A pull request opened with the default token starts no run, so this workflow dispatches CI.
+on:
+  schedule:
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pins
+
+jobs:
+  bump:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pin: [harnesses, integrations]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Move the pin
+        env:
+          PIN: ${{ matrix.pin }}
+        run: |
+          case "$PIN" in
+            harnesses) next="$(npm view @checkfu/harnesses version)" ;;
+            integrations) next="github:checkfu/integrations#$(git ls-remote https://github.com/checkfu/integrations.git refs/heads/main | cut -f1)" ;;
+          esac
+          jq --tab --arg pin "@checkfu/$PIN" --arg next "$next" '.workspaces.catalog[$pin] = $next' package.json > package.next.json
+          mv package.next.json package.json
+          bun install
+          bun run format
+          echo "next=$next" >> "$GITHUB_ENV"
+      - id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ github.token }}
+          branch: pins/${{ matrix.pin }}
+          delete-branch: true
+          title: Move the @checkfu/${{ matrix.pin }} pin to ${{ env.next }}
+          commit-message: Move the @checkfu/${{ matrix.pin }} pin to ${{ env.next }}
+          body: |
+            Opened by the Pins workflow, which also starts CI on this branch.
+
+            If `persisted:check` fails, a stored shape changed upstream: read the failure before cutting the lock.
+      - name: Start CI on the pull request
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --ref "pins/${{ matrix.pin }}"
