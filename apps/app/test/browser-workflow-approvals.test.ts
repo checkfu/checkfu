@@ -586,9 +586,22 @@ it.skipIf(!required && !chrome)(
 										then: { out: "done", error: null },
 									},
 									inventory: approval("Review inventory order", "inventory_done"),
-									shipping: approval("Review shipping quote", "shipping_done"),
+									shipping: approval("Review shipping quote", "shipping_quotes"),
 									inventory_done: { type: "end", result: "Inventory" },
-									shipping_done: { type: "end", result: "Shipping" },
+									shipping_quotes: {
+										type: "parallel",
+										branches: {
+											domestic: { type: "inline", start: "shipping_domestic" },
+											international: { type: "inline", start: "shipping_international" },
+										},
+										then: { out: "shipping_done", error: null },
+									},
+									shipping_domestic: { type: "end", result: "Shipping" },
+									shipping_international: { type: "end", result: "Other quotes" },
+									shipping_done: {
+										type: "end",
+										result: "{{nodes.shipping_quotes.output.domestic.result}}",
+									},
 									done: {
 										type: "end",
 										result:
@@ -632,6 +645,26 @@ it.skipIf(!required && !chrome)(
 										result: "Inventory and Shipping",
 										session_id: null,
 									})
+									const report = await current()
+									const shipping = report.steps?.[0]?.branch_runs?.["shipping"]
+									assert.ok(shipping)
+									const branch = await client.automationRuns.retrieve(firing.id, {
+										branch_id: shipping,
+									})
+									const domestic = branch.branch_steps?.steps[1]?.branch_runs?.["domestic"]
+									assert.ok(domestic)
+									const anchor = `${shipping}-${domestic}-run-step-1`
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${workflow.id}/runs/${report.run}?runs=completed#${anchor}`,
+									})
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+										const step = document.getElementById(${JSON.stringify(anchor)});
+										return step?.textContent?.includes("shipping_domestic") === true && document.activeElement === step;
+									})()`),
+										"the focused step in the linked nested branch",
+									)
 								}),
 							)
 						} finally {

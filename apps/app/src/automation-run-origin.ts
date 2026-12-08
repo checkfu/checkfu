@@ -2,7 +2,7 @@ import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { returnTo } from "./return-to.ts"
 
 const runLocation =
-	/^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?(?:#run-(?:step-[1-9][0-9]*|files-[A-Za-z0-9_-]+))?$/u
+	/^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?(?:#(?:(?:wfbranch_[a-f0-9]{64}-)*run-step-[1-9][0-9]*|run-files-[A-Za-z0-9_-]+))?$/u
 
 export const automationRunOrigin = (from: string | undefined) => {
 	const href = returnTo(from)
