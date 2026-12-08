@@ -49,7 +49,11 @@ export const readCatalogPage = async (
 					name: environment.name,
 					cells: [
 						idCell(environment.id),
-						text(environment.config.networking.type),
+						text(
+							environment.config.type === "self_hosted"
+								? "Host-managed"
+								: environment.config.networking.type,
+						),
 						lifecycle(environment.archived_at),
 						updated(environment.updated_at),
 					],

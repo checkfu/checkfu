@@ -758,7 +758,7 @@ export const AgentForm = Html.component({
 						)
 			return editor
 				.attrs(sx(styles.form))
-				.on("submit", Message.Submit({ test: false }))
+				.on("submit", ({ fields }) => Message.Submit({ test: fields.save_action === "test" }))
 				.children(
 					h.fieldset
 						.attrs(sx(styles.fields))
@@ -1022,23 +1022,23 @@ export const AgentForm = Html.component({
 									})
 								: null,
 							h.div.attrs(sx(styles.formActions)).children(
-								base === null
-									? hasDraft && model.submission === null
-										? Button(h, { variant: "ghost" })
-												.on("click", Message.DiscardCreateDraft())
-												.children("Discard draft")
-										: null
-									: Button(h, { variant: "ghost" })
-											.on("click", Message.Cancel())
-											.children("Cancel"),
+								base === null && hasDraft && model.submission === null
+									? Button(h, { variant: "ghost" })
+											.on("click", Message.DiscardCreateDraft())
+											.children("Discard draft")
+									: null,
+								Button(h, { variant: "ghost" })
+									.disabled(blocked)
+									.on("click", Message.Cancel())
+									.children(base === null && hasDraft ? "Keep draft and close" : "Cancel"),
 								Button(h, { type: "submit" })
 									.ref(SaveButton)
 									.disabled(!canSubmit(model, h.props.current, problems))
 									.children(base === null ? "Create agent" : "Save new version"),
-								Button(h, { type: "button", variant: "outline" })
+								Button(h, { type: "submit", variant: "outline" })
+									.attrs({ name: "save_action", value: "test" })
 									.ref(TestButton)
 									.disabled(!canSubmit(model, h.props.current, problems))
-									.on("click", Message.Submit({ test: true }))
 									.children(base === null ? "Create and test" : "Save and test"),
 							),
 						),

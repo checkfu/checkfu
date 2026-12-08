@@ -413,19 +413,34 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await evaluate<string>('document.getElementById("memory-content").value'),
 								).toBe("Unsaved working notes")
+								const beforeLeavingDraft = creates().length
+								const reviewExit = () =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
+											),
+										"confirmation before discarding the Memory draft",
+									)
 								await follow(notePath)
+								await reviewExit()
+								await click("Keep editing")
+								expect(await evaluate<string>('document.getElementById("memory-path").value')).toBe(
+									"/notes/draft.md",
+								)
+								expect(
+									await evaluate<string>('document.getElementById("memory-content").value'),
+								).toBe("Unsaved working notes")
+								await follow(notePath)
+								await reviewExit()
+								await click("Discard and leave")
+								expect(creates()).toHaveLength(beforeLeavingDraft)
 								await contentIs(draft)
 								await evaluate(`${field}.select()`)
 								await send("Input.insertText", { text: "Discard this draft.\n" })
 								await contentIs("Discard this draft.\n")
 								await follow(name)
-								await until(
-									() =>
-										evaluate<boolean>(
-											`document.querySelector('dialog:modal')?.textContent.includes('Leave without saving?') === true`,
-										),
-									"confirmation before discarding the changed Memory",
-								)
+								await reviewExit()
 								await click("Discard and leave")
 								await hasText(referencesPath)
 								expect(await retrieve()).toEqual(saved)

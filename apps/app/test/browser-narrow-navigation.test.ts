@@ -3,7 +3,7 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -269,6 +269,7 @@ it.skipIf(!required && !chrome)(
 								await viewport(390)
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await evaluate(`document.querySelector('button[type="submit"]').click()`)
+								const { click, link } = connectionControls(browser)
 								for (const [path, archived, defaultText] of catalog) {
 									if (path !== "/agents") {
 										await send("Page.navigate", { url: origin + path })
@@ -295,7 +296,7 @@ it.skipIf(!required && !chrome)(
 										)
 									await toggle()
 									await archivedRow()
-									if (path === "/agents" || path === "/automations") {
+									if (path === "/agents" || path === "/automations" || path === "/vaults") {
 										const href = await evaluate<string>(
 											`document.querySelector(${JSON.stringify(target)}).href`,
 										)
@@ -342,7 +343,21 @@ it.skipIf(!required && !chrome)(
 											),
 										`the saved detail page for ${archived.name}`,
 									)
-									await evaluate("history.back()")
+									if (path === "/vaults") {
+										await openDashboardLink(
+											evaluate,
+											`${path}?include_archived=true#${archived.id}`,
+										)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.activeElement?.id === ${JSON.stringify(archived.id)}`,
+												),
+											"focus returned to the archived Vault",
+										)
+									} else {
+										await evaluate("history.back()")
+									}
 									await archivedRow()
 									if (path === "/agents" || path === "/vaults") {
 										const pageLink = await until(
@@ -356,6 +371,13 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: pageLink })
 										await see(path === "/agents" ? active.name : activeVault.display_name)
 										expect(await evaluate<boolean>(`(${checkbox})?.checked === true`)).toBe(true)
+										if (path === "/vaults") {
+											const pageUrl = new URL(pageLink)
+											const vaultUrl = new URL(await link(activeVault.display_name))
+											expect(vaultUrl.searchParams.get("from")).toBe(
+												pageUrl.pathname + pageUrl.search,
+											)
+										}
 									}
 									await toggle()
 									await until(
@@ -366,7 +388,6 @@ it.skipIf(!required && !chrome)(
 										"the default catalog at its first page",
 									)
 								}
-								const { click, link } = connectionControls(browser)
 								await see("Model provider credentials")
 								await send("Page.navigate", { url: origin + "/integrations?view=catalog" })
 								await click("Choose a vault for Linear MCP", "a")

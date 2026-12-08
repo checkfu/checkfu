@@ -8,8 +8,9 @@ import { Command, Component, Head, Query, Subscription, UiSchema } from "effect/
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { checkfu } from "../api.ts"
+import { catalogOrigin } from "../catalog-navigation.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
@@ -232,6 +233,7 @@ export const VaultDetail = Html.component({
 		connector: Schema.optionalKey(Schema.String),
 		server: Schema.optionalKey(Schema.String),
 		credential: Schema.optionalKey(Schema.String),
+		from: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({
 		watch: Schema.NullOr(Watch),
@@ -309,7 +311,7 @@ export const VaultDetail = Html.component({
 		},
 		update: ($, message) => {
 			const vault = valueOf($.queries.vault)
-			const { vaultId, connector, server, credential } = $.props
+			const { vaultId, connector, server, credential, from } = $.props
 			const { watch, before, pending, confirming, removed } = $.model
 			const refresh =
 				credential === undefined
@@ -339,6 +341,7 @@ export const VaultDetail = Html.component({
 							connector,
 							server,
 							credential,
+							from: catalogOrigin(from, "/vaults"),
 						})
 						return $.run(
 							Navigate.make({
@@ -404,7 +407,7 @@ export const VaultDetail = Html.component({
 							return vault !== undefined &&
 								vault.custody.storing + vault.custody.held + vault.custody.erasing > 0
 								? $.evolve({ removed: vault, pending: null })
-								: $.run(Navigate.make({ href: "/vaults" }))
+								: $.run(Navigate.make({ href: catalogOrigin(from, "/vaults") ?? "/vaults" }))
 						case "Completed":
 							return $.evolve({
 								pending: null,
@@ -432,9 +435,12 @@ export const VaultDetail = Html.component({
 				? errorOf(h.queries.focusedCredential)
 				: (errorOf(h.queries.credentials) ??
 					(listed?.more._tag === "Failed" ? listed.more.error : undefined))
-			const vaultsPath = hrefWith("/vaults", { connector: h.props.connector })
-			const toVaults = Message.Navigate({ href: vaultsPath })
-			const breadcrumb = [routeLink(h, vaultsPath, toVaults).children("Vaults")]
+			const from = catalogOrigin(h.props.from, "/vaults")
+			const vaultsPath = from ?? hrefWith("/vaults", { connector: h.props.connector })
+			const back =
+				from === undefined || removed !== null ? vaultsPath : withAnchor(from, h.props.vaultId)
+			const toVaults = Message.Navigate({ href: back })
+			const breadcrumb = [routeLink(h, back, toVaults).children("Vaults")]
 			if (vault === undefined) {
 				return readError === undefined
 					? h.p.attr("role", "status").children("Loading vault…")
@@ -460,7 +466,7 @@ export const VaultDetail = Html.component({
 					)
 			}
 			const writable = vault.archived_at === null
-			const allCredentialsPath = `/vaults/${encodeURIComponent(vault.id)}`
+			const allCredentialsPath = hrefWith(`/vaults/${encodeURIComponent(vault.id)}`, { from })
 			const inspected =
 				writable && inspection !== null
 					? rows?.find(

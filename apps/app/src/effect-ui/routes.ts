@@ -130,7 +130,10 @@ export const DashboardRoute = Route.union({
 	}),
 	Memory: Route.make("/memory-stores", { search: catalogSearch }),
 	NewEnvironment: Route.make("/environments/new"),
-	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
+	Environment: Route.make("/environments/:id", {
+		params: { id: Schema.String },
+		search: { from: optionalTextKey },
+	}),
 	Vaults: Route.make("/vaults", {
 		search: {
 			page,
@@ -144,7 +147,12 @@ export const DashboardRoute = Route.union({
 	}),
 	VaultDetail: Route.make("/vaults/:vaultId", {
 		params: { vaultId: Schema.String },
-		search: { connector: optionalTextKey, server: optionalTextKey, credential: optionalTextKey },
+		search: {
+			connector: optionalTextKey,
+			server: optionalTextKey,
+			credential: optionalTextKey,
+			from: optionalTextKey,
+		},
 	}),
 	NewMemoryStore: Route.make("/memory-stores/new"),
 	MemoryStore: Route.make("/memory-stores/:store", {

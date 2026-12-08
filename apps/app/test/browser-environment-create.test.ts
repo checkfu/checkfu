@@ -85,7 +85,7 @@ it.skipIf(!required && !chrome)(
 									await click("Sign in")
 								}
 								const reviewExit = async () => {
-									await openDashboardLink(evaluate, "/environments")
+									await click("Cancel")
 									await until(
 										() =>
 											evaluate<boolean>(
@@ -172,7 +172,7 @@ it.skipIf(!required && !chrome)(
 									identityAligned: true,
 									machinesAligned: true,
 								})
-								await openDashboardLink(evaluate, "/environments")
+								await click("Cancel")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -337,6 +337,19 @@ it.skipIf(!required && !chrome)(
 										scrollWidth: document.documentElement.scrollWidth })
 								`)
 								expect(scrollWidth).toBeLessThanOrEqual(Math.ceil(width))
+
+								const environmentPath = "/environments/" + id
+								const rowSelector = 'main a[href="' + environmentPath + '"]'
+								await openDashboardLink(evaluate, "/environments")
+								const savedRow = await until(
+									() =>
+										evaluate<string | undefined>(
+											`document.querySelector(${JSON.stringify(rowSelector)})?.closest('tr')?.innerText`,
+										),
+									"the self-hosted Environment in the list",
+								)
+								expect(savedRow).toContain("Host-managed")
+								await openDashboardLink(evaluate, environmentPath)
 								await click("Edit")
 								await until(
 									() =>

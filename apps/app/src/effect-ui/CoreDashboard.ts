@@ -241,7 +241,7 @@ export const renderCoreRoute = <M>(
 		case "Environment":
 			return EnvironmentDetail(h, {
 				key: route.params.id,
-				props: route.params,
+				props: { ...route.params, ...route.search },
 				onEmit: editorEvents,
 				fallback,
 			})

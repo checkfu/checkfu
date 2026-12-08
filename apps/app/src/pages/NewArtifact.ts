@@ -166,11 +166,10 @@ export const NewArtifact = Html.component({
 		}),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Pick: ($, { id }) =>
-				$.evolve({ file: id, uploadBlocked: false, name: null, path: null, problem: null }),
+			Pick: ($, { id }) => $.evolve({ file: id, uploadBlocked: false, problem: null }),
 			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
 			Reload: ($, { id }) => $.run(ReloadSource.make({ id })),
-			ChangeSource: ($) => $.evolve({ file: null, name: null, path: null, problem: null }),
+			ChangeSource: ($) => $.evolve({ file: null, problem: null }),
 			ChangeName: ($, { value }) => $.evolve({ name: value, problem: null }),
 			ChangePath: ($, { value }) => $.evolve({ path: value, problem: null }),
 			Authenticated: ($) => {

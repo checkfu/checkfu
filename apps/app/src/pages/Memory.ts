@@ -23,6 +23,7 @@ import {
 	Navigate,
 	RetryDiscardedNavigation,
 } from "../effect-ui/Navigation.ts"
+import { DashboardRoute } from "../effect-ui/routes.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -336,6 +337,13 @@ const listingKey = (store: string, folder: string | undefined) => {
 }
 const storePath = (store: string, folder?: string) =>
 	hrefWith(`/memory-stores/${encodeURIComponent(store)}`, { folder: folderOf(folder) })
+const patchFolder = (store: string, folder: string | undefined) =>
+	Router.patchSearch(
+		DashboardRoute,
+		{ _tag: "MemoryStore", params: { store }, search: {} },
+		{ folder: folder || undefined },
+		{ history: "push" },
+	).pipe(Command.asNoop)
 const detailPath = (store: string, id: string, folder?: string) =>
 	hrefWith(`${storePath(store)}/memories/${encodeURIComponent(id)}`, { folder: folderOf(folder) })
 const signIn = ({ store, id, folder }: MemoryProps) =>
@@ -421,11 +429,17 @@ const Memory = Html.component({
 			exit: null,
 			leaving: false,
 		}),
-		subscriptions: ({ model: { edit, pending, leaving } }) => [
-			edit !== null &&
-				!leaving &&
-				(pending !== null || edit.text !== edit.base.content) &&
-				blockDraftNavigation("memory-edit-draft", (attempt) =>
+		subscriptions: ({
+			model: { edit, path, content, pending, leaving },
+			props: { id },
+			queries,
+		}) => [
+			!leaving &&
+				(id === undefined
+					? pending === "Add" ||
+						(!value(queries.store)?.archived_at && (Boolean(path) || content !== ""))
+					: edit !== null && (pending !== null || edit.text !== edit.base.content)) &&
+				blockDraftNavigation("memory-draft", (attempt) =>
 					MemoryMessage.ReviewNavigation({ attempt }),
 				),
 		],
@@ -437,7 +451,11 @@ const Memory = Html.component({
 				const { exit, pending } = $.model
 				return pending !== null || exit === null
 					? $.model
-					: $.evolve({ exit: null, leaving: true }).run(
+					: $.evolve({
+							exit: null,
+							leaving: true,
+							...($.props.id === undefined ? { path: null, content: "" } : {}),
+						}).run(
 							RetryDiscardedNavigation.make({ attempt: exit }).pipe(
 								Command.map((outcome) =>
 									outcome === "navigated" ? Component.noop : MemoryMessage.RetryBlocked(),
@@ -481,12 +499,10 @@ const Memory = Html.component({
 				const folder = directoryOf($.model.folderDraft ?? $.props.folder ?? "")
 				return folder === null
 					? $.model
-					: $.evolve({ folderDraft: null }).run(
-							Navigate.make({ href: storePath($.props.store, folder) }),
-						)
+					: $.evolve({ folderDraft: null }).run(patchFolder($.props.store, folder))
 			},
 			ClearedFolder: ($) =>
-				$.evolve({ folderDraft: null }).run(Navigate.make({ href: storePath($.props.store) })),
+				$.evolve({ folderDraft: null }).run(patchFolder($.props.store, undefined)),
 			ChangedPath: ($, { path }) => $.evolve({ path, error: null }),
 			ChangedContent: ($, { text }) => {
 				if ($.props.id === undefined) {
@@ -575,7 +591,7 @@ const Memory = Html.component({
 						)
 			},
 			AddedMemory: ($, { id }) =>
-				$.evolve({ pending: null, content: "", path: null }).run(
+				$.evolve({ pending: null, content: "", path: null, exit: null }).run(
 					Navigate.make({ href: detailPath($.props.store, id, $.props.folder) }),
 				),
 			SucceededWriteMemory: ($, { operation }) => {
@@ -680,7 +696,8 @@ const Memory = Html.component({
 				const cursor = list?.pages.at(-1)?.next
 				const sessionHref = hrefWith("/sessions/new", { memory_store: store.id })
 				const automationHref = hrefWith("/automations/new", { memory_store: store.id })
-				return h.div.attrs(sx(styles.root)).children(
+				return frame.children(
+					reviewExit,
 					PageHeader(h, {
 						title: store.name,
 						id: store.id,
@@ -974,6 +991,7 @@ const Memory = Html.component({
 			ListMemories.layer,
 			RefreshMemory.layer,
 			WriteMemory.layer,
+			Router.PatchSearch.layer,
 			RetryDiscardedNavigation.layer,
 		]),
 	)
