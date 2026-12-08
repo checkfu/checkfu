@@ -245,7 +245,6 @@ Candidate verification exercises the selected source and packages. For a managed
 - [`apps/cli`](apps/cli): `checkfu` CLI
 - [`apps/docs`](apps/docs): Mintlify source for [docs.checkfu.com](https://docs.checkfu.com)
 - [`apps/mcp`](apps/mcp): Generated HTTP MCP Worker
-- [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
 - [`checkfu/harnesses`](https://github.com/checkfu/harnesses): Durable harness sessions, runtime adapters, provider routing, and the bring-your-own-harness protocol
