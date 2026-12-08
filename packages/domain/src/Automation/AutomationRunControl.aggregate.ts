@@ -343,7 +343,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 					earlier:
 						previous?.type !== "parallel"
 							? emptyEarlierParallelOwners
-							: [
+							: ([
 									previous.earlier[1],
 									previous.earlier[2],
 									previous.earlier[3],
@@ -351,7 +351,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 									previous.earlier[5],
 									previous.earlier[6],
 									previous.latest,
-								],
+								] as const),
 				},
 			}
 		},
