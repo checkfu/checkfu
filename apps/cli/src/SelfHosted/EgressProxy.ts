@@ -1,0 +1,287 @@
+import { isAllowedHost } from "@checkfu/authoring/environment-setup"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
+import { createServer } from "node:http"
+import type { IncomingMessage, Server, ServerResponse } from "node:http"
+import { connect as netConnect } from "node:net"
+import type { Socket } from "node:net"
+import { buffer } from "node:stream/consumers"
+
+export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
+export const RUNNER_RELAY_PATH_PREFIX = "/v1/runner/relay"
+export const RUNNER_KEY_HEADER = "x-checkfu-runner-key"
+export const RUNNER_ENVIRONMENT_HEADER = "x-checkfu-environment-id"
+
+const HOP_BY_HOP_HEADERS = new Set([
+	"connection",
+	"keep-alive",
+	"proxy-authenticate",
+	"proxy-authorization",
+	"proxy-connection",
+	"te",
+	"trailer",
+	"transfer-encoding",
+	"upgrade",
+	"host",
+])
+
+export interface EgressCheck {
+	readonly allowed: boolean
+	readonly reason?: string
+}
+
+export const checkEgressDestination = (
+	allowedHosts: ReadonlyArray<string> | null,
+	host: string,
+	hostname: string,
+): EgressCheck => {
+	if (!isAllowedHost(allowedHosts, host)) {
+		return {
+			allowed: false,
+			reason: `The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`,
+		}
+	}
+	if (allowedHosts === null && isLocalOrPrivateHost(hostname)) {
+		return {
+			allowed: false,
+			reason: `The workspace cannot reach ${host}: it is a local or private address. Add it to the environment's networking allowed_hosts to permit it.`,
+		}
+	}
+	return { allowed: true }
+}
+
+const parseTargetUrl = (rawUrl: string | undefined, hostHeader: string | undefined): URL | null => {
+	if (rawUrl === undefined || rawUrl === "") {
+		return null
+	}
+	try {
+		if (/^https?:\/\//iu.test(rawUrl)) {
+			return new URL(rawUrl)
+		}
+		if (hostHeader !== undefined && hostHeader !== "") {
+			return new URL(rawUrl, `http://${hostHeader}`)
+		}
+		return null
+	} catch {
+		return null
+	}
+}
+
+const parseConnectAuthority = (
+	authority: string | undefined,
+): { readonly host: string; readonly hostname: string; readonly port: number } | null => {
+	if (authority === undefined || authority === "") {
+		return null
+	}
+	try {
+		const parsed = new URL(`http://${authority}`)
+		const port = parsed.port === "" ? 443 : Number.parseInt(parsed.port, 10)
+		if (!Number.isInteger(port) || port < 1 || port > 65_535 || parsed.hostname === "") {
+			return null
+		}
+		return {
+			host: parsed.port === "" ? parsed.hostname : `${parsed.hostname}:${port}`,
+			hostname: parsed.hostname,
+			port,
+		}
+	} catch {
+		return null
+	}
+}
+
+const forwardHeaders = (incoming: IncomingMessage["headers"]): Headers => {
+	const headers = new Headers()
+	for (const [key, value] of Object.entries(incoming)) {
+		if (value === undefined || HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+			continue
+		}
+		if (Array.isArray(value)) {
+			for (const entry of value) {
+				headers.append(key, entry)
+			}
+		} else {
+			headers.set(key, value)
+		}
+	}
+	return headers
+}
+
+const writeResponse = async (response: Response, target: ServerResponse): Promise<void> => {
+	const headers: Record<string, string | Array<string>> = {}
+	for (const [key, value] of response.headers.entries()) {
+		if (HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+			continue
+		}
+		headers[key] = value
+	}
+	target.writeHead(response.status, headers)
+	const body = new Uint8Array(await response.arrayBuffer())
+	target.end(body)
+}
+
+export interface RunnerEgressProxyOptions {
+	readonly baseUrl: string
+	readonly environmentId: string
+	readonly runnerKey: Redacted.Redacted<string>
+	readonly allowedHosts: () => ReadonlyArray<string> | null
+	readonly host?: string
+	readonly port?: number
+	readonly containerHost?: string
+	readonly fetch?: typeof fetch
+	readonly connect?: (port: number, host: string) => Socket
+}
+
+export interface RunnerEgressProxy {
+	readonly host: string
+	readonly port: number
+	readonly url: string
+	readonly containerUrl: string
+	readonly close: () => Promise<void>
+}
+
+export const startRunnerEgressProxy = async (
+	options: RunnerEgressProxyOptions,
+): Promise<RunnerEgressProxy> => {
+	const upstreamFetch = options.fetch ?? fetch
+	const openSocket = options.connect ?? ((port: number, host: string) => netConnect(port, host))
+	const bindHost = options.host ?? "127.0.0.1"
+	const bindPort = options.port ?? 0
+	const containerHost = options.containerHost ?? "host.docker.internal"
+	const relayBase = options.baseUrl.replace(/\/+$/u, "")
+
+	const handleHttp = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+		const target = parseTargetUrl(request.url, request.headers.host)
+		if (target === null) {
+			response.writeHead(400, { "content-type": "text/plain" }).end("Invalid proxy request URL.")
+			return
+		}
+		const method = request.method ?? "GET"
+		const hasBody = method !== "GET" && method !== "HEAD"
+		const body = hasBody ? new Uint8Array(await buffer(request)) : undefined
+		const headers = forwardHeaders(request.headers)
+
+		if (target.origin === NATIVE_RELAY_ORIGIN) {
+			const relayUrl = `${relayBase}${RUNNER_RELAY_PATH_PREFIX}${target.pathname}${target.search}`
+			headers.set(RUNNER_KEY_HEADER, Redacted.value(options.runnerKey))
+			headers.set(RUNNER_ENVIRONMENT_HEADER, options.environmentId)
+			const upstream = await upstreamFetch(relayUrl, {
+				method,
+				headers,
+				...(body === undefined ? {} : { body }),
+				redirect: "manual",
+			})
+			await writeResponse(upstream, response)
+			return
+		}
+
+		const verdict = checkEgressDestination(options.allowedHosts(), target.host, target.hostname)
+		if (!verdict.allowed) {
+			response
+				.writeHead(403, { "content-type": "text/plain" })
+				.end(verdict.reason ?? "Host is not allowed.")
+			return
+		}
+
+		headers.delete(RUNNER_KEY_HEADER)
+		headers.delete(RUNNER_ENVIRONMENT_HEADER)
+		const upstream = await upstreamFetch(target.href, {
+			method,
+			headers,
+			...(body === undefined ? {} : { body }),
+			redirect: "manual",
+		})
+		await writeResponse(upstream, response)
+	}
+
+	const server: Server = createServer((request, response) => {
+		void handleHttp(request, response).catch((error: unknown) => {
+			if (!response.headersSent) {
+				response.writeHead(502, { "content-type": "text/plain" })
+			}
+			response.end(error instanceof Error ? error.message : "Proxy request failed.")
+		})
+	})
+
+	server.on("connect", (request: IncomingMessage, clientSocket: Socket, head: Buffer) => {
+		const target = parseConnectAuthority(request.url)
+		if (target === null) {
+			clientSocket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
+			return
+		}
+		const verdict = checkEgressDestination(options.allowedHosts(), target.host, target.hostname)
+		if (!verdict.allowed) {
+			clientSocket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
+			return
+		}
+		const upstream = openSocket(target.port, target.hostname)
+		const teardown = () => {
+			upstream.destroy()
+			clientSocket.destroy()
+		}
+		upstream.once("connect", () => {
+			clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+			if (head.byteLength > 0) {
+				upstream.write(head)
+			}
+			upstream.pipe(clientSocket)
+			clientSocket.pipe(upstream)
+		})
+		upstream.once("error", () => {
+			if (!clientSocket.destroyed) {
+				clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+			}
+			teardown()
+		})
+		clientSocket.once("error", teardown)
+	})
+
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject)
+		server.listen(bindPort, bindHost, () => {
+			server.off("error", reject)
+			resolve()
+		})
+	})
+
+	const address = server.address()
+	if (address === null || typeof address === "string") {
+		server.close()
+		throw new Error("Could not determine runner egress proxy listen port.")
+	}
+
+	const close = async (): Promise<void> => {
+		server.closeAllConnections()
+		await new Promise<void>((resolve) => {
+			server.close(() => resolve())
+		})
+	}
+
+	return {
+		host: bindHost,
+		port: address.port,
+		url: `http://${bindHost}:${address.port}`,
+		containerUrl: `http://${containerHost}:${address.port}`,
+		close,
+	}
+}
+
+export class RunnerEgressProxyError extends Data.TaggedError("RunnerEgressProxyError")<{
+	readonly message: string
+}> {}
+
+export const scopedRunnerEgressProxy = (options: RunnerEgressProxyOptions) =>
+	Effect.acquireRelease(
+		Effect.tryPromise({
+			try: () => startRunnerEgressProxy(options),
+			catch: (error) =>
+				new RunnerEgressProxyError({
+					message:
+						error instanceof Error
+							? error.message
+							: `Could not start egress proxy: ${String(error)}`,
+				}),
+		}),
+		(proxy) => Effect.promise(() => proxy.close()).pipe(Effect.ignore),
+	)

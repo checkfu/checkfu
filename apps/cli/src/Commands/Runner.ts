@@ -15,6 +15,7 @@ import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import { dockerMachines } from "../SelfHosted/Docker.ts"
+import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { workspaceImageTag } from "../SelfHosted/SandboxImage.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { makeWorkClient } from "../SelfHosted/Work.ts"
@@ -71,61 +72,118 @@ export const runnerCommand = Command.make(
 			Flag.withDescription("Name this runner reports (defaults to the host name)"),
 			Flag.optional,
 		),
+		proxyHost: Flag.String("proxy-host").pipe(
+			Flag.withDefault("127.0.0.1"),
+			Flag.withDescription("Bind host for the local egress and Checkfu relay proxy"),
+		),
+		proxyPort: Flag.Int("proxy-port").pipe(
+			Flag.withDefault(0),
+			Flag.withDescription("Bind port for the local egress and relay proxy (0 for ephemeral)"),
+		),
+		containerProxyHost: Flag.String("container-proxy-host").pipe(
+			Flag.withDefault("host.docker.internal"),
+			Flag.withDescription("Host name containers use to reach the runner egress proxy"),
+		),
+		network: Flag.String("network").pipe(
+			Flag.withMetavar("NETWORK"),
+			Flag.withDescription("Docker network for session containers (e.g. an isolated bridge)"),
+			Flag.optional,
+		),
+		allowedHosts: Flag.String("allowed-hosts").pipe(
+			Flag.withMetavar("HOSTS"),
+			Flag.withDescription(
+				"Comma-separated egress hosts allowed through the runner proxy (empty blocks external egress)",
+			),
+			Flag.optional,
+		),
+		unrestrictedEgress: Flag.Boolean("unrestricted-egress").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription(
+				"Allow public internet egress through the runner proxy (still blocks private/loopback hosts)",
+			),
+		),
 	},
 	(flags) =>
-		Effect.gen(function* () {
-			if (flags.capacity < 1 || flags.capacity > 16) {
-				return yield* configError("--capacity must be between 1 and 16.")
-			}
-			const environmentId = yield* Schema.decodeEffect(EnvironmentId)(flags.environment).pipe(
-				Effect.mapError(() => configError("--environment must be an environment ID.")),
-			)
-			const root = yield* RootCommand
-			const key = yield* runnerKey
-			const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
-			const image = Option.isSome(flags.image) ? flags.image.value : yield* defaultImage
-			const runnerId = Option.getOrElse(flags.runnerId, () => hostname()).slice(0, 128)
-			const work = yield* makeWorkClient({
-				baseUrl,
-				environmentId,
-				runnerId,
-				key,
-			})
-			const machines = yield* dockerMachines({
-				image,
-				environmentId,
-				runnerId,
-			})
-			const stop = yield* Deferred.make<void>()
-			const stdio = yield* Stdio.Stdio
-			const log = (line: string) =>
-				Effect.ignore(
-					Effect.provideService(
-						writeStderrLine(escapeTerminalControlCharacters(line)),
-						Stdio.Stdio,
-						stdio,
-					),
+		Effect.scoped(
+			Effect.gen(function* () {
+				if (flags.capacity < 1 || flags.capacity > 16) {
+					return yield* configError("--capacity must be between 1 and 16.")
+				}
+				if (flags.proxyPort < 0 || flags.proxyPort > 65_535) {
+					return yield* configError("--proxy-port must be between 0 and 65535.")
+				}
+				const environmentId = yield* Schema.decodeEffect(EnvironmentId)(flags.environment).pipe(
+					Effect.mapError(() => configError("--environment must be an environment ID.")),
 				)
-			yield* log(
-				`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image}. Press Ctrl-C to stop.`,
-			)
-			yield* withSigintHandler(
-				() => {
-					Deferred.doneUnsafe(stop, Effect.void)
-					return true
-				},
-				serve({
-					work,
-					machines,
-					capacity: flags.capacity,
-					heartbeatEvery: "10 seconds",
-					retryAfter: "2 seconds",
-					stop: Deferred.await(stop),
-					log,
-				}),
-			)
-			yield* log("Runner stopped; its machines were removed.")
-		}),
+				const root = yield* RootCommand
+				const key = yield* runnerKey
+				const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
+				const image = Option.isSome(flags.image) ? flags.image.value : yield* defaultImage
+				const runnerId = Option.getOrElse(flags.runnerId, () => hostname()).slice(0, 128)
+				const allowedHostsList = flags.unrestrictedEgress
+					? null
+					: Option.isSome(flags.allowedHosts)
+						? flags.allowedHosts.value
+								.split(",")
+								.map((host) => host.trim())
+								.filter((host) => host !== "")
+						: []
+				const proxy = yield* scopedRunnerEgressProxy({
+					baseUrl,
+					environmentId,
+					runnerKey: key,
+					allowedHosts: () => allowedHostsList,
+					host: flags.proxyHost,
+					port: flags.proxyPort,
+					containerHost: flags.containerProxyHost,
+				}).pipe(Effect.mapError((error) => configError(error.message)))
+				const work = yield* makeWorkClient({
+					baseUrl,
+					environmentId,
+					runnerId,
+					key,
+				})
+				const machines = yield* dockerMachines({
+					image,
+					environmentId,
+					runnerId,
+					proxy: {
+						url: proxy.containerUrl,
+						noProxy: "localhost,127.0.0.1",
+						...(Option.isSome(flags.network) ? { network: flags.network.value } : {}),
+					},
+				})
+				const stop = yield* Deferred.make<void>()
+				const stdio = yield* Stdio.Stdio
+				const log = (line: string) =>
+					Effect.ignore(
+						Effect.provideService(
+							writeStderrLine(escapeTerminalControlCharacters(line)),
+							Stdio.Stdio,
+							stdio,
+						),
+					)
+				yield* log(
+					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} (egress proxy ${proxy.url}). Press Ctrl-C to stop.`,
+				)
+				yield* withSigintHandler(
+					() => {
+						Deferred.doneUnsafe(stop, Effect.void)
+						return true
+					},
+					serve({
+						work,
+						machines,
+						capacity: flags.capacity,
+						heartbeatEvery: "10 seconds",
+						retryAfter: "2 seconds",
+						stop: Deferred.await(stop),
+						log,
+					}),
+				)
+				yield* log("Runner stopped; its machines were removed.")
+			}),
+		),
 ).pipe(
 	Command.withDescription(
 		`Run the machines of a self_hosted environment's sessions in Docker on this host. Reads the runner key from ${RUNNER_KEY_ENV}.`,
