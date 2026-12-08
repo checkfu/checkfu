@@ -1,5 +1,5 @@
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
-import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome, AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -790,7 +790,7 @@ const rejectUnusableGraph = () =>
 	})
 
 const testAutomation = Effect.fnUntraced(function* (
-	{ start, nodes, connections, text, trigger }: TestAutomationBody,
+	{ start, nodes, connections, text, trigger, step }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
@@ -801,7 +801,27 @@ const testAutomation = Effect.fnUntraced(function* (
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)
 	yield* checkWorkflowResources(graph, workspaceId)
-	yield* requireJudgment(graph, workspaceId)
+	const inputs: Array<AutomationRunStep> = []
+	if (step === undefined) {
+		yield* requireJudgment(graph, workspaceId)
+	} else {
+		if (!Object.hasOwn(nodes, step.node)) {
+			return yield* reject(400, "Choose an existing workflow step to preview.")
+		}
+		const samples = step.samples ?? {}
+		if (
+			new TextEncoder().encode(JSON.stringify(samples)).length > MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+		) {
+			return yield* reject(400, "The sample step outputs are too large.")
+		}
+		for (const [node, { answer, ...sample }] of Object.entries(samples)) {
+			const source = Object.hasOwn(nodes, node) ? nodes[node] : undefined
+			if (source === undefined || node === step.node) {
+				return yield* reject(400, `Choose another workflow step for sample ${node}.`)
+			}
+			inputs.push({ node, type: source.type, exit: answer ?? null, ...sample })
+		}
+	}
 	if (
 		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
 		MAX_AUTOMATION_DELIVERY_BODY_LENGTH
@@ -837,13 +857,12 @@ const testAutomation = Effect.fnUntraced(function* (
 		code === undefined || preview === undefined
 			? undefined
 			: (id, request) =>
-					Object.keys(request.tools ?? {}).length === 0
-						? code.run({
-								call_id: `${preview.id}/${id}`,
-								workspace_id: workspaceId,
-								request: { ...request, state: preview.values },
-							})
-						: undefined,
+					code.run({
+						call_id: `${preview.id}/${id}`,
+						workspace_id: workspaceId,
+						request: { ...request, state: preview.values },
+					}),
+		step === undefined ? undefined : { node: step.node, inputs },
 	)
 	if (outcome.kind === "failed") {
 		return {
@@ -871,7 +890,11 @@ const testAutomation = Effect.fnUntraced(function* (
 				: {}),
 		}
 	}
-	const prompt = renderStartingMessage(promptText, () => context, outcome.steps)
+	const prompt = renderStartingMessage(
+		promptText,
+		() => context,
+		step === undefined ? outcome.steps : inputs,
+	)
 	return prompt.ok
 		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
 		: {

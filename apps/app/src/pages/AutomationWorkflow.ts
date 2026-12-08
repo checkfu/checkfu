@@ -1,6 +1,10 @@
 import { firstWorkflowConnectionProblem } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
-import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
+import {
+	AutomationStepPreview,
+	AutomationStepSamples,
+	MAX_AUTOMATION_NODE_ID_LENGTH,
+} from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
@@ -259,7 +263,7 @@ const ToolCheck = Schema.Struct({
 	checked: Schema.Finite,
 	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
 })
-const Action = Schema.Literals(["save", "test", "testTools", "useYaml", "showYaml"])
+const Action = Schema.Literals(["save", "test", "testStep", "testTools", "useYaml", "showYaml"])
 const SaveRecovery = Schema.NullOr(Schema.Literals(["signed-out", "scope-changed"]))
 const SavedRevision = Schema.Struct({
 	revision: Schema.Finite,
@@ -340,6 +344,7 @@ const Message = UiSchema.TaggedEnum({
 	Yaml: { text: Schema.String },
 	Connection: { name: Schema.String, url: Schema.NullOr(Schema.String) },
 	Sample: { text: Schema.String },
+	StepSamples: { text: Schema.String },
 	Prompt: { text: Schema.String },
 	ChooseStepKind: { kind: WorkflowStepKind },
 	ChooseStepPosition: { position: Schema.String },
@@ -486,11 +491,24 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 		savedGraph: Schema.String,
 		saveScope: Schema.NullOr(Schema.String),
 		trigger: Sample,
+		step: Schema.optionalKey(AutomationStepPreview),
 	},
 	success: Message,
 }) {
 	static readonly layer = this.toLayer(
-		({ action, id, revision, graph, yaml, prompt, savedPrompt, savedGraph, saveScope, trigger }) =>
+		({
+			action,
+			id,
+			revision,
+			graph,
+			yaml,
+			prompt,
+			savedPrompt,
+			savedGraph,
+			saveScope,
+			trigger,
+			step,
+		}) =>
 			Effect.promise(async (signal) => {
 				try {
 					if (action === "showYaml") {
@@ -504,13 +522,14 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					if (action === "useYaml") {
 						return Message.Decoded({ graph: config })
 					}
-					if (action === "test") {
+					if (action === "test" || action === "testStep") {
 						const result = await workflowApi.test(
 							{
 								...config,
 								automation_id: id,
 								...(prompt.trim() === "" ? {} : { text: prompt }),
 								trigger,
+								...(step === undefined ? {} : { step }),
 							},
 							signal,
 						)
@@ -703,6 +722,7 @@ const triggerFields = (root: Schema.Json) => {
 }
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+const decodeStepSamples = Schema.decodeUnknownSync(Schema.fromJsonString(AutomationStepSamples))
 const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const triggerFieldPicker = (
 	h: Html.H<Message>,
@@ -1622,6 +1642,7 @@ const WorkflowEditorModel = Schema.Struct({
 	leaving: Schema.Boolean,
 	removalReview: Schema.NullOr(RemovalReview),
 	sample: Schema.String,
+	stepSamples: Schema.String,
 	sampleMeta: Sample,
 	preview: Schema.NullOr(Outcome),
 	toolCheck: Schema.NullOr(ToolCheck),
@@ -1705,6 +1726,7 @@ const AutomationWorkflow = Html.component({
 				leaving: false,
 				removalReview: null,
 				sample: "{}",
+				stepSamples: "{}",
 				sampleMeta: { body: null },
 				preview: null,
 				toolCheck: null,
@@ -1832,6 +1854,7 @@ const AutomationWorkflow = Html.component({
 			},
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, preview: null }),
+			StepSamples: ($, { text }) => $.evolve({ stepSamples: text, preview: null }),
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
 			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newStep: null }),
 			ChooseStepPosition: ($, { position }) => $.evolve({ stepInsertPosition: position }),
@@ -2326,7 +2349,7 @@ const AutomationWorkflow = Html.component({
 				}
 				if (
 					$.model.source === null &&
-					(action === "save" || action === "test" || action === "showYaml")
+					(action === "save" || action === "test" || action === "testStep" || action === "showYaml")
 				) {
 					const draft = Object.entries($.model.criterionDrafts).find(([, draft]) =>
 						hasCriterionDraft(draft),
@@ -2341,9 +2364,18 @@ const AutomationWorkflow = Html.component({
 				}
 				try {
 					const trigger =
-						action === "test"
+						action === "test" || action === "testStep"
 							? { ...$.model.sampleMeta, body: decodeSample($.model.sample) }
 							: $.model.sampleMeta
+					const step =
+						action === "testStep"
+							? {
+									node: $.model.selected,
+									...($.model.selected === $.model.graph.start
+										? {}
+										: { samples: decodeStepSamples($.model.stepSamples) }),
+								}
+							: undefined
 					return $.evolve({
 						busy: true,
 						error: null,
@@ -2360,6 +2392,7 @@ const AutomationWorkflow = Html.component({
 							savedGraph: $.model.baseGraph,
 							saveScope: $.model.saveScope,
 							trigger,
+							...(step === undefined ? {} : { step }),
 						}),
 					)
 				} catch (error) {
@@ -3281,7 +3314,24 @@ const AutomationWorkflow = Html.component({
 							"5",
 							true,
 						),
+						model.source === null && model.selected !== graph.start
+							? text(
+									"workflow-step-samples",
+									"Samples from earlier steps (JSON)",
+									model.stepSamples,
+									(text) => Message.StepSamples({ text }),
+									"4",
+									true,
+								)
+							: null,
 						h.div.attrs(sx(styles.row)).children(
+							model.source === null
+								? button(
+										"Preview selected step",
+										Message.Submit({ action: "testStep" }),
+										submitDisabled || missingConnection !== undefined,
+									)
+								: null,
 							button(
 								"Test workflow",
 								Message.Submit({ action: "test" }),

@@ -147,6 +147,20 @@ export const AutomationRunStep = Schema.Struct({
 	.annotate({ identifier: "AutomationRunStep" })
 export type AutomationRunStep = typeof AutomationRunStep.Type
 
+export const AutomationStepSamples = Schema.Record(
+	AutomationNodeId,
+	Schema.Struct({
+		answer: Schema.optionalKey(AutomationNodeId),
+		probability: AutomationRunStep.fields.probability,
+		output: AutomationRunStep.fields.output,
+	}),
+)
+
+export const AutomationStepPreview = Schema.Struct({
+	node: AutomationNodeId,
+	samples: Schema.optionalKey(AutomationStepSamples),
+})
+
 export const AutomationRunStatus = Schema.Literals([
 	"queued",
 	"running",

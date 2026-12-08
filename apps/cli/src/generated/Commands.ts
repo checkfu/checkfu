@@ -3388,6 +3388,14 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "step",
+			flagName: "step",
+			wireName: "step",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "text",
 			flagName: "text",
 			wireName: "text",
@@ -3432,6 +3440,13 @@ const automationsTestCommand = CommandMake(
 			FlagWithDescription("Body field automation_id"),
 			FlagOptional,
 		),
+		step: FlagString("step").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
 		trigger: FlagString("trigger").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
@@ -3442,7 +3457,7 @@ const automationsTestCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsTestCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. (accepts flags and/or JSON/YAML on stdin)",
+		"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

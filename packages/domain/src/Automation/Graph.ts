@@ -1456,7 +1456,9 @@ const renderAction = <R>(
 	}
 	return {
 		summary: { script: request.script, nodes: request.input["nodes"] ?? {} },
-		execute: effects?.code(id, request) ?? previewCode?.(id, request),
+		execute:
+			effects?.code(id, request) ??
+			(Object.keys(tools).length === 0 ? previewCode?.(id, request) : undefined),
 	}
 }
 
@@ -1734,16 +1736,18 @@ export const walkGraph = <R>(
 	graph: AutomationGraph,
 	readContext: () => AutomationTriggerContext,
 	judge: Judge<R>,
-	effects?: AutomationEffects<R>,
+	liveEffects?: AutomationEffects<R>,
 	waitForTerminalAgent = false,
 	previewCode?: WorkflowCodePreview<R>,
+	stepPreview?: { readonly node: string; readonly inputs: ReadonlyArray<AutomationRunStep> },
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
+		const effects = stepPreview === undefined ? liveEffects : undefined
 		let loadedContext: AutomationTriggerContext | undefined
 		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
-		const inputs: Array<AutomationRunStep> = []
-		let at: string | null = graph.start
+		const inputs: Array<AutomationRunStep> = [...(stepPreview?.inputs ?? [])]
+		let at: string | null = stepPreview?.node ?? graph.start
 		let spent = 0
 		let startedAt = 0
 		let visit = 1
@@ -1775,7 +1779,11 @@ export const walkGraph = <R>(
 			stored_output === undefined
 				? append({ ...step, ...trace, output })
 				: append({ ...step, ...trace, stored_output }, output)
-		while (at !== null && spent < MAX_AUTOMATION_RUN_STEPS) {
+		while (
+			at !== null &&
+			spent < MAX_AUTOMATION_RUN_STEPS &&
+			(stepPreview === undefined || steps.length === 0)
+		) {
 			spent += 1
 			const id: string = at
 			visit = (visits.get(id) ?? 0) + 1
@@ -2175,6 +2183,14 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
+				if (stepPreview !== undefined && node.guard !== undefined) {
+					yield* append({ node: id, type: node.type, exit: null })
+					return {
+						kind: "waiting",
+						steps,
+						...(action.preview === undefined ? {} : { action: { node: id, ...action.preview } }),
+					} satisfies GraphOutcome
+				}
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
@@ -2260,6 +2276,10 @@ export const walkGraph = <R>(
 				at = route.target
 				continue
 			}
+			if (stepPreview !== undefined) {
+				yield* append({ node: id, type: "decide", exit: null })
+				return { kind: "waiting", steps } satisfies GraphOutcome
+			}
 			const input = renderTemplate(node.input, context(), inputs)
 			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input, visit))
 			if (Result.isFailure(judged)) {
@@ -2293,6 +2313,9 @@ export const walkGraph = <R>(
 				...(input_tokens === undefined ? {} : { input_tokens }),
 			})
 			at = route.target
+		}
+		if (stepPreview !== undefined && steps.length === 1) {
+			return { kind: "completed", steps } satisfies GraphOutcome
 		}
 		if (at !== null) {
 			if (spent >= MAX_AUTOMATION_RUN_STEPS) {

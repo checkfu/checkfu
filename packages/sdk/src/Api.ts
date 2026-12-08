@@ -16,7 +16,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
-import { AutomationRunIncoming } from "./AutomationRuns.ts"
+import { AutomationRunIncoming, AutomationStepPreview } from "./AutomationRuns.ts"
 import {
 	EndpointWebhookSource,
 	GitHubWebhookEvents,
@@ -2026,6 +2026,10 @@ export const AutomationDecisionCalibration = Schema.Struct({
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
 	automation_id: Schema.optionalKey(AutomationId),
+	step: Schema.optionalKey(AutomationStepPreview).annotate({
+		description:
+			"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.",
+	}),
 	text: Schema.optionalKey(MessageText),
 	trigger: Schema.Struct({
 		type: Schema.optionalKey(
@@ -4753,7 +4757,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Test an automation graph")
 			.annotate(
 				OpenApi.Description,
-				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
+				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

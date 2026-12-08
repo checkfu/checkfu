@@ -501,3 +501,74 @@ it.skipIf(!required && !chrome).each(["committed", "conflicting", "prompt-only"]
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"previews a downstream step in Chrome with an earlier step's sample output",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const automation = await owner.automations.create({
+							name: "Preview receiving receipts",
+							start: "send_receipt",
+							nodes: {
+								send_receipt: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/receipts",
+									then: { out: "finish", error: null },
+								},
+								finish: { type: "end", result: "Received {{nodes.send_receipt.output.reference}}" },
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								await send("Page.navigate", { url: `${origin}/automations` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, `/automations/${automation.id}`)
+								await click("Edit workflow")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const card = document.querySelector('button[title="finish"][aria-pressed]');
+										if (card) { card.click(); return true; }
+										[...document.querySelectorAll('button')].find(button => button.textContent.trim() === "Show map")?.click();
+										return false;
+									})()`),
+									"the selected result step",
+								)
+								await fill(
+									"#workflow-step-samples",
+									JSON.stringify({ send_receipt: { output: { reference: "inventory test" } } }),
+								)
+								await click("Preview selected step")
+								const result = await until(async () => {
+									const content = await evaluate<string | undefined>(
+										`document.querySelector('section[aria-label="Preview result"]')?.textContent`,
+									)
+									return content?.includes("Received inventory test") ? content : undefined
+								}, "the resolved sample result")
+								expect(result).toContain("finish")
+								expect(result).not.toContain("send_receipt")
+								expect((await owner.automations.runs.list(automation.id)).data).toEqual([])
+							}),
+						)
+					})
+				}).pipe(Effect.provideService(IsSupportedAgentModel, () => true)),
+			),
+		)
+	},
+)

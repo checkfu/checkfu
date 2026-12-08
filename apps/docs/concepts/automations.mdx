@@ -258,6 +258,12 @@ Use **Check MCP tools** in the workflow editor to find unavailable tools or cred
 
 The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `checkfu automations test-tools` as JSON or YAML on stdin, to `client.automations.testTools(graph)` in the SDK, or to the `automations_testTools` MCP operation. OpenAPI steps still validate their rendered requests and credentials at execution time.
 
+### Preview one step
+
+Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send.
+
+For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
+
 ## Run and inspect an Automation
 
 Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. If a firing limit delays the run, the next retry appears under upcoming runs and the run records the original scheduled time. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed when you set it has no upcoming firing.
