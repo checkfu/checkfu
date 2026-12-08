@@ -121,6 +121,7 @@ describe("MCP tool projection", () => {
 			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
 			"automations_clearDecisionLabels",
+			"automations_updateSample",
 			"environments_archiveEnvironment",
 			"environments_deleteEnvironment",
 			"environments_deleteRunnerKey",

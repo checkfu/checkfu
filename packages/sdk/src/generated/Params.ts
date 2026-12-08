@@ -88,6 +88,8 @@ export type AutomationTestParams = RequestBody<"automations", "testAutomation">
 export type AutomationTestToolsParams = RequestBody<"automations", "testTools">
 /** Parameters for `automations.update`. */
 export type AutomationUpdateParams = RequestBody<"automations", "update">
+/** Parameters for `automations.updateSample`. */
+export type AutomationUpdateSampleParams = RequestBody<"automations", "updateSample">
 /** Parameters for `automations.runs.list`. */
 export type AutomationRunsListParams = RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>
 /** Parameters for `budgets.create`. */
@@ -294,6 +296,7 @@ export interface ParamsByOperation {
 	readonly "automations.test": AutomationTestParams
 	readonly "automations.testTools": AutomationTestToolsParams
 	readonly "automations.update": AutomationUpdateParams
+	readonly "automations.updateSample": AutomationUpdateSampleParams
 	readonly "automations.runs.list": AutomationRunsListParams
 	readonly "budgets.create": BudgetCreateParams
 	readonly "budgets.list": BudgetListParams

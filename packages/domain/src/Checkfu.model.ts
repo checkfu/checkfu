@@ -31,6 +31,8 @@ import {
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
 import { AutomationState, EraseAutomationState } from "./Automation/AutomationState.aggregate.ts"
+import { AutomationSamplePin } from "./Automation/AutomationSamplePin.aggregate.ts"
+import { UpdateAutomationSamplePinDecision } from "./Automation/UpdateAutomationSamplePin.decision.ts"
 import {
 	AutomationSessionCursors,
 	EraseAutomationSessionCursors,
@@ -176,6 +178,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AutomationRunControl,
 		WorkflowActionDispatch,
 		AutomationState,
+		AutomationSamplePin,
 		AutomationSessionCursors,
 		AutomationDecisionFeedback,
 		Artifact,
@@ -206,6 +209,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		UpdateAutomationWithAgentDecision,
 		UpdateAutomationWithEnvironmentDecision,
 		UpdateAutomationWithoutDefaultsDecision,
+		UpdateAutomationSamplePinDecision,
 		ClaimAutomationSessionCursorsDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,

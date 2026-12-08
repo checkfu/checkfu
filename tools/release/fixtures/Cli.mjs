@@ -748,6 +748,19 @@ const startWorkflow = () =>
 const original = await startWorkflow()
 assert.deepEqual(await startWorkflow(), original)
 assert.equal((await waitForRun(original.id, "waiting", "review")).wait.kind, "approval")
+const sample = await run(["automations", "update-sample", ...workflowId], {
+	revision: 0,
+	run_id: original.id,
+})
+assert.equal(sample.revision, 1)
+assert.equal(sample.sample.run_id, original.id)
+assert.deepEqual(sample.sample.delivery.body, input)
+assert.deepEqual(await run(["automations", "retrieve-sample", ...workflowId]), sample)
+assert.equal(
+	(await run(["automations", "update-sample", ...workflowId], { revision: 1, run_id: null }))
+		.sample,
+	null,
+)
 const originalId = ["--automation-run-id", original.id]
 assert.deepEqual(await run(["automation-runs", "delivery", ...originalId]), {
 	source: "manual",

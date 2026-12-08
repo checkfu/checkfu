@@ -152,6 +152,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["automations.pause", "POST", "/v1/automations/{automation_id}/pause", 0],
 	["automations.resetState", "DELETE", "/v1/automations/{automation_id}/state", 0],
 	["automations.retrieve", "GET", "/v1/automations/{automation_id}", 0],
+	["automations.retrieveSample", "GET", "/v1/automations/{automation_id}/sample", 0],
 	["automations.retrieveState", "GET", "/v1/automations/{automation_id}/state", 0],
 	["automations.retrieveVersion", "GET", "/v1/automations/{automation_id}/versions/{revision}", 0],
 	["automations.run", "POST", "/v1/automations/{automation_id}/run", 2],
@@ -160,6 +161,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["automations.testTools", "POST", "/v1/automations/test_tools", 24],
 	["automations.unpause", "POST", "/v1/automations/{automation_id}/unpause", 0],
 	["automations.update", "POST", "/v1/automations/{automation_id}", 24],
+	["automations.updateSample", "PUT", "/v1/automations/{automation_id}/sample", 24],
 	[
 		"automations.runs.list",
 		"GET",

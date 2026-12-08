@@ -3211,6 +3211,36 @@ const automationsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an automation by ID"))
 
+const automationsRetrieveSampleCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations retrieve-sample",
+	apiGroup: "automations",
+	apiEndpoint: "retrieveSample",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsRetrieveSampleCommand = CommandMake(
+	"retrieve-sample",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRetrieveSampleCommandSpec, flags),
+).pipe(
+	CommandWithDescription("Read the source run and its retained delivery for workflow authoring."),
+)
+
 const automationsRetrieveStateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations retrieve-state",
 	apiGroup: "automations",
@@ -3891,6 +3921,64 @@ const automationsUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const automationsUpdateSampleCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations update-sample",
+	apiGroup: "automations",
+	apiEndpoint: "updateSample",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "runId",
+			flagName: "run-id",
+			wireName: "run_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationsUpdateSampleCommand = CommandMake(
+	"update-sample",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Body field revision"),
+			FlagOptional,
+		),
+		runId: FlagString("run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field run_id"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsUpdateSampleCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -10099,6 +10187,7 @@ export const buildGeneratedResourceCommands = <
 				automationsPauseCommand,
 				automationsResetStateCommand,
 				automationsRetrieveCommand,
+				automationsRetrieveSampleCommand,
 				automationsRetrieveStateCommand,
 				automationsRetrieveVersionCommand,
 				automationsRunCommand,
@@ -10107,6 +10196,7 @@ export const buildGeneratedResourceCommands = <
 				automationsTestToolsCommand,
 				automationsUnpauseCommand,
 				automationsUpdateCommand,
+				automationsUpdateSampleCommand,
 				...(extras?.["automations"] ?? ([] as const)),
 			]),
 		),

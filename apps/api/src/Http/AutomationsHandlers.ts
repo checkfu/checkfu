@@ -103,6 +103,11 @@ import {
 	RunAutomation,
 } from "@checkfu/domain/Automation/RunAutomation.command"
 import type { AutomationFired } from "@checkfu/domain/Automation/RunAutomation.command"
+import { AutomationSamplePin } from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
+import {
+	UpdateAutomationSamplePin,
+	UpdateAutomationSamplePinDecision,
+} from "@checkfu/domain/Automation/UpdateAutomationSamplePin.decision"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import {
 	UPCOMING_FIRINGS,
@@ -543,6 +548,20 @@ const storedSessionInputs = (inputs: AutomationSessionInputs) => {
 	return session_inputs === undefined
 		? reject(400, "The automation's resources and credentials are too long to store.")
 		: Effect.succeed({ session_inputs })
+}
+
+const retainedDelivery = (fired: AutomationFired) => {
+	if (fired.delivery_erased === true) {
+		return undefined
+	}
+	if (fired.delivery !== undefined) {
+		const { body, event } = triggerContext(fired)
+		return { body, source: fired.delivery.source, event }
+	}
+	const incoming = fired.incoming_event
+	return incoming === undefined
+		? undefined
+		: { body: incoming, source: incoming.source, event: incoming.event }
 }
 
 const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
@@ -1022,6 +1041,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const automationVersions = yield* AutomationVersionView
 		const automationRuns = yield* AutomationRunView
 		const controls = yield* AutomationRunControl
+		const samplePins = yield* AutomationSamplePin
+		const sampleUpdates = yield* UpdateAutomationSamplePinDecision
 		const pendingRun = (
 			id: AutomationId,
 			state: { readonly runs: number; readonly reported: number },
@@ -1734,15 +1755,68 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const getDelivery = Effect.fnUntraced(function* (raw: string) {
 			const { fired } = yield* getFiring(raw)
-			if (fired.delivery !== undefined) {
-				const { body, event } = triggerContext(fired)
-				return { body, source: fired.delivery.source, event }
+			return (
+				retainedDelivery(fired) ??
+				(yield* reject(404, `No incoming delivery was recorded for run ${raw}.`))
+			)
+		})
+
+		const retrieveSample = Effect.fnUntraced(function* (id: AutomationId) {
+			yield* committed(id)
+			const pin = yield* samplePins.get(id)
+			const firing =
+				pin.status === "pinned" ? yield* findFiringEntry({ id, run: pin.run }) : undefined
+			const delivery = firing === undefined ? undefined : retainedDelivery(firing.event)
+			return {
+				automation_id: id,
+				revision: pin.revision,
+				sample:
+					pin.status !== "pinned" || delivery === undefined
+						? null
+						: { run_id: automationRunId(id, pin.run), run: pin.run, delivery },
 			}
-			const incoming = fired.incoming_event
-			if (incoming !== undefined) {
-				return { body: incoming, source: incoming.source, event: incoming.event }
+		})
+
+		const updateSample = Effect.fnUntraced(function* (
+			id: AutomationId,
+			revision: number,
+			runId: string | null,
+		) {
+			const workspace_id = yield* CurrentWorkspace
+			const current = yield* currentOf(id)
+			let run: number | null = null
+			if (runId !== null) {
+				const position = automationRunPosition(runId)
+				if (position?.id !== id || position.run > current.runs) {
+					return yield* reject(404, "The sample run was not found in this Automation.")
+				}
+				const { fired } = yield* readFiring(position)
+				if (retainedDelivery(fired) === undefined) {
+					return yield* reject(409, "The sample run has no retained delivery.")
+				}
+				run = position.run
 			}
-			return yield* reject(404, `No incoming delivery was recorded for run ${raw}.`)
+			yield* sampleUpdates
+				.send(
+					new UpdateAutomationSamplePin({
+						automation_id: id,
+						workspace_id,
+						expected_revision: revision,
+						expected_delivery_erasure_revision: current.delivery_erasure_revision ?? 0,
+						run,
+					}),
+				)
+				.pipe(
+					Effect.catchTags({
+						AutomationSamplePinRevisionConflict: () =>
+							reject(409, "The sample changed. Reload the workflow sample."),
+						AutomationReplayDeliveryChanged: () =>
+							reject(409, "Stored deliveries changed before the sample was pinned."),
+						AutomationSampleDeliveryUnavailable: () =>
+							reject(409, "This sample delivery is unavailable."),
+					}),
+				)
+			return yield* retrieveSample(id)
 		})
 
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
@@ -2644,6 +2718,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						},
 					)
 				}).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+			)
+			.handle("retrieveSample", ({ params }) => retrieveSample(params.automation_id).pipe(handled))
+			.handle("updateSample", ({ params, payload }) =>
+				updateSample(params.automation_id, payload.revision, payload.run_id).pipe(handled),
 			)
 			.handle("retrieveState", ({ params }) =>
 				committed(params.automation_id).pipe(

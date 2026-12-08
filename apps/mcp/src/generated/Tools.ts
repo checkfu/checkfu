@@ -7617,6 +7617,37 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_retrieveSample",
+		title: "Read the pinned workflow sample",
+		description: "Read the source run and its retained delivery for workflow authoring.",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/sample",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_retrieveState",
 		title: "Read the saved state of an Automation",
 		description: "Read the saved state of an Automation",
@@ -17422,6 +17453,62 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					],
 				},
 			},
+		},
+	},
+	{
+		name: "automations_updateSample",
+		title: "Pin a run delivery as a workflow sample",
+		description:
+			"Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data.",
+		method: "PUT",
+		path: "/v1/automations/{automation_id}/sample",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						revision: {
+							type: "integer",
+							minimum: 0,
+							maximum: 9007199254740991,
+						},
+						run_id: {
+							anyOf: [
+								{
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								{
+									type: "null",
+								},
+							],
+						},
+					},
+					required: ["revision", "run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
 		},
 	},
 	{

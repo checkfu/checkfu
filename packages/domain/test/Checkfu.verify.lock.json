@@ -1385,6 +1385,22 @@
 			"ConfirmSessionAutomation.OnlyAnOwnedPendingFollowUpCanPublishItsReceipt": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) => {\n\t\t\tif (events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst parent = before.session\n\t\t\tif (parent._tag !== \"Running\" && parent._tag !== \"Idle\") {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\treturn Boolean.every([\n\t\t\t\tbefore.automation.awaiting_session_receipt === true,\n\t\t\t\tbefore.automation.creator_session_id === command.session_id,\n\t\t\t\tbefore.automation.workspace_id === parent.workspace_id,\n\t\t\t\tbefore.automation.status !== \"\",\n\t\t\t\tbefore.automation.status !== \"archived\",\n\t\t\t\t!before.slots.closed,\n\t\t\t\tbefore.slots.slots.includes(command.automation_id),\n\t\t\t\tafter.automation.awaiting_session_receipt === false,\n\t\t\t\tevents.length === 3,\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" && event.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])\n\t\t}"
+			},
+			"AutomationSamplePin.EverySamplePinChangeAdvancesItsRevision": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tafter.revision === before.revision + events.length"
+			},
+			"AutomationSamplePin.ASealedSamplePinStaysSealed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"sealed\" || after.status === \"sealed\""
+			},
+			"UpdateAutomationSamplePin.OnlyTheCurrentWorkspaceRevisionCanChangeASamplePin": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\tBoolean.every([\n\t\t\t\tBoolean.some([\n\t\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\t\tbefore.automation.status === \"paused\",\n\t\t\t\t]),\n\t\t\t\tbefore.automation.workspace_id === command.workspace_id,\n\t\t\t\tbefore.pin.status !== \"sealed\",\n\t\t\t\tbefore.pin.revision === command.expected_revision,\n\t\t\t])"
+			},
+			"UpdateAutomationSamplePin.APinNamesAnAutomationRunAtTheCurrentErasureRevision": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\tcommand.run === null ||\n\t\t\tBoolean.every([\n\t\t\t\tcommand.run <= before.automation.runs,\n\t\t\t\tcommand.expected_delivery_erasure_revision ===\n\t\t\t\t\t(before.automation.delivery_erasure_revision ?? 0),\n\t\t\t])"
 			}
 		}
 	}

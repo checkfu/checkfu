@@ -1,5 +1,9 @@
 import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import {
+	AutomationSamplePin,
+	SealAutomationSamplePin,
+} from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
+import {
 	AutomationSessionCursors,
 	EraseAutomationSessionCursors,
 	SealAutomationSessionCursors,
@@ -22,6 +26,7 @@ interface AutomationStorageErasure {
 
 export const makeAutomationStorageErasure = Effect.gen(function* () {
 	const states = yield* AutomationState
+	const samplePins = yield* AutomationSamplePin
 	const cursors = yield* AutomationSessionCursors
 	const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 
@@ -42,5 +47,6 @@ export const makeAutomationStorageErasure = Effect.gen(function* () {
 			rewriteId,
 		})
 		yield* cursors.rewritten(cursor)
+		yield* samplePins.send(new SealAutomationSamplePin({ automation_id: automationId }))
 	})
 })

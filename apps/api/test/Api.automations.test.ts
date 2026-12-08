@@ -1310,6 +1310,63 @@ it(
 	},
 )
 
+it(
+	"pins a run delivery for authoring and loses access when the delivery is erased",
+	{ timeout: 30_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const graph = { start: "done", nodes: { done: { type: "end" } } }
+				const create = (name: string) =>
+					call<AutomationBody>(apiFetch, "POST", "/v1/automations", { name, ...graph })
+				const workflow = yield* create("Sample mapping")
+				const unrelated = yield* create("Unrelated sample")
+				expect(workflow.status).toBe(201)
+				expect(unrelated.status).toBe(201)
+				const path = `/v1/automations/${workflow.body.id}`
+				const input = { accepted: false, count: 0, entries: [{ name: "example" }] }
+				const firing = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, { input })
+				expect(firing.status).toBe(201)
+				yield* readSettledRun(
+					call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${firing.body.id}`),
+				)
+				const initial = yield* call(apiFetch, "GET", `${path}/sample`)
+				expect(initial).toMatchObject({ status: 200, body: { revision: 0, sample: null } })
+				const request = { revision: 0, run_id: firing.body.id }
+				const pinned = yield* call(apiFetch, "PUT", `${path}/sample`, request)
+				expect(pinned).toMatchObject({
+					status: 200,
+					body: {
+						revision: 1,
+						sample: { run_id: firing.body.id, run: 1, delivery: { source: "manual", body: input } },
+					},
+				})
+				expect(yield* call(apiFetch, "GET", `${path}/sample`)).toEqual(pinned)
+				expect((yield* call(apiFetch, "PUT", `${path}/sample`, request)).status).toBe(409)
+				expect(
+					(yield* call(apiFetch, "PUT", `/v1/automations/${unrelated.body.id}/sample`, request))
+						.status,
+				).toBe(404)
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+					revision: 1,
+					run_count: 1,
+				})
+				expect(
+					(yield* call(apiFetch, "DELETE", `/v1/automation_runs/${firing.body.id}/delivery`))
+						.status,
+				).toBe(200)
+				expect(yield* call(apiFetch, "GET", `${path}/sample`)).toMatchObject({
+					status: 200,
+					body: { revision: 1, sample: null },
+				})
+				expect(
+					(yield* call(apiFetch, "PUT", `${path}/sample`, { revision: 1, run_id: firing.body.id }))
+						.status,
+				).toBe(409)
+			}),
+		),
+)
+
 it("takes the exhausted route of a failed decision in preview and in a saved run", () => {
 	const graph = {
 		start: "decide",
