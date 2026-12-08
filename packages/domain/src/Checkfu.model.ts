@@ -181,7 +181,7 @@ import {
 	PublishWebhookEventsLive,
 } from "./Webhook/PublishWebhookEvents.policy.ts"
 
-export class Checkfu extends Domain.Model("Checkfu", {
+const { aggregates, decisions, views, policies, sagas, projections, rewrites, queries } = {
 	aggregates: [
 		Agent,
 		Environment,
@@ -310,6 +310,32 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		DeleteSession,
 	],
 	queries: [ListResources],
+} as const
+
+type CheckfuModel = ReturnType<
+	typeof Domain.Model<
+		"Checkfu",
+		typeof aggregates,
+		typeof views,
+		typeof policies,
+		typeof projections,
+		readonly [],
+		typeof sagas,
+		typeof queries,
+		typeof decisions
+	>
+>
+
+// Keep the declaration expressed in terms of the members as the model grows.
+const checkfuModel: CheckfuModel = Domain.Model("Checkfu", {
+	aggregates,
+	decisions,
+	views,
+	policies,
+	sagas,
+	projections,
+	rewrites,
+	queries,
 	invariants: {
 		EverySessionReferencesExistingAgentVersion: (m) =>
 			m.SessionView.every((sv) =>
@@ -738,7 +764,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 	eventually: {
 		EveryTurnSettles: (m) => m.Session.every((s) => s.state._tag !== "Running" || s.state.paused),
 	},
-}) {}
+})
+
+export class Checkfu extends checkfuModel {}
 
 export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 	model: Checkfu,
