@@ -397,7 +397,17 @@ jobs:
 
   report:
     name: report main
-    needs: [static, typecheck, test-packages, journeys, domain-proofs, domain-checkfu, workerd-tests, cli-platforms]
+    needs:
+      [
+        static,
+        typecheck,
+        test-packages,
+        journeys,
+        domain-proofs,
+        domain-checkfu,
+        workerd-tests,
+        cli-platforms,
+      ]
     if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
