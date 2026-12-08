@@ -46,6 +46,11 @@ const inferenceRoute = ({ base_url, send }: InferenceRoute, path: string) => ({
 	},
 })
 
+const openRouterChat = inferenceRoute(
+	providers.openrouter.routes["openai-completions"],
+	"/chat/completions",
+)
+
 const routes = {
 	openai: [inferenceRoute(providers.openai.routes["openai-responses"], "/responses")],
 	deepseek: [inferenceRoute(providers.deepseek.routes["anthropic-messages"], "/v1/messages")],
@@ -57,7 +62,7 @@ const routes = {
 		inferenceRoute(providers.openrouter.routes["openai-responses"], "/responses"),
 		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages"),
 		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages?beta=true"),
-		inferenceRoute(providers.openrouter.routes["openai-completions"], "/chat/completions"),
+		openRouterChat,
 	],
 	typesafe: [],
 } as const satisfies Record<
@@ -392,6 +397,19 @@ export const makeProviderCredentials = (
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
+		},
+		dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) => {
+			if (get(id, workspaceId)?.provider !== "openrouter") {
+				return Promise.resolve(new Response(null, { status: 403 }))
+			}
+			const request = new Request(openRouterChat.url, {
+				method: "POST",
+				redirect: "manual",
+				headers: { "content-type": "application/json" },
+				body,
+				signal: AbortSignal.timeout(90_000),
+			})
+			return forwardWithCredential(id, "openrouter", request, openRouterChat.send)
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

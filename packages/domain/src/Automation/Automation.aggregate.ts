@@ -179,6 +179,7 @@ const fired = (
 		scheduled_at: scheduledAt,
 		stateful_scripts: true,
 		stored_outputs: true,
+		workflow_metering: true,
 	})
 
 export const manualAutomationFired = (
@@ -330,6 +331,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				"FirePlatformAutomation",
 				"SettleAutomationPoll",
 				"StartWorkflowChild",
+				"StartParallelWorkflowChild",
 			].some((tag) => tag === command._tag),
 		ScheduledFiringNeedsAnActiveAutomationAndALaterInstant: ({
 			before,

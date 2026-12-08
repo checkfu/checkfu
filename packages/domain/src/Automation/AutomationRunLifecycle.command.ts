@@ -4,6 +4,7 @@ import * as Domain from "@alchemy.run/domain"
 import {
 	AutomationRunStep,
 	AutomationTrigger,
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
 	MAX_AUTOMATION_RUN_STEPS,
 	NonNegativeInt,
 	PositiveInt,
@@ -32,9 +33,39 @@ export class AutomationRunDelegationStarted extends Domain.Event(
 	},
 ) {}
 
+export const ParallelBranchIndex = PositiveInt.check(
+	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_PARALLEL_BRANCHES),
+)
+
+export const ParallelWorkflowChild = Schema.Struct({
+	activity: ResourceId,
+	branch: ParallelBranchIndex,
+	child_run_id: ResourceId,
+})
+export const parallelChildActivity = (position: number, branch: number) =>
+	`parallel/${position}/${branch}`
+
+export class AutomationRunParallelChildStarted extends Domain.Event(
+	"automation_run.parallel_child_started",
+	{
+		position: AutomationStepPosition,
+		...ParallelWorkflowChild.fields,
+	},
+) {}
+
 export class RegisterWorkflowAgent extends Domain.Command("RegisterWorkflowAgent", {
 	input: { run_id: ResourceId, position: AutomationStepPosition, session_id: SessionId },
 	events: [AutomationRunDelegationStarted],
+}) {}
+
+export class AutomationRunChildReleased extends Domain.Event("automation_run.child_released", {
+	child_run_id: ResourceId,
+}) {}
+
+export class ReleaseWorkflowChild extends Domain.Command("ReleaseWorkflowChild", {
+	input: { run_id: ResourceId, child_run_id: ResourceId },
+	events: [AutomationRunChildReleased],
+	rejects: [],
 }) {}
 
 const runFields = { automation_id: AutomationId, trigger: AutomationTrigger } as const

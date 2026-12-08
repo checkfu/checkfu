@@ -38,6 +38,7 @@ export function planWorkflowRemoval(graph: Graph, removed: string, prompt: strin
 			continue
 		}
 		const result = {
+			...graph,
 			start,
 			nodes: Object.fromEntries(
 				Object.entries(graph.nodes)

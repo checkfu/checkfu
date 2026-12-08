@@ -89,10 +89,11 @@ it(
 			}
 			const graph = {
 				start: "echo",
+				connections: { tools: toolUrl },
 				nodes: {
 					echo: {
 						...base,
-						target: { type: "mcp", url: toolUrl, name: "echo" },
+						target: { type: "mcp", url: "connection:tools", name: "echo" },
 						arguments: { text: "{{trigger.body.text}}" },
 						then: { ...base.then, out: "leak" },
 					},
@@ -139,6 +140,7 @@ it(
 				method: "POST",
 				body: {
 					start: "echo",
+					connections: graph.connections,
 					nodes: {
 						echo: { ...graph.nodes.echo, then: { ...base.then, out: "missing" } },
 						missing: {
@@ -199,6 +201,12 @@ it(
 			await expect
 				.poll(() => fetched.map(({ url }) => url), { timeout: 20_000 })
 				.toEqual([`${origin}/large-http`])
+			const invalidUpdate = await api.apiJson<{ readonly error: { readonly message: string } }>(
+				`/v1/automations/${automation.id}`,
+				{ method: "POST", body: { connections: {} } },
+			)
+			expect(invalidUpdate.status).toBe(400)
+			expect(invalidUpdate.body.error.message).toContain('echo: declare the connection "tools".')
 			const history = `/v1/automations/${automation.id}/runs`
 			const detail = `/v1/automation_runs/${queued.body.id}`
 			const expected = { id: queued.body.id, status: "running" }
@@ -253,17 +261,18 @@ it(
 
 			const scripts = {
 				start: "summarize",
+				connections: { tools: toolUrl, rest: origin },
 				nodes: {
 					summarize: {
 						type: "code",
 						tools: {
 							first: {
-								target: { type: "mcp", url: toolUrl, name: "echo" },
+								target: { type: "mcp", url: "connection:tools", name: "echo" },
 								vault_id: vault.id,
 								credential_id: credential.id,
 							},
 							second: {
-								target: { type: "mcp", url: toolUrl, name: "echo" },
+								target: { type: "mcp", url: "connection:tools", name: "echo" },
 								vault_id: vault.id,
 								credential_id: credential.id,
 								idempotent: true,
@@ -274,7 +283,7 @@ it(
 								idempotent: true,
 								target: {
 									type: "openapi",
-									url: origin,
+									url: "connection:rest",
 									operation: {
 										name: "readDetails",
 										description: "Read a larger response.",
@@ -358,6 +367,7 @@ it(
 				steps: [
 					{
 						node: "summarize",
+						tool_calls: 3,
 						output: { fetch: "undefined", require: "undefined", scrubbed: true },
 						script_calls: [
 							{ tool: "first", call: 1 },
@@ -474,8 +484,13 @@ it(
 				result: "Ready",
 				steps: [
 					{ node: "http", exit: "out", attempts: attempted },
-					{ node: "tool", exit: "out", attempts: attempted },
-					{ node: "script", exit: "out", script_calls: [{ tool: "read", attempts: attempted }] },
+					{ node: "tool", exit: "out", attempts: attempted, tool_calls: 1 },
+					{
+						node: "script",
+						exit: "out",
+						tool_calls: 1,
+						script_calls: [{ tool: "read", attempts: attempted }],
+					},
 					{ node: "end" },
 				],
 			})

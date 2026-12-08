@@ -104,7 +104,16 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 				const automation = await checkfu.automations.retrieve(id, signal)
 				const start = automation.start ?? DEFAULT_AUTOMATION_GRAPH.start
 				const nodes = automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes
-				return { ...automation, workflow: describeWorkflow({ start, nodes }) }
+				return {
+					...automation,
+					workflow: describeWorkflow({
+						start,
+						nodes,
+						...(automation.connections === undefined
+							? {}
+							: { connections: automation.connections }),
+					}),
+				}
 			},
 			catch: collectionError,
 		}),

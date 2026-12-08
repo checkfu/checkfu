@@ -1,5 +1,5 @@
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import { AutomationToolNode, OpenApiBaseUrl, OpenApiOperation } from "@checkfu/sdk/Schemas"
+import { AutomationToolNode, OpenApiOperation, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -19,7 +19,7 @@ import {
 
 const Target = Schema.Struct({
 	type: Schema.Literal("openapi"),
-	url: OpenApiBaseUrl,
+	url: Schema.String,
 	operation: Schema.toEncoded(OpenApiOperation),
 })
 type Target = typeof Target.Type
@@ -45,6 +45,7 @@ export const openApiDraftOf = (node: OpenApiNode): OpenApiDraft => ({
 })
 
 const readArguments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const validUrl = Schema.is(WorkflowToolUrl)
 const validNode = Schema.is(Schema.toEncoded(AutomationToolNode))
 
 export function openApiNodeOf(draft: OpenApiDraft): OpenApiNode | undefined {
@@ -237,6 +238,7 @@ export function workflowOpenApiFields<M>(
 ) {
 	const { target, credential } = draft
 	const badArguments = readArguments(draft.arguments)._tag === "None"
+	const badUrl = target !== null && !validUrl(target.url)
 	return [
 		WorkflowOpenApiPicker(h, {
 			key: field,
@@ -252,11 +254,34 @@ export function workflowOpenApiFields<M>(
 		}),
 		target === null
 			? null
+			: Field(
+					h,
+					{
+						id: `${field}-endpoint`,
+						label: "OpenAPI server URL",
+						description:
+							"Use the operation's HTTPS URL or a named connection such as connection:tracker.",
+						...(badUrl ? { error: "Enter a public HTTPS URL or a named connection." } : {}),
+					},
+					(attrs) => [
+						Input(h, { invalid: badUrl })
+							.attrs({ ...attrs, spellcheck: "false" })
+							.disabled(busy)
+							.value(target.url)
+							.on("input", ({ value }) =>
+								edit({ ...draft, target: { ...target, url: value.trim() } }),
+							),
+					],
+				),
+		target === null
+			? null
 			: WorkflowCredentialPicker(h, {
 					key: field,
 					props: {
 						field,
-						url: target.url.replace(/\/+$/u, "") + target.operation.path,
+						url: target.url.startsWith("connection:")
+							? ""
+							: target.url.replace(/\/+$/u, "") + target.operation.path,
 						parameterized: target.operation.parameters.some(
 							({ in: location }) => location !== "header",
 						),

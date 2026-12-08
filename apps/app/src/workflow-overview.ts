@@ -69,6 +69,7 @@ const OverviewNode = Schema.Struct({
 const WorkflowDefinition = Schema.Struct({
 	start: Schema.String,
 	nodes: Schema.Record(Schema.String, Schema.JsonObject),
+	connections: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 export const WorkflowOverview = Schema.Struct({
 	start: Schema.String,

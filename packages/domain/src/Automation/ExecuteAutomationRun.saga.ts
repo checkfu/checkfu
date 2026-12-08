@@ -13,16 +13,24 @@ import { DurableClock, DurableDeferred } from "effect/workflow"
 import {
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+	PositiveInt,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationNode, AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type {
+	AutomationCriteria,
+	AutomationNode,
+	AutomationRunStep,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import { FenceSessionAdmission } from "../Session/ArchiveSession.command.ts"
 import { SendUserInterrupt } from "../Session/SendUserInterrupt.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
-import { criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
+import { MessageText } from "../Session/SessionTypes.ts"
+import { criteriaArtifactRead, criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
 import { AutomationId, automationRunId } from "./Automation.id.ts"
 import {
 	askDecision,
@@ -35,6 +43,7 @@ import {
 	callStoredTool,
 	closeRunExecution,
 	commitScriptState,
+	completeWorkflowModel,
 	executeStatefulCode,
 	executeStoredCode,
 	executeWorkflowCode,
@@ -45,6 +54,7 @@ import {
 	openRunWait,
 	openRunExecution,
 	openWorkflowChild,
+	releaseWorkflowChild,
 	recordRunResult,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
@@ -71,8 +81,12 @@ import {
 	ClaimAutomationSessionCursorsDecision,
 } from "./ClaimAutomationSessionCursors.decision.ts"
 import type { StatefulCodeOutput } from "./AutomationRunActivities.ts"
-import { AutomationRunControl, executionDeadlineReached } from "./AutomationRunControl.aggregate.ts"
-import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
+import {
+	AutomationRunControl,
+	executionDeadlineReached,
+	parallelWorkflowChildren,
+} from "./AutomationRunControl.aggregate.ts"
+import { AutomationRunDeadline, workflowRunDeadlineSeconds } from "./AutomationRunDeadline.ts"
 import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
 import {
 	CloseAutomationRunExecution,
@@ -80,6 +94,8 @@ import {
 	RecordAutomationRunStep,
 	RegisterWorkflowAgent,
 	RequestAutomationRunCancellation,
+	ReleaseWorkflowChild,
+	parallelChildActivity,
 	decodeRecordedStep,
 	encodeRecordedStep,
 } from "./AutomationRunLifecycle.command.ts"
@@ -109,6 +125,8 @@ import { DEFAULT_DECIDE_MODEL, GraphOutcomeCheckpoint, WORKFLOW_DEADLINE } from 
 import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import {
+	StartParallelWorkflowChild,
+	StartParallelWorkflowChildDecision,
 	StartWorkflowChild,
 	StartWorkflowChildDecision,
 	StartWorkflowAgentRevision,
@@ -120,6 +138,7 @@ import {
 	ClaimWorkflowActionDispatch,
 	WorkflowActionDispatch,
 } from "./WorkflowActionDispatch.aggregate.ts"
+import { WorkflowModel, WorkflowModelRefused } from "./WorkflowModel.external.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
 import {
@@ -197,6 +216,11 @@ const cursorLimit = WorkflowResourceRefused.make({
 })
 
 const utf8 = new TextEncoder()
+const criteriaArtifactContent = Schema.is(
+	Schema.Struct({ content: Schema.String, version: PositiveInt }),
+)
+const criteriaRefusal = (error_type: string, message: string) =>
+	JudgmentRefused.make({ error_type, message, unrecoverable: false })
 
 type WorkflowOutputOwner = {
 	readonly workspace_id: WorkspaceId
@@ -218,6 +242,8 @@ const compactRunOutput = (
 
 const runOutputStorage = (outputs: WorkflowOutputs["Service"], owner: WorkflowOutputOwner) => ({
 	compact: (step: string, output: Schema.Json) => compactRunOutput(outputs, owner, step, output),
+	reference: (step: string) =>
+		outputs.find({ ...owner, step }).pipe(Effect.map(({ reference }) => reference)),
 	beforeDispatch: <E, R>(step: string, send: Effect.Effect<Schema.Json, E, R>) =>
 		Effect.gen(function* () {
 			const { reference } = yield* outputs.find({ ...owner, step })
@@ -290,14 +316,16 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
 		const children = yield* StartWorkflowChildDecision
+		const parallelChildren = yield* StartParallelWorkflowChildDecision
 		const revisions = yield* StartWorkflowAgentRevisionDecision
 		const random = yield* SecureRandom.SecureRandom
 		const judgment = yield* resolveAutomationRunJudgment
 		const execution = yield* makeAutomationRunExecution(judgment)
-		const deadline = yield* AutomationRunDeadline
+		const normalDeadline = yield* AutomationRunDeadline
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
+		const model = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowModel))
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const resources = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowResources))
 		const cancelChild = (run_id: string) =>
@@ -636,54 +664,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			)
 		}
 
-		const runChild = Effect.fn(function* (
+		const awaitWorkflowChild = Effect.fn(function* (
 			key: string,
-			workspaceId: WorkspaceId,
-			ancestors: ReadonlyArray<AutomationId>,
 			id: string,
-			request: RenderedAutomationChild,
-			position: number,
-			platform_origin?: PlatformAutomationOrigin,
+			child: string,
+			timeout: number,
+			release: boolean,
 		) {
-			if (
-				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
-				ancestors.includes(request.automation_id) ||
-				platform_origin?.ancestors.includes(request.automation_id)
-			) {
-				return yield* childFailure(
-					"workflow_child_cycle_or_depth",
-					"The child automation would repeat an ancestor or exceed the nesting limit.",
-				)
-			}
-			const child = yield* openWorkflowChild(
-				id,
-				children
-					.send(
-						new StartWorkflowChild({
-							automation_id: request.automation_id,
-							workspace_id: workspaceId,
-							position,
-							delivery: { source: "manual", body: request.body },
-							parent: { run_id: key, activity: id, ancestors },
-							...(platform_origin === undefined ? {} : { platform_origin }),
-						}),
-						{ commandId: `workflow-child/${key}/${id}` },
-					)
-					.pipe(
-						Effect.map(({ events }) => {
-							const firing = events.find((event) => event._tag === "automation.fired")
-							return firing === undefined
-								? null
-								: automationRunId(request.automation_id, firing.run)
-						}),
-					),
-			)
-			if (child === null) {
-				return yield* childFailure(
-					"workflow_child_unavailable",
-					"The child automation could not be started.",
-				)
-			}
 			const outcome = yield* DurableDeferred.raceAll({
 				name: `child-resolution/${id}`,
 				success: Schema.NullOr(AutomationChildOutcome),
@@ -692,13 +679,23 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					DurableDeferred.await(automationChildSignal(id)),
 					DurableClock.sleep({
 						name: `child-timeout/${id}`,
-						duration: request.timeout * 1000,
+						duration: timeout * 1000,
 						inMemoryThreshold: 0,
 					}).pipe(Effect.as(null)),
 				],
 			})
 			if (outcome === null) {
 				yield* stopWorkflowChild(id, cancelChild(child))
+			}
+			if (release) {
+				yield* releaseWorkflowChild(
+					id,
+					controls
+						.send(new ReleaseWorkflowChild({ run_id: key, child_run_id: child }))
+						.pipe(Effect.asVoid),
+				)
+			}
+			if (outcome === null) {
 				return yield* childFailure(
 					"workflow_child_timeout",
 					`Child run ${child} did not finish before the deadline.`,
@@ -711,6 +708,69 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			return { run_id: child, ...outcome }
+		})
+		const startChild = Effect.fn(function* (
+			key: string,
+			workspaceId: WorkspaceId,
+			ancestors: ReadonlyArray<AutomationId>,
+			activity: string,
+			request: RenderedAutomationChild,
+			position: number,
+			platform_origin?: PlatformAutomationOrigin,
+			mode?: "iterate" | { readonly branch: number },
+		) {
+			if (
+				ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
+				ancestors.includes(request.automation_id) ||
+				platform_origin?.ancestors.includes(request.automation_id)
+			) {
+				return yield* childFailure(
+					"workflow_child_cycle_or_depth",
+					"The child automation would repeat an ancestor or exceed the nesting limit.",
+				)
+			}
+			const branch = typeof mode === "object" ? mode.branch : undefined
+			const id = branch === undefined ? activity : parallelChildActivity(position, branch)
+			const input = {
+				automation_id: request.automation_id,
+				workspace_id: workspaceId,
+				position,
+				delivery: { source: "manual", body: request.body },
+				...(platform_origin === undefined ? {} : { platform_origin }),
+			}
+			const options = { commandId: `workflow-child/${key}/${id}` }
+			const start =
+				branch === undefined
+					? children.send(
+							new StartWorkflowChild({
+								...input,
+								parent: { run_id: key, activity: id, ancestors },
+							}),
+							options,
+						)
+					: parallelChildren.send(
+							new StartParallelWorkflowChild({
+								...input,
+								branch,
+								parent: { run_id: key, ancestors },
+							}),
+							options,
+						)
+			const child = yield* openWorkflowChild(
+				id,
+				Effect.gen(function* () {
+					const { events } = yield* start
+					const firing = events.find((event) => event._tag === "automation.fired")
+					return firing === undefined ? null : automationRunId(request.automation_id, firing.run)
+				}),
+			)
+			if (child === null) {
+				return yield* childFailure(
+					"workflow_child_unavailable",
+					"The child automation could not be started.",
+				)
+			}
+			return { join: awaitWorkflowChild(key, id, child, request.timeout, mode === "iterate") }
 		})
 		const prepareWait = Effect.fn(function* (
 			run_id: string,
@@ -815,6 +875,61 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			}
 			return settled
 		})
+		const readCriteriaArtifact = Effect.fnUntraced(function* (
+			key: string,
+			snapshot: AutomationSnapshot,
+			step: string,
+			source: NonNullable<AutomationCriteria["source"]>,
+		) {
+			if (resources === undefined) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_unavailable",
+						"Artifact criteria are unavailable.",
+					),
+				)
+			}
+			if (
+				!Schema.is(ResourceId)(source.artifact_id) ||
+				!Schema.is(MessageText)(source.revision_prompt)
+			) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_invalid",
+						"Render a valid Artifact ID and revision prompt for criteria.",
+					),
+				)
+			}
+			const { exit, output } = yield* resources
+				.execute({
+					workspace_id: snapshot.workspace_id,
+					automation_id: snapshot.id,
+					run_id: key,
+					step,
+					request: criteriaArtifactRead(source),
+				})
+				.pipe(Effect.mapError((failure) => criteriaRefusal(failure.error_type, failure.message)))
+			if (exit !== "out" || !criteriaArtifactContent(output)) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_missing",
+						"The Artifact file for criteria is missing.",
+					),
+				)
+			}
+			if (utf8.encode(output.content).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+				return yield* Effect.fail(
+					criteriaRefusal(
+						"workflow_criteria_artifact_too_large",
+						"The Artifact file for criteria exceeds 64 KiB.",
+					),
+				)
+			}
+			return {
+				state: output.content,
+				artifact: { artifact_id: source.artifact_id, path: source.path, version: output.version },
+			}
+		})
 		const runAgent = Effect.fn(function* (
 			key: string,
 			trigger: AutomationRunTrigger & { readonly state: AutomationSnapshot },
@@ -889,16 +1004,28 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				}
 				const review = interruptibleAction(
 					key,
-					judgment.askMany({
-						automation_id: trigger.source.id,
-						run: trigger.event.run,
-						node: id,
-						model: DEFAULT_DECIDE_MODEL,
-						state: reply.output ?? "",
-						questions: criteriaQuestions(criteria),
-						...(criteria.provider_credential_id === undefined
-							? {}
-							: { provider_credential_id: criteria.provider_credential_id }),
+					Effect.gen(function* () {
+						const { state, ...source } =
+							criteria.source === undefined
+								? { state: reply.output ?? "" }
+								: yield* readCriteriaArtifact(
+										key,
+										trigger.state,
+										`${activity}/criteria/${attempt}`,
+										criteria.source,
+									)
+						const answer = yield* judgment.askMany({
+							automation_id: trigger.source.id,
+							run: trigger.event.run,
+							node: id,
+							model: DEFAULT_DECIDE_MODEL,
+							state,
+							questions: criteriaQuestions(criteria),
+							...(criteria.provider_credential_id === undefined
+								? {}
+								: { provider_credential_id: criteria.provider_credential_id }),
+						})
+						return { ...answer, ...source }
 					}),
 					(failure) => JudgmentRefused.make(failure),
 				)
@@ -938,9 +1065,21 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					} satisfies AutomationAgentResult
 				}
 				const message = [
-					"Revise your previous reply to meet these checks.",
+					criteria.source?.revision_prompt ?? "Revise your previous reply to meet these checks.",
 					...reviewed.revise,
 				].join("\n")
+				if (!Schema.is(MessageText)(message)) {
+					return {
+						...reply,
+						exit: "error",
+						...admitted,
+						criteria: trace,
+						error: {
+							type: "workflow_criteria_revision_invalid",
+							message: "The rendered revision prompt and checks exceed the Session message limit.",
+						},
+					} satisfies AutomationAgentResult
+				}
 				const next = yield* reviseWorkflowAgent(
 					activity,
 					attempt,
@@ -995,6 +1134,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				yield* recordRunResult(execution.execute(trigger))
 				return
 			}
+			const deadline = workflowRunDeadlineSeconds(snapshot.graph, normalDeadline)
 			const mayRun = yield* openRunExecution(
 				Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis
@@ -1039,6 +1179,45 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 											),
 										),
 							}),
+					model: (step, request) =>
+						Effect.gen(function* () {
+							if (model === undefined || storage === undefined) {
+								return yield* Effect.fail(
+									WorkflowModelRefused.make({
+										error_type: "workflow_model_unavailable",
+										message: "Workflow model steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const complete = interruptibleAction(
+								key,
+								model.complete({ workspace_id: snapshot.workspace_id, request }),
+								(failure) => WorkflowModelRefused.make({ ...failure, unrecoverable: false }),
+							)
+							const guarded = dispatchOnce(
+								`${key}/${step}`,
+								complete,
+								WorkflowModelRefused.make({
+									error_type: "workflow_model_outcome_unconfirmed",
+									message:
+										"The model request was already sent and its result could not be confirmed.",
+									unrecoverable: false,
+								}),
+							)
+							const { value, ...usage } = yield* completeWorkflowModel(
+								step,
+								Effect.gen(function* () {
+									const reference = yield* storage.reference(step)
+									if (reference !== null) {
+										return { value: { stored_output: reference } }
+									}
+									const { output, ...usage } = yield* guarded
+									return { value: yield* storage.compact(step, output), ...usage }
+								}),
+							)
+							return { ...(yield* storage.restore(value)), ...usage }
+						}),
 					resource: (node, step, request) =>
 						Effect.gen(function* () {
 							if (resources === undefined || storage === undefined) {
@@ -1164,6 +1343,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							return { exit, ...hydrated }
 						}),
 
+					recordToolCalls: firing.workflow_metering === true,
 					startStep: (position) => startRunStep(position, executionStatus(key)),
 					finishStep: (position, startedAt, step) =>
 						finishRunStep(
@@ -1206,8 +1386,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
-					child: (id, request, position) =>
-						runChild(
+					child: (id, request, position, mode) =>
+						startChild(
 							key,
 							snapshot.workspace_id,
 							[...(firing.parent?.ancestors ?? []), automation_id],
@@ -1215,6 +1395,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							request,
 							position,
 							firing.platform_origin,
+							mode,
 						),
 					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request, storage),
 					code: (id, request) =>
@@ -1263,6 +1444,13 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				yield* stopWorkflowDelegation(
 					Effect.gen(function* () {
 						const { delegation } = yield* controls.get(key)
+						yield* Effect.forEach(
+							parallelWorkflowChildren(delegation),
+							({ child_run_id }) => cancelChild(child_run_id),
+							{
+								discard: true,
+							},
+						)
 						if (delegation?.type === "child") {
 							yield* cancelChild(delegation.run_id)
 						}

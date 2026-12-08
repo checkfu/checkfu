@@ -115,6 +115,22 @@ export function automationTrace<M>(
 								props: { run: navigation.run, position: index + 1, reference: step.stored_output },
 							}),
 					retryTrace(h, step.attempts),
+					step.branch_exits === undefined
+						? null
+						: h.details.children(
+								h.summary.children("Branch outcomes"),
+								h.ul.children(
+									Object.entries(step.branch_exits).map(([branch, exit]) =>
+										h.li.key(branch).children(`${branch} · ${exit}`),
+									),
+								),
+							),
+					step.item_exits === undefined || step.item_exits.length === 0
+						? null
+						: h.details.children(
+								h.summary.children("Item outcomes"),
+								h.ol.children(step.item_exits.map((exit) => h.li.children(exit))),
+							),
 					step.script_calls === undefined
 						? null
 						: h.details.children(
@@ -133,11 +149,18 @@ export function automationTrace<M>(
 									),
 								),
 							),
-					...(step.criteria ?? []).map(({ attempt, checks }) =>
+					...(step.criteria ?? []).map(({ attempt, checks, artifact }) =>
 						h.div
 							.key(String(attempt))
 							.children(
 								h.strong.children(`Attempt ${attempt}`),
+								artifact === undefined
+									? null
+									: h.small
+											.attrs(sx(ui.muted))
+											.children(
+												`${artifact.artifact_id} · ${artifact.path} · Version ${artifact.version}`,
+											),
 								h.ul.children(
 									Object.entries(checks).map(([name, check]) =>
 										h.li
@@ -172,6 +195,9 @@ export function automationTrace<M>(
 					step.input_tokens === undefined
 						? null
 						: h.small.attrs(sx(ui.muted)).children(`${step.input_tokens} input tokens`),
+					step.output_tokens === undefined
+						? null
+						: h.small.attrs(sx(ui.muted)).children(`${step.output_tokens} output tokens`),
 					step.started_at === undefined || step.finished_at === undefined
 						? null
 						: h.small

@@ -2859,6 +2859,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "connections",
+			flagName: "connections",
+			wireName: "connections",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -2974,7 +2982,14 @@ const automationsCreateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connections: FlagString("connections").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -3341,6 +3356,14 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: true,
 	flags: [
 		{
+			propName: "connections",
+			flagName: "connections",
+			wireName: "connections",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "start",
 			flagName: "start",
 			wireName: "start",
@@ -3386,6 +3409,13 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 const automationsTestCommand = CommandMake(
 	"test",
 	{
+		connections: FlagString("connections").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		start: FlagString("start").pipe(
 			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
 			FlagOptional,
@@ -3393,7 +3423,7 @@ const automationsTestCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -3423,6 +3453,14 @@ const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: true,
 	flags: [
 		{
+			propName: "connections",
+			flagName: "connections",
+			wireName: "connections",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "start",
 			flagName: "start",
 			wireName: "start",
@@ -3444,6 +3482,13 @@ const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
 const automationsTestToolsCommand = CommandMake(
 	"test-tools",
 	{
+		connections: FlagString("connections").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		start: FlagString("start").pipe(
 			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
 			FlagOptional,
@@ -3451,7 +3496,7 @@ const automationsTestToolsCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -3640,6 +3685,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "connections",
+			flagName: "connections",
+			wireName: "connections",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -3755,7 +3808,14 @@ const automationsUpdateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connections: FlagString("connections").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

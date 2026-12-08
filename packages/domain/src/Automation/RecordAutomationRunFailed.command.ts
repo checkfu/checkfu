@@ -9,6 +9,7 @@ import {
 	PositiveInt,
 } from "./AutomationTypes.ts"
 import { AutomationRunStepsText } from "./Graph.ts"
+import { optionalRunUsage } from "./AutomationWorkflowUsage.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunParent } from "./WorkflowChild.ts"
 import { AutomationRunReportSettled } from "./AutomationRunLifecycle.command.ts"
@@ -21,6 +22,7 @@ export class AutomationRunFailed extends Domain.Event("automation.run_failed", {
 	agent_version: Schema.NullOr(PositiveInt),
 	error: AutomationRunError,
 	steps: Schema.optionalKey(AutomationRunStepsText),
+	workflow_usage: optionalRunUsage,
 	rerun_of: Schema.optionalKey(PositiveInt),
 	parent: Schema.optionalKey(AutomationRunParent),
 }) {}
@@ -39,6 +41,7 @@ export class RecordAutomationRunFailed extends Domain.Command("RecordAutomationR
 		message: ErrorMessage,
 		unrecoverable: Schema.Boolean,
 		steps: Schema.optionalKey(AutomationRunStepsText),
+		workflow_usage: optionalRunUsage,
 		rerun_of: Schema.optionalKey(PositiveInt),
 		parent: Schema.optionalKey(AutomationRunParent),
 	},

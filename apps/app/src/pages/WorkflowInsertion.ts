@@ -10,6 +10,8 @@ import {
 	eachPaths,
 	httpPaths,
 	toolPaths,
+	modelPaths,
+	parallelPaths,
 	scriptPaths,
 	waitExitLabel,
 	workflowNamedExits,
@@ -34,11 +36,13 @@ export const WorkflowStepKind = Schema.Literals([
 	"approve",
 	"wait",
 	"code",
+	"model",
 	"http",
 	"mcp",
 	"openapi",
 	"each",
 	"run",
+	"parallel",
 	...ResourceStepKind.literals,
 	"agent",
 	"end",
@@ -46,7 +50,19 @@ export const WorkflowStepKind = Schema.Literals([
 type WorkflowStepKind = typeof WorkflowStepKind.Type
 type ConfiguredNode = Extract<
 	Node,
-	{ type: "tool" | "run" | "each" | "memory" | "file" | "artifact" | "sessions" | "message" }
+	{
+		type:
+			| "tool"
+			| "run"
+			| "parallel"
+			| "each"
+			| "model"
+			| "memory"
+			| "file"
+			| "artifact"
+			| "sessions"
+			| "message"
+	}
 >
 type DecisionKind = Extract<WorkflowStepKind, "yes_no" | "choose" | "score">
 
@@ -58,11 +74,13 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	approve: "Approval",
 	wait: "Wait",
 	code: "Script",
+	model: "Model",
 	http: "HTTP request",
 	mcp: "MCP tool",
 	openapi: "OpenAPI operation",
 	each: "For each",
 	run: "Run automation",
+	parallel: "Run in parallel",
 	...resourceStepLabels,
 	agent: "Agent",
 	end: "End with a result",
@@ -107,6 +125,7 @@ const repointSimpleStep = (node: Node, previous: string, next: string): Node => 
 const insertBeforeAgent = (graph: Graph, agent: string, id: string, node: Node) => ({
 	selected: id,
 	graph: {
+		...graph,
 		start: graph.start === agent ? id : graph.start,
 		nodes: {
 			...Object.fromEntries(
@@ -149,8 +168,14 @@ function exitLabel(node: Node, exit: string) {
 	if (node.type === "http") {
 		return httpPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
+	if (node.type === "model") {
+		return modelPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
 	if (node.type === "tool") {
 		return toolPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
+	if (node.type === "parallel") {
+		return parallelPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
 	if (node.type === "run") {
 		return childPaths.find(([key]) => key === exit)?.[1] ?? exit
@@ -209,7 +234,8 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 								node.type === "http" ||
 								node.type === "each" ||
 								node.type === "run" ||
-								node.type === "tool") &&
+								node.type === "tool" ||
+								node.type === "model") &&
 							name === "error" &&
 							target === null
 								? `${source} · ${exitLabel(node, name)} → Fail run`
@@ -372,6 +398,8 @@ function stepForRoute(
 			return configured?.type !== "tool" || configured.target.type !== kind
 				? undefined
 				: { ...configured, then: { out: target, error: null } }
+		case "model":
+		case "parallel":
 		case "run":
 		case "each":
 			return configured?.type !== kind
@@ -412,6 +440,6 @@ export function insertStep(
 	}
 	return {
 		selected: id,
-		graph: { start: placement.kind === "entry" ? id : graph.start, nodes },
+		graph: { ...graph, start: placement.kind === "entry" ? id : graph.start, nodes },
 	}
 }

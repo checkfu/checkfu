@@ -13,10 +13,18 @@ export const criteriaQuestions = (
 
 type Attempt = NonNullable<AutomationRunStep["criteria"]>[number]
 
+export const criteriaArtifactRead = (source: NonNullable<AutomationCriteria["source"]>) => ({
+	type: "artifact" as const,
+	action: "read" as const,
+	artifact_id: source.artifact_id,
+	path: source.path,
+	then: { out: null, missing: null, error: null },
+})
+
 export const criteriaAttempt = (
 	criteria: AutomationCriteria,
 	attempt: number,
-	answer: JudgmentBatchAnswer,
+	answer: JudgmentBatchAnswer & Pick<Attempt, "artifact">,
 ) => {
 	const sure = criteria.sure_at ?? DEFAULT_YES_NO_SURE_AT
 	const checks: Array<readonly [string, Attempt["checks"][string]]> = []
@@ -41,6 +49,7 @@ export const criteriaAttempt = (
 		attempt,
 		checks: Object.fromEntries(checks),
 		...(answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens }),
+		...(answer.artifact === undefined ? {} : { artifact: answer.artifact }),
 	}
 	return { trace, revise }
 }

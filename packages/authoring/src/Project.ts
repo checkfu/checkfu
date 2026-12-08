@@ -41,6 +41,7 @@ type SavedAutomation = Pick<
 	| "metadata"
 	| "start"
 	| "nodes"
+	| "connections"
 	| "platform_triggers"
 	| "polling"
 >
@@ -85,6 +86,7 @@ export const savedAutomationDefinition = ({
 	metadata,
 	start,
 	nodes,
+	connections,
 	platform_triggers,
 	polling,
 }: SavedAutomation) => ({
@@ -106,6 +108,7 @@ export const savedAutomationDefinition = ({
 		...(approvals === "wait" ? { approvals } : {}),
 		...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
+		...(connections === undefined || Object.keys(connections).length === 0 ? {} : { connections }),
 		...unlessEmpty("platform_triggers", platform_triggers),
 		...(polling === undefined ? {} : { polling }),
 	},
@@ -127,6 +130,7 @@ export const automationProjectDefinition = ({
 	metadata,
 	start,
 	nodes,
+	connections,
 	platform_triggers,
 	polling,
 }: CreateAutomationBody) => ({
@@ -173,6 +177,7 @@ export const automationProjectDefinition = ({
 		...(approvals === "wait" ? { approvals } : {}),
 		...(metadata === undefined || Object.keys(metadata).length === 0 ? {} : { metadata }),
 		...unlessDefaultGraph(start, nodes),
+		...(connections === undefined || Object.keys(connections).length === 0 ? {} : { connections }),
 		...unlessEmpty("platform_triggers", platform_triggers),
 		...(polling === undefined || polling === null ? {} : { polling }),
 	},

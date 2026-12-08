@@ -1,5 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
-import { MAX_AUTOMATION_RUN_STEPS, ResourceId } from "@checkfu/sdk/Schemas"
+import {
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
+	MAX_AUTOMATION_RUN_STEPS,
+	MAX_IDENTIFIER_LENGTH,
+	ResourceId,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as DateTime from "effect/DateTime"
 import * as Struct from "effect/Struct"
@@ -7,19 +12,23 @@ import {
 	AutomationDelegation,
 	AutomationExecutionStop,
 	AutomationRunCancellationRequested,
+	AutomationRunChildReleased,
 	AutomationRunDelegationStarted,
 	AutomationRunExecutionClosed,
 	AutomationRunExecutionOpened,
 	AutomationRunExecutionQueued,
+	AutomationRunParallelChildStarted,
 	AutomationRunReport,
 	AutomationRunReportRouted,
 	AutomationRunReportSettled,
 	AutomationRunStepRecorded,
 	CloseAutomationRunExecution,
 	OpenAutomationRunExecution,
+	ParallelWorkflowChild,
 	QueueAutomationRunExecution,
 	RecordAutomationRunStep,
 	RegisterWorkflowAgent,
+	ReleaseWorkflowChild,
 	RequestAutomationRunCancellation,
 } from "./AutomationRunLifecycle.command.ts"
 import {
@@ -31,6 +40,50 @@ import {
 	ResolveAutomationRunWait,
 } from "./AutomationRunWait.command.ts"
 
+const EarlierParallelOwner = Schema.Struct({
+	activity: Schema.String.check(Schema.isMaxLength(MAX_IDENTIFIER_LENGTH)),
+	branch: Schema.Int.check(
+		Schema.isGreaterThanOrEqualTo(0),
+		Schema.isLessThanOrEqualTo(MAX_AUTOMATION_PARALLEL_BRANCHES),
+	),
+	child_run_id: Schema.String.check(Schema.isMaxLength(MAX_IDENTIFIER_LENGTH)),
+})
+
+const emptyParallelOwner = { activity: "", branch: 0, child_run_id: "" }
+const emptyEarlierParallelOwners = [
+	emptyParallelOwner,
+	emptyParallelOwner,
+	emptyParallelOwner,
+	emptyParallelOwner,
+	emptyParallelOwner,
+	emptyParallelOwner,
+	emptyParallelOwner,
+] as const
+
+const ParallelWorkflowDelegation = Schema.Struct({
+	type: Schema.Literal("parallel"),
+	latest: ParallelWorkflowChild,
+	earlier: Schema.Tuple([
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+		EarlierParallelOwner,
+	]),
+})
+const WorkflowDelegation = Schema.Union([
+	...AutomationDelegation.members,
+	ParallelWorkflowDelegation,
+])
+export type WorkflowDelegation = typeof WorkflowDelegation.Type
+
+export const parallelWorkflowChildren = (delegation: WorkflowDelegation | undefined) =>
+	delegation?.type === "parallel"
+		? [...delegation.earlier.filter(({ branch }) => branch !== 0), delegation.latest]
+		: []
+
 const AutomationRunControlState = Schema.Struct({
 	report: Schema.optionalKey(AutomationRunReport),
 	wait: Schema.NullOr(AutomationWait),
@@ -39,7 +92,7 @@ const AutomationRunControlState = Schema.Struct({
 	queued: Schema.optionalKey(Schema.Literal(true)),
 	cancellation_requested: Schema.optionalKey(Schema.Literal(true)),
 	stop: Schema.optionalKey(AutomationExecutionStop),
-	delegation: Schema.optionalKey(AutomationDelegation),
+	delegation: Schema.optionalKey(WorkflowDelegation),
 	step_count: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(0),
@@ -47,6 +100,12 @@ const AutomationRunControlState = Schema.Struct({
 		),
 	),
 })
+
+const canReleaseChild = (state: typeof AutomationRunControlState.Type, child: string) =>
+	state.stop === undefined &&
+	state.cancellation_requested !== true &&
+	state.delegation?.type === "child" &&
+	state.delegation.run_id === child
 
 export const executionDeadlineReached = (deadline: number | undefined, now: number): boolean =>
 	deadline !== undefined && now >= deadline
@@ -75,8 +134,13 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		CloseAutomationRunExecution,
 		RecordAutomationRunStep,
 		RegisterWorkflowAgent,
+		ReleaseWorkflowChild,
 	],
-	events: [AutomationRunReportRouted, AutomationRunReportSettled],
+	events: [
+		AutomationRunReportRouted,
+		AutomationRunReportSettled,
+		AutomationRunParallelChildStarted,
+	],
 	keyOf: (command) => command.run_id,
 	invariants: {
 		ResolutionNamesAnOpenedWait: (state) => state.resolution === null || state.wait !== null,
@@ -117,6 +181,12 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
 		ClosedRunsKeepTheirDelegation: ({ before, after }) =>
 			before.stop === undefined || before.delegation === after.delegation,
+		AChildReleaseMatchesTheActiveDelegation: ({ before, events }) =>
+			events.every(
+				(event) =>
+					event._tag !== "automation_run.child_released" ||
+					canReleaseChild(before, event.child_run_id),
+			),
 	},
 	decide: {
 		QueueAutomationRunExecution: (state, command) =>
@@ -144,6 +214,10 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 							delegation: { type: "agent", session_id, turn: 1 },
 						}),
 					]
+				: [],
+		ReleaseWorkflowChild: (state, { child_run_id }) =>
+			canReleaseChild(state, child_run_id)
+				? [new AutomationRunChildReleased({ child_run_id })]
 				: [],
 		OpenAutomationRunExecution: (state, cmd) =>
 			state.execution_deadline !== undefined || state.stop !== undefined
@@ -259,6 +333,29 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			step_count: position,
 		}),
 		"automation_run.delegation_started": (state, { delegation }) => ({ ...state, delegation }),
+		"automation_run.parallel_child_started": (state, { activity, branch, child_run_id }) => {
+			const previous = state.delegation
+			return {
+				...state,
+				delegation: {
+					type: "parallel" as const,
+					latest: { activity, branch, child_run_id },
+					earlier:
+						previous?.type !== "parallel"
+							? emptyEarlierParallelOwners
+							: ([
+									previous.earlier[1],
+									previous.earlier[2],
+									previous.earlier[3],
+									previous.earlier[4],
+									previous.earlier[5],
+									previous.earlier[6],
+									previous.latest,
+								] as const),
+				},
+			}
+		},
+		"automation_run.child_released": (state) => Struct.omit(state, ["delegation"]),
 		"automation_run.wait_opened": (state, { wait }) => ({ ...state, wait, resolution: null }),
 		"automation_run.wait_resolved": (state, { resolution }) => ({ ...state, resolution }),
 		"automation_run.report_routed": (state) => ({ ...state, report: "routed" as const }),

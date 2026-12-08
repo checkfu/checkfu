@@ -21,6 +21,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type {
+	AutomationChildBranch,
 	AutomationComparison,
 	AutomationCondition,
 	AutomationGuard,
@@ -28,6 +29,7 @@ import type {
 	AutomationId,
 	AutomationNode,
 	AutomationQuestion,
+	AutomationResourceAction,
 	AutomationScriptCall,
 	AutomationActionAttempt,
 	SessionId,
@@ -40,6 +42,8 @@ import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import type { AutomationStepStart } from "./AutomationRunActivities.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
+import type { WorkflowModelRequest } from "./WorkflowModel.external.ts"
+import { isWorkflowOutputSchema } from "./WorkflowModelSchema.ts"
 import { branchExits, followRepeat, nodeVisitKey, repeatExits } from "./WorkflowLoop.ts"
 
 export { AutomationGraph, AutomationRunStep }
@@ -436,13 +440,18 @@ const argumentTemplates = (value: Json): ReadonlyArray<string> => {
 
 type EachNode = Extract<AutomationNode, { readonly type: "each" }>
 type ActionNode = EachNode["do"]
+type ResourceNode = AutomationResourceNode | AutomationResourceAction
 
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	if (node.type === "wait" || node.type === "code") {
 		return []
 	}
 	if (node.type === "agent") {
-		return node.prompt === undefined ? [] : [node.prompt]
+		const source = node.criteria?.source
+		return [
+			...(node.prompt === undefined ? [] : [node.prompt]),
+			...(source === undefined ? [] : [source.artifact_id, source.path, source.revision_prompt]),
+		]
 	}
 	if (node.type === "end") {
 		return node.result === undefined ? [] : [node.result]
@@ -450,8 +459,14 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "each") {
 		return [node.items, ...templatesOf(node.do)]
 	}
+	if (node.type === "model") {
+		return [node.prompt]
+	}
 	if (node.type === "run") {
 		return argumentTemplates(node.input ?? null)
+	}
+	if (node.type === "parallel") {
+		return Object.values(node.branches).flatMap(({ input }) => argumentTemplates(input ?? null))
 	}
 	if (node.type === "tool") {
 		return argumentTemplates(node.arguments)
@@ -612,13 +627,68 @@ export const isWorkflowListReference = (template: string): boolean => {
 	return parts?.length === 1 && parts[0]?.kind === "reference"
 }
 
+const connectionPrefix = "connection:"
+
+export const resolveWorkflowToolUrl = (
+	url: string,
+	connections: AutomationGraph["connections"],
+) => {
+	if (!url.startsWith(connectionPrefix)) {
+		return url
+	}
+	const name = url.slice(connectionPrefix.length)
+	return connections !== undefined && Object.hasOwn(connections, name)
+		? connections[name]
+		: undefined
+}
+
+const connectionProblems = (
+	id: string,
+	node: typeof AutomationNode.Encoded,
+	connections: AutomationGraph["connections"],
+) => {
+	const action = node.type === "each" ? node.do : node
+	const problem = (label: string, url: string) =>
+		resolveWorkflowToolUrl(url, connections) === undefined
+			? [`${label}: declare the connection "${url.slice(connectionPrefix.length)}".`]
+			: []
+	if (action.type === "tool") {
+		return problem(id, action.target.url)
+	}
+	return action.type === "code"
+		? Object.entries(action.tools ?? {}).flatMap(([name, { target }]) =>
+				problem(`${id}.${name}`, target.url),
+			)
+		: []
+}
+
+export const firstWorkflowConnectionProblem = ({
+	nodes,
+	connections,
+}: typeof AutomationGraph.Encoded) => {
+	for (const [id, node] of Object.entries(nodes)) {
+		const issue = connectionProblems(id, node, connections)[0]
+		if (issue !== undefined) {
+			return issue
+		}
+	}
+	return undefined
+}
+
 const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
 	if (node.type !== "each") {
 		return []
 	}
-	return isWorkflowListReference(node.items)
-		? httpProblems(id, node.do)
-		: [`${id}: items must be a single reference to a list.`]
+	if (!isWorkflowListReference(node.items)) {
+		return [`${id}: items must be a single reference to a list.`]
+	}
+	if (node.do.type === "sessions" && (node.concurrency ?? 1) !== 1) {
+		return [`${id}: list Sessions with a concurrency of 1 to advance their cursor in order.`]
+	}
+	if (node.do.type === "run" && (node.concurrency ?? 1) !== 1) {
+		return [`${id}: run each child with a concurrency of 1.`]
+	}
+	return [...httpProblems(id, node.do), ...resourceProblems(id, node.do)]
 }
 
 const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
@@ -694,6 +764,14 @@ const agentProblems = (id: string, node: AutomationNode): ReadonlyArray<string> 
 	if (node.criteria !== undefined && node.then?.not_met === undefined) {
 		return [`${id}: wire the "not_met" exit when using criteria.`]
 	}
+	const source = node.criteria?.source
+	if (
+		source !== undefined &&
+		!hasWorkflowTemplateReference(source.path) &&
+		!Schema.is(ArtifactPath)(source.path)
+	) {
+		return [`${id}: use a criteria path relative to the Artifact root.`]
+	}
 	return node.criteria === undefined && node.then?.not_met !== undefined
 		? [`${id}: the "not_met" exit requires criteria.`]
 		: []
@@ -762,7 +840,7 @@ const agentDefaultProblems = (
 					: []),
 			]
 
-const resourceProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+const resourceProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
 		if (!hasWorkflowTemplateReference(value) && !valid(value)) {
@@ -814,6 +892,12 @@ export const graphProblems = (
 			...decideProblems(id, node),
 			...httpProblems(id, node),
 			...eachProblems(id, node),
+			...connectionProblems(id, node, graph.connections),
+			...(node.type === "model" &&
+			node.output_schema !== undefined &&
+			!isWorkflowOutputSchema(node.output_schema)
+				? [`${id}: give a closed JSON output schema with required properties.`]
+				: []),
 			...scriptProblems(id, node),
 			...retryProblems(id, node),
 			...guardProblems(id, node),
@@ -1026,6 +1110,7 @@ export interface AutomationAgentResult {
 
 type WorkflowActionResult = WorkflowCodeOutput & {
 	readonly stored_output?: NonNullable<AutomationRunStep["stored_output"]>
+	readonly item_exits?: NonNullable<AutomationRunStep["item_exits"]>
 }
 
 type ResourceExit = "out" | "missing" | "conflict" | "none"
@@ -1034,7 +1119,9 @@ type ResourceResult = WorkflowActionResult & { readonly exit: ResourceExit }
 export const hasWorkflowTemplateReference = (value: string): boolean =>
 	(parseTemplate(value) ?? []).some((part) => part.kind === "reference")
 
-export const isWorkflowResource = (node: AutomationNode): node is AutomationResourceNode =>
+export const isWorkflowResource = <Node extends AutomationNode | ActionNode>(
+	node: Node,
+): node is Extract<Node, { readonly type: ResourceNode["type"] }> =>
 	node.type === "memory" ||
 	node.type === "file" ||
 	node.type === "artifact" ||
@@ -1043,7 +1130,7 @@ export const isWorkflowResource = (node: AutomationNode): node is AutomationReso
 
 const decodeResourceNode = Schema.decodeUnknownOption(AutomationResourceNode)
 
-const renderResource = (node: AutomationResourceNode, render: (value: string) => string) => {
+const renderResource = (node: ResourceNode, render: (value: string) => string) => {
 	switch (node.type) {
 		case "memory": {
 			const path = render(node.path)
@@ -1099,6 +1186,15 @@ export interface AutomationEffects<R> {
 		step: string,
 		node: AutomationResourceNode,
 	) => Effect.Effect<ResourceResult, JudgmentFailure, R>
+	readonly model?: (
+		id: string,
+		request: WorkflowModelRequest,
+	) => Effect.Effect<
+		WorkflowActionResult & Pick<AutomationRunStep, "input_tokens" | "output_tokens">,
+		JudgmentFailure,
+		R
+	>
+	readonly recordToolCalls?: boolean
 	readonly storeOutput?: (
 		id: string,
 		output: Json,
@@ -1136,7 +1232,8 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationChild,
 		position: number,
-	) => Effect.Effect<Json, JudgmentFailure, R>
+		mode?: "iterate" | { readonly branch: number },
+	) => Effect.Effect<{ readonly join: Effect.Effect<Json, JudgmentFailure, R> }, JudgmentFailure, R>
 }
 
 const mapArgument = (value: Json, render: (text: string) => Json): Json => {
@@ -1233,7 +1330,21 @@ const checkGuard = <R>(
 		}
 	})
 
-type WorkflowActionFailure = JudgmentFailure & Pick<WorkflowCodeOutput, "script_calls" | "attempts">
+type WorkflowActionFailure = JudgmentFailure &
+	Pick<WorkflowActionResult, "script_calls" | "attempts" | "item_exits">
+type EachItemResult = WorkflowActionResult & { readonly resource_exit?: ResourceExit }
+
+const invalidResourceInput = {
+	error_type: "workflow_resource_input_invalid",
+	message: "The rendered resource step inputs are invalid.",
+	unrecoverable: false,
+} satisfies JudgmentFailure
+
+const unavailableAction = {
+	error_type: "workflow_action_unavailable",
+	message: "The workflow action is unavailable.",
+	unrecoverable: false,
+} satisfies JudgmentFailure
 
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
@@ -1245,12 +1356,20 @@ export type WorkflowCodePreview<R> = (
 	request: WorkflowCodeRequest,
 ) => Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 
+const missingConnection = (reference: string) =>
+	Effect.fail({
+		error_type: "workflow_connection_missing",
+		message: `The workflow could not resolve ${reference}.`,
+		unrecoverable: false,
+	})
+
 const renderAction = <R>(
 	id: string,
-	node: ActionNode | Extract<AutomationNode, { type: "http" | "tool" | "code" }>,
+	node: Extract<AutomationNode | ActionNode, { type: "http" | "tool" | "code" }>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
+	connections: AutomationGraph["connections"],
 	previewCode?: WorkflowCodePreview<R>,
 ): RenderedAutomationAction<R> => {
 	if (node.type === "http") {
@@ -1275,7 +1394,11 @@ const renderAction = <R>(
 	}
 	if (node.type === "tool") {
 		const args = mapArguments(node.arguments, (text) => resolveTemplate(text, context, steps))
-		const target = node.target
+		const url = resolveWorkflowToolUrl(node.target.url, connections)
+		if (url === undefined) {
+			return { summary: {}, execute: missingConnection(node.target.url) }
+		}
+		const target = { ...node.target, url }
 		return {
 			summary: {
 				url: target.url,
@@ -1292,10 +1415,18 @@ const renderAction = <R>(
 			}),
 		}
 	}
+	const tools: Record<string, NonNullable<WorkflowCodeRequest["tools"]>[string]> = {}
+	for (const [name, tool] of Object.entries(node.tools ?? {})) {
+		const url = resolveWorkflowToolUrl(tool.target.url, connections)
+		if (url === undefined) {
+			return { summary: {}, execute: missingConnection(tool.target.url) }
+		}
+		tools[name] = { ...tool, target: { ...tool.target, url } }
+	}
 	const request: WorkflowCodeRequest = {
 		script: node.script,
 		timeout: node.timeout ?? 5,
-		...(node.tools === undefined ? {} : { tools: node.tools }),
+		...(node.tools === undefined ? {} : { tools }),
 		...(node.max_calls === undefined ? {} : { max_calls: node.max_calls }),
 		input: {
 			trigger: { ...context },
@@ -1317,35 +1448,108 @@ const renderAction = <R>(
 	}
 }
 
+const startChildAction = <R>(
+	activity: string,
+	node: typeof AutomationChildBranch.Type,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+	position: number,
+	mode?: "iterate" | { readonly branch: number },
+) => {
+	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
+	const body = JSON.stringify(input)
+	return utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+		? effects?.child(
+				activity,
+				{ automation_id: node.automation_id, body, timeout: node.timeout ?? 86_400 },
+				position,
+				mode,
+			)
+		: Effect.fail({
+				error_type: "workflow_child_input_too_large",
+				message: "The child automation input is too large.",
+				unrecoverable: false,
+			} satisfies JudgmentFailure)
+}
+
+const childAction = <R>(
+	activity: string,
+	node: typeof AutomationChildBranch.Type,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+	position: number,
+	mode?: "iterate",
+) =>
+	startChildAction(activity, node, delivery, steps, effects, position, mode)?.pipe(
+		Effect.flatMap(({ join }) => join),
+	)
+
 const runEach = <R>(
+	nodeId: string,
 	id: string,
 	node: EachNode,
 	items: ReadonlyArray<Json>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R>,
-) =>
+	connections: AutomationGraph["connections"],
+	position: number,
+): Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> =>
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
 			items,
-			(item, index) => {
-				const action = renderAction(
-					`${id}/${index}`,
-					node.do,
-					{ ...context, item, index },
-					steps,
-					effects,
-				)
+			(
+				item,
+				index,
+			): Effect.Effect<Result.Result<EachItemResult, WorkflowActionFailure>, never, R> => {
+				const activity = `${id}/${index}`
+				const delivery = { ...context, item, index }
+				if (isWorkflowResource(node.do)) {
+					const request = Option.getOrUndefined(
+						decodeResourceNode({
+							...renderResource(node.do, (text) => renderTemplate(text, delivery, steps)),
+							then: { out: null, error: null, missing: null, conflict: null, none: null },
+						}),
+					)
+					if (request === undefined) {
+						return Effect.succeed(Result.fail(invalidResourceInput))
+					}
+					return Effect.result(
+						(effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)).pipe(
+							Effect.map(({ exit, output }): EachItemResult => ({
+								output: { exit, output },
+								resource_exit: exit,
+							})),
+						),
+					)
+				}
+				if (node.do.type === "run") {
+					const child = childAction(
+						activity,
+						node.do,
+						delivery,
+						steps,
+						effects,
+						position,
+						"iterate",
+					)
+					return Effect.result(
+						(child ?? Effect.fail(unavailableAction)).pipe(
+							Effect.map((output): EachItemResult => ({ output })),
+						),
+					)
+				}
+				const action = renderAction(activity, node.do, delivery, steps, effects, connections)
 				return Effect.result(
-					action.execute ??
-						Effect.fail<WorkflowActionFailure>({
-							error_type: "workflow_action_unavailable",
-							message: "The workflow action is unavailable.",
-							unrecoverable: false,
-						} satisfies JudgmentFailure),
+					action.execute ?? Effect.fail<WorkflowActionFailure>(unavailableAction),
 				)
 			},
-			{ concurrency: node.concurrency ?? 1 },
+			{
+				concurrency:
+					node.do.type === "sessions" || node.do.type === "run" ? 1 : (node.concurrency ?? 1),
+			},
 		)
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
@@ -1369,6 +1573,15 @@ const runEach = <R>(
 		const trace = {
 			...(calls.length === 0 ? {} : { script_calls: calls }),
 			...(attempts.length === 0 ? {} : { attempts }),
+			...(isWorkflowResource(node.do) || node.do.type === "run"
+				? {
+						item_exits: results.map((result) =>
+							Result.isFailure(result)
+								? ("error" as const)
+								: (result.success.resource_exit ?? "out"),
+						),
+					}
+				: {}),
 		}
 		if (failure !== undefined) {
 			return yield* Effect.fail({ ...failure, ...trace })
@@ -1391,6 +1604,63 @@ const runEach = <R>(
 			...trace,
 			...(stored_output === undefined ? {} : { stored_output }),
 		} satisfies WorkflowActionResult
+	})
+
+const runParallelChildren = <R>(
+	id: string,
+	node: Extract<AutomationNode, { readonly type: "parallel" }>,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R>,
+	position: number,
+) =>
+	Effect.gen(function* () {
+		// Admit branches in declaration order. Every admitted child can run before the join waits.
+		const started = yield* Effect.forEach(Object.entries(node.branches), ([name, branch], index) =>
+			Effect.result(
+				startChildAction(id, branch, context, steps, effects, position, { branch: index + 1 }) ??
+					Effect.fail(unavailableAction),
+			).pipe(Effect.map((result) => ({ name, result }))),
+		)
+		const branches = yield* Effect.forEach(
+			started,
+			({ name, result }) => {
+				const join = Result.isFailure(result) ? Effect.fail(result.failure) : result.success.join
+				return Effect.result(join).pipe(Effect.map((joined) => ({ name, result: joined })))
+			},
+			{ concurrency: "unbounded" },
+		)
+		const branch_exits = Object.fromEntries(
+			branches.map(({ name, result }) => [
+				name,
+				Result.isFailure(result) ? ("error" as const) : ("out" as const),
+			]),
+		)
+		const outputs: ReadonlyArray<readonly [string, Json]> = branches.flatMap(({ name, result }) =>
+			Result.isFailure(result) ? [] : [[name, result.success]],
+		)
+		const failed = branches.find(({ result }) => Result.isFailure(result))?.result
+		if (failed !== undefined && Result.isFailure(failed)) {
+			return yield* Effect.fail({ ...failed.failure, branch_exits })
+		}
+		const output = Object.fromEntries(outputs)
+		if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
+			return yield* Effect.fail({
+				error_type: "workflow_parallel_output_too_large",
+				message: `The combined branch results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
+				unrecoverable: false,
+				branch_exits,
+			})
+		}
+		const storage = yield* Effect.result(effects.storeOutput?.(id, output) ?? Effect.undefined)
+		if (Result.isFailure(storage)) {
+			return yield* Effect.fail({ ...storage.failure, branch_exits })
+		}
+		return {
+			output,
+			branch_exits,
+			...(storage.success === undefined ? {} : { stored_output: storage.success }),
+		}
 	})
 
 const guardAction = <R>(
@@ -1469,7 +1739,15 @@ export const walkGraph = <R>(
 		const repeats = new Map<string, number>()
 		const append = (step: AutomationRunStep, hydrated?: Json) =>
 			Effect.gen(function* () {
-				const traced = visit === 1 ? step : { ...step, visit }
+				const calls =
+					effects?.recordToolCalls === true
+						? (step.tool_calls ?? 0) + (step.script_calls?.length ?? 0)
+						: 0
+				const traced = {
+					...step,
+					...(visit === 1 ? {} : { visit }),
+					...(calls === 0 ? {} : { tool_calls: calls }),
+				}
 				const recorded =
 					effects === undefined
 						? traced
@@ -1507,6 +1785,47 @@ export const walkGraph = <R>(
 				}
 				startedAt = started.at
 			}
+			if (node.type === "model") {
+				if (effects?.model === undefined) {
+					yield* append({ node: id, type: "model", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const result = yield* Effect.result(
+					effects.model(activity, {
+						model: node.model,
+						provider_credential_id: node.provider_credential_id,
+						prompt: renderTemplate(node.prompt, context(), inputs),
+						...(node.output_schema === undefined ? {} : { output_schema: node.output_schema }),
+					}),
+				)
+				if (Result.isSuccess(result)) {
+					const { input_tokens, output_tokens, ...output } = result.success
+					yield* appendOutput(
+						{
+							node: id,
+							type: "model",
+							exit: "out",
+							...(input_tokens === undefined ? {} : { input_tokens }),
+							...(output_tokens === undefined ? {} : { output_tokens }),
+						},
+						output,
+					)
+					at = node.then.out
+				} else {
+					const failure = result.failure
+					yield* append({
+						node: id,
+						type: "model",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
+				continue
+			}
 			if (node.type === "agent") {
 				const exits:
 					| Readonly<Partial<Record<AutomationAgentResult["exit"], string | null>>>
@@ -1515,7 +1834,24 @@ export const walkGraph = <R>(
 					yield* append({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
 				}
-				const reply: AutomationAgentResult = yield* effects.agent(id, node, inputs, visit)
+				const source = node.criteria?.source
+				const render = (text: string) => renderTemplate(text, context(), inputs)
+				const resolved =
+					source === undefined || node.criteria === undefined
+						? node
+						: {
+								...node,
+								criteria: {
+									...node.criteria,
+									source: {
+										...source,
+										artifact_id: render(source.artifact_id),
+										path: render(source.path),
+										revision_prompt: render(source.revision_prompt),
+									},
+								},
+							}
+				const reply: AutomationAgentResult = yield* effects.agent(id, resolved, inputs, visit)
 				const content =
 					reply.output === undefined
 						? undefined
@@ -1654,11 +1990,7 @@ export const walkGraph = <R>(
 				)
 				const result =
 					rendered === undefined
-						? Result.fail({
-								error_type: "workflow_resource_input_invalid",
-								message: "The rendered resource step inputs are invalid.",
-								unrecoverable: false,
-							} satisfies JudgmentFailure)
+						? Result.fail(invalidResourceInput)
 						: yield* Effect.result(effects.resource(id, activity, rendered))
 				if (Result.isFailure(result)) {
 					const failure = result.failure
@@ -1683,6 +2015,7 @@ export const walkGraph = <R>(
 
 			if (node.type === "each") {
 				const items = resolveTemplate(node.items, context(), inputs)
+				let toolCalls = 0
 				const maxItems = node.max_items ?? MAX_AUTOMATION_EACH_ITEMS
 				let failure: WorkflowActionFailure | undefined
 				if (!isList(items) || items.length > maxItems) {
@@ -1702,13 +2035,36 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				} else {
 					spent += items.length
+					toolCalls =
+						node.do.type === "tool" && effects?.recordToolCalls === true ? items.length : 0
 					const output = yield* Effect.result(
 						effects === undefined
-							? Effect.succeed<WorkflowCodeOutput>({ output: [] })
-							: runEach(activity, node, items, context(), inputs, effects),
+							? Effect.succeed<WorkflowActionResult>({ output: [] })
+							: runEach(
+									id,
+									activity,
+									node,
+									items,
+									context(),
+									inputs,
+									effects,
+									graph.connections,
+									steps.length + 1,
+								),
 					)
 					if (Result.isSuccess(output)) {
-						yield* appendOutput({ node: id, type: "each", exit: "out" }, output.success)
+						yield* appendOutput(
+							{
+								node: id,
+								type: "each",
+								exit: "out",
+								...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
+								...(output.success.item_exits === undefined
+									? {}
+									: { item_exits: output.success.item_exits }),
+							},
+							output.success,
+						)
 						at = node.then.out
 						continue
 					}
@@ -1718,8 +2074,10 @@ export const walkGraph = <R>(
 					node: id,
 					type: "each",
 					exit: "error",
+					...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
 					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
 					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
+					...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
 					error: { type: failure.error_type, message: failure.message },
 				})
 				if (node.then.error === null) {
@@ -1728,27 +2086,50 @@ export const walkGraph = <R>(
 				at = node.then.error
 				continue
 			}
-			if (node.type === "run") {
-				const input = mapArgument(node.input ?? null, (text) =>
-					resolveTemplate(text, context(), inputs),
-				)
-				const body = JSON.stringify(input)
-				const child =
-					utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-						? effects?.child(
-								activity,
-								{
-									automation_id: node.automation_id,
-									body,
-									timeout: node.timeout ?? 86_400,
-								},
-								steps.length + 1,
-							)
-						: Effect.fail({
-								error_type: "workflow_child_input_too_large",
-								message: "The child automation input is too large.",
+			if (node.type === "parallel") {
+				if (effects === undefined) {
+					yield* append({ node: id, type: "parallel", exit: null })
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
+				const branchCount = Object.keys(node.branches).length
+				const enoughSteps = spent + branchCount <= MAX_AUTOMATION_RUN_STEPS
+				if (enoughSteps) {
+					spent += branchCount
+				}
+				const result = yield* Effect.result(
+					!enoughSteps
+						? Effect.fail({
+								error_type: "workflow_step_limit",
+								message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
 								unrecoverable: false,
-							} satisfies JudgmentFailure)
+								branch_exits: {},
+							})
+						: runParallelChildren(activity, node, context(), inputs, effects, steps.length + 1),
+				)
+				if (Result.isSuccess(result)) {
+					yield* appendOutput(
+						{ node: id, type: "parallel", exit: "out", branch_exits: result.success.branch_exits },
+						result.success,
+					)
+					at = node.then.out
+				} else {
+					const { branch_exits, ...failure } = result.failure
+					yield* append({
+						node: id,
+						type: "parallel",
+						exit: "error",
+						branch_exits,
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
+				continue
+			}
+			if (node.type === "run") {
+				const child = childAction(activity, node, context(), inputs, effects, steps.length + 1)
 				if (child === undefined) {
 					yield* append({ node: id, type: "run", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
@@ -1773,12 +2154,21 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(activity, node, context(), inputs, effects, previewCode)
+				const action = renderAction<R>(
+					activity,
+					node,
+					context(),
+					inputs,
+					effects,
+					graph.connections,
+					previewCode,
+				)
 				const guarded = yield* Effect.result(
 					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
 				)
 				let result: Result.Result<WorkflowActionResult, WorkflowActionFailure>
 				let guard: AutomationRunStep["guard"]
+				let callsTool = false
 				if (Result.isFailure(guarded)) {
 					result = Result.fail(guarded.failure)
 				} else {
@@ -1806,9 +2196,15 @@ export const walkGraph = <R>(
 						})
 						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
+					callsTool = node.type === "tool" && effects?.recordToolCalls === true
 					result = yield* Effect.result(action.execute)
 				}
-				const trace = { node: id, type: node.type, ...(guard === undefined ? {} : { guard }) }
+				const trace = {
+					node: id,
+					type: node.type,
+					...(guard === undefined ? {} : { guard }),
+					...(callsTool ? { tool_calls: 1 } : {}),
+				}
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					yield* append({

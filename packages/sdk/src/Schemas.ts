@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
+import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
@@ -30,6 +31,7 @@ export {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	AutomationNodeId,
 	AutomationRunStep,
+	AutomationCriterionArtifact,
 	AutomationStoredOutput,
 	AutomationScriptCall,
 	AutomationActionAttempt,
@@ -1586,6 +1588,7 @@ export const MAX_AUTOMATION_CODE_LENGTH = 16_384
 export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
 export const MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS = 300
 export const MAX_AUTOMATION_SCRIPT_TOOLS = 16
+export const MAX_AUTOMATION_CONNECTIONS = 16
 export const MAX_AUTOMATION_SCRIPT_CALLS = 16
 export const DEFAULT_AUTOMATION_SCRIPT_CALLS = 8
 export const MAX_AUTOMATION_EACH_SCRIPT_CALLS = 400
@@ -1594,6 +1597,7 @@ export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
+export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
 export const LEGACY_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
 export const MAX_AUTOMATION_RUN_STEPS = 100
@@ -1690,6 +1694,16 @@ export const AutomationGuard = Schema.Struct({
 })
 export type AutomationGuard = typeof AutomationGuard.Type
 
+export const AutomationCriteriaArtifactSource = Schema.Struct({
+	type: Schema.Literal("artifact"),
+	artifact_id: ResourceId,
+	path: AutomationTemplate,
+	revision_prompt: MessageText,
+}).annotate({
+	description:
+		"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
+})
+
 export const AutomationCriteria = Schema.Struct({
 	checks: Schema.Array(
 		Schema.Struct({ name: AutomationNodeId, ask: AutomationQuestionText }),
@@ -1708,6 +1722,7 @@ export const AutomationCriteria = Schema.Struct({
 	on_unsure: Schema.optionalKey(Schema.Literals(["accept", "revise"])),
 	sure_at: Schema.optionalKey(AutomationSureAt),
 	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+	source: Schema.optionalKey(AutomationCriteriaArtifactSource),
 }).annotate({ identifier: "AutomationCriteria" })
 export type AutomationCriteria = typeof AutomationCriteria.Type
 
@@ -1741,17 +1756,31 @@ export const AutomationHttpNode = Schema.Struct({
 }).annotate({ identifier: "AutomationHttpNode" })
 export type AutomationHttpNode = typeof AutomationHttpNode.Type
 
+const McpWorkflowTarget = Schema.Struct({
+	type: Schema.Literal("mcp"),
+	url: OpenApiBaseUrl,
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+})
+const OpenApiWorkflowTarget = Schema.Struct({
+	type: Schema.Literal("openapi"),
+	url: OpenApiBaseUrl,
+	operation: OpenApiOperation,
+})
+
+export const ResolvedAutomationToolTarget = Schema.Union([
+	McpWorkflowTarget,
+	OpenApiWorkflowTarget,
+]).annotate({ identifier: "AutomationToolTarget" })
+export const WorkflowToolUrl = Schema.Union([
+	OpenApiBaseUrl,
+	Schema.String.check(Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u)).annotate({
+		description:
+			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+	}),
+])
 export const AutomationToolTarget = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("mcp"),
-		url: OpenApiBaseUrl,
-		name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("openapi"),
-		url: OpenApiBaseUrl,
-		operation: OpenApiOperation,
-	}),
+	Schema.Struct({ ...McpWorkflowTarget.fields, url: WorkflowToolUrl }),
+	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
 ]).annotate({ identifier: "AutomationToolTarget" })
 
 export const AutomationToolNode = Schema.Struct({
@@ -1783,6 +1812,11 @@ export const AutomationScriptTools = Schema.Record(
 	AutomationScriptToolName,
 	AutomationScriptTool,
 ).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
+export const ResolvedAutomationScriptTools = Schema.Record(
+	AutomationScriptToolName,
+	AutomationScriptTool.mapFields((fields) => ({ ...fields, target: ResolvedAutomationToolTarget })),
+).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
+
 export const AutomationScriptCallLimit = PositiveInt.check(
 	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_CALLS),
 )
@@ -1802,27 +1836,16 @@ const AutomationCodeNode = Schema.Struct({
 	then: AutomationActionExits,
 })
 
-const InlineActionFields = {
-	then: Schema.optionalKey(Schema.Never),
-	guard: Schema.optionalKey(Schema.Never),
-} as const
-
-const AutomationEachNode = Schema.Struct({
-	type: Schema.Literal("each"),
-	items: AutomationTemplate,
-	max_items: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
-	),
-	concurrency: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
-	),
-	do: Schema.Union([
-		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-	]),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({ identifier: "AutomationEachNode" })
+export const AutomationWorkflowUsage = Schema.Struct({
+	metered_runs: NonNegativeInt,
+	steps: NonNegativeInt,
+	tool_calls: NonNegativeInt,
+}).annotate({
+	identifier: "AutomationWorkflowUsage",
+	description:
+		"Recorded steps and workflow tool invocations across settled runs since workflow metering started.",
+})
+export type AutomationWorkflowUsage = typeof AutomationWorkflowUsage.Type
 
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
@@ -2686,22 +2709,84 @@ export const AutomationResourceNode = Schema.Union([
 ])
 export type AutomationResourceNode = typeof AutomationResourceNode.Type
 
+export const AutomationModelNode = Schema.Struct({
+	type: Schema.Literal("model"),
+	model: Schema.String.check(
+		Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
+		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/),
+	),
+	provider_credential_id: ProviderCredentialId,
+	prompt: AutomationTemplate,
+	output_schema: Schema.optionalKey(Schema.JsonObject),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({ identifier: "AutomationModelNode" })
+const InlineActionFields = {
+	then: Schema.optionalKey(Schema.Never),
+	guard: Schema.optionalKey(Schema.Never),
+} as const
+
+export const AutomationResourceAction = AutomationResourceNode.mapMembers(
+	Tuple.map(Schema.fieldsAssign(InlineActionFields)),
+)
+export type AutomationResourceAction = typeof AutomationResourceAction.Type
+
+export const AutomationChildBranch = Schema.Struct({
+	automation_id: AutomationId,
+	input: Schema.optionalKey(Schema.Json),
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
+	),
+})
+const AutomationChildNode = Schema.Struct({
+	type: Schema.Literal("run"),
+	...AutomationChildBranch.fields,
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+})
+
+export const AutomationParallelNode = Schema.Struct({
+	type: Schema.Literal("parallel"),
+	branches: Schema.Record(AutomationNodeId, AutomationChildBranch).check(
+		Schema.isMinProperties(2),
+		Schema.isMaxProperties(MAX_AUTOMATION_PARALLEL_BRANCHES),
+	),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({
+	identifier: "AutomationParallelNode",
+	description: "Start the named child workflows concurrently, then join their outcomes.",
+})
+
+const AutomationEachNode = Schema.Struct({
+	type: Schema.Literal("each"),
+	items: AutomationTemplate,
+	max_items: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
+	),
+	concurrency: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
+	),
+	do: Schema.Union([
+		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		AutomationChildNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
+		...AutomationResourceAction.members,
+	]).annotate({
+		description:
+			"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
+	}),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({ identifier: "AutomationEachNode" })
+
 export const AutomationNode = Schema.Union([
+	AutomationModelNode,
 	AutomationAgentNode,
 	AutomationHttpNode,
 	AutomationToolNode,
 	AutomationCodeNode,
 	AutomationEachNode,
 	...AutomationResourceNode.members,
-	Schema.Struct({
-		type: Schema.Literal("run"),
-		automation_id: AutomationId,
-		input: Schema.optionalKey(Schema.Json),
-		timeout: Schema.optionalKey(
-			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
-		),
-		then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-	}),
+	AutomationChildNode,
+	AutomationParallelNode,
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),
@@ -2759,9 +2844,17 @@ export type AutomationNode = typeof AutomationNode.Type
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
 export type AutomationNodes = typeof AutomationNodes.Type
 
+export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBaseUrl)
+	.check(Schema.isMaxProperties(MAX_AUTOMATION_CONNECTIONS))
+	.annotate({
+		identifier: "AutomationConnections",
+		description: "Named public HTTPS servers used by workflow tools.",
+	})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
+	connections: Schema.optionalKey(AutomationConnections),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 

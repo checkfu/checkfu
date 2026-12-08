@@ -3,13 +3,14 @@ import {
 	AutomationToolNode,
 	ErrorMessage,
 	ErrorType,
+	ResolvedAutomationToolTarget,
 	ResourceId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const WorkflowToolRequest = Schema.Struct({
-	target: AutomationToolNode.fields.target,
+	target: ResolvedAutomationToolTarget,
 	vault_id: ResourceId,
 	credential_id: ResourceId,
 	arguments: Schema.JsonObject,

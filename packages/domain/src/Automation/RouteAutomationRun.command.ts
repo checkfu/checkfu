@@ -4,6 +4,7 @@ import { ErrorMessage, ErrorType, ResourceId } from "../Session/SessionTypes.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
 import { AutomationResultText, AutomationRunStepsText } from "./Graph.ts"
+import { optionalRunUsage } from "./AutomationWorkflowUsage.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
 import { AutomationRunParent } from "./WorkflowChild.ts"
@@ -24,6 +25,7 @@ const runReportFields = {
 	agent_id: Schema.NullOr(ResourceId),
 	agent_version: Schema.NullOr(PositiveInt),
 	steps: AutomationRunStepsText,
+	workflow_usage: optionalRunUsage,
 	rerun_of: Schema.optionalKey(PositiveInt),
 	parent: Schema.optionalKey(AutomationRunParent),
 } as const
@@ -64,6 +66,7 @@ export class RouteAutomationRun extends Domain.Command("RouteAutomationRun", {
 		agent_id: Schema.NullOr(ResourceId),
 		agent_version: Schema.NullOr(PositiveInt),
 		steps: AutomationRunStepsText,
+		workflow_usage: optionalRunUsage,
 		rerun_of: Schema.optionalKey(PositiveInt),
 		parent: Schema.optionalKey(AutomationRunParent),
 		verdict: AutomationRunVerdict,

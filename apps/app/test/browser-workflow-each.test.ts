@@ -2,9 +2,13 @@ import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { Checkfu } from "@checkfu/sdk"
-import { Redacted } from "effect"
+import { Effect, Redacted } from "effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
+import {
+	makeTestServer,
+	TEST_API_KEY as IN_PROCESS_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -284,5 +288,190 @@ it.skipIf(!required && !chrome)(
 				upstream.close((error) => (error === undefined ? resolve() : reject(error)))
 			})
 		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"adds Memory actions and child runs inside For each",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+			signal,
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
+				stack: "AutomationWorkflowFixture",
+				worker: "ApiWorker",
+			},
+		})
+		const sdk = new Checkfu({
+			dangerouslyAllowBrowser: true,
+			baseURL: worker.baseUrl,
+			apiKey: TEST_API_KEY,
+		})
+		try {
+			const [store, automation, child] = await Promise.all([
+				sdk.memoryStores.create({ name: "Reference notes" }),
+				sdk.automations.create({
+					name: "Read the notes",
+					start: "done",
+					nodes: { done: { type: "end" } },
+				}),
+				sdk.automations.create({
+					name: "Read one report name",
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.name}}" } },
+				}),
+			])
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				proxy,
+				(dashboard) =>
+					withChrome(chrome, async (browser) => {
+						const { click, choose, fill } = connectionControls(browser)
+						await browser.send("Page.navigate", {
+							url: `${dashboard}/automations/${automation.id}`,
+						})
+						await enterDashboardKey(browser, TEST_API_KEY)
+						await click("Sign in")
+						await click("Edit workflow")
+						await click("Add step", "summary")
+						await choose("workflow-step-kind", "each")
+						await choose("workflow-step-position", "entry")
+						await choose("workflow-each-add-action", "memory_read")
+						await fill("#workflow-each-add-resource-memory_store_id", store.id)
+						await fill("#workflow-each-add-resource-path", "{{trigger.item.path}}")
+						await click("Insert step")
+						await until(
+							() =>
+								browser.evaluate<boolean>(`(() => {
+							const summary = [...document.querySelectorAll('summary')].find((entry) => entry.textContent.trim() === 'Add step');
+							if (!summary) return false;
+							if (!summary.parentElement.open) summary.click();
+							return summary.parentElement.open;
+						})()`),
+							"opening the add step menu",
+						)
+						await choose("workflow-step-kind", "each")
+						await choose("workflow-step-position", "entry")
+						await choose("workflow-each-add-action", "run")
+						await choose("workflow-each-add-child-automation", child.id)
+						await fill("#workflow-each-add-child-input", '{"name":"{{trigger.item.name}}"}')
+						await click("Insert step")
+						await click("Save workflow")
+						await expect
+							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
+							.toMatchObject({
+								start: "each_2",
+								nodes: {
+									each_2: {
+										type: "each",
+										then: { out: "each_1", error: null },
+										do: {
+											type: "run",
+											automation_id: child.id,
+											input: { name: "{{trigger.item.name}}" },
+										},
+									},
+									each_1: {
+										type: "each",
+										then: { out: "done", error: null },
+										do: {
+											type: "memory",
+											action: "read",
+											memory_store_id: store.id,
+											path: "{{trigger.item.path}}",
+										},
+									},
+								},
+							})
+					}),
+				TEST_API_KEY,
+			)
+		} finally {
+			await sdk.close()
+			await worker.stop()
+		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"creates a parallel join with two named child workflows",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const chromePath = chrome
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const sdk = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: IN_PROCESS_KEY,
+						dangerouslyAllowBrowser: true,
+						fetch: (input, init) => apiFetch(new Request(input, init)),
+					})
+					try {
+						const create = (name: string) =>
+							sdk.automations.create({ name, start: "done", nodes: { done: { type: "end" } } })
+						const parent = await create("Parent")
+						const inventory = await create("Inventory")
+						const shipment = await create("Shipment")
+						await withDashboard(
+							apiFetch,
+							(dashboard) =>
+								withChrome(chromePath, async (browser) => {
+									const { click, choose, fill } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${dashboard}/automations/${parent.id}`,
+									})
+									await enterDashboardKey(browser, IN_PROCESS_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "parallel")
+									await choose("workflow-step-position", "entry")
+									await fill("#workflow-parallel-add-branch-0", "inventory")
+									await choose("workflow-parallel-add-branch-0-automation", inventory.id)
+									await fill(
+										"#workflow-parallel-add-branch-0-input",
+										'{"sku":"{{trigger.body.sku}}"}',
+									)
+									await fill("#workflow-parallel-add-branch-1", "shipment")
+									await choose("workflow-parallel-add-branch-1-automation", shipment.id)
+									await click("Insert step")
+									await click("Save workflow")
+									await expect
+										.poll(() => sdk.automations.retrieve(parent.id), { timeout: 20_000 })
+										.toMatchObject({
+											start: "parallel_1",
+											nodes: {
+												parallel_1: {
+													type: "parallel",
+													then: { out: "done", error: null },
+													branches: {
+														inventory: {
+															automation_id: inventory.id,
+															input: { sku: "{{trigger.body.sku}}" },
+														},
+														shipment: { automation_id: shipment.id },
+													},
+												},
+											},
+										})
+								}),
+							IN_PROCESS_KEY,
+						)
+					} finally {
+						await sdk.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
 	},
 )

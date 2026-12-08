@@ -52,6 +52,7 @@ export class AutomationFired extends Domain.Event("automation.fired", {
 	delivery_erased: Schema.optionalKey(Schema.Literal(true)),
 	stateful_scripts: Schema.optionalKey(Schema.Literal(true)),
 	stored_outputs: Schema.optionalKey(Schema.Literal(true)),
+	workflow_metering: Schema.optionalKey(Schema.Literal(true)),
 	...triggerInput,
 	replay: Schema.optionalKey(AutomationRunReplay),
 	parent: Schema.optionalKey(AutomationRunParent),

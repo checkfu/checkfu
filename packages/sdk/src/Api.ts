@@ -93,6 +93,7 @@ import {
 	FileName,
 	MAX_FILE_BYTES,
 	AutomationId,
+	AutomationConnections,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -103,6 +104,7 @@ import {
 	AutomationRunOutcome,
 	AutomationRunStatus,
 	AutomationRunStep,
+	AutomationWorkflowUsage,
 	DEFAULT_AUTOMATION_GRAPH,
 	AutomationSchedule,
 	CronExpression,
@@ -1335,12 +1337,13 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 )
 
 const automationGraphFields = {
+	connections: Schema.optionalKey(AutomationConnections),
 	start: AutomationNodeId.annotate({
 		description: "Name of the first workflow node. Supply start and nodes together.",
 	}),
 	nodes: AutomationNodes.annotate({
 		description:
-			"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 	}),
 }
 
@@ -1391,6 +1394,7 @@ export const CreateAutomationBody = Schema.Struct({
 	),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	connections: automationGraphFields.connections,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -1466,6 +1470,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	),
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
+	connections: automationGraphFields.connections,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -1904,6 +1909,7 @@ export const AutomationResource = Schema.Struct({
 	nodes: automationGraphFields.nodes.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
+	connections: automationGraphFields.connections,
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	polling: Schema.optionalKey(AutomationPolling),
 	triggers: Schema.optionalKey(
@@ -1926,6 +1932,7 @@ export const AutomationResource = Schema.Struct({
 	run_count: Schema.Int,
 	started_count: Schema.optionalKey(NonNegativeInt),
 	skipped_count: Schema.optionalKey(NonNegativeInt),
+	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
 export type Automation = typeof AutomationResource.Type

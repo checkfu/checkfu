@@ -228,6 +228,7 @@ export const configurationFields = (
 			? {
 					...automationSessionDefaults,
 					...DEFAULT_AUTOMATION_GRAPH,
+					connections: {},
 					platform_triggers: [],
 					polling: null,
 					metadata: {},
@@ -326,34 +327,34 @@ export const automationDependencyIds = (body: {
 		if (action.type === "code") {
 			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
 		}
-		switch (node.type) {
+		switch (action.type) {
 			case "run":
-				return [node.automation_id]
+				return [action.automation_id]
+			case "parallel":
+				return Object.values(action.branches).map(({ automation_id }) => automation_id)
 			case "memory":
-				return [node.memory_store_id]
+				return [action.memory_store_id]
 			case "file":
-				return node.action === "read" ? [node.file_id] : []
+				return action.action === "read" ? [action.file_id] : []
 			case "artifact":
-				return [node.artifact_id]
+				return [action.artifact_id]
 			case "sessions":
-				return [node.agent_id]
+				return [action.agent_id]
 			case "message":
-				return [node.session_id]
+				return [action.session_id]
 			case "agent":
 				return [
-					...(node.agent === undefined ? [] : [node.agent.id]),
-					...(node.environment_id === undefined ? [] : [node.environment_id]),
-					...(node.vault_ids ?? []),
-					...mountedMemoryStores(node.resources),
+					...(action.agent === undefined ? [] : [action.agent.id]),
+					...(action.environment_id === undefined ? [] : [action.environment_id]),
+					...(action.vault_ids ?? []),
+					...mountedMemoryStores(action.resources),
+					...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
 				]
 			case "approve":
-			case "code":
 			case "decide":
-			case "each":
 			case "end":
 			case "http":
 			case "if":
-			case "tool":
 			case "wait":
 			default:
 				return []

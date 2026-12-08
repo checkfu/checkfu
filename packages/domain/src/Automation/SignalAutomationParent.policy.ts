@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import { Automation } from "./Automation.aggregate.ts"
 import { automationRunId } from "./Automation.id.ts"
 import { automationChildSignal } from "./AutomationRunActivities.ts"
-import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
+import { AutomationRunControl, parallelWorkflowChildren } from "./AutomationRunControl.aggregate.ts"
 import { ExecuteAutomationRun } from "./ExecuteAutomationRun.saga.ts"
 import { AutomationRunFailed } from "./RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
@@ -35,10 +35,12 @@ export const SignalAutomationParentLive = SignalAutomationParent.toLayer(
 				return
 			}
 			const { delegation } = yield* controls.get(parent.run_id)
-			if (
-				delegation?.type !== "child" ||
-				delegation.run_id !== automationRunId(source.id, event.run)
-			) {
+			const childRun = automationRunId(source.id, event.run)
+			const ownsChild = delegation?.type === "child" && delegation.run_id === childRun
+			const ownsBranch = parallelWorkflowChildren(delegation).some(
+				({ activity, child_run_id }) => activity === parent.activity && child_run_id === childRun,
+			)
+			if (!ownsChild && !ownsBranch) {
 				return
 			}
 			const signal = (value: AutomationChildOutcome) =>

@@ -34,6 +34,252 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"completes one child run per item and puts the results in order",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const child = await createWorkflow(
+				{
+					name: "Read the report name",
+					start: "done",
+					nodes: { done: { type: "end", result: "{{trigger.body.name}}" } },
+				},
+				signal,
+			)
+			const graph = {
+				start: "read",
+				nodes: {
+					read: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: { type: "run", automation_id: child, input: { name: "{{trigger.item.name}}" } },
+						then: { out: "done", error: null },
+					},
+					done: {
+						type: "end",
+						result: "{{nodes.read.output.0.result}} and {{nodes.read.output.1.result}}",
+					},
+				},
+			} as const
+			const owner = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Separate child workflow workspace" },
+				signal,
+			})
+			const foreign = await apiJson("/v1/automations", {
+				method: "POST",
+				body: { name: "Child outside workspace", ...graph },
+				signal,
+				headers: { [WORKSPACE_HEADER]: owner.body.id, "idempotency-key": crypto.randomUUID() },
+			})
+			expect(foreign).toMatchObject({
+				status: 400,
+				body: {
+					error: { message: "read: choose an available child Automation in this workspace." },
+				},
+			})
+			const items = [{ name: "First report" }, { name: "Second report" }]
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { body: { items } } },
+					signal,
+				}),
+			).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", steps: [{ node: "read", exit: null }] },
+			})
+			const parent = await createWorkflow({ name: "Read several report names", ...graph }, signal)
+			const fired = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${parent}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { items } },
+					signal,
+				},
+			)
+			expect(fired.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${fired.body.id}`, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "First report and Second report",
+						session_id: null,
+						steps: [
+							{
+								node: "read",
+								exit: "out",
+								item_exits: ["out", "out"],
+								output: [
+									{ status: "succeeded", result: "First report" },
+									{ status: "succeeded", result: "Second report" },
+								],
+							},
+							{ node: "done" },
+						],
+					},
+				})
+			expect(await apiJson(`/v1/automations/${child}/runs`, { signal })).toMatchObject({
+				status: 200,
+				body: {
+					data: [
+						{ parent_run_id: fired.body.id, result: "Second report" },
+						{ parent_run_id: fired.body.id, result: "First report" },
+					],
+				},
+			})
+		},
+	)
+
+	it(
+		"iterates over Memory resources in order and refuses a foreign workspace item",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const createStore = (name: string, workspace?: string) =>
+				apiJson<{ readonly id: string }>("/v1/memory_stores", {
+					method: "POST",
+					body: { name },
+					signal,
+					...(workspace === undefined ? {} : { headers: { [WORKSPACE_HEADER]: workspace } }),
+				})
+			const owner = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Another Memory owner" },
+				signal,
+			})
+			const own = await createStore("Checklist")
+			const other = await createStore("Separate checklist", owner.body.id)
+			expect([owner.status, own.status, other.status]).toEqual([201, 201, 201])
+			const entry = await apiJson(`/v1/memory_stores/${own.body.id}/memories`, {
+				method: "POST",
+				body: { path: "/checklist.md", content: "File the report." },
+				signal,
+			})
+			expect(entry.status).toBe(201)
+			const list = {
+				type: "each",
+				items: "{{trigger.body.items}}",
+				concurrency: 2,
+				do: {
+					type: "memory",
+					action: "read",
+					memory_store_id: "{{trigger.item.store}}",
+					path: "{{trigger.item.path}}",
+				},
+				then: { out: "done", error: null },
+			} as const
+			const graph = {
+				start: "read",
+				nodes: {
+					read: list,
+					done: { type: "end", result: "{{nodes.read.output.1.output.content}}" },
+				},
+			} as const
+			const refused = await apiJson("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+				body: {
+					name: "Foreign checklist",
+					...graph,
+					nodes: {
+						...graph.nodes,
+						read: { ...list, do: { ...list.do, memory_store_id: other.body.id } },
+					},
+				},
+				signal,
+			})
+			expect(refused).toMatchObject({
+				status: 400,
+				body: { error: { message: "read: choose an available resource in this workspace." } },
+			})
+			const id = await createWorkflow({ name: "Read a checklist", ...graph }, signal)
+			const missing = { store: own.body.id, path: "/missing.md" }
+			const present = { store: own.body.id, path: "/checklist.md" }
+			const fire = async (items: ReadonlyArray<typeof missing>) => {
+				const queued = await apiJson<{ readonly id: string }>(
+					`/v1/automations/${id}/run_with_input`,
+					{
+						method: "POST",
+						body: { input: { items } },
+						signal,
+					},
+				)
+				expect(queued.status).toBe(201)
+				const read = async () =>
+					(
+						await apiJson<typeof AutomationRunResource.Encoded>(
+							`/v1/automation_runs/${queued.body.id}`,
+							{ signal },
+						)
+					).body
+				await expect
+					.poll(async () => (await read()).status, { timeout: 25_000 })
+					.toMatch(/^(succeeded|failed)$/u)
+				return read()
+			}
+			expect(await fire([missing, present])).toMatchObject({
+				status: "succeeded",
+				result: "File the report.",
+				session_id: null,
+				steps: [
+					{
+						node: "read",
+						exit: "out",
+						item_exits: ["missing", "out"],
+						output: [{ exit: "missing" }, { exit: "out", output: { content: "File the report." } }],
+					},
+					{ node: "done" },
+				],
+			})
+			expect(await fire([missing, { ...present, store: other.body.id }])).toMatchObject({
+				status: "failed",
+				session_id: null,
+				steps: [{ node: "read", exit: "error", item_exits: ["missing", "error"] }],
+			})
+		},
+	)
+
+	it(
+		"honors an explicit approval timeout longer than the normal run deadline",
+		{ timeout: 45_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(workflow("Wait for the long review", reviewGraph), signal)
+			const began = Date.now()
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const get = () =>
+				apiJson<{ readonly status: string; readonly wait?: { readonly expires_at: string } }>(
+					path,
+					{ signal },
+				)
+			await expect
+				.poll(get, { timeout: 20_000 })
+				.toMatchObject({ status: 200, body: { status: "waiting" } })
+			const expires = Date.parse((await get()).body.wait?.expires_at ?? "")
+			const timeout = 2 * DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+			expect(expires).toBeGreaterThanOrEqual(began + timeout)
+			expect(expires).toBeLessThanOrEqual(Date.now() + timeout)
+			expect(
+				await apiJson(`${path}/approval`, {
+					method: "POST",
+					body: { node: "review", resolution: "approved" },
+					signal,
+				}),
+			).toMatchObject({ status: 200 })
+			await expect
+				.poll(get, { timeout: 20_000 })
+				.toMatchObject({ status: 200, body: { status: "succeeded" } })
+		},
+	)
+
+	it(
 		"loads committed script state across runs and discards failed and preview writes",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
@@ -864,7 +1110,7 @@ describe("automation workflows through native Workers", () => {
 						})
 						const approval = await childRun()
 						const expiresAt = Date.parse(approval.body.wait?.expires_at ?? "")
-						const runDeadlineMs = DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS * 1000
+						const runDeadlineMs = reviewGraph.nodes.review.timeout * 1000
 						expect(expiresAt).toBeGreaterThanOrEqual(requestedAt + runDeadlineMs)
 						expect(expiresAt).toBeLessThanOrEqual(Date.now() + runDeadlineMs)
 						expect(

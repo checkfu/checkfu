@@ -1,6 +1,7 @@
 import { isWorkflowListReference } from "@checkfu/domain/Automation/Graph"
 import {
 	AutomationHttpNode,
+	AutomationResourceAction,
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
@@ -16,6 +17,13 @@ import { space } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import {
+	ChildDraft,
+	childDraftOf,
+	childNodeOf,
+	emptyChildDraft,
+	workflowChildFields,
+} from "./WorkflowChildEditor.ts"
 import {
 	allowsHttpBody,
 	httpUrlProblem,
@@ -38,12 +46,29 @@ import {
 } from "./WorkflowOpenApiEditor.ts"
 import { workflowScriptSource } from "./WorkflowScriptSource.ts"
 import { ScriptToolsFields, WorkflowScriptTools } from "./WorkflowScriptTools.ts"
+import {
+	ResourceDraft,
+	ResourceStepKind,
+	emptyResourceDraft,
+	resourceDraftOf,
+	resourceNodeOf,
+	resourceStepKindOf,
+	resourceStepLabels,
+	workflowResourceFields,
+} from "./WorkflowResourceEditor.ts"
 
 type EachNode = Extract<typeof AutomationNode.Encoded, { type: "each" }>
 type Action = EachNode["do"]
 const { then: _then, guard: _guard, headers: _headers, ...httpFields } = AutomationHttpNode.fields
 const HttpAction = Schema.toEncoded(Schema.Struct({ ...httpFields, url: Schema.String }))
-const Kind = Schema.Literals(["code", "http", "mcp", "openapi"])
+const Kind = Schema.Literals([
+	"code",
+	"http",
+	"mcp",
+	"openapi",
+	"run",
+	...ResourceStepKind.literals,
+])
 type Kind = typeof Kind.Type
 
 export const EachDraft = Schema.Struct({
@@ -58,6 +83,8 @@ export const EachDraft = Schema.Struct({
 	headers: Schema.String,
 	mcp: McpDraft,
 	openapi: OpenApiDraft,
+	child: Schema.optionalKey(ChildDraft),
+	resource: Schema.optionalKey(ResourceDraft),
 })
 type EachDraft = typeof EachDraft.Type
 
@@ -66,6 +93,8 @@ const eachActionLabels: Record<Kind, string> = {
 	http: "HTTP request",
 	mcp: "MCP tool",
 	openapi: "OpenAPI operation",
+	run: "Run another Automation",
+	...resourceStepLabels,
 }
 
 export const emptyEachDraft: EachDraft = {
@@ -102,7 +131,11 @@ const scriptTimeoutLimit = (tools: EachDraft["tools"]) =>
 		? MAX_AUTOMATION_CODE_TIMEOUT_SECONDS
 		: MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS
 
-function actionOf(draft: EachDraft): Action | undefined {
+const eachResourceDraft = (draft: EachDraft, kind: ResourceStepKind) =>
+	draft.resource?.kind === kind ? draft.resource : emptyResourceDraft(kind)
+const readInlineResource = Schema.decodeUnknownOption(AutomationResourceAction)
+
+function actionOf(draft: EachDraft, parent: string): Action | undefined {
 	switch (draft.action) {
 		case "code": {
 			const timeout = wholeNumber(draft.timeout, scriptTimeoutLimit(draft.tools))
@@ -138,18 +171,30 @@ function actionOf(draft: EachDraft): Action | undefined {
 			const node = openApiNodeOf(draft.openapi)
 			return node === undefined ? undefined : inlineAction(node)
 		}
+		case "run": {
+			const node = childNodeOf(draft.child ?? emptyChildDraft, parent)
+			return node === undefined ? undefined : inlineAction(node)
+		}
+		default: {
+			const node = resourceNodeOf(eachResourceDraft(draft, draft.action))
+			const decoded = readInlineResource(node === undefined ? undefined : inlineAction(node))
+			return decoded._tag === "Some" ? decoded.value : undefined
+		}
 	}
 }
 
-export function eachNodeOf(draft: EachDraft): EachNode | undefined {
+export function eachNodeOf(draft: EachDraft, parent: string): EachNode | undefined {
 	const items = draft.items.trim()
 	const limit = wholeNumber(draft.limit, MAX_AUTOMATION_EACH_ITEMS)
 	const concurrency = wholeNumber(draft.concurrency, MAX_AUTOMATION_EACH_CONCURRENCY)
-	const action = actionOf(draft)
+	const action = actionOf(draft, parent)
 	return !isWorkflowListReference(items) ||
 		items.length > MAX_AUTOMATION_TEMPLATE_LENGTH ||
 		limit === undefined ||
 		concurrency === undefined ||
+		((draft.action === "sessions" || draft.action === "run") &&
+			concurrency !== null &&
+			concurrency !== 1) ||
 		action === undefined
 		? undefined
 		: {
@@ -163,7 +208,11 @@ export function eachNodeOf(draft: EachDraft): EachNode | undefined {
 }
 
 const actionKind = (action: Action): Kind =>
-	action.type === "tool" ? action.target.type : action.type
+	action.type === "tool"
+		? action.target.type
+		: action.type === "http" || action.type === "code" || action.type === "run"
+			? action.type
+			: resourceStepKindOf(action)
 export const eachSummary = (node: EachNode) => eachActionLabels[actionKind(node.do)]
 
 export function eachDraftOf(node: EachNode): EachDraft {
@@ -194,6 +243,12 @@ export function eachDraftOf(node: EachNode): EachDraft {
 			...(action.max_calls === undefined ? {} : { max_calls: action.max_calls }),
 		}
 	}
+	if (action.type === "run") {
+		return { ...draft, child: childDraftOf(action) }
+	}
+	if (action.type !== "tool") {
+		return { ...draft, resource: resourceDraftOf(action) }
+	}
 	const then = { out: null, error: null }
 	return action.target.type === "mcp"
 		? { ...draft, mcp: mcpDraftOf({ ...action, target: action.target, then }) }
@@ -212,6 +267,7 @@ const styles = stylex.create({
 export function workflowEachFields<M>(
 	h: Html.H<M>,
 	id: string,
+	parent: string,
 	draft: EachDraft,
 	busy: boolean,
 	edit: (next: EachDraft) => M,
@@ -311,6 +367,23 @@ export function workflowEachFields<M>(
 				return workflowOpenApiFields(h, `${field}-action`, draft.openapi, busy, (openapi) =>
 					edit({ ...draft, openapi }),
 				)
+			case "run":
+				return workflowChildFields(
+					h,
+					`${field}-child`,
+					parent,
+					draft.child ?? emptyChildDraft,
+					busy,
+					(child) => edit({ ...draft, child }),
+				)
+			default:
+				return workflowResourceFields(
+					h,
+					`${field}-resource`,
+					eachResourceDraft(draft, draft.action),
+					busy,
+					(resource) => edit({ ...draft, resource }),
+				)
 		}
 	}
 	return [
@@ -347,8 +420,14 @@ export function workflowEachFields<M>(
 				integer(
 					"concurrency",
 					"Concurrent actions",
-					MAX_AUTOMATION_EACH_CONCURRENCY,
-					"Defaults to one. Results stay in input order.",
+					draft.action === "sessions" || draft.action === "run"
+						? 1
+						: MAX_AUTOMATION_EACH_CONCURRENCY,
+					draft.action === "sessions"
+						? "Read Sessions in input order to advance their cursor."
+						: draft.action === "run"
+							? "Each child run finishes before the next one starts."
+							: "Defaults to one. Results stay in input order.",
 				),
 			),
 		Field(

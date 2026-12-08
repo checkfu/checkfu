@@ -1,3 +1,4 @@
+import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
 import {
 	WorkflowTool,
 	WorkflowToolRefused,
@@ -85,16 +86,29 @@ const catalogProblem = ({ node, scriptTool }: McpStep, message: string) => ({
 export const automationMcpTools = (graph: AutomationGraph): ReadonlyArray<McpStep> =>
 	Object.entries(graph.nodes).flatMap<McpStep>(([node, step]) => {
 		const tool = step.type === "each" ? step.do : step
+		const candidate = (
+			credential: ToolCredential & { target: AutomationToolNode["target"] },
+			scriptTool?: string,
+		) => {
+			const { target } = credential
+			const url = resolveWorkflowToolUrl(target.url, graph.connections)
+			return target.type === "mcp" && url !== undefined
+				? [
+						{
+							node,
+							credential,
+							target: { ...target, url },
+							...(scriptTool === undefined ? {} : { scriptTool }),
+						},
+					]
+				: []
+		}
 		if (tool.type === "code") {
-			return Object.entries(tool.tools ?? {}).flatMap(([scriptTool, credential]) =>
-				credential.target.type === "mcp"
-					? [{ node, scriptTool, credential, target: credential.target }]
-					: [],
+			return Object.entries(tool.tools ?? {}).flatMap(([name, credential]) =>
+				candidate(credential, name),
 			)
 		}
-		return tool.type === "tool" && tool.target.type === "mcp"
-			? [{ node, credential: tool, target: tool.target }]
-			: []
+		return tool.type === "tool" ? candidate(tool) : []
 	})
 
 export const checkAutomationMcpTools = Effect.fn(function* (

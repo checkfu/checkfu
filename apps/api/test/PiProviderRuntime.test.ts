@@ -217,6 +217,7 @@ describe("PiProviderRuntime", () => {
 								updateProviderCredential: () => Effect.succeed({ status: "missing" }),
 								deleteProviderCredential: () => Effect.succeed(false),
 								dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
+								dispatchWorkflowModel: () => Effect.succeed({ status: 403, text: "" }),
 								cloudflareDecisionAvailable: () => Effect.succeed(false),
 								dispatchCloudflareDecision: () => Effect.succeed(null),
 								watchPreviews: () => Stream.empty,
