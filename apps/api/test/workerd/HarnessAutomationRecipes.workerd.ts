@@ -372,18 +372,28 @@ const firstReplyGap = (recipe: string, reason: string) =>
 	new FirstReplyGap({ message: `${recipe}: ${reason}` })
 const isFirstReplyGap = Predicate.isTagged("FirstReplyGap")
 
+const replyStillRunning = (recipe: string, turn: number) =>
+	firstReplyGap(recipe, `turn ${turn} still running after ${replyDeadlineMs / 1000} seconds`)
+
+const waitingForReply = async (
+	sdk: Checkfu,
+	id: string,
+	recipe: string,
+	turn: number,
+	error: unknown,
+) => {
+	const session = await sdk.sessions.retrieve(id)
+	if (session.status === "running" && session.turn === turn) {
+		throw replyStillRunning(recipe, turn)
+	}
+	throw error
+}
+
 const checkReply = async (sdk: Checkfu, id: string, recipe: string, expected: string, turn = 1) => {
 	try {
 		await modelTurnFinished(sdk, id, turn)
 	} catch (error) {
-		const session = await sdk.sessions.retrieve(id)
-		if (session.status === "running" && session.turn === turn) {
-			throw firstReplyGap(
-				recipe,
-				`turn ${turn} still running after ${replyDeadlineMs / 1000} seconds`,
-			)
-		}
-		throw error
+		await waitingForReply(sdk, id, recipe, turn, error)
 	}
 	const events = (await sdk.sessions.events.list(id, { limit: 100 })).data
 	const idle = events.find((event) => event.type === "session.status_idle" && event.turn === turn)
@@ -412,7 +422,7 @@ const agentOutcome = async (sdk: Checkfu, id: string, recipe: string, agentId: s
 		const { data: sessions } = await sdk.sessions.list({ agent_id: agentId, limit: 2 })
 		const [session] = sessions
 		if (sessions.length === 1 && session?.status === "running" && session.turn === 1) {
-			throw firstReplyGap(recipe, `turn 1 still running after ${replyDeadlineMs / 1000} seconds`)
+			throw replyStillRunning(recipe, 1)
 		}
 		throw error
 	}
@@ -631,7 +641,11 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 					initial_events: [userMessage(observation)],
 				})
 				const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
-				await expect.poll(followRuns, { timeout: replyDeadlineMs }).toHaveLength(1)
+				try {
+					await expect.poll(followRuns, { timeout: replyDeadlineMs }).toHaveLength(1)
+				} catch (error) {
+					await waitingForReply(sdk, session.id, recipe, 1, error)
+				}
 				const runId = (await followRuns())[0]?.id
 				if (runId === undefined) {
 					throw new Error("The Session did not receive a platform firing.")
