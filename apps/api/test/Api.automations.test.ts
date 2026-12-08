@@ -672,6 +672,76 @@ it("runs a workflow without Automation defaults", () =>
 		}),
 	))
 
+it("previews only the selected workflow step using sample outputs", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "source",
+				nodes: {
+					source: {
+						type: "http",
+						method: "POST",
+						url: "https://example.com/receipts",
+						guard: { ask: "Is this receipt ready to send?" },
+						then: { out: "check", error: null, refused: null },
+					},
+					check: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{nodes.source.output.ready}}", op: "equals", to: true }] },
+								then: "review",
+							},
+						],
+						else: null,
+					},
+					review: {
+						type: "decide",
+						input: "May we send {{trigger.body.title}}?",
+						question: { type: "yes_no", ask: "Is it ready?" },
+						then: { yes: null, no: null, unsure: null },
+					},
+				},
+			}
+			const trigger = { body: { title: "Inventory" } }
+			const selected = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "check", samples: { source: { output: { ready: true } } } },
+			})
+			expect(selected.status).toBe(200)
+			expect(selected.body).toMatchObject({
+				verdict: "completed",
+				steps: [{ node: "check", type: "if", exit: "case_1" }],
+			})
+			const model = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "review" },
+			})
+			expect(model.body).toMatchObject({
+				verdict: "waiting",
+				steps: [{ node: "review", type: "decide", exit: null }],
+			})
+			const guarded = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "source" },
+			})
+			expect(guarded.body).toMatchObject({
+				verdict: "waiting",
+				steps: [{ node: "source", type: "http", exit: null }],
+			})
+			const absent = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				trigger,
+				step: { node: "removed" },
+			})
+			expect(absent.status).toBe(400)
+		}),
+	),
+)
+
 it("returns resolved tool arguments from Preview without admitting a run", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

@@ -712,6 +712,14 @@ assert.deepEqual(await run(["automations", "test-tools"], graph), { checked: 0, 
 const workflowPreview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
 assert.equal(workflowPreview.verdict, "waiting")
 assert.equal(workflowPreview.steps[0].exit, "yes")
+const selectedPreview = await run(["automations", "test"], {
+	...graph,
+	trigger: { body: input },
+	step: { node: "done" },
+})
+assert.equal(selectedPreview.verdict, "completed")
+assert.equal(selectedPreview.result, "Released keep")
+assert.deepEqual(selectedPreview.steps, [{ node: "done", type: "end", exit: null }])
 
 const workflow = await run(["automations", "create"], {
 	...graph,

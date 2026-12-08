@@ -135,6 +135,27 @@ it(
 				body: { ...graph, trigger: { body: { text: "hello" } } },
 			})
 			expect(preview).toMatchObject({ status: 200, body: { verdict: "waiting" } })
+			const scopedPreview = await api.apiJson("/v1/automations/test", {
+				method: "POST",
+				body: {
+					...graph,
+					nodes: {
+						...graph.nodes,
+						leak: { ...graph.nodes.leak, arguments: { text: "{{nodes.echo.output.0.text}}" } },
+					},
+					trigger: { body: {} },
+					step: { node: "leak", samples: { echo: { output: [{ text: "sample text" }] } } },
+				},
+			})
+			expect(scopedPreview).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "waiting",
+					steps: [{ node: "leak", type: "tool", exit: null }],
+					action: { type: "tool", node: "leak", name: "leak", arguments: { text: "sample text" } },
+				},
+			})
+			expect(upstream.lists).toEqual([])
 			expect(upstream.calls).toEqual([])
 			const check = await api.apiJson("/v1/automations/test_tools", {
 				method: "POST",
