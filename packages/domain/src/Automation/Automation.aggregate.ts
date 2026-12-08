@@ -302,7 +302,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				),
 			].some((ok) => ok),
 		AFollowUpAwaitingItsReceiptHasNotFired: (s) =>
-			s.awaiting_session_receipt !== true || s.runs === 0,
+			Boolean.some([!(s.awaiting_session_receipt ?? false), s.runs === 0]),
 		ReportedNeverExceedsRuns: (s) => s.reported <= s.runs,
 		RevisedExactlyWhenCreated: (s) =>
 			[

@@ -1372,7 +1372,7 @@
 			},
 			"Automation.AFollowUpAwaitingItsReceiptHasNotFired": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts.awaiting_session_receipt !== true || s.runs === 0"
+				"source": "(s) =>\n\t\t\tBoolean.some([!(s.awaiting_session_receipt ?? false), s.runs === 0])"
 			},
 			"AdmitSessionAutomation.HostedAdmissionLeavesTheReceiptPending": {
 				"kind": "transition",
