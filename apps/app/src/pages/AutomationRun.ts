@@ -684,7 +684,12 @@ export const AutomationRun = Html.component({
 									...Description(h, "Recorded", [time(run.created_at)]),
 									...(run.automation_revision === undefined
 										? []
-										: Description(h, "Automation version", [String(run.automation_revision)])),
+										: Description(h, "Automation version", [
+												link(
+													links.version(run.automation_revision, run.run, filter, page),
+													`Revision ${run.automation_revision}`,
+												),
+											])),
 									...(failure === null || run.session_id === null
 										? []
 										: Description(h, "First turn", [

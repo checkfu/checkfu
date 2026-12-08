@@ -30,8 +30,8 @@ const MountAutomationDraft = Component.lazy("MountAutomationDraft", () =>
 		({ MountAutomationDraft }) => MountAutomationDraft,
 	),
 )
-const Automation = Component.lazy("Automation", () =>
-	import("../pages/Automation.ts").then(({ Automation }) => Automation),
+const Automation = Component.lazy("AutomationPage", () =>
+	import("../pages/AutomationPage.ts").then(({ AutomationPage }) => AutomationPage),
 )
 const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
 	import("../pages/WorkflowApprovals.ts").then(({ WorkflowApprovals }) => WorkflowApprovals),
@@ -313,11 +313,7 @@ export const renderCoreRoute = <M>(
 			})
 		}
 		case "Automation":
-			return Automation(h, {
-				key: route.params.id,
-				props: { ...route.params, ...route.search },
-				fallback,
-			})
+			return Automation(h, { key: route.params.id, props: route, fallback })
 		case "WorkflowApprovals":
 			return WorkflowApprovals(h, { fallback })
 		case "AutomationRun":
