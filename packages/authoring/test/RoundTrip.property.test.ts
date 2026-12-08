@@ -105,9 +105,7 @@ describe("authoring round trips", () => {
 	)
 
 	it.prop("an agent definition reads back from the YAML it prints", [validAgent], ([agent]) => {
-		const decoded = Schema.decodeUnknownSync(CreateAgentBody)(
-			Schema.encodeSync(CreateAgentBody)(agent),
-		)
+		const decoded = Schema.decodeSync(CreateAgentBody)(Schema.encodeSync(CreateAgentBody)(agent))
 		const once = parseAgentDefinition(agentDefinitionYaml(agent))
 		expect(printed(once)).toEqual(printed(decoded))
 		expect(parseAgentDefinition(agentDefinitionYaml(once))).toEqual(once)

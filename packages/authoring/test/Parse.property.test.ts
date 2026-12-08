@@ -10,7 +10,7 @@ import { parseYamlMapping } from "../src/Yaml.ts"
 
 const decodeLockfile = Schema.decodeUnknownSync(ProjectLockfile)
 
-const parsers: ReadonlyArray<readonly [string, (text: string) => unknown]> = [
+const parsers: ReadonlyArray<readonly [string, (text: string) => void]> = [
 	["parseYamlMapping", parseYamlMapping],
 	["parseProjectDocument mapping", (text) => parseProjectDocument(text, "mapping")],
 	["parseProjectDocument markdown", (text) => parseProjectDocument(text, "markdown")],
@@ -29,7 +29,7 @@ const valid = [
 // A rejection is an Error the parser means to raise. A TypeError or RangeError is a parser bug
 // reached by input the parser did not expect. The YAML library refuses an alias with a
 // ReferenceError on purpose, so that one is a rejection.
-const rejectsCleanly = (parse: (text: string) => unknown, text: string) => {
+const rejectsCleanly = (parse: (text: string) => void, text: string) => {
 	try {
 		parse(text)
 	} catch (error) {
