@@ -43,6 +43,16 @@ const HARNESS_INTERNAL_IMPORT = {
 	group: ["@checkfu/harnesses/internal/**"],
 	message: "Use the Cloudflare harness package's host interfaces.",
 }
+const APPS = ["@checkfu/api", "@checkfu/app", "@checkfu/cli", "@checkfu/mcp"]
+const LAYER_MESSAGE = "Packages do not import apps. Move the shared code into a package."
+const TEST_MESSAGE = "Source does not import test code. Move what is shared into src."
+const PACKAGE_IMPORTS_APP = [
+	{ group: [...APPS, ...APPS.map((name) => `${name}/**`)], message: LAYER_MESSAGE },
+	{ regex: String.raw`^(?:\.{1,2}/)+(?:.*/)?apps/`, message: LAYER_MESSAGE },
+]
+const SOURCE_IMPORTS_TEST = [
+	{ regex: String.raw`^(?:\.{1,2}/)+(?:.*/)?test/`, message: TEST_MESSAGE },
+]
 const SDK_CONTRACTS = ["ArtifactAccess", "Limits", "Schemas", "WebhookUrl"]
 const SDK_CONTRACT_MESSAGE =
 	"The domain imports only the SDK contract modules: ArtifactAccess, Limits, Schemas, and WebhookUrl."
@@ -51,10 +61,14 @@ const confined = ({
 	exempt,
 	domain = false,
 	host = domain,
+	pkg = false,
+	src = false,
 }: {
 	readonly exempt?: string
 	readonly domain?: boolean
 	readonly host?: boolean
+	readonly pkg?: boolean
+	readonly src?: boolean
 } = {}): NonNullable<OxlintConfig["rules"]> => {
 	const enforced = OWNED.filter(
 		({ owner }) =>
@@ -75,6 +89,8 @@ const confined = ({
 					...(domain ? [{ name: "@checkfu/sdk", message: SDK_CONTRACT_MESSAGE }] : []),
 				],
 				patterns: [
+					...(pkg ? PACKAGE_IMPORTS_APP : []),
+					...(src ? SOURCE_IMPORTS_TEST : []),
 					...(host ? [HARNESS_INTERNAL_IMPORT] : []),
 					...(domain
 						? [
@@ -289,12 +305,20 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+			rules: confined({ pkg: true }),
+		},
+		{
+			files: ["packages/*/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+			rules: confined({ pkg: true, src: true }),
+		},
+		{
 			files: [`${DOMAIN}**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
-			rules: confined({ domain: true }),
+			rules: confined({ domain: true, pkg: true, src: true }),
 		},
 		{
 			files: ["apps/*/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-			rules: confined({ host: true }),
+			rules: confined({ host: true, src: true }),
 		},
 		...OWNED.flatMap(({ owner }) =>
 			owner.startsWith("@")
@@ -302,13 +326,19 @@ export default defineConfig({
 				: [
 						{
 							files: [owner],
-							rules: confined({ exempt: owner, domain: owner.startsWith(DOMAIN), host: true }),
+							rules: confined({
+								exempt: owner,
+								domain: owner.startsWith(DOMAIN),
+								host: true,
+								pkg: owner.startsWith("packages/"),
+								src: true,
+							}),
 						},
 					],
 		),
 		{
 			files: [automationActivities],
-			rules: confined({ exempt: automationActivities, domain: true }),
+			rules: confined({ exempt: automationActivities, domain: true, pkg: true, src: true }),
 		},
 		{
 			files: ["**/*.story.{test,spec}.ts"],
