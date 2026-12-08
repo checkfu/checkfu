@@ -21,6 +21,8 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { gitHubAddress, githubBaseUrl } from "../Workspace/Repositories.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
+import { makeVaultChannelFile } from "./VaultChannelFile.ts"
+import type { ChannelImageRequest, ChannelImageSource } from "./VaultChannelFile.ts"
 import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
 import type { VaultCatalogPollInput } from "./VaultCatalogPoll.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -191,6 +193,9 @@ const makeConnection = connectionInit.pipe(
 			))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
+		let channelFileMade: ReturnType<typeof makeVaultChannelFile> | undefined
+		const channelFile = () =>
+			(channelFileMade ??= makeVaultChannelFile(custody(), network, credentials().resolve))
 		let pollMade: ReturnType<typeof makeVaultCatalogPoll> | undefined
 		const poll = () =>
 			(pollMade ??= makeVaultCatalogPoll(custody(), network, credentials().resolve))
@@ -366,6 +371,18 @@ const makeConnection = connectionInit.pipe(
 			catalogPoll: (credentialId: string, input: VaultCatalogPollInput, callId: string) =>
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) => poll()(credentialId, input, signal)),
+				),
+			downloadChannelFile: (
+				callId: string,
+				credentialId: string,
+				authorization: string,
+				source: ChannelImageSource,
+				file: ChannelImageRequest,
+			) =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) =>
+						channelFile()(credentialId, authorization, source, file, signal),
+					),
 				),
 		})
 	}),

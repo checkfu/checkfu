@@ -797,6 +797,7 @@ it(
 									installation: { team: "TLOCAL", botUser: "UBOT" },
 								}),
 							active: () => Effect.sync(() => access),
+							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
 							reply: (scope, _source, address, text) =>
 								Effect.sync(() => {
 									expect(scope.authorization).toBe("bound-vault")

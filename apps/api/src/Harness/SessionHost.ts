@@ -1,5 +1,10 @@
 import type { Connection } from "../Connection/Connection.do.ts"
 import type {
+	ChannelImageDownload,
+	ChannelImageRequest,
+	ChannelImageSource,
+} from "../Connection/VaultChannelFile.ts"
+import type {
 	VaultCatalogPollAnswer,
 	VaultCatalogPollInput,
 } from "../Connection/VaultCatalogPoll.ts"
@@ -32,6 +37,14 @@ export type SessionHostShape = {
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 } & VaultToolCalls & {
+		readonly downloadChannelFile: (
+			vaultId: string,
+			callId: string,
+			credentialId: string,
+			authorization: string,
+			source: ChannelImageSource,
+			file: ChannelImageRequest,
+		) => Effect.Effect<ChannelImageDownload>
 		readonly catalogPoll: (
 			vaultId: string,
 			credentialId: string,

@@ -47,6 +47,7 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 					: Effect.fail(new HarnessCallFailed({ cause: "fixture transport outage" })),
 			send: (credential, request, _, expected) =>
 				Effect.promise(() => vault(credential.credential_id, request, undefined, expected)),
+			file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
 		})
 		const checked = yield* channel.check(scope, "slack", "setup")
 		expect(checked).toEqual({

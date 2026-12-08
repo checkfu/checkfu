@@ -325,6 +325,8 @@ export const ApiWorkerLive = Layer.mergeAll(
 			CheckfuLive,
 			VaultsLive,
 			ArtifactStoreLive,
+			FileStoreLive,
+			ModelImageSupportLive,
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundChannelVaultLive.pipe(Layer.provide(VaultsLive)),

@@ -138,6 +138,8 @@ Send an authenticated `POST /v1/inbound_channels` with the following JSON fields
 
 Append the returned `path` to your Checkfu API URL. Use that URL in the app’s **Event Subscriptions** settings and subscribe to the `message.im` bot event. A signed message in the bound conversation starts a Session. Replies go to the original thread, and a retry of the same delivery joins the existing delivery record.
 
+Give the bot the `files:read` scope to include images shared in the bound conversation. Checkfu can attach Slack-hosted PNG, JPEG, GIF and WebP files up to 256 KiB each. The message text can still reach the Session if an image is unavailable.
+
 Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <id>` or `checkfu inbound-channels revoke --channel-id <id>`. Revoking the binding or replacing its bot credential stops new messages and replies through that binding.
 
 ## Register a vendor webhook through a Vault

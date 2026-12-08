@@ -31,6 +31,7 @@
 			"@emulators/core": "0.15.0",
 			"@emulators/github": "0.15.0",
 			"@emulators/linear": "0.15.0",
+			"@emulators/slack": "0.15.0",
 			"@modelcontextprotocol/server": "2.4.0",
 			"@modelcontextprotocol/client": "2.4.0",
 			"@modelcontextprotocol/conformance": "0.1.16",
