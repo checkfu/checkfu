@@ -94,6 +94,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),
+			runNativeWorkspaceOperation: (session, op, token, taskId) =>
+				Effect.orDie(workspace(session).nativeWorkspace(op, token, taskId)),
 			stopHarnessWorkspaceTask: (session, token, taskId) =>
 				Effect.orDie(workspace(session).stopTask(token, taskId)),
 			saveToolResultFiles: (session, files, token, taskId) =>

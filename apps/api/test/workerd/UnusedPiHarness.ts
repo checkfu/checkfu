@@ -61,6 +61,7 @@ export default SessionHostWorker.make(
 			watchPreviews: () => Stream.die(unexpectedCall()),
 			enterHarnessWorkspace: unavailable,
 			runHarnessWorkspaceTool: unavailable,
+			runNativeWorkspaceOperation: unavailable,
 			stopHarnessWorkspaceTask: unavailable,
 			saveToolResultFiles: unavailable,
 			rewrapVaultSecrets: unavailable,

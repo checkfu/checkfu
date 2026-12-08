@@ -67,6 +67,8 @@ import type {
 	WorkspaceEnvironment,
 	WorkspacePreparation,
 } from "./WorkspaceShapes.ts"
+import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
+import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	ARTIFACT_DATA_TOOL,
@@ -171,6 +173,11 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: number,
 	) => Effect.Effect<WorkspaceToolResult>
+	readonly nativeWorkspace: (
+		op: NativeWorkspaceOperation,
+		token: TurnToken,
+		taskId: number,
+	) => Effect.Effect<NativeWorkspaceOutcome | null>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
 	readonly readOutputs: (
@@ -822,6 +829,38 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return (
 								ended ?? failed("This turn has ended; the workspace no longer accepts its calls.")
 							)
+						}),
+					nativeWorkspace: (
+						op: NativeWorkspaceOperation,
+						token: TurnToken,
+						taskId: number,
+					): Effect.Effect<NativeWorkspaceOutcome | null> =>
+						Effect.promise(async (interrupted) => {
+							if (storage.kv.get(DISCARDED) === true) {
+								return null
+							}
+							let outcome: NativeWorkspaceOutcome | undefined
+							const ran = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
+								withCallSignal(
+									signal,
+									async () => {
+										await initializeWorkspace((await workspace()).fs)
+										outcome = await runNativeWorkspaceOperation(
+											op,
+											{
+												onActive: (work) => onActive((on) => work(on.fs)),
+												runCommand: (argv, settings, cmdSignal) =>
+													machine.command(argv, settings, cmdSignal),
+												egress,
+											},
+											signal,
+										)
+										return { content: [], isError: false }
+									},
+									turn,
+								),
+							)
+							return ran === undefined ? null : (outcome ?? null)
 						}),
 					writeScriptOutput: (
 						path: string,

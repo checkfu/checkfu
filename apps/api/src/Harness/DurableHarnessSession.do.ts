@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -64,6 +65,10 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
 	const configuredProviders = yield* loadEnvProviderConfig
 	const allowLoopback = yield* allowLoopbackMcp
+	const g1NativeTools = yield* Config.Boolean("CHECKFU_G1_NATIVE_TOOLS").pipe(
+		Config.withDefault(false),
+		Effect.orDie,
+	)
 	const providerConfig: AlternateSessionOptions["providerConfig"] = {
 		...configuredProviders,
 		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
@@ -84,7 +89,7 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 				...modelOptions(run, usage),
 				codeModeLoader: () => workspaceScriptLoader(workerEnv),
 				nativeStep: (step, signal) => runNative(native.step(step), { signal }),
-				workspace: workspaceOver(host, run),
+				workspace: workspaceOver(host, run, { native: g1NativeTools }),
 				createMcp: mcpOver(
 					raw.storage,
 					host,

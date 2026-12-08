@@ -9,6 +9,10 @@ import type {
 	VaultCatalogPollInput,
 } from "../Connection/VaultCatalogPoll.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
+import type {
+	NativeWorkspaceOperation,
+	NativeWorkspaceOutcome,
+} from "../Workspace/NativeWorkspace.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -60,6 +64,12 @@ export type SessionHostShape = {
 			token: TurnToken,
 			taskId: number,
 		) => Effect.Effect<WorkspaceToolResult>
+		readonly runNativeWorkspaceOperation: (
+			session: string,
+			op: NativeWorkspaceOperation,
+			token: TurnToken,
+			taskId: number,
+		) => Effect.Effect<NativeWorkspaceOutcome | null>
 		readonly stopHarnessWorkspaceTask: (
 			session: string,
 			token: TurnToken,
