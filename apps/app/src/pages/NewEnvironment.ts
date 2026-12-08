@@ -1,9 +1,9 @@
 import { environmentWrites } from "../resource-writes-api.ts"
-import { PageHeader } from "@checkfu/ui/collection"
+import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { Command, Component, Router, UiSchema } from "effect/ui"
@@ -38,16 +38,23 @@ const styles = stylex.create({
 	root: { display: "contents" },
 	form: { maxWidth: "42rem" },
 	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
-	section: {
-		display: "flex",
-		flexDirection: "column",
-		gap: space.xl,
-		borderTopColor: color.border,
-		borderTopWidth: 1,
-		borderTopStyle: "solid",
-		paddingTop: space.xl,
+	section: { display: "grid", gap: space.lg, minWidth: 0 },
+	details: {
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 35%, ${color.background})`,
+		padding: space.lg,
 	},
+	columns: {
+		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 15rem), 1fr))",
+		gap: space.lg,
+	},
+	sectionTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	option: { display: "flex", alignItems: "center", gap: space.md },
+	submit: { alignSelf: "flex-end" },
 })
 const NetworkMode = Schema.Literals(["unrestricted", "limited"])
 const Execution = Schema.Literals(["cloud", "self_hosted"] satisfies ReadonlyArray<
@@ -303,6 +310,7 @@ export const NewEnvironment = Html.component({
 			const { execution, network, setup } = draft
 			const blocked = saving || archived !== null
 			const setupProblem = execution === "cloud" ? setupNetworkingProblem(draft) : undefined
+			const sectionTitle = h.props.embedded ? h.h4 : h.h2
 			return frame.children(
 				draftReview,
 				archived === null
@@ -319,6 +327,7 @@ export const NewEnvironment = Html.component({
 					? h.h3.attrs(sx(ui.label)).children("New environment")
 					: PageHeader(h, {
 							title: "New environment",
+							description: "Configure the machines Sessions use for tools and code.",
 							breadcrumb: [
 								routeLink(h, "/environments", NewEnvironmentMessage.ClickedEnvironments()).children(
 									"Environments",
@@ -334,63 +343,96 @@ export const NewEnvironment = Html.component({
 							.attrs(sx(styles.fields))
 							.disabled(blocked)
 							.children(
-								Field(h, { id: "environment-name", label: "Name" }, (attrs) => [
-									Input(h)
-										.ref(EnvironmentName)
-										.attrs({ ...attrs, required: "" })
-										.value(draft.name)
-										.on("input", ({ value }) => NewEnvironmentMessage.ChangedName({ name: value })),
-								]),
-								Field(h, { id: "environment-description", label: "Description" }, (attrs) => [
-									Input(h)
-										.attrs(attrs)
-										.value(draft.description)
-										.on("input", ({ value }) =>
-											NewEnvironmentMessage.ChangedDescription({ description: value }),
-										),
-								]),
-								Field(h, { id: "environment-execution", label: "Run machines on" }, (attrs) => [
-									Select(h)
-										.attrs(attrs)
-										.value(execution)
-										.on("change", ({ value }) =>
-											NewEnvironmentMessage.ChangedExecution({
-												execution: value === "self_hosted" ? "self_hosted" : "cloud",
-											}),
-										)
-										.children(
-											h.option.attr("value", "cloud").children("Managed (default)"),
-											h.option.attr("value", "self_hosted").children("Self-hosted runner"),
-										),
-								]),
-								execution === "self_hosted"
-									? h.p
-											.attrs(sx(ui.controlHint))
-											.children("Bring a Docker host. That host controls network access.")
-									: h.div.attrs(sx(styles.section)).children(
-											Field(h, { id: "network-access", label: "Network access" }, (attrs) => [
-												Select(h)
-													.attrs(attrs)
-													.value(network.type)
-													.on("change", ({ value }) =>
-														NewEnvironmentMessage.ChangedNetwork({
-															type: value === "limited" ? "limited" : "unrestricted",
-														}),
-													)
-													.children(
-														h.option
-															.attr("value", "unrestricted")
-															.children("Unrestricted (default)"),
-														h.option.attr("value", "limited").children("Limited"),
+								h.section
+									.attrs({
+										"aria-labelledby": "environment-details-title",
+										...sx(styles.section, styles.details),
+									})
+									.children(
+										sectionTitle
+											.attrs({ id: "environment-details-title", ...sx(styles.sectionTitle) })
+											.children("Details"),
+										h.div.attrs(sx(styles.columns)).children(
+											Field(h, { id: "environment-name", label: "Name" }, (attrs) => [
+												Input(h)
+													.ref(EnvironmentName)
+													.attrs({ ...attrs, required: "" })
+													.value(draft.name)
+													.on("input", ({ value }) =>
+														NewEnvironmentMessage.ChangedName({ name: value }),
 													),
 											]),
-											network.type === "limited"
-												? [
-														EnvironmentHostFields(h, {
-															id: "environment-create-hosts",
-															hosts: network.hosts,
-															change: (hosts) => NewEnvironmentMessage.ChangedHosts({ hosts }),
-														}),
+											Field(h, { id: "environment-description", label: "Description" }, (attrs) => [
+												Input(h)
+													.attrs(attrs)
+													.value(draft.description)
+													.on("input", ({ value }) =>
+														NewEnvironmentMessage.ChangedDescription({ description: value }),
+													),
+											]),
+										),
+									),
+								h.section
+									.attrs({ "aria-labelledby": "environment-machines-title", ...sx(styles.section) })
+									.children(
+										sectionTitle
+											.attrs({ id: "environment-machines-title", ...sx(styles.sectionTitle) })
+											.children("Machines"),
+										h.div.attrs(sx(styles.columns)).children(
+											Field(
+												h,
+												{
+													id: "environment-execution",
+													label: "Run machines on",
+													...(execution === "self_hosted"
+														? {
+																description:
+																	"Bring a Docker host. That host controls network access.",
+															}
+														: {}),
+												},
+												(attrs) => [
+													Select(h)
+														.attrs(attrs)
+														.value(execution)
+														.on("change", ({ value }) =>
+															NewEnvironmentMessage.ChangedExecution({
+																execution: value === "self_hosted" ? "self_hosted" : "cloud",
+															}),
+														)
+														.children(
+															h.option.attr("value", "cloud").children("Managed (default)"),
+															h.option.attr("value", "self_hosted").children("Self-hosted runner"),
+														),
+												],
+											),
+											execution === "cloud"
+												? Field(h, { id: "network-access", label: "Network access" }, (attrs) => [
+														Select(h)
+															.attrs(attrs)
+															.value(network.type)
+															.on("change", ({ value }) =>
+																NewEnvironmentMessage.ChangedNetwork({
+																	type: value === "limited" ? "limited" : "unrestricted",
+																}),
+															)
+															.children(
+																h.option
+																	.attr("value", "unrestricted")
+																	.children("Unrestricted (default)"),
+																h.option.attr("value", "limited").children("Limited"),
+															),
+													])
+												: null,
+										),
+										execution === "cloud" && network.type === "limited"
+											? [
+													EnvironmentHostFields(h, {
+														id: "environment-create-hosts",
+														hosts: network.hosts,
+														change: (hosts) => NewEnvironmentMessage.ChangedHosts({ hosts }),
+													}),
+													h.div.attrs(sx(styles.columns)).children(
 														h.label.attrs(sx(styles.option, ui.body)).children(
 															h.input
 																.attr("type", "checkbox")
@@ -411,17 +453,19 @@ export const NewEnvironment = Html.component({
 																),
 															"Allow package managers",
 														),
-													]
-												: null,
-										),
-								EnvironmentSetupFields(h, {
-									idPrefix: "environment-setup",
-									setup,
-									problem: setupProblem,
-									change: (field, value) => NewEnvironmentMessage.ChangedSetup({ field, value }),
-								}),
+													),
+												]
+											: null,
+										EnvironmentSetupFields(h, {
+											idPrefix: "environment-setup",
+											setup,
+											problem: setupProblem,
+											change: (field, value) =>
+												NewEnvironmentMessage.ChangedSetup({ field, value }),
+										}),
+									),
 								error === null || archived !== null ? null : Callout(h, "error", [error]),
-								Button(h, { type: "submit" })
+								Button(h, { type: "submit", ...(h.props.embedded ? {} : { style: styles.submit }) })
 									.disabled(blocked || setupProblem !== undefined)
 									.children("Create environment"),
 							),
