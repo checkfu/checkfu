@@ -64,12 +64,46 @@ it.skipIf(!required && !chrome)(
 										"the focused draft review",
 										5000,
 									)
+								const edit = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const edit = [...document.querySelectorAll('main button')]
+												.find((button) => button.textContent.trim() === "Edit")
+											edit?.focus()
+											return edit !== undefined && document.activeElement === edit
+										})()`),
+										"an actionable Edit button",
+									)
+									const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+									await send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: "\r" })
+									await send("Input.dispatchKeyEvent", { ...key, type: "keyUp" })
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.matches('[role="region"][aria-label="Agent editor"]') === true`,
+											),
+										"focus on the Agent editor",
+									)
+								}
+								const editFocused = () =>
+									until(
+										() =>
+											evaluate<boolean>(
+												'document.activeElement?.matches("main button") && document.activeElement.textContent.trim() === "Edit"',
+											),
+										"focus back on Edit",
+									)
 								await send("Page.navigate", { url: origin + "/agents" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await openDashboardLink(evaluate, path)
-								await click("Edit")
+								await edit()
 								expect(await until(instructions, "the untouched Agent editor")).toBe(system)
+								await click("Cancel")
+								await editFocused()
+								await edit()
+								await until(instructions, "the reopened Agent editor")
 								await openDashboardLink(evaluate, "/sessions")
 								await at("/sessions")
 								await evaluate("history.back()")
@@ -84,6 +118,14 @@ it.skipIf(!required && !chrome)(
 								await click("Cancel")
 								await review("Discard the unsaved agent changes?")
 								await click("Keep editing")
+								expect(await instructions()).toBe(draft)
+								await click("Cancel")
+								await review("Discard the unsaved agent changes?")
+								await click("Discard changes")
+								await editFocused()
+								await edit()
+								expect(await until(instructions, "the untouched editor after discard")).toBe(system)
+								await fill("#agent-system", draft)
 								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
 									version: agent.version,
 									system,
@@ -96,14 +138,23 @@ it.skipIf(!required && !chrome)(
 								await openDashboardLink(evaluate, path)
 								await click("Edit")
 								expect(await until(instructions, "the Agent editor after discarding")).toBe(system)
+								const saved = "List opening hours first."
+								await fill("#agent-system", saved)
+								await click("Save new version")
+								await editFocused()
+								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+									version: agent.version + 1,
+									system: saved,
+								})
+								await edit()
 								await fill("#agent-system", draft)
 								await click("Save and test")
 								await at("/sessions/new")
 								expect(
 									await evaluate(`Object.fromEntries(new URLSearchParams(location.search))`),
-								).toMatchObject({ agent: agent.id, agent_version: String(agent.version + 1) })
+								).toMatchObject({ agent: agent.id, agent_version: String(agent.version + 2) })
 								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
-									version: agent.version + 1,
+									version: agent.version + 2,
 									system: draft,
 								})
 								expect(
