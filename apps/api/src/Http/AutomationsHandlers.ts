@@ -1990,12 +1990,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: run
 		})
 
-		const branchSteps = Effect.fnUntraced(function* (run: AutomationRun, branch_id: string) {
-			const [found] = yield* readBranches(run.id, run.steps, branch_id).pipe(
+		const readRecordedBranches = (run: AutomationRun, branch_id?: string) =>
+			readBranches(run.id, run.steps, branch_id).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					reject(503, "The branch steps are still being recorded."),
 				),
 			)
+
+		const branchSteps = Effect.fnUntraced(function* (run: AutomationRun, branch_id: string) {
+			const [found] = yield* readRecordedBranches(run, branch_id)
 			return found?.steps ?? (yield* reject(404, "This run has no branch with that ID."))
 		})
 
@@ -2114,17 +2117,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
 			const { id, fired, snapshot } = yield* getFiring(raw)
-			const { status, steps } = yield* findRunById(raw)
+			const run = yield* findRunById(raw)
+			const { status, steps } = run
 			if (
 				fired.delivery === undefined &&
 				fired.incoming_event === undefined &&
 				fired.delivery_erased !== true &&
 				!steps.some((step) => step.stored_output !== undefined)
 			) {
-				return yield* reject(
-					404,
-					`No incoming delivery or stored output was recorded for run ${raw}.`,
-				)
+				const branches = fired.stored_outputs === true ? yield* readRecordedBranches(run) : []
+				if (!branches.some(({ steps }) => steps.some((step) => step.stored_output !== undefined))) {
+					return yield* reject(
+						404,
+						`No incoming delivery or stored output was recorded for run ${raw}.`,
+					)
+				}
 			}
 			if (status === "queued" || status === "running" || status === "waiting") {
 				return yield* reject(

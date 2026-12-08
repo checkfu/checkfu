@@ -145,6 +145,75 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"erases retained outputs from a branch when the parent has no delivery or stored output",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				{
+					name: "Retain the inventory export",
+					start: "checks",
+					nodes: {
+						checks: {
+							type: "parallel",
+							branches: {
+								export: { type: "inline", start: "export_inventory" },
+								availability: { type: "inline", start: "available" },
+							},
+							then: { out: "done", error: null },
+						},
+						export_inventory: {
+							type: "code",
+							script: "return 'inventory'.repeat(10000)",
+							then: { out: "exported", error: null },
+						},
+						exported: { type: "end", result: "Inventory exported" },
+						available: { type: "end", result: "Available" },
+						done: { type: "end", result: "Checks completed" },
+					},
+				},
+				signal,
+			)
+			const firing = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(firing.status).toBe(201)
+			const path = `/v1/automation_runs/${firing.body.id}`
+			const read = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "succeeded", result: "Checks completed" },
+			})
+			const run = (await read()).body
+			expect(run.steps.every((step) => step.stored_output === undefined)).toBe(true)
+			const branch = run.steps[0]?.branch_runs?.["export"]
+			if (branch === undefined) {
+				throw new Error("The run did not record its export path.")
+			}
+			const output = `${path}/steps/1/output?branch_id=${encodeURIComponent(branch)}`
+			const value = "inventory".repeat(10_000)
+			const physical = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${id}/${firing.body.id}/${sha256Hex(JSON.stringify(value))}`,
+				)
+			expect(await apiJson(output, { signal })).toMatchObject({
+				status: 200,
+				body: { output: value },
+			})
+			expect((await physical()).status).toBe(200)
+			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(output, { signal })).status).toBe(404)
+			expect((await physical()).status).toBe(404)
+		},
+	)
+
+	it(
 		"keeps an open run on its published revision while the next run uses the newly published draft",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
