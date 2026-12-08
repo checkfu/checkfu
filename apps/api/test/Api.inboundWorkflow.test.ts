@@ -1,5 +1,6 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import quickbooks from "@checkfu/integrations/services/quickbooks"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
@@ -899,6 +900,143 @@ it(
 			expect(yield* postCustom(signed, customSignature(signed, rotatedSecret))).toMatchObject({
 				status: 404,
 			})
+		})
+		try {
+			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"routes signed batches by authenticated item and deduplicates a redelivery",
+	{ timeout: 90_000 },
+	async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("An end-only workflow should not call a model.")),
+		)
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundObjectsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (_, value) => Effect.succeed(value),
+							open: (_, value) => Effect.succeed(value),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(Inbound, Context.get(context, Inbound)),
+			)
+			const request = Effect.fnUntraced(function* <A = unknown>(
+				method: string,
+				path: string,
+				body?: unknown,
+				headers: Record<string, string> = {},
+			) {
+				const response = yield* sendRequest(fetch, {
+					method,
+					path,
+					headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+					...(body === undefined ? {} : { body }),
+				})
+				return {
+					status: response.status,
+					body: (yield* Effect.promise(() => response.json())) as A,
+				}
+			})
+			const create = <A extends { readonly id: string }>(path: string, body: unknown) =>
+				request<A>("POST", path, body, { "idempotency-key": `signed-batch-${path}` }).pipe(
+					Effect.map(({ status, body }) => {
+						expect(status, JSON.stringify(body)).toBe(201)
+						return body
+					}),
+				)
+			const agent = yield* create("/v1/agents", { name: "Batch listener", model: "gpt-4o-mini" })
+			const environment = yield* create("/v1/environments", { name: "Batch events" })
+			const automation = yield* create("/v1/automations", {
+				name: "Record signed batch items",
+				agent: agent.id,
+				environment_id: environment.id,
+				start: "done",
+				nodes: { done: { type: "end", result: "Recorded." } },
+			})
+			const [example] = quickbooks.reference.surfaces.events.examples
+			const [scope] = example.expected.events
+			type EventPayload = {
+				readonly id: string
+				readonly type: string
+				readonly intuitentityid: string
+			}
+			const [first, otherCompany] = JSON.parse(example.body) as readonly [
+				EventPayload,
+				EventPayload,
+			]
+			const signingSecret = example.secret
+			const binding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				{
+					type: "webhook",
+					catalog_source: quickbooks.id,
+					source_account: scope.account,
+					event: scope.event,
+					automation_id: automation.id,
+				},
+			)
+			const bindingPath = `/v1/inbound_bindings/${binding.id}`
+			expect(
+				yield* request("PUT", `${bindingPath}/signing_secret`, { signing_secret: signingSecret }),
+			).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			const post = (
+				payload: unknown,
+				signature = createHmac("sha256", signingSecret)
+					.update(JSON.stringify(payload))
+					.digest("base64"),
+			) => request("POST", binding.path, payload, { "intuit-signature": signature })
+			const second = {
+				...first,
+				id: "88cd52aa-33b6-4351-9aa4-47572edbd070",
+				intuitentityid: "1236",
+			}
+			const unrelated = {
+				...first,
+				id: "88cd52aa-33b6-4351-9aa4-47572edbd071",
+				type: "qbo.customer.updated.v1",
+			}
+			const ignored = { status: 200, body: { status: "ignored" } }
+			const accepted = { status: 200, body: { status: "accepted" } }
+			expect(yield* post([])).toEqual(ignored)
+			expect(yield* post([otherCompany, unrelated])).toEqual(ignored)
+			expect(yield* post([first], "invalid")).toMatchObject({ status: 401 })
+			expect(yield* post([first, otherCompany], example.headers["intuit-signature"])).toEqual(
+				accepted,
+			)
+			const redelivered = { ...first, data: { fixture: "changed retry body" } }
+			const events = [redelivered, second, otherCompany, unrelated]
+			expect(yield* post(events)).toEqual(accepted)
+			expect(yield* post(events)).toEqual(accepted)
+			const runs = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"GET",
+				`/v1/automations/${automation.id}/runs`,
+			)
+			expect(runs.body.data).toHaveLength(2)
+			const deliveries = yield* Effect.forEach(runs.body.data, ({ id }) =>
+				request("GET", `/v1/automation_runs/${id}/delivery`),
+			)
+			expect(deliveries).toEqual(
+				expect.arrayContaining(
+					[first, second].map((body) => ({
+						status: 200,
+						body: { source: quickbooks.id, event: scope.event, body },
+					})),
+				),
+			)
+			expect(yield* request("DELETE", bindingPath)).toMatchObject({ status: 200 })
+			expect(yield* post(events)).toMatchObject({ status: 404 })
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
