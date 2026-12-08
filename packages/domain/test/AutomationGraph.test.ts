@@ -23,6 +23,7 @@ import {
 	renderTemplate,
 	triggerContext,
 	walkGraph,
+	workflowInputsBefore,
 	workflowRecoveryPoint,
 } from "../src/Automation/Graph.ts"
 import { sessionAutomationGraphProblems } from "../src/Automation/SessionAutomationGraph.ts"
@@ -202,6 +203,27 @@ it.effect("maps and filters a list in order while preserving the JSON types of m
 		])
 	}),
 )
+
+it("offers step samples only from nodes that run on every path to the consumer", () => {
+	const graph = {
+		start: "route",
+		nodes: {
+			route: {
+				type: "if",
+				cases: [
+					{ when: { all: [{ op: "exists", value: "{{trigger.body.extra}}" }] }, then: "extra" },
+				],
+				else: "done",
+			},
+			extra: { type: "code", script: "return 42", then: { out: "done", error: null } },
+			done: { type: "end" },
+		},
+	} satisfies AutomationGraph
+	expect(workflowInputsBefore(graph, "route")).toEqual([])
+	expect(workflowInputsBefore(graph, "extra")).toEqual(["route"])
+	expect(workflowInputsBefore(graph, "done")).toEqual(["route"])
+	expect(workflowInputsBefore(graph, "removed")).toEqual([])
+})
 
 const gated: AutomationGraph = {
 	start: "opened",

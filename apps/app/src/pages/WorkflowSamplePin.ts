@@ -1,10 +1,11 @@
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Effect, Schema } from "effect"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
+import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const Target = { id: Schema.String }
@@ -31,12 +32,47 @@ class ReadSample extends Query.Service<ReadSample>()("dashboard/ReadWorkflowSamp
 	)
 }
 
+const RecordedOutput = Schema.Struct({
+	node: Schema.String,
+	step: Schema.Finite,
+	visit: Schema.Finite,
+})
+const OutputRequest = { run: Schema.String, node: Schema.String, step: Schema.Finite }
+const SampleOutput = { run: Schema.String, node: Schema.String, output: Schema.Json }
+
+class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSampleOutputs", {
+	args: Schema.Struct({ run: Schema.String }),
+	success: Schema.Array(RecordedOutput),
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ run }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const scope = await readAutomationScope(signal)
+				const { steps } = await scopedAutomationClient(scope)("automationRuns.retrieve", {
+					path: { automation_run_id: run },
+					signal,
+				})
+				return (steps ?? []).flatMap(({ node, output, stored_output, visit }, index) =>
+					output === undefined && stored_output === undefined
+						? []
+						: [{ node, step: index + 1, visit: visit ?? 1 }],
+				)
+			},
+			catch: errorMessage,
+		}),
+	)
+}
+
 const Message = UiSchema.TaggedEnum({
 	Change: { run: Schema.NullOr(Schema.String) },
 	Changed: { error: Schema.NullOr(Schema.String) },
 	Load: { run: Schema.String },
+	ReadOutput: OutputRequest,
+	OutputRead: SampleOutput,
 })
-const Events = UiSchema.TaggedEnum({ Load: { run: Schema.String } })
+const Events = UiSchema.TaggedEnum({ Load: { run: Schema.String }, Output: SampleOutput })
 
 class WriteSample extends Command.Service<WriteSample>()("dashboard/WriteWorkflowSamplePin", {
 	args: { ...Target, revision: Schema.Finite, run: Schema.NullOr(Schema.String) },
@@ -59,11 +95,32 @@ class WriteSample extends Command.Service<WriteSample>()("dashboard/WriteWorkflo
 	)
 }
 
+class LoadOutput extends Command.Service<LoadOutput>()("dashboard/LoadWorkflowSampleOutput", {
+	args: OutputRequest,
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ run, node, step }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const scope = await readAutomationScope(signal)
+				const { output } = await scopedAutomationClient(scope)("automationRuns.stepOutput", {
+					path: { automation_run_id: run, position: step },
+					signal,
+				})
+				return Message.OutputRead({ run, node, output })
+			} catch (error) {
+				return Message.Changed({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
 export const WorkflowSamplePin = Html.component({
 	name: "WorkflowSamplePin",
 	props: Schema.Struct({
 		...Target,
 		run: Schema.NullOr(Schema.String),
+		previous: Schema.Array(Schema.String),
 		busy: Schema.Boolean,
 		archived: Schema.Boolean,
 	}),
@@ -72,6 +129,12 @@ export const WorkflowSamplePin = Html.component({
 	events: Events,
 	queries: {
 		pin: { query: ReadSample, args: ({ props }) => ({ id: props.id }), dropPrevious: true },
+		outputs: {
+			query: ReadOutputs,
+			args: ({ props }) =>
+				props.run === null || props.previous.length === 0 ? undefined : { run: props.run },
+			dropPrevious: true,
+		},
 	},
 	restore: false,
 })
@@ -93,38 +156,82 @@ export const WorkflowSamplePin = Html.component({
 			},
 			Changed: ($, { error }) => $.evolve({ saving: false, error }),
 			Load: ($, { run }) => $.emit(Events.Load({ run })),
+			ReadOutput: ($, { run, node, step }) =>
+				$.model.saving || $.props.busy || $.props.run !== run || !$.props.previous.includes(node)
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(LoadOutput.make({ run, node, step })),
+			OutputRead: ($, { run, node, output }) => {
+				const update = $.evolve({ saving: false, error: null })
+				return $.props.run === run && $.props.previous.includes(node)
+					? update.emit(Events.Output({ run, node, output }))
+					: update
+			},
 		},
 		view: (h, { saving, error }) => {
 			const pin = valueOf(h.queries.pin)
 			const pinned = pin?.sample ?? undefined
-			const issue = error ?? errorOf(h.queries.pin)
+			const issue = error ?? errorOf(h.queries.pin) ?? errorOf(h.queries.outputs)
+			const run = h.props.run
+			const outputs = (valueOf(h.queries.outputs) ?? []).filter(({ node }) =>
+				h.props.previous.includes(node),
+			)
 			const busy = h.props.busy || saving || h.queries.pin.waiting
 			const button = (label: string, message: typeof Message.Type) =>
 				Button(h, { size: "sm", variant: "outline" })
 					.on("click", message)
 					.disabled(busy)
 					.children(label)
-			return h.div
-				.attrs({ "aria-label": "Pinned input", ...sx(ui.body) })
-				.children(
-					pin === undefined && h.props.run !== null && h.queries.pin.waiting
-						? h.p.attr("role", "status").children("Loading pinned input…")
-						: null,
-					pinned === undefined ? null : h.p.children(`Pinned input from run #${pinned.run}`),
-					pinned === undefined
-						? null
-						: button("Load pinned input", Message.Load({ run: pinned.run_id })),
-					pinned === undefined || h.props.archived
-						? null
-						: button("Unpin input", Message.Change({ run: null })),
-					pin === undefined ||
-						h.props.run === null ||
-						pinned?.run_id === h.props.run ||
-						h.props.archived
-						? null
-						: button("Pin this run's input", Message.Change({ run: h.props.run })),
-					issue === undefined ? null : Callout(h, "error", [issue]),
-				)
+			return h.div.attrs({ "aria-label": "Pinned input", ...sx(ui.body) }).children(
+				pin === undefined && h.props.run !== null && h.queries.pin.waiting
+					? h.p.attr("role", "status").children("Loading pinned input…")
+					: null,
+				pinned === undefined ? null : h.p.children(`Pinned input from run #${pinned.run}`),
+				pinned === undefined
+					? null
+					: button("Load pinned input", Message.Load({ run: pinned.run_id })),
+				pinned === undefined || h.props.archived
+					? null
+					: button("Unpin input", Message.Change({ run: null })),
+				pin === undefined ||
+					h.props.run === null ||
+					pinned?.run_id === h.props.run ||
+					h.props.archived
+					? null
+					: button("Pin this run's input", Message.Change({ run: h.props.run })),
+				run === null || outputs.length === 0
+					? null
+					: Field(
+							h,
+							{
+								id: "workflow-run-step-sample",
+								label: "Load earlier step output",
+							},
+							(attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value("")
+									.disabled(busy)
+									.on("change", ({ value }) => {
+										const output = outputs.find(({ step }) => String(step) === value)
+										return output === undefined
+											? undefined
+											: Message.ReadOutput({ run, node: output.node, step: output.step })
+									})
+									.children(
+										h.option.attr("value", "").children("Select a step"),
+										outputs.map(({ node, step, visit }) =>
+											h.option
+												.key(String(step))
+												.attr("value", String(step))
+												.children(visit === 1 ? node : `${node} · visit ${visit}`),
+										),
+									),
+							],
+						),
+				issue === undefined ? null : Callout(h, "error", [issue]),
+			)
 		},
 	})
-	.pipe(Component.provide([ReadSample.layer, WriteSample.layer]))
+	.pipe(
+		Component.provide([ReadSample.layer, ReadOutputs.layer, WriteSample.layer, LoadOutput.layer]),
+	)

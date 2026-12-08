@@ -1,6 +1,6 @@
 import type { AutomationNode } from "@checkfu/sdk/Schemas"
 
-export type BranchNode = Extract<AutomationNode, { readonly type: "if" | "decide" }>
+export type BranchNode = Extract<typeof AutomationNode.Encoded, { readonly type: "if" | "decide" }>
 
 interface LoopOptions {
 	readonly exit: string

@@ -419,7 +419,10 @@ export const stepProbabilities = (
 	return Object.fromEntries(names.map((name, index) => [name, probabilities[index] ?? 0]))
 }
 
-const targetsOf = (node: AutomationNode, includeRepeat = true): ReadonlyArray<string | null> => {
+const targetsOf = (
+	node: typeof AutomationNode.Encoded,
+	includeRepeat = true,
+): ReadonlyArray<string | null> => {
 	if (node.type === "end" || (node.type === "agent" && node.then === undefined)) {
 		return []
 	}
@@ -865,7 +868,38 @@ const agentProblems = (id: string, node: AutomationNode): ReadonlyArray<string> 
 		: []
 }
 
-const previousNodes = (graph: AutomationGraph, order: ReadonlyArray<string>) => {
+const graphOrder = (graph: typeof AutomationGraph.Encoded) => {
+	const reached = new Set<string>()
+	const open = new Set<string>()
+	const finished: Array<string> = []
+	let cyclic = false
+	const visit = (id: string): void => {
+		if (open.has(id)) {
+			cyclic = true
+			return
+		}
+		if (reached.has(id) || !Object.hasOwn(graph.nodes, id)) {
+			return
+		}
+		const node = graph.nodes[id]
+		if (node === undefined) {
+			return
+		}
+		reached.add(id)
+		open.add(id)
+		for (const target of targetsOf(node, false)) {
+			if (target !== null) {
+				visit(target)
+			}
+		}
+		open.delete(id)
+		finished.push(id)
+	}
+	visit(graph.start)
+	return { order: finished.toReversed(), reached, cyclic }
+}
+
+const previousNodes = (graph: typeof AutomationGraph.Encoded, order: ReadonlyArray<string>) => {
 	const paths = new Map<string, ReadonlySet<string>>([[graph.start, new Set()]])
 	for (const id of order) {
 		const node = graph.nodes[id]
@@ -887,6 +921,14 @@ const previousNodes = (graph: AutomationGraph, order: ReadonlyArray<string>) => 
 		}
 	}
 	return paths
+}
+
+export const workflowInputsBefore = (
+	graph: typeof AutomationGraph.Encoded,
+	node: string,
+): ReadonlyArray<string> => {
+	const { order, reached, cyclic } = graphOrder(graph)
+	return cyclic || !reached.has(node) ? [] : [...(previousNodes(graph, order).get(node) ?? [])]
 }
 
 const unavailableReferences = (
@@ -1001,30 +1043,7 @@ export const graphProblems = (
 	if (problems.length > 0) {
 		return problems
 	}
-	const reached = new Set<string>()
-	const open = new Set<string>()
-	const finished: Array<string> = []
-	let cyclic = false
-	const visit = (id: string): void => {
-		if (open.has(id)) {
-			cyclic = true
-			return
-		}
-		if (reached.has(id)) {
-			return
-		}
-		reached.add(id)
-		open.add(id)
-		const node = graph.nodes[id]
-		for (const target of node === undefined ? [] : targetsOf(node, false)) {
-			if (target !== null) {
-				visit(target)
-			}
-		}
-		open.delete(id)
-		finished.push(id)
-	}
-	visit(graph.start)
+	const { order, reached, cyclic } = graphOrder(graph)
 	if (cyclic) {
 		return ["A node cannot lead back to itself."]
 	}
@@ -1033,7 +1052,7 @@ export const graphProblems = (
 		return unreachable.map((id) => `${id}: nothing leads to this node.`)
 	}
 	const agents = ids.filter((id) => graph.nodes[id]?.type === "agent")
-	const paths = previousNodes(graph, finished.toReversed())
+	const paths = previousNodes(graph, order)
 	for (const [id, node] of Object.entries(graph.nodes)) {
 		const prior = paths.get(id) ?? new Set<string>()
 		if ((node.type === "if" || node.type === "decide") && node.repeat !== undefined) {

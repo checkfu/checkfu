@@ -82,7 +82,7 @@ export function workflowOpenApiArguments<M>(
 	if (samples.length === 0) {
 		return h.p
 			.attrs(sx(ui.controlHint))
-			.children("Add sample trigger data in Try it to map fields.")
+			.children("Load a sample delivery or earlier step output in Try it to map fields.")
 	}
 	const fields = destinations.map(({ group, name }) => {
 		const id = `${field}-map-${group}${name === undefined ? "" : `-${encodeURIComponent(name.toWellFormed())}`}`
