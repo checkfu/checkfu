@@ -15,7 +15,7 @@ import {
 	NotionPageId,
 } from "@checkfu/domain/Automation/IncomingAutomationEvent"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
-import type { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
+import { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
@@ -35,7 +35,11 @@ import {
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
-import type { NativeWebhookId, WebhookDefinition } from "@checkfu/integrations/webhooks"
+import type {
+	NativeWebhookId,
+	VerifiedWebhookEvent,
+	WebhookDefinition,
+} from "@checkfu/integrations/webhooks"
 import type {
 	InboundBinding,
 	InboundBindingInput,
@@ -88,6 +92,8 @@ const response = (status: number, body: Schema.JsonObject): InboundReply => ({ s
 const missing = response(404, { error: "Inbound endpoint not found." })
 const unauthorized = response(401, { error: "Invalid or expired signature." })
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
+const encodeBody = new TextEncoder()
+const isAutomationDelivery = Schema.is(AutomationDelivery)
 const isResourceMetadata = Schema.is(ResourceMetadata)
 const isLinearIssueEvent = Schema.is(LinearIssueEvent)
 const uuid = Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu)
@@ -456,6 +462,55 @@ const inboundObject = Effect.gen(function* () {
 					storage.get<EventRoute>(routeKey(id)),
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
+			const dispatchCatalogBatch = Effect.fnUntraced(function* (
+				id: string,
+				binding: CatalogBinding,
+				route: EventRoute,
+				events: ReadonlyArray<VerifiedWebhookEvent>,
+			) {
+				const matching: Array<{ id: string; received: AutomationDelivery }> = []
+				for (const event of events) {
+					if (
+						event.id === null ||
+						event.event !== route.event ||
+						event.account !== binding.account
+					) {
+						continue
+					}
+					const received = {
+						source: binding.catalog_source,
+						event: route.event,
+						body: JSON.stringify(event.payload),
+					}
+					if (
+						!isAutomationDelivery(received) ||
+						encodeBody.encode(received.body).byteLength > MAX_INBOUND_BYTES
+					) {
+						return response(413, { error: "Body is too large." })
+					}
+					matching.push({ id: event.id, received })
+				}
+				for (const event of matching) {
+					const active = yield* loadBinding(id)
+					if (active?.type !== "catalog_webhook") {
+						return missing
+					}
+					if (active.sealed !== binding.sealed) {
+						return unauthorized
+					}
+					const result = yield* dispatch(
+						targetAutomationId(route),
+						id,
+						event.id,
+						undefined,
+						event.received,
+					)
+					if (result.status !== 200) {
+						return result
+					}
+				}
+				return response(200, { status: matching.length === 0 ? "ignored" : "accepted" })
+			})
 			const summarize = Effect.fnUntraced(function* (id: string, binding: Binding) {
 				const base = {
 					id,
@@ -1302,6 +1357,13 @@ const inboundObject = Effect.gen(function* () {
 						}
 						if (current.sealed !== binding.sealed) {
 							return unauthorized
+						}
+						if (
+							binding.type === "catalog_webhook" &&
+							delivery.proof === "signature" &&
+							delivery.events !== undefined
+						) {
+							return yield* dispatchCatalogBatch(id, binding, route, delivery.events)
 						}
 						if (
 							delivery.id === null ||
