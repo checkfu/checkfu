@@ -35,6 +35,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -103,6 +104,10 @@ import {
 	recordSpendAgainstWorkspaceBudgets,
 } from "./Usage/UsageStore.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { requestPath } from "./Http/HttpHelpers.ts"
+import { isRunnerRelayPath, makeRunnerRelayHttpHandler } from "./Http/RunnerRelay.ts"
+import { RunnerKeyVerifier } from "./RunnerKey.ts"
+import { bindAlternateRelay } from "./Harness/AlternateHarness.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
@@ -385,6 +390,32 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const fromContent = from("content")
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
+	const verifyRunnerKey = yield* RunnerKeyVerifier.pipe(Effect.provide(services))
+	const forwardRelay = yield* bindAlternateRelay
+	const runnerRelayFetch = makeRunnerRelayHttpHandler({
+		verifyRunnerKey,
+		sessionEnvironmentId: (sessionId) =>
+			Effect.flatMap(SessionView, (views) =>
+				views.get(Session.ref(SessionId.make(sessionId))),
+			).pipe(
+				Effect.map((view) =>
+					Option.isSome(view) && view.value !== null && view.value.status !== "terminated"
+						? view.value.environment_id
+						: null,
+				),
+				Effect.provide(services),
+				Effect.provideService(RuntimeContext, runtime),
+				Effect.orElseSucceed(() => null),
+			),
+		forwardRelay,
+	})
+	const apiFetch = Effect.gen(function* () {
+		const request = yield* HttpServerRequest.HttpServerRequest
+		if (isRunnerRelayPath(requestPath(request))) {
+			return yield* runnerRelayFetch
+		}
+		return yield* handler.fetch
+	})
 	return ApiWorker.of({
 		startMcpAuthorization: (request) =>
 			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
@@ -405,7 +436,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return checkCatalogCredential(request, fetch)
 				}),
 			),
-		...handler,
+		fetch: apiFetch,
 		beginModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {

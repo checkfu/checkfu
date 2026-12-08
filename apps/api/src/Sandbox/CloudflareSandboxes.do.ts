@@ -11,7 +11,14 @@ import * as Option from "effect/Option"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { placedStub, placement } from "../Placement.ts"
-import { SandboxError, Sandboxes, TIMED_OUT, machineIdle, sandboxCommand } from "./Sandboxes.ts"
+import {
+	SANDBOX_TURN_TIMEOUT_MS,
+	SandboxError,
+	Sandboxes,
+	TIMED_OUT,
+	machineIdle,
+	sandboxCommand,
+} from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
 import type { Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
 
@@ -67,6 +74,11 @@ interface MachineOutput {
 }
 
 const CALL_MS = 120_000
+const MAX_EXEC_MS = 15 * 60 * 1000
+const clampTimeout = (timeout: number | undefined): number =>
+	timeout === undefined
+		? CALL_MS
+		: Math.max(1000, Math.min(timeout, Math.max(SANDBOX_TURN_TIMEOUT_MS, MAX_EXEC_MS)))
 
 const run = (
 	machine: Cloudflare.ContainerClient,
@@ -89,7 +101,7 @@ const run = (
 			stderr: new Uint8Array(output.stderr),
 		} satisfies MachineOutput
 	}).pipe(Effect.scoped, (ran) => {
-		const limit = command.timeout ?? CALL_MS
+		const limit = clampTimeout(command.timeout)
 		return Effect.map(Effect.timeoutOption(ran, limit), (finished) =>
 			Option.getOrElse(finished, (): MachineOutput => ({
 				exitCode: TIMED_OUT,

@@ -162,6 +162,78 @@ describe("self-hosted runner egress and relay proxy", () => {
 		}
 	})
 
+	it("streams upstream relay chunks incrementally before EOF so model previews arrive live", async () => {
+		let releaseSecond!: () => void
+		const secondGate = new Promise<void>((resolve) => {
+			releaseSecond = resolve
+		})
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret_runner_key"),
+			allowedHosts: () => [],
+			fetch: async () => {
+				const encoder = new TextEncoder()
+				const stream = new ReadableStream<Uint8Array>({
+					async start(controller) {
+						controller.enqueue(encoder.encode("data: chunk-1\n\n"))
+						await secondGate
+						controller.enqueue(encoder.encode("data: chunk-2\n\n"))
+						controller.close()
+					},
+				})
+				return new Response(stream, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				})
+			},
+		})
+		try {
+			const observed = await new Promise<{
+				readonly status: number
+				readonly firstBeforeEof: string
+				readonly rest: string
+			}>((resolve, reject) => {
+				const req = httpRequest(
+					{
+						host: "127.0.0.1",
+						port: proxy.port,
+						method: "POST",
+						path: `${NATIVE_RELAY_ORIGIN}/v1/messages`,
+					},
+					(res) => {
+						let firstBeforeEof = ""
+						let rest = ""
+						let released = false
+						res.on("data", (chunk: Buffer) => {
+							const text = chunk.toString("utf8")
+							if (!released) {
+								firstBeforeEof += text
+								if (firstBeforeEof.includes("chunk-1")) {
+									released = true
+									// Proves chunk-1 reached the client while the upstream stream is still open!
+									releaseSecond()
+								}
+							} else {
+								rest += text
+							}
+						})
+						res.on("end", () => resolve({ status: res.statusCode ?? 0, firstBeforeEof, rest }))
+						res.on("error", reject)
+					},
+				)
+				req.on("error", reject)
+				req.end('{"stream":true}')
+			})
+			expect(observed.status).toBe(200)
+			expect(observed.firstBeforeEof).toContain("data: chunk-1")
+			expect(observed.rest).toContain("data: chunk-2")
+		} finally {
+			releaseSecond()
+			await proxy.close()
+		}
+	})
+
 	it("tunnels allowed HTTPS CONNECT hosts and rejects disallowed CONNECT hosts with 403", async () => {
 		const echoServer = createNetServer((socket) => {
 			socket.on("data", (chunk) => socket.end(chunk))

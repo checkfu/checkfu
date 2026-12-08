@@ -17,6 +17,8 @@ export interface SandboxExecOptions extends ExecOptions {
 }
 
 export const TIMED_OUT = 124
+/** Maximum single-turn execution timeout aligned with HarnessTurnTimeout / MAX_BASH_SECONDS (600s). */
+export const SANDBOX_TURN_TIMEOUT_MS = 600_000
 
 const VALID_UNIX_USER = /^[a-z_][a-z0-9_-]*$/u
 

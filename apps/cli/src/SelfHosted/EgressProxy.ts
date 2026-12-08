@@ -117,8 +117,45 @@ const writeResponse = async (response: Response, target: ServerResponse): Promis
 		headers[key] = value
 	}
 	target.writeHead(response.status, headers)
-	const body = new Uint8Array(await response.arrayBuffer())
-	target.end(body)
+	target.flushHeaders()
+	if (response.body === null) {
+		target.end()
+		return
+	}
+	const reader = response.body.getReader()
+	const onClose = () => {
+		void reader.cancel().catch(() => undefined)
+	}
+	target.once("close", onClose)
+	try {
+		for (;;) {
+			const { done, value } = await reader.read()
+			if (done) {
+				break
+			}
+			if (target.destroyed || target.writableEnded) {
+				await reader.cancel().catch(() => undefined)
+				return
+			}
+			if (!target.write(value)) {
+				await new Promise<void>((resolve) => {
+					const cleanup = () => {
+						target.off("drain", cleanup)
+						target.off("close", cleanup)
+						resolve()
+					}
+					target.once("drain", cleanup)
+					target.once("close", cleanup)
+				})
+			}
+		}
+		if (!target.destroyed && !target.writableEnded) {
+			target.end()
+		}
+	} finally {
+		target.off("close", onClose)
+		reader.releaseLock()
+	}
 }
 
 export interface RunnerEgressProxyOptions {
