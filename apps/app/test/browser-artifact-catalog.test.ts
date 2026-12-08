@@ -62,8 +62,9 @@ it.skipIf(!required && !chrome)(
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
 								const { click, fill, text } = connectionControls(browser)
-								const artifactPath = `/artifacts/${artifact.id}`
 								const term = "cafe\u0301 %_!"
+								const catalogPath = `/artifacts?${new URLSearchParams({ name: term })}`
+								const artifactPath = `/artifacts/${artifact.id}?${new URLSearchParams({ from: catalogPath })}`
 								const rows = () =>
 									evaluate<ReadonlyArray<string>>(
 										`Array.from(document.querySelectorAll('main tbody a'), link => link.getAttribute('href'))`,
@@ -95,11 +96,15 @@ it.skipIf(!required && !chrome)(
 								await click(name, "a")
 								await click("SKILL.md", "a")
 								await text(instructions)
-								await evaluate("history.go(-2)")
+								await click("Artifacts", 'main nav[aria-label="Breadcrumb"] a')
 								await until(
-									async () => (await rows())[0] === artifactPath,
-									"the restored Artifact search",
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.id === ${JSON.stringify(artifact.id)}`,
+										),
+									"focus returned to the matching Artifact in the filtered catalog",
 								)
+								expect(await rows()).toEqual([artifactPath])
 								expect(
 									await evaluate<string>("document.querySelector('#catalog-name-search').value"),
 								).toBe(term)

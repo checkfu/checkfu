@@ -29,8 +29,15 @@ import {
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { artifactPath, hrefWith, Navigate, readRouteNumber } from "../effect-ui/Navigation.ts"
+import {
+	artifactPath,
+	hrefWith,
+	Navigate,
+	readRouteNumber,
+	withAnchor,
+} from "../effect-ui/Navigation.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
+import { catalogOrigin } from "../catalog-navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { ListCatalog } from "./Catalog.ts"
@@ -52,8 +59,11 @@ const ArtifactLocation = Schema.Struct({
 })
 const DetailProps = Schema.Struct({
 	...ArtifactLocation.fields,
+	from: Schema.optionalKey(Schema.String),
 	publicationPending: Schema.Boolean,
 })
+const backToArtifacts = ({ id, from }: typeof DetailProps.Type) =>
+	from === undefined ? "/artifacts" : withAnchor(from, id)
 const PublicationEvents = UiSchema.TaggedEnum({ RequestedChange: PublicationArgs.fields })
 const Serve = Schema.Literals(["latest", "pinned"])
 const PublicationViewProps = Schema.Struct({
@@ -459,11 +469,12 @@ const ArtifactDetail = Html.component({
 		},
 		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
 		update: {
-			Back: ($) => $.run(Navigate.make({ href: "/artifacts" })),
+			Back: ($) => $.run(Navigate.make({ href: backToArtifacts($.props) })),
 			OpenDraft: ($, { href }) => $.run(Navigate.make({ href })),
 			Retry: ($) => $.run(RefreshArtifact.make({ id: $.props.id })),
 			RecoverSession: ($, { signedOut, returnTo }) => {
-				const selected = artifactPath($.props.id, $.props.version, $.props.path)
+				const { id, version, path, from } = $.props
+				const selected = artifactPath(id, version, path, from)
 				return !signedOut ||
 					$.model.recoveringSession ||
 					(returnTo !== undefined && returnTo !== selected)
@@ -505,7 +516,7 @@ const ArtifactDetail = Html.component({
 								.children("Try again"),
 						])
 			}
-			const { path, version: pinned } = h.props
+			const { path, version: pinned, from } = h.props
 			const version = pinned ?? artifact.version
 			const pin = { id: artifact.id, version, kind: "artifact" } as const
 			const session = artifactMountPath("/sessions/new", pin)
@@ -528,7 +539,9 @@ const ArtifactDetail = Html.component({
 				PageHeader(h, {
 					title: artifact.name,
 					id: artifact.id,
-					breadcrumb: [routeLink<Message>(h, "/artifacts", Message.Back()).children("Artifacts")],
+					breadcrumb: [
+						routeLink<Message>(h, backToArtifacts(h.props), Message.Back()).children("Artifacts"),
+					],
 					...(label === undefined ? {} : { accessory: [Chip(h, label, "green")] }),
 					...(confirming
 						? {}
@@ -578,6 +591,7 @@ const ArtifactDetail = Html.component({
 						artifact,
 						...(pinned === undefined ? {} : { version: pinned }),
 						...(path === undefined ? {} : { path }),
+						...(from === undefined ? {} : { from }),
 					},
 				}),
 				ArtifactLink(h, { key: String(version), props: { id: artifact.id, version } }),
@@ -631,6 +645,7 @@ export const ArtifactOutlet = Html.component({
 		},
 		view: (h, { pending }) => {
 			const location = h.props.location
+			const from = catalogOrigin(location?.search.from, "/artifacts")
 			return h.div.attrs(sx(detailStyles.root)).children(
 				location === null
 					? null
@@ -642,6 +657,7 @@ export const ArtifactOutlet = Html.component({
 									version: readRouteNumber(location.search.version),
 									path: location.search.path,
 								}),
+								...(from === undefined ? {} : { from }),
 								publicationPending: pending.includes(location.params.id),
 							},
 							onEmit: {

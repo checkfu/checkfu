@@ -116,8 +116,8 @@ export const withAnchor = (href: string, id: string) => {
 	return `${path}#${encodeURIComponent(id)}`
 }
 
-export const artifactPath = (id: string, version?: number, path?: string) =>
-	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path })
+export const artifactPath = (id: string, version?: number, path?: string, from?: string) =>
+	hrefWith(`/artifacts/${encodeURIComponent(id)}`, { version, path, from })
 
 export const vaultCredentialPath = (vault: string, credential: string) =>
 	hrefWith(`/vaults/${encodeURIComponent(vault)}`, { credential })
