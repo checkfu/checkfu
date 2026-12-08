@@ -20,8 +20,10 @@ const textDecoder = new TextDecoder()
 
 export type NativeWorkspaceFsHandle = Pick<
 	Workspace["fs"],
-	"stat" | "lstat" | "readFile" | "writeFile" | "mkdir" | "rm" | "readdir"
->
+	"stat" | "lstat" | "writeFile" | "mkdir" | "rm" | "readdir"
+> & {
+	readonly readFile: (path: string) => Promise<ReadableStream<Uint8Array>>
+}
 
 const isEnoent = (error: unknown): boolean =>
 	Predicate.hasProperty(error, "code") && error.code === "ENOENT"
