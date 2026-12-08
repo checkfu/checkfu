@@ -380,6 +380,8 @@ The Dashboard lists metered runs, recorded steps and workflow tool calls under *
 
 Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
 
+Expand an inline path under the parallel step to see its trace. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
+
 Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 
 ### Workspace resource steps
