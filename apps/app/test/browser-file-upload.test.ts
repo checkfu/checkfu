@@ -777,12 +777,35 @@ it.skipIf(!required && !chrome)(
 										key: "Enter",
 										code: "Enter",
 										windowsVirtualKeyCode: 13,
+										text: "\r",
 									})
 									await send("Input.dispatchKeyEvent", {
 										type: "keyUp",
 										key: "Enter",
 										code: "Enter",
 									})
+								}
+								const clearSearch = async () => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const clear = [...document.querySelectorAll('main button')]
+												.find(button => button.textContent.trim() === 'Clear' && button.getClientRects().length > 0);
+											if (!clear) return false;
+											clear.focus();
+											return document.activeElement === clear;
+										})()`),
+										"keyboard focus on Clear",
+									)
+									const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" })
+									await send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" })
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.matches('[aria-label="Search saved Files"]') === true &&
+											document.activeElement.value === ''`),
+										"focus returned to the cleared filename search",
+									)
 								}
 								const attach = async () => {
 									await until(
@@ -817,7 +840,7 @@ it.skipIf(!required && !chrome)(
 								await contains("Load more Files")
 								await search("missing report")
 								await contains("No saved Files match your search.")
-								await click("Clear")
+								await clearSearch()
 								await contains("Load more Files")
 								await search("cafe\u0301 %_!")
 								const options = () =>
@@ -901,6 +924,11 @@ it.skipIf(!required && !chrome)(
 								expect(await evaluate<string>("document.body.innerText")).not.toContain(
 									"Café %_!.csv",
 								)
+								await search("missing report")
+								await contains("No saved Files match your search.")
+								await clearSearch()
+								await contains("Load more Files")
+								expect(await evaluate<string>("location.search")).toBe("")
 								await search("cafe\u0301 %_!")
 								expect(contentReads).toEqual([])
 								await follow("Café %_!.csv")
