@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Schema from "effect/Schema"
 import { AgentMcpToolResult, AgentMcpToolUse } from "../Session/RecordToolCall.command.ts"
 import { SessionId } from "../Session/Session.id.ts"
 import {
@@ -34,6 +35,7 @@ export class AdmitSessionAutomation extends Domain.Command("AdmitSessionAutomati
 		name: AutomationName,
 		schedule: AutomationSchedule,
 		graph: AutomationGraphText,
+		defer_receipt: Schema.optionalKey(Schema.Literal(true)),
 	},
 	events: [
 		AutomationCreated,

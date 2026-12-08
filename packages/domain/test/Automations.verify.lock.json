@@ -189,6 +189,10 @@
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every((event) =>\n\t\t\t\tevent._tag !== \"automation_run.child_released\" || canReleaseChild(before, event.child_run_id),\n\t\t\t)"
+			},
+			"Automation.AFollowUpAwaitingItsReceiptHasNotFired": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\tBoolean.some([!(s.awaiting_session_receipt ?? false), s.runs === 0])"
 			}
 		}
 	}

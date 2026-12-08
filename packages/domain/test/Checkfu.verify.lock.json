@@ -1364,7 +1364,7 @@
 			},
 			"AdmitSessionAutomation.AnOwnedAutomationRecordsItsToolReceipt": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
+				"source": "({ command, events }) =>\n\t\t\tcommand.defer_receipt === true ||\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
 			},
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
@@ -1373,6 +1373,18 @@
 			"Checkfu.AutomationVersionsMatchCommittedRevisions": {
 				"kind": "model invariant",
 				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Automation.every(\n\t\t\t\t\t(a) =>\n\t\t\t\t\t\tm.AutomationVersionView.filter((v) => v.state.automation_id === a.id).length ===\n\t\t\t\t\t\ta.state.revision,\n\t\t\t\t),\n\t\t\t\tm.AutomationVersionView.every((v) =>\n\t\t\t\t\tm.Automation.some((a) =>\n\t\t\t\t\t\t[\n\t\t\t\t\t\t\ta.id === v.state.automation_id,\n\t\t\t\t\t\t\tv.id === `${a.id}@${v.state.revision}`,\n\t\t\t\t\t\t\ta.events.some((event) => {\n\t\t\t\t\t\t\t\tif (event._tag !== \"automation.created\" && event._tag !== \"automation.updated\") {\n\t\t\t\t\t\t\t\t\treturn false\n\t\t\t\t\t\t\t\t}\n\t\t\t\t\t\t\t\treturn [\n\t\t\t\t\t\t\t\t\tv.state.revision === (event._tag === \"automation.created\" ? 1 : event.revision),\n\t\t\t\t\t\t\t\t\tv.state.name === event.name,\n\t\t\t\t\t\t\t\t\t(v.state.graph ?? \"\") === event.graph,\n\t\t\t\t\t\t\t\t].every((ok) => ok)\n\t\t\t\t\t\t\t}),\n\t\t\t\t\t\t].every((ok) => ok),\n\t\t\t\t\t),\n\t\t\t\t),\n\t\t\t].every((ok) => ok)"
+			},
+			"Automation.AFollowUpAwaitingItsReceiptHasNotFired": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\tBoolean.some([!(s.awaiting_session_receipt ?? false), s.runs === 0])"
+			},
+			"AdmitSessionAutomation.HostedAdmissionLeavesTheReceiptPending": {
+				"kind": "transition",
+				"source": "({ command, events, after }) =>\n\t\t\tcommand.defer_receipt !== true ||\n\t\t\tBoolean.every([\n\t\t\t\tafter.automation.awaiting_session_receipt === true,\n\t\t\t\t!events.some(\n\t\t\t\t\t(event) => event._tag === \"agent.mcp_tool_use\" || event._tag === \"agent.mcp_tool_result\",\n\t\t\t\t),\n\t\t\t])"
+			},
+			"ConfirmSessionAutomation.OnlyAnOwnedPendingFollowUpCanPublishItsReceipt": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) => {\n\t\t\tif (events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst parent = before.session\n\t\t\tif (parent._tag !== \"Running\" && parent._tag !== \"Idle\") {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\treturn Boolean.every([\n\t\t\t\tbefore.automation.awaiting_session_receipt === true,\n\t\t\t\tbefore.automation.creator_session_id === command.session_id,\n\t\t\t\tbefore.automation.workspace_id === parent.workspace_id,\n\t\t\t\tbefore.automation.status !== \"\",\n\t\t\t\tbefore.automation.status !== \"archived\",\n\t\t\t\t!before.slots.closed,\n\t\t\t\tbefore.slots.slots.includes(command.automation_id),\n\t\t\t\tafter.automation.awaiting_session_receipt === false,\n\t\t\t\tevents.length === 3,\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" && event.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])\n\t\t}"
 			}
 		}
 	}

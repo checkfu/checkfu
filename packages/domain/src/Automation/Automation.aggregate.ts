@@ -59,11 +59,13 @@ import {
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated, AutomationRevisionConflict } from "./UpdateAutomation.command.ts"
+import { SessionAutomationReceiptConfirmed } from "./SessionAutomationReceipt.ts"
 import { automationScheduleFields } from "./Schedule.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
 	creator_session_id: Schema.optionalKey(SessionId),
+	awaiting_session_receipt: Schema.optionalKey(Schema.Boolean),
 	workspace_id: Schema.String.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
 	),
@@ -99,6 +101,7 @@ export const AUTOMATION_STATE_SCHEMA_VERSION = 3 as const
 
 const ReleasedAutomationState = AutomationState.mapFields(
 	({
+		awaiting_session_receipt: _awaitingSessionReceipt,
 		reported_out_of_order: _reportedOutOfOrder,
 		firing_window_start: _firingWindowStart,
 		firing_window_count: _firingWindowCount,
@@ -189,7 +192,7 @@ export const manualAutomationFired = (
 ) => fired(automationId, state, "manual", null, details)
 
 const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) => {
-	if (state.status === "") {
+	if (state.status === "" || (state.awaiting_session_receipt ?? false)) {
 		return new AutomationNotFound({ automation_id })
 	}
 	if (state.status === "archived") {
@@ -276,6 +279,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		SuspendAutomation,
 	],
 	events: [
+		SessionAutomationReceiptConfirmed,
 		AutomationUpdated,
 		AutomationRunRouted,
 		AutomationRunSkipped,
@@ -297,6 +301,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 					(ok) => ok,
 				),
 			].some((ok) => ok),
+		AFollowUpAwaitingItsReceiptHasNotFired: (s) =>
+			Boolean.some([!(s.awaiting_session_receipt ?? false), s.runs === 0]),
 		ReportedNeverExceedsRuns: (s) => s.reported <= s.runs,
 		RevisedExactlyWhenCreated: (s) =>
 			[
@@ -501,7 +507,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			})
 		},
 		FirePlatformAutomation: (state, cmd, ctx) => {
-			if (state.status !== "active") {
+			if (state.status !== "active" || (state.awaiting_session_receipt ?? false)) {
 				return new AutomationPlatformTriggerInactive({ automation_id: ctx.id })
 			}
 			if (cmd.expected_revision !== state.revision) {
@@ -526,6 +532,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
+				(state.awaiting_session_receipt ?? false) ||
 				state.polling === "" ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
@@ -547,6 +554,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		SettleAutomationPoll: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||
+				(state.awaiting_session_receipt ?? false) ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
 				state.poll_requested_at !== cmd.scheduled_at ||
@@ -580,6 +588,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
+				(state.awaiting_session_receipt ?? false) ||
 				(state.schedule_expression === "" && state.schedule_once_at !== cmd.scheduled_at) ||
 				cmd.activation !== state.activation ||
 				cmd.scheduled_at <= state.last_scheduled_at ||
@@ -627,6 +636,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 						...(e.creator_session_id === undefined
 							? {}
 							: { creator_session_id: e.creator_session_id }),
+						...(e.awaiting_session_receipt === true ? { awaiting_session_receipt: true } : {}),
 						polling: e.polling,
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
@@ -634,6 +644,10 @@ export class Automation extends Domain.Aggregate("Automation", {
 						...automationScheduleFields(e.schedule),
 					}
 				: state,
+		"automation.session_receipt_confirmed": (state) => ({
+			...state,
+			awaiting_session_receipt: false,
+		}),
 		"automation.paused": (state, _e, envelope) =>
 			state.status === "active"
 				? { ...state, status: "paused" as const, updated_at: millisOf(envelope) }

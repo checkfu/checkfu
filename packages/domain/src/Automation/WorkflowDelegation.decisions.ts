@@ -52,6 +52,7 @@ const childCanFire = (
 	Boolean.every([
 		automation.status !== "",
 		automation.status !== "archived",
+		!(automation.awaiting_session_receipt ?? false),
 		Boolean.some([workspace === undefined, automation.workspace_id === workspace]),
 		hasAutomationFiringCapacity(automation, now),
 	])

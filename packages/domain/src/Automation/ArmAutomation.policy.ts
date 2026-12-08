@@ -3,17 +3,22 @@ import type * as Policy from "@alchemy.run/domain/Policy"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { AutomationArchived } from "./ArchiveAutomation.command.ts"
+import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { RequestAutomationPoll } from "./AutomationPoll.command.ts"
 import { SCHEDULE_EXHAUSTED } from "./AutomationTypes.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
+import {
+	ConfirmSessionAutomation,
+	ConfirmSessionAutomationDecision,
+} from "./ConfirmSessionAutomation.decision.ts"
 import { AutomationScheduleFiringOmitted, FireAutomation } from "./FireAutomation.command.ts"
 import { AutomationPaused } from "./PauseAutomation.command.ts"
 import { automationPollKey, decodeAutomationPolling } from "./Polling.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import { SuspendAutomation } from "./SuspendAutomation.command.ts"
+import { SessionAutomationCustody } from "./SessionAutomationCustody.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
@@ -41,9 +46,60 @@ type ArmTrigger = Pick<Policy.TriggerOf<typeof ArmAutomation>, "source" | "state
 
 const reconcileAutomationAlarm = Effect.gen(function* () {
 	const automations = yield* Automation
+	const custody = yield* SessionAutomationCustody
+	const receipts = Option.getOrNull(yield* Effect.serviceOption(ConfirmSessionAutomationDecision))
 	return Effect.fn(function* ({ source, state, event }: ArmTrigger) {
 		if (state === null) {
 			return
+		}
+		if (state.creator_session_id !== undefined) {
+			const child = yield* automations.get(source.id)
+			if (child.awaiting_session_receipt === true && child.creator_session_id !== undefined) {
+				if (custody === null || receipts === null) {
+					return yield* Effect.die(new Error("Session Automation ownership is unavailable."))
+				}
+				const keys = {
+					automationId: source.id,
+					sessionId: child.creator_session_id,
+					workspaceId: child.workspace_id,
+				}
+				if (child.status === "archived") {
+					yield* custody.close(keys)
+				} else if (event._tag === "automation.created") {
+					const owner = yield* custody.confirm({ ...keys, name: event.name })
+					if (owner === "unavailable") {
+						return yield* Effect.die(
+							new Error("Session Automation ownership could not be confirmed."),
+						)
+					}
+					const archive = automations
+						.send(new ArchiveAutomation({ automation_id: source.id }))
+						.pipe(
+							Effect.catchTag("AutomationNotFound", () => Effect.void),
+							Effect.andThen(custody.close(keys)),
+						)
+					if (owner === "ended") {
+						return yield* archive
+					}
+					const confirmed = yield* receipts
+						.send(
+							new ConfirmSessionAutomation({
+								automation_id: source.id,
+								session_id: keys.sessionId,
+								name: event.name,
+							}),
+						)
+						.pipe(
+							Effect.as(true),
+							Effect.catchTag("SessionAutomationUnavailable", () => archive.pipe(Effect.as(false))),
+						)
+					if (!confirmed) {
+						return
+					}
+				} else {
+					return
+				}
+			}
 		}
 		if (
 			state.status === "active" &&

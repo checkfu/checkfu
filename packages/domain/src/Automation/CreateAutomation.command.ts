@@ -45,6 +45,7 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	workspace_id: StoredWorkspaceId,
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
 	creator_session_id: Schema.optionalKey(SessionId),
+	awaiting_session_receipt: Schema.optionalKey(Schema.Boolean),
 	...AutomationCreationFields,
 	...storedDefaultFields,
 	metadata: StoredResourceMetadata,

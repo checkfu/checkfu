@@ -8,13 +8,19 @@ import { AdmitSessionAutomation } from "@checkfu/domain/Automation/AdmitSessionA
 import { AdmitSessionAutomationDecision } from "@checkfu/domain/Automation/AdmitSessionAutomation.decision"
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationName } from "@checkfu/domain/Automation/AutomationTypes"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { decodeGraph, encodeGraph, graphProblems } from "@checkfu/domain/Automation/Graph"
 import { publicSchedule, scheduleFromPublic } from "@checkfu/domain/Automation/Schedule"
+import {
+	ConfirmSessionAutomation,
+	ConfirmSessionAutomationDecision,
+} from "@checkfu/domain/Automation/ConfirmSessionAutomation.decision"
 import { sessionAutomationGraphProblems } from "@checkfu/domain/Automation/SessionAutomationGraph"
+import { SessionAutomationCustody } from "@checkfu/domain/Automation/SessionAutomationCustody"
 import {
 	sessionAutomationIds,
 	SessionAutomationSlots,
@@ -110,7 +116,8 @@ export const makeSessionAutomations = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
 	const credentialAvailable = yield* makeWorkspaceCredentialCheck
-	const { capacityId } = yield* AutomationCapacityScope
+	const custody = yield* SessionAutomationCustody
+	const receipts = yield* ConfirmSessionAutomationDecision
 
 	const authorize = Effect.fn(function* (sessionId: SessionId, turn: number) {
 		const running = yield* sessions.get(sessionId)
@@ -144,7 +151,11 @@ export const makeSessionAutomations = Effect.gen(function* () {
 		return { owner, pinned, effective, workspaceId: running.workspace_id }
 	})
 
-	const owned = Effect.fn(function* (sessionId: SessionId, workspaceId: string, id: AutomationId) {
+	const ownedState = Effect.fn(function* (
+		sessionId: SessionId,
+		workspaceId: string,
+		id: AutomationId,
+	) {
 		const automation = yield* automations.get(id)
 		if (
 			automation.creator_session_id !== sessionId ||
@@ -152,6 +163,19 @@ export const makeSessionAutomations = Effect.gen(function* () {
 			automation.status === ""
 		) {
 			return yield* refused("This Session did not create that follow-up.")
+		}
+		return automation
+	})
+
+	const followUpView = Effect.fn(function* (
+		id: AutomationId,
+		workspaceId: string,
+		automation: AutomationState,
+	) {
+		if (automation.awaiting_session_receipt === true) {
+			return yield* refused(
+				"The follow-up is still being confirmed. Retry creation with the same idempotency key.",
+			)
 		}
 		const view = yield* views
 			.waitFor(
@@ -187,12 +211,18 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				yield* Schema.decodeUnknownEffect(ListFollowUps)(input).pipe(Effect.mapError(invalid))
 				const slots = yield* ownership.get(sessionId)
 				const rows = yield* Effect.forEach(sessionAutomationIds(slots), (id) =>
-					owned(sessionId, workspaceId, id),
+					Effect.gen(function* () {
+						const state = yield* ownedState(sessionId, workspaceId, id)
+						if (state.status === "archived" || state.awaiting_session_receipt === true) {
+							return null
+						}
+						return yield* followUpView(id, workspaceId, state)
+					}),
 				)
 				return {
 					session_id: sessionId,
 					data: rows
-						.filter(({ status }) => status !== "archived")
+						.filter((row) => row !== null)
 						.map(({ id, name, status, schedule }) => ({
 							id,
 							name,
@@ -205,7 +235,8 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				const { automation_id } = yield* Schema.decodeUnknownEffect(FollowUpId)(input).pipe(
 					Effect.mapError(invalid),
 				)
-				const { graph, ...result } = yield* owned(sessionId, workspaceId, automation_id)
+				const state = yield* ownedState(sessionId, workspaceId, automation_id)
+				const { graph, ...result } = yield* followUpView(automation_id, workspaceId, state)
 				return { ...result, workflow: Option.getOrNull(decodeGraph(graph)) }
 			}
 			case "resolve_follow_up_tool": {
@@ -230,7 +261,7 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				const { automation_id } = yield* Schema.decodeUnknownEffect(FollowUpId)(input).pipe(
 					Effect.mapError(invalid),
 				)
-				yield* owned(sessionId, workspaceId, automation_id)
+				yield* ownedState(sessionId, workspaceId, automation_id)
 				yield* automations
 					.send(new ArchiveAutomation({ automation_id }))
 					.pipe(Effect.mapError(() => refused("The follow-up could not be archived.")))
@@ -276,6 +307,17 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					body: { name: requested.name, schedule, graph },
 				})
 				const automation_id = AutomationId.make(identity.id)
+				const { capacityId } = yield* AutomationCapacityScope
+				const existing = yield* automations.get(automation_id)
+				// Keep the original command shape when the host was enabled after this ID was created.
+				const deferReceipt =
+					existing.awaiting_session_receipt !== undefined ||
+					(existing.status === "" && custody !== null)
+				if (existing.awaiting_session_receipt === true && custody === null) {
+					return yield* refused(
+						"The follow-up could not be confirmed. Retry using the same idempotency key.",
+					)
+				}
 				const command = new AdmitSessionAutomation({
 					automation_id,
 					session_id: sessionId,
@@ -286,16 +328,22 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					name: requested.name,
 					schedule,
 					graph,
+					...(deferReceipt ? { defer_receipt: true } : {}),
 				})
+				const read = ownedState(sessionId, workspaceId, automation_id)
 				return yield* admission.send(command, identity.options).pipe(
-					Effect.andThen(automations.get(automation_id)),
-					Effect.map(({ status }) => ({ id: automation_id, session_id: sessionId, status })),
+					Effect.andThen(read),
+					// A hosted retry with the original arguments uses the durable decision receipt.
 					Effect.catchTag("AutomationAlreadyExists", () =>
-						Effect.map(owned(sessionId, workspaceId, automation_id), ({ status }) => ({
-							id: automation_id,
-							session_id: sessionId,
-							status,
-						})),
+						read.pipe(
+							Effect.filterOrFail(
+								(state) => state.awaiting_session_receipt === undefined,
+								() =>
+									refused(
+										"This idempotency key already has a follow-up. Retry with the original arguments.",
+									),
+							),
+						),
 					),
 					Effect.mapError((error) => {
 						if (error._tag === "SessionAutomationToolRefused") {
@@ -314,6 +362,45 @@ export const makeSessionAutomations = Effect.gen(function* () {
 								return refused("The follow-up workflow could not be saved.")
 						}
 					}),
+					Effect.flatMap((state) =>
+						Effect.gen(function* () {
+							if (state.awaiting_session_receipt !== true || custody === null) {
+								return state
+							}
+							if (state.status === "archived") {
+								return yield* refused("The follow-up Session is no longer available.")
+							}
+							const owner = yield* custody.confirm({
+								automationId: automation_id,
+								sessionId,
+								workspaceId,
+								name: requested.name,
+							})
+							if (owner === "ended") {
+								return yield* refused("The follow-up workspace is no longer available.")
+							}
+							if (owner === "unavailable") {
+								return yield* refused(
+									"The follow-up could not be confirmed. Retry using the same idempotency key.",
+								)
+							}
+							yield* receipts
+								.send(
+									new ConfirmSessionAutomation({
+										automation_id,
+										session_id: sessionId,
+										name: requested.name,
+									}),
+								)
+								.pipe(
+									Effect.catchTag("SessionAutomationUnavailable", () =>
+										Effect.fail(refused("The follow-up Session is no longer available.")),
+									),
+								)
+							return yield* read
+						}),
+					),
+					Effect.map(({ status }) => ({ id: automation_id, session_id: sessionId, status })),
 				)
 			}
 		}
