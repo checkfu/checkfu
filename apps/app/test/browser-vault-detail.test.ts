@@ -188,7 +188,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"saves a Vault environment variable through a lost response without duplicating or revealing its token",
+	"creates a Vault and saves its first credential without duplicating or revealing its token on retry",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -203,7 +203,7 @@ it.skipIf(!required && !chrome)(
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
-						const vault = await owner.vaults.create({ display_name: "Library catalog tools" })
+						const vaultName = "Library catalog tools"
 						const token = "fixture-library-catalog-token"
 						const name = "CATALOG_API_TOKEN"
 						const hosts = ["catalog.example", "files.example:9443"]
@@ -212,7 +212,7 @@ it.skipIf(!required && !chrome)(
 							const request = new Request(input, init)
 							if (
 								request.method !== "POST" ||
-								new URL(request.url).pathname !== `/v1/vaults/${vault.id}/credentials`
+								!/^\/v1\/vaults\/[^/]+\/credentials$/.test(new URL(request.url).pathname)
 							) {
 								return apiFetch(request)
 							}
@@ -239,16 +239,57 @@ it.skipIf(!required && !chrome)(
 									deviceScaleFactor: 1,
 									mobile: false,
 								})
-								await send("Page.navigate", { url: `${origin}/vaults/${vault.id}` })
+								await send("Page.navigate", { url: `${origin}/vaults` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await click("New vault", "a")
+								await fill("#resource-name", vaultName)
+								await click("Create vault")
 								await text("No credentials in this vault.")
+								const vault = (await owner.vaults.list()).data.find(
+									({ display_name }) => display_name === vaultName,
+								)
+								assert.ok(vault)
+								expect(await evaluate<string>("location.pathname")).toBe(`/vaults/${vault.id}`)
 								expect(
 									await evaluate<boolean>(
 										`document.getElementById('vault-credential-create') === null`,
 									),
 								).toBe(true)
-								await click("Add a credential", "summary")
+								expect(
+									await evaluate(`(() => {
+									const main = document.querySelector('main');
+									const add = [...main.querySelectorAll('summary')].find(control => control.textContent.trim() === 'Add a credential');
+									const connect = [...main.querySelectorAll('button')].find(control => control.textContent.trim() === 'Connect an MCP server');
+									const archive = [...main.querySelectorAll('button')].find(control => control.textContent.trim() === 'Archive');
+									const firstView = [add, connect].every(control => {
+										const rect = control?.getBoundingClientRect();
+										return rect?.width > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth;
+									});
+									return { firstView, setupBeforeArchive: add?.compareDocumentPosition(archive) === Node.DOCUMENT_POSITION_FOLLOWING };
+								})()`),
+								).toEqual({ firstView: true, setupBeforeArchive: true })
+								await evaluate(`document.querySelector('#vault-credentials summary').focus()`)
+								expect(await evaluate("document.activeElement?.tagName")).toBe("SUMMARY")
+								const press = async (key: "Enter" | "Tab", windowsVirtualKeyCode: number) => {
+									const event = { key, code: key, windowsVirtualKeyCode }
+									await send("Input.dispatchKeyEvent", {
+										...event,
+										type: "keyDown",
+										...(key === "Enter" ? { text: "\r" } : {}),
+									})
+									await send("Input.dispatchKeyEvent", { ...event, type: "keyUp" })
+								}
+								await press("Enter", 13)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('details[open] #vault-new-name') !== null`,
+										),
+									"the keyboard opens the lazy credential form",
+								)
+								await press("Tab", 9)
+								expect(await evaluate("document.activeElement?.id")).toBe("vault-new-name")
 								await choose("vault-new-scope", "environment")
 								await fill("#vault-new-name", "Catalog command line key")
 								await fill("#vault-new-variable", "PATH")

@@ -202,7 +202,7 @@ const configuration = {
 	vaults: {
 		title: "Vaults",
 		description:
-			"Credentials sessions can use to reach MCP servers. A secret is never shown again once saved.",
+			"Credentials for MCP connections and session environment variables. A secret is never shown again once saved.",
 		create: "New vault",
 		headings: ["ID", "Status", "Updated"],
 		empty: "No vaults yet.",

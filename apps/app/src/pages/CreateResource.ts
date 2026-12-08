@@ -80,7 +80,7 @@ const copy = {
 	vaults: {
 		title: "New vault",
 		section: "Vaults",
-		nameHelp: "For example the person or team whose accounts it holds.",
+		nameHelp: "For example, Research team. You can add credentials after creating the vault.",
 		submit: "Create vault",
 	},
 	"memory-stores": {

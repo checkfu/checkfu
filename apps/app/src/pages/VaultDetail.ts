@@ -469,6 +469,13 @@ export const VaultDetail = Html.component({
 						)
 					: undefined
 			const connector = mcpConnector(h.props.connector)
+			const firstCredential =
+				writable &&
+				!focusedView &&
+				h.props.connector === undefined &&
+				h.props.server === undefined &&
+				rows?.length === 0 &&
+				loadError === undefined
 			const blocked = pending !== null
 			const owed = outstanding(vault, watch)
 			const refresh = Message.Refresh()
@@ -476,6 +483,11 @@ export const VaultDetail = Html.component({
 				vaultId: vault.id,
 				...(h.props.connector === undefined ? {} : { initialConnector: h.props.connector }),
 				...(h.props.server === undefined ? {} : { initialServer: h.props.server }),
+			}
+			const credentialsSection = {
+				id: "vault-credentials",
+				"aria-labelledby": "vault-credentials-title",
+				...sx(styles.section),
 			}
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
@@ -492,34 +504,8 @@ export const VaultDetail = Html.component({
 									"outline",
 								).children("Show all credentials"),
 							]
-						: [
-								writable
-									? Button(h, { variant: "outline", size: "sm" })
-											.disabled(blocked)
-											.on("click", Message.Archive())
-											.children("Archive")
-									: null,
-								confirming
-									? null
-									: Button(h, { variant: "destructive", size: "sm" })
-											.ref(DeleteTrigger)
-											.disabled(blocked)
-											.on("click", Message.AskDelete())
-											.children("Delete"),
-							],
+						: [],
 				}),
-				confirming
-					? ConfirmAction(h, {
-							id: "vault-delete-description",
-							label: "Delete vault",
-							description:
-								"Delete this vault? Every credential in it is erased. This cannot be undone.",
-							pending: blocked,
-							confirm: Message.Delete(),
-							cancel: Message.CancelDelete(),
-						})
-					: null,
-				error === null ? null : Callout(h, "error", [error]),
 				owed === 0
 					? null
 					: Callout(h, "info", [
@@ -528,17 +514,10 @@ export const VaultDetail = Html.component({
 								: `${owed} secrets are still being erased.`,
 							" Erasure continues in the background. New requests using these credentials are refused.",
 						]),
-				focusedView
-					? null
-					: DescriptionList(h, [
-							...Description(h, "Secrets being stored", [String(vault.custody.storing)]),
-							...Description(h, "Secrets held", [String(vault.custody.held)]),
-							...Description(h, "Secrets being erased", [String(vault.custody.erasing)]),
-							...Description(h, "Created", [timeAgo(vault.created_at)]),
-							...Description(h, "Updated", [timeAgo(vault.updated_at)]),
-						]),
-				h.section.attrs({ id: "vault-credentials", ...sx(styles.section) }).children(
-					h.h2.attrs(sx(ui.label)).children(focusedView ? "Selected credential" : "Credentials"),
+				h.section.attrs(credentialsSection).children(
+					h.h2
+						.attrs({ id: "vault-credentials-title", ...sx(ui.label) })
+						.children(focusedView ? "Selected credential" : "Credentials"),
 					focusedView || connector === undefined || !writable
 						? null
 						: h.p
@@ -556,13 +535,13 @@ export const VaultDetail = Html.component({
 										.on("click", refresh)
 										.children("Try again"),
 							]),
-					rows === undefined
-						? loadError === undefined
-							? h.p
-									.attr("role", "status")
-									.children(focusedView ? "Loading credential…" : "Loading credentials…")
-							: null
-						: DataTable(h, {
+					rows === undefined && loadError === undefined
+						? h.p
+								.attr("role", "status")
+								.children(focusedView ? "Loading credential…" : "Loading credentials…")
+						: null,
+					rows !== undefined && !firstCredential
+						? DataTable(h, {
 								rows,
 								stackOnSmall: true,
 								rowKey: (row) => row.id,
@@ -697,7 +676,8 @@ export const VaultDetail = Html.component({
 										},
 									},
 								],
-							}),
+							})
+						: null,
 					listed === undefined || listed.more._tag === "End"
 						? null
 						: Button(h, { variant: "ghost", size: "sm", style: styles.standalone })
@@ -705,34 +685,104 @@ export const VaultDetail = Html.component({
 								.on("click", Message.LoadMore())
 								.children("Load older credentials"),
 					writable && !focusedView
-						? VaultOAuth(h, {
-								props: setupProps,
-								onEmit: { ChangedConnection: () => refresh },
-							})
-						: null,
-					writable && !focusedView
-						? h.details
-								.open(credentialForm === "open")
-								.on("toggle", ({ open }) => Message.CredentialFormToggled({ open }))
+						? h.div
+								.key("credential-setup")
+								.attrs(sx(styles.section, firstCredential && styles.firstCredential))
 								.children(
-									h.summary.attrs(sx(styles.disclosure, ui.medium)).children("Add a credential"),
-									credentialForm === "unopened"
-										? null
-										: VaultCredentialForm(h, {
-												props: setupProps,
-												onEmit: { ChangedVault: () => refresh },
-												fallback: (result) =>
+									firstCredential
+										? h.div
+												.attrs(sx(styles.stack))
+												.children(
+													h.p.attrs(sx(ui.medium)).children("No credentials in this vault."),
 													h.p
-														.attr("role", "status")
+														.attrs(sx(ui.hint))
 														.children(
-															result._tag === "Failure"
-																? "Could not load the credential form."
-																: "Loading credential form…",
+															"Connect an MCP server to sign in, or add a credential if you already have a token.",
 														),
-											}),
+												)
+										: null,
+									VaultOAuth(h, {
+										key: "connect-server",
+										props: setupProps,
+										onEmit: { ChangedConnection: () => refresh },
+									}),
+									h.details
+										.key("add-credential")
+										.open(credentialForm === "open")
+										.on("toggle", ({ open }) => Message.CredentialFormToggled({ open }))
+										.children(
+											h.summary
+												.attrs(
+													sx(
+														styles.disclosure,
+														credentialForm === "open" && styles.disclosureGap,
+														ui.medium,
+													),
+												)
+												.children("Add a credential"),
+											credentialForm === "unopened"
+												? null
+												: VaultCredentialForm(h, {
+														props: setupProps,
+														onEmit: { ChangedVault: () => refresh },
+														fallback: (result) =>
+															h.p
+																.attr("role", "status")
+																.children(
+																	result._tag === "Failure"
+																		? "Could not load the credential form."
+																		: "Loading credential form…",
+																),
+													}),
+										),
 								)
 						: null,
 				),
+				focusedView
+					? null
+					: h.section
+							.attrs({ "aria-labelledby": "vault-details-title", ...sx(styles.section) })
+							.children(
+								h.h2
+									.attrs({ id: "vault-details-title", ...sx(ui.label) })
+									.children("Vault details"),
+								DescriptionList(h, [
+									...Description(h, "Secrets being stored", [String(vault.custody.storing)]),
+									...Description(h, "Secrets held", [String(vault.custody.held)]),
+									...Description(h, "Secrets being erased", [String(vault.custody.erasing)]),
+									...Description(h, "Created", [timeAgo(vault.created_at)]),
+									...Description(h, "Updated", [timeAgo(vault.updated_at)]),
+								]),
+								h.div
+									.attrs(sx(styles.actions))
+									.children(
+										writable
+											? Button(h, { variant: "outline", size: "sm" })
+													.disabled(blocked)
+													.on("click", Message.Archive())
+													.children("Archive")
+											: null,
+										confirming
+											? null
+											: Button(h, { variant: "destructive", size: "sm" })
+													.ref(DeleteTrigger)
+													.disabled(blocked)
+													.on("click", Message.AskDelete())
+													.children("Delete"),
+									),
+								error === null ? null : Callout(h, "error", [error]),
+								confirming
+									? ConfirmAction(h, {
+											id: "vault-delete-description",
+											label: "Delete vault",
+											description:
+												"Delete this vault? Every credential in it is erased. This cannot be undone.",
+											pending: blocked,
+											confirm: Message.Delete(),
+											cancel: Message.CancelDelete(),
+										})
+									: null,
+							),
 			)
 		},
 	})
