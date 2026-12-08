@@ -1,5 +1,14 @@
+import { execFile } from "node:child_process"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { createServer } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
-import { nativeStepReceiptToken } from "@checkfu/harnesses/native-protocol"
+import {
+	NATIVE_STEP_PROTOCOL,
+	NATIVE_STEP_RECEIPT_HEADER,
+	nativeStepReceiptToken,
+} from "@checkfu/harnesses/native-protocol"
 import type { NativeStepDispatch, NativeStepRequest } from "@checkfu/harnesses/native-protocol"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -22,6 +31,41 @@ const decoder = new TextDecoder()
 const decodeWorkspaceSnapshot = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 )
+
+const allocateLoopbackPort = (): Promise<number> =>
+	new Promise((resolve, reject) => {
+		const probe = createServer()
+		probe.once("error", reject)
+		probe.listen(0, "127.0.0.1", () => {
+			const address = probe.address()
+			const port = typeof address === "object" && address !== null ? address.port : 0
+			probe.close((error) => {
+				if (error !== undefined && error !== null) {
+					reject(error)
+					return
+				}
+				resolve(port)
+			})
+		})
+	})
+
+const runNodeProcess = (
+	args: ReadonlyArray<string>,
+	env: Readonly<Record<string, string>>,
+): Promise<ExecResult> =>
+	new Promise((resolve) => {
+		execFile(
+			process.execPath,
+			[...args],
+			{ env: { ...process.env, ...env } },
+			(error, stdout, stderr) => {
+				const exitCode = error === null ? 0 : typeof error.code === "number" ? error.code : 1
+				resolve({ exitCode, stdout, stderr })
+			},
+		)
+	})
+
+const UPDATED_AT = 1_700_000_000_000
 
 const toBytes = (value: string | Uint8Array): Uint8Array =>
 	typeof value === "string" ? encoder.encode(value) : new Uint8Array(value)
@@ -204,7 +248,7 @@ const makeInMemorySessionMemory = (
 				[...store.files.entries()].map(([path, content]) => ({
 					path,
 					size: encoder.encode(content).byteLength,
-					updated_at: "2026-12-08T00:00:00Z",
+					updated_at: UPDATED_AT,
 				})),
 			)
 		},
@@ -214,9 +258,8 @@ const makeInMemorySessionMemory = (
 				return Promise.resolve(null)
 			}
 			return Promise.resolve({
-				path,
 				size: encoder.encode(content).byteLength,
-				updated_at: "2026-12-08T00:00:00Z",
+				updated_at: UPDATED_AT,
 			})
 		},
 		read: (name, path) => {
@@ -225,10 +268,9 @@ const makeInMemorySessionMemory = (
 				return Promise.resolve(null)
 			}
 			return Promise.resolve({
-				path,
 				content,
-				size: encoder.encode(content).byteLength,
-				updated_at: "2026-12-08T00:00:00Z",
+				content_sha256: "test-sha256",
+				updated_at: UPDATED_AT,
 			})
 		},
 		readRange: () => Promise.resolve(null),
@@ -238,14 +280,13 @@ const makeInMemorySessionMemory = (
 				return Promise.resolve({ ok: false, code: "ENOENT", message: "store not found" })
 			}
 			if (store.access === "read_only") {
-				return Promise.resolve({ ok: false, code: "EACCES", message: "read-only store" })
+				return Promise.resolve({ ok: false, code: "EROFS", message: "read-only store" })
 			}
 			store.files.set(path, content)
 			return Promise.resolve({
 				ok: true,
-				path,
-				size: encoder.encode(content).byteLength,
-				updated_at: "2026-12-08T00:00:00Z",
+				content_sha256: "test-sha256",
+				receipt: null,
 			})
 		},
 		remove: (name, path) => {
@@ -254,10 +295,10 @@ const makeInMemorySessionMemory = (
 				return Promise.resolve({ ok: false, code: "ENOENT", message: "not found" })
 			}
 			if (store.access === "read_only") {
-				return Promise.resolve({ ok: false, code: "EACCES", message: "read-only store" })
+				return Promise.resolve({ ok: false, code: "EROFS", message: "read-only store" })
 			}
 			store.files.delete(path)
-			return Promise.resolve({ ok: true })
+			return Promise.resolve({ ok: true, content_sha256: "test-sha256", receipt: null })
 		},
 	}
 
@@ -492,5 +533,184 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		expect(routedLegacyFlagOff).toEqual({ type: "reply", text: "legacy" })
 		expect(colocatedCalls).toHaveLength(1)
 		expect(legacyCalls).toHaveLength(1)
+	})
+
+	it("bootstraps the loopback runner via env token, forwards receipts, and reuses the running listener", async () => {
+		const scratch = await mkdtemp(join(tmpdir(), "checkfu-colocated-bridge-"))
+		const port = await allocateLoopbackPort()
+		const pidFile = join(scratch, "runner.pid")
+		const bootCountFile = join(scratch, "boots.txt")
+		const runnerEntry = join(scratch, "mock-runner.cjs")
+		const controlToken = "colocated-secret-token"
+		const receiptToken = "22222222-2222-4222-8222-222222222222"
+
+		await writeFile(
+			runnerEntry,
+			[
+				'const fs = require("node:fs");',
+				'const http = require("node:http");',
+				`const port = ${port};`,
+				`const pidFile = ${JSON.stringify(pidFile)};`,
+				`const bootCountFile = ${JSON.stringify(bootCountFile)};`,
+				`const receiptHeader = ${JSON.stringify(NATIVE_STEP_RECEIPT_HEADER)};`,
+				`const protocol = ${NATIVE_STEP_PROTOCOL};`,
+				'const expected = "Bearer " + (process.env.CHECKFU_NATIVE_CONTROL_TOKEN || "");',
+				'fs.writeFileSync(pidFile, String(process.pid), "utf8");',
+				String.raw`fs.appendFileSync(bootCountFile, "boot\n", "utf8");`,
+				"const server = http.createServer((req, res) => {",
+				'  if (req.headers.authorization !== expected) { res.writeHead(401); res.end("unauthorized"); return; }',
+				'  if (req.method === "GET" && req.url === "/capabilities") {',
+				'    res.writeHead(200, { "content-type": "application/json" });',
+				"    res.end(JSON.stringify({ protocol: [protocol, protocol], features: [] }));",
+				"    return;",
+				"  }",
+				'  if (req.method === "POST" && req.url === "/step") {',
+				"    const chunks = [];",
+				"    req.on('data', (c) => chunks.push(c));",
+				"    req.on('end', () => {",
+				'      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));',
+				"      const receipt = req.headers[receiptHeader] || 'none';",
+				'      res.writeHead(200, { "content-type": "application/json" });',
+				"      res.end(JSON.stringify({ protocol, type: 'reply', text: `turn=${body.turn}:web=${body.allowWebSearch}:receipt=${receipt}` }));",
+				"    });",
+				"    return;",
+				"  }",
+				"  res.writeHead(404); res.end();",
+				"});",
+				'server.listen(port, "127.0.0.1");',
+			].join("\n"),
+			"utf8",
+		)
+
+		const nodeCalls: Array<{
+			readonly argv: ReadonlyArray<string>
+			readonly user: string | undefined
+			readonly env: Readonly<Record<string, string>> | undefined
+		}> = []
+		const sandboxFiles = new Map<string, Uint8Array>()
+		const realBridgeSandbox: Sandbox = {
+			incarnation: "inc-bridge",
+			exec: (command, execOptions) =>
+				Effect.tryPromise({
+					try: async () => {
+						const argv = typeof command === "string" ? ["sh", "-c", command] : [...command]
+						if (argv[0] === "node") {
+							nodeCalls.push({ argv, user: execOptions?.user, env: execOptions?.env })
+							return await runNodeProcess(argv.slice(1), execOptions?.env ?? {})
+						}
+						if (argv[0] === "rm") {
+							const target = argv.at(-1) ?? ""
+							sandboxFiles.delete(target)
+							await rm(target, { force: true }).catch(() => undefined)
+							return { exitCode: 0, stdout: "", stderr: "" }
+						}
+						if (argv[0] === "find") {
+							return { exitCode: 0, stdout: "", stderr: "" }
+						}
+						return { exitCode: 0, stdout: "", stderr: "" }
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			readFile: (path) =>
+				Effect.tryPromise({
+					try: async () => sandboxFiles.get(path) ?? new Uint8Array(await readFile(path)),
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			readTextFile: (path) =>
+				Effect.tryPromise({
+					try: async () => {
+						const buffered = sandboxFiles.get(path)
+						return buffered === undefined ? await readFile(path, "utf8") : decoder.decode(buffered)
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			writeFile: (path, content) =>
+				Effect.tryPromise({
+					try: async () => {
+						sandboxFiles.set(path, toBytes(content))
+						if (path.startsWith(scratch)) {
+							await writeFile(path, content)
+						}
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+		}
+
+		const emptyArtifacts = makeInMemoryArtifacts({})
+		const { memory } = makeInMemorySessionMemory([])
+
+		try {
+			const first = await Effect.runPromise(
+				executeColocatedNativeStep({
+					sandbox: realBridgeSandbox,
+					step: makeStepRequest(1),
+					allowWebSearch: false,
+					artifacts: emptyArtifacts,
+					memory,
+					controlToken,
+					receiptToken,
+					runnerPort: port,
+					runnerEntry,
+					requestDir: scratch,
+				}),
+			)
+			expect(first.result).toEqual({
+				type: "reply",
+				text: `turn=1:web=false:receipt=${receiptToken}`,
+			})
+			expect(nodeCalls[0]?.user).toBe("harness")
+			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_CONTROL_TOKEN"]).toBe(controlToken)
+			expect(nodeCalls[0]?.argv.join(" ")).not.toContain(controlToken)
+
+			// Second step reuses the already-running server without spawning another process.
+			const second = await Effect.runPromise(
+				executeColocatedNativeStep({
+					sandbox: realBridgeSandbox,
+					step: makeStepRequest(2),
+					allowWebSearch: true,
+					artifacts: emptyArtifacts,
+					memory,
+					controlToken,
+					runnerPort: port,
+					runnerEntry,
+					requestDir: scratch,
+				}),
+			)
+			expect(second.result).toEqual({
+				type: "reply",
+				text: "turn=2:web=true:receipt=none",
+			})
+			const boots = (await readFile(bootCountFile, "utf8")).trim().split("\n")
+			expect(boots).toHaveLength(1)
+
+			// Missing runner entrypoint on an unused port fails with an actionable SandboxError.
+			const unusedPort = await allocateLoopbackPort()
+			await expect(
+				Effect.runPromise(
+					executeColocatedNativeStep({
+						sandbox: realBridgeSandbox,
+						step: makeStepRequest(3),
+						allowWebSearch: false,
+						artifacts: emptyArtifacts,
+						memory,
+						controlToken,
+						runnerPort: unusedPort,
+						runnerEntry: join(scratch, "does-not-exist.ts"),
+						requestDir: scratch,
+					}),
+				),
+			).rejects.toThrow(/is not installed in this sandbox image/)
+		} finally {
+			const pidText = await readFile(pidFile, "utf8").catch(() => "")
+			const pid = Number.parseInt(pidText.trim(), 10)
+			if (!Number.isNaN(pid) && pid > 0) {
+				try {
+					process.kill(pid, "SIGTERM")
+				} catch {
+					// Already exited
+				}
+			}
+			await rm(scratch, { recursive: true, force: true })
+		}
 	})
 })

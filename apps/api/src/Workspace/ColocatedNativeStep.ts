@@ -169,7 +169,7 @@ const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort 
 	remove: (storeName, relativePath) =>
 		Effect.tryPromise({
 			try: async () => {
-				const outcome = await memory.remove(storeName, relativePath, undefined)
+				const outcome = await memory.remove(storeName, relativePath, null)
 				if (!outcome.ok && outcome.code !== "ENOENT") {
 					throw new Error(outcome.message)
 				}
@@ -181,14 +181,57 @@ const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort 
 		}),
 })
 
+const DEFAULT_NATIVE_RUNNER_ENTRY = "/srv/container/src/Serve.ts"
+
 const STEP_BRIDGE_SCRIPT = [
 	'const fs = require("node:fs");',
-	"const [reqPath, token, port, receiptHeader, receiptToken] = process.argv.slice(1);",
+	'const { spawn } = require("node:child_process");',
+	"const [reqPath, port, runnerEntry, receiptHeader, receiptToken] = process.argv.slice(1);",
+	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
 	"(async () => {",
+	"  if (!token) {",
+	'    process.stderr.write("Missing CHECKFU_NATIVE_CONTROL_TOKEN for colocated native harness.");',
+	"    process.exit(1);",
+	"  }",
+	"  const baseUrl = `http://127.0.0.1:${port}`;",
+	"  const probe = async () => {",
+	"    try {",
+	"      const res = await fetch(`${baseUrl}/capabilities`, {",
+	"        headers: { authorization: `Bearer ${token}` },",
+	"        signal: AbortSignal.timeout(1000),",
+	"      });",
+	"      return res.status;",
+	"    } catch {",
+	"      return 0;",
+	"    }",
+	"  };",
+	"  let status = await probe();",
+	"  if (status === 0) {",
+	"    if (!fs.existsSync(runnerEntry)) {",
+	"      process.stderr.write(`Colocated native harness runtime (${runnerEntry}) is not installed in this sandbox image.`);",
+	"      process.exit(127);",
+	"    }",
+	'    const child = spawn(process.execPath, ["--report-exclude-network", runnerEntry], {',
+	'      stdio: "ignore",',
+	"      detached: true,",
+	"      env: process.env,",
+	"    });",
+	"    child.unref();",
+	"    const deadline = Date.now() + 30000;",
+	"    while (Date.now() < deadline) {",
+	"      await new Promise((resolve) => setTimeout(resolve, 100));",
+	"      status = await probe();",
+	"      if (status !== 0) break;",
+	"    }",
+	"  }",
+	"  if (status !== 200) {",
+	"    process.stderr.write(`Colocated native harness server unavailable (capabilities status ${status}).`);",
+	"    process.exit(1);",
+	"  }",
 	'  const body = fs.readFileSync(reqPath, "utf8");',
 	'  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };',
 	"  if (receiptHeader && receiptToken) headers[receiptHeader] = receiptToken;",
-	"  const res = await fetch(`http://127.0.0.1:${port}/step`, {",
+	"  const res = await fetch(`${baseUrl}/step`, {",
 	'    method: "POST",',
 	"    headers,",
 	"    body,",
@@ -206,20 +249,28 @@ const runStepInsideSandbox = (
 	sandbox: Sandbox,
 	step: NativeStepRequest,
 	controlToken: string,
-	receiptToken?: string,
+	options?: {
+		readonly receiptToken?: string
+		readonly runnerPort?: number
+		readonly runnerEntry?: string
+		readonly requestDir?: string
+	},
 ): Effect.Effect<NativeStepResult, SandboxError> =>
 	Effect.gen(function* () {
-		const requestFile = `${HARNESS_SOCKET_DIR}/step-${step.turn}-${step.results.length + 1}.json`
+		const requestDir = options?.requestDir ?? HARNESS_SOCKET_DIR
+		const requestFile = `${requestDir}/step-${step.turn}-${step.results.length + 1}.json`
+		const port = options?.runnerPort ?? NATIVE_HARNESS_PORT
+		const runnerEntry = options?.runnerEntry ?? DEFAULT_NATIVE_RUNNER_ENTRY
 		const payload = JSON.stringify({ ...step, protocol: NATIVE_STEP_PROTOCOL })
-		yield* sandbox.exec(["mkdir", "-p", "--", HARNESS_SOCKET_DIR])
-		yield* sandbox.exec(["chmod", "0700", "--", HARNESS_SOCKET_DIR])
+		yield* sandbox.exec(["mkdir", "-p", "--", requestDir])
+		yield* sandbox.exec(["chmod", "0700", "--", requestDir])
 		yield* sandbox.writeFile(requestFile, payload)
 		yield* sandbox.exec(["chmod", "0600", "--", requestFile])
 		yield* sandbox.exec([
 			"chown",
 			`${HARNESS_UNIX_USER}:${HARNESS_UNIX_USER}`,
 			"--",
-			HARNESS_SOCKET_DIR,
+			requestDir,
 			requestFile,
 		])
 		const outcome = yield* Effect.ensuring(
@@ -229,11 +280,16 @@ const runStepInsideSandbox = (
 					"-e",
 					STEP_BRIDGE_SCRIPT,
 					requestFile,
-					controlToken,
-					String(NATIVE_HARNESS_PORT),
-					...(receiptToken === undefined ? [] : [NATIVE_STEP_RECEIPT_HEADER, receiptToken]),
+					String(port),
+					runnerEntry,
+					...(options?.receiptToken === undefined
+						? []
+						: [NATIVE_STEP_RECEIPT_HEADER, options.receiptToken]),
 				],
-				{ user: HARNESS_UNIX_USER },
+				{
+					user: HARNESS_UNIX_USER,
+					env: { CHECKFU_NATIVE_CONTROL_TOKEN: controlToken },
+				},
 			),
 			Effect.ignore(sandbox.exec(["rm", "-f", "--", requestFile])),
 		)
@@ -274,6 +330,9 @@ export const executeColocatedNativeStep = (options: {
 	readonly memory: SessionMemory
 	readonly controlToken: string
 	readonly receiptToken?: string
+	readonly runnerPort?: number
+	readonly runnerEntry?: string
+	readonly requestDir?: string
 	readonly runInSandbox?: (
 		sandbox: Sandbox,
 		step: NativeStepRequest,
@@ -294,7 +353,12 @@ export const executeColocatedNativeStep = (options: {
 		const runner =
 			options.runInSandbox ??
 			((sandbox: Sandbox, step: NativeStepRequest) =>
-				runStepInsideSandbox(sandbox, step, options.controlToken, options.receiptToken))
+				runStepInsideSandbox(sandbox, step, options.controlToken, {
+					...(options.receiptToken === undefined ? {} : { receiptToken: options.receiptToken }),
+					...(options.runnerPort === undefined ? {} : { runnerPort: options.runnerPort }),
+					...(options.runnerEntry === undefined ? {} : { runnerEntry: options.runnerEntry }),
+					...(options.requestDir === undefined ? {} : { requestDir: options.requestDir }),
+				}))
 		const stepOutcome = yield* Effect.exit(runner(options.sandbox, enforcedStep))
 		if (Exit.isFailure(stepOutcome)) {
 			yield* syncMemoryMountsBack(
@@ -302,7 +366,7 @@ export const executeColocatedNativeStep = (options: {
 				mounts,
 				makeSessionMemoryWriteBack(options.memory),
 			).pipe(Effect.ignore)
-			return yield* stepOutcome
+			return yield* Effect.failCause(stepOutcome.cause)
 		}
 		const memorySync = yield* syncMemoryMountsBack(
 			options.sandbox,

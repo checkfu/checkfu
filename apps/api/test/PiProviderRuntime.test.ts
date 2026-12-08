@@ -226,6 +226,7 @@ describe("PiProviderRuntime", () => {
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
 								runNativeWorkspaceOperation: () => Effect.succeed(null),
+								runColocatedNativeStep: () => Effect.succeed(null),
 								stopHarnessWorkspaceTask: () => Effect.void,
 								saveToolResultFiles: planOnly,
 								recoverTurn: () => Effect.succeed(null),
