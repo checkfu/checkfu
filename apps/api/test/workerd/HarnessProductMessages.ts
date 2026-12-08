@@ -5,6 +5,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
+import { harnessTable, promptOf, replyOf } from "./ToolContract.ts"
 import {
 	productJourneyInstructions,
 	productJourneyMountDescriptions,
@@ -146,6 +147,10 @@ export const modelResultText = (content: unknown): string =>
 					.join("\n")
 			: ""
 
+const longScriptRefusal = `over ${harnessTable.codex.argumentLimit} characters`
+const retriedLongScript = (outputs: ReadonlyArray<string>) =>
+	outputs.length === 1 && outputs[0]?.includes("echo:after") === true
+
 const discoveryPrefix = "fixture-discovery-"
 const decodeFinderListing = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -211,6 +216,9 @@ export const readVendorRequest = (body: string) => {
 				prompt: prompt.success,
 				system,
 				toolNames,
+				liveResults: messages.flatMap((entry) =>
+					entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
+				),
 				grok: toolNames.includes("CallMcpTool"),
 				discoveries: finderResults(messages),
 			}
@@ -221,8 +229,15 @@ export const readVendorRequest = (body: string) => {
 
 type VendorRequest = NonNullable<ReturnType<typeof readVendorRequest>>
 
-export const vendorOffers = ({ grok, toolNames, discoveries }: VendorRequest, name: string) =>
-	grok ? discoveries.get(name) === name : toolNames.includes(`mcp_checkfu_${name}`)
+export const vendorOffers = (
+	{ grok, toolNames, system, discoveries }: VendorRequest,
+	name: string,
+) =>
+	grok
+		? discoveries.get(name) === name
+		: toolNames.includes("call_mcp_tool")
+			? system.includes(name)
+			: toolNames.includes(`mcp_checkfu_${name}`)
 
 export const vendorDiscovery = (tool: string) => ({
 	tool: "GetMcpTools",
@@ -231,13 +246,32 @@ export const vendorDiscovery = (tool: string) => ({
 })
 
 export const vendorToolAnswer = (
-	{ grok, discoveries }: VendorRequest,
+	{ grok, discoveries, liveResults, toolNames }: VendorRequest,
 	step: ReturnType<typeof productJourneyStep>,
 ) => {
 	if ("text" in step) {
 		return step
 	}
 	const tool = step.tool
+	if (toolNames.includes("call_mcp_tool") && toolNames.includes("read_resource")) {
+		const uri = `schema://checkfu/tools/${tool}`
+		const action = {
+			ServerName: "checkfu",
+			toolSummary: "Tool schema",
+			toolAction: "Checking tool schema",
+		}
+		return liveResults.some((result) => result.includes(uri) && result.includes("inputSchema"))
+			? {
+					tool: "call_mcp_tool",
+					id: step.id,
+					input: { ...action, ToolName: tool, Arguments: step.input },
+				}
+			: {
+					tool: "read_resource",
+					id: `schema-${step.id}`,
+					input: { ...action, Uri: uri },
+				}
+	}
 	if (!grok) {
 		return {
 			tool: `mcp_checkfu_${tool}`,
@@ -264,10 +298,23 @@ export const productVendorAnswer = (request: VendorRequest) => {
 			return { text: missing }
 		}
 	}
+	const longScript =
+		request.prompt.task === promptOf("long-script", "antigravity") ||
+		request.prompt.task === promptOf("long-script", "grok-build")
+	const results = request.prompt.completed_tool_calls
+	if (longScript && retriedLongScript(results.map(({ result }) => result))) {
+		return { text: replyOf("long-script") }
+	}
+	const refusal = longScript
+		? request.liveResults.find((text) => text.includes(longScriptRefusal))
+		: undefined
 	const asked: Array<string> = []
 	const step = productJourneyStep(
 		(_id, index) => {
-			const result = request.prompt.completed_tool_calls[index]
+			if (index === 0 && refusal !== undefined) {
+				return { text: refusal, isError: true }
+			}
+			const result = results[index]
 			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
 		},
 		(name) => {
@@ -330,6 +377,11 @@ export const productOpenAIAnswer = (
 	const codex = request.model === "gpt-5.4"
 	const preload = !codex && preloadsEcho(prompt)
 	const outputs = codex ? codexToolOutputs(request) : request.toolOutputs.slice(preload ? 1 : 0)
+	// A fresh step replays the tool the host executed. The runner's own refusal
+	// was already delivered to the model during the previous step.
+	if (codex && prompt === promptOf("long-script", "codex") && retriedLongScript(outputs)) {
+		return { kind: "reply", text: replyOf("long-script") }
+	}
 	if (preload && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 	}
