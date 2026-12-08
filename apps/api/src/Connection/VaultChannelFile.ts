@@ -1,6 +1,4 @@
 import { readChannelFile } from "@checkfu/integrations/channel-messages"
-import { channels } from "@checkfu/integrations/channels"
-import type { ChannelDefinition } from "@checkfu/integrations/channels"
 import { API_CALL_TIMEOUT_MS } from "@checkfu/harnesses/openapi"
 import type { CreateInboundChannel } from "@checkfu/sdk/Api"
 import { IMAGE_MEDIA_TYPES } from "@checkfu/sdk/Schemas"
@@ -10,6 +8,7 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
+import { catalogChannel } from "../Incoming/CatalogChannels.ts"
 
 export const MAX_CHANNEL_IMAGE_BYTES = 256 * 1024
 
@@ -53,8 +52,7 @@ const allowedFile = (source: ChannelImageSource, url: string): URL | null => {
 	if (target.href !== url || target.search !== "" || target.hash !== "") {
 		return null
 	}
-	const channel: ChannelDefinition = channels[source]
-	const rules = channel?.surface
+	const rules = catalogChannel(source)?.surface
 	if (rules === undefined) {
 		return null
 	}

@@ -3243,7 +3243,10 @@ const channelCoordinate = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
 )
 const inboundChannelTarget = {
-	type: Schema.Literal("slack"),
+	type: Schema.String.check(
+		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+		Schema.isMaxLength(96),
+	).annotate({ description: "A channel identifier listed in the integration catalog." }),
 	agent_id: AgentId,
 	environment_id: EnvironmentId,
 	application_id: channelCoordinate,
@@ -3274,7 +3277,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Bind an agent to a Slack direct-message conversation")
+			.annotate(OpenApi.Summary, "Bind an agent to a catalog direct-message conversation")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",
@@ -3605,7 +3608,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 	})
 		.annotate(
 			OpenApi.Summary,
-			"Receive a signed webhook, Discord interaction, or Slack channel delivery",
+			"Receive a signed webhook, Discord interaction, or catalog channel delivery",
 		)
 		.annotate(OpenApi.Override, {
 			"x-forge-skip": true,
@@ -3616,7 +3619,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 				"Linear uses `linear-signature` and the signed body supplies the event timestamp.",
 				"Notion uses `x-notion-signature` after the initial verification challenge.",
 				"Discord uses `x-signature-ed25519` and `x-signature-timestamp`.",
-				"Slack channel endpoints answer signed setup challenges as text and acknowledge accepted direct messages as JSON.",
+				"Catalog channel endpoints answer signed setup challenges as text and acknowledge accepted direct messages as JSON.",
 			].join("\n\n"),
 			requestBody: {
 				required: false,
@@ -3630,7 +3633,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 			responses: {
 				200: {
 					description:
-						"Run receipt, provider status, Discord acknowledgement, or signed Slack challenge.",
+						"Run receipt, provider status, Discord acknowledgement, or signed channel challenge.",
 					content: {
 						"text/plain": { schema: incomingString },
 						"application/json": {

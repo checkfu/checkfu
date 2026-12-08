@@ -5546,7 +5546,7 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "type",
 			wireName: "type",
 			location: "body",
-			kind: "literals",
+			kind: "string",
 			required: false,
 		},
 		{
@@ -5619,8 +5619,8 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 const inboundChannelsCreateCommand = CommandMake(
 	"create",
 	{
-		type: FlagLiterals("type", ["slack"]).pipe(
-			FlagWithDescription("Body field type"),
+		type: FlagString("type").pipe(
+			FlagWithDescription("A channel identifier listed in the integration catalog."),
 			FlagOptional,
 		),
 		agentId: FlagString("agent-id").pipe(
@@ -5663,7 +5663,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to a Slack direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+		"Bind an agent to a catalog direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 

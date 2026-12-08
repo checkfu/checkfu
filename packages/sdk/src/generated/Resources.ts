@@ -5744,7 +5744,7 @@ export class EffectInboundChannelsResource {
 		this.#runtime = runtime
 	}
 
-	/** Bind an agent to a Slack direct-message conversation */
+	/** Bind an agent to a catalog direct-message conversation */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
 		options: WithResponseRequestOptions<never>,
@@ -11069,7 +11069,7 @@ export class InboundChannelsResource {
 		this.#runtime = runtime
 	}
 
-	/** Bind an agent to a Slack direct-message conversation */
+	/** Bind an agent to a catalog direct-message conversation */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
 		options?: PromiseRequestOptions<never>,

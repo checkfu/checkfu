@@ -9,7 +9,6 @@ import { decodeSessionOverrides } from "@checkfu/domain/Session/SessionRuntime"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import { harnessAcceptsImages } from "@checkfu/harnesses/session-protocol"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
-import { channels } from "@checkfu/integrations/channels"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -23,13 +22,17 @@ import { makeStoreFile } from "../Files/StoreFile.ts"
 import { idempotentId } from "../Http/HttpHelpers.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
+import { catalogChannel } from "./CatalogChannels.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 
 export const channelImage = (
 	source: ChannelImageSource,
 	files: ReadonlyArray<ChannelFile>,
 ): ChannelImageRequest | undefined => {
-	const { credential } = channels[source].surface.reply
+	const credential = catalogChannel(source)?.surface.reply.credential
+	if (credential === undefined) {
+		return undefined
+	}
 	for (const file of files) {
 		const type = channelImageMediaType(file.mediaType)
 		const { request, size } = file
