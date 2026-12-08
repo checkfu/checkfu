@@ -150,7 +150,7 @@ it.skipIf(!required && !chrome)(
 									await evaluate<boolean>(`document.querySelector('${disclosure}')?.open`),
 								).toBe(false)
 								expect(resourceReads).toEqual([])
-								expect(await openInputs()).toBe(true)
+								await until(openInputs, "the Session inputs disclosure")
 								const retry = `[...document.querySelectorAll('${disclosure}[open] button')]
 									.find(button => button.textContent.trim() === "Try again")`
 								await until(
@@ -188,13 +188,13 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Page.navigate", { url: origin + overview })
 								await onPage(automation.name)
-								expect(await openInputs()).toBe(true)
+								await until(openInputs, "the Session inputs disclosure")
 								await openLink(memoryPath)
 								await onPage(store.name)
 								await owner.memoryStores.archive(store.id)
 								await evaluate("history.back()")
 								await onPage(automation.name)
-								expect(await openInputs()).toBe(true)
+								await until(openInputs, "the Session inputs disclosure")
 								await until(
 									() =>
 										evaluate<boolean>(`[...document.querySelectorAll('${disclosure}[open] li')]
