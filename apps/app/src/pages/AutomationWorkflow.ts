@@ -766,6 +766,9 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 	return options.find((option) => option.value === selected)
 }
 
+const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>
+	kind === "openapi" || kind === "transform"
+
 const inputsBeforeInsertion = (
 	graph: Graph,
 	selected: string,
@@ -1964,7 +1967,7 @@ const AutomationWorkflow = Html.component({
 						stepInsertPosition,
 					)
 					if (
-						stepInsertKind !== "openapi" ||
+						!mapsEarlierStepOutputs(stepInsertKind) ||
 						!inputsBeforeInsertion(graph, selected, placement).includes(node)
 					) {
 						return $.model
@@ -2676,10 +2679,9 @@ const AutomationWorkflow = Html.component({
 				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger.body") : []
 			const recorded = parseStepSamples(model.stepSamples)
 			const previous = workflowInputsBefore(graph, selected)
-			const insertionInputs =
-				model.stepInsertKind === "openapi" || model.stepInsertKind === "transform"
-					? inputsBeforeInsertion(graph, selected, placement)
-					: []
+			const insertionInputs = mapsEarlierStepOutputs(model.stepInsertKind)
+				? inputsBeforeInsertion(graph, selected, placement)
+				: []
 			const knownInputs = Array.from(new Set([...previous, ...insertionInputs]))
 			const recordedFields = (sources: ReadonlyArray<string>) =>
 				recorded._tag === "Some"

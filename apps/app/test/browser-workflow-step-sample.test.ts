@@ -139,6 +139,22 @@ it.skipIf(!required && !chrome)(
 									await until(
 										() =>
 											browser.evaluate<boolean>(`(() => {
+											const card = document.querySelector('button[title="read"][aria-pressed]');
+											if (!card) return false;
+											card.click(); return true;
+										})()`),
+										"the source step before inserting a transform",
+									)
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "transform")
+									await choose("workflow-step-position", "route:read:out")
+									await choose("workflow-run-step-sample", "1")
+									await choose("workflow-transform-add-list", "nodes.read.output.body.labels")
+									await click("Cancel step")
+									await click("Add step", "summary")
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
 									const card = document.querySelector('button[title="done"][aria-pressed]');
 									if (card) { card.click(); return true; }
 									[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Show map')?.click();
