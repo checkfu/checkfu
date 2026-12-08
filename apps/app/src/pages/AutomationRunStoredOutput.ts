@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect"
 import { Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
+import { AutomationStoredOutputsChanged } from "../effect-ui/AutomationCache.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -19,6 +20,7 @@ const styles = stylex.create({ output: { whiteSpace: "pre-wrap", overflowWrap: "
 class ReadStepOutput extends Query.Service<ReadStepOutput>()("dashboard/ReadAutomationStepOutput", {
 	args: selector,
 	success: StepOutput,
+	tags: [AutomationStoredOutputsChanged],
 	error: CollectionError,
 	staleTime: 0,
 }) {
@@ -55,8 +57,9 @@ export const AutomationRunStoredOutput = Html.component({
 		update: { Open: (_, { open }) => open },
 		view: (h, open) => {
 			const { preview, size_bytes } = h.props.reference
-			const data = valueOf(h.queries.output)
-			const error = errorOf(h.queries.output)
+			const result = h.queries.output
+			const error = errorOf(result)
+			const data = result.waiting || error !== undefined ? undefined : valueOf(result)
 			return h.div.children(
 				h.details
 					.attr("open", open ? "" : undefined)
