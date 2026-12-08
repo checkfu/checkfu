@@ -299,6 +299,7 @@ it.skipIf(!required && !chrome)(
 		try {
 			await withOAuthBrowser(async (browserFixture) => {
 				const worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
+					waitForApply: true,
 					fixture: {
 						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
 						stack: "OAuthBrowser",
@@ -400,7 +401,17 @@ it.skipIf(!required && !chrome)(
 					expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
 						output: { body: { title: input.summary } },
 					})
-					expect(JSON.stringify(await readRun())).not.toContain(github.token)
+					const completed = await readRun()
+					expect(
+						completed.steps?.map(({ input_tokens, output_tokens }) => [
+							input_tokens,
+							output_tokens,
+						]),
+					).toEqual([
+						[undefined, undefined],
+						[undefined, undefined],
+					])
+					expect(JSON.stringify(completed)).not.toContain(github.token)
 					await client.vaults.credentials.archive(account.id, { vault_id: vault.id })
 					const refused = await client.automations.runWithInput(automation.id, { input })
 					await expect
