@@ -27,12 +27,14 @@ import {
 	wideArgument,
 } from "./ToolContract.ts"
 import type { CaseName } from "./ToolContract.ts"
-import { gapOf } from "./ToolContractGaps.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 const declaredTools = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) })),
 )
+
+const checksRecoveryReceipts = (harness: AgentHarness) =>
+	harness === "deepseek" || harness === "opencode"
 
 const contractTest = (
 	harness: AgentHarness,
@@ -40,12 +42,7 @@ const contractTest = (
 	timeout: number,
 	check: () => Promise<void>,
 ) => {
-	const gap = gapOf(harness, name)
-	if (gap === undefined) {
-		it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
-	} else {
-		it.fails(`${name} on ${harness} (gap: ${gap})`, { tags: ["acceptance"], timeout }, check)
-	}
+	it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
 }
 
 export const contractSuite = (shard: "core" | "native") => {
@@ -409,6 +406,21 @@ export const contractSuite = (shard: "core" | "native") => {
 				replyOf("large-no-codemode"),
 			)
 			expect(calls("large")).toEqual([{ name: largeTargets.free, arguments: { text: "plain" } }])
+			if (harness === "antigravity") {
+				const seen = modelRequests(harness, promptOf("large-no-codemode", harness)).map(
+					({ text }) => text,
+				)
+				expect(seen[0]).toContain("mcp__contract_large__inventory_499")
+				expect(seen[0]).not.toContain("mcp_checkfu_codemode")
+				expect(
+					seen.some(
+						(text) => text.includes("inputSchema") && text.includes("schema://checkfu/tools/"),
+					),
+				).toBe(true)
+				expect(events.filter(({ type }) => type === "agent.mcp_tool_use")).toMatchObject([
+					{ name: largeTargets.free, mcp_server_name: serverName("large") },
+				])
+			}
 		},
 		"long-script": async (harness) => {
 			if (harness === "custom") {
@@ -437,6 +449,15 @@ export const contractSuite = (shard: "core" | "native") => {
 			}
 			const { events, calls } = await runTurn(harness, "long-script")
 			expect(finalReply(events), story(events)).toBe(replyOf("long-script"))
+			const limit = harnessTable[harness].argumentLimit
+			if (limit !== undefined) {
+				const task = promptOf("long-script", harness)
+				const refusal = `The arguments to codemode are over ${limit} characters`
+				const observed = modelRequests(harness, task).some(({ text }) => text.includes(refusal))
+				expect(observed, `Provider did not receive the argument-limit refusal on ${harness}`).toBe(
+					true,
+				)
+			}
 			expect(calls("small")).toEqual([{ name: "echo", arguments: { text: "after" } }])
 		},
 		"result-limit": async (harness) => {
@@ -467,6 +488,7 @@ export const contractSuite = (shard: "core" | "native") => {
 	})
 
 	const settlesOnce = async (
+		harness: AgentHarness,
 		entry:
 			| {
 					readonly session: string
@@ -478,53 +500,105 @@ export const contractSuite = (shard: "core" | "native") => {
 		if (entry === undefined) {
 			throw new Error("The harness never sent the slow call.")
 		}
-		const events = await idleAfter(entry.session, entry.seq, "end_turn")
+		const events = await vi.waitFor(
+			async () => {
+				const history = await helpers().listAllEvents(entry.session)
+				const idle = history.findLast(
+					({ type, seq }) => type === "session.status_idle" && seq > entry.seq,
+				)
+				expect(idle, story(history)).toBeDefined()
+				return history
+			},
+			{ timeout: 240_000, interval: 250 },
+		)
+		const stop = events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type
+		const requests = modelRequests(harness, promptOf("slow-restart", harness))
+		expect(stop, `${requests.length} provider requests. ${story(events)}`).toBe("end_turn")
 		expect(finalReply(events), story(events)).toBe(replyOf("slow-restart"))
 		expect(entry.calls()).toHaveLength(1)
+		if (!checksRecoveryReceipts(harness)) {
+			return
+		}
+		const warning = "The tool may have changed provider state"
+		const results = events.filter(({ type }) => type === "agent.mcp_tool_result")
+		expect(results).toMatchObject([{ is_error: true, unconfirmed: true }])
+		expect(results[0]?.content?.[0]?.text).toContain(warning)
+		expect(requests).toHaveLength(2)
+		expect(requests[1]?.text).toContain(warning)
+		await expect
+			.poll(() => helpers().apiJson(`/v1/sessions/${entry.session}/usage/requests`), {
+				timeout: 30_000,
+			})
+			.toMatchObject({
+				status: 200,
+				body: {
+					data: [
+						{ status: "settled", turn: 1 },
+						{ status: "settled", turn: 1 },
+					],
+					next_page: null,
+				},
+			})
 	}
 
-	describe("tool contract across a restart", () => {
-		const parked = new Map<
-			AgentHarness,
-			{
-				readonly session: string
-				readonly seq: number
-				readonly calls: () => ReadonlyArray<ScriptedMcpServer["calls"][number]>
-			}
-		>()
-		const servers: Array<() => Promise<ReadonlyArray<void>>> = []
-		beforeAll(async () => {
-			await Promise.allSettled(
-				harnesses.map(async (harness) => {
-					const opened = await open(harness, "slow-restart")
-					servers.push(opened.close)
-					await send(opened.session, userMessage(promptOf("slow-restart", harness)))
-					await vi.waitFor(
-						() => {
-							if (opened.calls("slow").length === 0) {
-								throw new Error(`Wait for ${harness} to send the slow call.`)
-							}
-						},
-						{ timeout: 240_000, interval: 250 },
-					)
-					const events = await helpers().listAllEvents(opened.session)
-					parked.set(harness, {
-						session: opened.session,
-						seq: events.at(-1)?.seq ?? 0,
-						calls: () => opened.calls("slow"),
-					})
-				}),
-			)
-			const stage = worker.stage
-			await worker.halt()
-			worker = await start(stage)
-		}, 900_000)
-		afterAll(() => Promise.all(servers.map((close) => close())))
-
-		for (const harness of harnesses) {
-			contractTest(harness, "slow-restart", 300_000, () => settlesOnce(parked.get(harness)))
+	const addRestartCases = (selected: ReadonlyArray<AgentHarness>, stop: "halt" | "crash") => {
+		if (selected.length === 0) {
+			return
 		}
-	})
+		describe("tool contract across a restart", () => {
+			const parked = new Map<
+				AgentHarness,
+				{
+					readonly session: string
+					readonly seq: number
+					readonly calls: () => ReadonlyArray<ScriptedMcpServer["calls"][number]>
+				}
+			>()
+			const servers: Array<() => Promise<ReadonlyArray<void>>> = []
+			beforeAll(async () => {
+				await Promise.allSettled(
+					selected.map(async (harness) => {
+						const opened = await open(harness, "slow-restart")
+						servers.push(opened.close)
+						await send(opened.session, userMessage(promptOf("slow-restart", harness)))
+						await vi.waitFor(
+							() => {
+								if (opened.calls("slow").length === 0) {
+									throw new Error(`Wait for ${harness} to send the slow call.`)
+								}
+							},
+							{ timeout: 240_000, interval: 250 },
+						)
+						if (checksRecoveryReceipts(harness)) {
+							expect(opened.calls("slow")).toHaveLength(1)
+							expect(modelRequests(harness, promptOf("slow-restart", harness))).toHaveLength(1)
+						}
+						const events = await helpers().listAllEvents(opened.session)
+						parked.set(harness, {
+							session: opened.session,
+							seq: events.at(-1)?.seq ?? 0,
+							calls: () => opened.calls("slow"),
+						})
+					}),
+				)
+				const stage = worker.stage
+				await worker[stop]()
+				worker = await start(stage)
+			}, 900_000)
+			afterAll(() => Promise.all(servers.map((close) => close())))
+
+			for (const harness of selected) {
+				contractTest(harness, "slow-restart", 300_000, () =>
+					settlesOnce(harness, parked.get(harness)),
+				)
+			}
+		})
+	}
+	addRestartCases(
+		harnesses.filter((harness) => !checksRecoveryReceipts(harness)),
+		"halt",
+	)
+	addRestartCases(harnesses.filter(checksRecoveryReceipts), "crash")
 
 	describe("tool contract script", () => {
 		it("asked every model only what the contract scripted", { tags: ["acceptance"] }, () => {
