@@ -100,7 +100,9 @@ export const NewAutomation = Html.component({
 							? link("/automations", "Automations")
 							: link(incomingSetupHref(source), "Endpoint setup"),
 					],
-					actions: recipeHref === undefined ? undefined : [link(recipeHref, "Start with a recipe")],
+					...(recipeHref === undefined
+						? {}
+						: { actions: [link(recipeHref, "Start with a recipe")] }),
 				}),
 				source === undefined
 					? null
