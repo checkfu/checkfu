@@ -898,7 +898,7 @@ it.live(
 )
 
 it.live(
-	"runs inline paths through MCP and reads the same branch trace through the SDK",
+	"runs nested inline paths through MCP and reads the same branch trace through the SDK",
 	() =>
 		Effect.gen(function* () {
 			const { fetchWeb, apiFetch } = yield* makeTestServer
@@ -917,12 +917,22 @@ it.live(
 							check: {
 								type: "parallel",
 								branches: {
-									inventory: { type: "inline", start: "stock" },
+									inventory: { type: "inline", start: "locations" },
 									shipping: { type: "inline", start: "region" },
 								},
 								then: { out: "report", error: null },
 							},
-							stock: { type: "end", result: "Stock ready" },
+							locations: {
+								type: "parallel",
+								branches: {
+									warehouse: { type: "inline", start: "warehouse_stock" },
+									store: { type: "inline", start: "store_stock" },
+								},
+								then: { out: "stock", error: null },
+							},
+							warehouse_stock: { type: "end", result: "Stock ready" },
+							store_stock: { type: "end", result: "Store restocking" },
+							stock: { type: "end", result: "{{nodes.locations.output.warehouse.result}}" },
 							region: { type: "end", result: "Shipping ready" },
 							report: { type: "end", result: "{{nodes.check.output.inventory.result}}" },
 						},
@@ -960,9 +970,20 @@ it.live(
 							arguments: { path: { automation_run_id: queued.id }, query: { branch_id } },
 						}),
 					)
-					expect(fromMcp).toMatchObject({ branch_steps: { branch_id, steps: [{ node: "stock" }] } })
+					expect(fromMcp).toMatchObject({
+						branch_steps: { branch_id, steps: [{ node: "locations" }, { node: "stock" }] },
+					})
 					const fromSdk = decodeRun(await owner.automationRuns.retrieve(queued.id, { branch_id }))
 					expect(fromSdk).toEqual(fromMcp)
+					const warehouseId = fromSdk.branch_steps?.steps[0]?.branch_runs?.["warehouse"]
+					if (warehouseId === undefined) {
+						throw new Error("The workflow did not record the warehouse path.")
+					}
+					expect(
+						await owner.automationRuns.retrieve(queued.id, { branch_id: warehouseId }),
+					).toMatchObject({
+						branch_steps: { branch_id: warehouseId, steps: [{ node: "warehouse_stock" }] },
+					})
 				} finally {
 					await client.close()
 					await owner.close()
