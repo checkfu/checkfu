@@ -5,7 +5,7 @@ description: "Build workflows that run on demand, on a schedule, or in response 
 
 An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
-Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. An Agent, Environment, and starting message are optional defaults for an explicit workflow. Each `agent` node needs all three and can supply its own. When you omit the graph, the Automation uses a single Agent step and requires the defaults. The following example creates that shortcut.
+Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. This example checks a report's delivery for a title and returns it. It runs on demand without an Agent or a model call.
 
 To start with an app, select **Choose an app trigger** on the new Automation page. For a polling integration, select its setup action in the catalog and create the workflow. Then choose a polling recipe and a matching Vault credential in Trigger settings. The polling trigger starts after you save those settings.
 
@@ -22,13 +22,21 @@ if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating 
 
 const automation = await client.automations.create(
 	{
-		name: "Morning report",
-		agent: process.env.AGENT_ID!,
-		environment_id: process.env.ENVIRONMENT_ID!,
-		initial_events: [
-			{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
-		],
-		schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
+		name: "Read a report title",
+		start: "check",
+		nodes: {
+			check: {
+				type: "if",
+				cases: [
+					{
+						when: { all: [{ value: "{{trigger.body.title}}", op: "exists" }] },
+						then: "done",
+					},
+				],
+				else: null,
+			},
+			done: { type: "end", result: "{{trigger.body.title}}" },
+		},
 	},
 	{ idempotencyKey: key },
 )
@@ -38,10 +46,17 @@ console.log(automation.id)
 ```sh CLI
 export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
 checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
-  --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
+  --name "Read a report title" <<'JSON'
 {
-  "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
-  "schedule": {"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}
+  "start": "check",
+  "nodes": {
+    "check": {
+      "type": "if",
+      "cases": [{"when": {"all": [{"value": "{{trigger.body.title}}", "op": "exists"}]}, "then": "done"}],
+      "else": null
+    },
+    "done": {"type": "end", "result": "{{trigger.body.title}}"}
+  }
 }
 JSON
 ```
@@ -50,7 +65,11 @@ JSON
 
 Send the same `Idempotency-Key` and body when retrying a create. Set `AUTOMATION_CREATE_KEY` from your saved key when using the SDK.
 
-Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
+Run the example with input such as `{"title":"Weekly inventory"}` to get that title in the run result. The workflow skips a delivery with no title.
+
+An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
+
+Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
 
 Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 

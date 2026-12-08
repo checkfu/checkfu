@@ -6,6 +6,7 @@ import {
 	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
+import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -513,6 +514,56 @@ describe("CLI help, errors, and resource commands", () => {
 			),
 		)
 	})
+
+	it.live("runs the documented model-free Automation with a report delivery", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const guide = yield* Effect.promise(() =>
+					readFile(new URL("../../docs/concepts/automations.mdx", import.meta.url), "utf8"),
+				)
+				const [, name, stdin] = /--name "([^"]+)" <<'JSON'\n([\s\S]+?)\nJSON/u.exec(guide) ?? []
+				if (name === undefined || stdin === undefined) {
+					throw new Error("The first Automation CLI example is missing.")
+				}
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run(
+					["automations", "create", "--name", name, "--idempotency-key", "read-report-title"],
+					{ stdin },
+				)
+				expect(created.exitCode, created.stderr).toBe(0)
+				const automation = JSON.parse(created.stdout) as { readonly id: string }
+				expect(automation).toMatchObject({ agent: null, environment_id: null })
+				type ReportDelivery = { readonly title?: string }
+				const run = (input: ReportDelivery) =>
+					Effect.gen(function* () {
+						const queued = yield* cli.run([
+							"automations",
+							"run-with-input",
+							"--automation-id",
+							automation.id,
+							"--input",
+							JSON.stringify(input),
+						])
+						expect(queued.exitCode, queued.stderr).toBe(0)
+						const { id } = JSON.parse(queued.stdout) as { readonly id: string }
+						return yield* cli.run(["automation-runs", "retrieve", "--automation-run-id", id]).pipe(
+							Effect.map((result) => JSON.parse(result.stdout) as { readonly status?: string }),
+							Effect.repeat({
+								schedule: Schedule.spaced("5 millis"),
+								times: 200,
+								until: ({ status }) => status === "succeeded" || status === "skipped",
+							}),
+						)
+					})
+				expect(yield* run({ title: "Weekly inventory" })).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "Weekly inventory",
+				})
+				expect(yield* run({})).toMatchObject({ status: "skipped", session_id: null })
+			}),
+		),
+	)
 
 	it.live("waits for the accepted Automation run by number within a bounded retry", () =>
 		Effect.scoped(
