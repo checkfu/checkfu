@@ -33392,6 +33392,11 @@
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
 										},
+										"identity_id": {
+											"type": "string",
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The credential identity used to bind a private conversation."
+										},
 										"space": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
@@ -33409,8 +33414,6 @@
 										"type",
 										"agent_id",
 										"environment_id",
-										"application_id",
-										"team_id",
 										"space",
 										"bot_user_id",
 										"path"
@@ -33930,6 +33933,11 @@
 										"type": "string",
 										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
 									},
+									"identity_id": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+										"description": "The credential identity used to bind a private conversation."
+									},
 									"space": {
 										"type": "string",
 										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
@@ -33990,8 +33998,6 @@
 									"type",
 									"agent_id",
 									"environment_id",
-									"application_id",
-									"team_id",
 									"space",
 									"credential",
 									"signing_secret"
@@ -34068,6 +34074,11 @@
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
 										},
+										"identity_id": {
+											"type": "string",
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+											"description": "The credential identity used to bind a private conversation."
+										},
 										"space": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
@@ -34085,8 +34096,6 @@
 										"type",
 										"agent_id",
 										"environment_id",
-										"application_id",
-										"team_id",
 										"space",
 										"bot_user_id",
 										"path"

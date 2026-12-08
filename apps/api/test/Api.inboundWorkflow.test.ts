@@ -70,6 +70,151 @@ const callbackHost = Effect.gen(function* () {
 })
 
 it(
+	"keeps shared-token messages and replies within the checked private conversation",
+	{ timeout: 90_000 },
+	async () => {
+		const inputs: Array<string> = []
+		const replies: Array<{ readonly space: string; readonly thread: string | null }> = []
+		const platform = InMemory.make({ now: () => Date.now() })
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				inputs.push(text)
+				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+			},
+			{ platform: platform.layer },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					let active = true
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									check: () => Effect.succeed(null),
+									checkPrivate: (_, __, { identity, space }) =>
+										Effect.succeed(
+											identity === "123456" && space === "654321"
+												? { identity, authorization: "private-revision" }
+												: null,
+										),
+									active: () => Effect.succeed(active ? "active" : "ended"),
+									file: () =>
+										Effect.die(new Error("Unexpected attachment in the private fixture.")),
+									reply: (scope, _, address) =>
+										Effect.sync(() => {
+											expect(scope.authorization).toBe("private-revision")
+											replies.push(address)
+											return true
+										}),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						expect(response.status).toBe(201)
+						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Private channel agent",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* create("/v1/environments", {
+						name: "Private channel environment",
+					})
+					const secret = "fixture-private-callback-token"
+					const target = {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						identity_id: "123456",
+						space: "654321",
+						signing_secret: secret,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+					}
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", { ...target, team_id: "unexpected" }))
+							.status,
+					).toBe(400)
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", { ...target, space: "999" })).status,
+					).toBe(400)
+					const binding = yield* create("/v1/inbound_channels", target)
+					// https://core.telegram.org/bots/api#update
+					const post = ({
+						id = 1,
+						chat = 654_321,
+						kind = "private",
+						topic,
+						token = secret,
+					}: { id?: number; chat?: number; kind?: string; topic?: number; token?: string } = {}) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							body: {
+								update_id: id,
+								message: {
+									message_id: id,
+									chat: { id: chat, type: kind },
+									from: { id: chat },
+									text: `Private message ${id}`,
+									message_thread_id: topic,
+								},
+							},
+							headers: { "x-telegram-bot-api-secret-token": token },
+						})
+					expect((yield* post({ token: "bad-private-secret" })).status).toBe(401)
+					for (const candidate of [{ chat: 654_322 }, { kind: "group" }, { topic: 9 }]) {
+						const response = yield* post(candidate)
+						expect(yield* Effect.promise(() => response.json())).toEqual({ status: "ignored" })
+					}
+					expect((yield* post()).status).toBe(200)
+					expect((yield* post()).status).toBe(200)
+					const advance = Effect.gen(function* () {
+						yield* host.fire
+						yield* platform.control.drain
+					})
+					yield* advance.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === 1,
+						}),
+					)
+					expect(inputs).toEqual(["Private message 1"])
+					expect(replies).toEqual([{ space: "654321", thread: null }])
+					active = false
+					expect((yield* post({ id: 2 })).status).toBe(200)
+					yield* advance
+					expect(inputs).toEqual(["Private message 1"])
+					expect(replies).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
 	"edits a signed Discord reply while approval is pending and again when the workflow finishes",
 	{ timeout: 90_000 },
 	async () => {
@@ -800,6 +945,7 @@ it(
 										installation: { team: "TLOCAL", botUser: "UBOT" },
 									}
 								}),
+							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
 							reply: (scope, _source, address, text) =>

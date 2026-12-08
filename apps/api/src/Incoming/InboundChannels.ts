@@ -17,6 +17,7 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { receiveChannel } from "@checkfu/integrations/channel-messages"
+import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
 import { webhookHandshake } from "@checkfu/integrations/webhooks"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
@@ -45,7 +46,12 @@ import { InboundSecrets } from "./InboundSecrets.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 
 type ChannelInput = Omit<CreateInboundChannel, "signing_secret">
-type CreateChannelResult = InboundChannel | "invalid_credential" | "unsupported_channel" | null
+type CreateChannelResult =
+	| InboundChannel
+	| "invalid_credential"
+	| "invalid_coordinates"
+	| "unsupported_channel"
+	| null
 type ChannelReply =
 	| {
 			readonly status: number
@@ -125,6 +131,29 @@ const missing: ChannelReply = { status: 404, body: { error: "Incoming channel no
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
 const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
 const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
+
+function deliveryRoute(channel: InboundChannel, event: ChannelDelivery, message: ChannelMessage) {
+	if (channel.identity_id !== undefined) {
+		if (
+			event.proof !== "shared_token" ||
+			message.kind !== "direct" ||
+			message.space !== channel.space ||
+			message.thread !== null ||
+			!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
+		) {
+			return null
+		}
+		return { deliveryId: message.id, thread: channel.space }
+	}
+	const { admission } = event
+	return admission === undefined ||
+		admission.appId !== channel.application_id ||
+		admission.installation.team !== channel.team_id ||
+		admission.installation.botUser !== channel.bot_user_id ||
+		admission.reply.space !== channel.space
+		? null
+		: { deliveryId: admission.deliveryId, thread: admission.reply.thread }
+}
 
 const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
 	Effect.gen(function* () {
@@ -283,7 +312,10 @@ const channelObject = Effect.gen(function* () {
 				const sent = yield* vault.reply(
 					owned,
 					owned.channel.type,
-					{ space: owned.channel.space, thread: job.thread },
+					{
+						space: owned.channel.space,
+						thread: owned.channel.identity_id === undefined ? job.thread : null,
+					},
 					truncateText(text, catalog.channel.maxReplyCharacters),
 					key,
 				)
@@ -458,18 +490,41 @@ const channelObject = Effect.gen(function* () {
 				secret: string,
 				workspaceId: WorkspaceId,
 			) {
-				if (!signedDirectChannel(input.type)) {
+				const { application_id, team_id, identity_id } = input
+				const coordinates =
+					identity_id === undefined && application_id !== undefined && team_id !== undefined
+						? { application_id, team_id }
+						: identity_id !== undefined && application_id === undefined && team_id === undefined
+							? { identity_id }
+							: null
+				if (coordinates === null) {
+					return "invalid_coordinates" as const
+				}
+				const supported =
+					identity_id === undefined
+						? signedDirectChannel(input.type)
+						: catalogChannel(input.type)?.surface.private_conversation_check !== undefined
+				if (!supported) {
 					return "unsupported_channel" as const
 				}
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
 				}
-				const proof = yield* vault.check(
-					{ workspaceId, credential: input.credential },
-					input.type,
-					`channel:${id}:check`,
-				)
-				if (proof === null || proof.installation.team !== input.team_id) {
+				const scope = { workspaceId, credential: input.credential }
+				const checkId = `channel:${id}:check`
+				const proof = yield* identity_id === undefined
+					? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
+							receipt !== null && receipt.installation.team === team_id
+								? { identity: receipt.installation.botUser, authorization: receipt.authorization }
+								: null,
+						)
+					: vault.checkPrivate(
+							scope,
+							input.type,
+							{ identity: identity_id, space: input.space },
+							checkId,
+						)
+				if (proof === null) {
 					return "invalid_credential" as const
 				}
 				const sealed = yield* secrets.seal(id, secret)
@@ -478,10 +533,9 @@ const channelObject = Effect.gen(function* () {
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					application_id: input.application_id,
-					team_id: input.team_id,
+					...coordinates,
 					space: input.space,
-					bot_user_id: proof.installation.botUser,
+					bot_user_id: proof.identity,
 					path: `/v1/incoming/${id}`,
 				}
 				return yield* storage.transaction(
@@ -544,19 +598,12 @@ const channelObject = Effect.gen(function* () {
 				if (event === null) {
 					return unauthorized
 				}
-				const {
-					admission,
-					messages: [message],
-				} = event
-				if (
-					admission === undefined ||
-					admission.appId !== owned.channel.application_id ||
-					admission.installation.team !== owned.channel.team_id ||
-					admission.installation.botUser !== owned.channel.bot_user_id ||
-					admission.reply.space !== owned.channel.space ||
-					message === undefined ||
-					message.text.length > MAX_MESSAGE_TEXT_LENGTH
-				) {
+				const [message] = event.messages
+				if (message === undefined || message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+					return ignored
+				}
+				const route = deliveryRoute(owned.channel, event, message)
+				if (route === null) {
 					return ignored
 				}
 				const file = channelImage(owned.channel.type, message.files ?? [])
@@ -570,11 +617,11 @@ const channelObject = Effect.gen(function* () {
 						if ((yield* binding) === undefined) {
 							return missing
 						}
-						const key = seenKey(admission.deliveryId)
+						const key = seenKey(route.deliveryId)
 						if ((yield* storage.get(key)) !== undefined) {
 							return accepted
 						}
-						const thread = admission.reply.thread
+						const thread = route.thread
 						const threadKey = queueKey(thread)
 						const queue = (yield* storage.get<ThreadQueue>(threadKey)) ?? { head: 1, tail: 0 }
 						const pending = (yield* storage.get<number>(PENDING)) ?? 0
@@ -588,17 +635,17 @@ const channelObject = Effect.gen(function* () {
 						yield* storage.put(PENDING, pending + 1)
 						yield* storage.put(threadKey, { ...queue, tail: position })
 						yield* storage.put(key, true)
-						yield* storage.put(jobKey(admission.deliveryId), {
-							deliveryId: admission.deliveryId,
+						yield* storage.put(jobKey(route.deliveryId), {
+							deliveryId: route.deliveryId,
 							position,
 							thread,
 							text,
 							receivedAt: now,
 							...(file === undefined ? {} : { file }),
 						} satisfies DeliveryJob)
-						yield* deliver.schedule(admission.deliveryId, {
+						yield* deliver.schedule(route.deliveryId, {
 							after: "1 second",
-							payload: admission.deliveryId,
+							payload: route.deliveryId,
 						})
 
 						yield* forget.schedule(key, { after: "1 day", payload: key })

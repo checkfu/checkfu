@@ -77,3 +77,71 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 		expect(captured).toHaveLength(2)
 	}),
 )
+
+it.effect("checks a private conversation against one held credential revision", () =>
+	Effect.gen(function* () {
+		const scope = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "private-bot" },
+		}
+		const held = {
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
+				send: { type: "path_prefix", prefix: "/bot{token}" },
+			} satisfies CredentialAuth,
+			token: "123456:fixture-token",
+		}
+		const target = { identity: "123456", space: "654321" }
+		let revision = "fixture-revision"
+		let rotateAfterIdentity = false
+		let conversation = { id: 654_321, type: "private" }
+		const captured: Array<string> = []
+		const custody = { read: () => held, ended: () => false }
+		const vault = makeVaultApi(
+			custody,
+			async (input) => {
+				const request = new Request(input)
+				captured.push(request.url)
+				expect(request.redirect).toBe("manual")
+				expect(request.headers.has("authorization")).toBe(false)
+				if (request.url.endsWith("/getMe")) {
+					if (rotateAfterIdentity) {
+						revision = "rotated"
+					}
+					return Response.json({ ok: true, result: { id: 123_456, is_bot: true } })
+				}
+				return Response.json({ ok: true, result: conversation })
+			},
+			async (id, url, _signal, expected) =>
+				expected === revision
+					? staticCredential(custody, id, url)
+					: credentialRefused("The selected authorization changed."),
+		)
+		const channel = makeInboundChannelVault({
+			hasCredential: (workspace) => Effect.succeed(workspace === scope.workspaceId),
+			authorization: () => Effect.succeed(revision),
+			send: (credential, request, _, expected) =>
+				Effect.promise(() => vault(credential.credential_id, request, undefined, expected)),
+			file: () => Effect.die(new Error("Unexpected attachment in identity fixture.")),
+		})
+		expect(
+			yield* channel.checkPrivate(scope, "telegram", { ...target, identity: "other" }, "wrong-bot"),
+		).toBeNull()
+		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+		expect(yield* channel.checkPrivate(scope, "telegram", target, "setup")).toEqual({
+			authorization: revision,
+			identity: target.identity,
+		})
+		expect(captured.splice(0)).toEqual([
+			`https://api.telegram.org/bot${held.token}/getMe`,
+			`https://api.telegram.org/bot${held.token}/getChat?chat_id=${target.space}`,
+		])
+		conversation = { id: 654_322, type: "private" }
+		expect(yield* channel.checkPrivate(scope, "telegram", target, "other-chat")).toBeNull()
+		expect(captured.splice(0)).toHaveLength(2)
+		rotateAfterIdentity = true
+		expect(yield* channel.checkPrivate(scope, "telegram", target, "revoked")).toBeNull()
+		expect(captured).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+	}),
+)

@@ -3249,8 +3249,11 @@ const inboundChannelTarget = {
 	).annotate({ description: "A channel identifier listed in the integration catalog." }),
 	agent_id: AgentId,
 	environment_id: EnvironmentId,
-	application_id: channelCoordinate,
-	team_id: channelCoordinate,
+	application_id: Schema.optionalKey(channelCoordinate),
+	team_id: Schema.optionalKey(channelCoordinate),
+	identity_id: Schema.optionalKey(channelCoordinate).annotate({
+		description: "The credential identity used to bind a private conversation.",
+	}),
 	space: channelCoordinate,
 }
 export const CreateInboundChannel = Schema.Struct({
