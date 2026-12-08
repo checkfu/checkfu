@@ -297,6 +297,54 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url: origin + "/agents/new" })
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
+									const viewport = (width: number) =>
+										send("Emulation.setDeviceMetricsOverride", {
+											width,
+											height: 844,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+									const editorLayout = () =>
+										evaluate<{
+											sharedDefinition: boolean
+											nameTop: number
+											descriptionTop: number
+											promptTop: number
+											harnessTop: number
+											modelTop: number
+											overflow: boolean
+										} | null>(`(() => {
+										const field = id => document.getElementById(id)
+										const name = field("agent-name")
+										const description = field("agent-description")
+										const prompt = field("agent-system")
+										const harness = field("agent-harness")
+										const model = field("agent-model")
+										if (!name || !description || !prompt || !harness || !model) return null
+										return {
+											sharedDefinition: name.closest("section") === prompt.closest("section"),
+											nameTop: name.getBoundingClientRect().top,
+											descriptionTop: description.getBoundingClientRect().top,
+											promptTop: prompt.getBoundingClientRect().top,
+											harnessTop: harness.getBoundingClientRect().top,
+											modelTop: model.getBoundingClientRect().top,
+											overflow: document.documentElement.scrollWidth > innerWidth,
+										}
+									})()`)
+									await viewport(390)
+									const phone = await until(editorLayout, "the phone Agent editor")
+									expect(phone.sharedDefinition).toBe(true)
+									expect(phone.nameTop).toBeLessThan(phone.descriptionTop)
+									expect(phone.descriptionTop).toBeLessThan(phone.promptTop)
+									expect(phone.promptTop).toBeLessThan(phone.harnessTop)
+									expect(phone.harnessTop).toBeLessThan(phone.modelTop)
+									expect(phone.overflow).toBe(false)
+									await viewport(1440)
+									const desktop = await until(editorLayout, "the desktop Agent editor")
+									expect(desktop.nameTop).toBeCloseTo(desktop.descriptionTop)
+									expect(desktop.promptTop).toBeLessThan(desktop.harnessTop)
+									expect(desktop.harnessTop).toBeCloseTo(desktop.modelTop)
+									expect(desktop.overflow).toBe(false)
 									await fill("#agent-name", name)
 									await fill("#agent-model", model)
 									await fill("#agent-system", instructions)
