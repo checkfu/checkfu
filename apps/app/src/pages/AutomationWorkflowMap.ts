@@ -57,6 +57,11 @@ export const eachPaths = [
 	["error", "On item error", "Fail run"],
 ] as const
 
+export const transformPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On transform error", "Fail run"],
+] as const
+
 type WaitNode = Extract<typeof AutomationNode.Encoded, { type: "wait" }>
 
 export const waitExitLabel = (node: WaitNode, exit: "out" | "timed_out") =>
@@ -151,6 +156,7 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	tool: "Tool call",
 	code: "Script",
 	each: "For each",
+	transform: "Transform items",
 	run: "Run automation",
 	parallel: "Run in parallel",
 	memory: "Memory",
@@ -660,6 +666,23 @@ function selectedStep<M>(
 				...Description(h, "Item limit", [String(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS)]),
 				...Description(h, "Concurrent actions", [String(node.concurrency ?? 1)]),
 				...eachPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "transform") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Items", [h.code.attrs(sx(styles.detail)).children(node.items)]),
+				...Description(h, "Transform", [
+					node.operation.type === "map" ? "Map fields" : "Filter items",
+				]),
+				...transformPaths.flatMap(([exit, label, endLabel]) =>
 					Description(h, label, [
 						node.then[exit] === null ? endLabel : destination(node.then[exit]),
 					]),

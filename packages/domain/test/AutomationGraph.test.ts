@@ -101,6 +101,107 @@ const issue = triggerContext({
 
 const yesNo: AutomationQuestion = { type: "yes_no", ask: "Does this need a maintainer?" }
 
+it.effect("maps and filters a list in order while preserving the JSON types of mapped fields", () =>
+	Effect.gen(function* () {
+		const graph = Option.getOrThrow(
+			decodeGraph(
+				JSON.stringify({
+					start: "select",
+					nodes: {
+						select: {
+							type: "transform",
+							items: "{{trigger.body}}",
+							operation: {
+								type: "filter",
+								where: { all: [{ value: "{{trigger.item.ready}}", op: "equals", to: true }] },
+							},
+							then: { out: "map", error: null },
+						},
+						map: {
+							type: "transform",
+							items: "{{nodes.select.output}}",
+							operation: {
+								type: "map",
+								fields: {
+									id: "{{trigger.item.id}}",
+									ready: "{{trigger.item.ready}}",
+									tags: "{{trigger.item.tags}}",
+									position: "{{trigger.index}}",
+								},
+							},
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.map.output.0.id}}" },
+					},
+				}),
+			),
+		)
+		expect(graphProblems(graph)).toEqual([])
+		const body = [
+			{ id: 7, ready: true, tags: ["a"] },
+			{ id: 11, ready: false, tags: [] },
+			{ id: 13, ready: true, tags: ["b"] },
+		]
+		const result = yield* walkGraph(
+			graph,
+			() => ({ ...issue, body }),
+			() => Effect.die(new Error("The transform called a model.")),
+		)
+		expect(result).toMatchObject({
+			kind: "completed",
+			result: "7",
+			steps: [
+				{ node: "select", exit: "out", output: [body[0], body[2]] },
+				{
+					node: "map",
+					exit: "out",
+					output: [
+						{ id: 7, ready: true, tags: ["a"], position: 0 },
+						{ id: 13, ready: true, tags: ["b"], position: 1 },
+					],
+				},
+				{ node: "done" },
+			],
+		})
+		const invalid = yield* walkGraph(
+			graph,
+			() => ({ ...issue, body: false }),
+			() => Effect.die(new Error("The transform called a model.")),
+		)
+		expect(invalid).toMatchObject({
+			kind: "failed",
+			error_type: "workflow_transform_items_invalid",
+			steps: [{ node: "select", exit: "error" }],
+		})
+		const oversized = yield* walkGraph(
+			graph,
+			() => ({ ...issue, body: [{ id: 7, ready: true, tags: ["x".repeat(16_384)] }] }),
+			() => Effect.die(new Error("The transform called a model.")),
+		)
+		expect(oversized).toMatchObject({
+			kind: "failed",
+			error_type: "workflow_transform_output_too_large",
+			steps: [{ node: "select", exit: "error" }],
+		})
+		const nonReference = {
+			start: "select",
+			nodes: {
+				select: {
+					type: "transform",
+					items: "List: {{trigger.body}}",
+					operation: { type: "map", fields: { name: "prefix {{trigger.item.name}}" } },
+					then: { out: "done", error: null },
+				},
+				done: { type: "end" },
+			},
+		} satisfies AutomationGraph
+		expect(graphProblems(nonReference)).toEqual([
+			"select: items must be a single reference to a list.",
+			'select: mapped field "name" needs a literal or a single reference.',
+		])
+	}),
+)
+
 const gated: AutomationGraph = {
 	start: "opened",
 	nodes: {

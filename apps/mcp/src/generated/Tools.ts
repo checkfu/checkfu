@@ -4200,7 +4200,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -4874,6 +4874,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						{
 							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							$ref: "#/$defs/AutomationTransformNode",
 						},
 						{
 							type: "object",
@@ -7022,6 +7025,110 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationTransformNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["transform"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						operation: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["map"],
+										},
+										fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											additionalProperties: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+											minProperties: 1,
+											maxProperties: 16,
+										},
+									},
+									required: ["type", "fields"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["filter"],
+										},
+										where: {
+											$ref: "#/$defs/AutomationCondition",
+										},
+									},
+									required: ["type", "where"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "operation", "then"],
+					additionalProperties: false,
+					description:
+						"Map fields or filter items in an input list without running a model or an action.",
 				},
 				AutomationParallelNode: {
 					type: "object",
@@ -7802,7 +7909,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						automation_id: {
 							type: "string",
@@ -8402,6 +8509,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							$ref: "#/$defs/AutomationEachNode",
 						},
 						{
+							$ref: "#/$defs/AutomationTransformNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -10535,6 +10645,110 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
 				},
+				AutomationTransformNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["transform"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						operation: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["map"],
+										},
+										fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											additionalProperties: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+											minProperties: 1,
+											maxProperties: 16,
+										},
+									},
+									required: ["type", "fields"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["filter"],
+										},
+										where: {
+											$ref: "#/$defs/AutomationCondition",
+										},
+									},
+									required: ["type", "where"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "operation", "then"],
+					additionalProperties: false,
+					description:
+						"Map fields or filter items in an input list without running a model or an action.",
+				},
 				AutomationParallelNode: {
 					type: "object",
 					properties: {
@@ -10852,7 +11066,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 					},
 					required: ["start", "nodes"],
@@ -11384,6 +11598,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							$ref: "#/$defs/AutomationEachNode",
 						},
 						{
+							$ref: "#/$defs/AutomationTransformNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -13516,6 +13733,110 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationTransformNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["transform"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						operation: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["map"],
+										},
+										fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											additionalProperties: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+											minProperties: 1,
+											maxProperties: 16,
+										},
+									},
+									required: ["type", "fields"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["filter"],
+										},
+										where: {
+											$ref: "#/$defs/AutomationCondition",
+										},
+									},
+									required: ["type", "where"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "operation", "then"],
+					additionalProperties: false,
+					description:
+						"Map fields or filter items in an input list without running a model or an action.",
 				},
 				AutomationParallelNode: {
 					type: "object",
@@ -14360,7 +14681,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -15025,6 +15346,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						{
 							$ref: "#/$defs/AutomationEachNode",
+						},
+						{
+							$ref: "#/$defs/AutomationTransformNode",
 						},
 						{
 							type: "object",
@@ -17173,6 +17497,110 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationTransformNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["transform"],
+						},
+						items: {
+							type: "string",
+							maxLength: 4096,
+						},
+						operation: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["map"],
+										},
+										fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+											additionalProperties: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "number",
+													},
+													{
+														type: "boolean",
+													},
+													{
+														type: "null",
+													},
+												],
+											},
+											minProperties: 1,
+											maxProperties: 16,
+										},
+									},
+									required: ["type", "fields"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["filter"],
+										},
+										where: {
+											$ref: "#/$defs/AutomationCondition",
+										},
+									},
+									required: ["type", "where"],
+									additionalProperties: false,
+								},
+							],
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "items", "operation", "then"],
+					additionalProperties: false,
+					description:
+						"Map fields or filter items in an input list without running a model or an action.",
 				},
 				AutomationParallelNode: {
 					type: "object",

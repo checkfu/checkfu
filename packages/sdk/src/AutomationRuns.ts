@@ -71,6 +71,7 @@ export const AutomationRunStep = Schema.Struct({
 		"code",
 		"tool",
 		"each",
+		"transform",
 		"run",
 		"parallel",
 		"memory",
