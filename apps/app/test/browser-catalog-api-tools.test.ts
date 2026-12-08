@@ -18,7 +18,6 @@ import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.
 import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
-import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
@@ -297,44 +296,47 @@ it.skipIf(!required && !chrome)(
 		})
 		const base = "https://api.github.com"
 		try {
-			await withOAuthBrowser(async (browserFixture) => {
-				const worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
-					waitForApply: true,
-					fixture: {
-						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
-						stack: "OAuthBrowser",
-						worker: "OAuthBrowserGateway",
-						harness: true,
+			const worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
+				waitForApply: true,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
+					stack: "CatalogPollingFixture",
+					worker: "ApiWorker",
+				},
+				oauthProviderUrl: github.baseUrl,
+				oauthProviderOrigin: base,
+				signal,
+			})
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: WORKER_API_KEY })
+			try {
+				const vault = await client.vaults.create({ display_name: "Repository accounts" })
+				const account = await client.vaults.credentials.create(vault.id, {
+					display_name: "Issue writer",
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: Redacted.make(github.token),
 					},
-					oauthProviderUrl: github.baseUrl,
-					oauthProviderOrigin: base,
-					signal,
 				})
-				browserFixture.attach(worker.baseUrl)
-				const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: WORKER_API_KEY })
-				try {
-					const vault = await client.vaults.create({ display_name: "Repository accounts" })
-					const account = await client.vaults.credentials.create(vault.id, {
-						display_name: "Issue writer",
-						auth: {
-							type: "static_secret",
-							scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
-							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make(github.token),
-						},
-					})
-					const automation = await client.automations.create({
-						name: "File a reported issue",
-						start: "result",
-						nodes: { result: { type: "end", result: "Filed issue" } },
-					})
-					const input = { owner: github.owner, repo: github.name, summary: "Catalog issue" }
-					await withChrome(
-						chrome,
-						async (browser) => {
+				const automation = await client.automations.create({
+					name: "File a reported issue",
+					start: "result",
+					nodes: { result: { type: "end", result: "Filed issue" } },
+				})
+				const input = { owner: github.owner, repo: github.name, summary: "Catalog issue" }
+				await withDashboard(
+					proxy,
+					(dashboard) =>
+						withChrome(chrome, async (browser) => {
 							const { click, choose, fill, text } = connectionControls(browser)
 							await browser.send("Page.navigate", {
-								url: `${browserFixture.origin}/automations/${automation.id}`,
+								url: `${dashboard}/automations/${automation.id}`,
 							})
 							await enterDashboardKey(browser, WORKER_API_KEY)
 							await click("Sign in")
@@ -378,66 +380,65 @@ it.skipIf(!required && !chrome)(
 										},
 									},
 								})
-						},
-						{ arguments: browserFixture.browserArguments },
+						}),
+					WORKER_API_KEY,
+					worker.baseUrl,
+					undefined,
+					{ previewOpenApi },
+				)
+				expect(requests).toEqual([])
+				expect(await github.issues()).toEqual([])
+				const fire = () =>
+					client.automations.runWithInput(
+						automation.id,
+						{ input },
+						{ idempotencyKey: "catalog-github-issue" },
 					)
-					expect(requests).toEqual([])
-					expect(await github.issues()).toEqual([])
-					const fire = () =>
-						client.automations.runWithInput(
-							automation.id,
-							{ input },
-							{ idempotencyKey: "catalog-github-issue" },
-						)
-					const first = await fire()
-					expect((await fire()).id).toBe(first.id)
-					const readRun = () => client.automationRuns.retrieve(first.id)
-					await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
-						status: "succeeded",
-						session_id: null,
-						result: "Filed issue",
-						steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
+				const first = await fire()
+				expect((await fire()).id).toBe(first.id)
+				const readRun = () => client.automationRuns.retrieve(first.id)
+				await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "Filed issue",
+					steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
+				})
+				expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
+					output: { body: { title: input.summary } },
+				})
+				const completed = await readRun()
+				expect(
+					completed.steps?.map(({ input_tokens, output_tokens }) => [input_tokens, output_tokens]),
+				).toEqual([
+					[undefined, undefined],
+					[undefined, undefined],
+				])
+				expect(JSON.stringify(completed)).not.toContain(github.token)
+				await client.vaults.credentials.archive(account.id, { vault_id: vault.id })
+				const refused = await client.automations.runWithInput(automation.id, { input })
+				await expect
+					.poll(() => client.automationRuns.retrieve(refused.id), { timeout: 30_000 })
+					.toMatchObject({
+						status: "failed",
+						steps: [
+							{ node: "tool_1", exit: "error", error: { type: "tool_credential_unavailable" } },
+						],
 					})
-					expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
-						output: { body: { title: input.summary } },
-					})
-					const completed = await readRun()
-					expect(
-						completed.steps?.map(({ input_tokens, output_tokens }) => [
-							input_tokens,
-							output_tokens,
-						]),
-					).toEqual([
-						[undefined, undefined],
-						[undefined, undefined],
-					])
-					expect(JSON.stringify(completed)).not.toContain(github.token)
-					await client.vaults.credentials.archive(account.id, { vault_id: vault.id })
-					const refused = await client.automations.runWithInput(automation.id, { input })
-					await expect
-						.poll(() => client.automationRuns.retrieve(refused.id), { timeout: 30_000 })
-						.toMatchObject({
-							status: "failed",
-							steps: [
-								{ node: "tool_1", exit: "error", error: { type: "tool_credential_unavailable" } },
-							],
-						})
-					expect(requests).toEqual([
-						{
-							method: "POST",
-							target: base + github.repositoryPath + "/issues",
-							auth: `Bearer ${github.token}`,
-						},
-					])
-					expect((await github.issues()).map(({ title }) => title)).toEqual([input.summary])
+				expect(requests).toEqual([
+					{
+						method: "POST",
+						target: base + github.repositoryPath + "/issues",
+						auth: `Bearer ${github.token}`,
+					},
+				])
+				expect((await github.issues()).map(({ title }) => title)).toEqual([input.summary])
+			} finally {
+				try {
+					await client.close()
 				} finally {
-					try {
-						await client.close()
-					} finally {
-						await worker.stop()
-					}
+					await worker.stop()
 				}
-			})
+			}
 		} finally {
 			await github.close()
 		}
