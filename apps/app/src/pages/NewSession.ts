@@ -4,7 +4,7 @@ import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@c
 import { Button, Field, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -112,9 +112,39 @@ const SessionOptions = Component.lazy("SessionOptions", () =>
 	import("./SessionOptions.ts").then(({ SessionOptions }) => SessionOptions),
 )
 
+const wide = "@media (min-width: 56rem)"
 const styles = stylex.create({
+	page: { display: "grid", gap: space.lg },
 	form: { maxWidth: "55rem", display: "flex", flexDirection: "column", gap: space.xl },
-	options: { paddingBlock: space.md, cursor: "pointer" },
+	surface: {
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+		padding: space.lg,
+	},
+	task: {
+		display: "grid",
+		gap: space.md,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 35%, ${color.background})`,
+	},
+	taskInput: { minHeight: { default: "5.5rem", [wide]: "7rem" } },
+	options: { paddingBlock: space.sm, cursor: "pointer" },
+	workspaceChoices: {
+		display: "grid",
+		alignItems: "start",
+		gap: space.lg,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[wide]: "repeat(2, minmax(0, 1fr))",
+		},
+	},
+	workspaceResources: {
+		borderTopWidth: 1,
+		borderTopStyle: "solid",
+		borderTopColor: color.border,
+		paddingTop: space.lg,
+	},
 	actions: {
 		position: "sticky",
 		bottom: 0,
@@ -1297,83 +1327,87 @@ const SessionForm = Html.component({
 			const draftRegion = h.div.key("session-draft")
 			const editor = draftRegion.attrs(editorAttrs).children(
 				revision === undefined ? null : SessionPinnedAgent(h, { props: revision }),
-				Field(
-					h,
-					{
-						id: "session-task",
-						label: "Task",
-						description: "Optional. The first message sent when this session starts.",
-						...(info.taskError === undefined ? {} : { error: info.taskError }),
-					},
-					(attrs) => [
-						Textarea(h, { invalid: info.taskError !== undefined })
-							.ref(TaskField)
-							.attrs({
-								...attrs,
-								rows: "4",
-							})
-							.disabled(blocked)
-							.value(model.task)
-							.on("input", ({ value }) => Message.ChangedTask({ value })),
-						props.reused !== null && model.task === ""
-							? h.div.attrs(sx(styles.row)).children(
-									Button(h, { type: "button", variant: "outline", size: "sm" })
-										.ref(FirstMessageTrigger)
-										.disabled(blocked || model.sourceMessageStatus === "loading")
-										.on("click", Message.UseFirstMessage())
-										.children(
-											model.sourceMessageStatus === "loading"
-												? "Loading first message…"
-												: "Use first message",
-										),
-									model.sourceMessageStatus === "empty" || model.sourceMessageStatus === "failed"
-										? SessionSourceMessageIssue(h, { props: { issue: model.sourceMessageStatus } })
-										: null,
-								)
-							: null,
-					],
-				),
-				h.details
-					.attrs({ id: "session-options", open: model.optionsOpen ? "" : undefined })
-					.on("toggle", ({ open }) => Message.ToggledOptions({ open }))
-					.children(
-						h.summary
-							.attrs(sx(styles.options))
-							.children(
-								"Session options",
-								model.optionsOpen || optionsSummary === null
-									? null
-									: h.span.attrs(sx(ui.hint)).children(" · ", optionsSummary),
-							),
-						model.optionsOpen
-							? SessionOptions(h, {
-									props: {
-										formId,
-										title: model.title,
-										titleError: info.titleError ?? null,
-										spendLimit: model.spendLimit,
-										spendLimitInvalid: info.spendLimit === undefined,
-										disabled: blocked,
-										agent: current === undefined || ownerGone || checkingAgent ? null : current,
-										overrides: model.overrides,
-										overrideError: info.overrideError,
-									},
-									onEmit: {
-										ChangedTitle: Message.ChangedTitle,
-										ChangedSpendLimit: Message.ChangedSpendLimit,
-										ChangedOverride: Message.ChangedOverride,
-									},
-									fallback: (result) =>
-										h.p
-											.attrs({ role: "status", ...sx(ui.hint) })
-											.children(
-												result._tag === "Failure"
-													? "Could not load Session options."
-													: "Loading options…",
-											),
+				h.div.attrs(sx(styles.surface, styles.task)).children(
+					Field(
+						h,
+						{
+							id: "session-task",
+							label: "Task",
+							description: "Optional. The first message sent when this session starts.",
+							...(info.taskError === undefined ? {} : { error: info.taskError }),
+						},
+						(attrs) => [
+							Textarea(h, { invalid: info.taskError !== undefined, style: styles.taskInput })
+								.ref(TaskField)
+								.attrs({
+									...attrs,
+									rows: "4",
 								})
-							: null,
+								.disabled(blocked)
+								.value(model.task)
+								.on("input", ({ value }) => Message.ChangedTask({ value })),
+							props.reused !== null && model.task === ""
+								? h.div.attrs(sx(styles.row)).children(
+										Button(h, { type: "button", variant: "outline", size: "sm" })
+											.ref(FirstMessageTrigger)
+											.disabled(blocked || model.sourceMessageStatus === "loading")
+											.on("click", Message.UseFirstMessage())
+											.children(
+												model.sourceMessageStatus === "loading"
+													? "Loading first message…"
+													: "Use first message",
+											),
+										model.sourceMessageStatus === "empty" || model.sourceMessageStatus === "failed"
+											? SessionSourceMessageIssue(h, {
+													props: { issue: model.sourceMessageStatus },
+												})
+											: null,
+									)
+								: null,
+						],
 					),
+					h.details
+						.attrs({ id: "session-options", open: model.optionsOpen ? "" : undefined })
+						.on("toggle", ({ open }) => Message.ToggledOptions({ open }))
+						.children(
+							h.summary
+								.attrs(sx(styles.options))
+								.children(
+									"Session options",
+									model.optionsOpen || optionsSummary === null
+										? null
+										: h.span.attrs(sx(ui.hint)).children(" · ", optionsSummary),
+								),
+							model.optionsOpen
+								? SessionOptions(h, {
+										props: {
+											formId,
+											title: model.title,
+											titleError: info.titleError ?? null,
+											spendLimit: model.spendLimit,
+											spendLimitInvalid: info.spendLimit === undefined,
+											disabled: blocked,
+											agent: current === undefined || ownerGone || checkingAgent ? null : current,
+											overrides: model.overrides,
+											overrideError: info.overrideError,
+										},
+										onEmit: {
+											ChangedTitle: Message.ChangedTitle,
+											ChangedSpendLimit: Message.ChangedSpendLimit,
+											ChangedOverride: Message.ChangedOverride,
+										},
+										fallback: (result) =>
+											h.p
+												.attrs({ role: "status", ...sx(ui.hint) })
+												.children(
+													result._tag === "Failure"
+														? "Could not load Session options."
+														: "Loading options…",
+												),
+									})
+								: null,
+						),
+				),
 				setup
 					? h.div
 							.attrs(sx(styles.fields))
@@ -1385,7 +1419,7 @@ const SessionForm = Html.component({
 							)
 					: form.on("submit", Message.Submit()).children(
 							h.fieldset
-								.attrs(sx(styles.fields))
+								.attrs(sx(styles.fields, styles.surface))
 								.disabled(blocked)
 								.children(
 									model.createdAgent === null && model.createdEnvironment === null
@@ -1393,26 +1427,34 @@ const SessionForm = Html.component({
 										: SessionSetupHeading(h, {
 												fallback: () => h.h2.attrs(sx(ui.medium)).children("Workspace"),
 											}),
-									choice("agent", agents, id, props.agents),
-									checkingAgent && agents.some((item) => item.id === id)
-										? h.p
-												.attrs({ role: "status", ...sx(ui.controlHint) })
-												.children("Checking the Agent…")
-										: null,
-									choice(
-										"environment",
-										environments,
-										environmentIdOf(model, props),
-										props.environments,
+									h.div
+										.attrs(sx(styles.workspaceChoices))
+										.children(
+											h.div.children(
+												choice("agent", agents, id, props.agents),
+												checkingAgent && agents.some((item) => item.id === id)
+													? h.p
+															.attrs({ role: "status", ...sx(ui.controlHint) })
+															.children("Checking the Agent…")
+													: null,
+											),
+											choice(
+												"environment",
+												environments,
+												environmentIdOf(model, props),
+												props.environments,
+											),
+										),
+									h.div.attrs(sx(styles.workspaceResources)).children(
+										WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
+											tokens: true,
+											add: (kind) => Message.AddedResource({ kind }),
+											change: (row) => Message.ChangedResource({ row }),
+											remove: (key) => Message.RemovedResource({ key }),
+											retry: Message.RetryMounts(),
+											openMemory: Message.OpenMemory(),
+										}).key("workspace-resources"),
 									),
-									WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
-										tokens: true,
-										add: (kind) => Message.AddedResource({ kind }),
-										change: (row) => Message.ChangedResource({ row }),
-										remove: (key) => Message.RemovedResource({ key }),
-										retry: Message.RetryMounts(),
-										openMemory: Message.OpenMemory(),
-									}).key("workspace-resources"),
 									WorkspaceFileUpload(h, {
 										props: { mode: "attachment", attachmentRecovery: model.attachmentRecovery },
 										onEmit: {
@@ -1619,7 +1661,7 @@ export const NewSession = Html.component({
 			const source = h.props.from_session
 			const fromFiles = filesOrigin(h.props.from)
 			const back = fromFiles ?? "/sessions"
-			return h.div.children(
+			return h.div.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: "New session",
 					breadcrumb: [

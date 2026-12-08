@@ -1134,6 +1134,35 @@ it.skipIf(!required && !chrome)(
 												),
 											"the reviewed workspace draft",
 										)
+										const workspacePositions = () =>
+											evaluate<{
+												agent: number
+												environment: number
+												taskBeforeWorkspace: boolean
+												overflow: boolean
+											} | null>(`(() => {
+												const field = id => document.getElementById(id)?.getBoundingClientRect()
+												const agent = field("workspace-agent")
+												const environment = field("workspace-environment")
+												const task = field("session-task")
+												if (!agent || !environment || !task) return null
+												return {
+													agent: agent.top,
+													environment: environment.top,
+													taskBeforeWorkspace: task.bottom < agent.top,
+													overflow: document.documentElement.scrollWidth > innerWidth,
+												}
+											})()`)
+										await send("Emulation.setDeviceMetricsOverride", {
+											width: 1440,
+											height: 900,
+											deviceScaleFactor: 1,
+											mobile: false,
+										})
+										const desktop = await until(workspacePositions, "the desktop Workspace choices")
+										expect(desktop.agent).toBeCloseTo(desktop.environment)
+										expect(desktop.taskBeforeWorkspace).toBe(true)
+										expect(desktop.overflow).toBe(false)
 										expect(creates).toBe(0)
 										expect(
 											await evaluate<string>(`document.querySelector('#session-task')?.value`),
@@ -1219,6 +1248,10 @@ it.skipIf(!required && !chrome)(
 												evaluate<boolean>(`document.querySelector('#session-task')?.value === ""`),
 											"the next draft starts with a blank task",
 										)
+										const phone = await until(workspacePositions, "the phone Workspace choices")
+										expect(phone.environment).toBeGreaterThan(phone.agent)
+										expect(phone.taskBeforeWorkspace).toBe(true)
+										expect(phone.overflow).toBe(false)
 										expect(firstMessageReads).toBe(0)
 										await click("button", "Use first message")
 										try {
