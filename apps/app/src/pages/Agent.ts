@@ -74,6 +74,7 @@ const AgentSessions = Component.lazy("AgentSessions", () =>
 const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
 type YamlRevision = typeof YamlRevision.Type
 const ArchiveReview = Schema.Struct({ ...YamlRevision.fields, name: Schema.String })
+const EditTrigger = Html.ref("Agent.editTrigger", "button")
 const ArchiveTrigger = Html.ref("Agent.archiveTrigger", "button")
 const EditorRegion = Html.ref("Agent.editor", "div")
 const archiveConfirmationId = "agent-archive-confirmation"
@@ -342,9 +343,9 @@ const AgentDetail = Html.component({
 				const agent = valueOf($.queries.agent)
 				return $.props.version !== undefined || agent === undefined || agent.archived_at !== null
 					? $.model
-					: $.evolve({ editing: true, archiveError: null, archiveReview: null }).emit(
-							Events.ChangedEdit({ pending: true }),
-						)
+					: $.evolve({ editing: true, archiveError: null, archiveReview: null })
+							.emit(Events.ChangedEdit({ pending: true }))
+							.run(HtmlCommand.focus(EditorRegion, () => Component.noop))
 			},
 			Authenticated: ($) =>
 				$.evolve({ editAccess: "checking" })
@@ -372,7 +373,7 @@ const AgentDetail = Html.component({
 					return cancelled.evolve({ resumeNavigation: discard })
 				}
 				return $.props.connection === undefined
-					? cancelled
+					? cancelled.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
 					: cancelled.evolve({
 							resumeNavigation: {
 								_tag: "Navigate",
@@ -400,7 +401,7 @@ const AgentDetail = Html.component({
 					return saved.run(Navigate.make({ href: testHref }))
 				}
 				return $.props.connection === undefined
-					? saved
+					? saved.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
 					: saved.run(
 							Navigate.make({ href: agentPath({ ...key, from: $.props.from }), replace: true }),
 						)
@@ -569,6 +570,7 @@ const AgentDetail = Html.component({
 						? [
 								startSession,
 								Button(h, { size: "sm", variant: "outline" })
+									.ref(EditTrigger)
 									.disabled(archiveReview !== null || archiving)
 									.on("click", Message.Edit())
 									.children("Edit"),
