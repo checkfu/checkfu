@@ -1,8 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import {
 	handleRunnerRelayRequest,
 	isRunnerRelayPath,
@@ -27,11 +25,11 @@ import {
 	NATIVE_RELAY_ORIGIN,
 } from "../src/Workspace/MachineEgress.ts"
 
-const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
+const dockerfileUrl = new URL("../src/Sandbox/image/Dockerfile", import.meta.url)
 
 describe("G2 SandboxMachine image and bootstrap helpers", () => {
 	it("provisions UID 1000 (harness) and UID 1001 (agent) and /run/checkfu-harness in Sandbox Dockerfile", () => {
-		const dockerfile = readFileSync(join(apiRoot, "src/Sandbox/image/Dockerfile"), "utf8")
+		const dockerfile = readFileSync(dockerfileUrl, "utf8")
 		expect(dockerfile).toContain("--login harness")
 		expect(dockerfile).toContain("--gid 1001 agent")
 		expect(dockerfile).toContain("--uid 1001")
@@ -141,6 +139,7 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 			readonly conversation: string
 			readonly url: string
 			readonly headers: Headers
+			readonly bodyText: string
 		}> = []
 		let releaseSecondChunk!: () => void
 		const secondChunkGate = new Promise<void>((resolve) => {
@@ -153,7 +152,8 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 			sessionEnvironmentId: (sessionId: string) =>
 				Effect.succeed(sessionId === validSession ? validEnvId : otherEnvId),
 			forwardRelay: async (conversation: string, request: Request) => {
-				forwarded.push({ conversation, url: request.url, headers: request.headers })
+				const bodyText = await request.text()
+				forwarded.push({ conversation, url: request.url, headers: request.headers, bodyText })
 				const encoder = new TextEncoder()
 				const stream = new ReadableStream<Uint8Array>({
 					async start(controller) {
@@ -185,6 +185,7 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 			),
 		)
 		expect(unauth.status).toBe(401)
+		expect(forwarded).toHaveLength(0)
 
 		// Valid runner key, wrong environment's session -> 403
 		const crossEnv = await Effect.runPromise(
@@ -201,6 +202,7 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 			),
 		)
 		expect(crossEnv.status).toBe(403)
+		expect(forwarded).toHaveLength(0)
 
 		// Valid runner key & owned session -> streams first chunk BEFORE EOF, strips runner headers
 		const ok = await Effect.runPromise(
@@ -226,6 +228,7 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 		expect(forwarded[0]!.headers.get(RUNNER_ENVIRONMENT_HEADER)).toBeNull()
 		expect(forwarded[0]!.headers.get(NATIVE_RELAY_CONVERSATION_HEADER)).toBeNull()
 		expect(forwarded[0]!.headers.get("authorization")).toBe("Bearer turn-lease")
+		expect(forwarded[0]!.bodyText).toBe('{"model":"claude"}')
 
 		const reader = ok.body!.getReader()
 		const decoder = new TextDecoder()
@@ -239,5 +242,26 @@ describe("Self-hosted runner host relay endpoint (/v1/runner/relay)", () => {
 		expect(decoder.decode(second.value)).toBe("data: second-chunk\n\n")
 		const end = await reader.read()
 		expect(end.done).toBe(true)
+
+		const doubleSlash = await Effect.runPromise(
+			handleRunnerRelayRequest(
+				deps,
+				new Request(
+					`https://api.checkfu.example${RUNNER_RELAY_PATH_PREFIX}//evil.com/v1/messages`,
+					{
+						method: "POST",
+						headers: {
+							[RUNNER_ENVIRONMENT_HEADER]: validEnvId,
+							[RUNNER_KEY_HEADER]: "ckr_valid",
+							[NATIVE_RELAY_CONVERSATION_HEADER]: validSession,
+						},
+						body: "{}",
+					},
+				),
+			),
+		)
+		expect(doubleSlash.status).toBe(200)
+		expect(new URL(forwarded[1]!.url).origin).toBe(NATIVE_RELAY_ORIGIN)
+		await doubleSlash.body?.cancel()
 	})
 })

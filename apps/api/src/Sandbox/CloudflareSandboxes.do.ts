@@ -78,7 +78,7 @@ const MAX_EXEC_MS = 15 * 60 * 1000
 const clampTimeout = (timeout: number | undefined): number =>
 	timeout === undefined
 		? CALL_MS
-		: Math.max(1_000, Math.min(timeout, Math.max(SANDBOX_TURN_TIMEOUT_MS, MAX_EXEC_MS)))
+		: Math.max(1000, Math.min(timeout, Math.max(SANDBOX_TURN_TIMEOUT_MS, MAX_EXEC_MS)))
 
 const run = (
 	machine: Cloudflare.ContainerClient,

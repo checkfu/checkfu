@@ -21,7 +21,7 @@ export const isRunnerRelayPath = (pathname: string): boolean =>
 
 export interface RunnerRelayDependencies {
 	readonly verifyRunnerKey: (
-		environmentId: typeof EnvironmentId.Type,
+		environmentId: EnvironmentId,
 		presented: string,
 	) => Effect.Effect<boolean>
 	readonly sessionEnvironmentId: (sessionId: string) => Effect.Effect<string | null>
@@ -61,7 +61,9 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 
 		const incomingUrl = new URL(webRequest.url)
 		const suffix = incomingUrl.pathname.slice(RUNNER_RELAY_PATH_PREFIX.length) || "/"
-		const targetUrl = new URL(`${suffix}${incomingUrl.search}`, NATIVE_RELAY_ORIGIN)
+		const targetUrl = new URL(NATIVE_RELAY_ORIGIN)
+		targetUrl.pathname = suffix
+		targetUrl.search = incomingUrl.search
 		const headers = new Headers(webRequest.headers)
 		headers.delete(RUNNER_KEY_HEADER)
 		headers.delete(RUNNER_ENVIRONMENT_HEADER)
@@ -69,11 +71,10 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 
 		const method = webRequest.method
 		const hasBody = method !== "GET" && method !== "HEAD" && webRequest.body !== null
-		const body = hasBody ? yield* Effect.promise(() => webRequest.arrayBuffer()) : undefined
 		const forwarded = new Request(targetUrl.href, {
 			method,
 			headers,
-			...(body === undefined ? {} : { body }),
+			...(hasBody ? { body: webRequest.body, ...({ duplex: "half" } as object) } : {}),
 			redirect: "manual",
 		})
 		return yield* Effect.promise(() => deps.forwardRelay(conversation, forwarded))
