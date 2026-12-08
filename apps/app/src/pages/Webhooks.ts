@@ -6,7 +6,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Mount, Query, UiSchema } from "effect/ui"
-import { Html, HtmlCommand } from "effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -14,6 +14,7 @@ import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../web
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
@@ -21,7 +22,6 @@ import { DestinationInput } from "./WebhookDestinationInput.ts"
 const WebhookRegistration = Component.lazy("WebhookRegistration", () =>
 	import("./WebhookRegistration.ts").then(({ WebhookRegistration }) => WebhookRegistration),
 )
-const RegistrationTrigger = Html.ref("Webhooks.registrationTrigger", "button")
 
 const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
 	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
@@ -547,10 +547,7 @@ export const Webhooks = Html.component({
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ registration: "draft" }),
-			ClosedRegistration: ($) =>
-				$.evolve({ registration: "closed" }).run(
-					HtmlCommand.focus(RegistrationTrigger, () => Component.noop),
-				),
+			ClosedRegistration: ($) => $.evolve({ registration: "closed" }),
 			SubmittedRegistration: ($) =>
 				$.evolve({ registration: "pending" }).emit(
 					WebhookEvents.ChangedOperation({ pending: true }),
@@ -794,7 +791,7 @@ export const Webhooks = Html.component({
 							registration === "closed" && !signedOut
 								? [
 										Button(h)
-											.ref(RegistrationTrigger)
+											.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 											.on("click", WebhooksMessage.ClickedAdd())
 											.children("Add webhook"),
 									]

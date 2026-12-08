@@ -233,6 +233,13 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("button", "Sign in")
 									await openLink("/webhooks")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.matches('main h1') && document.activeElement.textContent.trim() === 'Webhooks'`,
+											),
+										"focus on the Webhooks page heading",
+									)
 									await click("button", "Add webhook")
 									const focusDestination = () =>
 										until(
