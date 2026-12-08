@@ -14,6 +14,7 @@ import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../web
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
@@ -788,7 +789,12 @@ export const Webhooks = Html.component({
 						focus: true,
 						actions:
 							registration === "closed" && !signedOut
-								? [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")]
+								? [
+										Button(h)
+											.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+											.on("click", WebhooksMessage.ClickedAdd())
+											.children("Add webhook"),
+									]
 								: [],
 					}),
 					registration === "closed"
@@ -945,12 +951,11 @@ export const Webhooks = Html.component({
 											.attrs({ "aria-label": "Edit destination", ...sx(styles.setup) })
 											.on("submit", WebhooksMessage.SubmittedDestination())
 											.children(
-												DestinationInput(
-													h,
-													editingDestination.value,
-													editingDestination.saving,
-													(value) => WebhooksMessage.ChangedEditedDestination({ value }),
-												),
+												DestinationInput(h, {
+													value: editingDestination.value,
+													disabled: editingDestination.saving,
+													onChange: (value) => WebhooksMessage.ChangedEditedDestination({ value }),
+												}),
 												editingDestination.error === null
 													? null
 													: Callout(h, "error", [editingDestination.error]),
