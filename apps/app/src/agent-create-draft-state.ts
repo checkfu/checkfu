@@ -7,7 +7,12 @@ interface DraftEntry {
 	submission: AgentCreateSubmission | null
 }
 
-export const agentCreateDraftState: { current: DraftEntry | undefined } = { current: undefined }
+interface AgentCreateDraftState {
+	current: DraftEntry | undefined
+}
+
+export const agentCreateDraftState: AgentCreateDraftState = { current: undefined }
+
 export function clearAgentCreateDraftOnSignOut() {
 	agentCreateDraftState.current = undefined
 }
