@@ -40,14 +40,16 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels, harnessLabels } from "../harness-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
-import { ModelCredentialField } from "./ModelCredentialField.ts"
-import { addProviderKey, focusProviderKey, providerKeySetup } from "./ProviderKeySetup.ts"
+import { providerKeySetup } from "./ProviderKeySetup.ts"
 
 const DraftReview = Component.lazy("AgentDraftReview", () =>
 	import("./AgentDraftReview.ts").then(({ AgentDraftReview }) => AgentDraftReview),
 )
 const SignIn = Component.lazy("AgentSignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
+)
+const AgentModelCredential = Component.lazy("AgentModelCredential", () =>
+	import("./AgentModelCredential.ts").then(({ AgentModelCredential }) => AgentModelCredential),
 )
 const loadDefinitionEditor = () => import("./AgentDefinitionEditor.ts")
 const loadAgentWrite = () => import("../agent-form-write.ts")
@@ -94,6 +96,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedCredential: { id: Schema.NullOr(Schema.String) },
 	AddCredential: {},
 	CloseCredential: { id: Schema.NullOr(Schema.String) },
+	CredentialFocusRestored: {},
 	ChangedTestAccount: { row: Schema.String, account: Schema.NullOr(AgentTestAccount) },
 	SelectedYaml: { open: Schema.Boolean },
 	LoadedYaml: { text: Schema.String },
@@ -295,7 +298,7 @@ const FormModel = Schema.Struct({
 	draftTicket: Schema.NullOr(Schema.Int),
 	draftRestored: Schema.Boolean,
 	signInRequired: Schema.Boolean,
-	addingCredential: Schema.Boolean,
+	credentialEditor: Schema.Literals(["closed", "open", "returning"]),
 	pending: Schema.Boolean,
 	saved: Schema.Boolean,
 	stale: Schema.Boolean,
@@ -431,7 +434,7 @@ export const AgentForm = Html.component({
 				draftTicket: null,
 				draftRestored: false,
 				signInRequired: false,
-				addingCredential: false,
+				credentialEditor: "closed",
 				pending: false,
 				saved: false,
 				stale: false,
@@ -516,9 +519,13 @@ export const AgentForm = Html.component({
 			ToggledOpenApi: ($) => $.evolve({ showOpenApi: !$.model.showOpenApi }),
 			ChangedCredential: ($, { id }) =>
 				$.evolve({ draft: { ...$.model.draft, modelCredential: id }, source: null }),
-			AddCredential: ($) => $.evolve({ addingCredential: true }),
+			AddCredential: ($) => $.evolve({ credentialEditor: "open" }),
+			CredentialFocusRestored: ($) =>
+				$.model.credentialEditor === "returning"
+					? $.evolve({ credentialEditor: "closed" })
+					: $.model,
 			CloseCredential: ($, { id }) => {
-				const next = $.evolve({ addingCredential: false }).run(focusProviderKey())
+				const next = $.evolve({ credentialEditor: "returning" })
 				return id === null
 					? next
 					: next
@@ -716,7 +723,7 @@ export const AgentForm = Html.component({
 					}),
 				)
 			}
-			if (model.addingCredential) {
+			if (model.credentialEditor === "open") {
 				return providerKeySetup(h, (id) => Message.CloseCredential({ id }))
 			}
 			const problems = problemsOf(draft)
@@ -941,18 +948,22 @@ export const AgentForm = Html.component({
 												: null,
 											draft.harness === ""
 												? null
-												: ModelCredentialField(h, {
-														id: "agent-model-credential",
-														selected: draft.modelCredential ?? "",
-														keys,
-														waiting: h.queries.keys.waiting,
-														description:
-															keysError === undefined
-																? "Select a saved key for the model’s provider."
-																: "Could not load provider keys.",
-														change: (id) => Message.ChangedCredential({ id }),
-														refresh: Message.RefreshModelKeys(),
-														keyAction: addProviderKey(h, Message.AddCredential()),
+												: AgentModelCredential(h, {
+														props: {
+															selected: draft.modelCredential ?? "",
+															keys,
+															waiting: h.queries.keys.waiting,
+															loadFailed: keysError !== undefined,
+															restoreFocus: model.credentialEditor === "returning",
+														},
+														onEmit: {
+															Changed: Message.ChangedCredential,
+															Refresh: () => Message.RefreshModelKeys(),
+															Add: () => Message.AddCredential(),
+															Focused: () => Message.CredentialFocusRestored(),
+														},
+														fallback: () =>
+															h.p.attr("role", "status").children("Loading model credential…"),
 													}),
 										),
 										section(

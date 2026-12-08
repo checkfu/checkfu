@@ -25,6 +25,42 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
+	"opens provider credentials after selecting an Agent harness and restores focus on cancel",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(() =>
+					withDashboard(apiFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { click, choose } = connectionControls(browser)
+							await browser.send("Page.navigate", { url: `${origin}/agents/new` })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await choose("agent-harness", "pi")
+							await click("Add provider key")
+							await click("Cancel")
+							await until(
+								() =>
+									browser.evaluate<boolean>(
+										`document.activeElement?.textContent.trim() === "Add provider key"`,
+									),
+								"focus returning to Add provider key",
+							)
+							expect(await browser.evaluate(`document.querySelector('#agent-harness').value`)).toBe(
+								"pi",
+							)
+						}),
+					),
+				)
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"archives only the Agent revision explicitly confirmed in Chrome",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
