@@ -27,7 +27,7 @@ jobs:
         run: |
           linux='{"os":"ubuntu-26.04","node":"22.0.0"},{"os":"ubuntu-26.04","node":"22"}'
           if [[ "$MACOS" == true ]]; then
-            echo "matrix={\"include\":[$linux,{\"os\":\"macos-latest\",\"node\":\"22.0.0\"}]}" >> "$GITHUB_OUTPUT"
+            echo "matrix={\"include\":[$linux,{\"os\":\"macos-26\",\"node\":\"22.0.0\"}]}" >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"include\":[$linux]}" >> "$GITHUB_OUTPUT"
           fi
