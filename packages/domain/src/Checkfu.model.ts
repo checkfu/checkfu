@@ -62,6 +62,14 @@ import {
 } from "./Automation/SignalAutomationRunWait.policy.ts"
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
 import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.ts"
+import { AdmitSessionAutomationDecision } from "./Automation/AdmitSessionAutomation.decision.ts"
+import { SessionAutomationSlots } from "./Automation/SessionAutomationSlots.aggregate.ts"
+import {
+	ArchiveSessionAutomations,
+	ArchiveSessionAutomationsLive,
+	FreeSessionAutomationSlot,
+	FreeSessionAutomationSlotLive,
+} from "./Automation/SessionAutomationOwnership.policy.ts"
 import {
 	UpdateAutomationDecision,
 	UpdateAutomationWithAgentDecision,
@@ -161,6 +169,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		ToolConfirmation,
 		Automation,
 		AutomationCapacity,
+		SessionAutomationSlots,
 		AutomationRunControl,
 		WorkflowActionDispatch,
 		AutomationState,
@@ -181,6 +190,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AdmitMountedSessionDecision,
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
+		AdmitSessionAutomationDecision,
 		OpenAutomationSessionDecision,
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
@@ -236,6 +246,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		SignalAutomationParent,
 		SignalAutomationAgent,
 		FreeAutomationSlot,
+		ArchiveSessionAutomations,
+		FreeSessionAutomationSlot,
 		SaveSessionOutputs,
 		ExpireArtifactReservations,
 		ReleaseArtifactBytes,
@@ -738,6 +750,8 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	EnsureAutomationRunStartedLive,
 	SettleWorkflowSessionCursorsLive,
 	FreeAutomationSlotLive,
+	ArchiveSessionAutomationsLive,
+	FreeSessionAutomationSlotLive,
 	ExpireArtifactReservationsLive,
 	ReleaseArtifactBytesLive,
 	ExpireFileReservationsLive,

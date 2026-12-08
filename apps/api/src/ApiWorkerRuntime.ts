@@ -363,6 +363,12 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			Effect.provide(services),
 		),
 	)
+	const sessionAutomationMcp = yield* Effect.cached(
+		Effect.promise(() => import("./Workflow/SessionAutomationMcp.ts")).pipe(
+			Effect.flatMap(({ makeSessionAutomationMcp }) => makeSessionAutomationMcp),
+			Effect.provide(services),
+		),
+	)
 	const visitorData = yield* Effect.cached(
 		Effect.promise(() => import("./ArtifactData/VisitorData.ts")).pipe(
 			Effect.flatMap(({ VisitorData }) => VisitorData),
@@ -519,6 +525,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					Effect.orElseSucceed(() => false),
 				),
 			),
+		sessionAutomationMcp: (...args) =>
+			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 		artifactData: (address, call) =>
 			fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),

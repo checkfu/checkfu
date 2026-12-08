@@ -11,6 +11,7 @@ import {
 	millisOf,
 	resourceTimestampFields,
 } from "../ResourceTimestamps.ts"
+import { SessionId } from "../Session/Session.id.ts"
 import { ArchiveAutomation, AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { AutomationId, sessionIdOfNextRun } from "./Automation.id.ts"
 import { AutomationCapacityId } from "./AutomationCapacity.id.ts"
@@ -62,6 +63,7 @@ import { automationScheduleFields } from "./Schedule.ts"
 
 export const AutomationState = Schema.Struct({
 	capacity_id: Schema.optionalKey(AutomationCapacityId),
+	creator_session_id: Schema.optionalKey(SessionId),
 	workspace_id: Schema.String.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
 	),
@@ -450,9 +452,12 @@ export class Automation extends Domain.Aggregate("Automation", {
 				return []
 			}
 			return [
-				new AutomationArchived(
-					state.capacity_id === undefined ? {} : { capacity_id: state.capacity_id },
-				),
+				new AutomationArchived({
+					...(state.capacity_id === undefined ? {} : { capacity_id: state.capacity_id }),
+					...(state.creator_session_id === undefined
+						? {}
+						: { creator_session_id: state.creator_session_id }),
+				}),
 			]
 		},
 		RunAutomation: (state, cmd, ctx) => {
@@ -617,6 +622,9 @@ export class Automation extends Domain.Aggregate("Automation", {
 						status: "active" as const,
 						revision: 1,
 						...(e.capacity_id === undefined ? {} : { capacity_id: e.capacity_id }),
+						...(e.creator_session_id === undefined
+							? {}
+							: { creator_session_id: e.creator_session_id }),
 						polling: e.polling,
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,

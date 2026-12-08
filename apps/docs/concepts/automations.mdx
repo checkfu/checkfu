@@ -133,6 +133,18 @@ A `GET` or `HEAD` request can retry. `tool` nodes and script tools can retry whe
 
 See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow that combines tools, state, and a five-minute schedule.
 
+### Schedule a follow-up from a Session
+
+To let an Agent schedule work for its own Session, edit the Agent and add the **Checkfu scheduled follow-ups** MCP connector. In the API or a project file, add an MCP server named `checkfu_followups` with URL `https://session-automations.checkfu.invalid/mcp`. Checkfu serves this connector inside the Session. If the Environment restricts MCP hosts, allow `session-automations.checkfu.invalid`. Use the Agent's tool permissions to choose when a person approves creation or archiving.
+
+Ask the Agent to schedule a specific check and say when it should message you. For example, ask it to check a status tool every five minutes and send a message to the current Session only when the status changes. The Automation accepts a cron or one-time schedule and uses `code`, `if`, `message`, and `end` nodes. Its message returns to the creating Session. A script tool must already be configured and automatically allowed for the Agent and Session, with the Session's Vault credential. Only GET and HEAD operations can be marked repeatable in a Session-created workflow.
+
+The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
+
+Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
+
+The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools. Grok Build can also exhaust native retries before it calls the connector. The test records that specific failure when it occurs.
+
 Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 
 Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.

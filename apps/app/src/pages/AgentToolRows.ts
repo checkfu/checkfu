@@ -1,4 +1,5 @@
 import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import type { Style } from "@checkfu/ui/sx"
@@ -70,7 +71,9 @@ const remove = <M>(h: Html.H<M>, label: string, message: M) =>
 		.children(h.span.attr("aria-hidden", "true").children("×"))
 
 const connectorFor = (url: string) =>
-	mcpConnectors.find(([, entry]) => entry.mcp.url === url)?.[0] ?? ""
+	url === SESSION_AUTOMATION_MCP_SERVER.url
+		? SESSION_AUTOMATION_MCP_SERVER.name
+		: (mcpConnectors.find(([, entry]) => entry.mcp.url === url)?.[0] ?? "")
 
 function ServerFields<M>(
 	h: Html.H<M>,
@@ -99,11 +102,17 @@ function ServerFields<M>(
 							.attrs(attrs)
 							.value(selected)
 							.on("change", ({ value }) => {
+								if (value === SESSION_AUTOMATION_MCP_SERVER.name) {
+									return change({ ...server, ...SESSION_AUTOMATION_MCP_SERVER, nameEdited: false })
+								}
 								const entry = mcpConnector(value)
 								return changeUrl(entry?.mcp.url ?? "", value)
 							})
 							.children(
 								h.option.attr("value", "").children("Custom MCP server"),
+								h.option
+									.attr("value", SESSION_AUTOMATION_MCP_SERVER.name)
+									.children("Checkfu scheduled follow-ups"),
 								mcpConnectors.map(([key, entry]) =>
 									h.option.key(key).attr("value", key).children(entry.name),
 								),
@@ -129,19 +138,25 @@ function ServerFields<M>(
 				}),
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
 			),
-			URL.canParse(server.url) &&
-				AgentMcpPreview(h, {
-					key: server.url,
-					props: { server, ...(testAccount === undefined ? {} : { testAccount }) },
-					onEmit: {
-						TestAccount: ({ account }) => chooseAccount(account),
-						Rule: ({ name }) =>
-							changeOverrides([
-								...server.overrides,
-								{ name, policy: "", enabled: selectedOnly ? true : undefined },
-							]),
-					},
-				}),
+			selected === SESSION_AUTOMATION_MCP_SERVER.name
+				? h.p
+						.attrs(sx(ui.controlHint))
+						.children(
+							"Lets a Session schedule a workflow that can message itself. This connector needs no Vault credential.",
+						)
+				: URL.canParse(server.url) &&
+						AgentMcpPreview(h, {
+							key: server.url,
+							props: { server, ...(testAccount === undefined ? {} : { testAccount }) },
+							onEmit: {
+								TestAccount: ({ account }) => chooseAccount(account),
+								Rule: ({ name }) =>
+									changeOverrides([
+										...server.overrides,
+										{ name, policy: "", enabled: selectedOnly ? true : undefined },
+									]),
+							},
+						}),
 			h.div.attrs(sx(styles.permissionFields)).children(
 				Field(
 					h,

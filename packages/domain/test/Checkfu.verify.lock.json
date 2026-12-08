@@ -1341,6 +1341,30 @@
 			"ClaimAutomationSessionCursors.OnlyAnOpenRunClaimsAnUnownedCursor": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\t\tbefore.cursors.owner === after.cursors.owner ||\n\t\t\t\t(before.cursors.owner === null &&\n\t\t\t\t\t!before.cursors.sealed &&\n\t\t\t\t\tbefore.run.stop === undefined &&\n\t\t\t\t\tbefore.run.execution_deadline !== undefined &&\n\t\t\t\t\tbefore.run.cancellation_requested !== true &&\n\t\t\t\t\tafter.cursors.owner === command.run_id)"
+			},
+			"SessionAutomationSlots.ASessionKeepsAtMostThreeAutomationSlots": {
+				"kind": "invariant",
+				"source": "(state) =>\n\t\t\tcountSessionAutomationSlots(state) <= MAX_SESSION_AUTOMATIONS"
+			},
+			"SessionAutomationSlots.ClosedSessionAutomationSlotsStayClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.closed || after.closed"
+			},
+			"AdmitSessionAutomation.AnOwnedAutomationUsesItsCreatingSessionWorkspace": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\tBoolean.every([\n\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\t!before.session.interrupted,\n\t\t\t\tafter.automation.creator_session_id === command.session_id,\n\t\t\t\tafter.automation.workspace_id === before.session.workspace_id,\n\t\t\t])"
+			},
+			"AdmitSessionAutomation.AnOwnedAutomationUsesOneSlotInEachLimit": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tBoolean.every([\n\t\t\t\t!before.slots.closed,\n\t\t\t\tcountSessionAutomationSlots(after.slots) === countSessionAutomationSlots(before.slots) + 1,\n\t\t\t\tafter.capacity.reserved === before.capacity.reserved + 1,\n\t\t\t])"
+			},
+			"AdmitSessionAutomation.AnOwnedAutomationCanOnlySendItsCreatorAFollowUp": {
+				"kind": "transition",
+				"source": "({ command }) =>\n\t\t\tisSessionAutomationGraphText(command.graph, command.session_id)"
+			},
+			"AdmitSessionAutomation.AnOwnedAutomationRecordsItsToolReceipt": {
+				"kind": "transition",
+				"source": "({ command, events }) =>\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
 			}
 		}
 	}

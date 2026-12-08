@@ -91,6 +91,8 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 					(vault, credential, signal) => run(api.credentialAccess(vault, credential), { signal }),
 					run,
 					allowLoopback,
+					(session, turn, body, signal) =>
+						run(api.sessionAutomationMcp(session, turn, body), { signal }),
 				),
 			})
 			return {

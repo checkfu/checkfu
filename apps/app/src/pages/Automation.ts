@@ -40,6 +40,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
+import { sessionPath as sessionHrefFor } from "../session-navigation.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -1110,6 +1111,11 @@ export const Automation = Html.component({
 										.children(
 											h.h2.attrs(sx(styles.panelTitle)).children("Configuration"),
 											DescriptionList(h, [
+												...(automation.creator_session_id === undefined
+													? []
+													: Description(h, "Created by", [
+															link(sessionHrefFor(automation.creator_session_id, {}), "Session"),
+														])),
 												...Description(
 													h,
 													"Trigger",

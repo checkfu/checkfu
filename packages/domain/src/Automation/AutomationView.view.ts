@@ -61,7 +61,7 @@ const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Ut
 }
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 21,
+	version: 22,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -86,6 +86,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 						id: ctx.key.id,
 						type: "automation" as const,
 						workspace_id: e.workspace_id,
+						...(e.creator_session_id === undefined
+							? {}
+							: { creator_session_id: e.creator_session_id }),
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id === "" ? null : e.agent_id,

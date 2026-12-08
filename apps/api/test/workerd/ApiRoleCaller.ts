@@ -171,6 +171,14 @@ const probes: Record<
 	storeWorkBody: (api) => probe(api.storeWorkBody(new Uint8Array())),
 	takeWorkBody: (api) => probe(api.takeWorkBody("file_00000000000000000000000000000000")),
 	dropWorkBody: (api) => probe(api.dropWorkBody("file_00000000000000000000000000000000")),
+	sessionAutomationMcp: (api, session) =>
+		probe(
+			api.sessionAutomationMcp(
+				session,
+				1,
+				JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+			),
+		),
 	sessionArtifactData: (api, session) =>
 		probe(
 			api.sessionArtifactData(session, 1, "Probe", {

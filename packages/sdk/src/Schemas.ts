@@ -50,7 +50,7 @@ export {
 import { AGENT_HARNESSES } from "./AgentInput.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
-export { AGENT_HARNESSES } from "./AgentInput.ts"
+export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import {
 	MACHINE_ENV_NAME,
@@ -1827,6 +1827,9 @@ const AutomationEachNode = Schema.Struct({
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
 	type: Schema.Literal("automation"),
+	creator_session_id: Schema.optionalKey(SessionId).annotate({
+		description: "The Session that created this scheduled follow-up.",
+	}),
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
 	agent_id: Schema.NullOr(ResourceId),

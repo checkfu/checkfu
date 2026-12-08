@@ -45,6 +45,7 @@ import {
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import { DeleteSession } from "@checkfu/domain/Session/DeleteSession.rewrite"
+import { makeCloseAndArchiveSessionAutomations } from "@checkfu/domain/Automation/SessionAutomationOwnership.policy"
 import {
 	encodeInitialMessages,
 	initialMessagesBytes,
@@ -707,6 +708,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sendSystem = yield* SendSystemMessageDecision
 		const addSessionFile = yield* AddSessionFileDecision
 		const sessions = yield* Session
+		const closeAndArchiveSessionAutomations = yield* makeCloseAndArchiveSessionAutomations
 		const sessionViews = yield* SessionView
 		const turnInputs = yield* TurnInput
 		const files = yield* File
@@ -1750,6 +1752,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								deleteUnfinished(id, "its runtime could not be erased"),
 							),
 						)
+					yield* closeAndArchiveSessionAutomations(id)
 					const receipt = yield* Effect.orDie(
 						sessions.rewrite(id, new DeleteSession(), { rewriteId: "session-delete" }),
 					)

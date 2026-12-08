@@ -30,6 +30,10 @@ import {
 import { RunAutomationPollLive } from "../src/Automation/RunAutomationPoll.policy.ts"
 import { FreeAutomationSlotLive } from "../src/Automation/FreeAutomationSlot.policy.ts"
 import {
+	ArchiveSessionAutomationsLive,
+	FreeSessionAutomationSlotLive,
+} from "../src/Automation/SessionAutomationOwnership.policy.ts"
+import {
 	EnsureAutomationRunStartedLive,
 	StartAutomationRunLive,
 } from "../src/Automation/StartAutomationRun.policy.ts"
@@ -214,6 +218,8 @@ const handlersOf =
 			EnsureAutomationRunStartedLive,
 			SettleWorkflowSessionCursorsLive,
 			FreeAutomationSlotLive,
+			ArchiveSessionAutomationsLive,
+			FreeSessionAutomationSlotLive,
 			ExpireArtifactReservationsLive,
 			ReleaseArtifactBytesLive,
 			ExpireFileReservationsLive,

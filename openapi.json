@@ -66207,6 +66207,12 @@
 											"type": "string",
 											"enum": ["automation"]
 										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
+										},
 										"name": {
 											"type": "string",
 											"minLength": 1,
@@ -68227,6 +68233,12 @@
 														"type": "string",
 														"enum": ["automation"]
 													},
+													"creator_session_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256,
+														"description": "The Session that created this scheduled follow-up."
+													},
 													"name": {
 														"type": "string",
 														"minLength": 1,
@@ -69512,6 +69524,12 @@
 											"type": "string",
 											"enum": ["automation"]
 										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
+										},
 										"name": {
 											"type": "string",
 											"minLength": 1,
@@ -70763,6 +70781,12 @@
 										"type": {
 											"type": "string",
 											"enum": ["automation"]
+										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
 										},
 										"name": {
 											"type": "string",
@@ -73649,6 +73673,12 @@
 											"type": "string",
 											"enum": ["automation"]
 										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
+										},
 										"name": {
 											"type": "string",
 											"minLength": 1,
@@ -74902,6 +74932,12 @@
 										"type": {
 											"type": "string",
 											"enum": ["automation"]
+										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
 										},
 										"name": {
 											"type": "string",
@@ -76166,6 +76202,12 @@
 										"type": {
 											"type": "string",
 											"enum": ["automation"]
+										},
+										"creator_session_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256,
+											"description": "The Session that created this scheduled follow-up."
 										},
 										"name": {
 											"type": "string",
