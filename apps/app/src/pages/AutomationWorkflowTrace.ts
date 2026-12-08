@@ -5,7 +5,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Effect, Schema } from "effect"
-import { Component, Query, UiSchema } from "effect/ui"
+import { Component, Mount, Query, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -23,6 +23,17 @@ const AutomationRunStoredOutput = Component.lazy("AutomationRunStoredOutput", ()
 
 const branchChoice = { run: Schema.String, branchId: Schema.String }
 const BranchMessage = UiSchema.TaggedEnum({ Open: { open: Schema.Boolean } })
+const OpenLinkedBranch = Mount.make(
+	"AutomationWorkflowTrace.OpenLinkedBranch",
+	{ args: { branchPath: Schema.String, pathname: Schema.String } },
+	(element: HTMLElement, { branchPath, pathname }) =>
+		Effect.sync(() => {
+			const location = element.ownerDocument.defaultView?.location
+			return location?.pathname === pathname && location.hash.startsWith(`#${branchPath}-`)
+				? BranchMessage.Open({ open: true })
+				: Component.noop
+		}),
+)
 
 class ReadBranchTrace extends Query.Service<ReadBranchTrace>()(
 	"dashboard/ReadAutomationBranchTrace",
@@ -51,7 +62,12 @@ class ReadBranchTrace extends Query.Service<ReadBranchTrace>()(
 
 const InlineBranchTrace = Html.component({
 	name: "InlineBranchTrace",
-	props: Schema.Struct({ ...branchChoice, name: Schema.String, from: Schema.String }),
+	props: Schema.Struct({
+		...branchChoice,
+		branchPath: Schema.String,
+		name: Schema.String,
+		from: Schema.String,
+	}),
 	model: Schema.Boolean,
 	message: BranchMessage,
 	restore: false,
@@ -69,9 +85,10 @@ const InlineBranchTrace = Html.component({
 		view: (h, open) => {
 			const steps = valueOf(h.queries.steps)
 			const error = errorOf(h.queries.steps)
-			const { run, branchId, from, name } = h.props
+			const { run, branchId, branchPath, from, name } = h.props
 			return h.details
 				.attr("open", open ? "" : undefined)
+				.onMount(OpenLinkedBranch({ branchPath, pathname: from.split("?", 1)[0] ?? from }))
 				.on("toggle", ({ open }) => BranchMessage.Open({ open }))
 				.children(
 					h.summary.children(`Steps in ${name}`),
@@ -83,7 +100,7 @@ const InlineBranchTrace = Html.component({
 								? h.p.attr("role", "status").children("Loading branch steps…")
 								: steps.length === 0
 									? h.p.children("No steps recorded yet.")
-									: automationTrace(h, steps, { from, run, branchId }),
+									: automationTrace(h, steps, { from, run, branchId, branchPath }),
 				)
 		},
 	})
@@ -136,13 +153,14 @@ export function automationTrace<M>(
 		readonly from: string
 		readonly run?: string
 		readonly branchId?: string
+		readonly branchPath?: string
 		readonly open?: (href: string) => M
 	},
 ): View.Input<M> {
 	const anchorFor = (index: number) =>
-		navigation?.branchId === undefined
+		navigation?.branchPath === undefined
 			? automationRunStepAnchor(index)
-			: `${navigation.branchId}-${automationRunStepAnchor(index)}`
+			: `${navigation.branchPath}-${automationRunStepAnchor(index)}`
 	const openSession = (id: string, index: number) => {
 		const from =
 			navigation === undefined ? undefined : withAnchor(navigation.from, anchorFor(index))
@@ -220,7 +238,16 @@ export function automationTrace<M>(
 							? null
 							: InlineBranchTrace(h, {
 									key: branchId,
-									props: { run: navigation.run, branchId, name, from: navigation.from },
+									props: {
+										run: navigation.run,
+										branchId,
+										branchPath:
+											navigation.branchPath === undefined
+												? branchId
+												: `${navigation.branchPath}-${branchId}`,
+										name,
+										from: navigation.from,
+									},
 								}),
 					),
 					step.item_exits === undefined || step.item_exits.length === 0
