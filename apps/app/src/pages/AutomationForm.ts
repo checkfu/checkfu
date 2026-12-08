@@ -110,16 +110,35 @@ const styles = stylex.create({
 	form: { maxWidth: "55rem" },
 	section: {
 		display: "grid",
-		alignItems: "start",
-		borderTop: `1px solid ${color.border}`,
-		paddingBlock: space.xxl,
-		columnGap: space.xxl,
-		rowGap: space.lg,
-		gridTemplateColumns: {
-			default: "minmax(0, 1fr)",
-			[screen.md]: "minmax(8rem, 1fr) minmax(0, 3fr)",
-		},
+		minWidth: 0,
+		gap: space.lg,
+		borderTopWidth: 1,
+		borderTopStyle: "solid",
+		borderTopColor: color.border,
+		paddingBlock: space.lg,
 	},
+	definition: {
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 35%, ${color.background})`,
+		padding: space.lg,
+		marginBottom: space.lg,
+	},
+	typePicker: { display: "grid", gap: space.md, paddingBlock: space.lg },
+	typeOptions: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: space.md },
+	typeOption: {
+		display: "grid",
+		alignContent: "start",
+		gap: space.sm,
+		padding: space.md,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.md,
+	},
+	typeButton: { justifySelf: "start", whiteSpace: "normal" },
 	sectionContent: { display: "grid", gap: space.xl, minWidth: 0 },
 	sectionTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	preview: {
@@ -156,6 +175,21 @@ const styles = stylex.create({
 		gridTemplateColumns: { default: "1fr", [screen.sm]: "minmax(0, 1.35fr) minmax(0, 1fr)" },
 	},
 })
+
+const automationTypes = [
+	{
+		id: "agent",
+		workflow: false,
+		label: "Run an Agent",
+		hint: "Send a task to one Agent on each run.",
+	},
+	{
+		id: "workflow",
+		workflow: true,
+		label: "Build a workflow",
+		hint: "Connect steps for data, tools, or Agents.",
+	},
+] as const
 
 const Attempt = Schema.Struct({
 	intent: Schema.String,
@@ -918,36 +952,49 @@ export const AutomationForm = Html.component({
 						.attrs(sx(styles.fields))
 						.disabled(blocked)
 						.children(
-							h.section.attrs(sx(styles.section)).children(
-								h.h2.attrs(sx(styles.sectionTitle)).children("Details"),
+							creating && h.props.seed === null && h.props.recipe === undefined
+								? h.section.attrs(sx(styles.typePicker)).children(
+										h.h2.attrs(sx(styles.sectionTitle)).children("Automation type"),
+										h.div
+											.attrs({
+												role: "group",
+												"aria-label": "Automation type",
+												...sx(styles.typeOptions),
+											})
+											.children(
+												automationTypes.map(({ id, workflow, label, hint }) => {
+													const selected = (draft.workflow === true) === workflow
+													const descriptionId = `automation-type-${id}`
+													return h.div
+														.key(id)
+														.attrs(sx(styles.typeOption))
+														.children(
+															Button(h, {
+																size: "sm",
+																variant: selected ? "default" : "outline",
+																style: styles.typeButton,
+															})
+																.attrs({
+																	"aria-pressed": selected ? "true" : "false",
+																	"aria-describedby": descriptionId,
+																})
+																.on("click", Message.SetWorkflow({ workflow }))
+																.children(label),
+															h.p.attrs({ id: descriptionId, ...sx(ui.hint) }).children(hint),
+														)
+												}),
+											),
+									)
+								: null,
+							h.section.attrs(sx(styles.section, styles.definition)).children(
+								h.h2.attrs(sx(styles.sectionTitle)).children("Definition"),
 								h.div.attrs(sx(styles.sectionContent)).children(
-									creating && h.props.seed === null && h.props.recipe === undefined
-										? h.div
-												.attrs({ role: "group", "aria-label": "Start with", ...sx(styles.trigger) })
-												.children(
-													Button(h, {
-														type: "button",
-														variant: draft.workflow === true ? "outline" : "default",
-													})
-														.attr("aria-pressed", draft.workflow === true ? "false" : "true")
-														.on("click", Message.SetWorkflow({ workflow: false }))
-														.children("Run an Agent"),
-													Button(h, {
-														type: "button",
-														variant: draft.workflow === true ? "default" : "outline",
-													})
-														.attr("aria-pressed", draft.workflow === true ? "true" : "false")
-														.on("click", Message.SetWorkflow({ workflow: true }))
-														.children("Build a workflow"),
-												)
-										: null,
-									text("name", "Name", { required: true }),
-									text("description", "Description"),
-								),
-							),
-							h.section.attrs(sx(styles.section)).children(
-								h.h2.attrs(sx(styles.sectionTitle)).children("Task"),
-								h.div.attrs(sx(styles.sectionContent)).children(
+									h.div
+										.attrs(sx(styles.columns))
+										.children(
+											text("name", "Name", { required: true }),
+											text("description", "Description"),
+										),
 									Field(
 										h,
 										{

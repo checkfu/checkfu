@@ -50,6 +50,23 @@ it.skipIf(!required && !chrome)(
 								await openDashboardLink(evaluate, draftPath)
 								await fill("#automation-name", name)
 								await fill("#automation-message", task)
+								for (const [choice, label] of [
+									["Build a workflow", "Default prompt"],
+									["Run an Agent", "Message"],
+								] as const) {
+									await click(choice)
+									const retained = await until(
+										() =>
+											evaluate<{ name: string; task: string } | null>(`(() => {
+											const selected = [...document.querySelectorAll('button[aria-pressed="true"]')].some(button => button.textContent.trim() === ${JSON.stringify(choice)})
+											const prompt = document.querySelector('label[for="automation-message"]')?.textContent.trim()
+											if (!selected || prompt !== ${JSON.stringify(label)}) return null
+											return { name: document.querySelector('#automation-name').value, task: document.querySelector('#automation-message').value }
+										})()`),
+										`the draft in ${choice} mode`,
+									)
+									expect(retained).toEqual({ name, task })
+								}
 								await openDashboardLink(evaluate, "/sessions")
 								await until(
 									() =>
@@ -205,6 +222,57 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await openDashboardLink(evaluate, "/automations/new")
+								const viewport = (width: number) =>
+									send("Emulation.setDeviceMetricsOverride", {
+										width,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: false,
+									})
+								const authoringLayout = () =>
+									evaluate<{
+										choiceBeforeDefinition: boolean
+										choiceLabel: string | null
+										descriptions: boolean
+										nameTop: number
+										descriptionTop: number
+										messageTop: number
+										sharedDefinition: boolean
+										overflow: boolean
+									} | null>(`(() => {
+									const name = document.getElementById('automation-name')
+									const description = document.getElementById('automation-description')
+									const message = document.getElementById('automation-message')
+									const workflow = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Build a workflow')
+									const group = workflow?.closest('[role="group"]')
+									if (!name || !description || !message || !group) return null
+									return {
+										choiceBeforeDefinition: group.getBoundingClientRect().bottom < name.getBoundingClientRect().top,
+										choiceLabel: group.getAttribute('aria-label'),
+										descriptions: [...group.querySelectorAll('button')].every(button => Boolean(document.getElementById(button.getAttribute('aria-describedby'))?.textContent)),
+										nameTop: name.getBoundingClientRect().top,
+										descriptionTop: description.getBoundingClientRect().top,
+										messageTop: message.getBoundingClientRect().top,
+										sharedDefinition: message.closest('section') === name.closest('section'),
+										overflow: document.documentElement.scrollWidth > innerWidth,
+									}
+								})()`)
+								await viewport(390)
+								const phone = await until(authoringLayout, "the phone Automation editor")
+								expect(phone).toMatchObject({
+									choiceBeforeDefinition: true,
+									choiceLabel: "Automation type",
+									descriptions: true,
+									sharedDefinition: true,
+									overflow: false,
+								})
+								expect(phone.nameTop).toBeLessThan(phone.descriptionTop)
+								expect(phone.descriptionTop).toBeLessThan(phone.messageTop)
+								await viewport(1440)
+								const desktop = await until(authoringLayout, "the desktop Automation editor")
+								expect(desktop.nameTop).toBeCloseTo(desktop.descriptionTop)
+								expect(desktop.descriptionTop).toBeLessThan(desktop.messageTop)
+								expect(desktop.overflow).toBe(false)
 								await click("Build a workflow")
 								await fill("#automation-name", "Model-free starter")
 								await click("Create automation")

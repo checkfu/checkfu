@@ -86,6 +86,12 @@ export const NewAutomation = Html.component({
 					}),
 				)
 			}
+			const recipeHref =
+				h.props.from_session === undefined && h.props.source === undefined
+					? h.props.environment === undefined
+						? "/automations/new?mode=recipes"
+						: `/automations/new?mode=recipes&environment=${encodeURIComponent(h.props.environment)}`
+					: undefined
 			return h.div.children(
 				PageHeader(h, {
 					title: source === undefined ? "New automation" : "New on-demand automation",
@@ -94,6 +100,9 @@ export const NewAutomation = Html.component({
 							? link("/automations", "Automations")
 							: link(incomingSetupHref(source), "Endpoint setup"),
 					],
+					...(recipeHref === undefined
+						? {}
+						: { actions: [link(recipeHref, "Start with a recipe")] }),
 				}),
 				source === undefined
 					? null
@@ -129,14 +138,6 @@ export const NewAutomation = Html.component({
 								? h.p.children("Repository credentials are not copied. Use public repositories.")
 								: null,
 						]),
-				h.props.from_session === undefined && h.props.source === undefined
-					? link(
-							h.props.environment === undefined
-								? "/automations/new?mode=recipes"
-								: `/automations/new?mode=recipes&environment=${encodeURIComponent(h.props.environment)}`,
-							"Start with a recipe",
-						)
-					: null,
 				h.props.from_session && seed === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading session inputs…")
