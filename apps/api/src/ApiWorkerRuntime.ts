@@ -102,7 +102,7 @@ import {
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "./Usage/UsageStore.ts"
-import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
@@ -338,7 +338,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-	Alchemy.Telemetry.layer(HealthTracerDisabledWhen),
+	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,
 ).pipe(
 	Layer.provideMerge(SkillReaderLive),

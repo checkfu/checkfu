@@ -9,15 +9,18 @@ import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { InboundChannels } from "../Incoming/InboundChannels.ts"
+import type { ChannelReply } from "../Incoming/InboundChannels.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -225,12 +228,13 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
-						const { signing_secret, ...input } = payload
+						const { signing_secret, verification_token, ...input } = payload
 						const created = yield* channels.create(
 							yield* randomId(random, "inc"),
 							input,
 							Redacted.value(signing_secret),
 							workspace,
+							verification_token === undefined ? undefined : Redacted.value(verification_token),
 						)
 						if (created === "invalid_credential") {
 							return yield* reject(
@@ -250,6 +254,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(
 								400,
 								"Choose either an application and team or a private conversation identity.",
+							)
+						}
+						if (created === "invalid_verification_token") {
+							return yield* reject(
+								400,
+								"Provide a separate verification token for a channel that uses query verification.",
 							)
 						}
 						return created === null
@@ -278,52 +288,68 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 )
 
 const isChannelId = Schema.is(InboundChannelId)
+const channelResponse = (reply: ChannelReply) =>
+	"text" in reply
+		? HttpServerResponse.text(reply.text, { status: reply.status, headers: reply.headers })
+		: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 
 export const InboundDeliveriesLive = HttpApiBuilder.group(
 	CheckfuApi,
 	"inbound_deliveries",
 	(handlers) =>
-		handlers.handleRaw("receive", ({ params, request }) =>
-			Effect.gen(function* () {
-				const buffer = yield* request.arrayBuffer.pipe(
-					Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_INBOUND_BYTES)),
-					Effect.orDie,
-				)
-				const selectHeaders = (names: ReadonlyArray<string>) =>
-					Object.fromEntries(
-						names.flatMap((name) => {
-							const value = request.headers[name]
-							return typeof value === "string" && Object.hasOwn(request.headers, name)
-								? [[name, value]]
-								: []
-						}),
-					)
-				const bytes = new Uint8Array(buffer)
-				if (isChannelId(params.binding_id)) {
+		handlers
+			.handleRaw("challenge", ({ params, request }) =>
+				Effect.gen(function* () {
+					const url = HttpServerRequest.toURL(request)
+					if (Option.isNone(url)) {
+						return yield* reject(400, "Invalid verification request.")
+					}
 					const channels = yield* channelService
-					const reply = yield* channels.receive(
+					return channelResponse(yield* channels.challenge(params.binding_id, url.value.search))
+				}),
+			)
+			.handleRaw("receive", ({ params, request }) =>
+				Effect.gen(function* () {
+					const buffer = yield* request.arrayBuffer.pipe(
+						Effect.provideService(
+							HttpIncomingMessage.MaxBodySize,
+							ByteSize.bytes(MAX_INBOUND_BYTES),
+						),
+						Effect.orDie,
+					)
+					const selectHeaders = (names: ReadonlyArray<string>) =>
+						Object.fromEntries(
+							names.flatMap((name) => {
+								const value = request.headers[name]
+								return typeof value === "string" && Object.hasOwn(request.headers, name)
+									? [[name, value]]
+									: []
+							}),
+						)
+					const bytes = new Uint8Array(buffer)
+					if (isChannelId(params.binding_id)) {
+						const channels = yield* channelService
+						const reply = yield* channels.receive(
+							params.binding_id,
+							selectHeaders(deliveryHeaders),
+							bytes,
+						)
+						return channelResponse(reply)
+					}
+					const inbound = yield* service
+					const extraHeaders = yield* (
+						inbound.customVerificationHeaders?.(params.binding_id) ?? Effect.succeed([])
+					)
+					const reply = yield* inbound.receive(
 						params.binding_id,
-						selectHeaders(deliveryHeaders),
+						selectHeaders([...deliveryHeaders, ...extraHeaders]),
 						bytes,
 					)
-					return "text" in reply
-						? HttpServerResponse.text(reply.text, { status: reply.status, headers: reply.headers })
-						: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
-				}
-				const inbound = yield* service
-				const extraHeaders = yield* (
-					inbound.customVerificationHeaders?.(params.binding_id) ?? Effect.succeed([])
-				)
-				const reply = yield* inbound.receive(
-					params.binding_id,
-					selectHeaders([...deliveryHeaders, ...extraHeaders]),
-					bytes,
-				)
-				if (reply.retry_at !== undefined) {
-					const hint = yield* RetryHint
-					hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
-				}
-				return HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
-			}),
-		),
+					if (reply.retry_at !== undefined) {
+						const hint = yield* RetryHint
+						hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
+					}
+					return HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
+				}),
+			),
 )

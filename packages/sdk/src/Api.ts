@@ -3246,6 +3246,13 @@ const InboundSigningSecret = secretText([
 		jsonSchema: { pattern: "^[!-~]{16,512}$" },
 	},
 ])
+const InboundChannelVerificationToken = secretText([
+	{
+		accepts: (value) => /^[!-~]{16,512}$/u.test(value),
+		message: "A verification token has 16 to 512 visible ASCII characters.",
+		jsonSchema: { pattern: "^[!-~]{16,512}$" },
+	},
+])
 
 export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a-f]{24}$/u))
 const channelCoordinate = Schema.String.check(
@@ -3271,6 +3278,10 @@ export const CreateInboundChannel = Schema.Struct({
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
 	signing_secret: InboundSigningSecret,
+	verification_token: Schema.optionalKey(InboundChannelVerificationToken).annotate({
+		description:
+			"The separate setup token for a channel that verifies its callback with a query challenge.",
+	}),
 })
 export type CreateInboundChannel = typeof CreateInboundChannel.Type
 export const InboundChannel = Schema.Struct({
@@ -3613,6 +3624,13 @@ const discordAck = (type: 1 | 4 | 5, data?: JsonSchema) => ({
 const discordReplyFlags = { const: 64 }
 
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
+	HttpApiEndpoint.get("challenge", "/v1/incoming/:binding_id", {
+		params: Schema.Struct({ binding_id: InboundChannelId }),
+		success: Schema.String.pipe(HttpApiSchema.asText()),
+		error: HandlerErrors,
+	})
+		.annotate(OpenApi.Summary, "Verify a catalog channel callback")
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
 		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
 		success: Schema.JsonObject,

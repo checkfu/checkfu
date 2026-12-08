@@ -31,7 +31,7 @@ import * as Tracer from "effect/Tracer"
 import { REQUEST_ID_HEADER, RequestId, apiError, statusOf } from "../src/Http/Api.ts"
 import { MAX_AGENT_BODY_BYTES, handled, toApiError } from "../src/Http/HttpHelpers.ts"
 import { MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
-import { HealthTracerDisabledWhen, makeApiHandler } from "../src/Http/Router.ts"
+import { ApiTracerDisabledWhen, makeApiHandler } from "../src/Http/Router.ts"
 import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
 import {
 	AUTH_HEADERS,
@@ -479,7 +479,11 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	})
 
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
-		const noApiKeyPaths = ["/health", "/v1/incoming/{binding_id}"]
+		const noApiKeyOperations = [
+			"GET /health",
+			"GET /v1/incoming/{binding_id}",
+			"POST /v1/incoming/{binding_id}",
+		]
 		const spec = openApiDocument<{
 			readonly paths: Record<
 				string,
@@ -496,8 +500,10 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			})),
 		)
 		const apiKeyOperations = operations.filter((operation) => !operation.usesRunnerKey)
-		const guarded = apiKeyOperations.filter((operation) => !noApiKeyPaths.includes(operation.path))
-		expect(apiKeyOperations.length - guarded.length).toBe(noApiKeyPaths.length)
+		const guarded = apiKeyOperations.filter(
+			(operation) => !noApiKeyOperations.includes(operation.label),
+		)
+		expect(apiKeyOperations.length - guarded.length).toBe(noApiKeyOperations.length)
 		expect(guarded.length).toBeGreaterThanOrEqual(15)
 		expect(guarded.filter((operation) => !operation.path.startsWith("/v1/"))).toEqual([])
 
@@ -1949,7 +1955,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		}
 	})
 
-	it("traces HTTP requests once via HttpEffect.toHandled, annotates request.id, and skips /health", async () => {
+	it("traces HTTP requests once and skips health and query verification requests", async () => {
 		const spans: Array<Tracer.NativeSpan> = []
 		const captureTracer = Tracer.make({
 			span(options) {
@@ -1996,6 +2002,11 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 					const healthRes = yield* dispatch({ method: "GET", path: "/health" })
 					expect(healthRes.status).toBe(200)
+					const challenge = yield* dispatch({
+						method: "GET",
+						path: "/v1/incoming/inc_123456789012345678901234?fixture_token=callback-secret",
+					})
+					expect(challenge.status).toBe(503)
 					expect(spans.filter((span) => span.kind === "server")).toHaveLength(0)
 
 					const agentRes = yield* dispatch({
@@ -2018,7 +2029,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				}).pipe(
 					Effect.scoped,
 					Effect.provideService(Tracer.Tracer, captureTracer),
-					Effect.provide([layer, HealthTracerDisabledWhen]),
+					Effect.provide([layer, ApiTracerDisabledWhen]),
 				),
 			)
 		} finally {
