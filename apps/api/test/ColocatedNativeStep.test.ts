@@ -722,8 +722,9 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 				'      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));',
 				"      const receipt = req.headers[receiptHeader] || 'none';",
 				"      const lazy = req.headers[lazyHeader] || '0';",
+				"      const envSummary = JSON.stringify(body.env || null);",
 				'      res.writeHead(200, { "content-type": "application/json" });',
-				"      res.end(JSON.stringify({ protocol, type: 'reply', text: `turn=${body.turn}:web=${body.allowWebSearch}:receipt=${receipt}:lazy=${lazy}` }));",
+				"      res.end(JSON.stringify({ protocol, type: 'reply', text: `turn=${body.turn}:web=${body.allowWebSearch}:receipt=${receipt}:lazy=${lazy}:env=${envSummary}` }));",
 				"    });",
 				"    return;",
 				"  }",
@@ -801,7 +802,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 					memory,
 					controlToken,
 					receiptToken,
-					env: { MY_VAULT_KEY: "placeholder-1" },
+					env: { MY_VAULT_KEY: "placeholder-1", REVOKED_KEY: "drop-on-turn-2" },
 					runnerPort: port,
 					runnerEntry,
 					requestDir: scratch,
@@ -809,19 +810,25 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			)
 			expect(first.result).toEqual({
 				type: "reply",
-				text: `turn=1:web=false:receipt=${receiptToken}:lazy=0`,
+				text: `turn=1:web=false:receipt=${receiptToken}:lazy=0:env=${JSON.stringify({
+					GIT_AUTHOR_NAME: "Checkfu",
+					GIT_AUTHOR_EMAIL: "agent@checkfu.com",
+					GIT_COMMITTER_NAME: "Checkfu",
+					GIT_COMMITTER_EMAIL: "agent@checkfu.com",
+					MY_VAULT_KEY: "placeholder-1",
+					REVOKED_KEY: "drop-on-turn-2",
+				})}`,
 			})
 			expect(nodeCalls[0]?.user).toBe("harness")
 			expect(nodeCalls[0]?.env?.["HOME"]).toBe(HARNESS_HOME_DIR)
 			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_STATE_DIR"]).toBe(NATIVE_HARNESS_STATE_DIR)
 			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_CONTROL_TOKEN"]).toBe(controlToken)
-			expect(nodeCalls[0]?.env?.["MY_VAULT_KEY"]).toBe("placeholder-1")
-			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_FORWARD_ENV"]).toBe(
-				"GIT_AUTHOR_NAME,GIT_AUTHOR_EMAIL,GIT_COMMITTER_NAME,GIT_COMMITTER_EMAIL,MY_VAULT_KEY",
-			)
+			expect(nodeCalls[0]?.env?.["MY_VAULT_KEY"]).toBeUndefined()
+			expect(nodeCalls[0]?.env?.["REVOKED_KEY"]).toBeUndefined()
+			expect(nodeCalls[0]?.env?.["CHECKFU_NATIVE_FORWARD_ENV"]).toBeUndefined()
 			expect(nodeCalls[0]?.argv.join(" ")).not.toContain(controlToken)
 
-			// Second step reuses the already-running server without spawning another process.
+			// Second step reuses the already-running server and reflects updated, added, and revoked env.
 			const second = await Effect.runPromise(
 				executeColocatedNativeStep({
 					sandbox: realBridgeSandbox,
@@ -830,6 +837,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 					artifacts: emptyArtifacts,
 					memory,
 					controlToken,
+					env: { MY_VAULT_KEY: "placeholder-2", ADDED_KEY: "fresh-on-turn-2" },
 					runnerPort: port,
 					runnerEntry,
 					requestDir: scratch,
@@ -837,7 +845,39 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			)
 			expect(second.result).toEqual({
 				type: "reply",
-				text: "turn=2:web=true:receipt=none:lazy=0",
+				text: `turn=2:web=true:receipt=none:lazy=0:env=${JSON.stringify({
+					GIT_AUTHOR_NAME: "Checkfu",
+					GIT_AUTHOR_EMAIL: "agent@checkfu.com",
+					GIT_COMMITTER_NAME: "Checkfu",
+					GIT_COMMITTER_EMAIL: "agent@checkfu.com",
+					MY_VAULT_KEY: "placeholder-2",
+					ADDED_KEY: "fresh-on-turn-2",
+				})}`,
+			})
+
+			// Third step on the same warm server sees full revocation when workspace env is emptied.
+			const third = await Effect.runPromise(
+				executeColocatedNativeStep({
+					sandbox: realBridgeSandbox,
+					step: makeStepRequest(3),
+					allowWebSearch: true,
+					artifacts: emptyArtifacts,
+					memory,
+					controlToken,
+					env: {},
+					runnerPort: port,
+					runnerEntry,
+					requestDir: scratch,
+				}),
+			)
+			expect(third.result).toEqual({
+				type: "reply",
+				text: `turn=3:web=true:receipt=none:lazy=0:env=${JSON.stringify({
+					GIT_AUTHOR_NAME: "Checkfu",
+					GIT_AUTHOR_EMAIL: "agent@checkfu.com",
+					GIT_COMMITTER_NAME: "Checkfu",
+					GIT_COMMITTER_EMAIL: "agent@checkfu.com",
+				})}`,
 			})
 			const boots = (await readFile(bootCountFile, "utf8")).trim().split("\n")
 			expect(boots).toHaveLength(1)
@@ -848,7 +888,7 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 				Effect.runPromise(
 					executeColocatedNativeStep({
 						sandbox: realBridgeSandbox,
-						step: makeStepRequest(3),
+						step: makeStepRequest(4),
 						allowWebSearch: false,
 						artifacts: emptyArtifacts,
 						memory,

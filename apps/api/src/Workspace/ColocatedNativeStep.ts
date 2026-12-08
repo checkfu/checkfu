@@ -241,6 +241,7 @@ const STEP_BRIDGE_SCRIPT = [
 	"      process.exit(127);",
 	"    }",
 	'    const child = spawn(process.execPath, ["--report-exclude-network", runnerEntry], {',
+	'      cwd: process.env.HOME && fs.existsSync(process.env.HOME) ? process.env.HOME : "/",',
 	'      stdio: "ignore",',
 	"      detached: true,",
 	"      env: process.env,",
@@ -250,7 +251,7 @@ const STEP_BRIDGE_SCRIPT = [
 	"    while (Date.now() < deadline) {",
 	"      await new Promise((resolve) => setTimeout(resolve, 100));",
 	"      status = await probe();",
-	"      if (status !== 0) break;",
+	"      if (status !== 0 || child.exitCode !== null) break;",
 	"    }",
 	"  }",
 	"  if (status !== 200) {",
@@ -300,7 +301,18 @@ const runStepInsideSandbox = (
 		const requestFile = `${requestDir}/step-${step.turn}-${step.results.length + 1}.json`
 		const port = options?.runnerPort ?? NATIVE_HARNESS_PORT
 		const runnerEntry = options?.runnerEntry ?? DEFAULT_NATIVE_RUNNER_ENTRY
-		const payload = JSON.stringify({ ...step, protocol: NATIVE_STEP_PROTOCOL })
+		const forwardedEnv =
+			step.nativeTools === true
+				? {
+						...DEFAULT_GIT_IDENTITY,
+						...options?.env,
+					}
+				: undefined
+		const payload = JSON.stringify({
+			...step,
+			...(forwardedEnv === undefined ? {} : { env: forwardedEnv }),
+			protocol: NATIVE_STEP_PROTOCOL,
+		})
 		const extraHeaders: Record<string, string> = {}
 		if (options?.receiptToken !== undefined) {
 			extraHeaders[NATIVE_STEP_RECEIPT_HEADER] = options.receiptToken
@@ -350,10 +362,6 @@ const runStepInsideSandbox = (
 			requestDir,
 			requestFile,
 		])
-		const forwardedEnv = {
-			...DEFAULT_GIT_IDENTITY,
-			...options?.env,
-		}
 		const outcome = yield* Effect.ensuring(
 			sandbox.exec(
 				[
@@ -369,11 +377,9 @@ const runStepInsideSandbox = (
 					user: HARNESS_UNIX_USER,
 					timeout: SANDBOX_TURN_TIMEOUT_MS,
 					env: {
-						...forwardedEnv,
 						HOME: HARNESS_HOME_DIR,
 						CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
 						CHECKFU_NATIVE_STATE_DIR: stateDir,
-						CHECKFU_NATIVE_FORWARD_ENV: Object.keys(forwardedEnv).join(","),
 					},
 				},
 			),

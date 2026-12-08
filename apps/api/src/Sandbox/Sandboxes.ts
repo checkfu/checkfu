@@ -38,7 +38,14 @@ export const sandboxCommand = (
 	if (!VALID_UNIX_USER.test(options.user)) {
 		throw new RangeError(`Invalid sandbox user: ${options.user}`)
 	}
-	return ["su", "-s", "/bin/sh", options.user, "-c", 'exec "$@"', "sh", ...withHome]
+	return [
+		"setpriv",
+		`--reuid=${options.user}`,
+		`--regid=${options.user}`,
+		"--init-groups",
+		"--",
+		...withHome,
+	]
 }
 
 export const MACHINE_IDLE_ENV = "CHECKFU_MACHINE_IDLE"
