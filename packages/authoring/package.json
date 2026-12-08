@@ -16,12 +16,17 @@
 		"./yaml": "./src/Yaml.ts"
 	},
 	"scripts": {
-		"typecheck": "effect-tsgo tsc --noEmit"
+		"typecheck": "effect-tsgo tsc --noEmit",
+		"test": "vitest run --pool=threads --no-allowOnly"
 	},
 	"dependencies": {
 		"@checkfu/sdk": "workspace:*",
 		"effect": "catalog:",
 		"jsonc-parser": "3.3.1",
 		"yaml": "catalog:"
+	},
+	"devDependencies": {
+		"@effect/vitest": "catalog:",
+		"vitest": "catalog:"
 	}
 }
