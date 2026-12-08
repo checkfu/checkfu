@@ -79542,6 +79542,12 @@
 														"maxLength": 256,
 														"description": "Name of the automation when this run was accepted."
 													},
+													"automation_revision": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "The Automation revision selected when this run was accepted."
+													},
 													"run": {
 														"type": "integer",
 														"minimum": 1,
@@ -80299,6 +80305,12 @@
 											"maxLength": 256,
 											"description": "Name of the automation when this run was accepted."
 										},
+										"automation_revision": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991,
+											"description": "The Automation revision selected when this run was accepted."
+										},
 										"run": {
 											"type": "integer",
 											"minimum": 1,
@@ -81019,6 +81031,12 @@
 											"minLength": 1,
 											"maxLength": 256,
 											"description": "Name of the automation when this run was accepted."
+										},
+										"automation_revision": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991,
+											"description": "The Automation revision selected when this run was accepted."
 										},
 										"run": {
 											"type": "integer",
@@ -87206,6 +87224,12 @@
 														"minLength": 1,
 														"maxLength": 256,
 														"description": "Name of the automation when this run was accepted."
+													},
+													"automation_revision": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991,
+														"description": "The Automation revision selected when this run was accepted."
 													},
 													"run": {
 														"type": "integer",

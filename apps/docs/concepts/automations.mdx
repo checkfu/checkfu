@@ -272,7 +272,7 @@ Retrieve a version with `GET /v1/automations/{automation_id}/versions/{revision}
 
 Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. If a firing limit delays the run, the next retry appears under upcoming runs and the run records the original scheduled time. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed when you set it has no upcoming firing.
 
-A manual run works while the Automation is paused and leaves its schedule as configured. To trigger an Automation from a signed endpoint, see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
+A manual run works while the Automation is paused and leaves its schedule as configured. The run details show the Automation version selected at the firing. The API returns that revision as `automation_revision`. To trigger an Automation from a signed endpoint, see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
 
 ### Platform events
 

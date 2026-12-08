@@ -742,6 +742,42 @@ it("previews only the selected workflow step using sample outputs", { timeout: 3
 	),
 )
 
+it("reports the Automation revision selected at each firing", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const original = {
+				name: "Released workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "Original result" } },
+			}
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", original)
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			const before = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+			expect(before.status).toBe(201)
+			yield* readSettledRun(call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${before.body.id}`))
+			const edited = yield* call(apiFetch, "POST", path, {
+				start: "done",
+				nodes: { done: { type: "end", result: "Revised result" } },
+			})
+			expect(edited.status, JSON.stringify(edited.body)).toBe(200)
+			const after = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+			expect(after.status).toBe(201)
+			const updated = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${after.body.id}`),
+			)
+			const unchanged = yield* call(apiFetch, "GET", `/v1/automation_runs/${before.body.id}`)
+			expect(unchanged.body).toMatchObject({ automation_revision: 1, result: "Original result" })
+			expect(updated.body).toMatchObject({ automation_revision: 2, result: "Revised result" })
+			const listed = yield* call<{ data: Array<{ run: number }> }>(apiFetch, "GET", `${path}/runs`)
+			expect([...listed.body.data].sort((left, right) => left.run - right.run)).toMatchObject([
+				{ run: 1, automation_revision: 1 },
+				{ run: 2, automation_revision: 2 },
+			])
+		}),
+	),
+)
+
 it("returns resolved tool arguments from Preview without admitting a run", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
