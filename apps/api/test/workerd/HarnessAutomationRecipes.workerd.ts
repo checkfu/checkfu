@@ -645,7 +645,7 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 
 const options = { timeout: 720_000, tags: ["acceptance"] }
 const recipeGaps = new Map<string, string>([
-	["claude-code/Check CI", "Check CI: turn 1 exhausted its retries (claude_process_killed)"],
+	["claude-code/Check CI", "Check CI: turn 1 exhausted its retries (native_harness_unavailable)"],
 ])
 const unexpectedGapFailures: Array<unknown> = []
 
