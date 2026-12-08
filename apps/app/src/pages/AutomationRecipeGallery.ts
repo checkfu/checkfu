@@ -1,4 +1,5 @@
 import { CreateAutomationBody } from "@checkfu/sdk/Api"
+import { PageHeader } from "@checkfu/ui/compact-page-header"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -10,6 +11,8 @@ import { Html } from "effect/ui/html"
 import { AutomationForm } from "./AutomationForm.ts"
 import { emptyDraft } from "../automation-form-draft.ts"
 import { Draft } from "../effect-ui/AutomationData.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 import { creationRecipeIds, creationRecipes, recipeInputs } from "./AutomationWorkflowRecipes.ts"
 import type { RecipeInputKey } from "./AutomationWorkflowRecipes.ts"
 
@@ -45,6 +48,7 @@ const Model = Schema.Struct({
 	invalid: Schema.Boolean,
 })
 const Message = UiSchema.TaggedEnum({
+	Navigate: { href: Schema.String },
 	Select: { id: RecipeId },
 	Input: { key: Schema.String, value: Schema.String },
 	Prepare: {},
@@ -130,6 +134,7 @@ export const AutomationRecipeGallery = Html.component({
 }).make({
 	init: () => ({ selected: null, values: {}, seed: null, invalid: false }),
 	update: {
+		Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		Select: ($, { id }) =>
 			$.evolve({
 				selected: id,
@@ -158,56 +163,71 @@ export const AutomationRecipeGallery = Html.component({
 		Back: ($) => $.evolve({ selected: null, seed: null, invalid: false }),
 	},
 	view: (h, { selected, values, seed, invalid }) => {
+		const link = (href: string, label: string) =>
+			routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
+		const header = PageHeader(h, {
+			title: "Workflow recipes",
+			breadcrumb: [link("/automations", "Automations"), link("/automations/new", "New automation")],
+		})
 		if (seed !== null) {
 			return h.div.children(
-				h.p.attrs(sx(ui.hint)).children("Review the Automation settings before creating it."),
-				AutomationForm(h, {
-					key: selected ?? seed.draft.name,
-					props: { initial: null, seed: null, recipe: seed },
-				}),
+				header,
+				h.div.children(
+					h.p.attrs(sx(ui.hint)).children("Review the Automation settings before creating it."),
+					AutomationForm(h, {
+						key: selected ?? seed.draft.name,
+						props: { initial: null, seed: null, recipe: seed },
+					}),
+				),
 			)
 		}
 		if (selected === null) {
-			return h.div.attrs(sx(styles.gallery)).children(
-				creationRecipeIds.map((id) => {
-					const { document, description, modelSpend } = creationRecipes[id]
-					return h.article
-						.key(id)
-						.attrs(sx(styles.card))
-						.children(
-							h.h2.attrs(sx(ui.label)).children(document.name),
-							h.p.attrs(sx(ui.body)).children(description),
-							h.p.attrs(sx(ui.hint)).children(modelSpend),
-							Button(h, { type: "button", variant: "outline" })
-								.on("click", Message.Select({ id }))
-								.children(`Choose ${document.name}`),
-						)
-				}),
+			return h.div.children(
+				header,
+				h.div.attrs(sx(styles.gallery)).children(
+					creationRecipeIds.map((id) => {
+						const { document, description, modelSpend } = creationRecipes[id]
+						return h.article
+							.key(id)
+							.attrs(sx(styles.card))
+							.children(
+								h.h2.attrs(sx(ui.label)).children(document.name),
+								h.p.attrs(sx(ui.body)).children(description),
+								h.p.attrs(sx(ui.hint)).children(modelSpend),
+								Button(h, { type: "button", variant: "outline" })
+									.on("click", Message.Select({ id }))
+									.children(`Choose ${document.name}`),
+							)
+					}),
+				),
 			)
 		}
 		const fields = requiredFields(selected)
 		const { document, description, modelSpend } = creationRecipes[selected]
-		return h.section.attrs(sx(styles.setup)).children(
-			h.h2.attrs(sx(ui.label)).children(document.name),
-			h.p.attrs(sx(ui.body)).children(description),
-			h.p.attrs(sx(ui.hint)).children(modelSpend),
-			fields.map((key, index) =>
-				Field(h, { id: `workflow-recipe-input-${index}`, label: recipeInputs[key] }, (attrs) => [
-					Input(h)
-						.attrs({ ...attrs, required: "" })
-						.value(values[key] ?? "")
-						.on("input", ({ value }) => Message.Input({ key, value })),
-				]),
-			),
-			invalid ? Callout(h, "error", ["Check the resource IDs and use public HTTPS URLs."]) : null,
-			h.div.attrs(sx(styles.controls)).children(
-				Button(h, { type: "button", variant: "outline" })
-					.on("click", Message.Back())
-					.children("All recipes"),
-				Button(h, { type: "button" })
-					.disabled(fields.some((key) => !values[key]?.trim()))
-					.on("click", Message.Prepare())
-					.children("Use recipe"),
+		return h.div.children(
+			header,
+			h.section.attrs(sx(styles.setup)).children(
+				h.h2.attrs(sx(ui.label)).children(document.name),
+				h.p.attrs(sx(ui.body)).children(description),
+				h.p.attrs(sx(ui.hint)).children(modelSpend),
+				fields.map((key, index) =>
+					Field(h, { id: `workflow-recipe-input-${index}`, label: recipeInputs[key] }, (attrs) => [
+						Input(h)
+							.attrs({ ...attrs, required: "" })
+							.value(values[key] ?? "")
+							.on("input", ({ value }) => Message.Input({ key, value })),
+					]),
+				),
+				invalid ? Callout(h, "error", ["Check the resource IDs and use public HTTPS URLs."]) : null,
+				h.div.attrs(sx(styles.controls)).children(
+					Button(h, { type: "button", variant: "outline" })
+						.on("click", Message.Back())
+						.children("All recipes"),
+					Button(h, { type: "button" })
+						.disabled(fields.some((key) => !values[key]?.trim()))
+						.on("click", Message.Prepare())
+						.children("Use recipe"),
+				),
 			),
 		)
 	},
