@@ -1976,6 +1976,11 @@ export const AutomationRunResource = Schema.Struct({
 	automation_name: Schema.optionalKey(
 		AutomationName.annotate({ description: "Name of the automation when this run was accepted." }),
 	),
+	automation_revision: Schema.optionalKey(
+		PositiveInt.annotate({
+			description: "The Automation revision selected when this run was accepted.",
+		}),
+	),
 	run: PositiveInt,
 	status: AutomationRunStatus.annotate({
 		description:

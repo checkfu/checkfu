@@ -664,6 +664,7 @@ const manualRuns = await listed(
 const recorded = await run(["automation-runs", "retrieve", "--automation-run-id", manual.id])
 assert.deepEqual(manualRuns.data, [recorded])
 assert.equal(recorded.automation_id, onDemand.id)
+assert.equal(recorded.automation_revision, unscheduled.revision)
 assert.equal(recorded.error, null)
 assert.deepEqual(recorded.trigger, { type: "manual" })
 assert.ok(recorded.session_id)

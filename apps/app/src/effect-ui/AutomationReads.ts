@@ -60,6 +60,7 @@ const Run = Schema.Struct({
 	id: Schema.String,
 	automation_id: Schema.String,
 	automation_name: Schema.optionalKey(Schema.String),
+	automation_revision: Schema.optionalKey(Schema.Finite),
 	run: Schema.Finite,
 	status: AutomationRunStatus,
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),

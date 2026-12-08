@@ -907,6 +907,11 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								assert.ok(first.agent)
 								await openRun(first.run)
+								expect(
+									await evaluate<string | undefined>(`[...document.querySelectorAll('dt')].find(
+										label => label.textContent.trim() === "Automation version"
+									)?.nextElementSibling?.textContent.trim()`),
+								).toBe(String(automation.revision))
 								expect(await evaluate<string>("document.title")).toBe(
 									`${automation.name} · Run #${first.run} · Checkfu`,
 								)
