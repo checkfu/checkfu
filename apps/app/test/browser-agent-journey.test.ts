@@ -275,8 +275,20 @@ it.skipIf(!required && !chrome)(
 								token: Redacted.make("catalog-fixture-token"),
 							},
 						})
+						let agentCreateRequests = 0
+						let holdAgentCreate = false
+						const releaseAgentCreate = Promise.withResolvers<void>()
 						await withDashboard(
-							apiFetch,
+							async (input, init) => {
+								const request = new Request(input, init)
+								if (request.method === "POST" && new URL(request.url).pathname === "/v1/agents") {
+									agentCreateRequests++
+									if (holdAgentCreate) {
+										await releaseAgentCreate.promise
+									}
+								}
+								return apiFetch(request)
+							},
 							(origin) =>
 								withChrome(chrome, async (browser) => {
 									const { evaluate, send } = browser
@@ -381,35 +393,59 @@ it.skipIf(!required && !chrome)(
 									expect(desktop.promptTop).toBeLessThan(desktop.harnessTop)
 									expect(desktop.harnessTop).toBeCloseTo(desktop.modelTop)
 									expect(desktop.overflow).toBe(false)
-									await fill("#agent-name", name)
-									await fill("#agent-model", model)
-									await fill("#agent-system", instructions)
-									await chooseOption("#agent-model-effort", "medium")
-									const leaveAndReturn = async () => {
-										await openDashboardLink(evaluate, "/environments")
-										await until(
-											() =>
-												evaluate<boolean>(
-													`location.pathname === "/environments" && !document.querySelector("#agent-name")`,
-												),
-											"Environments replaced the editor",
-										)
-										await openDashboardLink(evaluate, "/agents")
+									const reopenEditor = async () => {
 										await openDashboardLink(evaluate, "/agents/new")
 										await until(
 											() => evaluate<boolean>(`document.querySelector("#agent-system") !== null`),
 											"returned to Agent editor",
 										)
 									}
+									const closeAndReopen = async (label: string) => {
+										await click(label)
+										await until(
+											() => evaluate<boolean>(`location.pathname === "/agents"`),
+											"returned to the Agent catalog",
+										)
+										await reopenEditor()
+									}
 									const draftFields = () =>
 										evaluate<Array<string>>(
 											`["#agent-name", "#agent-model", "#agent-system", "#agent-model-effort"].map(selector => document.querySelector(selector).value)`,
 										)
-									await leaveAndReturn()
-									expect(await draftFields()).toEqual([name, model, instructions, "medium"])
-									await click("Discard draft")
-									await leaveAndReturn()
+									await closeAndReopen("Cancel")
 									expect(await draftFields()).toEqual(["", "", "", ""])
+									await fill("#agent-name", name)
+									await click("Create and test")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.matches("#agent-model:invalid") === true`,
+											),
+										"focus on the missing model before saving for a test",
+									)
+									await fill("#agent-model", model)
+									await fill("#agent-system", instructions)
+									await chooseOption("#agent-model-effort", "medium")
+									await viewport(390)
+									await closeAndReopen("Keep draft and close")
+									expect(await draftFields()).toEqual([name, model, instructions, "medium"])
+									expect((await until(editorLayout, "the restored phone editor")).overflow).toBe(
+										false,
+									)
+									await viewport(1440)
+									await click("Discard draft")
+									await openDashboardLink(evaluate, "/environments")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === "/environments" && !document.querySelector("#agent-name")`,
+											),
+										"Environments replaced the editor",
+									)
+									await openDashboardLink(evaluate, "/agents")
+									await reopenEditor()
+									expect(await draftFields()).toEqual(["", "", "", ""])
+									expect(agentCreateRequests).toBe(0)
 									expect((await owner.agents.list()).data).toEqual([])
 									await fill("#agent-name", name)
 									await fill("#agent-model", model)
@@ -430,8 +466,22 @@ it.skipIf(!required && !chrome)(
 										"the deliberately selected test account",
 									)
 									await evaluate(`document.querySelector('#agent-replies-only').click()`)
-									await click("Create and test")
+									holdAgentCreate = true
+									try {
+										await click("Create and test")
+										await until(() => agentCreateRequests === 1, "the pending Agent save")
+										expect(
+											await evaluate<boolean>(`
+											[...document.querySelectorAll('main button')].some(button =>
+												button.textContent.trim() === 'Keep draft and close' && button.disabled
+											)
+										`),
+										).toBe(true)
+									} finally {
+										releaseAgentCreate.resolve()
+									}
 									const first = await setup()
+									expect(agentCreateRequests).toBe(1)
 									const { id } = first
 									expect(first).toEqual({ id, version: "1", accounts: false })
 									expect(await owner.agents.retrieve(id, { version: 1 })).toMatchObject({

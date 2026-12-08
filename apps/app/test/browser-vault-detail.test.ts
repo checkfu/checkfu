@@ -364,7 +364,9 @@ it.skipIf(!required && !chrome)(
 		const newer = "2026-11-27T00:01:00Z"
 		const vaultPath = "/v1/vaults/vlt_browser"
 		const server = "https://mcp.linear.app/mcp"
-		const destination = `/vaults/vlt_browser?${new URLSearchParams({ connector: "linear", server })}`
+		const connector = "linear"
+		const catalog = `/vaults?${new URLSearchParams({ page: "older-1", connector })}`
+		const destination = `/vaults/vlt_browser?${new URLSearchParams({ connector, server, from: catalog })}`
 		const credentialsPath = `${vaultPath}/credentials`
 		const credentialPath = `${credentialsPath}/vcrd_browser`
 		let vault = {
@@ -574,8 +576,11 @@ it.skipIf(!required && !chrome)(
 						await click("Delete")
 						await click("Delete vault")
 						await until(
-							() => evaluate<boolean>("location.pathname === '/vaults'"),
-							"deletion returns to the list",
+							() =>
+								evaluate<boolean>(
+									`location.pathname + location.search === ${JSON.stringify(catalog)}`,
+								),
+							"deletion returns to the Vault page used in connector setup",
 						)
 						expect(vaultDeletes).toBe(1)
 					} catch (error) {

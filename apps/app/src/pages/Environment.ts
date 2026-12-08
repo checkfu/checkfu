@@ -1,3 +1,4 @@
+import { catalogOrigin } from "../catalog-navigation.ts"
 import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -25,6 +26,7 @@ import {
 	hrefWith,
 	Navigate,
 	RetryDiscardedNavigation,
+	withAnchor,
 } from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
@@ -126,6 +128,10 @@ const Environment = Schema.Struct({
 })
 type Environment = typeof Environment.Type
 const EnvironmentKey = Schema.Struct({ id: Schema.String })
+const EnvironmentLocation = Schema.Struct({
+	...EnvironmentKey.fields,
+	from: Schema.optionalKey(Schema.String),
+})
 const ArchiveTrigger = Html.ref("Environment.archiveTrigger", "button")
 const EditTrigger = Html.ref("Environment.editTrigger", "button")
 const EditorForm = Html.ref("Environment.editor", "form")
@@ -295,15 +301,22 @@ const canSave = (current: Environment, edit: Edit) => {
 	)
 }
 
-const returnToSignIn = (id: string) =>
+const returnToSignIn = ({ id, from }: typeof EnvironmentLocation.Type) =>
 	Navigate.make({
-		href: hrefWith("/sign-in", signInSearch(`/environments/${encodeURIComponent(id)}`)),
+		href: hrefWith(
+			"/sign-in",
+			signInSearch(
+				hrefWith(`/environments/${encodeURIComponent(id)}`, {
+					from: catalogOrigin(from, "/environments"),
+				}),
+			),
+		),
 		replace: true,
 	})
 
 export const EnvironmentPage = Html.component({
 	name: "EnvironmentDetail",
-	props: EnvironmentKey,
+	props: EnvironmentLocation,
 	model: Schema.Struct({
 		writing: Schema.Boolean,
 		edit: Schema.NullOr(Edit),
@@ -319,7 +332,7 @@ export const EnvironmentPage = Html.component({
 	queries: {
 		environment: {
 			query: GetEnvironment,
-			args: ({ props }) => props,
+			args: ({ props: { id } }) => ({ id }),
 			onChange: (result) => {
 				const version = valueOf(result)?.version ?? null
 				const error = errorOf(result)
@@ -372,14 +385,12 @@ export const EnvironmentPage = Html.component({
 			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			Refetch: ($) =>
 				$.evolve({ recovery: $.model.recovery === "retry" ? "checking" : $.model.recovery }).run(
-					RefreshEnvironment.make($.props),
+					RefreshEnvironment.make({ id: $.props.id }),
 				),
 			QueryChanged: ($, { version, status }) => {
 				const { edit, recovery } = $.model
 				if (status === "signed-out") {
-					return edit === null
-						? $.run(returnToSignIn($.props.id))
-						: $.evolve({ recovery: "sign-in" })
+					return edit === null ? $.run(returnToSignIn($.props)) : $.evolve({ recovery: "sign-in" })
 				}
 				const reviewedEdit =
 					edit === null || version === null || edit.reviewedVersion === version
@@ -398,7 +409,7 @@ export const EnvironmentPage = Html.component({
 			Authenticated: ($) =>
 				$.evolve({ recovery: "checking" })
 					.emit(Events.ChangedEdit({ pending: true, refresh: true }))
-					.run(RefreshEnvironment.make($.props)),
+					.run(RefreshEnvironment.make({ id: $.props.id })),
 			Edit: ($) => {
 				const current = valueOf($.queries.environment)
 				return current === undefined ||
@@ -520,7 +531,7 @@ export const EnvironmentPage = Html.component({
 					writing: false,
 					recovery: null,
 					discard: null,
-				}).run(RefreshEnvironment.make($.props))
+				}).run(RefreshEnvironment.make({ id: $.props.id }))
 				return $.model.edit === null
 					? saved
 					: saved
@@ -531,7 +542,7 @@ export const EnvironmentPage = Html.component({
 				const edit = $.model.edit
 				if (signedOut) {
 					return edit === null
-						? $.run(returnToSignIn($.props.id))
+						? $.run(returnToSignIn($.props))
 						: $.evolve({ recovery: "sign-in", writing: false, error: null })
 				}
 				const next = $.evolve({
@@ -547,7 +558,7 @@ export const EnvironmentPage = Html.component({
 					...(error.automationId === null
 						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
 						: []),
-					...(conflicted ? [RefreshEnvironment.make($.props)] : []),
+					...(conflicted ? [RefreshEnvironment.make({ id: $.props.id })] : []),
 				)
 			},
 		},
@@ -613,6 +624,8 @@ export const EnvironmentPage = Html.component({
 							]),
 				)
 			}
+			const from = catalogOrigin(h.props.from, "/environments")
+			const back = from === undefined ? "/environments" : withAnchor(from, current.id)
 			const start = hrefWith("/sessions/new", { environment: current.id })
 			const automation = hrefWith("/automations/new", { environment: current.id })
 			return frame.children(
@@ -622,11 +635,9 @@ export const EnvironmentPage = Html.component({
 					id: current.id,
 					...(current.description === null ? {} : { description: current.description }),
 					breadcrumb: [
-						routeLink<Message>(
-							h,
-							"/environments",
-							Message.ClickedLink({ href: "/environments" }),
-						).children("Environments"),
+						routeLink<Message>(h, back, Message.ClickedLink({ href: back })).children(
+							"Environments",
+						),
 					],
 					accessory: [
 						current.archived_at === null ? Chip(h, "Active", "green") : Chip(h, "Archived", "gray"),

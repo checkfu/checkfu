@@ -54,7 +54,7 @@ const styles = stylex.create({
 	},
 	sectionTitle: { fontWeight: 600, letterSpacing: "-0.015em" },
 	option: { display: "flex", alignItems: "center", gap: space.md },
-	submit: { alignSelf: "flex-end" },
+	actions: { display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: space.md },
 })
 const NetworkMode = Schema.Literals(["unrestricted", "limited"])
 const Execution = Schema.Literals(["cloud", "self_hosted"] satisfies ReadonlyArray<
@@ -311,6 +311,9 @@ export const NewEnvironment = Html.component({
 			const blocked = saving || archived !== null
 			const setupProblem = execution === "cloud" ? setupNetworkingProblem(draft) : undefined
 			const sectionTitle = h.props.embedded ? h.h4 : h.h2
+			const submit = Button(h, { type: "submit" })
+				.disabled(blocked || setupProblem !== undefined)
+				.children("Create environment")
 			return frame.children(
 				draftReview,
 				archived === null
@@ -465,9 +468,17 @@ export const NewEnvironment = Html.component({
 										}),
 									),
 								error === null || archived !== null ? null : Callout(h, "error", [error]),
-								Button(h, { type: "submit", ...(h.props.embedded ? {} : { style: styles.submit }) })
-									.disabled(blocked || setupProblem !== undefined)
-									.children("Create environment"),
+								h.props.embedded
+									? submit
+									: h.div
+											.attrs(sx(styles.actions))
+											.children(
+												Button(h, { type: "button", variant: "outline" })
+													.disabled(saving)
+													.on("click", NewEnvironmentMessage.ClickedEnvironments())
+													.children("Cancel"),
+												submit,
+											),
 							),
 					),
 				h.props.embedded

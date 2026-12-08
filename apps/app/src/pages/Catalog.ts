@@ -350,8 +350,16 @@ export const Catalog = Html.component({
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
 			const path = `/${kind}`
 			const listPath = catalogHref(h.props, page)
-			const canReturnToCatalog = kind === "agents" || kind === "automations" || kind === "artifacts"
-			const from = canReturnToCatalog && listPath !== path ? listPath : undefined
+			const canReturnToCatalog =
+				kind === "agents" ||
+				kind === "automations" ||
+				kind === "artifacts" ||
+				kind === "environments" ||
+				kind === "vaults"
+			const from =
+				canReturnToCatalog && listPath !== path && (connector === undefined || page !== undefined)
+					? listPath
+					: undefined
 			const newPath = hrefWith(`${path}/new`, { connector })
 			const link = (href: string) => CatalogMessage.ClickedLink({ href })
 			const firstPageEmpty =

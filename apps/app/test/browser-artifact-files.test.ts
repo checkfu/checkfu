@@ -1060,20 +1060,24 @@ it.skipIf(!required && !chrome)(
 							)
 						}
 						try {
-							const uploaded = await apiFetch(
-								`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
-								{
-									method: "POST",
-									headers: {
-										authorization: `Bearer ${TEST_API_KEY}`,
-										"content-type": "text/plain",
-										"content-length": String(bytes.length),
+							const upload = async (filename: string, contents: Uint8Array<ArrayBuffer>) => {
+								const reply = await apiFetch(
+									`https://api.test/v1/files?${new URLSearchParams({ filename })}`,
+									{
+										method: "POST",
+										headers: {
+											authorization: `Bearer ${TEST_API_KEY}`,
+											"content-type": "text/plain",
+											"content-length": String(contents.length),
+										},
+										body: contents,
 									},
-									body: bytes,
-								},
-							)
-							expect(uploaded.status).toBe(201)
-							const saved = (await uploaded.json()) as { readonly id: string }
+								)
+								expect(reply.status).toBe(201)
+								return (await reply.json()) as { readonly id: string }
+							}
+							const earlier = await upload("Earlier notes.txt", Buffer.from("Before the review.\n"))
+							const saved = await upload(filename, bytes)
 							await withDashboard(dropFirstResponse, (origin) =>
 								withChrome(chrome, async ({ send, evaluate }) => {
 									const click = (label: string) =>
@@ -1104,19 +1108,22 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey({ send, evaluate }, TEST_API_KEY)
 									await click("Sign in")
 									await click("Create from a file")
-									await until(
-										() =>
-											evaluate<boolean>(`(() => {
+									const pickFile = async (id: string) => {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
 									const picker = document.getElementById("workspace-saved-file")
-									const id = ${JSON.stringify(saved.id)}
+												const id = ${JSON.stringify(id)}
 									if (![...(picker?.options ?? [])].some(option => option.value === id)) return false
 									picker.value = id
 									picker.dispatchEvent(new Event("change", { bubbles: true }))
 									return true
 								})()`),
-										"the uploaded File in the Artifact form",
-									)
-									await click("Use file")
+											"the uploaded File in the Artifact form",
+										)
+										await click("Use file")
+									}
+									await pickFile(earlier.id)
 									await until(
 										() =>
 											evaluate<boolean>('document.activeElement?.id === "artifact-create-name"'),
@@ -1132,6 +1139,15 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(writes).toEqual([])
 									await fill("artifact-create-path", artifactFile)
+									await click("Change file")
+									await pickFile(saved.id)
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector("main")?.innerText.includes(${JSON.stringify(filename)}) &&
+											document.getElementById("artifact-create-name")?.value === ${JSON.stringify(shareName)} &&
+											document.getElementById("artifact-create-path")?.value === ${JSON.stringify(artifactFile)}`),
+										"the replacement File and unchanged Artifact draft",
+									)
 									await click("Create artifact")
 									await until(
 										() =>
