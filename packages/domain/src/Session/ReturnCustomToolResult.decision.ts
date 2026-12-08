@@ -53,6 +53,7 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 					text: toolResultText(content),
 					images: toolResultImages(content),
 					is_error: cmd.is_error,
+					answered_at: now,
 				}),
 			),
 			session.record(

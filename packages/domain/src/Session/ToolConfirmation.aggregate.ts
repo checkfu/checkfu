@@ -19,11 +19,13 @@ export class ToolConfirmationRequested extends Domain.Event("tool_confirmation.r
 	tool_use_id: ResourceId,
 	turn: PositiveInt,
 	awaits: ToolCallAwaits,
+	requested_at: Schema.optionalKey(Schema.DateTimeUtc),
 }) {}
 
 export class ToolConfirmationAnswered extends Domain.Event("tool_confirmation.answered", {
 	result: ToolConfirmationResult,
 	deny_message: DenyMessage,
+	answered_at: Schema.optionalKey(Schema.DateTimeUtc),
 }) {}
 
 export class McpToolResultTrackingStarted extends Domain.Event(
@@ -41,6 +43,7 @@ export class ToolResultReturned extends Domain.Event("tool_confirmation.returned
 	text: ToolResultText,
 	images: StoredToolResultImages,
 	is_error: Schema.Boolean,
+	answered_at: Schema.optionalKey(Schema.DateTimeUtc),
 }) {}
 
 export const ToolConfirmationState = Schema.Struct({
@@ -54,6 +57,8 @@ export const ToolConfirmationState = Schema.Struct({
 	result_is_error: Schema.Boolean,
 	result_images: StoredToolResultImages,
 	mcp_result_published: Schema.optionalKey(Schema.Boolean),
+	requested_at: Schema.optionalKey(Schema.DateTimeUtc),
+	answered_at: Schema.optionalKey(Schema.DateTimeUtc),
 })
 export type ToolConfirmationState = typeof ToolConfirmationState.Type
 
@@ -128,6 +133,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						tool_use_id: e.tool_use_id,
 						turn: e.turn,
 						awaits: e.awaits,
+						...(e.requested_at === undefined ? {} : { requested_at: e.requested_at }),
 					}
 				: state,
 		"tool_confirmation.answered": (state, e) =>
@@ -136,6 +142,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						...state,
 						status: e.result === "allow" ? ("allowed" as const) : ("denied" as const),
 						deny_message: e.result === "allow" ? "" : e.deny_message,
+						...(e.answered_at === undefined ? {} : { answered_at: e.answered_at }),
 					}
 				: state,
 		"tool_confirmation.mcp_result_tracking_started": (state) =>
@@ -157,6 +164,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						result_text: e.text,
 						result_is_error: e.is_error,
 						result_images: e.images,
+						...(e.answered_at === undefined ? {} : { answered_at: e.answered_at }),
 					}
 				: state,
 	},

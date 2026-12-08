@@ -15,7 +15,7 @@ import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 export class RequestToolActionDecision extends Domain.Decision(RequestToolAction, {
 	reads: { call: ToolConfirmation, session: Session },
 	keyOf: (cmd) => ({ call: cmd.confirmation_id, session: cmd.session_id }),
-	decide: ({ call, session }, cmd) => {
+	decide: ({ call, session }, cmd, { now }) => {
 		const state = session.state
 		if (!sessionWasAdmitted(state)) {
 			return new SessionNotFound({ session_id: session.id })
@@ -67,6 +67,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 					tool_use_id: cmd.tool_use_id,
 					turn: cmd.turn,
 					awaits: cmd.awaits,
+					requested_at: now,
 				}),
 			),
 			...(cmd.awaits === "confirmation" ? [call.record(new McpToolResultTrackingStarted())] : []),

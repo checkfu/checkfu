@@ -12,6 +12,7 @@ import {
 	BASH_TOOL,
 	MAX_BASH_SECONDS,
 	WORKSPACE_TOOL_OPTIONS,
+	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
 
 describe("workspace tool parameters", () => {
@@ -54,6 +55,15 @@ describe("workspace tool parameters", () => {
 			required: ["name", "collection", "operation"],
 			additionalProperties: false,
 		})
+	})
+
+	it("marks only read-only workspace tools as parallel-safe", async () => {
+		const tools = await workspaceToolDeclarations()
+		const parallelNames = tools
+			.filter((tool) => tool.parallel === true)
+			.map((tool) => tool.name)
+			.toSorted()
+		expect(parallelNames).toEqual(["find", "grep", "ls", "read"])
 	})
 })
 

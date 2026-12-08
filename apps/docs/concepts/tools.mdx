@@ -17,6 +17,7 @@ Checkfu provides `tool_search` when an Agent has tools from an MCP server or an 
 | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
 | `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                           |
 | `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine). |
+| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.               |
 | `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                           |
 | `artifact_data`                                         | Reads and writes collections of an Artifact saved in this Session.                         |
 | `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                      |
@@ -51,7 +52,7 @@ Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses t
 
 ## MCP tools
 
-The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it:
+The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest):
 
 ```json
 {
@@ -147,7 +148,7 @@ Checkfu skips an operation if a parameter or request body reference is missing, 
 
 If an expected operation is missing from `operations`, check the toolset's `include` filter in the Agent definition first. To diagnose an included operation, try the same inline document on a separate Agent and replace the entire filter with `"include": { "operations": ["upload_csv"] }`. Use the normalized operation name. For example, the operation ID `upload-csv` becomes `upload_csv`. If no selected operation is callable, creation fails and the inline error can identify the method, path, and reason. For a remote document, this error omits those details. If you have access to the source, use a local copy as an inline document to diagnose it.
 
-The model sees `mcp__catalog__getItem` and `mcp__catalog__getCategory`. Calls ask for approval by default. The named `getCategory` configuration allows that call to run automatically. For an authenticated API, explicitly bind a [prefix-scoped Credential](/concepts/vaults#use-a-vault-in-a-session) to `catalog` when creating the Session. Its scope must cover the toolset's `base_url`.
+The model sees `mcp__catalog__getItem` and `mcp__catalog__getCategory`. Calls ask for approval by default; set `permission_policy` to `always_allow` to run automatically or `allow_read_only` to run `GET` and `HEAD` operations without asking while asking for the rest. The named `getCategory` configuration allows that call to run automatically. For an authenticated API, explicitly bind a [prefix-scoped Credential](/concepts/vaults#use-a-vault-in-a-session) to `catalog` when creating the Session. Its scope must cover the toolset's `base_url`.
 
 An inline document shares the Agent's [request body limit](/reference/limits#request-bodies). See [Agents and Environments limits](/reference/limits#agents-and-environments) for the fetched document, toolset, operation, and compiled tools limits.
 

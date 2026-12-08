@@ -37,7 +37,11 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 		}
 		const answered = [
 			call.record(
-				new ToolConfirmationAnswered({ result: cmd.result, deny_message: cmd.deny_message }),
+				new ToolConfirmationAnswered({
+					result: cmd.result,
+					deny_message: cmd.deny_message,
+					answered_at: now,
+				}),
 			),
 			session.record(
 				new UserToolConfirmation({

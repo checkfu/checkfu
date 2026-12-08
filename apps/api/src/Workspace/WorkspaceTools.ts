@@ -157,20 +157,25 @@ const GREP_DESCRIPTION =
 	"Search workspace text for a string, matched as written. Results include paths and line numbers and can include surrounding lines. For a regular expression, or a large tree once the machine has started, run rg with bash."
 const GREP_QUERY = "Text to search for, matched as written."
 
+const READ_ONLY_PARALLEL_TOOLS = new Set(["read", "ls", "find", "grep"])
+
 const asDeclared = (tool: WorkspaceTool): WorkspaceTool => {
-	if (tool.name !== "grep") {
-		return tool
+	const base: WorkspaceTool = READ_ONLY_PARALLEL_TOOLS.has(tool.name)
+		? { ...tool, parallel: true }
+		: tool
+	if (base.name !== "grep") {
+		return base
 	}
-	const properties = Object.entries(tool.parameters.properties ?? {}).flatMap(
+	const properties = Object.entries(base.parameters.properties ?? {}).flatMap(
 		([name, schema]): Array<[string, unknown]> =>
 			name === "regex"
 				? []
 				: [[name, name === "query" ? { type: "string", description: GREP_QUERY } : schema]],
 	)
 	return {
-		...tool,
+		...base,
 		description: GREP_DESCRIPTION,
-		parameters: { ...tool.parameters, properties: Object.fromEntries(properties) },
+		parameters: { ...base.parameters, properties: Object.fromEntries(properties) },
 	}
 }
 
