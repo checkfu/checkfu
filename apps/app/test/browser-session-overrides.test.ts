@@ -80,7 +80,7 @@ it.skipIf(!required && !chrome)(
 										const summary = (label: string, value: string) =>
 											until(
 												() =>
-													evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session activity and settings"] dt')].some(term =>
+													evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session summary"] dt')].some(term =>
 											term.textContent.trim() === ${JSON.stringify(label)} && term.nextElementSibling?.textContent.trim() === ${JSON.stringify(value)})`),
 												`the Session summary ${label} ${value}`,
 											)

@@ -2726,7 +2726,7 @@ it.skipIf(!required && !chrome)(
 								const seeWorkspace = (open: boolean) =>
 									until(
 										() =>
-											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session activity and settings"] a')].some(link => {
+											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session summary"] a')].some(link => {
 												if (link.textContent !== "Reading list workspace" || link.pathname !== ${JSON.stringify(environmentPath)}) return false
 												if (${open}) link.click()
 												return true

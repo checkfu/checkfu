@@ -387,7 +387,7 @@ it.skipIf(!required && !chrome)(
 					expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
 					expect(await evaluate<string>("location.pathname + location.search")).toBe(path)
 					expect(writes).toBe(0)
-					await evaluate(`(${control("Jump to latest", conversation)}).click()`)
+					await evaluate(`(${control("Jump to latest", `(${composer}).form`)}).click()`)
 					expect(await evaluate<string>("document.activeElement.innerText")).toContain(
 						rowLabel(fixture.newest - 1),
 					)

@@ -65,7 +65,7 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(`[...document.querySelectorAll(
-											'[aria-label="Session activity and settings"] > dl > dt'
+											'[aria-label="Session summary"] dt'
 										)].some(term => term.textContent === "Model" &&
 											term.nextElementSibling?.textContent === ${JSON.stringify(model)})`),
 										"the current model in the Session summary",

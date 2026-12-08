@@ -425,18 +425,29 @@ it.skipIf(!required && !chrome)(
 							await click("tbody a", "River Maps")
 							const layout = () =>
 								evaluate<{
+									summaryBottom: number
+									conversationTop: number
 									conversationBottom: number
 									conversationRight: number
+									composerContainsTools: boolean
 									inspectorLeft: number
 									inspectorTop: number
 									overflows: boolean
 								} | null>(`(() => {
+								const summary = document.querySelector('[aria-label="Session summary"]')
 								const conversation = document.querySelector('[aria-label="Conversation"]')
 								const inspector = document.querySelector('[aria-label="Session activity and settings"]')
 								const composer = document.querySelector('textarea[aria-label="Message"]')
-								if (!conversation || !inspector || !composer) return null
+								if (!summary || !conversation || !inspector || !composer) return null
+								const form = composer.closest("form")
+								if (!form) return null
+								const attach = [...form.querySelectorAll("button")].find(button => button.textContent.trim() === "Attach images")
+								const send = form.querySelector("button[type=submit]")
 								return {
-									conversationBottom: composer.getBoundingClientRect().bottom,
+									summaryBottom: summary.getBoundingClientRect().bottom,
+									conversationTop: conversation.getBoundingClientRect().top,
+									conversationBottom: form.getBoundingClientRect().bottom,
+									composerContainsTools: Boolean(attach && send && attach.parentElement === send.parentElement),
 									conversationRight: conversation.getBoundingClientRect().right,
 									inspectorLeft: inspector.getBoundingClientRect().left,
 									inspectorTop: inspector.getBoundingClientRect().top,
@@ -444,9 +455,11 @@ it.skipIf(!required && !chrome)(
 								}
 							})()`)
 							await viewport(1200)
-							const desktop = await until(layout, "the session conversation and inspector")
+							const desktop = await until(layout, "the Session summary, conversation and inspector")
 							assert.ok(desktop)
+							expect(desktop.summaryBottom).toBeLessThan(desktop.conversationTop)
 							expect(desktop.conversationRight).toBeLessThan(desktop.inspectorLeft)
+							expect(desktop.composerContainsTools).toBe(true)
 							expect(desktop.overflows).toBe(false)
 							const otherTab = await browser.openTab(origin + `/sessions/${fieldNotes.id}`)
 							await until(
@@ -468,6 +481,8 @@ it.skipIf(!required && !chrome)(
 									? boxes
 									: undefined
 							}, "the conversation and composer before the inspector on a narrow viewport")
+							expect(mobile.summaryBottom).toBeLessThan(mobile.conversationTop)
+							expect(mobile.composerContainsTools).toBe(true)
 							expect(mobile.overflows).toBe(false)
 							await click("main button", "Session details")
 							await send("Emulation.clearDeviceMetricsOverride")
@@ -657,10 +672,10 @@ it.skipIf(!required && !chrome)(
 							const pinnedAgent = await until(
 								() =>
 									evaluate<{ label: string; href: string } | null>(`(() => {
-										const link = document.querySelector('aside a[href^="/agents/"]')
+										const link = document.querySelector('[aria-label="Session summary"] a[href^="/agents/"]')
 										return link ? { label: link.textContent.trim(), href: link.getAttribute("href") } : null
 									})()`),
-								"the saved agent in the session inspector",
+								"the saved Agent in the Session summary",
 							)
 							expect(pinnedAgent).toEqual({
 								label: `${agent.name} v${agent.version}`,

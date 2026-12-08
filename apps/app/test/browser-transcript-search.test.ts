@@ -544,6 +544,10 @@ it.skipIf(!required && !chrome)(
 									document.querySelector('main header')?.innerText.includes('Archived') === true`),
 								"the archived transcript without a composer",
 							)
+							expect(
+								await evaluate<number>(`[...document.querySelectorAll("main button")]
+									.filter(button => button.textContent.trim() === "Jump to latest").length`),
+							).toBe(1)
 							await click("Jump to latest")
 							await until(
 								() =>
