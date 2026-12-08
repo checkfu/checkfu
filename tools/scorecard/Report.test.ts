@@ -40,6 +40,42 @@ describe("scorecard comparison", () => {
 	it("prints one row per harness", () => {
 		expect(report(run(28), run(27)).split("\n")).toHaveLength(3)
 	})
+
+	it("formats mean cost per task and latency per task when present", () => {
+		const metered: Run = {
+			complete: true,
+			planned: 2,
+			results: [
+				{
+					harness: "claude-code",
+					model: "claude-sonnet-4-6",
+					task: "one/small",
+					trial: 0,
+					passed: true,
+					turns: 2,
+					inputTokens: 1200,
+					declarationBytes: 400,
+					costMicroUsd: 12_500,
+					durationMs: 2400,
+				},
+				{
+					harness: "claude-code",
+					model: "claude-sonnet-4-6",
+					task: "one/small",
+					trial: 1,
+					passed: true,
+					turns: 2,
+					inputTokens: 1400,
+					declarationBytes: 400,
+					costMicroUsd: 17_500,
+					durationMs: 3600,
+				},
+			],
+		}
+		const table = report(undefined, metered)
+		expect(table).toContain("$0.0150")
+		expect(table).toContain("3.0s")
+	})
 })
 
 describe("scorecard tasks", () => {

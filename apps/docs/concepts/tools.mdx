@@ -50,6 +50,10 @@ A built-in call that needs approval pauses the Session like an MCP call: it appe
 
 Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses the built-in tool settings from its pinned Agent version, or its own `tools` when it has them, even after a harness change.
 
+### Native harness tools and Checkfu tools
+
+Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions in the Session event stream without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
+
 ## MCP tools
 
 The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest):

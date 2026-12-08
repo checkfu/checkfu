@@ -40,11 +40,13 @@ On create, omitting `config` or passing `config: { type: "cloud" }` selects the 
 
 `unrestricted` lets the machine reach any public host. `limited` allows only `allowed_hosts`, plus common package registries when `allow_package_managers` is `true`, and every MCP server when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host is in `allowed_hosts`). See [Create an environment](/api-reference/environments/create-an-environment) for the full host-matching rules and registry list.
 
-A blocked request fails with `403` inside the machine, and the error names the blocked host. Mounted GitHub repositories clone from `github.com`, so include `github.com` under `limited` networking.
+A blocked request fails with `403` inside the machine, and the error names the blocked host. Mounted GitHub repositories clone from `github.com`, so include `github.com` under `limited` networking. Provider-hosted web search tools exposed by container harnesses are also blocked under `limited` networking and allowed (with per-search metering) under `unrestricted` networking.
 
 ## The Linux machine
 
 Each Session gets its own Linux container. It boots on the first `bash` call, or during first-turn preparation if the Session mounts a GitHub repository, and sleeps when idle. Across sleeps it preserves `/workspace` and `/mnt/session/outputs`. Packages and other files outside those directories are cleared when the machine is replaced.
+
+Inside the sandbox container, the Checkfu harness control process runs as a dedicated `harness` user (UID 1000) with private runtime state under `/run/checkfu-harness`, while agent shell commands and workspace files run as `agent` (UID 1001). Mounted skills, uploads, artifacts, and memory stores are materialized as real files owned by `agent` under `/mnt/skills`, `/mnt/session/uploads`, `/mnt/artifacts`, and `/mnt/memory`, with SHA-256 change detection syncing writable memory edits back to Checkfu at turn end.
 
 Preinstalled tools include `git`, `node`, `npm`, `python3`, `pip`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. Only HTTP and HTTPS leave the container, so clone repositories over `https`.
 
