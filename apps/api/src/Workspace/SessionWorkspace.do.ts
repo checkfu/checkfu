@@ -21,7 +21,13 @@ import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
 import type { MachineCredentialBinding } from "./MachineCredentials.ts"
-import { createMachineEgress, isAllowedHost, pinnedAllowedHosts } from "./MachineEgress.ts"
+import {
+	createMachineEgress,
+	createWorkspaceFetch,
+	isAllowedHost,
+	pinnedAllowedHosts,
+} from "./MachineEgress.ts"
+import { bindAlternateRelay } from "../Harness/AlternateHarness.ts"
 import {
 	GITHUB_HOST,
 	cloneRepository,
@@ -219,12 +225,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
+			relay: bindAlternateRelay,
 			connections: Connection,
 			cipher: CustodyCipher,
 			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({ state, cloud, selfHosted, idleAfter, baseUrl, api, connections, cipher, where, services }) =>
+		({
+			state,
+			cloud,
+			selfHosted,
+			idleAfter,
+			baseUrl,
+			api,
+			relay,
+			connections,
+			cipher,
+			where,
+			services,
+		}) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -472,6 +491,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}),
 						}),
 					}),
+				})
+				const workspaceFetch = createWorkspaceFetch({
+					sessionId,
+					egress,
+					relay,
 				})
 				const fence = makeTurnFence<WorkspaceToolResult>({
 					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
@@ -739,7 +763,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								},
 							)
 						}
-						return HttpServerResponse.fromWeb(yield* Effect.promise(() => egress(request)))
+						return HttpServerResponse.fromWeb(yield* Effect.promise(() => workspaceFetch(request)))
 					}).pipe(Effect.orDie),
 					enter: (token: TurnToken): Effect.Effect<boolean> =>
 						Effect.promise(

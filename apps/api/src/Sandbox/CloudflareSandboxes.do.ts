@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream"
 import { placedStub, placement } from "../Placement.ts"
 import { SandboxError, Sandboxes, TIMED_OUT, machineIdle, sandboxCommand } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
-import type { ExecOptions, Sandbox } from "./Sandboxes.ts"
+import type { Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
 
 export const sandboxMachineProps = Effect.gen(function* () {
 	const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
@@ -209,7 +209,7 @@ export const SandboxesCloudflare = Layer.effect(
 				)
 			return {
 				incarnation,
-				exec: (command, options: ExecOptions = {}) =>
+				exec: (command, options: SandboxExecOptions = {}) =>
 					Effect.map(
 						asked(
 							objectOf(key).exec(incarnation, sandboxCommand(command, options), {
