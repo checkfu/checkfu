@@ -145,7 +145,7 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
-		"erases retained outputs from a branch when the parent has no delivery or stored output",
+		"advertises and erases retained branch outputs when the parent has no delivery or stored output",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const id = await createWorkflow(
@@ -204,12 +204,19 @@ describe("automation workflows through native Workers", () => {
 				body: { output: value },
 			})
 			expect((await physical()).status).toBe(200)
+			expect((await apiJson(`${path}/delivery`, { signal })).status).toBe(404)
+			expect(run).toMatchObject({ stored_outputs_available: true })
 			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
 				status: 200,
 				body: { deleted: true },
 			})
 			expect((await apiJson(output, { signal })).status).toBe(404)
 			expect((await physical()).status).toBe(404)
+			expect((await read()).body).toMatchObject({
+				status: "succeeded",
+				result: "Checks completed",
+				stored_outputs_available: false,
+			})
 		},
 	)
 
