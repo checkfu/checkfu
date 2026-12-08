@@ -97,6 +97,41 @@ const streamedDocument = (chunks: ReadonlyArray<Uint8Array>) =>
 	)
 
 describe("importing an openapi_toolset at version create", () => {
+	it("compiles a hosted YAML document with the existing credential-free request", async () => {
+		const address = "https://billing.example.com/openapi.yaml"
+		const send = vi.fn<typeof fetch>(
+			async () =>
+				new Response(
+					`openapi: 3.1.0
+info: { title: Billing, version: "1" }
+servers: [{ url: https://billing.example.com/v1 }]
+paths:
+  /invoices:
+    get:
+      operationId: listInvoices
+      responses:
+        "200": { description: ok }
+`,
+					{ headers: { "content-type": "application/yaml" } },
+				),
+		)
+		const exit = await run([fromUrl(address)], send)
+		expect(Exit.isSuccess(exit) && exit.value).toEqual([
+			expect.objectContaining({
+				base_url: "https://billing.example.com/v1",
+				source: { document_url: address },
+				operations: [expect.objectContaining({ name: "listInvoices", method: "get" })],
+			}),
+		])
+		expect(send).toHaveBeenCalledExactlyOnceWith(
+			address,
+			expect.objectContaining({ redirect: "manual" }),
+		)
+		const headers = new Headers(send.mock.calls[0]?.[1]?.headers)
+		expect(headers.get("authorization")).toBeNull()
+		expect(headers.get("accept")).toContain("application/yaml")
+	})
+
 	it("saves the reviewed operations even if the remote document changes before saving", async () => {
 		const input = {
 			type: "openapi_toolset",

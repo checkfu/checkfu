@@ -17,8 +17,12 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { receiveChannelDeliveries } from "@checkfu/integrations/channel-messages"
-import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
-import { webhookHandshake } from "@checkfu/integrations/webhooks"
+import type {
+	CatalogChannelSource,
+	ChannelDelivery,
+	ChannelMessage,
+} from "@checkfu/integrations/channel-messages"
+import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_IMAGES, truncateText } from "@checkfu/sdk/Schemas"
@@ -42,6 +46,7 @@ import { callPlacedObject } from "../Placement.ts"
 import {
 	catalogChannel,
 	channelRequiresVerificationToken,
+	customChannel,
 	signedDirectChannel,
 } from "./CatalogChannels.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
@@ -54,6 +59,7 @@ type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
 	| "invalid_coordinates"
+	| "invalid_custom_options"
 	| "invalid_verification_token"
 	| "unsupported_channel"
 	| null
@@ -79,6 +85,7 @@ interface Service {
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
 	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
+	readonly customVerificationHeaders: (id: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly receive: (
 		id: string,
 		headers: Readonly<Record<string, string>>,
@@ -100,6 +107,7 @@ interface Binding {
 	readonly authorization: string
 	readonly sealed: string
 	readonly sealedVerificationToken?: string
+	readonly customOptions?: NonNullable<ChannelInput["options"]>
 	readonly sessionInputs: AutomationSessionInputs
 }
 
@@ -141,10 +149,22 @@ const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or exp
 const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
 const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
 
-function deliveryRoute(channel: InboundChannel, event: ChannelDelivery, message: ChannelMessage) {
+const channelSource = (binding: Binding) =>
+	binding.customOptions === undefined
+		? binding.channel.type
+		: customChannel(binding.customOptions)?.source
+
+function deliveryRoute(
+	channel: InboundChannel,
+	source: CatalogChannelSource,
+	event: ChannelDelivery,
+	message: ChannelMessage,
+) {
 	if (channel.identity_id !== undefined) {
 		const proof =
-			catalogChannel(channel.type)?.surface.private_conversation_check?.proof ?? "shared_token"
+			typeof source === "string"
+				? (catalogChannel(source)?.surface.private_conversation_check?.proof ?? "shared_token")
+				: "signature"
 		if (
 			event.proof !== proof ||
 			(proof === "signature" && event.account !== channel.identity_id) ||
@@ -299,8 +319,12 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.delete(key)
 					return
 				}
-				const catalog = catalogChannel(owned.channel.type)
-				if (catalog === undefined) {
+				const source = channelSource(owned)
+				const maxReplyCharacters =
+					typeof source === "string"
+						? catalogChannel(source)?.channel.maxReplyCharacters
+						: source?.surfaces?.channel?.maxReplyCharacters
+				if (source === undefined || maxReplyCharacters === undefined) {
 					yield* storage.delete(key)
 					return
 				}
@@ -323,12 +347,12 @@ const channelObject = Effect.gen(function* () {
 				yield* storage.put(key, { ...job, state: "sending" })
 				const sent = yield* vault.reply(
 					owned,
-					owned.channel.type,
+					source,
 					{
 						space: owned.channel.space,
 						thread: owned.channel.identity_id === undefined ? job.thread : null,
 					},
-					truncateText(text, catalog.channel.maxReplyCharacters),
+					truncateText(text, maxReplyCharacters),
 					key,
 				)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
@@ -513,12 +537,26 @@ const channelObject = Effect.gen(function* () {
 				if (coordinates === null) {
 					return "invalid_coordinates" as const
 				}
-				const supported =
-					identity_id === undefined
-						? signedDirectChannel(input.type)
-						: catalogChannel(input.type)?.surface.private_conversation_check !== undefined
-				if (!supported) {
-					return "unsupported_channel" as const
+				const { options } = input
+				const custom = options === undefined ? undefined : customChannel(options)
+				if (input.type === "custom") {
+					if (custom === undefined) {
+						return "invalid_custom_options" as const
+					}
+					if (identity_id === undefined) {
+						return "invalid_coordinates" as const
+					}
+				} else {
+					if (options !== undefined) {
+						return "invalid_custom_options" as const
+					}
+					const supported =
+						identity_id === undefined
+							? signedDirectChannel(input.type)
+							: catalogChannel(input.type)?.surface.private_conversation_check !== undefined
+					if (!supported) {
+						return "unsupported_channel" as const
+					}
 				}
 				if (
 					channelRequiresVerificationToken(input.type) !== (verificationToken !== undefined) ||
@@ -537,12 +575,14 @@ const channelObject = Effect.gen(function* () {
 								? { identity: receipt.installation.botUser, authorization: receipt.authorization }
 								: null,
 						)
-					: vault.checkPrivate(
-							scope,
-							input.type,
-							{ identity: identity_id, space: input.space },
-							checkId,
-						)
+					: custom !== undefined
+						? vault.checkCustom(scope, identity_id, custom.replyUrl)
+						: vault.checkPrivate(
+								scope,
+								input.type,
+								{ identity: identity_id, space: input.space },
+								checkId,
+							)
 				if (proof === null) {
 					return "invalid_credential" as const
 				}
@@ -572,6 +612,7 @@ const channelObject = Effect.gen(function* () {
 							credential: input.credential,
 							authorization: proof.authorization,
 							sealed,
+							...(options === undefined ? {} : { customOptions: options }),
 							...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
 							sessionInputs: {
 								resources: [],
@@ -653,12 +694,24 @@ const channelObject = Effect.gen(function* () {
 				} satisfies ChannelReply
 			})
 
+			const customVerificationHeaders = Effect.map(binding, (owned) => {
+				if (owned?.customOptions === undefined) {
+					return []
+				}
+				const source = customChannel(owned.customOptions)
+				return source === undefined ? [] : webhookHeaders(source.source)
+			})
+
 			const receive = Effect.fnUntraced(function* (
 				headers: Readonly<Record<string, string>>,
 				encoded: string,
 			) {
 				const owned = yield* binding
 				if (owned === undefined) {
+					return missing
+				}
+				const source = channelSource(owned)
+				if (source === undefined) {
 					return missing
 				}
 				const decoded = Base64.decode(encoded)
@@ -669,7 +722,7 @@ const channelObject = Effect.gen(function* () {
 				const request = { body: decoded.success, headers: new Headers(headers) }
 				const secret = yield* secrets.open(owned.channel.id, owned.sealed)
 				const challenge = yield* Effect.promise(() =>
-					webhookHandshake(owned.channel.type, { ...request, method: "POST" }, secret, {
+					webhookHandshake(source, { ...request, method: "POST" }, secret, {
 						nowMs: now,
 					}),
 				)
@@ -684,7 +737,7 @@ const channelObject = Effect.gen(function* () {
 					} satisfies ChannelReply
 				}
 				const deliveries = yield* Effect.promise(() =>
-					receiveChannelDeliveries(owned.channel.type, request, secret, { nowMs: now }),
+					receiveChannelDeliveries(source, request, secret, { nowMs: now }),
 				)
 				if (deliveries === null) {
 					return unauthorized
@@ -695,7 +748,7 @@ const channelObject = Effect.gen(function* () {
 						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
 							continue
 						}
-						const route = deliveryRoute(owned.channel, event, message)
+						const route = deliveryRoute(owned.channel, source, event, message)
 						if (route === null) {
 							continue
 						}
@@ -757,6 +810,7 @@ const channelObject = Effect.gen(function* () {
 						),
 					),
 				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
+				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
 					reportDefects(Effect.orDie(receive(headers, bytes))),
 			}
@@ -785,6 +839,8 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
 			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
 			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
+			customVerificationHeaders: (id) =>
+				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
 		}

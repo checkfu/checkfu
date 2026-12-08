@@ -100,6 +100,7 @@ it(
 								}),
 								Layer.succeed(InboundChannelVault, {
 									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
 									checkPrivate: (_, __, { identity, space }) =>
 										Effect.succeed(
 											identity === "123456" && space === "654321"
@@ -1083,6 +1084,7 @@ it(
 										installation: { team: "TLOCAL", botUser: "UBOT" },
 									}
 								}),
+							checkCustom: () => Effect.succeed(null),
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),

@@ -7,6 +7,14 @@ import * as stylex from "@stylexjs/stylex"
 export const styles = stylex.create({
 	root: { display: "contents" },
 	section: { display: "flex", flexDirection: "column", gap: space.lg },
+	firstCredential: {
+		maxWidth: "42rem",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
 	form: {
 		maxWidth: "42rem",
 		borderRadius: radius.lg,
@@ -34,7 +42,8 @@ export const styles = stylex.create({
 		textAlign: "left",
 	},
 	standalone: { alignSelf: "flex-start" },
-	disclosure: { cursor: "pointer", marginBlockEnd: space.lg },
+	disclosure: { cursor: "pointer", width: "fit-content" },
+	disclosureGap: { marginBlockEnd: space.lg },
 })
 
 export const SecretField = <M>(

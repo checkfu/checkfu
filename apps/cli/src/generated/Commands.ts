@@ -5681,6 +5681,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "options",
+			flagName: "options",
+			wireName: "options",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -5732,11 +5740,16 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
+		options: FlagString("options").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field options (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to a catalog direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Bind an agent to a direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 )
 

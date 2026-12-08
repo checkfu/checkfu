@@ -1,11 +1,15 @@
 import { MAX_PENDING_CURSOR_SESSIONS } from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
 import type { AutomationSessionPosition } from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
-import type { WorkflowResourceResult } from "@checkfu/domain/Automation/WorkflowResources.external"
+import type {
+	WorkflowResourceRefused,
+	WorkflowResourceResult,
+} from "@checkfu/domain/Automation/WorkflowResources.external"
 import { ListingStore, listingCursor } from "@checkfu/domain/Listing/ListingStore"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -25,6 +29,13 @@ const utf8 = new TextEncoder()
 const decoder = new TextDecoder()
 
 type SessionsStep = Extract<AutomationResourceNode, { readonly type: "sessions" }>
+
+/** Hosted deployments can check current Session ownership before a transcript leaves the workflow host. */
+export const WorkflowSessionAccess = Context.Reference<
+	(id: SessionId, workspace: WorkspaceId) => Effect.Effect<boolean, WorkflowResourceRefused>
+>("@checkfu/api/WorkflowSessionAccess", {
+	defaultValue: () => () => Effect.succeed(true),
+})
 
 interface SessionSummary {
 	readonly id: string
@@ -51,6 +62,10 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 		query: SessionsStep,
 	) {
 		const id = SessionId.make(raw)
+		const canRead = yield* WorkflowSessionAccess
+		if (!(yield* canRead(id, workspace))) {
+			return "gone" as const
+		}
 		const admitted = yield* sessions.get(id)
 		if (
 			(admitted._tag !== "Idle" && admitted._tag !== "Running" && admitted._tag !== "Terminated") ||
@@ -79,6 +94,9 @@ export const makeWorkflowSessions = Effect.gen(function* () {
 				take: TRANSCRIPT_EVENTS,
 			})
 			.pipe(Effect.mapError(() => unavailable))
+		if (!(yield* canRead(id, workspace))) {
+			return "gone" as const
+		}
 		const lines = page.entries.toReversed().flatMap(({ event }) => {
 			switch (event._tag) {
 				case "user.message":

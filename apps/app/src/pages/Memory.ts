@@ -15,6 +15,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
 	blockDraftNavigation,
@@ -230,6 +231,8 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedNewMemory: {},
 	SubmittedNewMemory: {},
 	ClickedArchive: {},
+	CanceledArchive: {},
+	ConfirmedArchive: {},
 	SubmittedEdit: {},
 	ClickedRebase: {},
 	ClickedDiscard: {},
@@ -305,6 +308,7 @@ const MemoryModel = Schema.Struct({
 	content: Schema.String,
 	edit: Schema.NullOr(Schema.Struct({ base: MemoryRecord, text: Schema.String })),
 	deleting: Schema.NullOr(MemoryRecord),
+	archiveReview: Schema.Boolean,
 	pending: Schema.NullOr(Schema.Literals(["Archive", "Add", "Save", "Delete"])),
 	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
@@ -351,6 +355,7 @@ const Editor = Html.ref("Memory.editor", "textarea")
 const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
 const ArchiveTrigger = Html.ref("Memory.archiveTrigger", "button")
+const archiveConfirmationId = "memory-archive-confirmation"
 const SignIn = Component.lazy("MemorySignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
@@ -408,6 +413,7 @@ const Memory = Html.component({
 			content: "",
 			edit: null,
 			deleting: null,
+			archiveReview: false,
 			pending: null,
 			signInRequired: false,
 			error: null,
@@ -445,12 +451,18 @@ const Memory = Html.component({
 				if (!signedOut || model.signInRequired) {
 					return model
 				}
-				return hasDraft(model) || model.pending !== null || model.deleting !== null
+				return hasDraft(model) ||
+					model.pending !== null ||
+					model.deleting !== null ||
+					model.archiveReview
 					? $.evolve({ signInRequired: true })
 					: $.run(signIn($.props))
 			},
 			Authenticated: ($) => {
 				const { model, props } = $
+				if (model.archiveReview) {
+					return $.evolve({ signInRequired: false }).run(RefreshMemory.make(props))
+				}
 				const focus =
 					model.deleting !== null
 						? HtmlCommand.focus(CancelDelete, silent)
@@ -501,6 +513,18 @@ const Memory = Html.component({
 			},
 			ClickedArchive: ($) =>
 				$.model.pending !== null || value($.queries.store)?.archived_at !== null
+					? $.model
+					: $.evolve({ archiveReview: true, error: null }),
+			CanceledArchive: ($) =>
+				$.model.pending !== null
+					? $.model
+					: $.evolve({ archiveReview: false, error: null }).run(
+							HtmlCommand.focus(ArchiveTrigger, silent),
+						),
+			ConfirmedArchive: ($) =>
+				!$.model.archiveReview ||
+				$.model.pending !== null ||
+				value($.queries.store)?.archived_at !== null
 					? $.model
 					: $.evolve({ pending: "Archive", error: null }).run(
 							WriteMemory.make({ store: $.props.store, mutation: Mutation.Archive() }),
@@ -557,6 +581,7 @@ const Memory = Html.component({
 			SucceededWriteMemory: ($, { operation }) => {
 				const next = $.evolve({
 					pending: null,
+					...(operation === "Archive" ? { archiveReview: false } : {}),
 					...(operation === "Save" || operation === "Delete" ? { edit: null, exit: null } : {}),
 				})
 				return operation === "Delete"
@@ -613,7 +638,9 @@ const Memory = Html.component({
 			const folder = folderOf(h.props.folder)
 			const folderDraft = model.folderDraft ?? h.props.folder ?? ""
 			const badFolder = directoryOf(folderDraft) === null
-			const writeError = model.error === null ? null : Callout(h, "error", [model.error])
+			const archiveOpen = writable && model.archiveReview
+			const writeError =
+				model.error === null || archiveOpen ? null : Callout(h, "error", [model.error])
 			if (
 				store !== undefined &&
 				id !== undefined &&
@@ -679,14 +706,30 @@ const Memory = Html.component({
 											.disabled(blocked)
 											.on("click", MemoryMessage.ClickedNewMemory())
 											.children("New memory"),
-										Button(h, { variant: "destructive", size: "sm" })
-											.disabled(blocked)
+										Button(h, { variant: "ghost", size: "sm" })
+											.ref(ArchiveTrigger)
+											.attrs({
+												"aria-expanded": archiveOpen ? "true" : "false",
+												"aria-controls": archiveOpen ? archiveConfirmationId : undefined,
+											})
+											.disabled(blocked || archiveOpen)
 											.on("click", MemoryMessage.ClickedArchive())
 											.children("Archive"),
 									],
 								}
 							: {}),
 					}),
+					archiveOpen
+						? ConfirmAction(h, {
+								id: archiveConfirmationId,
+								label: blocked ? "Archiving…" : "Archive store",
+								description: `Archive ${store.name}? Its files become read-only, and new Sessions and Automations can’t use this store.`,
+								...(model.error === null ? {} : { status: model.error }),
+								pending: blocked,
+								confirm: MemoryMessage.ConfirmedArchive(),
+								cancel: MemoryMessage.CanceledArchive(),
+							})
+						: null,
 					writable
 						? null
 						: Callout(h, "info", [

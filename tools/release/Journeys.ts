@@ -72,6 +72,7 @@ export const groups = {
 		"InboundIntegrations",
 		"InboundRegistration",
 		"InboundQueryChallenge",
+		"InboundCustomChannel",
 		"OAuthCustody",
 		"ApiRoles",
 		"MemoryStat",

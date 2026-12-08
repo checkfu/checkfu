@@ -154,6 +154,40 @@ For Messenger, use the Page ID as `identity_id` and the recipient's Page-scoped 
 
 Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation. For a signed callback, each message must match the checked account and conversation. A delivery can contain several messages. Checkfu deduplicates matching messages for one day.
 
+### Bind a custom signed conversation
+
+Create an inbound channel with `type: "custom"`. Set `identity_id` to the account your sender includes in the signed payload, and set `space` to the one private conversation the agent should receive. Use a Vault credential scoped to the HTTPS reply endpoint. The incoming signing secret is separate from the reply credential.
+
+For a sender that implements Standard Webhooks, this is the body for `POST /v1/inbound_channels` or standard input for `checkfu inbound-channels create`. Replace the example IDs, endpoint, and signing secret with your own values.
+
+```json
+{
+	"type": "custom",
+	"agent_id": "YOUR_AGENT_ID",
+	"environment_id": "YOUR_ENVIRONMENT_ID",
+	"identity_id": "your-sender-account",
+	"space": "your-private-room",
+	"credential": { "vault_id": "YOUR_VAULT_ID", "credential_id": "YOUR_CREDENTIAL_ID" },
+	"signing_secret": "YOUR_STANDARD_WEBHOOKS_SIGNING_SECRET",
+	"options": {
+		"verifier": "standard_webhooks",
+		"kind": "direct",
+		"event_path": "event",
+		"message_event": "message",
+		"message_id": "id",
+		"account": "account",
+		"space": "room",
+		"sender": "author",
+		"text": "text",
+		"reply_url": "https://chat.example.com/v1/replies",
+		"reply_space": "room",
+		"reply_text": "message"
+	}
+}
+```
+
+Use the returned `path` as the callback URL. The example expects a signed JSON message with `event`, `id`, `account`, `room`, `author`, and `text` fields. Replies carry the original `room` and the agent’s response in `message`. Have the reply endpoint return an HTTP 200 JSON object. For a sender with a custom HMAC header, use `verifier: "hmac_header"` and configure `signature_header`, `algorithm`, `encoding`, and any signature prefix.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
@@ -180,25 +214,25 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 
 | Surface                   | Listed | Supported | Evidence                                             |
 | ------------------------- | -----: | --------: | ---------------------------------------------------- |
-| Ranked definitions        |    500 |       324 | 176 remaining                                        |
-| Curated services          |    317 |         — | Vendor sources in definitions                        |
+| Ranked definitions        |    500 |       327 | 173 remaining                                        |
+| Curated services          |    320 |         — | Vendor sources in definitions                        |
 | Model providers           |     12 |        12 |                                                      |
-| Curated MCP servers       |    133 |       133 |                                                      |
+| Curated MCP servers       |    134 |       134 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    111 |        47 | Vendor SDK and published example checks              |
+| Vendor webhook sources    |    112 |        48 | Vendor SDK and published example checks              |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
-| Webhook subscriptions     |     42 |        15 | Request and response fixtures                        |
+| Webhook subscriptions     |     43 |        16 | Request and response fixtures                        |
 | Polling recipes           |     18 |        18 | Vendor response fixtures                             |
 | Polling services          |     10 |        10 | Distinct services with a recipe                      |
-| Services with an API base |    268 |       268 |                                                      |
-| Credential checks         |    259 |       259 | Request and response fixtures                        |
-| API actions               |    252 |       252 | Request builders                                     |
+| Services with an API base |    271 |       271 |                                                      |
+| Credential checks         |    262 |       262 | Request and response fixtures                        |
+| API actions               |    257 |       257 | Request builders                                     |
 | Linked OpenAPI documents  |     68 |        68 | Import metadata                                      |
 | Channels                  |      8 |         5 | Vendor SDK and message examples                      |
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, circleci, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, grafana, granola, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
+Published vendor examples cover bitbucket, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, grafana, granola, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}

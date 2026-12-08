@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {
@@ -10,18 +11,16 @@ import {
 	readChannelPrivateIdentity,
 	readChannelReply,
 } from "@checkfu/integrations/channel-messages"
-import type { ChannelAddress } from "@checkfu/integrations/channel-messages"
+import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
+import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
-import type {
-	WorkspaceCredential,
-	WorkspaceCredentialCheck,
-} from "../Connection/WorkspaceCredentials.ts"
+import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
+import type { WorkspaceCredential } from "../Connection/WorkspaceCredentials.ts"
 import { harnessCall } from "../HarnessCall.ts"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
@@ -41,7 +40,11 @@ interface BoundScope extends Scope {
 }
 
 interface ChannelTransport {
-	readonly hasCredential: WorkspaceCredentialCheck
+	readonly hasCredential: (
+		workspaceId: string,
+		credential: WorkspaceCredential,
+		destination?: string,
+	) => Effect.Effect<boolean>
 	readonly authorization: (
 		credential: WorkspaceCredential,
 	) => Effect.Effect<string | null, HarnessCallFailed>
@@ -65,8 +68,11 @@ const authorized = (input: ApiAnswer) =>
 	input.ok && input.status === 200 ? new Response(input.body, { status: input.status }) : null
 
 export const makeInboundChannelVault = (transport: ChannelTransport) => {
-	const revision = Effect.fnUntraced(function* ({ workspaceId, credential }: Scope) {
-		if (!(yield* transport.hasCredential(workspaceId, credential))) {
+	const revision = Effect.fnUntraced(function* (
+		{ workspaceId, credential }: Scope,
+		destination?: string,
+	) {
+		if (!(yield* transport.hasCredential(workspaceId, credential, destination))) {
 			return { state: "ended" } as const
 		}
 		const checked = yield* transport.authorization(credential).pipe(Effect.option)
@@ -175,6 +181,10 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			}
 			return { identity, authorization: bound.authorization }
 		}),
+		checkCustom: Effect.fnUntraced(function* (scope: Scope, identity: string, destination: string) {
+			const current = yield* revision(scope, destination)
+			return current.state === "held" ? { identity, authorization: current.authorization } : null
+		}),
 		active,
 		file: Effect.fnUntraced(function* (
 			scope: BoundScope,
@@ -192,7 +202,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		}),
 		reply: Effect.fnUntraced(function* (
 			scope: BoundScope,
-			source: string,
+			source: CatalogChannelSource,
 			address: ChannelAddress,
 			text: string,
 			callId: string,
@@ -222,8 +232,19 @@ export const InboundChannelVaultLive = Layer.effect(
 	InboundChannelVault,
 	Effect.gen(function* () {
 		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		const read = yield* makeWorkspaceCredentialReader
 		return makeInboundChannelVault({
-			hasCredential: yield* makeWorkspaceCredentialCheck,
+			hasCredential: (workspaceId, { vault_id, credential_id }, destination) =>
+				Effect.map(read(workspaceId, credential_id, vault_id), (credential) => {
+					if (credential === null) {
+						return false
+					}
+					if (destination === undefined) {
+						return true
+					}
+					const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
+					return auth !== null && matchesBinding(credentialBinding(auth), destination)
+				}),
 			authorization: ({ vault_id, credential_id }) =>
 				harnessCall(Effect.suspend(() => host.toolAuthorization(vault_id, credential_id))),
 			send: ({ vault_id, credential_id }, request, callId, revision) =>

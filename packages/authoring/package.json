@@ -12,7 +12,8 @@
 		"./lockfile": "./src/Lockfile.ts",
 		"./openapi": "./src/OpenApi.ts",
 		"./project": "./src/Project.ts",
-		"./schemas": "./src/Schemas.ts"
+		"./schemas": "./src/Schemas.ts",
+		"./yaml": "./src/Yaml.ts"
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit"
