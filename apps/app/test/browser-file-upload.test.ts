@@ -1269,6 +1269,15 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/files" })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
+										const uploadToggle = `document.querySelector('button[aria-controls="file-library-upload"]')`
+										const browserIsBrowsing = () =>
+											evaluate<boolean>(`
+											${uploadToggle}?.getAttribute("aria-expanded") === "false" &&
+											document.querySelector("#file-library-upload")?.hidden === true &&
+											document.querySelector("#file-library-search")?.getClientRects().length > 0
+										`)
+										await until(browserIsBrowsing, "the Files list with upload closed")
+										await click("Upload file")
 										const retention = `document.querySelector(
 											'[aria-label="Upload file"] select[id="workspace-upload-retention"]'
 										)`
@@ -1333,6 +1342,7 @@ it.skipIf(!required && !chrome)(
 												"the committed upload with its reply held",
 											)
 											expect(await evaluate<boolean>(`${retention}.disabled`)).toBe(true)
+											expect(await evaluate<boolean>(`${uploadToggle}.disabled`)).toBe(true)
 											await dropFiles([otherPath])
 											expect(await uploadState()).toEqual({
 												status: `Uploading ${filename}…`,
@@ -1458,10 +1468,14 @@ it.skipIf(!required && !chrome)(
 											String(oneDay),
 											String(oneDay),
 										])
+										await until(browserIsBrowsing, "the saved File details with upload closed")
+										await click("Upload file")
 										expect(
 											await evaluate<boolean>(`!${retention}.disabled &&
 											${retention}.selectedOptions[0].textContent === "Until deleted"`),
 										).toBe(true)
+										await click("Close upload")
+										await until(browserIsBrowsing, "the Files list after closing the upload form")
 										expect((await owner.files.list({ filename })).data.map(({ id }) => id)).toEqual(
 											[saved.id],
 										)
