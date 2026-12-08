@@ -1,0 +1,147 @@
+import * as Effect from "effect/Effect"
+import { SANDBOX_TURN_TIMEOUT_MS } from "../Sandbox/Sandboxes.ts"
+import type { Sandbox, SandboxError } from "../Sandbox/Sandboxes.ts"
+
+export type G2NativeHarness = "claude-code" | "codex" | "grok-build" | "antigravity"
+
+export const HARNESS_UNIX_USER = "harness"
+export const AGENT_UNIX_USER = "agent"
+export const AGENT_HOME_DIR = "/home/agent"
+export const HARNESS_SOCKET_DIR = "/run/checkfu-harness"
+export const G2_WORKSPACE_DIR = "/workspace"
+export const G2_TURN_TIMEOUT_MS = SANDBOX_TURN_TIMEOUT_MS
+
+const SKILL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
+
+export interface G2SkillSource {
+	readonly name: string
+	readonly content: string
+	readonly files?: ReadonlyArray<{
+		readonly relativePath: string
+		readonly content: string | Uint8Array
+	}>
+}
+
+export interface G2PlannedSkillFile {
+	readonly path: string
+	readonly content: string | Uint8Array
+}
+
+/**
+ * User-level skill directory outside `/workspace` so mounted skills never pollute repository
+ * `git status` and work with runtimes that require real files (no symlinks).
+ */
+export const g2SkillDirectory = (harness: G2NativeHarness): string => {
+	switch (harness) {
+		case "claude-code":
+			return `${AGENT_HOME_DIR}/.claude/skills`
+		case "codex":
+			return `${AGENT_HOME_DIR}/.codex/skills`
+		case "grok-build":
+			return `${AGENT_HOME_DIR}/.grok/skills`
+		case "antigravity":
+			return `${AGENT_HOME_DIR}/.antigravity/skills`
+	}
+}
+
+const isSafeSkillRelativePath = (relativePath: string): boolean => {
+	if (relativePath === "" || relativePath.startsWith("/") || relativePath.includes("\0")) {
+		return false
+	}
+	return !relativePath
+		.split("/")
+		.some((segment) => segment === "" || segment === "." || segment === "..")
+}
+
+/**
+ * Plans real-file skill materialization into the harness's user-level skills directory outside
+ * `/workspace`. Rejects unsafe skill names or traversal paths.
+ */
+export const planG2SkillFiles = (
+	harness: G2NativeHarness,
+	skills: ReadonlyArray<G2SkillSource>,
+): ReadonlyArray<G2PlannedSkillFile> => {
+	const root = g2SkillDirectory(harness)
+	const planned: Array<G2PlannedSkillFile> = []
+	const seenNames = new Set<string>()
+	for (const skill of skills) {
+		if (!SKILL_NAME_PATTERN.test(skill.name)) {
+			throw new RangeError(`Invalid G2 skill name: ${skill.name}`)
+		}
+		if (seenNames.has(skill.name)) {
+			continue
+		}
+		seenNames.add(skill.name)
+		const skillDir = `${root}/${skill.name}`
+		planned.push({ path: `${skillDir}/SKILL.md`, content: skill.content })
+		for (const extra of skill.files ?? []) {
+			if (!isSafeSkillRelativePath(extra.relativePath)) {
+				throw new RangeError(
+					`Invalid relative file path '${extra.relativePath}' in G2 skill '${skill.name}'.`,
+				)
+			}
+			planned.push({
+				path: `${skillDir}/${extra.relativePath}`,
+				content: extra.content,
+			})
+		}
+	}
+	return planned
+}
+
+/**
+ * Materializes skills as real files (never symlinks) outside `/workspace` owned by `agent:agent`.
+ */
+export const materializeG2Skills = (
+	sandbox: Sandbox,
+	harness: G2NativeHarness,
+	skills: ReadonlyArray<G2SkillSource>,
+): Effect.Effect<string, SandboxError> =>
+	Effect.gen(function* () {
+		const root = g2SkillDirectory(harness)
+		const files = planG2SkillFiles(harness, skills)
+		yield* sandbox.exec(["rm", "-rf", "--", root])
+		yield* sandbox.exec(["mkdir", "-p", "--", root])
+		for (const file of files) {
+			yield* sandbox.writeFile(file.path, file.content)
+		}
+		yield* sandbox.exec(["chown", "-R", `${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
+		return root
+	})
+
+export interface G2PromptAppendOptions {
+	readonly harness: G2NativeHarness
+	readonly agentSystem?: string | null
+	readonly systemContext?: string | null
+	readonly hasMemoryTools?: boolean
+	readonly hasFileTools?: boolean
+}
+
+/**
+ * Builds the native system-prompt append string for a G2 harness without overwriting repository
+ * instruction files (`CLAUDE.md`, `AGENTS.md`).
+ */
+export const buildG2PromptAppend = (options: G2PromptAppendOptions): string => {
+	const parts: Array<string> = []
+	if (typeof options.agentSystem === "string" && options.agentSystem.trim() !== "") {
+		parts.push(options.agentSystem.trim())
+	}
+	if (typeof options.systemContext === "string" && options.systemContext.trim() !== "") {
+		parts.push(options.systemContext.trim())
+	}
+	const runtimeNotes: Array<string> = [
+		`Workspace root is ${G2_WORKSPACE_DIR}. Preserve repository instruction files (such as CLAUDE.md and AGENTS.md) when present.`,
+	]
+	if (options.hasMemoryTools === true) {
+		runtimeNotes.push(
+			"Use the Checkfu MCP memory tools (`memory_read`, `memory_write`, `memory_list`, `memory_delete`) for persistent Agent Memory.",
+		)
+	}
+	if (options.hasFileTools === true) {
+		runtimeNotes.push(
+			"Use the Checkfu MCP file tools (`read_upload`, `read_artifact`, `copy_upload_to_workspace`) to inspect or copy Session uploads and artifacts into the workspace.",
+		)
+	}
+	parts.push(runtimeNotes.join(" "))
+	return parts.join("\n\n")
+}
