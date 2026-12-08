@@ -41,7 +41,7 @@ const unreadable = (name: string, why: string) =>
 	)
 
 const IMPORT_REASONS = {
-	not_json: "it is not JSON",
+	not_json: "it is not valid JSON or YAML",
 	too_large: "it is too large",
 	too_deep: "it nests too deeply",
 	unsupported_version: "it is not an OpenAPI 3.0 or 3.1 document",
@@ -64,7 +64,11 @@ const documentText = (name: string, url: string) =>
 		const send = yield* OpenApiDocumentFetch
 		const response = yield* Effect.tryPromise({
 			try: (signal) =>
-				send(url, { headers: { accept: "application/json" }, redirect: "manual", signal }),
+				send(url, {
+					headers: { accept: "application/json, application/yaml, application/x-yaml, text/yaml" },
+					redirect: "manual",
+					signal,
+				}),
 			catch: () => null,
 		}).pipe(Effect.catch(() => unreadable(name, "it could not be reached")))
 		if (!response.ok) {

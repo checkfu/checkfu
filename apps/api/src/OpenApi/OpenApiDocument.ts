@@ -1,3 +1,4 @@
+import { parseYamlMapping } from "@checkfu/authoring/yaml"
 import { truncateText } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as JsonPointer from "effect/JsonPointer"
@@ -100,6 +101,18 @@ export const walkKeywordObjects = (
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
+const documentValue = (input: string): Schema.Json => {
+	try {
+		return decodeJson(input)
+	} catch {
+		const mapping = parseYamlMapping(input)
+		if (!Object.hasOwn(mapping, "openapi") && !Object.hasOwn(mapping, "swagger")) {
+			throw new Error("A YAML API document needs a version field.")
+		}
+		return mapping
+	}
+}
+
 const parse = (
 	input: string | Schema.JsonObject,
 	limits: OpenApiLimits,
@@ -116,9 +129,12 @@ const parse = (
 		)
 	}
 	return Effect.try({
-		try: () => decodeJson(input),
+		try: () => documentValue(input),
 		catch: () =>
-			new OpenApiImportError({ reason: "not_json", message: "The document is not valid JSON." }),
+			new OpenApiImportError({
+				reason: "not_json",
+				message: "The document is not valid JSON or YAML.",
+			}),
 	})
 }
 

@@ -15,7 +15,20 @@ export const OpenApiSourceFields = Schema.Struct({
 
 const systemError = "Operations could not be previewed. Try again."
 const decode = Schema.decodeUnknownSync(OpenApiPreview)
-const readDocument = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const readJsonDocument = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+
+const readDocument = async (text: string): Promise<Schema.JsonObject> => {
+	const json = readJsonDocument(text)
+	if (json._tag === "Some") {
+		return json.value
+	}
+	try {
+		const { parseYamlMapping } = await import("@checkfu/authoring/yaml")
+		return parseYamlMapping(text)
+	} catch {
+		throw new Error("Enter an OpenAPI document in JSON or YAML.")
+	}
+}
 
 const loadPreview = async (
 	{ name, source, address, json, base, operationIds }: typeof OpenApiSourceFields.Type,
@@ -28,16 +41,11 @@ const loadPreview = async (
 		.split(",")
 		.map((id) => id.trim())
 		.filter(Boolean)
-	const document = source === "json" ? readDocument(json) : undefined
-	if (document?._tag === "None") {
-		throw new Error("Enter a JSON OpenAPI document.")
-	}
+	const document = source === "json" ? await readDocument(json) : undefined
 	const body = JSON.stringify({
 		type: "openapi_toolset",
 		name: name.trim(),
-		...(document?._tag === "Some"
-			? { document: document.value }
-			: { document_url: address.trim() }),
+		...(document === undefined ? { document_url: address.trim() } : { document }),
 		...(base.trim() === "" ? {} : { base_url: base.trim() }),
 		...(operations.length === 0 ? {} : { include: { operations } }),
 	})
