@@ -362,10 +362,10 @@ export const makeSessionAutomations = Effect.gen(function* () {
 								return refused("The follow-up workflow could not be saved.")
 						}
 					}),
-					Effect.tap((state) =>
+					Effect.flatMap((state) =>
 						Effect.gen(function* () {
 							if (state.awaiting_session_receipt !== true || custody === null) {
-								return
+								return state
 							}
 							if (state.status === "archived") {
 								return yield* refused("The follow-up Session is no longer available.")
@@ -397,6 +397,7 @@ export const makeSessionAutomations = Effect.gen(function* () {
 										Effect.fail(refused("The follow-up Session is no longer available.")),
 									),
 								)
+							return yield* read
 						}),
 					),
 					Effect.map(({ status }) => ({ id: automation_id, session_id: sessionId, status })),

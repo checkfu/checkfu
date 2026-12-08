@@ -62,6 +62,7 @@ import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/Ad
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	ConfirmSessionAutomation,
@@ -290,12 +291,21 @@ it(
 			(apiFetch) =>
 				Effect.gen(function* () {
 					const custodyAttempts: Array<SessionAutomationOwner> = []
+					const automations = yield* Automation
 					const responds = yield* makeSessionAutomationMcp.pipe(
 						Effect.provideService(SessionAutomationCustody, {
 							confirm: (owner) =>
-								Effect.sync(() => {
+								Effect.gen(function* () {
 									custodyAttempts.push(owner)
-									return custodyAttempts.length === 1 ? "unavailable" : "confirmed"
+									if (custodyAttempts.length === 1) {
+										return "unavailable" as const
+									}
+									if (custodyAttempts.length === 2) {
+										yield* automations
+											.send(new PauseAutomation({ automation_id: owner.automationId }))
+											.pipe(Effect.orDie)
+									}
+									return "confirmed" as const
 								}),
 							close: () => Effect.void,
 						}),
@@ -532,6 +542,7 @@ it(
 					expect(custodyAttempts).toEqual([premature])
 					const created = yield* invoke(first, "create_follow_up", definition("first"))
 					expect(created.isError, created.content[0].text).toBe(false)
+					expect(created.content[0].text).toContain('"status":"paused"')
 					const { id } = followUpIdOf(created.content[0].text)
 					const repeated = yield* invoke(first, "create_follow_up", definition("first"))
 					expect(repeated.isError).toBe(false)
@@ -609,7 +620,7 @@ it(
 					expect(automation.body).toMatchObject({
 						creator_session_id: first.id,
 						agent: null,
-						status: "active",
+						status: "paused",
 					})
 					const archived = yield* invoke(first, "archive_follow_up", { automation_id: id })
 					expect(archived.isError, archived.content[0].text).toBe(false)
