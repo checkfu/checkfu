@@ -11,7 +11,11 @@ import { AutomationStoredOutputsChanged } from "../effect-ui/AutomationCache.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
-const selector = { run: Schema.String, position: PositiveInt }
+const selector = {
+	run: Schema.String,
+	position: PositiveInt,
+	branchId: Schema.optionalKey(Schema.String),
+}
 const StepOutput = Schema.Struct({ output: Schema.Json })
 const Message = UiSchema.TaggedEnum({ Open: { open: Schema.Boolean } })
 const size = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
@@ -24,12 +28,13 @@ class ReadStepOutput extends Query.Service<ReadStepOutput>()("dashboard/ReadAuto
 	error: CollectionError,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ run, position }) =>
+	static readonly layer = this.toLayer(({ run, position, branchId }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const scope = await readAutomationScope(signal)
 				return scopedAutomationClient(scope)("automationRuns.stepOutput", {
 					path: { automation_run_id: run, position },
+					...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
 					signal,
 				})
 			},
@@ -47,7 +52,8 @@ export const AutomationRunStoredOutput = Html.component({
 	queries: {
 		output: {
 			query: ReadStepOutput,
-			args: ({ model, props: { run, position } }) => (model ? { run, position } : undefined),
+			args: ({ model, props: { run, position, branchId } }) =>
+				model ? { run, position, ...(branchId === undefined ? {} : { branchId }) } : undefined,
 			dropPrevious: true,
 		},
 	},

@@ -434,6 +434,13 @@ const targetsOf = (
 	return Object.values(node.then ?? {})
 }
 
+const inlineBranchesOf = (node: typeof AutomationNode.Encoded) =>
+	node.type === "parallel"
+		? Object.entries(node.branches).flatMap(([name, branch]) =>
+				"start" in branch ? [{ name, start: branch.start }] : [],
+			)
+		: []
+
 const argumentTemplates = (value: Json): ReadonlyArray<string> => {
 	if (typeof value === "string") {
 		return [value]
@@ -499,7 +506,7 @@ export function workflowRecoveryPoint(
 		reached.add(id)
 		const next = graph.nodes[id]
 		if (next !== undefined) {
-			pending.push(...targetsOf(next))
+			pending.push(...targetsOf(next), ...inlineBranchesOf(next).map(({ start }) => start))
 		}
 	}
 	return { node: failed.node, position: steps.length }
@@ -537,7 +544,9 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 		return argumentTemplates(node.input ?? null)
 	}
 	if (node.type === "parallel") {
-		return Object.values(node.branches).flatMap(({ input }) => argumentTemplates(input ?? null))
+		return Object.values(node.branches).flatMap((branch) =>
+			"start" in branch ? [] : argumentTemplates(branch.input ?? null),
+		)
 	}
 	if (node.type === "tool") {
 		return argumentTemplates(node.arguments)
@@ -887,7 +896,8 @@ const graphOrder = (graph: typeof AutomationGraph.Encoded) => {
 		}
 		reached.add(id)
 		open.add(id)
-		for (const target of targetsOf(node, false)) {
+		const targets = [...targetsOf(node, false), ...inlineBranchesOf(node).map(({ start }) => start)]
+		for (const target of targets) {
 			if (target !== null) {
 				visit(target)
 			}
@@ -901,23 +911,29 @@ const graphOrder = (graph: typeof AutomationGraph.Encoded) => {
 
 const previousNodes = (graph: typeof AutomationGraph.Encoded, order: ReadonlyArray<string>) => {
 	const paths = new Map<string, ReadonlySet<string>>([[graph.start, new Set()]])
+	const reach = (target: string, through: ReadonlySet<string>) => {
+		const previous = paths.get(target)
+		paths.set(
+			target,
+			previous === undefined
+				? through
+				: new Set([...previous].filter((ancestor) => through.has(ancestor))),
+		)
+	}
 	for (const id of order) {
 		const node = graph.nodes[id]
 		if (node === undefined) {
 			continue
 		}
-		const through = new Set([...(paths.get(id) ?? []), id])
+		const prior = paths.get(id) ?? new Set<string>()
+		const through = new Set([...prior, id])
 		for (const target of targetsOf(node, false)) {
-			if (target === null) {
-				continue
+			if (target !== null) {
+				reach(target, through)
 			}
-			const previous = paths.get(target)
-			paths.set(
-				target,
-				previous === undefined
-					? through
-					: new Set([...previous].filter((ancestor) => through.has(ancestor))),
-			)
+		}
+		for (const { start } of inlineBranchesOf(node)) {
+			reach(start, prior)
 		}
 	}
 	return paths
@@ -929,6 +945,49 @@ export const workflowInputsBefore = (
 ): ReadonlyArray<string> => {
 	const { order, reached, cyclic } = graphOrder(graph)
 	return cyclic || !reached.has(node) ? [] : [...(previousNodes(graph, order).get(node) ?? [])]
+}
+
+const serialRegion = (graph: AutomationGraph, start: string) => {
+	const members = new Set<string>()
+	const pending = [start]
+	for (const id of pending) {
+		const node = graph.nodes[id]
+		if (members.has(id) || node === undefined) {
+			continue
+		}
+		members.add(id)
+		for (const target of targetsOf(node, false)) {
+			if (target !== null) {
+				pending.push(target)
+			}
+		}
+	}
+	return members
+}
+
+const inlineOwnership = (graph: AutomationGraph) => {
+	const branches = Object.entries(graph.nodes).flatMap(([fork, node]) =>
+		inlineBranchesOf(node).map(({ name, start }) => ({ fork, name, start })),
+	)
+	const scopes = new Map<string, string>()
+	const problems: Array<string> = []
+	if (branches.length === 0) {
+		return { scopes, problems }
+	}
+	const root = serialRegion(graph, graph.start)
+	const owned = branches.map((branch) => ({
+		...branch,
+		members: serialRegion(graph, branch.start),
+	}))
+	for (const branch of owned) {
+		for (const id of branch.members) {
+			if (root.has(id) || owned.some((other) => other !== branch && other.members.has(id))) {
+				problems.push(`${branch.fork}: branch "${branch.name}" cannot share node "${id}".`)
+			}
+			scopes.set(id, `${branch.fork}/${branch.name}`)
+		}
+	}
+	return { scopes, problems }
 }
 
 const unavailableReferences = (
@@ -1011,7 +1070,10 @@ export const graphProblems = (
 		problems.push(`start names "${graph.start}", which is not a node.`)
 	}
 	for (const [id, node] of Object.entries(graph.nodes)) {
-		for (const target of targetsOf(node)) {
+		for (const target of [
+			...targetsOf(node),
+			...inlineBranchesOf(node).map(({ start }) => start),
+		]) {
 			if (target !== null && !Object.hasOwn(graph.nodes, target)) {
 				problems.push(`${id}: "${target}" is not a node.`)
 			}
@@ -1051,6 +1113,10 @@ export const graphProblems = (
 	if (unreachable.length > 0) {
 		return unreachable.map((id) => `${id}: nothing leads to this node.`)
 	}
+	const ownership = inlineOwnership(graph)
+	if (ownership.problems.length > 0) {
+		return ownership.problems
+	}
 	const agents = ids.filter((id) => graph.nodes[id]?.type === "agent")
 	const paths = previousNodes(graph, order)
 	for (const [id, node] of Object.entries(graph.nodes)) {
@@ -1060,6 +1126,7 @@ export const graphProblems = (
 			if (
 				edge?.target === undefined ||
 				edge.target === null ||
+				ownership.scopes.get(edge.target) !== ownership.scopes.get(id) ||
 				(edge.target !== id && !prior.has(edge.target))
 			) {
 				problems.push(
@@ -1289,8 +1356,33 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 	}
 }
 
+export interface InlineWorkflowBranch {
+	readonly activity: string
+	readonly name: string
+	readonly start: string
+	readonly position: number
+	readonly branch: number
+	readonly expected: number
+}
+
+type WorkflowBranchJoin<R> = Effect.Effect<
+	{
+		readonly join: Effect.Effect<Json, JudgmentFailure, R>
+		readonly branch_id?: string
+	},
+	JudgmentFailure,
+	R
+>
+
+type BranchExit = "out" | "error"
+type ParallelFailure = JudgmentFailure & {
+	readonly branch_exits: Readonly<Record<string, BranchExit>>
+	readonly branch_runs?: Readonly<Record<string, string>>
+}
+
 export interface AutomationEffects<R> {
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+	readonly reserveSteps?: (activity: string, count: number) => Effect.Effect<boolean, never, R>
 	readonly resource?: (
 		id: string,
 		step: string,
@@ -1343,7 +1435,12 @@ export interface AutomationEffects<R> {
 		request: RenderedAutomationChild,
 		position: number,
 		mode?: "iterate" | { readonly branch: number },
-	) => Effect.Effect<{ readonly join: Effect.Effect<Json, JudgmentFailure, R> }, JudgmentFailure, R>
+	) => WorkflowBranchJoin<R>
+	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
+	readonly finishInlineFork?: (
+		position: number,
+		exits: ReadonlyArray<BranchExit>,
+	) => Effect.Effect<void, JudgmentFailure, R>
 }
 
 const mapArgument = (value: Json, render: (text: string) => Json): Json => {
@@ -1767,7 +1864,7 @@ const runEach = <R>(
 		} satisfies WorkflowActionResult
 	})
 
-const runParallelChildren = <R>(
+const runParallelBranches = <R>(
 	id: string,
 	node: Extract<AutomationNode, { readonly type: "parallel" }>,
 	context: AutomationTriggerContext,
@@ -1776,11 +1873,22 @@ const runParallelChildren = <R>(
 	position: number,
 ) =>
 	Effect.gen(function* () {
-		// Admit branches in declaration order. Every admitted child can run before the join waits.
-		const started = yield* Effect.forEach(Object.entries(node.branches), ([name, branch], index) =>
+		// Admit branches in declaration order before waiting for any of them.
+		const declared = Object.entries(node.branches)
+		const started = yield* Effect.forEach(declared, ([name, branch], index) =>
 			Effect.result(
-				startChildAction(id, branch, context, steps, effects, position, { branch: index + 1 }) ??
-					Effect.fail(unavailableAction),
+				"start" in branch
+					? (effects.inlineBranch?.({
+							activity: id,
+							name,
+							start: branch.start,
+							position,
+							branch: index + 1,
+							expected: declared.length,
+						}) ?? Effect.fail(unavailableAction))
+					: (startChildAction(id, branch, context, steps, effects, position, {
+							branch: index + 1,
+						}) ?? Effect.fail(unavailableAction)),
 			).pipe(Effect.map((result) => ({ name, result }))),
 		)
 		const branches = yield* Effect.forEach(
@@ -1797,12 +1905,32 @@ const runParallelChildren = <R>(
 				Result.isFailure(result) ? ("error" as const) : ("out" as const),
 			]),
 		)
+		const branchRuns = started.flatMap(({ name, result }) =>
+			Result.isSuccess(result) && result.success.branch_id !== undefined
+				? [[name, result.success.branch_id] as const]
+				: [],
+		)
+		const trace = {
+			branch_exits,
+			...(branchRuns.length === 0 ? {} : { branch_runs: Object.fromEntries(branchRuns) }),
+		}
+		if (
+			declared.some(([, branch]) => "start" in branch) &&
+			effects.finishInlineFork !== undefined
+		) {
+			const exits = branches.map(({ result }): BranchExit =>
+				Result.isFailure(result) ? "error" : "out",
+			)
+			yield* effects
+				.finishInlineFork(position, exits)
+				.pipe(Effect.mapError((failure) => ({ ...failure, ...trace })))
+		}
 		const outputs: ReadonlyArray<readonly [string, Json]> = branches.flatMap(({ name, result }) =>
 			Result.isFailure(result) ? [] : [[name, result.success]],
 		)
 		const failed = branches.find(({ result }) => Result.isFailure(result))?.result
 		if (failed !== undefined && Result.isFailure(failed)) {
-			return yield* Effect.fail({ ...failed.failure, branch_exits })
+			return yield* Effect.fail({ ...failed.failure, ...trace })
 		}
 		const output = Object.fromEntries(outputs)
 		if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
@@ -1810,16 +1938,16 @@ const runParallelChildren = <R>(
 				error_type: "workflow_parallel_output_too_large",
 				message: `The combined branch results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
 				unrecoverable: false,
-				branch_exits,
+				...trace,
 			})
 		}
 		const storage = yield* Effect.result(effects.storeOutput?.(id, output) ?? Effect.undefined)
 		if (Result.isFailure(storage)) {
-			return yield* Effect.fail({ ...storage.failure, branch_exits })
+			return yield* Effect.fail({ ...storage.failure, ...trace })
 		}
 		return {
 			output,
-			branch_exits,
+			...trace,
 			...(storage.success === undefined ? {} : { stored_output: storage.success }),
 		}
 	})
@@ -1886,15 +2014,31 @@ export const walkGraph = <R>(
 	liveEffects?: AutomationEffects<R>,
 	waitForTerminalAgent = false,
 	previewCode?: WorkflowCodePreview<R>,
-	stepPreview?: { readonly node: string; readonly inputs: ReadonlyArray<AutomationRunStep> },
+	inherited?: { readonly node?: string; readonly inputs: ReadonlyArray<AutomationRunStep> },
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
-		const effects = stepPreview === undefined ? liveEffects : undefined
+		const previewNode = inherited?.node
+		const effects = previewNode === undefined ? liveEffects : undefined
+		const sharedStepBudget =
+			inherited !== undefined ||
+			Object.values(graph.nodes).some((node) => inlineBranchesOf(node).length > 0)
+		const reserveSteps = (activity: string, count: number) =>
+			!sharedStepBudget || count === 0
+				? Effect.succeed(true)
+				: (effects?.reserveSteps?.(activity, count) ?? Effect.succeed(true))
+		const stepLimit = {
+			error_type: "workflow_step_limit",
+			message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
+			unrecoverable: false,
+		}
 		let loadedContext: AutomationTriggerContext | undefined
 		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
-		const inputs: Array<AutomationRunStep> = [...(stepPreview?.inputs ?? effects?.priorSteps ?? [])]
-		let at: string | null = stepPreview?.node ?? graph.start
+		const inputs: Array<AutomationRunStep> = [
+			...(effects?.priorSteps ?? []),
+			...(inherited?.inputs ?? []),
+		]
+		let at: string | null = previewNode ?? graph.start
 		let spent = 0
 		let startedAt = 0
 		let visit = 1
@@ -1929,7 +2073,7 @@ export const walkGraph = <R>(
 		while (
 			at !== null &&
 			spent < MAX_AUTOMATION_RUN_STEPS &&
-			(stepPreview === undefined || steps.length === 0)
+			(previewNode === undefined || steps.length === 0)
 		) {
 			spent += 1
 			const id: string = at
@@ -1949,6 +2093,9 @@ export const walkGraph = <R>(
 				}
 				if (started.stop === "timed_out") {
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
+				}
+				if (!(yield* reserveSteps(activity, 1))) {
+					return { kind: "failed", steps, ...stepLimit } satisfies GraphOutcome
 				}
 				startedAt = started.at
 			}
@@ -2231,12 +2378,11 @@ export const walkGraph = <R>(
 						message: `The items reference must resolve to a list of at most ${maxItems} items.`,
 						unrecoverable: false,
 					}
-				} else if (spent + items.length > MAX_AUTOMATION_RUN_STEPS) {
-					failure = {
-						error_type: "workflow_step_limit",
-						message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
-						unrecoverable: false,
-					}
+				} else if (
+					spent + items.length > MAX_AUTOMATION_RUN_STEPS ||
+					!(yield* reserveSteps(`${activity}/items`, items.length))
+				) {
+					failure = stepLimit
 				} else if (effects === undefined && items.length > 0) {
 					yield* append({ node: id, type: "each", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
@@ -2299,19 +2445,16 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const branchCount = Object.keys(node.branches).length
-				const enoughSteps = spent + branchCount <= MAX_AUTOMATION_RUN_STEPS
+				const enoughSteps =
+					spent + branchCount <= MAX_AUTOMATION_RUN_STEPS &&
+					(yield* reserveSteps(`${activity}/branches`, branchCount))
 				if (enoughSteps) {
 					spent += branchCount
 				}
 				const result = yield* Effect.result(
 					!enoughSteps
-						? Effect.fail({
-								error_type: "workflow_step_limit",
-								message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
-								unrecoverable: false,
-								branch_exits: {},
-							})
-						: runParallelChildren(activity, node, context(), inputs, effects, steps.length + 1),
+						? Effect.fail<ParallelFailure>({ ...stepLimit, branch_exits: {} })
+						: runParallelBranches(activity, node, context(), inputs, effects, steps.length + 1),
 				)
 				if (Result.isSuccess(result)) {
 					yield* appendOutput(
@@ -2320,12 +2463,13 @@ export const walkGraph = <R>(
 					)
 					at = node.then.out
 				} else {
-					const { branch_exits, ...failure } = result.failure
+					const { branch_exits, branch_runs, ...failure } = result.failure
 					yield* append({
 						node: id,
 						type: "parallel",
 						exit: "error",
 						branch_exits,
+						...(branch_runs === undefined ? {} : { branch_runs }),
 						error: { type: failure.error_type, message: failure.message },
 					})
 					if (node.then.error === null) {
@@ -2370,7 +2514,7 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
-				if (stepPreview !== undefined && node.guard !== undefined) {
+				if (previewNode !== undefined && node.guard !== undefined) {
 					yield* append({ node: id, type: node.type, exit: null })
 					return {
 						kind: "waiting",
@@ -2463,7 +2607,7 @@ export const walkGraph = <R>(
 				at = route.target
 				continue
 			}
-			if (stepPreview !== undefined) {
+			if (previewNode !== undefined) {
 				yield* append({ node: id, type: "decide", exit: null })
 				return { kind: "waiting", steps } satisfies GraphOutcome
 			}
@@ -2501,18 +2645,12 @@ export const walkGraph = <R>(
 			})
 			at = route.target
 		}
-		if (stepPreview !== undefined && steps.length === 1) {
+		if (previewNode !== undefined && steps.length === 1) {
 			return { kind: "completed", steps } satisfies GraphOutcome
 		}
 		if (at !== null) {
 			if (spent >= MAX_AUTOMATION_RUN_STEPS) {
-				return {
-					kind: "failed",
-					steps,
-					error_type: "workflow_step_limit",
-					message: `The workflow can run at most ${MAX_AUTOMATION_RUN_STEPS} steps.`,
-					unrecoverable: false,
-				} satisfies GraphOutcome
+				return { kind: "failed", steps, ...stepLimit } satisfies GraphOutcome
 			}
 			return {
 				kind: "failed",

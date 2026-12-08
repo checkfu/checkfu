@@ -85,6 +85,7 @@ const ApprovalAnswer = Schema.Struct({
 	runId: Schema.String,
 	node: Schema.String,
 	visit: Schema.optionalKey(Schema.Int),
+	branchId: Schema.optionalKey(Schema.String),
 	resolution: Schema.Literals(["approved", "declined"]),
 })
 const ApprovalResponse = Schema.Struct({ error: Schema.NullOr(CollectionError) })
@@ -128,11 +129,21 @@ const firstTurnNeedsUpdate = (run: Pick<AutomationRunRow, "status" | "first_turn
 const runNeedsRefresh = (run: AutomationRunRow | undefined) =>
 	run?.status === "queued" || run?.status === "running" || run?.status === "waiting"
 
-const approvalWait = (run: AutomationRunRow | undefined) =>
-	run?.status === "waiting" && run.wait?.kind === "approval" ? run.wait : undefined
+type ApprovalWait = NonNullable<AutomationRunRow["wait"]> & { readonly branch_id?: string }
 
-const sameVisit = (answer: typeof ApprovalAnswer.Type, wait: ReturnType<typeof approvalWait>) =>
-	wait !== undefined && answer.node === wait.node && (answer.visit ?? 1) === (wait.visit ?? 1)
+const approvalWaits = (run: AutomationRunRow | undefined): ReadonlyArray<ApprovalWait> =>
+	run?.status === "waiting"
+		? [
+				...(run.wait?.kind === "approval" ? [run.wait] : []),
+				...(run.branch_waits?.filter(({ kind }) => kind === "approval") ?? []),
+			]
+		: []
+
+const sameVisit = (answer: typeof ApprovalAnswer.Type, wait: ApprovalWait | undefined) =>
+	wait !== undefined &&
+	answer.node === wait.node &&
+	(answer.visit ?? 1) === (wait.visit ?? 1) &&
+	answer.branchId === wait.branch_id
 
 const FocusApprovalReceipt = Mount.make(
 	"AutomationRun.FocusApprovalReceipt",
@@ -228,11 +239,11 @@ class AnswerRunApproval extends Command.Service<AnswerRunApproval>()(
 		invalidates: () => [AutomationRunsChanged],
 	},
 ) {
-	static readonly layer = this.toLayer(({ runId, node, visit, resolution }) =>
+	static readonly layer = this.toLayer(({ runId, node, visit, branchId, resolution }) =>
 		Effect.promise(async () => {
 			try {
 				const { workflowApi } = await import("../workflow-api.ts")
-				await workflowApi.resolveApproval(runId, node, resolution, visit)
+				await workflowApi.resolveApproval(runId, node, resolution, visit, branchId)
 				return Message.ApprovalFinished({ runId, error: null })
 			} catch (error) {
 				return Message.ApprovalFinished({ runId, error: collectionError(error) })
@@ -353,18 +364,25 @@ export const AutomationRun = Html.component({
 					? $.model
 					: $.run(ReloadRunToolOutcome.make(outcome))
 			},
-			AnswerApproval: ($, { runId, node, visit, resolution }) => {
-				const answer = { runId, node, resolution, ...(visit === undefined ? {} : { visit }) }
+			AnswerApproval: ($, { runId, node, visit, branchId, resolution }) => {
+				const answer = {
+					runId,
+					node,
+					resolution,
+					...(visit === undefined ? {} : { visit }),
+					...(branchId === undefined ? {} : { branchId }),
+				}
 				const run = valueOf($.queries.run)
 				const prior = $.model.approval
+				const wait = approvalWaits(run).find((candidate) => sameVisit(answer, candidate))
 				if (
 					run?.id !== runId ||
 					run.automation_id !== $.props.id ||
 					run.run !== readAutomationRunNumber($.props.run) ||
-					!sameVisit(answer, approvalWait(run)) ||
+					wait === undefined ||
 					(prior?.answer.runId === runId &&
 						(prior.response === null ||
-							(prior.response.error === null && sameVisit(prior.answer, approvalWait(run)))))
+							(prior.response.error === null && sameVisit(prior.answer, wait))))
 				) {
 					return $.model
 				}
@@ -458,20 +476,16 @@ export const AutomationRun = Html.component({
 						})
 					: undefined
 			const time = (at: string) => h.time.attr("datetime", at).children(firingLabel(at, zone))
-			const waiting = approvalWait(run)
+			const waiting = approvalWaits(run)
 			const answer = approval !== null && approval.answer.runId === run?.id ? approval : null
 			const approvalPanel = () => {
-				if (run === undefined || (waiting === undefined && answer === null)) {
+				if (run === undefined || (waiting.length === 0 && answer === null)) {
 					return null
 				}
 				const recorded = answer?.response?.error === null
 				const submitting = answer !== null && answer.response === null
 				const error = answer?.response?.error
-				const controls = waiting !== undefined && !(recorded && sameVisit(answer.answer, waiting))
-				const decide = (
-					wait: NonNullable<typeof waiting>,
-					resolution: typeof ApprovalAnswer.Type.resolution,
-				) =>
+				const decide = (wait: ApprovalWait, resolution: typeof ApprovalAnswer.Type.resolution) =>
 					Button(h, { size: "sm", variant: resolution === "approved" ? "default" : "outline" })
 						.disabled(submitting || problem !== undefined)
 						.on(
@@ -480,6 +494,7 @@ export const AutomationRun = Html.component({
 								runId: run.id,
 								node: wait.node,
 								...(wait.visit === undefined ? {} : { visit: wait.visit }),
+								...(wait.branch_id === undefined ? {} : { branchId: wait.branch_id }),
 								resolution,
 							}),
 						)
@@ -506,21 +521,23 @@ export const AutomationRun = Html.component({
 										? link(hrefWith("/sign-in", signInSearch(runHref(run.run))), "Sign in")
 										: null,
 								]),
-						controls
-							? [
-									waiting.message === null ? null : h.p.children(waiting.message),
+						...waiting
+							.filter((wait) => !(recorded && sameVisit(answer.answer, wait)))
+							.map((wait) =>
+								h.div.children(
+									wait.message === null ? null : h.p.children(wait.message),
 									h.p
 										.attrs(sx(ui.controlHint))
 										.children(
-											`Step ${waiting.node}${waiting.visit === undefined ? "" : ` · Visit ${waiting.visit}`} · Expires `,
-											time(waiting.expires_at),
+											`Step ${wait.node}${wait.visit === undefined ? "" : ` · Visit ${wait.visit}`} · Expires `,
+											time(wait.expires_at),
 										),
 									h.div
 										.attrs(sx(styles.status))
-										.children(decide(waiting, "approved"), decide(waiting, "declined")),
-									submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
-								]
-							: null,
+										.children(decide(wait, "approved"), decide(wait, "declined")),
+								),
+							),
+						submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
 					)
 			}
 			return h.div.attrs(sx(styles.stack)).children(
@@ -759,7 +776,7 @@ export const AutomationRun = Html.component({
 															.children(link(issueTurn, `Turn ${issue.turn}`), ` · ${issue.reason}`)
 													: null,
 											])),
-									...(run.wait === undefined || waiting !== undefined
+									...(run.wait === undefined || run.wait.kind === "approval"
 										? []
 										: Description(h, "Waiting step", [
 												`${run.wait.node} (${run.wait.kind})`,

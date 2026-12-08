@@ -6,9 +6,15 @@ const resolveApproval = async (
 	node: string,
 	resolution: "approved" | "declined",
 	visit?: number,
+	branchId?: string,
 ): Promise<void> => {
 	const path = { automation_run_id }
-	const body = { node, resolution, ...(visit === undefined ? {} : { visit }) }
+	const body = {
+		node,
+		resolution,
+		...(visit === undefined ? {} : { visit }),
+		...(branchId === undefined ? {} : { branch_id: branchId }),
+	}
 	const submit = (signal?: AbortSignal) =>
 		apiRequest("automationRuns.resolveApproval", { path, body, ...withSignal(signal) })
 	try {
@@ -29,11 +35,11 @@ const resolveApproval = async (
 			try {
 				const run = await apiRequest("automationRuns.retrieve", {
 					path,
+					...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
 					signal,
 				})
-				const step = run.steps.find(
-					(step) => step.node === node && (step.visit ?? 1) === (visit ?? 1),
-				)
+				const steps = branchId === undefined ? run.steps : (run.branch_steps?.steps ?? [])
+				const step = steps.find((step) => step.node === node && (step.visit ?? 1) === (visit ?? 1))
 				const outcome = (step?.type === "approve" ? step.exit : step?.guard?.approval) ?? null
 				if (outcome === resolution) {
 					return

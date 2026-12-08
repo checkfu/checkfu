@@ -85,6 +85,7 @@ export interface ListingFilter {
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
 	readonly run_status?: AutomationRunStatus
+	readonly run_statuses?: readonly [AutomationRunStatus, ...Array<AutomationRunStatus>]
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 	readonly requires_action?: boolean
 }
@@ -222,6 +223,8 @@ export const makeListingStoreMemory = () => {
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
 						(filter.has_error === undefined || (row.run_has_error ?? false) === filter.has_error) &&
 						(filter.run_status === undefined || row.run_status === filter.run_status) &&
+						(filter.run_statuses === undefined ||
+							(row.run_status !== undefined && filter.run_statuses.includes(row.run_status))) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
 						(filter.statuses === undefined ||

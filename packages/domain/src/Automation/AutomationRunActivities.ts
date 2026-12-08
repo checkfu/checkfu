@@ -14,6 +14,7 @@ import { WorkflowResourceRefused, WorkflowResourceResult } from "./WorkflowResou
 import { WorkflowOutputRefused, WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
+import { GraphOutcomeCheckpoint } from "./Graph.ts"
 
 const JudgmentAnswer = Schema.Struct({
 	probabilities: Schema.Array(Schema.Finite),
@@ -119,9 +120,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	openWait: { name: "open-wait", success: Schema.Void },
 	openAgent: { name: "open-agent", success: AgentOpening },
 	openChild: { name: "open-child", success: Schema.NullOr(ResourceId) },
+	joinInlineFork: { name: "join-inline-fork", success: Schema.Boolean },
 	openExecution: { name: "open-execution", success: Schema.Boolean },
 	closeExecution: { name: "close-execution", success: AutomationExecutionStop },
 	startStep: { name: "start-step", success: AutomationStepStart },
+	reserveSteps: { name: "reserve-steps", success: Schema.Boolean },
 	finishStep: { name: "finish-step", success: AutomationRunStep },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	stopChild: { name: "stop-child", success: Schema.Void },
@@ -142,6 +145,13 @@ export const askDecision = <R>(
 
 export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute })
+
+export const reserveRunSteps = <R>(scope: string, execute: Effect.Effect<boolean, never, R>) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.reserveSteps,
+		name: `${AUTOMATION_RUN_ACTIVITIES.reserveSteps.name}/${scope}`,
+		execute,
+	})
 
 export const askWorkflowCriteria = <R>(
 	node: string,
@@ -175,6 +185,9 @@ export const automationWaitSignal = (node: string) =>
 
 export const automationCancelSignal = DurableDeferred.make("cancel-run", { success: Schema.Void })
 
+export const automationInlineBranchSignal = (activity: string) =>
+	DurableDeferred.make(`inline-branch/${activity}`, { success: GraphOutcomeCheckpoint })
+
 export const openRunExecution = <R>(execute: Effect.Effect<boolean, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openExecution, execute })
 
@@ -205,6 +218,16 @@ export const openWorkflowChild = <R>(
 	node: string,
 	execute: Effect.Effect<string | null, never, R>,
 ) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openChild, name: `open-child/${node}`, execute })
+
+export const joinInlineWorkflowFork = <R>(
+	position: number,
+	execute: Effect.Effect<boolean, never, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.joinInlineFork,
+		name: `join-inline-fork/${position}`,
+		execute,
+	})
 
 export const stopWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopChild, name: `stop-child/${node}`, execute })

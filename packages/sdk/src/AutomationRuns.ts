@@ -103,6 +103,9 @@ export const AutomationRunStep = Schema.Struct({
 	branch_exits: Schema.optionalKey(
 		Schema.Record(AutomationNodeId, Schema.Literals(["out", "error"])),
 	).annotate({ description: "Outcome by branch name after a parallel workflow step joins." }),
+	branch_runs: Schema.optionalKey(Schema.Record(AutomationNodeId, ResourceId)).annotate({
+		description: "Trace IDs for inline branches, indexed by branch name.",
+	}),
 	tool_calls: Schema.optionalKey(PositiveInt).annotate({
 		description:
 			"Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation.",

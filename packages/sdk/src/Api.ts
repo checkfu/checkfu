@@ -1344,7 +1344,7 @@ const automationGraphFields = {
 	}),
 	nodes: AutomationNodes.annotate({
 		description:
-			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 	}),
 }
 
@@ -2018,6 +2018,14 @@ export const AutomationRunFirstTurn = Schema.Struct({
 })
 export type AutomationRunFirstTurn = typeof AutomationRunFirstTurn.Type
 
+const AutomationRunWait = Schema.Struct({
+	node: AutomationNodeId,
+	kind: Schema.Literals(["delay", "approval", "signal"]),
+	visit: Schema.optionalKey(PositiveInt),
+	message: Schema.NullOr(Schema.String),
+	expires_at: Schema.DateTimeUtc,
+})
+
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -2050,14 +2058,12 @@ export const AutomationRunResource = Schema.Struct({
 		description:
 			"`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed.",
 	}),
-	wait: Schema.optionalKey(
-		Schema.Struct({
-			node: AutomationNodeId,
-			kind: Schema.Literals(["delay", "approval", "signal"]),
-			visit: Schema.optionalKey(PositiveInt),
-			message: Schema.NullOr(Schema.String),
-			expires_at: Schema.DateTimeUtc,
-		}),
+	wait: Schema.optionalKey(AutomationRunWait),
+	branch_waits: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ ...AutomationRunWait.fields, branch_id: ResourceId })),
+	),
+	branch_steps: Schema.optionalKey(
+		Schema.Struct({ branch_id: ResourceId, steps: Schema.Array(AutomationRunStep) }),
 	),
 	steps: Schema.Array(AutomationRunStep)
 		.annotate({
@@ -5336,13 +5342,14 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("getRunById", "/v1/automation_runs/:automation_run_id", {
 			params: { automation_run_id: ResourceId },
+			query: { branch_id: Schema.optionalKey(ResourceId) },
 			success: AutomationRunResource,
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve an automation run by ID")
 			.annotate(
 				OpenApi.Description,
-				"Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+				"Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -5369,6 +5376,7 @@ const Automations = HttpApiGroup.make("automations")
 					automation_run_id: ResourceId,
 					position: positiveIntegerFromString("Step position starting at 1"),
 				},
+				query: { branch_id: Schema.optionalKey(ResourceId) },
 				success: Schema.Struct({ output: Schema.Json }),
 				error: HandlerErrors,
 			},
@@ -5468,6 +5476,7 @@ const Automations = HttpApiGroup.make("automations")
 				node: AutomationNodeId,
 				resolution: Schema.Literals(["approved", "declined"]),
 				visit: Schema.optionalKey(PositiveInt),
+				branch_id: Schema.optionalKey(ResourceId),
 			}),
 			success: Schema.Struct({
 				run_id: ResourceId,
@@ -5557,6 +5566,7 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("getSignalToken", "/v1/automation_runs/:automation_run_id/signal_token", {
 			params: { automation_run_id: ResourceId },
+			query: { branch_id: Schema.optionalKey(ResourceId) },
 			success: Schema.Struct({
 				node: AutomationNodeId,
 				token: ResourceId,
@@ -5578,6 +5588,7 @@ const Automations = HttpApiGroup.make("automations")
 			payload: Schema.Struct({
 				node: AutomationNodeId,
 				visit: Schema.optionalKey(PositiveInt),
+				branch_id: Schema.optionalKey(ResourceId),
 				token: secretText([
 					{
 						accepts: (value) => value.length >= 1,
@@ -5612,6 +5623,7 @@ const Automations = HttpApiGroup.make("automations")
 			query: {
 				node: Schema.optionalKey(AutomationNodeId),
 				visit: Schema.optionalKey(positiveIntegerFromString("Workflow step visit")),
+				branch_id: Schema.optionalKey(ResourceId),
 			},
 			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("cancelled") }),
 			error: HandlerErrors,
