@@ -689,24 +689,8 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 }
 
 const options = { timeout: 720_000, tags: ["acceptance"] }
-const recipeGaps = new Map<string, string>([
-	["claude-code/Check CI", "Check CI: turn 1 exhausted its retries (native_harness_unavailable)"],
-	[
-		"claude-code/Proactivity",
-		"Proactivity: turn 1 exhausted its retries (native_harness_unavailable)",
-	],
-	["claude-code/Outcomes", "Outcomes: turn 1 exhausted its retries (native_harness_unavailable)"],
-	["claude-code/Dreaming", "Dreaming: turn 1 exhausted its retries (native_harness_unavailable)"],
-	[
-		"claude-code/Idle Session follow-up",
-		"Idle Session follow-up: turn 2 exhausted its retries (native_harness_unavailable)",
-	],
-])
-const unexpectedGapFailures: Array<unknown> = []
-
 for (const recipe of agentRecipes) {
-	const gapFor = (harness: AgentHarness) => recipeGaps.get(`${harness}/${recipe}`)
-	it.for(AGENT_HARNESSES.filter((harness) => gapFor(harness) === undefined))(
+	it.for(AGENT_HARNESSES)(
 		`runs ${recipe} with %s`,
 		{ ...options, retry: { count: 1, condition: (error) => error.name === "FirstReplyGap" } },
 		async (harness, { annotate }) => {
@@ -727,28 +711,4 @@ for (const recipe of agentRecipes) {
 			}
 		},
 	)
-
-	const withGap = AGENT_HARNESSES.filter((harness) => gapFor(harness) !== undefined)
-	if (withGap.length > 0) {
-		it.fails.for(withGap)(
-			`runs ${recipe} with %s (documented harness gap)`,
-			options,
-			async (harness) => {
-				try {
-					await recipeTest(harness, recipe)
-				} catch (error) {
-					if (isFirstReplyGap(error) && "message" in error && error.message === gapFor(harness)) {
-						throw error
-					}
-					unexpectedGapFailures.push(error)
-				}
-			},
-		)
-	}
 }
-
-afterAll(() => {
-	if (unexpectedGapFailures.length > 0) {
-		throw new AggregateError(unexpectedGapFailures, "Unexpected workflow recipe failures")
-	}
-})
