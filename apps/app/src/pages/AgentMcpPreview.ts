@@ -16,7 +16,7 @@ import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { mcpAccountSetupHref } from "../mcp-connectors.ts"
+import { mcpAccountSetupHref } from "../mcp-account-setup.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 import { ConnectionCheck } from "./ConnectionCheck.ts"
 

@@ -1,29 +1,25 @@
 import type { AgentCreateDraft, AgentCreateSubmission } from "./pages/AgentForm.ts"
+import { agentCreateDraftState } from "./agent-create-draft-state.ts"
 
-interface DraftEntry {
-	readonly scope: string
-	readonly ticket: number
-	draft: AgentCreateDraft | null
-	submission: AgentCreateSubmission | null
-}
-
-let current: DraftEntry | undefined
 let nextTicket = 0
 
 // The module belongs to the browser document. A verified owner scope is required
 // before a route can recover any earlier draft or pending create request.
 export function openAgentCreateDraft(scope: string) {
+	const current = agentCreateDraftState.current
 	const previous = current?.scope === scope ? current : undefined
-	current = {
+	const next = {
 		scope,
 		ticket: ++nextTicket,
 		draft: previous?.draft ?? null,
 		submission: previous?.submission ?? null,
 	}
-	return { ticket: current.ticket, draft: current.draft, submission: current.submission }
+	agentCreateDraftState.current = next
+	return { ticket: next.ticket, draft: next.draft, submission: next.submission }
 }
 
 export function rememberAgentCreateDraft(ticket: number, draft: AgentCreateDraft | null) {
+	const current = agentCreateDraftState.current
 	if (current?.ticket === ticket) {
 		current.draft = draft
 	}
@@ -34,6 +30,7 @@ export function rememberAgentCreateAttempt(
 	draft: AgentCreateDraft,
 	submission: AgentCreateSubmission,
 ) {
+	const current = agentCreateDraftState.current
 	if (current?.ticket === ticket) {
 		current.draft = draft
 		current.submission = submission
@@ -41,12 +38,14 @@ export function rememberAgentCreateAttempt(
 }
 
 export function settleAgentCreateAttempt(ticket: number, submission: AgentCreateSubmission | null) {
+	const current = agentCreateDraftState.current
 	if (current?.ticket === ticket) {
 		current.submission = submission
 	}
 }
 
 export function discardAgentCreateDraft(ticket: number) {
+	const current = agentCreateDraftState.current
 	if (current?.ticket === ticket) {
 		current.draft = null
 		current.submission = null
@@ -54,9 +53,6 @@ export function discardAgentCreateDraft(ticket: number) {
 }
 
 export function hasUnsavedAgentCreateDraft() {
+	const current = agentCreateDraftState.current
 	return current !== undefined && (current.draft !== null || current.submission !== null)
-}
-
-export function clearAgentCreateDraftOnSignOut() {
-	current = undefined
 }

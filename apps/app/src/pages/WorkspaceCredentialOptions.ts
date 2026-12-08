@@ -15,7 +15,7 @@ import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCr
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { credentialsFor } from "../effect-ui/workspace-bindings.ts"
-import { mcpAccountSetupHref } from "../mcp-connectors.ts"
+import { mcpAccountSetupHref } from "../mcp-account-setup.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 import type { ReviewTools } from "./WorkspaceCredentialFields.ts"
 import { machineChoices, workspaceMachine } from "./workspace-machine.ts"

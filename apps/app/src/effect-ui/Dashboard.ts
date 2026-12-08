@@ -9,7 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { clearAgentCreateDraftOnSignOut } from "../agent-create-draft.ts"
+import { clearAgentCreateDraftOnSignOut } from "../agent-create-draft-state.ts"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import {
