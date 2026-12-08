@@ -1,4 +1,4 @@
-import { AutomationToolNode, OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
+import { AutomationToolNode, OpenApiBaseUrl, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"
 import { font } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "effect/ui/html"
@@ -36,7 +36,8 @@ export const mcpDraftOf = (node: McpNode): McpDraft => ({
 	credential: { vault_id: node.vault_id, credential_id: node.credential_id },
 })
 
-const validUrl = Schema.is(OpenApiBaseUrl)
+const publicUrl = Schema.is(OpenApiBaseUrl)
+const validUrl = Schema.is(WorkflowToolUrl)
 const validNode = Schema.is(AutomationToolNode)
 const readArguments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 
@@ -69,7 +70,7 @@ export function workflowMcpFields<M>(
 ) {
 	const endpoint = draft.url.trim()
 	const credential = draft.credential
-	const canList = validUrl(endpoint) && credential !== null && !busy
+	const canList = publicUrl(endpoint) && credential !== null && !busy
 	const urlError = endpoint !== "" && !validUrl(endpoint)
 	const argsError = readArguments(draft.arguments)._tag === "None"
 	return [
@@ -77,7 +78,7 @@ export function workflowMcpFields<M>(
 			key: field,
 			props: {
 				field,
-				url: draft.url,
+				url: endpoint.startsWith("connection:") ? "" : draft.url,
 				busy,
 				fillExactUrl: true,
 				...(credential === null ? {} : { credential }),
@@ -102,8 +103,8 @@ export function workflowMcpFields<M>(
 			{
 				id: `${field}-url`,
 				label: "MCP server URL",
-				description: "Choose an MCP credential to fill the server URL, or enter it here.",
-				...(urlError ? { error: "Enter a public HTTPS address without a query or fragment." } : {}),
+				description: "Enter an HTTPS URL or a named connection such as connection:tracker.",
+				...(urlError ? { error: "Enter a public HTTPS URL or a named connection." } : {}),
 			},
 			(attrs) => [
 				Input(h, { invalid: urlError })

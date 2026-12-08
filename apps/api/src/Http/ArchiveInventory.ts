@@ -34,12 +34,13 @@ const readAutomationSnapshot = (
 	Effect.gen(function* () {
 		const snapshot = yield* present(yield* views.get(Automation.ref(id)), 503, unavailableMessage)
 		const graph = yield* present(decodeGraph(snapshot.graph), 503, unavailableMessage)
-		const graph_uses_resource = Object.values(graph.nodes).some((node) =>
-			resource.field === "agent_id"
+		const graph_uses_resource = Object.values(graph.nodes).some((step) => {
+			const node = step.type === "each" ? step.do : step
+			return resource.field === "agent_id"
 				? (node.type === "agent" && node.agent?.id === resource.id) ||
-					(node.type === "sessions" && node.agent_id === resource.id)
-				: node.type === "agent" && node.environment_id === resource.id,
-		)
+						(node.type === "sessions" && node.agent_id === resource.id)
+				: node.type === "agent" && node.environment_id === resource.id
+		})
 		return {
 			id: snapshot.id,
 			revision: snapshot.revision,

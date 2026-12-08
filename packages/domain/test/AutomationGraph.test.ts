@@ -128,6 +128,186 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it.effect("pauses Preview at a join that will run two named child branches", () =>
+		Effect.gen(function* () {
+			const graph = Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "review",
+						nodes: {
+							review: {
+								type: "parallel",
+								branches: {
+									billing: { automation_id: "auto_billing", input: { event: "{{trigger.event}}" } },
+									support: { automation_id: "auto_support" },
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "{{nodes.review.output.billing.result}}" },
+						},
+					}),
+				),
+			)
+			expect(graphProblems(graph)).toEqual([])
+			const preview = yield* walkGraph(graph, () => issue, answering([]))
+			expect(preview).toEqual({
+				kind: "waiting",
+				steps: [{ node: "review", type: "parallel", exit: null }],
+			})
+		}),
+	)
+	it("accepts child runs in each and keeps their delegations sequential", () => {
+		const graph = (concurrency: number) =>
+			Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "delegate",
+						nodes: {
+							delegate: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								concurrency,
+								do: {
+									type: "run",
+									automation_id: "auto_child",
+									input: { item: "{{trigger.item}}" },
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				),
+			)
+		expect(graphProblems(graph(1))).toEqual([])
+		expect(graphProblems(graph(2))).toContain("delegate: run each child with a concurrency of 1.")
+	})
+	it("keeps an explicit Artifact source and revision prompt on Agent criteria", () => {
+		const source = {
+			type: "artifact",
+			artifact_id: "art_report",
+			path: "draft.md",
+			revision_prompt: "Revise draft.md in the report Artifact.",
+		}
+		const graph = Option.getOrThrow(
+			decodeGraph(
+				JSON.stringify({
+					start: "draft",
+					nodes: {
+						draft: {
+							type: "agent",
+							criteria: {
+								checks: [{ name: "clear", ask: "Does the draft identify the action?" }],
+								source,
+							},
+							then: { done: "end", error: null, needs_action: null, not_met: null },
+						},
+						end: { type: "end" },
+					},
+				}),
+			),
+		)
+		expect(graph.nodes.draft).toMatchObject({ criteria: { source } })
+		expect(graphProblems(graph)).toEqual([])
+	})
+	it.effect("pauses Preview before calling a model step", () =>
+		Effect.gen(function* () {
+			const graph = {
+				start: "extract",
+				nodes: {
+					extract: {
+						type: "model",
+						model: "openai/gpt-4o-mini",
+						provider_credential_id: "pcrd_" + "0".repeat(32),
+						prompt: "Extract the title from {{trigger.body.issue.title}}",
+						output_schema: {
+							type: "object",
+							properties: { title: { type: "string" } },
+							required: ["title"],
+							additionalProperties: false,
+						},
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "{{nodes.extract.output.title}}" },
+				},
+			}
+			const decoded = decodeGraph(JSON.stringify(graph))
+			expect(decoded._tag).toBe("Some")
+			const preview = yield* walkGraph(Option.getOrThrow(decoded), () => issue, answering([]))
+			expect(preview).toEqual({
+				kind: "waiting",
+				steps: [{ node: "extract", type: "model", exit: null }],
+			})
+		}),
+	)
+	it("accepts resource actions inside each and serializes use of Session cursors", () => {
+		const graph = (action: unknown, concurrency = 1) =>
+			Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "read",
+						nodes: {
+							read: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								concurrency,
+								do: action,
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				),
+			)
+		expect(
+			graphProblems(
+				graph(
+					{
+						type: "memory",
+						action: "read",
+						memory_store_id: "mst_notes",
+						path: "{{trigger.item.path}}",
+					},
+					2,
+				),
+			),
+		).toEqual([])
+		expect(
+			graphProblems(graph({ type: "sessions", agent_id: "{{trigger.item.id}}", limit: 3 })),
+		).toEqual([])
+		expect(
+			graphProblems(graph({ type: "sessions", agent_id: "agent_support", limit: 3 }, 2)),
+		).toContain("read: list Sessions with a concurrency of 1 to advance their cursor in order.")
+	})
+	it("validates named servers used by tool nodes and script tools", () => {
+		const url = "connection:tracker"
+		const credential = { vault_id: "vlt_tracker", credential_id: "vcrd_tracker" }
+		const target = { type: "mcp", url, name: "list_issues" } as const
+		const nodes = {
+			check: {
+				type: "tool",
+				target,
+				...credential,
+				arguments: {},
+				then: { out: "script", error: null },
+			},
+			script: {
+				type: "code",
+				script: "return await tools.list({})",
+				tools: { list: { target, ...credential } },
+				then: { out: "done", error: null },
+			},
+			done: { type: "end" },
+		} as const
+		const graph = { start: "check", nodes }
+		expect(graphProblems(graph)).toEqual([
+			'check: declare the connection "tracker".',
+			'script.list: declare the connection "tracker".',
+		])
+		const connected = { ...graph, connections: { tracker: "https://tools.example.com/mcp" } }
+		expect(graphProblems(connected)).toEqual([])
+		expect(Option.getOrUndefined(decodeGraph(encodeGraph(connected)))).toEqual(connected)
+	})
 	it("accepts Memory, File, Artifact, Session listing and message steps with explicit exits", () => {
 		const graph = {
 			start: "memory",

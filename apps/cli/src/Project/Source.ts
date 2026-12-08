@@ -244,6 +244,7 @@ type NodeResourceReference = {
 	readonly field: "node_resource"
 	readonly target: string
 	readonly node: string
+	readonly in_each: boolean
 } & (
 	| { readonly kind: "agent"; readonly key: "agent_id" }
 	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
@@ -321,22 +322,25 @@ const referencesFor = (source: Source) =>
 				if (!isJsonObject(spec)) {
 					continue
 				}
-				if (spec.type === "memory" && resourceFile(spec.memory_store_id)) {
+				const action = spec.type === "each" && isJsonObject(spec.do) ? spec.do : spec
+				if (action.type === "memory" && resourceFile(action.memory_store_id)) {
 					references.push({
 						field: "node_resource",
 						kind: "memory_store",
 						key: "memory_store_id",
 						node,
-						target: spec.memory_store_id,
+						in_each: spec.type === "each",
+						target: action.memory_store_id,
 					})
 				}
-				if (spec.type === "sessions" && resourceFile(spec.agent_id)) {
+				if (action.type === "sessions" && resourceFile(action.agent_id)) {
 					references.push({
 						field: "node_resource",
 						kind: "agent",
 						key: "agent_id",
 						node,
-						target: spec.agent_id,
+						in_each: spec.type === "each",
+						target: action.agent_id,
 					})
 				}
 				if (spec.type !== "agent" || spec.agent === undefined) {
@@ -405,6 +409,16 @@ export const withReferenceIds = (
 				body.nodes = { ...body.nodes, [reference.node]: { ...node, memory_store_id: matched.id } }
 			} else if (node?.type === "sessions") {
 				body.nodes = { ...body.nodes, [reference.node]: { ...node, agent_id: matched.id } }
+			} else if (node?.type === "each" && node.do.type === "memory") {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, do: { ...node.do, memory_store_id: matched.id } },
+				}
+			} else if (node?.type === "each" && node.do.type === "sessions") {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, do: { ...node.do, agent_id: matched.id } },
+				}
 			}
 		} else if (reference.field === "environment_id") {
 			body.environment_id = matched.id
@@ -610,7 +624,7 @@ export const loadProject = (
 						reference.field === "node_agent"
 							? `nodes.${reference.node}.agent`
 							: reference.field === "node_resource"
-								? `nodes.${reference.node}.${reference.key}`
+								? `nodes.${reference.node}${reference.in_each ? ".do" : ""}.${reference.key}`
 								: reference.field
 					return yield* usageError(
 						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
@@ -629,7 +643,13 @@ export const loadProject = (
 							reference.field === "node_agent"
 								? ["agent", { type: "agent", id: "agent_pending", version: reference.version ?? 1 }]
 								: [reference.key, `${reference.kind}_pending`]
-						const updated = Object.fromEntries([...Object.entries(node), placeholder])
+						const updated =
+							reference.field === "node_resource" && reference.in_each && isJsonObject(node.do)
+								? Object.fromEntries([
+										...Object.entries(node),
+										["do", Object.fromEntries([...Object.entries(node.do), placeholder])],
+									])
+								: Object.fromEntries([...Object.entries(node), placeholder])
 						body.nodes = Object.fromEntries([...Object.entries(nodes), [reference.node, updated]])
 					}
 					continue

@@ -455,86 +455,101 @@ describe("YAML projects", () => {
 		)
 	})
 
-	it("preserves the child and its environment when a retained workflow refers to them", async () => {
-		await Effect.runPromise(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const cli = yield* makeProjectTestServer()
-					const fs = yield* FileSystem.FileSystem
-					const path = yield* Path.Path
-					const root = yield* fs.makeTempDirectoryScoped()
-					const lock = path.join(root, "checkfu-lock.json")
-					const options = { fileSystem: NodeFileSystem.layer }
-					const apply = (...flags: Array<string>) =>
-						cli.run(["apply", "--lock-file", lock, ...flags, root], options)
-					const resource = <T>(result: CliRunResult) => {
-						expect(result.exitCode, result.stderr).toBe(0)
-						return JSON.parse(result.stdout) as T
-					}
-					const agent = resource<JsonAgent>(
-						yield* cli.run(["agents", "create", "--name", "Agent", "--model", "fixture-model"]),
-					)
-					const environment = resource<JsonEnvironment>(
-						yield* cli.run(["environments", "create", "--name", "Default workspace"]),
-					)
-					const defaults = {
-						type: "automation",
-						agent: agent.id,
-						environment_id: environment.id,
-						initial_events: [{ type: "user.message", content: [{ type: "text", text: "Run" }] }],
-					}
-					const workspaceFile = path.join(root, "workspace.yaml")
-					const childFile = path.join(root, "child.yaml")
-					yield* fs.writeFileString(
-						workspaceFile,
-						stringify({ type: "environment", name: "Child workspace" }),
-					)
-					const workspace = plan(yield* apply("--yes"))[0]?.id
-					expect(workspace).toBeDefined()
-					yield* fs.writeFileString(
-						childFile,
-						stringify({
-							...defaults,
-							name: "Child",
-							start: "agent",
-							nodes: { agent: { type: "agent", environment_id: workspace } },
-						}),
-					)
-					const child = plan(yield* apply("--yes")).find(({ file }) => file === "./child.yaml")?.id
-					expect(child).toBeDefined()
-					yield* fs.writeFileString(
-						path.join(root, "parent.yaml"),
-						stringify({
-							...defaults,
-							name: "Parent",
-							start: "child",
-							nodes: {
-								child: { type: "run", automation_id: child, then: { out: "done", error: null } },
-								done: { type: "end" },
-							},
-						}),
-					)
-					expect(plan(yield* apply("--yes"))).toContainEqual(
-						expect.objectContaining({ file: "./parent.yaml", action: "create" }),
-					)
-					yield* fs.remove(childFile)
-					yield* fs.remove(workspaceFile)
-					const removal = yield* apply("--yes", "--prune")
-					expect(removal.exitCode).not.toBe(0)
-					expect(removal.stderr).toContain("Automation dependencies in ./parent.yaml")
-					expect(removal.stderr).toContain("Automation dependencies in ./child.yaml")
-					const childRemote = resource<JsonAutomation>(
-						yield* cli.run(["automations", "retrieve", "--automation-id", child ?? ""]),
-					)
-					const workspaceRemote = resource<JsonEnvironment>(
-						yield* cli.run(["environments", "retrieve", "--environment-id", workspace ?? ""]),
-					)
-					expect(childRemote.archived_at).toBeNull()
-					expect(workspaceRemote.archived_at).toBeNull()
-				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
-			),
-		)
-	})
+	it.for(["serial", "parallel"] as const)(
+		"preserves the child and its environment when a %s workflow refers to them",
+		async (kind) => {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer()
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const root = yield* fs.makeTempDirectoryScoped()
+						const lock = path.join(root, "checkfu-lock.json")
+						const options = { fileSystem: NodeFileSystem.layer }
+						const apply = (...flags: Array<string>) =>
+							cli.run(["apply", "--lock-file", lock, ...flags, root], options)
+						const resource = <T>(result: CliRunResult) => {
+							expect(result.exitCode, result.stderr).toBe(0)
+							return JSON.parse(result.stdout) as T
+						}
+						const agent = resource<JsonAgent>(
+							yield* cli.run(["agents", "create", "--name", "Agent", "--model", "fixture-model"]),
+						)
+						const environment = resource<JsonEnvironment>(
+							yield* cli.run(["environments", "create", "--name", "Default workspace"]),
+						)
+						const defaults = {
+							type: "automation",
+							agent: agent.id,
+							environment_id: environment.id,
+							initial_events: [{ type: "user.message", content: [{ type: "text", text: "Run" }] }],
+						}
+						const workspaceFile = path.join(root, "workspace.yaml")
+						const childFile = path.join(root, "child.yaml")
+						yield* fs.writeFileString(
+							workspaceFile,
+							stringify({ type: "environment", name: "Child workspace" }),
+						)
+						const workspace = plan(yield* apply("--yes"))[0]?.id
+						expect(workspace).toBeDefined()
+						yield* fs.writeFileString(
+							childFile,
+							stringify({
+								...defaults,
+								name: "Child",
+								start: "agent",
+								nodes: { agent: { type: "agent", environment_id: workspace } },
+							}),
+						)
+						const child = plan(yield* apply("--yes")).find(
+							({ file }) => file === "./child.yaml",
+						)?.id
+						expect(child).toBeDefined()
+						yield* fs.writeFileString(
+							path.join(root, "parent.yaml"),
+							stringify({
+								...defaults,
+								name: "Parent",
+								start: "child",
+								nodes: {
+									child:
+										kind === "parallel"
+											? {
+													type: "parallel",
+													branches: {
+														prepare: { automation_id: child },
+														confirm: { automation_id: child },
+													},
+													then: { out: "done", error: null },
+												}
+											: { type: "run", automation_id: child, then: { out: "done", error: null } },
+									done: { type: "end" },
+								},
+							}),
+						)
+						expect(plan(yield* apply("--yes"))).toContainEqual(
+							expect.objectContaining({ file: "./parent.yaml", action: "create" }),
+						)
+						yield* fs.remove(childFile)
+						yield* fs.remove(workspaceFile)
+						const removal = yield* apply("--yes", "--prune")
+						expect(removal.exitCode).not.toBe(0)
+						expect(removal.stderr).toContain("Automation dependencies in ./parent.yaml")
+						expect(removal.stderr).toContain("Automation dependencies in ./child.yaml")
+						const childRemote = resource<JsonAutomation>(
+							yield* cli.run(["automations", "retrieve", "--automation-id", child ?? ""]),
+						)
+						const workspaceRemote = resource<JsonEnvironment>(
+							yield* cli.run(["environments", "retrieve", "--environment-id", workspace ?? ""]),
+						)
+						expect(childRemote.archived_at).toBeNull()
+						expect(workspaceRemote.archived_at).toBeNull()
+					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+				),
+			)
+		},
+	)
 
 	it("runs the documented incoming gate commands with their published graph", async () => {
 		const guide = await readFile(
@@ -900,6 +915,14 @@ describe("YAML projects", () => {
 							"schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}",
 							"vault_ids: [./vault.yaml]",
 							"resources: [{type: memory_store, memory_store_id: ./memory_store.yaml}]",
+							"start: read",
+							"nodes:",
+							"  read:",
+							"    type: each",
+							"    items: '{{trigger.body.entries}}'",
+							"    do: {type: memory, action: read, memory_store_id: ./memory_store.yaml, path: '{{trigger.item.path}}'}",
+							"    then: {out: done, error: null}",
+							"  done: {type: end}",
 						].join("\n"),
 					)
 					const committed: Array<string> = []
@@ -919,7 +942,7 @@ describe("YAML projects", () => {
 							return response
 						},
 					})
-					expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(lost.exitCode, lost.stderr).toBe(RETRY_EXIT_CODE)
 					const pending = yield* Schema.decodeEffect(ProjectLockfile)(
 						yield* fs.readFileString(lockFile),
 					)
@@ -941,6 +964,7 @@ describe("YAML projects", () => {
 					expect(JSON.parse(deployment.stdout)).toMatchObject({
 						vault_ids: [vault.id],
 						resources: [{ type: "memory_store", memory_store_id: store.id }],
+						nodes: { read: { type: "each", do: { type: "memory", memory_store_id: store.id } } },
 					})
 					yield* fs.remove(vaultFile)
 					yield* fs.remove(storeFile)

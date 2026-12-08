@@ -79,6 +79,18 @@ JSON
 
 This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
 
+## Schedule a follow-up from a Session
+
+To let an Agent schedule work for its own Session, edit the Agent and add the **Checkfu scheduled follow-ups** MCP connector. In the API or a project file, add an MCP server named `checkfu_followups` with URL `https://session-automations.checkfu.invalid/mcp`. Checkfu serves this connector inside the Session. If the Environment restricts MCP hosts, allow `session-automations.checkfu.invalid`. Use the Agent's tool permissions to choose when a person approves creation or archiving.
+
+Ask the Agent to schedule a specific check and say when it should message you. For example, ask it to check a status tool every five minutes and send a message to the current Session only when the status changes. The Automation accepts a cron or one-time schedule and uses `code`, `if`, `message`, and `end` nodes. Its message returns to the creating Session. A script tool must already be configured and automatically allowed for the Agent and Session, with the Session's Vault credential. Only GET and HEAD operations can be marked repeatable in a Session-created workflow.
+
+The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
+
+Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
+
+The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools. Grok Build can also exhaust native retries before it calls the connector. The test records that specific failure when it occurs.
+
 ## Conditions and decisions
 
 Use `start` to name the first node and `nodes` to set its steps and exits. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.
@@ -95,6 +107,20 @@ On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a diffe
 
 Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt.
 
+Set `criteria.source` to review an Artifact file. Each attempt reads the current version of that file and records the version with its answers. The revision prompt tells the Agent where to save a revised version. The Agent reply remains available to later steps through `{{nodes.<id>.output.text}}`.
+
+```yaml
+criteria:
+  checks:
+    - name: next_action
+      ask: Does the draft explain the reader's next action?
+  source:
+    type: artifact
+    artifact_id: art_report
+    path: draft.md
+    revision_prompt: Update draft.md in the report Artifact to address the checks below.
+```
+
 Use an `http` node to send a request to a public HTTPS endpoint. Attach a vault credential to authenticate the request. `out` exposes the response status and a bounded body as `{{nodes.<id>.output}}`. Request failures take `error`, or fail the run if that exit is `null`. Preview stops before sending the request.
 
 Add `guard: { ask: "…" }` and wire `then.refused` to check an HTTP request, script, or tool call before it runs. The guard sends the rendered action and trigger to the judgment provider. A confident `run` proceeds. `review` and `unsure` wait for approval. `refuse`, a decline, or an approval timeout takes `refused`. The trace records the guard's probabilities and any approval outcome.
@@ -103,12 +129,14 @@ Use a `code` node to transform data in a JavaScript sandbox. Its `script` can re
 
 ```yaml
 start: check
+connections:
+  status: https://status.example.com/mcp
 nodes:
   check:
     type: code
     tools:
       lookup:
-        target: { type: mcp, url: https://status.example.com/mcp, name: get_status }
+        target: { type: mcp, url: "connection:status", name: get_status }
         vault_id: vlt_example
         credential_id: vcrd_example
         idempotent: true
@@ -133,29 +161,51 @@ A `GET` or `HEAD` request can retry. `tool` nodes and script tools can retry whe
 
 See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow that combines tools, state, and a five-minute schedule.
 
-### Schedule a follow-up from a Session
+Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
 
-To let an Agent schedule work for its own Session, edit the Agent and add the **Checkfu scheduled follow-ups** MCP connector. In the API or a project file, add an MCP server named `checkfu_followups` with URL `https://session-automations.checkfu.invalid/mcp`. Checkfu serves this connector inside the Session. If the Environment restricts MCP hosts, allow `session-automations.checkfu.invalid`. Use the Agent's tool permissions to choose when a person approves creation or archiving.
-
-Ask the Agent to schedule a specific check and say when it should message you. For example, ask it to check a status tool every five minutes and send a message to the current Session only when the status changes. The Automation accepts a cron or one-time schedule and uses `code`, `if`, `message`, and `end` nodes. Its message returns to the creating Session. A script tool must already be configured and automatically allowed for the Agent and Session, with the Session's Vault credential. Only GET and HEAD operations can be marked repeatable in a Session-created workflow.
-
-The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
-
-Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
-
-The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools. Grok Build can also exhaust native retries before it calls the connector. The test records that specific failure when it occurs.
-
-Use `each` to run one HTTP request, tool call, or script for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
+For Memory, Files, Artifacts, Sessions, and Session messages, each result contains `exit` and `output`. The `missing`, `conflict`, and `none` resource exits are item outcomes you can check downstream. The run trace shows each resource exit in input order, including when an error ends the step. Reading Sessions requires concurrency of one so the Session cursor advances in order. Child workflows also require concurrency of one. Each item waits for its child outcome, and the ordered results include the child run ID, status, and any result.
 
 Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
 
 If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
+
+Use `parallel` to run two to eight named child workflows together. Give each branch an `automation_id` and optional `input` and `timeout`. Each branch sees the delivery and outputs available before the fork. The node waits for every branch, then exposes the successful outcomes by branch name on `out`, such as `{{nodes.checks.output.inventory.result}}`. The trace lists each branch's exit. If a branch fails, is cancelled or times out, the join takes `error` after the remaining branches finish. Cancelling the parent requests cancellation of every active child. One branch can call models if its child workflow contains a model step.
 
 An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
 
 An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
 
 A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
+
+### Generate text or JSON with a model
+
+A `model` step sends one prompt to an OpenRouter model using a provider credential from the Automation's workspace. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+
+Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
+
+```yaml
+start: summarize
+nodes:
+  summarize:
+    type: model
+    model: openai/gpt-4o-mini
+    provider_credential_id: pcrd_00000000000000000000000000000000
+    prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
+    output_schema:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { type: string }
+    then: { out: done, error: null }
+  done:
+    type: end
+    result: "{{nodes.summarize.output.summary}}"
+```
+
+### Reuse named connections
+
+A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. Send `connections: {}` to clear the map once its references have been removed.
 
 ### Run one tool call without a model
 
@@ -190,7 +240,7 @@ const run = await client.automations.runWithInput(automation.id, {
 
 Each call to `run_with_input` starts one run. Leave out the `approve` node to call the tool at once. A value that is exactly one reference, such as `labels` here, keeps its JSON type. Retrieve the run with `client.automationRuns.retrieve(run.id)` until its `status` is `succeeded`, then read the tool's output, as JSON text, from `result`, or from the `create` step in `steps`. A failed call ends the run with `status: "failed"` and an `error`. A declined or expired approval ends it as `skipped`.
 
-A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The overall workflow deadline is 24 hours, including time spent waiting.
+A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The overall workflow deadline is normally 24 hours. If the workflow declares an explicit wait or approval timeout longer than 24 hours, its deadline is 24 hours plus the longest such wait, up to 31 days total. The deadline includes all time spent waiting.
 
 Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
 
@@ -223,6 +273,10 @@ platform_triggers:
 The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
 
 Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
+
+### Workflow usage
+
+The Dashboard lists metered runs, recorded steps and workflow tool calls under **Runs**. The Automation resource exposes the same totals in `workflow_usage`. The totals include settled runs from when metering started, including skipped, failed and cancelled runs. A workflow tool invocation counts once, including one call per tool action in an `each` step and one call per script invocation of a declared tool. Retries count as part of the original invocation.
 
 ### Step outputs
 

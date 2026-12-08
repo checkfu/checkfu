@@ -58,6 +58,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		}
 		return SessionHostWorker.of({
 			...credentialAdmin,
+			dispatchWorkflowModel: (...args) =>
+				Effect.orDie(providerCredentials().dispatchWorkflowModel(...args)),
 			cloudflareDecisionAvailable: () => decisionGateway.available,
 			dispatchCloudflareDecision: decisionGateway.dispatch,
 			startMcpAuthorization: (vaultId, request) =>

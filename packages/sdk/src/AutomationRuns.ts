@@ -52,6 +52,12 @@ export const AutomationStoredOutput = Schema.Struct({
 }).annotate({ identifier: "AutomationStoredOutput" })
 export type AutomationStoredOutput = typeof AutomationStoredOutput.Type
 
+export const AutomationCriterionArtifact = Schema.Struct({
+	artifact_id: ResourceId,
+	path: Schema.String,
+	version: PositiveInt,
+})
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
 	type: Schema.Literals([
@@ -66,11 +72,13 @@ export const AutomationRunStep = Schema.Struct({
 		"tool",
 		"each",
 		"run",
+		"parallel",
 		"memory",
 		"file",
 		"artifact",
 		"sessions",
 		"message",
+		"model",
 	]),
 	exit: Schema.NullOr(Schema.String),
 	started_at: Schema.optionalKey(NonNegativeInt),
@@ -80,11 +88,24 @@ export const AutomationRunStep = Schema.Struct({
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	probability: Schema.optionalKey(Schema.Finite),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
+	output_tokens: Schema.optionalKey(NonNegativeInt),
 	error: Schema.optionalKey(Schema.Struct({ type: ErrorType, message: ErrorMessage })),
 	output: Schema.optionalKey(Schema.Json),
 	stored_output: Schema.optionalKey(AutomationStoredOutput),
 	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 	attempts: Schema.optionalKey(Schema.Array(AutomationActionAttempt)),
+	item_exits: Schema.optionalKey(
+		Schema.Array(Schema.Literals(["out", "missing", "conflict", "none", "error"])),
+	).annotate({
+		description: "Resource and child workflow exits in input order for a For each step.",
+	}),
+	branch_exits: Schema.optionalKey(
+		Schema.Record(AutomationNodeId, Schema.Literals(["out", "error"])),
+	).annotate({ description: "Outcome by branch name after a parallel workflow step joins." }),
+	tool_calls: Schema.optionalKey(PositiveInt).annotate({
+		description:
+			"Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation.",
+	}),
 	session_id: Schema.optionalKey(ResourceId),
 	agent: Schema.optionalKey(
 		Schema.Struct({ id: ResourceId, version: PositiveInt }).annotate({
@@ -113,6 +134,7 @@ export const AutomationRunStep = Schema.Struct({
 					}),
 				),
 				input_tokens: Schema.optionalKey(NonNegativeInt),
+				artifact: Schema.optionalKey(AutomationCriterionArtifact),
 			}),
 		).check(Schema.isMaxLength(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
 	),

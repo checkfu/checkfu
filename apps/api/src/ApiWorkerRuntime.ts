@@ -62,6 +62,7 @@ import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
 import {
@@ -243,6 +244,7 @@ const CheckfuLive = Checkfu.layer(
 		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(WorkflowCodeLive),
+		Layer.provide(AutomationModelLive),
 		Layer.provide(WorkflowOutputsLive),
 		Layer.provide(
 			AutomationResourcesLive.pipe(

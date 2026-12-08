@@ -4200,7 +4200,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
 						},
 						platform_triggers: {
 							type: "array",
@@ -4367,6 +4370,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			$defs: {
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -5566,6 +5572,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 						{
+							$ref: "#/$defs/AutomationParallelNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -5895,6 +5904,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -5937,6 +6017,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
@@ -6166,8 +6273,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -6186,8 +6303,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -6485,7 +6612,381 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -6521,6 +7022,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationParallelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["parallel"],
+						},
+						branches: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								type: "object",
+								properties: {
+									automation_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 128,
+									},
+									input: {},
+									timeout: {
+										type: "integer",
+										minimum: 1,
+										maximum: 2592000,
+									},
+								},
+								required: ["automation_id"],
+								additionalProperties: false,
+							},
+							minProperties: 2,
+							maxProperties: 8,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "branches", "then"],
+					additionalProperties: false,
+					description: "Start the named child workflows concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -7142,6 +7714,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
+						},
 						start: {
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
@@ -7159,7 +7734,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						automation_id: {
 							type: "string",
@@ -7200,8 +7775,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			required: ["body"],
 			additionalProperties: false,
 			$defs: {
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -8401,6 +8993,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 						{
+							$ref: "#/$defs/AutomationParallelNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -8730,6 +9325,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -8772,6 +9424,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
@@ -9001,8 +9680,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -9021,8 +9710,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -9320,7 +10019,381 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -9356,6 +10429,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationParallelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["parallel"],
+						},
+						branches: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								type: "object",
+								properties: {
+									automation_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 128,
+									},
+									input: {},
+									timeout: {
+										type: "integer",
+										minimum: 1,
+										maximum: 2592000,
+									},
+								},
+								required: ["automation_id"],
+								additionalProperties: false,
+							},
+							minProperties: 2,
+							maxProperties: 8,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "branches", "then"],
+					additionalProperties: false,
+					description: "Start the named child workflows concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -9583,6 +10727,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
+						},
 						start: {
 							type: "string",
 							pattern: "^[a-z][a-z0-9_]*$",
@@ -9600,7 +10747,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 					},
 					required: ["start", "nodes"],
@@ -9610,8 +10757,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			required: ["body"],
 			additionalProperties: false,
 			$defs: {
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -10811,6 +11975,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 						{
+							$ref: "#/$defs/AutomationParallelNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -11140,6 +12307,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -11182,6 +12406,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
@@ -11411,8 +12662,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -11431,8 +12692,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -11730,7 +13001,381 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -11766,6 +13411,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationParallelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["parallel"],
+						},
+						branches: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								type: "object",
+								properties: {
+									automation_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 128,
+									},
+									input: {},
+									timeout: {
+										type: "integer",
+										minimum: 1,
+										maximum: 2592000,
+									},
+								},
+								required: ["automation_id"],
+								additionalProperties: false,
+							},
+							minProperties: 2,
+							maxProperties: 8,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "branches", "then"],
+					additionalProperties: false,
+					description: "Start the named child workflows concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -12539,7 +14255,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+						},
+						connections: {
+							$ref: "#/$defs/AutomationConnections",
 						},
 						platform_triggers: {
 							type: "array",
@@ -12697,6 +14416,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			$defs: {
 				AutomationNode: {
 					anyOf: [
+						{
+							$ref: "#/$defs/AutomationModelNode",
+						},
 						{
 							type: "object",
 							properties: {
@@ -13896,6 +15618,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							additionalProperties: false,
 						},
 						{
+							$ref: "#/$defs/AutomationParallelNode",
+						},
+						{
 							type: "object",
 							properties: {
 								type: {
@@ -14225,6 +15950,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationConnections: {
+					type: "object",
+					propertyNames: {
+						type: "string",
+						pattern: "^[a-z][a-z0-9_]*$",
+						maxLength: 40,
+					},
+					additionalProperties: {
+						type: "string",
+						maxLength: 2048,
+					},
+					maxProperties: 16,
+					description: "Named public HTTPS servers used by workflow tools.",
+				},
+				AutomationModelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["model"],
+						},
+						model: {
+							type: "string",
+							maxLength: 128,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						prompt: {
+							type: "string",
+							maxLength: 4096,
+						},
+						output_schema: {
+							type: "object",
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "model", "provider_credential_id", "prompt", "then"],
+					additionalProperties: false,
+				},
 				AutomationCriteria: {
 					type: "object",
 					properties: {
@@ -14267,6 +16063,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						provider_credential_id: {
 							type: "string",
 							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+						source: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["artifact"],
+								},
+								artifact_id: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								path: {
+									type: "string",
+									maxLength: 4096,
+								},
+								revision_prompt: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+							},
+							required: ["type", "artifact_id", "path", "revision_prompt"],
+							additionalProperties: false,
+							description:
+								"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
 						},
 					},
 					required: ["checks"],
@@ -14496,8 +16319,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["mcp"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								name: {
 									type: "string",
@@ -14516,8 +16349,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									enum: ["openapi"],
 								},
 								url: {
-									type: "string",
-									maxLength: 2048,
+									anyOf: [
+										{
+											type: "string",
+											maxLength: 2048,
+										},
+										{
+											type: "string",
+											pattern: "^connection:[a-z][a-z0-9_]{0,39}$",
+											description:
+												"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+										},
+									],
 								},
 								operation: {
 									type: "object",
@@ -14815,7 +16658,381 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									required: ["type", "script"],
 									additionalProperties: false,
 								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["run"],
+										},
+										automation_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 128,
+										},
+										input: {},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "automation_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "memory_store_id", "path", "action"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										content: {
+											type: "string",
+											maxLength: 100000,
+										},
+										precondition: {
+											anyOf: [
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["absent"],
+														},
+													},
+													required: ["type"],
+													additionalProperties: false,
+												},
+												{
+													type: "object",
+													properties: {
+														type: {
+															type: "string",
+															enum: ["content_sha256"],
+														},
+														content_sha256: {
+															type: "string",
+															maxLength: 4096,
+														},
+													},
+													required: ["type", "content_sha256"],
+													additionalProperties: false,
+												},
+											],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"content",
+										"precondition",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["memory"],
+										},
+										memory_store_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										action: {
+											type: "string",
+											enum: ["delete"],
+										},
+										expected_content_sha256: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: [
+										"type",
+										"memory_store_id",
+										"path",
+										"action",
+										"expected_content_sha256",
+									],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										file_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "file_id"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["file"],
+										},
+										action: {
+											type: "string",
+											enum: ["write"],
+										},
+										name: {
+											type: "string",
+											maxLength: 4096,
+										},
+										mime_type: {
+											type: "string",
+											maxLength: 4096,
+										},
+										content: {
+											type: "string",
+											maxLength: 262144,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "action", "name", "mime_type", "content"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["read"],
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										path: {
+											type: "string",
+											maxLength: 4096,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "path"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["artifact"],
+										},
+										artifact_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										action: {
+											type: "string",
+											enum: ["save"],
+										},
+										expected_version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+										files: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													path: {
+														type: "string",
+														maxLength: 4096,
+													},
+													content: {
+														type: "string",
+														maxLength: 262144,
+													},
+												},
+												required: ["path", "content"],
+												additionalProperties: false,
+											},
+											minItems: 1,
+											maxItems: 32,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "artifact_id", "action", "expected_version", "files"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["sessions"],
+										},
+										agent_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 50,
+										},
+										status: {
+											type: "string",
+											enum: ["idle", "running", "terminated"],
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "agent_id", "limit"],
+									additionalProperties: false,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["message"],
+										},
+										session_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										text: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+										},
+										then: {
+											not: {},
+										},
+										guard: {
+											not: {},
+										},
+									},
+									required: ["type", "session_id", "text"],
+									additionalProperties: false,
+								},
 							],
+							description:
+								"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
 						},
 						then: {
 							type: "object",
@@ -14851,6 +17068,77 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "items", "do", "then"],
 					additionalProperties: false,
+				},
+				AutomationParallelNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["parallel"],
+						},
+						branches: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								pattern: "^[a-z][a-z0-9_]*$",
+								maxLength: 40,
+							},
+							additionalProperties: {
+								type: "object",
+								properties: {
+									automation_id: {
+										type: "string",
+										minLength: 1,
+										maxLength: 128,
+									},
+									input: {},
+									timeout: {
+										type: "integer",
+										minimum: 1,
+										maximum: 2592000,
+									},
+								},
+								required: ["automation_id"],
+								additionalProperties: false,
+							},
+							minProperties: 2,
+							maxProperties: 8,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "branches", "then"],
+					additionalProperties: false,
+					description: "Start the named child workflows concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [

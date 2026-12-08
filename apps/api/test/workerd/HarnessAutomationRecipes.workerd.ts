@@ -312,8 +312,11 @@ it(
 			modelFree(run)
 			expect(run).toMatchObject({
 				status: "succeeded",
-				steps: [{ node: "publish", exit: "out" }, { node: "done" }],
+				steps: [{ node: "publish", exit: "out", tool_calls: 2 }, { node: "done" }],
 			})
+			await expect
+				.poll(() => sdk.automations.retrieve(automation.id), { timeout: 15_000 })
+				.toMatchObject({ workflow_usage: { metered_runs: 1, steps: 2, tool_calls: 2 } })
 			expect(issued.toSorted((left, right) => left.localeCompare(right))).toEqual([
 				"New CLI flags",
 				"Upload fix",

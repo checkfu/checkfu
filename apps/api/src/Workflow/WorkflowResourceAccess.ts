@@ -9,13 +9,19 @@ import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
-import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type {
+	AutomationResourceAction,
+	AutomationResourceNode,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+
+type WorkflowResource = AutomationResourceNode | AutomationResourceAction
 
 export const refuseWorkflowResource = (error_type: string, message: string) =>
 	WorkflowResourceRefused.make({ error_type, message, unrecoverable: false })
 
-export const workflowResourceId = (node: AutomationResourceNode): string | null => {
+export const workflowResourceId = (node: WorkflowResource): string | null => {
 	switch (node.type) {
 		case "memory":
 			return node.memory_store_id
@@ -36,7 +42,7 @@ export const makeWorkflowResourceAccess = Effect.gen(function* () {
 	const artifacts = yield* Artifact
 	const agents = yield* Agent
 	const sessions = yield* Session
-	return Effect.fnUntraced(function* (workspace: WorkspaceId, node: AutomationResourceNode) {
+	return Effect.fnUntraced(function* (workspace: WorkspaceId, node: WorkflowResource) {
 		switch (node.type) {
 			case "memory": {
 				const store = yield* stores.get(MemoryStoreId.make(node.memory_store_id))

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { Redacted } from "effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -10,16 +11,17 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"selects saved resources by name in the workflow editor and saves exact references and exits",
+	"selects saved resources and adds a model step from the workflow editor",
 	{ timeout: 240_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
 			signal,
+			oauthProviderUrl: "http://127.0.0.1:1",
 			waitForApply: true,
 			fixture: {
-				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
-				stack: "AutomationWorkflowFixture",
+				config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
+				stack: "WorkflowModelFixture",
 				worker: "ApiWorker",
 			},
 		})
@@ -29,8 +31,8 @@ it.skipIf(!required && !chrome)(
 			dangerouslyAllowBrowser: true,
 		})
 		try {
-			const [automation, store, otherStore, artifact, agent, environment, file] = await Promise.all(
-				[
+			const [automation, store, otherStore, artifact, agent, environment, file, provider] =
+				await Promise.all([
 					sdk.automations.create({
 						name: "Workspace workflow",
 						start: "done",
@@ -48,14 +50,25 @@ it.skipIf(!required && !chrome)(
 						filename: "Handoff notes.txt",
 						body: new TextEncoder().encode("Bring this to the next shift."),
 					}),
-				],
-			)
+					sdk.providerCredentials.create({
+						provider: "openrouter",
+						display_name: "Workflow model key",
+						key: Redacted.make("fixture-model-key"),
+					}),
+				])
 			const session = await sdk.sessions.create({
 				agent: agent.id,
 				environment_id: environment.id,
 				title: "Support handoff",
 			})
 			await sdk.memoryStores.archive(otherStore.id)
+			const run = await sdk.automations.run(automation.id)
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 20_000 })
+				.toMatchObject({ status: "succeeded" })
+			await expect
+				.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
+				.toMatchObject({ workflow_usage: { metered_runs: 1, steps: 1, tool_calls: 0 } })
 			const proxy: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -76,7 +89,18 @@ it.skipIf(!required && !chrome)(
 						await send("Page.navigate", { url: `${dashboard}/automations/${automation.id}` })
 						await enterDashboardKey(browser, TEST_API_KEY)
 						await click("Sign in")
+						await until(
+							() =>
+								evaluate<boolean>(
+									'document.body.textContent.includes("Metered runs 1 · Steps 1 · Tool calls 0")',
+								),
+							"the model-free workflow usage summary",
+						)
 						await click("Edit workflow")
+						await click("Named connections", "summary")
+						await fill("#workflow-connection-name", "tracker")
+						await fill("#workflow-connection-url", "https://tools.example.com/mcp")
+						await click("Add connection")
 						await click("Add step", "summary")
 
 						const pick = async (kind: string, result: string, search?: string) => {
@@ -107,12 +131,16 @@ it.skipIf(!required && !chrome)(
 							id: string,
 							fields: Record<string, string>,
 							selectResource?: () => Promise<void>,
+							selections: Record<string, string> = {},
 						) => {
 							await choose("workflow-step-kind", kind)
 							await choose("workflow-step-position", "entry")
 							await selectResource?.()
 							for (const [name, value] of Object.entries(fields)) {
 								await fill(`#workflow-${kind}-add-${name}`, value)
+							}
+							for (const [name, value] of Object.entries(selections)) {
+								await choose(`workflow-${kind}-add-${name}`, value)
 							}
 							await click("Insert step")
 							await until(
@@ -160,6 +188,23 @@ it.skipIf(!required && !chrome)(
 						)
 						await pick("Memory store", "Current notes")
 						await choose("workflow-memory_3-missing", "memory_2")
+						const outputSchema = {
+							type: "object",
+							properties: { summary: { type: "string" } },
+							required: ["summary"],
+							additionalProperties: false,
+						}
+						await add(
+							"model",
+							"model_1",
+							{
+								model: "openai/gpt-4o-mini",
+								prompt: "Summarize the notes.",
+								schema: JSON.stringify(outputSchema),
+							},
+							undefined,
+							{ credential: provider.id },
+						)
 						await expect(sdk.automations.retrieve(automation.id)).resolves.toMatchObject({
 							revision: automation.revision,
 							start: "done",
@@ -169,8 +214,17 @@ it.skipIf(!required && !chrome)(
 							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
 							.toMatchObject({
 								revision: automation.revision + 1,
-								start: "memory_3",
+								connections: { tracker: "https://tools.example.com/mcp" },
+								start: "model_1",
 								nodes: {
+									model_1: {
+										type: "model",
+										model: "openai/gpt-4o-mini",
+										provider_credential_id: provider.id,
+										prompt: "Summarize the notes.",
+										output_schema: outputSchema,
+										then: { out: "memory_3", error: null },
+									},
 									memory_3: {
 										type: "memory",
 										action: "read",
@@ -186,6 +240,109 @@ it.skipIf(!required && !chrome)(
 									artifact_1: { type: "artifact", action: "save", expected_version: 1 },
 									sessions_1: { type: "sessions", agent_id: agent.id, limit: 10 },
 									message_1: { type: "message", session_id: session.id, text: "Review the notes." },
+								},
+							})
+					}),
+				TEST_API_KEY,
+			)
+		} finally {
+			await sdk.close()
+			await worker.stop()
+		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"lets a workflow author choose an Artifact for Agent criteria",
+	{ timeout: 300_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+			signal,
+			oauthProviderUrl: "http://127.0.0.1:1",
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
+				stack: "WorkflowModelFixture",
+				worker: "ApiWorker",
+			},
+		})
+		const sdk = new Checkfu({
+			baseURL: worker.baseUrl,
+			apiKey: TEST_API_KEY,
+			dangerouslyAllowBrowser: true,
+		})
+		try {
+			const [artifact, agent, environment, credential] = await Promise.all([
+				sdk.artifacts.create({ name: "Report", files: [{ path: "draft.md", content: "Draft" }] }),
+				sdk.agents.create({ name: "Support editor", model: "gpt-4o-mini" }),
+				sdk.environments.create({ name: "Review environment" }),
+				sdk.providerCredentials.create({
+					provider: "typesafe",
+					display_name: "Draft check",
+					key: Redacted.make("draft-check-fixture"),
+				}),
+			])
+			const automation = await sdk.automations.create({
+				name: "Review the report draft",
+				start: "draft",
+				nodes: {
+					draft: {
+						type: "agent",
+						agent: { type: "agent", id: agent.id, version: agent.version },
+						environment_id: environment.id,
+						prompt: "Prepare the report.",
+						criteria: {
+							checks: [{ name: "ready", ask: "Is it clear?" }],
+							provider_credential_id: credential.id,
+						},
+						then: { done: "done", needs_action: null, error: null, not_met: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				proxy,
+				(dashboard) =>
+					withChrome(chrome, async (browser) => {
+						const { click, fill, text } = connectionControls(browser)
+						await browser.send("Page.navigate", {
+							url: `${dashboard}/automations/${automation.id}?map=1`,
+						})
+						await enterDashboardKey(browser, TEST_API_KEY)
+						await click("Sign in")
+						await click("Edit workflow")
+						await click("Criteria use the Agent reply", "summary")
+						await fill("#workflow-draft-criteria-artifact_id", artifact.id)
+						await fill("#workflow-draft-criteria-path", "/draft.md")
+						await text("Use a path relative to the Artifact root.")
+						await fill("#workflow-draft-criteria-path", "draft.md")
+						await fill(
+							"#workflow-draft-criteria-revision_prompt",
+							"Update draft.md in the report Artifact.",
+						)
+						await click("Use Artifact for criteria")
+						await text("Criteria use an Artifact")
+						await click("Save workflow")
+						await expect
+							.poll(() => sdk.automations.retrieve(automation.id), { timeout: 20_000 })
+							.toMatchObject({
+								nodes: {
+									draft: {
+										criteria: {
+											source: {
+												type: "artifact",
+												artifact_id: artifact.id,
+												path: "draft.md",
+												revision_prompt: "Update draft.md in the report Artifact.",
+											},
+										},
+									},
 								},
 							})
 					}),

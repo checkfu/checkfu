@@ -4,6 +4,7 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
+import { criteriaArtifactRead } from "@checkfu/domain/Automation/AgentCriteria"
 import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
@@ -515,19 +516,23 @@ const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
 	)
 
 const graphOf = (
-	payload: Pick<UpdateAutomationBody, "start" | "nodes">,
+	payload: Pick<UpdateAutomationBody, "start" | "nodes" | "connections">,
 	current: AutomationGraph,
 ) =>
 	Effect.gen(function* () {
-		if (payload.start === undefined && payload.nodes === undefined) {
-			return current
-		}
-		if (payload.start === undefined || payload.nodes === undefined) {
+		if ((payload.start === undefined) !== (payload.nodes === undefined)) {
 			return yield* reject(400, "Send start and nodes together.", {
 				code: ERROR_CODES.automationGraphUnusable,
 			})
 		}
-		return { start: payload.start, nodes: payload.nodes }
+		const connections = payload.connections ?? current.connections
+		return {
+			start: payload.start ?? current.start,
+			nodes: payload.nodes ?? current.nodes,
+			...(connections === undefined || Object.keys(connections).length === 0
+				? {}
+				: { connections }),
+		}
 	})
 
 const validateGraph = (
@@ -589,6 +594,22 @@ const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =
 						}),
 			)
 		for (const [id, node] of Object.entries(graph.nodes)) {
+			if (node.type === "model") {
+				const registry = yield* ProviderCredentialRegistry
+				const credential =
+					registry === null
+						? null
+						: yield* registry.getProviderCredential(node.provider_credential_id, workspaceId)
+				if (credential?.provider !== "openrouter") {
+					return yield* reject(
+						400,
+						`${id}: choose an available OpenRouter provider credential in this workspace.`,
+						{
+							code: ERROR_CODES.automationGraphUnusable,
+						},
+					)
+				}
+			}
 			const action = node.type === "each" ? node.do : node
 			if (action.type === "tool") {
 				yield* check(id, action)
@@ -693,17 +714,47 @@ const storedGraph = (graph: AutomationGraph) => {
 		: Effect.succeed({ graph: text })
 }
 
-const workflowResourceValidation = (canUse: Effect.Success<typeof makeWorkflowResourceAccess>) =>
+const workflowResourceValidation = (
+	canUse: Effect.Success<typeof makeWorkflowResourceAccess>,
+	automations: Effect.Success<typeof Automation>,
+) =>
 	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
 		for (const [id, node] of Object.entries(graph.nodes)) {
-			if (!isWorkflowResource(node)) {
+			const candidate = node.type === "each" ? node.do : node
+			const source = node.type === "agent" ? node.criteria?.source : undefined
+			const action = source === undefined ? candidate : criteriaArtifactRead(source)
+			const branches =
+				node.type === "parallel"
+					? Object.entries(node.branches).map(
+							([name, { automation_id }]) => [`${id}.${name}`, automation_id] as const,
+						)
+					: node.type === "each" && action.type === "run"
+						? [[id, action.automation_id] as const]
+						: []
+			for (const [step, childId] of branches) {
+				const child = yield* automations.get(childId)
+				if (
+					child.workspace_id !== workspace ||
+					child.status === "" ||
+					child.status === "archived"
+				) {
+					return yield* reject(
+						400,
+						`${step}: choose an available child Automation in this workspace.`,
+						{
+							code: ERROR_CODES.automationGraphUnusable,
+						},
+					)
+				}
+			}
+			if (!isWorkflowResource(action)) {
 				continue
 			}
-			const resource = workflowResourceId(node)
+			const resource = workflowResourceId(action)
 			if (
 				resource !== null &&
 				!hasWorkflowTemplateReference(resource) &&
-				!(yield* canUse(workspace, node))
+				!(yield* canUse(workspace, action))
 			) {
 				return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
 					code: ERROR_CODES.automationGraphUnusable,
@@ -739,13 +790,13 @@ const rejectUnusableGraph = () =>
 	})
 
 const testAutomation = Effect.fnUntraced(function* (
-	{ start, nodes, text, trigger }: TestAutomationBody,
+	{ start, nodes, connections, text, trigger }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
-	const graph = { start, nodes }
+	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
 	yield* validateGraph(graph, text)
 	yield* storedGraph(graph)
 	yield* checkWorkflowCredentials(graph, workspaceId)
@@ -927,7 +978,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const sessionInputs = yield* makeSessionInputs
-		const checkWorkflowResources = workflowResourceValidation(yield* makeWorkflowResourceAccess)
+		const checkWorkflowResources = workflowResourceValidation(
+			yield* makeWorkflowResourceAccess,
+			automations,
+		)
 		const checkWorkflowCredentials = workflowCredentialValidation(
 			yield* makeWorkspaceCredentialCheck,
 		)
@@ -1716,6 +1770,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			| "last_poll"
 			| "started_count"
 			| "skipped_count"
+			| "workflow_usage"
 			| "revision"
 		>
 
@@ -2285,6 +2340,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						last_run_at: current.last_run_at,
 						started_count: current.started_count,
 						skipped_count: current.skipped_count,
+						...(current.workflow_usage === undefined
+							? {}
+							: { workflow_usage: current.workflow_usage }),
 						...(polling === current.polling && current.last_poll !== undefined
 							? { last_poll: current.last_poll }
 							: {}),

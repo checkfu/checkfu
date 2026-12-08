@@ -24,7 +24,9 @@ export const emptyChildDraft: ChildDraft = { automation: "", input: "", timeout:
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const validId = Schema.is(AutomationId)
 
-export const childDraftOf = (node: ChildNode): ChildDraft => ({
+export const childDraftOf = (
+	node: Pick<ChildNode, "automation_id" | "input" | "timeout">,
+): ChildDraft => ({
 	automation: node.automation_id,
 	input: node.input === undefined ? "" : JSON.stringify(node.input, null, 2),
 	timeout: node.timeout === undefined ? "" : String(node.timeout),

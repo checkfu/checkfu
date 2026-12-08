@@ -1,12 +1,13 @@
 import type * as Effect from "effect/Effect"
 import type { SessionId } from "@checkfu/sdk/Schemas"
-import { AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCodeOutput, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import { WorkflowModelRefused, WorkflowModelUsage } from "./WorkflowModel.external.ts"
 import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import { WorkflowResourceRefused, WorkflowResourceResult } from "./WorkflowResources.external.ts"
@@ -17,6 +18,10 @@ import { AutomationExecutionStop } from "./AutomationRunLifecycle.command.ts"
 const JudgmentAnswer = Schema.Struct({
 	probabilities: Schema.Array(Schema.Finite),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
+})
+const CriteriaAnswer = Schema.Struct({
+	...JudgmentBatchAnswer.fields,
+	artifact: Schema.optionalKey(AutomationCriterionArtifact),
 })
 
 export const AutomationAgentCompletion = Schema.Struct({
@@ -31,6 +36,8 @@ const StatefulCodeOutput = Schema.Struct({
 	commit: Schema.optionalKey(Schema.Struct({ revision: NonNegativeInt, values: Schema.String })),
 })
 export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
+
+const ModelCheckpoint = Schema.Struct({ value: WorkflowOutputValue, ...WorkflowModelUsage.fields })
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
@@ -63,7 +70,7 @@ export type AutomationStepStart = typeof AutomationStepStart.Type
 
 export const AUTOMATION_RUN_ACTIVITIES = {
 	askDecision: { name: "ask-decision", success: JudgmentAnswer, error: JudgmentRefused },
-	askCriteria: { name: "ask-criteria", success: JudgmentBatchAnswer, error: JudgmentRefused },
+	askCriteria: { name: "ask-criteria", success: CriteriaAnswer, error: JudgmentRefused },
 	reviseAgent: { name: "revise-agent", success: Schema.NullOr(NonNegativeInt) },
 	sendHttp: { name: "http-request", success: Schema.Json, error: WorkflowHttpRefused },
 	runCode: { name: "execute-code", success: Schema.Json, error: WorkflowCodeRefused },
@@ -97,6 +104,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 		success: Schema.Void,
 		error: WorkflowResourceRefused,
 	},
+	modelStep: {
+		name: "complete-workflow-model",
+		success: ModelCheckpoint,
+		error: Schema.Union([WorkflowModelRefused, WorkflowOutputRefused]),
+	},
 	resourceStep: {
 		name: "workflow-resource",
 		success: ResourceCheckpoint,
@@ -113,6 +125,7 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	finishStep: { name: "finish-step", success: AutomationRunStep },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	stopChild: { name: "stop-child", success: Schema.Void },
+	releaseChild: { name: "release-child", success: Schema.Void },
 	stopDelegation: { name: "stop-delegation", success: Schema.Void },
 	recordResult: { name: "record-run-result", success: Schema.Void },
 } as const
@@ -133,7 +146,7 @@ export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
 export const askWorkflowCriteria = <R>(
 	node: string,
 	attempt: number,
-	execute: Effect.Effect<JudgmentBatchAnswer, JudgmentRefused, R>,
+	execute: Effect.Effect<typeof CriteriaAnswer.Type, JudgmentRefused, R>,
 ) =>
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.askCriteria,
@@ -196,6 +209,13 @@ export const openWorkflowChild = <R>(
 export const stopWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopChild, name: `stop-child/${node}`, execute })
 
+export const releaseWorkflowChild = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.releaseChild,
+		name: `release-child/${node}`,
+		execute,
+	})
+
 export const stopWorkflowDelegation = <R>(execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopDelegation, execute })
 
@@ -255,6 +275,20 @@ export const sendStoredHttp = <R>(
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.storedHttp,
 		name: `http-request-stored/${node}`,
+		execute,
+	})
+
+export const completeWorkflowModel = <R>(
+	node: string,
+	execute: Effect.Effect<
+		typeof ModelCheckpoint.Type,
+		WorkflowModelRefused | WorkflowOutputRefused,
+		R
+	>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.modelStep,
+		name: `complete-workflow-model/${node}`,
 		execute,
 	})
 

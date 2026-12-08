@@ -4,6 +4,7 @@ import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { incomingEventText } from "./IncomingAutomationEvent.ts"
 import { automationRunId } from "./Automation.id.ts"
+import { runUsage } from "./AutomationWorkflowUsage.ts"
 import type { AutomationId } from "./Automation.id.ts"
 import type { AutomationNode, AutomationRunStep, WorkflowSessionLink } from "@checkfu/sdk/Schemas"
 import type { SessionId } from "../Session/Session.id.ts"
@@ -143,6 +144,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 				agent_id: state.agent_id,
 				agent_version: state.agent_version,
 				steps,
+				...runUsage(event.workflow_metering, outcome.steps),
 				...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
 				...(event.parent === undefined ? {} : { parent: event.parent }),
 				verdict: verdictOf(outcome),
@@ -277,10 +279,11 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		if (!routed.toAgent) {
 			return
 		}
+		const report = { ...run, ...runUsage(event.workflow_metering, routed.path) }
 		const fail = (error_type: string, message: string, unrecoverable: boolean) =>
 			failures.send(
 				new RecordAutomationRunFailed({
-					...run,
+					...report,
 					revision: state.revision,
 					agent_id: state.agent_id,
 					agent_version: state.agent_version,
@@ -317,7 +320,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		}
 		yield* starts.send(
 			new RecordAutomationRunStarted({
-				...run,
+				...report,
 				agent_id: agent.id,
 				agent_version: agent.version,
 				...(routed.steps === undefined ? {} : { steps: routed.steps }),

@@ -1,3 +1,4 @@
+import { firstWorkflowConnectionProblem } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
 import { MAX_AUTOMATION_NODE_ID_LENGTH } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -51,6 +52,7 @@ import {
 import {
 	approvalPaths,
 	childPaths,
+	parallelPaths,
 	eachPaths,
 	automationWorkflowMap,
 	focusWorkflowCard,
@@ -60,6 +62,7 @@ import {
 	httpPaths,
 	scriptPaths,
 	toolPaths,
+	modelPaths,
 	waitExitLabel,
 	workflowModelUse,
 } from "./AutomationWorkflowMap.ts"
@@ -141,6 +144,17 @@ import {
 	workflowChildFields,
 } from "./WorkflowChildEditor.ts"
 import {
+	ArtifactCriteriaDraft,
+	workflowArtifactCriteriaFields,
+} from "./WorkflowArtifactCriteriaEditor.ts"
+import {
+	ParallelDraft,
+	emptyParallelDraft,
+	parallelDraftOf,
+	parallelNodeOf,
+	workflowParallelFields,
+} from "./WorkflowParallelEditor.ts"
+import {
 	EachDraft,
 	eachDraftOf,
 	eachNodeOf,
@@ -158,6 +172,14 @@ import {
 	workflowResourceFields,
 } from "./WorkflowResourceEditor.ts"
 import { ScriptSourceInput, workflowScriptSource } from "./WorkflowScriptSource.ts"
+import {
+	emptyModelDraft,
+	modelDraftOf,
+	modelNodeOf,
+	ModelDraft,
+	workflowModelFields,
+} from "./WorkflowModelEditor.ts"
+import { WorkflowConnectionsEditor } from "./WorkflowConnectionsEditor.ts"
 import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
 const styles = stylex.create({
@@ -257,37 +279,47 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("mcp"), value: McpDraft }),
 	Schema.Struct({ kind: Schema.Literal("openapi"), value: OpenApiDraft }),
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
+	Schema.Struct({ kind: Schema.Literal("parallel"), value: ParallelDraft }),
 	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
+	Schema.Struct({ kind: Schema.Literal("model"), value: ModelDraft }),
 	Schema.Struct({ kind: Schema.Literal("resource"), value: ResourceDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
 function initialStepDraft(
-	kind: "mcp" | "openapi" | "run" | "each" | typeof ResourceDraft.Type.kind,
+	kind: "mcp" | "openapi" | "run" | "parallel" | "each" | "model" | typeof ResourceDraft.Type.kind,
 ): ConfiguredStepDraft {
 	if (isResourceStepKind(kind)) {
 		return { kind: "resource", value: emptyResourceDraft(kind) }
 	}
 	switch (kind) {
+		case "model":
+			return { kind, value: emptyModelDraft }
 		case "mcp":
 			return { kind, value: emptyMcpDraft }
 		case "openapi":
 			return { kind, value: emptyOpenApiDraft }
 		case "run":
 			return { kind, value: emptyChildDraft }
+		case "parallel":
+			return { kind, value: emptyParallelDraft }
 		case "each":
 			return { kind, value: emptyEachDraft }
 	}
 }
 function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 	switch (draft.kind) {
+		case "model":
+			return modelNodeOf(draft.value)
 		case "mcp":
 			return mcpNodeOf(draft.value)
 		case "openapi":
 			return openApiNodeOf(draft.value)
 		case "run":
 			return childNodeOf(draft.value, parent)
+		case "parallel":
+			return parallelNodeOf(draft.value, parent)
 		case "each":
-			return eachNodeOf(draft.value)
+			return eachNodeOf(draft.value, parent)
 		case "resource":
 			return resourceNodeOf(draft.value)
 	}
@@ -303,6 +335,7 @@ const Message = UiSchema.TaggedEnum({
 	SelectNode: { node: Schema.String },
 	FocusMapCard: { node: Schema.String },
 	Yaml: { text: Schema.String },
+	Connection: { name: Schema.String, url: Schema.NullOr(Schema.String) },
 	Sample: { text: Schema.String },
 	Prompt: { text: Schema.String },
 	ChooseStepKind: { kind: WorkflowStepKind },
@@ -318,6 +351,7 @@ const Message = UiSchema.TaggedEnum({
 	HttpHeaders: { id: Schema.String, text: Schema.String },
 	HttpMethod: { id: Schema.String, method: AutomationHttpMethod },
 	FocusHttp: { id: Schema.String, field: Schema.Literals(["url", "headers"]) },
+	ArtifactCriteriaDraftEdited: { id: Schema.String, draft: ArtifactCriteriaDraft },
 	ConfiguredStepDraftEdited: { id: Schema.NullOr(Schema.String), draft: ConfiguredStepDraft },
 	CancelConfiguredStepDraft: {},
 	EditActionGuard: { id: Schema.String, draft: ActionGuardDraft },
@@ -433,6 +467,7 @@ const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision
 	workflow: describeWorkflow({
 		start: automation.start ?? DEFAULT_AUTOMATION_GRAPH.start,
 		nodes: automation.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+		...(automation.connections === undefined ? {} : { connections: automation.connections }),
 	}),
 })
 
@@ -478,7 +513,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 						return Message.ToolsChecked({ result })
 					}
 					const changes = {
-						...(canonicalJson(config) === savedGraph ? {} : config),
+						...(canonicalJson(config) === savedGraph
+							? {}
+							: { ...config, connections: config.connections ?? {} }),
 						...(prompt === savedPrompt
 							? {}
 							: {
@@ -518,6 +555,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 									(changes.start === undefined || latest.start === changes.start) &&
 									(changes.nodes === undefined ||
 										canonicalJson(latest.nodes) === canonicalJson(changes.nodes)) &&
+									(changes.connections === undefined ||
+										canonicalJson(latest.connections ?? {}) ===
+											canonicalJson(changes.connections)) &&
 									(changes.initial_events === undefined || messageOf(latest) === prompt)
 								) {
 									return { saved: workflowRevisionOf(latest) }
@@ -529,6 +569,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 										yaml: automationGraphYaml({
 											start: latest.start ?? DEFAULT_AUTOMATION_GRAPH.start,
 											nodes: latest.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
+											...(latest.connections === undefined
+												? {}
+												: { connections: latest.connections }),
 										}),
 										prompt: messageOf(latest),
 									},
@@ -1356,6 +1399,37 @@ function approvalFields(
 	]
 }
 
+const agentCriteriaFields = (
+	h: Html.H<Message>,
+	id: string,
+	node: AgentStep,
+	busy: boolean,
+	draft: ArtifactCriteriaDraft | undefined,
+) => {
+	const criteria = node.criteria
+	if (criteria === undefined) {
+		return []
+	}
+	return [
+		workflowAgentChecks(h, criteria),
+		workflowArtifactCriteriaFields(
+			h,
+			id,
+			criteria.source,
+			draft,
+			busy,
+			(next) => Message.ArtifactCriteriaDraftEdited({ id, draft: next }),
+			(source) => {
+				const { source: _previous, ...checks } = criteria
+				return Message.Replace({
+					id,
+					node: { ...node, criteria: source === null ? checks : { ...checks, source } },
+				})
+			},
+		),
+	]
+}
+
 function agentFields(
 	h: Html.H<Message>,
 	id: string,
@@ -1364,6 +1438,7 @@ function agentFields(
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
+	criteriaDraft: ArtifactCriteriaDraft | undefined,
 ) {
 	const update = (node: AgentStep) => Message.Replace({ id, node })
 	const then = node.then
@@ -1440,7 +1515,7 @@ function agentFields(
 						? h.div.attrs(sx(styles.row)).children(mode(false, "Hand off to the Session"))
 						: null,
 				]),
-		workflowAgentChecks(h, node.criteria),
+		...agentCriteriaFields(h, id, node, busy, criteriaDraft),
 		h.details.children(
 			h.summary.children("Step JSON"),
 			h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2)),
@@ -1455,6 +1530,7 @@ function stepFields(
 	fields: ReadonlyArray<string>,
 	busy: boolean,
 	editDecision: (id: string, node: DecisionNode) => ReturnType<typeof decisionFields<Message>>,
+	criteriaDraft: ArtifactCriteriaDraft | undefined,
 ) {
 	const next = successor(node)
 	const update = (changed: Node) => Message.Replace({ id, node: changed })
@@ -1474,6 +1550,9 @@ function stepFields(
 					h.option.attr("value", "stop").children("Stop"),
 				),
 		])
+	if (node.type === "agent") {
+		return agentCriteriaFields(h, id, node, busy, criteriaDraft)
+	}
 	if (node.type === "decide") {
 		return [
 			...editDecision(id, node),
@@ -1524,6 +1603,7 @@ const WorkflowEditorModel = Schema.Struct({
 	newStep: Schema.NullOr(ConfiguredStepDraft),
 	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
+	artifactCriteriaDrafts: Schema.Record(Schema.String, ArtifactCriteriaDraft),
 	criterionDrafts: Schema.Record(Schema.String, CriterionDraft),
 	stepInsertKind: WorkflowStepKind,
 	stepInsertPosition: Schema.NullOr(Schema.String),
@@ -1581,7 +1661,10 @@ const AutomationWorkflow = Html.component({
 		credentials: {
 			query: AgentCredentials,
 			args: ({ model }) =>
-				Object.values(model.graph.nodes).some((node) => node.type === "decide" || canGuard(node))
+				model.stepInsertKind === "model" ||
+				Object.values(model.graph.nodes).some(
+					(node) => node.type === "decide" || node.type === "model" || canGuard(node),
+				)
 					? {}
 					: undefined,
 		},
@@ -1604,6 +1687,7 @@ const AutomationWorkflow = Html.component({
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
 				criterionDrafts: {},
+				artifactCriteriaDrafts: {},
 				stepInsertKind: "if",
 				stepInsertPosition: null,
 				prompt: props.prompt,
@@ -1635,6 +1719,21 @@ const AutomationWorkflow = Html.component({
 				blockDraftNavigation(props.id, (attempt) => Message.Leave({ attempt })),
 		],
 		update: {
+			Connection: ($, { name, url }) => {
+				const { connections, ...graph } = $.model.graph
+				const entries = { ...connections }
+				if (url === null) {
+					delete entries[name]
+				} else {
+					entries[name] = url
+				}
+				return $.evolve({
+					graph: {
+						...graph,
+						...(Object.keys(entries).length === 0 ? {} : { connections: entries }),
+					},
+				})
+			},
 			Recipe: ($, { id }) => {
 				const recipe = workflowRecipes[id]
 				return $.evolve({
@@ -1648,6 +1747,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
+					artifactCriteriaDrafts: {},
 					stepInsertKind: "if",
 					stepInsertPosition: null,
 					selected: recipe.graph.start,
@@ -1757,6 +1857,12 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
+			ArtifactCriteriaDraftEdited: ($, { id, draft }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({
+							artifactCriteriaDrafts: { ...$.model.artifactCriteriaDrafts, [id]: draft },
+						}),
 			ConfiguredStepDraftEdited: ($, { id, draft }) => {
 				const { busy, graph, configuredDrafts } = $.model
 				if (busy) {
@@ -1781,6 +1887,7 @@ const AutomationWorkflow = Html.component({
 					next === undefined
 						? undefined
 						: (next.type === "run" && previous.type === "run") ||
+							  (next.type === "model" && previous.type === "model") ||
 							  (next.type === "each" && previous.type === "each")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
@@ -2174,6 +2281,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
+					artifactCriteriaDrafts: withoutStep($.model.artifactCriteriaDrafts, id),
 				}).run(
 					revealWorkflowCard(selected),
 					HtmlCommand.focus(StepHeading.at(selected), () => Component.noop),
@@ -2265,6 +2373,7 @@ const AutomationWorkflow = Html.component({
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
 					criterionDrafts: {},
+					artifactCriteriaDrafts: {},
 					stepInsertKind: "if",
 					stepInsertPosition: null,
 					source: null,
@@ -2317,17 +2426,25 @@ const AutomationWorkflow = Html.component({
 											title: "Would run another Automation",
 											description: "Preview stops before starting the child run.",
 										}
-									: previewStep === "each"
+									: previewStep === "model"
 										? {
-												title: "Would run an action for each item",
-												description:
-													"Preview checks the list and stops before running any actions.",
+												title: "Would call model",
+												description: "Preview stops before sending a model request.",
 											}
-										: undefined
+										: previewStep === "each"
+											? {
+													title: "Would run an action for each item",
+													description:
+														"Preview checks the list and stops before running any actions.",
+												}
+											: undefined
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node
-				return step.type === "tool" && step.target.type === "mcp"
+				return step.type === "tool"
+					? step.target.type === "mcp"
+					: step.type === "code" &&
+							Object.values(step.tools ?? {}).some(({ target }) => target.type === "mcp")
 			})
 			const order = simpleChain(graph)
 			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
@@ -2340,6 +2457,8 @@ const AutomationWorkflow = Html.component({
 			const invalidTimeout = Object.keys(model.invalidTimeouts)[0]
 			const invalidWaitSignal = Object.keys(model.invalidWaitSignals)[0]
 			const invalidScript = Object.keys(model.invalidScripts)[0]
+			const missingConnection =
+				model.source === null ? firstWorkflowConnectionProblem(graph) : undefined
 			const invalidHttp =
 				model.source === null ? invalidHttpStep(graph, model.httpDrafts) : undefined
 			const incompleteStep =
@@ -2348,8 +2467,10 @@ const AutomationWorkflow = Html.component({
 			const configuringStep =
 				model.stepInsertKind === "mcp" ||
 				model.stepInsertKind === "openapi" ||
+				model.stepInsertKind === "model" ||
 				model.stepInsertKind === "each" ||
 				model.stepInsertKind === "run" ||
+				model.stepInsertKind === "parallel" ||
 				isResourceStepKind(model.stepInsertKind)
 					? model.stepInsertKind
 					: undefined
@@ -2389,6 +2510,10 @@ const AutomationWorkflow = Html.component({
 			) => {
 				const field = `workflow-${fieldId}`
 				switch (draft.kind) {
+					case "model":
+						return workflowModelFields(h, field, draft.value, credentials, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
+						)
 					case "mcp":
 						return workflowMcpFields(h, field, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
@@ -2401,8 +2526,12 @@ const AutomationWorkflow = Html.component({
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
 						)
+					case "parallel":
+						return workflowParallelFields(h, field, h.props.id, draft.value, model.busy, (value) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "parallel", value } }),
+						)
 					case "each":
-						return workflowEachFields(h, fieldId, draft.value, model.busy, (value) =>
+						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
 						)
 					case "resource":
@@ -2542,6 +2671,7 @@ const AutomationWorkflow = Html.component({
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.busy,
+						model.artifactCriteriaDrafts[id],
 					)
 				}
 				if (node.type === "approve") {
@@ -2644,6 +2774,52 @@ const AutomationWorkflow = Html.component({
 							),
 					]
 				}
+				if (node.type === "model") {
+					const targets = forwardDestinations(graph, id)
+					return [
+						...editConfiguredStep(
+							id,
+							id,
+							model.configuredDrafts[id] ?? { kind: "model", value: modelDraftOf(node) },
+						),
+						...modelPaths.map(([exit, label, endLabel]) =>
+							workflowDestination(
+								h,
+								`${id}-${exit}`,
+								label,
+								node.then[exit],
+								targets,
+								model.busy,
+								(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+								false,
+								endLabel,
+							),
+						),
+					]
+				}
+				if (node.type === "parallel") {
+					const targets = forwardDestinations(graph, id)
+					return [
+						...editConfiguredStep(
+							id,
+							id,
+							model.configuredDrafts[id] ?? { kind: "parallel", value: parallelDraftOf(node) },
+						),
+						...parallelPaths.map(([exit, label, endLabel]) =>
+							workflowDestination(
+								h,
+								`${id}-${exit}`,
+								label,
+								node.then[exit],
+								targets,
+								model.busy,
+								(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+								false,
+								endLabel,
+							),
+						),
+					]
+				}
 				if (node.type === "tool" || node.type === "run" || node.type === "each") {
 					const targets = forwardDestinations(graph, id)
 					const draft =
@@ -2737,7 +2913,15 @@ const AutomationWorkflow = Html.component({
 					])
 				}
 				return order !== null
-					? stepFields(h, id, node, fields, model.busy, editDecision)
+					? stepFields(
+							h,
+							id,
+							node,
+							fields,
+							model.busy,
+							editDecision,
+							model.artifactCriteriaDrafts[id],
+						)
 					: h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2))
 			}
 			const text = (
@@ -2777,6 +2961,7 @@ const AutomationWorkflow = Html.component({
 							])
 						: null,
 					model.error === null ? null : Callout(h, "error", [model.error]),
+					missingConnection === undefined ? null : Callout(h, "error", [missingConnection]),
 					invalidTimeout === undefined || invalidTimeout === selected
 						? null
 						: Callout(h, "error", [
@@ -3002,7 +3187,15 @@ const AutomationWorkflow = Html.component({
 													.children(
 														stepHeader(id, node),
 														id === selected ? removalPanel : null,
-														...stepFields(h, id, node, fields, model.busy, editDecision),
+														...stepFields(
+															h,
+															id,
+															node,
+															fields,
+															model.busy,
+															editDecision,
+															model.artifactCriteriaDrafts[id],
+														),
 													)
 									}),
 								),
@@ -3018,6 +3211,12 @@ const AutomationWorkflow = Html.component({
 										)
 									: null,
 							),
+						model.source === null
+							? WorkflowConnectionsEditor(h, {
+									props: { connections: graph.connections ?? {}, busy: model.busy },
+									onEmit: { Changed: ({ name, url }) => Message.Connection({ name, url }) },
+								})
+							: null,
 						text(
 							"workflow-prompt",
 							"Starting message",
@@ -3067,13 +3266,24 @@ const AutomationWorkflow = Html.component({
 							true,
 						),
 						h.div.attrs(sx(styles.row)).children(
-							button("Test workflow", Message.Submit({ action: "test" }), submitDisabled),
+							button(
+								"Test workflow",
+								Message.Submit({ action: "test" }),
+								submitDisabled || missingConnection !== undefined,
+							),
 							model.source !== null || hasMcp
-								? button("Check MCP tools", Message.Submit({ action: "testTools" }), submitDisabled)
+								? button(
+										"Check MCP tools",
+										Message.Submit({ action: "testTools" }),
+										submitDisabled || missingConnection !== undefined,
+									)
 								: null,
 							Button(h, { size: "sm" })
 								.disabled(
-									submitDisabled || h.props.archived || model.saveRecovery === "scope-changed",
+									submitDisabled ||
+										missingConnection !== undefined ||
+										h.props.archived ||
+										model.saveRecovery === "scope-changed",
 								)
 								.on("click", Message.Submit({ action: "save" }))
 								.children(

@@ -515,6 +515,7 @@ export const Automation = Html.component({
 			RefreshRuns: ($) => {
 				const { runReceipt, runFollow } = $.model
 				return $.run(
+					ReloadAutomation.make(historyQuery($.props)),
 					ReloadAutomationRuns.make({
 						...historyQuery($.props),
 						runs: [
@@ -941,6 +942,13 @@ export const Automation = Html.component({
 								.attrs(sx(ui.muted))
 								.children(
 									`${automation.run_count} total ${automation.run_count === 1 ? "run" : "runs"}`,
+								),
+					automation.workflow_usage === undefined
+						? null
+						: h.p
+								.attrs(sx(ui.muted))
+								.children(
+									`Metered runs ${automation.workflow_usage.metered_runs} · Steps ${automation.workflow_usage.steps} · Tool calls ${automation.workflow_usage.tool_calls}`,
 								),
 					runError === undefined ? null : Callout(h, "error", [runError.message]),
 					runs === undefined || (runError !== undefined && runs.items.length === 0)

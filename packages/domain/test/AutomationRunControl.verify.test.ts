@@ -2,10 +2,13 @@ import * as Prove from "@alchemy.run/domain/Prove"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { automationRunId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import { parallelChildActivity } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import { RecordAutomationRunFailedDecision } from "../src/Automation/RecordAutomationRunFailed.decision.ts"
 import { RecordAutomationRunStartedDecision } from "../src/Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "../src/Automation/RouteAutomationRun.decision.ts"
+import { StartParallelWorkflowChildDecision } from "../src/Automation/WorkflowDelegation.decisions.ts"
 
 it.live(
 	"proves wait ownership and preserves accepted cancellation through execution closure",
@@ -13,11 +16,16 @@ it.live(
 		Effect.gen(function* () {
 			const report = yield* Prove.report(AutomationRunControl, {
 				source: new URL("../src/Automation/AutomationRunControl.aggregate.ts", import.meta.url),
+				opaque: [sessionIdOfNextRun, automationRunId, parallelChildActivity],
 				suggest: false,
 				decisions: [
 					{
 						decision: RouteAutomationRunDecision,
 						source: new URL("../src/Automation/RouteAutomationRun.decision.ts", import.meta.url),
+					},
+					{
+						decision: StartParallelWorkflowChildDecision,
+						source: new URL("../src/Automation/WorkflowDelegation.decisions.ts", import.meta.url),
 					},
 				],
 			})

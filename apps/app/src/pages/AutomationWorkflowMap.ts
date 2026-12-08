@@ -37,9 +37,19 @@ export const toolPaths = [
 	["refused", "When the guard refuses", "End workflow"],
 ] as const
 
+export const modelPaths = [
+	["out", "On success", "End workflow"],
+	["error", "On model error", "Fail run"],
+] as const
+
 export const childPaths = [
 	["out", "On completion", "End workflow"],
 	["error", "On child run error", "Fail run"],
+] as const
+
+export const parallelPaths = [
+	["out", "After all branches complete", "End workflow"],
+	["error", "On branch error", "Fail run"],
 ] as const
 
 export const eachPaths = [
@@ -136,11 +146,13 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	agent: "Agent",
 	if: "Condition",
 	decide: "Decision",
+	model: "Model",
 	http: "HTTP request",
 	tool: "Tool call",
 	code: "Script",
 	each: "For each",
 	run: "Run automation",
+	parallel: "Run in parallel",
 	memory: "Memory",
 	file: "File",
 	artifact: "Artifact or Skill",
@@ -155,13 +167,19 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 	if (node.type === "agent") {
 		return node.criteria === undefined ? "Agent model turn" : "Agent model turns and judgments"
 	}
+	if (node.type === "model") {
+		return "One model call"
+	}
 	if (node.type === "decide") {
 		return "Model judgment"
 	}
-	if (node.type === "message") {
+	if (node.type === "message" || (node.type === "each" && node.do.type === "message")) {
 		return "Can start a Session model turn"
 	}
-	if (node.type === "run") {
+	if (node.type === "parallel") {
+		return "Depends on the child workflows"
+	}
+	if (node.type === "run" || (node.type === "each" && node.do.type === "run")) {
 		return "Depends on the child workflow"
 	}
 	if ("guard" in node && node.guard !== undefined) {
@@ -509,6 +527,21 @@ function selectedStep<M>(
 			details,
 		)
 	}
+	if (node?.type === "model") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Description(h, "Model", [node.model]),
+				...Description(h, "Prompt", [h.p.attrs(sx(styles.detail)).children(node.prompt)]),
+				...modelPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
+			]),
+			details,
+		)
+	}
 	if (node?.type === "approve") {
 		return panel.children(
 			heading,
@@ -627,6 +660,29 @@ function selectedStep<M>(
 				...Description(h, "Item limit", [String(node.max_items ?? MAX_AUTOMATION_EACH_ITEMS)]),
 				...Description(h, "Concurrent actions", [String(node.concurrency ?? 1)]),
 				...eachPaths.flatMap(([exit, label, endLabel]) =>
+					Description(h, label, [
+						node.then[exit] === null ? endLabel : destination(node.then[exit]),
+					]),
+				),
+			]),
+			details,
+		)
+	}
+	if (node?.type === "parallel") {
+		return panel.children(
+			heading,
+			DescriptionList(h, [
+				...Object.entries(node.branches).flatMap(([name, branch]) =>
+					Description(h, name, [
+						h.a
+							.attrs({
+								href: `/automations/${encodeURIComponent(branch.automation_id)}`,
+								...sx(ui.link),
+							})
+							.children("Open child Automation"),
+					]),
+				),
+				...parallelPaths.flatMap(([exit, label, endLabel]) =>
 					Description(h, label, [
 						node.then[exit] === null ? endLabel : destination(node.then[exit]),
 					]),

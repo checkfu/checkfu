@@ -1,3 +1,4 @@
+import { readBoundedBodyResult } from "@checkfu/sdk/Security"
 import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
@@ -240,6 +241,20 @@ const makeConnection = connectionInit.pipe(
 			) => Effect.sync(() => providers().update(id, change, workspaceId)),
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
+			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
+				Effect.promise(async () => {
+					const response = await providers().dispatchWorkflowModel(workspaceId, id, body)
+					if (!response.ok) {
+						await response.body?.cancel().catch(() => undefined)
+						return { status: response.status, text: "" }
+					}
+					const read = await readBoundedBodyResult({
+						body: response.body,
+						contentLength: response.headers.get("content-length"),
+						maximumBytes: 512 * 1024,
+					})
+					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
+				}),
 			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {
 					const response = await providers().dispatchJudgment(id, body)
