@@ -2,6 +2,7 @@ import { SessionId } from "../Session/Session.id.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
+import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -15,7 +16,9 @@ import {
 	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
+	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
@@ -31,13 +34,19 @@ import { Session } from "../Session/Session.aggregate.ts"
 import { SessionView } from "../Session/SessionView.view.ts"
 import { MessageText } from "../Session/SessionTypes.ts"
 import { criteriaArtifactRead, criteriaAttempt, criteriaQuestions } from "./AgentCriteria.ts"
-import { AutomationId, automationRunId } from "./Automation.id.ts"
+import {
+	AutomationId,
+	automationRunId,
+	inlineWorkflowRunId,
+	isInlineWorkflowRunId,
+} from "./Automation.id.ts"
 import {
 	askDecision,
 	askWorkflowCriteria,
 	automationAgentSignal,
 	automationCancelSignal,
 	automationChildSignal,
+	automationInlineBranchSignal,
 	automationWaitSignal,
 	callWorkflowTool,
 	callStoredTool,
@@ -51,11 +60,13 @@ import {
 	executeWorkflowResource,
 	finishRunStep,
 	interruptWorkflowAgent,
+	joinInlineWorkflowFork,
 	openRunWait,
 	openRunExecution,
 	openWorkflowChild,
 	releaseWorkflowChild,
 	recordRunResult,
+	reserveRunSteps,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
 	sendStoredHttp,
@@ -74,7 +85,7 @@ import {
 import {
 	AutomationSessionCursors,
 	sessionCursorPositions,
-	StageAutomationSessionCursors,
+	StageAutomationSessionCursor,
 } from "./AutomationSessionCursors.aggregate.ts"
 import {
 	ClaimAutomationSessionCursors,
@@ -87,7 +98,10 @@ import {
 	parallelWorkflowChildren,
 } from "./AutomationRunControl.aggregate.ts"
 import { AutomationRunDeadline, workflowRunDeadlineSeconds } from "./AutomationRunDeadline.ts"
-import { makeAutomationRunProgressReader } from "./AutomationRunProgress.view.ts"
+import {
+	makeAutomationRunBranchReader,
+	makeAutomationRunProgressReader,
+} from "./AutomationRunProgress.view.ts"
 import {
 	CloseAutomationRunExecution,
 	OpenAutomationRunExecution,
@@ -117,6 +131,8 @@ import type { AutomationSnapshot } from "./AutomationView.view.ts"
 import { AutomationViewState } from "./AutomationView.view.ts"
 import type {
 	AutomationAgentResult,
+	GraphOutcome,
+	InlineWorkflowBranch,
 	JudgmentFailure,
 	RenderedAutomationChild,
 	RenderedAutomationWait,
@@ -125,6 +141,8 @@ import { DEFAULT_DECIDE_MODEL, GraphOutcomeCheckpoint, WORKFLOW_DEADLINE } from 
 import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
 import {
+	ReserveInlineWorkflowBranch,
+	ReserveInlineWorkflowBranchDecision,
 	StartParallelWorkflowChild,
 	StartParallelWorkflowChildDecision,
 	StartWorkflowChild,
@@ -132,6 +150,17 @@ import {
 	StartWorkflowAgentRevision,
 	StartWorkflowAgentRevisionDecision,
 } from "./WorkflowDelegation.decisions.ts"
+import {
+	CancelWorkflowFork,
+	JoinWorkflowFork,
+	OpenWorkflowFork,
+	WorkflowFork,
+} from "./WorkflowFork.aggregate.ts"
+import {
+	SettleWorkflowForkBranch,
+	SettleWorkflowForkBranchDecision,
+	workflowForkBranchId,
+} from "./SettleWorkflowForkBranch.decision.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
 import {
@@ -160,8 +189,19 @@ import {
 	WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE,
 } from "./WorkflowRecoveryInputs.ts"
 import { WorkflowResourceRefused, WorkflowResources } from "./WorkflowResources.external.ts"
+import { ReserveWorkflowSteps, WorkflowStepBudget } from "./WorkflowStepBudget.aggregate.ts"
 import { retryWorkflowAction } from "./WorkflowRetry.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
+
+const InlineWorkflowRun = Schema.Struct({
+	parent_run_id: ResourceId,
+	root_run_id: ResourceId,
+	activity: Schema.String,
+	start: Schema.String,
+	prefix: Schema.Array(Schema.Struct({ run_id: ResourceId, steps: NonNegativeInt })).check(
+		Schema.isMaxLength(MAX_AUTOMATION_NODES),
+	),
+})
 
 export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 	key: ResourceId,
@@ -169,6 +209,7 @@ export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 		automation_id: AutomationId,
 		snapshot: AutomationViewState,
 		firing: AutomationFired,
+		inline: Schema.optionalKey(InlineWorkflowRun),
 	},
 }) {}
 
@@ -244,37 +285,45 @@ const compactRunOutput = (
 				.put({ ...owner, step, output })
 				.pipe(Effect.map((stored_output): WorkflowOutputValue => ({ stored_output })))
 
-const runOutputStorage = (outputs: WorkflowOutputs["Service"], owner: WorkflowOutputOwner) => ({
-	compact: (step: string, output: Schema.Json) => compactRunOutput(outputs, owner, step, output),
-	reference: (step: string) =>
-		outputs.find({ ...owner, step }).pipe(Effect.map(({ reference }) => reference)),
-	beforeDispatch: <E, R>(step: string, send: Effect.Effect<Schema.Json, E, R>) =>
-		Effect.gen(function* () {
-			const { reference } = yield* outputs.find({ ...owner, step })
-			if (reference !== null) {
-				return { stored_output: reference }
+const runOutputStorage = (
+	outputs: WorkflowOutputs["Service"],
+	owner: WorkflowOutputOwner,
+	namespace?: string,
+) => {
+	const scoped = (step: string) => (namespace === undefined ? step : `${namespace}/${step}`)
+	return {
+		compact: (step: string, output: Schema.Json) =>
+			compactRunOutput(outputs, owner, scoped(step), output),
+		reference: (step: string) =>
+			outputs.find({ ...owner, step: scoped(step) }).pipe(Effect.map(({ reference }) => reference)),
+		beforeDispatch: <E, R>(step: string, send: Effect.Effect<Schema.Json, E, R>) =>
+			Effect.gen(function* () {
+				const { reference } = yield* outputs.find({ ...owner, step: scoped(step) })
+				if (reference !== null) {
+					return { stored_output: reference }
+				}
+				const output = yield* send
+				return yield* compactRunOutput(outputs, owner, scoped(step), output)
+			}),
+		restore: Effect.fnUntraced(function* (value: WorkflowOutputValue) {
+			if ("output" in value) {
+				return value
 			}
-			const output = yield* send
-			return yield* compactRunOutput(outputs, owner, step, output)
+			const { stored_output } = value
+			const { stored } = yield* outputs.get({ ...owner, reference: stored_output })
+			if (stored === null) {
+				return yield* Effect.fail(
+					WorkflowOutputRefused.make({
+						error_type: "workflow_output_unavailable",
+						message: "The stored workflow output is unavailable.",
+						unrecoverable: false,
+					}),
+				)
+			}
+			return { ...stored, stored_output }
 		}),
-	restore: Effect.fnUntraced(function* (value: WorkflowOutputValue) {
-		if ("output" in value) {
-			return value
-		}
-		const { stored_output } = value
-		const { stored } = yield* outputs.get({ ...owner, reference: stored_output })
-		if (stored === null) {
-			return yield* Effect.fail(
-				WorkflowOutputRefused.make({
-					error_type: "workflow_output_unavailable",
-					message: "The stored workflow output is unavailable.",
-					unrecoverable: false,
-				}),
-			)
-		}
-		return { ...stored, stored_output }
-	}),
-})
+	}
+}
 
 type RunOutputStorage = ReturnType<typeof runOutputStorage>
 
@@ -311,13 +360,20 @@ const runAction = <E extends WorkflowToolRefused | typeof WorkflowHttpRefused.Ty
 	})
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
+		const executions = yield* ExecuteAutomationRun
 		const controls = yield* AutomationRunControl
+		const forks = yield* WorkflowFork
+		const settleFork = yield* SettleWorkflowForkBranchDecision
+		const reserveBranch = yield* ReserveInlineWorkflowBranchDecision
+		const stepBudgets = yield* WorkflowStepBudget
+		const digest = yield* Digest.Digest
 		const dispatches = yield* WorkflowActionDispatch
 		const automationStates = yield* AutomationState
 		const sessionCursors = yield* AutomationSessionCursors
 		const claimSessionCursors = yield* ClaimAutomationSessionCursorsDecision
 		const readProgress = yield* makeAutomationRunProgressReader
 		const readRecovery = yield* makeReadWorkflowRecovery
+		const readBranches = yield* makeAutomationRunBranchReader
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
 		const children = yield* StartWorkflowChildDecision
@@ -350,7 +406,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const view = yield* sessionViews
 				.get(Session.ref(session_id), { atLeast: { stream, version } })
 				.pipe(Effect.orDie)
-			if (Option.isNone(view) || view.value?.automation_run?.run_id !== key) {
+			const link = Option.getOrUndefined(view)?.automation_run
+			if ((link?.branch_id ?? link?.run_id) !== key) {
 				return
 			}
 			yield* sessions
@@ -942,6 +999,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			node: Extract<AutomationNode, { readonly type: "agent" }>,
 			steps: ReadonlyArray<AutomationRunStep>,
 			visit: number,
+			prefixLength: number,
+			rootRunId: string | undefined,
 		) {
 			const agent = automationAgentPin(trigger.state, node)
 			if (agent === null) {
@@ -951,10 +1010,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				} satisfies AutomationAgentResult
 			}
 			const activity = nodeVisitKey(id, visit)
-			const position = steps.length + 1
-			const session_id = SessionId.make(
-				`${trigger.event.session_id}${visit === 1 ? "" : `_${visit}`}_${id}`,
-			)
+			const position = steps.length + 1 - prefixLength
+			const sessionPrefix = rootRunId === undefined ? trigger.event.session_id : `sess_${key}`
+			const session_id = SessionId.make(`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}`)
 			const open = yield* startWorkflowAgent(
 				activity,
 				Effect.gen(function* () {
@@ -972,8 +1030,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 						}
 					}
 					return yield* execution.openAgent(trigger, session_id, node, steps, {
-						run_id: key,
+						run_id: rootRunId ?? key,
 						automation_id: trigger.source.id,
+						...(rootRunId === undefined ? {} : { branch_id: key }),
 						node: id,
 					})
 				}),
@@ -1129,6 +1188,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			automation_id,
 			snapshot: firingSnapshot,
 			firing,
+			inline,
 		}: typeof ExecuteAutomationRun.workflow.payloadSchema.Type) {
 			// On replay, reload the source so a cached activity cannot restore erased inputs.
 			const recovery =
@@ -1148,7 +1208,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				snapshot.graph === undefined &&
 				firing.replay === undefined &&
 				firing.recovery === undefined &&
-				firing.parent === undefined
+				firing.parent === undefined &&
+				inline === undefined
 			) {
 				yield* recordRunResult(execution.execute(trigger))
 				return
@@ -1157,12 +1218,23 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const mayRun = yield* openRunExecution(
 				Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis
+					const parent =
+						inline === undefined ? undefined : yield* controls.get(inline.parent_run_id)
+					if (
+						parent !== undefined &&
+						(parent.stop !== undefined || parent.cancellation_requested === true)
+					) {
+						return false
+					}
 					yield* controls.send(
 						new OpenAutomationRunExecution({
 							run_id: key,
 							automation_id,
 							trigger: firing.trigger,
-							deadline: now + deadline * 1000,
+							deadline: Math.min(
+								now + deadline * 1000,
+								parent?.execution_deadline ?? Number.POSITIVE_INFINITY,
+							),
 						}),
 					)
 					return !(yield* controls.get(key)).cancellation_requested
@@ -1171,22 +1243,120 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const storage =
 				outputs === undefined || firing.stored_outputs !== true
 					? undefined
-					: runOutputStorage(outputs, {
-							workspace_id: snapshot.workspace_id,
-							automation_id,
-							run_id: key,
+					: runOutputStorage(
+							outputs,
+							{
+								workspace_id: snapshot.workspace_id,
+								automation_id,
+								run_id: inline?.root_run_id ?? key,
+							},
+							inline === undefined ? undefined : key,
+						)
+			const inherited =
+				inline === undefined
+					? Effect.succeed([])
+					: Effect.gen(function* () {
+							const prefixes = yield* Effect.forEach(inline.prefix, ({ run_id, steps }) =>
+								readProgress(run_id, steps).pipe(Effect.orDie),
+							)
+							return yield* Effect.forEach(prefixes.flat(), (step) =>
+								step.stored_output === undefined || storage === undefined
+									? Effect.succeed(step)
+									: storage
+											.restore({ stored_output: step.stored_output })
+											.pipe(Effect.map(({ output }) => ({ ...step, output }))),
+							)
 						})
-			const evaluate = evaluateAutomationRun(
+			const readyInputs = yield* Effect.result(inherited)
+			const prefixInputs = Result.isSuccess(readyInputs) ? readyInputs.success : []
+			const cursorOwner = inline?.root_run_id ?? key
+			const toForkId = (position: number) => `${key}/parallel/${position}`
+			const startInline = Effect.fnUntraced(function* (branch: InlineWorkflowBranch) {
+				const fork_id = toForkId(branch.position)
+				const activity = parallelChildActivity(branch.position, branch.branch)
+				const child = yield* openWorkflowChild(
+					activity,
+					Effect.gen(function* () {
+						const hash = yield* digest.digestHex(
+							Digest.sha256,
+							utf8.encode(workflowForkBranchId(fork_id, branch.branch)),
+						)
+						const branch_run_id = inlineWorkflowRunId(hash)
+						const receipt = yield* reserveBranch
+							.send(
+								new ReserveInlineWorkflowBranch({
+									run_id: key,
+									position: branch.position,
+									branch: branch.branch,
+									branch_run_id,
+								}),
+								{ commandId: `inline-workflow-branch/${activity}` },
+							)
+							.pipe(Effect.orDie)
+						if (receipt.events.length === 0) {
+							return null
+						}
+						yield* forks.send(new OpenWorkflowFork({ fork_id, expected: branch.expected }))
+						if ((yield* forks.get(fork_id)).phase !== "open") {
+							return null
+						}
+						yield* executions.start(branch_run_id, {
+							automation_id,
+							snapshot: firingSnapshot,
+							firing,
+							inline: {
+								parent_run_id: key,
+								root_run_id: inline?.root_run_id ?? key,
+								activity,
+								start: branch.start,
+								prefix: [...(inline?.prefix ?? []), { run_id: key, steps: branch.position - 1 }],
+							},
+						})
+						return branch_run_id
+					}),
+				)
+				if (child === null) {
+					return yield* childFailure("workflow_branch_unavailable", "The branch could not start.")
+				}
+				const join = Effect.gen(function* () {
+					const outcome = yield* DurableDeferred.await(automationInlineBranchSignal(activity))
+					if (outcome.kind === "failed") {
+						return yield* Effect.fail(outcome)
+					}
+					if (outcome.kind === "cancelled" || outcome.kind === "waiting") {
+						return yield* childFailure("workflow_branch_incomplete", "The branch did not finish.")
+					}
+					return outcome.kind === "completed"
+						? { status: "succeeded", result: outcome.result ?? null }
+						: { status: outcome.kind === "agent" ? "started" : "skipped" }
+				})
+				return { join, branch_id: child }
+			})
+			const ask = (input: Parameters<typeof judgment.ask>[0], activity: string) =>
+				askDecision(
+					activity,
+					interruptibleAction(key, judgment.ask(input), (failure) => JudgmentRefused.make(failure)),
+				)
+			const evaluate = evaluateAutomationRun<Effect.Services<ReturnType<typeof ask>>>(
 				trigger,
-				(input, activity) =>
-					askDecision(
-						activity,
-						interruptibleAction(key, judgment.ask(input), (failure) =>
-							JudgmentRefused.make(failure),
-						),
-					),
+				ask,
 				{
 					...(recovery === undefined ? {} : { priorSteps: recovery.priorSteps }),
+					reserveSteps: (activity, count) =>
+						reserveRunSteps(
+							activity,
+							stepBudgets
+								.send(
+									new ReserveWorkflowSteps({ run_id: inline?.root_run_id ?? key, steps: count }),
+									{
+										commandId: `workflow-step-budget/${key}/${activity}`,
+									},
+								)
+								.pipe(
+									Effect.map(({ events }) => events.length > 0),
+									Effect.orDie,
+								),
+						),
 					...(storage === undefined
 						? {}
 						: {
@@ -1262,7 +1432,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 											.send(
 												new ClaimAutomationSessionCursors({
 													automation_id,
-													run_id: key,
+													run_id: cursorOwner,
 												}),
 											)
 											.pipe(
@@ -1335,29 +1505,24 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							if (cursor !== null && position !== undefined) {
 								yield* stageWorkflowSessionCursor(
 									step,
-									Effect.gen(function* () {
-										const { staged } = yield* sessionCursors.get(automation_id)
-										const positions = JSON.stringify({
-											...sessionCursorPositions(staged),
-											[cursor]: position,
-										})
-										yield* sessionCursors
-											.send(
-												new StageAutomationSessionCursors({
-													automation_id,
-													run_id: key,
-													positions,
-												}),
-												{ commandId: `session-cursor/${key}/${step}` },
-											)
-											.pipe(
-												Effect.catchTags({
-													AutomationSessionCursorBusy: () => Effect.fail(cursorBusy),
-													AutomationSessionCursorLimit: () => Effect.fail(cursorLimit),
-													CommandIdReused: Effect.die,
-												}),
-											)
-									}),
+									sessionCursors
+										.send(
+											new StageAutomationSessionCursor({
+												automation_id,
+												run_id: cursorOwner,
+												cursor,
+												position,
+											}),
+											{ commandId: `session-cursor/${key}/${step}` },
+										)
+										.pipe(
+											Effect.catchTags({
+												AutomationSessionCursorBusy: () => Effect.fail(cursorBusy),
+												AutomationSessionCursorLimit: () => Effect.fail(cursorLimit),
+												CommandIdReused: Effect.die,
+											}),
+											Effect.asVoid,
+										),
 								)
 							}
 							return { exit, ...hydrated }
@@ -1403,7 +1568,50 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 									)
 							}),
 						),
-					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),
+					agent: (id, node, steps, visit) =>
+						runAgent(
+							key,
+							trigger,
+							id,
+							node,
+							steps,
+							visit,
+							prefixInputs.length + (recovery?.priorSteps.length ?? 0),
+							inline?.root_run_id,
+						),
+					inlineBranch: startInline,
+					finishInlineFork: (position, exits) =>
+						joinInlineWorkflowFork(
+							position,
+							Effect.gen(function* () {
+								const fork_id = toForkId(position)
+								for (const [index, exit] of exits.entries()) {
+									const branch = index + 1
+									yield* settleFork
+										.send(
+											new SettleWorkflowForkBranch({
+												fork_id,
+												branch_id: workflowForkBranchId(fork_id, branch),
+												branch,
+												exit,
+											}),
+											{ commandId: `inline-fork-settlement/${fork_id}/${branch}` },
+										)
+										.pipe(Effect.orDie)
+								}
+								yield* forks.send(new JoinWorkflowFork({ fork_id }))
+								return (yield* forks.get(fork_id)).phase === "joined"
+							}),
+						).pipe(
+							Effect.flatMap((joined) =>
+								joined
+									? Effect.void
+									: childFailure(
+											"workflow_fork_incomplete",
+											"The workflow could not confirm all branch results.",
+										),
+							),
+						),
 					wait: (id, request, visit) =>
 						waitFor(key, automation_id, firing.trigger, id, request, visit),
 					child: (id, request, position, mode) =>
@@ -1424,7 +1632,25 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							: runCode(key, id, snapshot.workspace_id, request),
 					http: (id, request) => httpAction(key, id, snapshot.workspace_id, request, storage),
 				},
+				inline === undefined ? undefined : { start: inline.start, inputs: prefixInputs },
 			)
+			const evaluateReady = Result.isSuccess(readyInputs)
+				? evaluate
+				: Effect.succeed<GraphOutcome>({
+						kind: "failed",
+						steps: [],
+						error_type: readyInputs.failure.error_type,
+						message: readyInputs.failure.message,
+						unrecoverable: readyInputs.failure.unrecoverable,
+					})
+			const duration =
+				inline === undefined
+					? deadline * 1000
+					: Math.max(
+							0,
+							((yield* controls.get(key)).execution_deadline ?? 0) -
+								(yield* Clock.currentTimeMillis),
+						)
 			const outcome =
 				mayRun && firing.recovery !== undefined && recovery === undefined
 					? WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE
@@ -1435,7 +1661,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 								error: Schema.Never,
 								effects: [
 									// Each step is durable already. The accumulated output can exceed a single journal row.
-									evaluate.pipe(
+									evaluateReady.pipe(
 										Effect.map(
 											({ steps: _steps, ...outcome }): typeof GraphOutcomeCheckpoint.Type =>
 												outcome,
@@ -1444,7 +1670,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 									DurableDeferred.await(automationCancelSignal).pipe(Effect.as(cancelledRun)),
 									DurableClock.sleep({
 										name: "run-deadline",
-										duration: deadline * 1000,
+										duration,
 										inMemoryThreshold: 0,
 									}).pipe(Effect.as(expiredRun)),
 								],
@@ -1467,14 +1693,16 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (stop !== "finished") {
 				yield* stopWorkflowDelegation(
 					Effect.gen(function* () {
-						const { delegation } = yield* controls.get(key)
-						yield* Effect.forEach(
-							parallelWorkflowChildren(delegation),
-							({ child_run_id }) => cancelChild(child_run_id),
-							{
-								discard: true,
-							},
-						)
+						const { delegation, step_count } = yield* controls.get(key)
+						const children = parallelWorkflowChildren(delegation)
+						if (children.some(({ child_run_id }) => isInlineWorkflowRunId(child_run_id))) {
+							yield* forks.send(
+								new CancelWorkflowFork({ fork_id: toForkId((step_count ?? 0) + 1) }),
+							)
+						}
+						yield* Effect.forEach(children, ({ child_run_id }) => cancelChild(child_run_id), {
+							discard: true,
+						})
 						if (delegation?.type === "child") {
 							yield* cancelChild(delegation.run_id)
 						}
@@ -1490,9 +1718,24 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 				const final =
 					stop === "cancelled" ? cancelledRun : stop === "timed_out" ? expiredRun : outcome
-				yield* execution.execute(trigger, { ...final, steps })
+				if (inline !== undefined) {
+					yield* executions
+						.get(inline.parent_run_id)
+						.signal(automationInlineBranchSignal(inline.activity), final)
+					return
+				}
+				const metered =
+					firing.workflow_metering !== true
+						? undefined
+						: [
+								...steps,
+								...(yield* readBranches(key, steps).pipe(Effect.orDie)).flatMap(
+									(branch) => branch.steps,
+								),
+							]
+				yield* execution.execute(trigger, { ...final, steps }, metered)
 			})
 			yield* recordRunResult(record)
 		})
 	}),
-).pipe(Layer.provide(SecureRandom.layerWebCrypto))
+).pipe(Layer.provide(Layer.merge(SecureRandom.layerWebCrypto, Digest.layerWebCrypto)))

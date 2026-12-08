@@ -32,9 +32,10 @@ const Answer = Schema.Struct({
 	node: Schema.String,
 	resolution: Schema.Literals(["approved", "declined"]),
 	visit: Schema.optionalKey(Schema.Int),
+	branchId: Schema.optionalKey(Schema.String),
 })
 const AnswerLink = Schema.Struct({
-	runId: Answer.fields.runId,
+	scopeId: Schema.String,
 	resolution: Answer.fields.resolution,
 	href: Schema.String,
 	label: Schema.String,
@@ -44,7 +45,7 @@ const Message = UiSchema.TaggedEnum({
 	Refresh: {},
 	More: {},
 	Answer: { ...Answer.fields, href: AnswerLink.fields.href, label: AnswerLink.fields.label },
-	Answered: { runId: Schema.String, error: Schema.NullOr(Schema.String) },
+	Answered: { scopeId: Schema.String, error: Schema.NullOr(Schema.String) },
 })
 type Message = typeof Message.Type
 
@@ -53,13 +54,14 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 	success: Message,
 	invalidates: () => [AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ runId, node, resolution, visit }) =>
+	static readonly layer = this.toLayer(({ runId, node, resolution, visit, branchId }) =>
 		Effect.promise(async () => {
+			const scopeId = branchId ?? runId
 			try {
-				await workflowApi.resolveApproval(runId, node, resolution, visit)
-				return Message.Answered({ runId, error: null })
+				await workflowApi.resolveApproval(runId, node, resolution, visit, branchId)
+				return Message.Answered({ scopeId, error: null })
 			} catch (error) {
-				return Message.Answered({ runId, error: errorMessage(error) })
+				return Message.Answered({ scopeId, error: errorMessage(error) })
 			}
 		}),
 	)
@@ -77,15 +79,15 @@ class RefreshApprovals extends Command.Service<RefreshApprovals>()(
 
 const FocusAnswer = Mount.make(
 	"WorkflowApprovals.FocusAnswer",
-	{ args: { runId: Schema.String } },
-	(link: HTMLAnchorElement, { runId }) =>
+	{ args: { scopeId: Schema.String } },
+	(link: HTMLAnchorElement, { scopeId }) =>
 		Effect.sync(() => {
 			const document = link.ownerDocument
 			document.defaultView?.requestAnimationFrame(() => {
 				const focused = document.activeElement
 				if (
 					link.isConnected &&
-					(focused === document.body || focused?.getAttribute("data-approval-run") === runId)
+					(focused === document.body || focused?.getAttribute("data-approval-run") === scopeId)
 				) {
 					link.focus()
 				}
@@ -93,6 +95,23 @@ const FocusAnswer = Mount.make(
 			return Component.noop
 		}),
 )
+
+type ApprovalWait = Pick<NonNullable<AutomationRunRow["wait"]>, "message" | "node" | "visit">
+
+const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: string) => ({
+	run,
+	wait,
+	branchId,
+	key: branchId ?? run.id,
+})
+type ApprovalRow = ReturnType<typeof approvalRow>
+
+const approvalsOf = (run: AutomationRunRow) => [
+	...(run.wait?.kind === "approval" ? [approvalRow(run, run.wait)] : []),
+	...(run.branch_waits ?? []).flatMap((wait) =>
+		wait.kind === "approval" ? [approvalRow(run, wait, wait.branch_id)] : [],
+	),
+]
 
 export const WorkflowApprovals = Html.component({
 	name: "WorkflowApprovals",
@@ -114,13 +133,18 @@ export const WorkflowApprovals = Html.component({
 			Answer: ($, { href, label, ...answer }) =>
 				$.model.pending === null
 					? $.evolve({
-							pending: { runId: answer.runId, resolution: answer.resolution, href, label },
+							pending: {
+								scopeId: answer.branchId ?? answer.runId,
+								resolution: answer.resolution,
+								href,
+								label,
+							},
 							answered: null,
 							error: null,
 						}).run(AnswerApproval.make(answer))
 					: $.model,
-			Answered: ($, { runId, error }) =>
-				$.model.pending?.runId === runId
+			Answered: ($, { scopeId, error }) =>
+				$.model.pending?.scopeId === scopeId
 					? $.evolve({ pending: null, answered: error === null ? $.model.pending : null, error })
 					: $.model,
 		},
@@ -164,7 +188,7 @@ export const WorkflowApprovals = Html.component({
 						: Callout(h, "info", [
 								answered.resolution === "approved" ? "Approved. " : "Declined. ",
 								routeLink(h, answered.href, Message.Navigate({ href: answered.href }))
-									.onMount(FocusAnswer({ runId: answered.runId }))
+									.onMount(FocusAnswer({ scopeId: answered.scopeId }))
 									.children(`View ${answered.label}`),
 							]),
 				),
@@ -172,11 +196,11 @@ export const WorkflowApprovals = Html.component({
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading approvals…")
 						: null
-					: DataTable<Message, AutomationRunRow>(h, {
+					: DataTable<Message, ApprovalRow>(h, {
 							stackOnSmall: true,
 							label: "Pending workflow approvals",
-							rows: result.items,
-							rowKey: ({ id }) => id,
+							rows: result.items.flatMap(approvalsOf),
+							rowKey: ({ key }) => key,
 							empty:
 								result.more._tag === "End" ? "No pending approvals." : "No approvals on this page.",
 							columns: [
@@ -184,34 +208,33 @@ export const WorkflowApprovals = Html.component({
 									key: "run",
 									heading: "Workflow",
 									style: styles.wideCell,
-									cell: (row) => {
-										const href = automationRunPath(row.automation_id, row.run)
+									cell: ({ run }) => {
+										const href = automationRunPath(run.automation_id, run.run)
 										return routeLink(h, href, Message.Navigate({ href }))
 											.attrs(sx(ui.underlined, ui.medium))
-											.children(labelFor(row))
+											.children(labelFor(run))
 									},
 								},
 								{
 									key: "request",
 									heading: "Request",
 									style: styles.wideCell,
-									cell: ({ wait }) => wait?.message ?? wait?.node ?? "Approval",
+									cell: ({ wait }) => wait.message ?? wait.node,
 								},
 								{
 									key: "created",
 									heading: "Requested",
 									style: ui.muted,
-									cell: ({ created_at }) => timeAgo(created_at),
+									cell: ({ run }) => timeAgo(run.created_at),
 								},
 								{
 									key: "answer",
 									heading: "Answer",
-									cell: (row) => {
-										const { id, automation_id, run, wait } = row
-										if (wait === undefined) {
-											return null
-										}
-										const label = labelFor(row)
+									cell: ({ run: row, wait, branchId, key }) => {
+										const { id, automation_id, run } = row
+										const name = labelFor(row)
+										const label =
+											branchId === undefined ? name : `${name} · ${wait.message ?? wait.node}`
 										return h.div.attrs(sx(styles.actions)).children(
 											(["approved", "declined"] as const).map((resolution) => {
 												const action = resolution === "approved" ? "Approve" : "Decline"
@@ -220,7 +243,7 @@ export const WorkflowApprovals = Html.component({
 													variant: resolution === "approved" ? "default" : "outline",
 												})
 													.key(resolution)
-													.attr("data-approval-run", id)
+													.attr("data-approval-run", key)
 													.attr("aria-label", `${action} ${label}`)
 													.disabled(model.pending !== null)
 													.on(
@@ -232,6 +255,7 @@ export const WorkflowApprovals = Html.component({
 															node: wait.node,
 															resolution,
 															...(wait.visit === undefined ? {} : { visit: wait.visit }),
+															...(branchId === undefined ? {} : { branchId }),
 														}),
 													)
 													.children(action)

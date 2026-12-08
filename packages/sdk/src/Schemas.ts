@@ -1471,6 +1471,7 @@ export type SessionAgentOverrides = typeof SessionAgentOverrides.Type
 export const WorkflowSessionLink = Schema.Struct({
 	run_id: ResourceId,
 	automation_id: AutomationId,
+	branch_id: Schema.optionalKey(ResourceId),
 	node: Schema.String,
 })
 export type WorkflowSessionLink = typeof WorkflowSessionLink.Type
@@ -2754,16 +2755,21 @@ const AutomationChildNode = Schema.Struct({
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 })
 
+const AutomationParallelBranch = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("inline"), start: AutomationNodeId }),
+	AutomationChildBranch,
+])
+
 export const AutomationParallelNode = Schema.Struct({
 	type: Schema.Literal("parallel"),
-	branches: Schema.Record(AutomationNodeId, AutomationChildBranch).check(
+	branches: Schema.Record(AutomationNodeId, AutomationParallelBranch).check(
 		Schema.isMinProperties(2),
 		Schema.isMaxProperties(MAX_AUTOMATION_PARALLEL_BRANCHES),
 	),
 	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
 }).annotate({
 	identifier: "AutomationParallelNode",
-	description: "Start the named child workflows concurrently, then join their outcomes.",
+	description: "Start the named branches concurrently, then join their outcomes.",
 })
 
 const AutomationTransformValue = Schema.Union([

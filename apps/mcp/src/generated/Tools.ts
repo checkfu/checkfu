@@ -3224,6 +3224,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maximum: 999999999999999,
 							description: "Workflow step visit",
 						},
+						branch_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
 					},
 					required: [],
 					additionalProperties: false,
@@ -3560,6 +3565,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minimum: 1,
 							maximum: 9007199254740991,
 						},
+						branch_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
 					},
 					required: ["node", "resolution"],
 					additionalProperties: false,
@@ -3573,7 +3583,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_retrieve",
 		title: "Retrieve an automation run by ID",
 		description:
-			"Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+			"Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 		method: "GET",
 		path: "/v1/automation_runs/{automation_run_id}",
 		readOnly: true,
@@ -3593,6 +3603,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						branch_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+					},
+					required: [],
 					additionalProperties: false,
 				},
 			},
@@ -3629,6 +3651,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["automation_run_id", "position"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						branch_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+					},
+					required: [],
 					additionalProperties: false,
 				},
 			},
@@ -4239,7 +4273,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -7184,22 +7218,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								maxLength: 40,
 							},
 							additionalProperties: {
-								type: "object",
-								properties: {
-									automation_id: {
-										type: "string",
-										minLength: 1,
-										maxLength: 128,
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["inline"],
+											},
+											start: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+										},
+										required: ["type", "start"],
+										additionalProperties: false,
 									},
-									input: {},
-									timeout: {
-										type: "integer",
-										minimum: 1,
-										maximum: 2592000,
+									{
+										type: "object",
+										properties: {
+											automation_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 128,
+											},
+											input: {},
+											timeout: {
+												type: "integer",
+												minimum: 1,
+												maximum: 2592000,
+											},
+										},
+										required: ["automation_id"],
+										additionalProperties: false,
 									},
-								},
-								required: ["automation_id"],
-								additionalProperties: false,
+								],
 							},
 							minProperties: 2,
 							maxProperties: 8,
@@ -7238,7 +7292,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "branches", "then"],
 					additionalProperties: false,
-					description: "Start the named child workflows concurrently, then join their outcomes.",
+					description: "Start the named branches concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -8594,7 +8648,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -11527,22 +11581,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								maxLength: 40,
 							},
 							additionalProperties: {
-								type: "object",
-								properties: {
-									automation_id: {
-										type: "string",
-										minLength: 1,
-										maxLength: 128,
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["inline"],
+											},
+											start: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+										},
+										required: ["type", "start"],
+										additionalProperties: false,
 									},
-									input: {},
-									timeout: {
-										type: "integer",
-										minimum: 1,
-										maximum: 2592000,
+									{
+										type: "object",
+										properties: {
+											automation_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 128,
+											},
+											input: {},
+											timeout: {
+												type: "integer",
+												minimum: 1,
+												maximum: 2592000,
+											},
+										},
+										required: ["automation_id"],
+										additionalProperties: false,
 									},
-								},
-								required: ["automation_id"],
-								additionalProperties: false,
+								],
 							},
 							minProperties: 2,
 							maxProperties: 8,
@@ -11581,7 +11655,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "branches", "then"],
 					additionalProperties: false,
-					description: "Start the named child workflows concurrently, then join their outcomes.",
+					description: "Start the named branches concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -11829,7 +11903,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						automation_id: {
 							type: "string",
@@ -14684,22 +14758,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								maxLength: 40,
 							},
 							additionalProperties: {
-								type: "object",
-								properties: {
-									automation_id: {
-										type: "string",
-										minLength: 1,
-										maxLength: 128,
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["inline"],
+											},
+											start: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+										},
+										required: ["type", "start"],
+										additionalProperties: false,
 									},
-									input: {},
-									timeout: {
-										type: "integer",
-										minimum: 1,
-										maximum: 2592000,
+									{
+										type: "object",
+										properties: {
+											automation_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 128,
+											},
+											input: {},
+											timeout: {
+												type: "integer",
+												minimum: 1,
+												maximum: 2592000,
+											},
+										},
+										required: ["automation_id"],
+										additionalProperties: false,
 									},
-								},
-								required: ["automation_id"],
-								additionalProperties: false,
+								],
 							},
 							minProperties: 2,
 							maxProperties: 8,
@@ -14738,7 +14832,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "branches", "then"],
 					additionalProperties: false,
-					description: "Start the named child workflows concurrently, then join their outcomes.",
+					description: "Start the named branches concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -14986,7 +15080,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 					},
 					required: ["start", "nodes"],
@@ -17773,22 +17867,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								maxLength: 40,
 							},
 							additionalProperties: {
-								type: "object",
-								properties: {
-									automation_id: {
-										type: "string",
-										minLength: 1,
-										maxLength: 128,
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["inline"],
+											},
+											start: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+										},
+										required: ["type", "start"],
+										additionalProperties: false,
 									},
-									input: {},
-									timeout: {
-										type: "integer",
-										minimum: 1,
-										maximum: 2592000,
+									{
+										type: "object",
+										properties: {
+											automation_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 128,
+											},
+											input: {},
+											timeout: {
+												type: "integer",
+												minimum: 1,
+												maximum: 2592000,
+											},
+										},
+										required: ["automation_id"],
+										additionalProperties: false,
 									},
-								},
-								required: ["automation_id"],
-								additionalProperties: false,
+								],
 							},
 							minProperties: 2,
 							maxProperties: 8,
@@ -17827,7 +17941,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "branches", "then"],
 					additionalProperties: false,
-					description: "Start the named child workflows concurrently, then join their outcomes.",
+					description: "Start the named branches concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [
@@ -18601,7 +18715,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								$ref: "#/$defs/AutomationNode",
 							},
 							description:
-								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+								"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
 						},
 						connections: {
 							$ref: "#/$defs/AutomationConnections",
@@ -21537,22 +21651,42 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								maxLength: 40,
 							},
 							additionalProperties: {
-								type: "object",
-								properties: {
-									automation_id: {
-										type: "string",
-										minLength: 1,
-										maxLength: 128,
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["inline"],
+											},
+											start: {
+												type: "string",
+												pattern: "^[a-z][a-z0-9_]*$",
+												maxLength: 40,
+											},
+										},
+										required: ["type", "start"],
+										additionalProperties: false,
 									},
-									input: {},
-									timeout: {
-										type: "integer",
-										minimum: 1,
-										maximum: 2592000,
+									{
+										type: "object",
+										properties: {
+											automation_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 128,
+											},
+											input: {},
+											timeout: {
+												type: "integer",
+												minimum: 1,
+												maximum: 2592000,
+											},
+										},
+										required: ["automation_id"],
+										additionalProperties: false,
 									},
-								},
-								required: ["automation_id"],
-								additionalProperties: false,
+								],
 							},
 							minProperties: 2,
 							maxProperties: 8,
@@ -21591,7 +21725,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					},
 					required: ["type", "branches", "then"],
 					additionalProperties: false,
-					description: "Start the named child workflows concurrently, then join their outcomes.",
+					description: "Start the named branches concurrently, then join their outcomes.",
 				},
 				AutomationCondition: {
 					anyOf: [

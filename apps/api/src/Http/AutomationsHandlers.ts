@@ -77,7 +77,11 @@ import {
 } from "@checkfu/domain/Automation/AutomationRunDelivery.aggregate"
 import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
-import { makeAutomationRunProgressReader } from "@checkfu/domain/Automation/AutomationRunProgress.view"
+import {
+	inlineWorkflowChildren,
+	makeAutomationRunBranchReader,
+	makeAutomationRunProgressReader,
+} from "@checkfu/domain/Automation/AutomationRunProgress.view"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import {
 	AutomationDecisionFeedback,
@@ -850,8 +854,8 @@ const workflowResourceValidation = (
 			const action = source === undefined ? candidate : criteriaArtifactRead(source)
 			const branches =
 				node.type === "parallel"
-					? Object.entries(node.branches).map(
-							([name, { automation_id }]) => [`${id}.${name}`, automation_id] as const,
+					? Object.entries(node.branches).flatMap(([name, branch]) =>
+							"start" in branch ? [] : [[`${id}.${name}`, branch.automation_id] as const],
 						)
 					: node.type === "each" && action.type === "run"
 						? [[id, action.automation_id] as const]
@@ -1227,6 +1231,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					)
 				: Effect.succeed(false)
 		const readProgress = yield* makeAutomationRunProgressReader
+		const readBranches = yield* makeAutomationRunBranchReader
 		const feedback = yield* AutomationDecisionFeedback
 		const sessions = yield* SessionView
 		const list = yield* makeLister
@@ -1701,6 +1706,39 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const getFiring = (raw: string) => Effect.flatMap(findFiringPosition(raw), readFiring)
 
+		type RunControl = Effect.Success<ReturnType<typeof controls.get>>
+		const inlineRuns = Effect.fnUntraced(function* (root: RunControl) {
+			const running = (control: RunControl) =>
+				control.stop === undefined && control.cancellation_requested !== true
+			const children = (control: RunControl) =>
+				running(control) ? inlineWorkflowChildren(control.delegation) : []
+			const pending = new Set(children(root))
+			const branches: Array<{ readonly id: string; readonly control: RunControl }> = []
+			for (const id of pending) {
+				const control = yield* controls.get(id)
+				if (running(control)) {
+					branches.push({ id, control })
+					for (const branch of children(control)) {
+						pending.add(branch)
+					}
+				}
+			}
+			return branches
+		})
+
+		const waitingControl = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
+			yield* getFiring(raw)
+			const root = yield* controls.get(raw)
+			if (branch === undefined) {
+				return { id: raw, control: root }
+			}
+			const active = (yield* inlineRuns(root)).find(({ id }) => id === branch)
+			if (active === undefined) {
+				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			}
+			return active
+		})
+
 		const activeRunResource = Effect.fnUntraced(function* (
 			position: AutomationRunPosition,
 			include: ActiveRunStatus | "all" | "executing" = "executing",
@@ -1715,9 +1753,30 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				control.cancellation_requested !== true &&
 				control.resolution !== "cancelled"
 			const wait = executing && control.resolution === null ? control.wait : null
+			const branches = executing ? yield* inlineRuns(control) : []
+			const branch_waits = branches.flatMap(({ id, control: branch }) =>
+				branch.wait === null || branch.resolution !== null
+					? []
+					: [
+							{
+								branch_id: id,
+								node: branch.wait.node,
+								kind: branch.wait.kind,
+								message: branch.wait.message,
+								...(branch.wait.visit === undefined ? {} : { visit: branch.wait.visit }),
+								expires_at: DateTime.makeUnsafe(
+									automationWaitDeadline(branch.wait.deadline, branch.execution_deadline),
+								),
+							},
+						],
+			)
 			// The run stays in progress until its result is recorded, even after execution closes.
 			const runStatus: ActiveRunStatus =
-				wait !== null ? "waiting" : control.execution_deadline === undefined ? "queued" : "running"
+				wait !== null || branch_waits.length > 0
+					? "waiting"
+					: control.execution_deadline === undefined
+						? "queued"
+						: "running"
 			const included =
 				include === "all" ||
 				include === runStatus ||
@@ -1764,6 +1823,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							],
 				session_id: null,
 				error: null,
+				...(branch_waits.length === 0 ? {} : { branch_waits }),
 				...(wait === null
 					? {}
 					: {
@@ -1780,10 +1840,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
-		const signalToken = Effect.fnUntraced(function* (raw: string) {
-			yield* getFiring(raw)
-			const { wait, resolution, cancellation_requested, execution_deadline } =
-				yield* controls.get(raw)
+		const signalToken = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
+			const { control } = yield* waitingControl(raw, branch)
+			const { wait, resolution, cancellation_requested, execution_deadline } = control
 			const now = yield* Clock.currentTimeMillis
 			if (
 				wait?.kind !== "signal" ||
@@ -1805,12 +1864,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			raw: string,
 			node: string | undefined,
 			visit: number | undefined,
+			branch: string | undefined,
 		) {
 			if (node !== undefined) {
-				return yield* resolveWait(raw, node, "cancelled", visit)
+				return yield* resolveWait(raw, node, "cancelled", visit, undefined, branch)
 			}
-			if (visit !== undefined) {
-				return yield* reject(400, "A step visit requires a node.")
+			if (visit !== undefined || branch !== undefined) {
+				return yield* reject(400, "A branch or step visit requires a node.")
 			}
 			const { id, fired, snapshot } = yield* getFiring(raw)
 			if (
@@ -1828,9 +1888,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const resolveWait = Effect.fnUntraced(function* <
 			Resolution extends "approved" | "declined" | "cancelled" | "received",
-		>(raw: string, node: string, resolution: Resolution, visit?: number, token?: string) {
-			yield* getFiring(raw)
-			const current = yield* controls.get(raw)
+		>(
+			raw: string,
+			node: string,
+			resolution: Resolution,
+			visit?: number,
+			token?: string,
+			branch?: string,
+		) {
+			const { id, control: current } = yield* waitingControl(raw, branch)
 			const expected = resolution === "received" ? "signal" : "approval"
 			if (
 				current.wait?.node !== node ||
@@ -1843,7 +1909,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				events: [event],
 			} = yield* controls.send(
 				new ResolveAutomationRunWait({
-					run_id: raw,
+					run_id: id,
 					node,
 					...(visit === undefined ? {} : { visit }),
 					resolution,
@@ -1855,7 +1921,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				event?._tag === "automation_run.wait_resolved"
 					? event.resolution
 					: yield* controls
-							.get(raw)
+							.get(id)
 							.pipe(
 								Effect.map((state) =>
 									state.wait?.node === node && (state.wait.visit ?? 1) === (visit ?? 1)
@@ -1924,9 +1990,39 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: run
 		})
 
-		const getStepOutput = Effect.fnUntraced(function* (raw: string, position: number) {
+		const branchSteps = Effect.fnUntraced(function* (run: AutomationRun, branch_id: string) {
+			const [found] = yield* readBranches(run.id, run.steps, branch_id).pipe(
+				Effect.catchTag("WaitTimeout", () =>
+					reject(503, "The branch steps are still being recorded."),
+				),
+			)
+			return found?.steps ?? (yield* reject(404, "This run has no branch with that ID."))
+		})
+
+		const retrieveRunTrace = Effect.fnUntraced(function* (
+			raw: string,
+			branch_id: string | undefined,
+		) {
+			const run = yield* findRunById(raw).pipe(
+				Effect.flatMap(withRecoveryCandidate),
+				Effect.flatMap(withOutputPreviews),
+			)
+			if (branch_id === undefined) {
+				return run
+			}
+			const steps = yield* branchSteps(run, branch_id)
+			const detail = yield* withOutputPreviews({ ...run, steps })
+			return { ...run, branch_steps: { branch_id, steps: detail.steps } }
+		})
+
+		const getStepOutput = Effect.fnUntraced(function* (
+			raw: string,
+			position: number,
+			branch: string | undefined,
+		) {
 			const run = yield* findRunById(raw)
-			const step = run.steps[position - 1]
+			const steps = branch === undefined ? run.steps : yield* branchSteps(run, branch)
+			const step = steps[position - 1]
 			if (step?.output !== undefined) {
 				return { output: step.output }
 			}
@@ -3313,15 +3409,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					handled,
 				),
 			)
-			.handle("getRunById", ({ params }) =>
-				findRunById(params.automation_run_id).pipe(
-					Effect.flatMap(withRecoveryCandidate),
-					Effect.flatMap(withOutputPreviews),
-					handled,
-				),
+			.handle("getRunById", ({ params, query }) =>
+				retrieveRunTrace(params.automation_run_id, query.branch_id).pipe(handled),
 			)
-			.handle("getStepOutput", ({ params }) =>
-				getStepOutput(params.automation_run_id, params.position).pipe(handled),
+			.handle("getStepOutput", ({ params, query }) =>
+				getStepOutput(params.automation_run_id, params.position, query.branch_id).pipe(handled),
 			)
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
 			.handle("deleteRunDelivery", ({ params }) =>
@@ -3346,15 +3438,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				clearDecisionLabels(params.automation_id, params.node).pipe(handled),
 			)
 			.handle("resolveApproval", ({ params, payload }) =>
-				resolveWait(params.automation_run_id, payload.node, payload.resolution, payload.visit).pipe(
-					handled,
-				),
+				resolveWait(
+					params.automation_run_id,
+					payload.node,
+					payload.resolution,
+					payload.visit,
+					undefined,
+					payload.branch_id,
+				).pipe(handled),
 			)
 			.handle("cancelRun", ({ params, query }) =>
-				cancelRun(params.automation_run_id, query.node, query.visit).pipe(handled),
+				cancelRun(params.automation_run_id, query.node, query.visit, query.branch_id).pipe(handled),
 			)
-			.handleRaw("getSignalToken", ({ params }) =>
-				signalToken(params.automation_run_id).pipe(
+			.handleRaw("getSignalToken", ({ params, query }) =>
+				signalToken(params.automation_run_id, query.branch_id).pipe(
 					Effect.map((value) =>
 						HttpServerResponse.jsonUnsafe(value, { headers: { "cache-control": "no-store" } }),
 					),
@@ -3368,6 +3465,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					"received",
 					payload.visit,
 					Redacted.value(payload.token),
+					payload.branch_id,
 				).pipe(handled),
 			)
 			.handle("listAutomationRuns", ({ query }) =>
@@ -3405,7 +3503,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						{
 							...rest,
 							workspace_id: workspaceId,
-							...(runStatus === undefined ? {} : { run_status: runStatus }),
+							...(runStatus === "waiting"
+								? { run_statuses: ["queued", "running", "waiting"] }
+								: runStatus === undefined
+									? {}
+									: { run_status: runStatus }),
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,
 							order: "desc",
@@ -3414,7 +3516,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						(id) => findRunById(id, readOwner),
 						(resource) =>
 							(runStatus === undefined || resource.status === runStatus) &&
-							(wait_kind === undefined || resource.wait?.kind === wait_kind) &&
+							(wait_kind === undefined ||
+								resource.wait?.kind === wait_kind ||
+								resource.branch_waits?.some(({ kind }) => kind === wait_kind) === true) &&
 							(query.has_error === undefined || (resource.error !== null) === query.has_error),
 					)
 					return page

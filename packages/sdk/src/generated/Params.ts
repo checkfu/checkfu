@@ -74,6 +74,18 @@ export type AutomationRunRerunParams = RelaxOptionalProps<EndpointQuery<"automat
 export type AutomationRunResolveApprovalParams = RequestBody<"automations", "resolveApproval">
 /** Parameters for `automationRuns.resume`. */
 export type AutomationRunResumeParams = RequestBody<"automations", "resumeRun">
+/** Parameters for `automationRuns.retrieve`. */
+export type AutomationRunRetrieveParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getRunById">
+>
+/** Parameters for `automationRuns.signalToken`. */
+export type AutomationRunSignalTokenParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getSignalToken">
+>
+/** Parameters for `automationRuns.stepOutput`. */
+export type AutomationRunStepOutputParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getStepOutput">
+>
 /** Parameters for `automations.archive`. */
 export type AutomationArchiveParams = RelaxOptionalProps<EndpointQuery<"automations", "archive">>
 /** Parameters for `automations.create`. */
@@ -297,6 +309,9 @@ export interface ParamsByOperation {
 	readonly "automationRuns.rerun": AutomationRunRerunParams
 	readonly "automationRuns.resolveApproval": AutomationRunResolveApprovalParams
 	readonly "automationRuns.resume": AutomationRunResumeParams
+	readonly "automationRuns.retrieve": AutomationRunRetrieveParams
+	readonly "automationRuns.signalToken": AutomationRunSignalTokenParams
+	readonly "automationRuns.stepOutput": AutomationRunStepOutputParams
 	readonly "automations.archive": AutomationArchiveParams
 	readonly "automations.create": AutomationCreateParams
 	readonly "automations.discardDraft": AutomationDiscardDraftParams

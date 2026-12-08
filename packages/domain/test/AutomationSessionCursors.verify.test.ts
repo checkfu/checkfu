@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import {
 	AutomationSessionCursors,
 	fitsSessionCursorPositions,
+	mergeSessionCursorPosition,
 } from "../src/Automation/AutomationSessionCursors.aggregate.ts"
 import { ClaimAutomationSessionCursorsDecision } from "../src/Automation/ClaimAutomationSessionCursors.decision.ts"
 
@@ -19,7 +20,7 @@ it.live(
 		Effect.gen(function* () {
 			const report = yield* Prove.report(AutomationSessionCursors, {
 				source: new URL("../src/Automation/AutomationSessionCursors.aggregate.ts", import.meta.url),
-				opaque: [fitsSessionCursorPositions],
+				opaque: [fitsSessionCursorPositions, mergeSessionCursorPosition],
 				suggest: false,
 				decisions: [{ decision: ClaimAutomationSessionCursorsDecision, source: claimSource }],
 			})

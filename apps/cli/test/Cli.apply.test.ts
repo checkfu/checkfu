@@ -142,7 +142,7 @@ describe("YAML projects", () => {
 				yaml ?? "",
 			]),
 		)
-		expect(recipes.size).toBe(7)
+		expect(recipes.size).toBe(8)
 
 		await Effect.runPromise(
 			Effect.scoped(

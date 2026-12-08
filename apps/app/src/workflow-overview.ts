@@ -15,6 +15,14 @@ export const workflowTargets = (node: Node): ReadonlyArray<string | null> => {
 	if (node.type === "end") {
 		return []
 	}
+	if (node.type === "parallel") {
+		return [
+			...Object.values(node.branches).flatMap((branch) =>
+				"start" in branch ? [branch.start] : [],
+			),
+			...Object.values(node.then),
+		]
+	}
 	return node.type === "if"
 		? [...node.cases.map((item) => item.then), node.else]
 		: Object.values(node.then ?? {})

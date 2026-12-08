@@ -13,10 +13,8 @@ export const AutomationSessionPosition = Schema.Struct({
 })
 export type AutomationSessionPosition = typeof AutomationSessionPosition.Type
 
-const positions = Schema.Record(
-	Schema.String.check(Schema.isMaxLength(384)),
-	AutomationSessionPosition,
-)
+const SessionCursorKey = Schema.String.check(Schema.isMaxLength(384))
+const positions = Schema.Record(SessionCursorKey, AutomationSessionPosition)
 const readPositions = Schema.decodeUnknownOption(Schema.fromJsonString(positions))
 const utf8 = new TextEncoder()
 
@@ -29,6 +27,12 @@ export const sessionCursorPositions = (text: string) =>
 export const fitsSessionCursorPositions = (text: string) =>
 	utf8.encode(text).byteLength <= 64 * 1024 &&
 	Option.exists(readPositions(text), (values) => Object.keys(values).length <= 128)
+
+export const mergeSessionCursorPosition = (
+	staged: string,
+	cursor: string,
+	position: AutomationSessionPosition,
+): string => JSON.stringify({ ...sessionCursorPositions(staged), [cursor]: position })
 
 export class AutomationSessionCursorBusy extends Domain.Rejection(
 	"AutomationSessionCursorBusy",
@@ -58,6 +62,17 @@ export class AutomationSessionCursorsSealed extends Domain.Event(
 
 export class StageAutomationSessionCursors extends Domain.Command("StageAutomationSessionCursors", {
 	input: { automation_id: AutomationId, run_id: ResourceId, positions: Schema.String },
+	events: [AutomationSessionCursorsStaged],
+	rejects: [AutomationSessionCursorBusy, AutomationSessionCursorLimit],
+}) {}
+
+export class StageAutomationSessionCursor extends Domain.Command("StageAutomationSessionCursor", {
+	input: {
+		automation_id: AutomationId,
+		run_id: ResourceId,
+		cursor: SessionCursorKey,
+		position: AutomationSessionPosition,
+	},
 	events: [AutomationSessionCursorsStaged],
 	rejects: [AutomationSessionCursorBusy, AutomationSessionCursorLimit],
 }) {}
@@ -93,6 +108,7 @@ export class AutomationSessionCursors extends Domain.Aggregate("AutomationSessio
 	initial,
 	commands: [
 		StageAutomationSessionCursors,
+		StageAutomationSessionCursor,
 		SettleAutomationSessionCursors,
 		SealAutomationSessionCursors,
 	],
@@ -112,6 +128,11 @@ export class AutomationSessionCursors extends Domain.Aggregate("AutomationSessio
 				command.advance &&
 				command.run_id === before.owner),
 		SealedCursorsStaySealed: ({ before, after }) => !before.sealed || after.sealed,
+		OnlyTheCurrentRunStagesItsCursorChanges: ({ before, after, command }) =>
+			before.staged === after.staged ||
+			(command._tag !== "StageAutomationSessionCursors" &&
+				command._tag !== "StageAutomationSessionCursor") ||
+			(!before.sealed && before.owner === command.run_id),
 	},
 	decide: {
 		StageAutomationSessionCursors: (state, command) => {
@@ -120,6 +141,15 @@ export class AutomationSessionCursors extends Domain.Aggregate("AutomationSessio
 			}
 			return fitsSessionCursorPositions(command.positions)
 				? [new AutomationSessionCursorsStaged({ positions: command.positions })]
+				: new AutomationSessionCursorLimit()
+		},
+		StageAutomationSessionCursor: (state, command) => {
+			if (state.owner !== command.run_id || state.sealed) {
+				return new AutomationSessionCursorBusy()
+			}
+			const positions = mergeSessionCursorPosition(state.staged, command.cursor, command.position)
+			return fitsSessionCursorPositions(positions)
+				? [new AutomationSessionCursorsStaged({ positions })]
 				: new AutomationSessionCursorLimit()
 		},
 		SettleAutomationSessionCursors: (state, command) =>

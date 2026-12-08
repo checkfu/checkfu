@@ -41559,6 +41559,11 @@
 													"minLength": 1,
 													"maxLength": 128
 												},
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
 												"node": {
 													"type": "string"
 												}
@@ -45196,6 +45201,11 @@
 																"minLength": 1,
 																"maxLength": 128
 															},
+															"branch_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
 															"node": {
 																"type": "string"
 															}
@@ -47393,6 +47403,11 @@
 													"minLength": 1,
 													"maxLength": 128
 												},
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
 												"node": {
 													"type": "string"
 												}
@@ -49540,6 +49555,11 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 128
+												},
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
 												},
 												"node": {
 													"type": "string"
@@ -53035,6 +53055,11 @@
 													"minLength": 1,
 													"maxLength": 128
 												},
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
 												"node": {
 													"type": "string"
 												}
@@ -55326,6 +55351,11 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 128
+												},
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
 												},
 												"node": {
 													"type": "string"
@@ -65898,7 +65928,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"automation_id": {
 										"type": "string",
@@ -66519,7 +66549,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									}
 								},
 								"required": ["start", "nodes"],
@@ -67055,7 +67085,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -68339,7 +68369,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -69090,7 +69120,7 @@
 														"additionalProperties": {
 															"$ref": "#/components/schemas/AutomationNode_1"
 														},
-														"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+														"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
@@ -70387,7 +70417,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -71651,7 +71681,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -72975,7 +73005,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -78667,7 +78697,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -79933,7 +79963,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -81209,7 +81239,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -83318,6 +83348,66 @@
 														"required": ["node", "kind", "message", "expires_at"],
 														"additionalProperties": false
 													},
+													"branch_waits": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"node": {
+																	"type": "string",
+																	"pattern": "^[a-z][a-z0-9_]*$",
+																	"maxLength": 40
+																},
+																"kind": {
+																	"type": "string",
+																	"enum": ["delay", "approval", "signal"]
+																},
+																"visit": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991
+																},
+																"message": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"expires_at": {
+																	"type": "string"
+																},
+																"branch_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																}
+															},
+															"required": ["node", "kind", "message", "expires_at", "branch_id"],
+															"additionalProperties": false
+														}
+													},
+													"branch_steps": {
+														"type": "object",
+														"properties": {
+															"branch_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"steps": {
+																"type": "array",
+																"items": {
+																	"$ref": "#/components/schemas/AutomationRunStep"
+																}
+															}
+														},
+														"required": ["branch_id", "steps"],
+														"additionalProperties": false
+													},
 													"steps": {
 														"type": "array",
 														"items": {
@@ -84127,6 +84217,66 @@
 											"required": ["node", "kind", "message", "expires_at"],
 											"additionalProperties": false
 										},
+										"branch_waits": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"node": {
+														"type": "string",
+														"pattern": "^[a-z][a-z0-9_]*$",
+														"maxLength": 40
+													},
+													"kind": {
+														"type": "string",
+														"enum": ["delay", "approval", "signal"]
+													},
+													"visit": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
+													},
+													"message": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
+													"expires_at": {
+														"type": "string"
+													},
+													"branch_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													}
+												},
+												"required": ["node", "kind", "message", "expires_at", "branch_id"],
+												"additionalProperties": false
+											}
+										},
+										"branch_steps": {
+											"type": "object",
+											"properties": {
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"steps": {
+													"type": "array",
+													"items": {
+														"$ref": "#/components/schemas/AutomationRunStep"
+													}
+												}
+											},
+											"required": ["branch_id", "steps"],
+											"additionalProperties": false
+										},
 										"steps": {
 											"type": "array",
 											"items": {
@@ -84757,6 +84907,16 @@
 							"maxLength": 256
 						},
 						"required": true
+					},
+					{
+						"name": "branch_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -84898,6 +85058,66 @@
 												}
 											},
 											"required": ["node", "kind", "message", "expires_at"],
+											"additionalProperties": false
+										},
+										"branch_waits": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"node": {
+														"type": "string",
+														"pattern": "^[a-z][a-z0-9_]*$",
+														"maxLength": 40
+													},
+													"kind": {
+														"type": "string",
+														"enum": ["delay", "approval", "signal"]
+													},
+													"visit": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
+													},
+													"message": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
+													"expires_at": {
+														"type": "string"
+													},
+													"branch_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													}
+												},
+												"required": ["node", "kind", "message", "expires_at", "branch_id"],
+												"additionalProperties": false
+											}
+										},
+										"branch_steps": {
+											"type": "object",
+											"properties": {
+												"branch_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"steps": {
+													"type": "array",
+													"items": {
+														"$ref": "#/components/schemas/AutomationRunStep"
+													}
+												}
+											},
+											"required": ["branch_id", "steps"],
 											"additionalProperties": false
 										},
 										"steps": {
@@ -85503,7 +85723,7 @@
 						}
 					}
 				},
-				"description": "Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+				"description": "Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 				"summary": "Retrieve an automation run by ID",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "retrieve",
@@ -85548,6 +85768,16 @@
 							"description": "Step position starting at 1"
 						},
 						"required": true
+					},
+					{
+						"name": "branch_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -88398,6 +88628,11 @@
 										"type": "integer",
 										"minimum": 1,
 										"maximum": 9007199254740991
+									},
+									"branch_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
 									}
 								},
 								"required": ["node", "resolution"],
@@ -89902,6 +90137,16 @@
 							"maxLength": 256
 						},
 						"required": true
+					},
+					{
+						"name": "branch_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -90884,6 +91129,11 @@
 										"minimum": 1,
 										"maximum": 9007199254740991
 									},
+									"branch_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
 									"token": {
 										"type": "string",
 										"format": "password",
@@ -90941,6 +91191,16 @@
 							"type": "string",
 							"pattern": "^[1-9]\\d{0,14}$",
 							"description": "Workflow step visit"
+						},
+						"required": false
+					},
+					{
+						"name": "branch_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
 						},
 						"required": false
 					}
@@ -91634,6 +91894,66 @@
 															}
 														},
 														"required": ["node", "kind", "message", "expires_at"],
+														"additionalProperties": false
+													},
+													"branch_waits": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"node": {
+																	"type": "string",
+																	"pattern": "^[a-z][a-z0-9_]*$",
+																	"maxLength": 40
+																},
+																"kind": {
+																	"type": "string",
+																	"enum": ["delay", "approval", "signal"]
+																},
+																"visit": {
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 9007199254740991
+																},
+																"message": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"expires_at": {
+																	"type": "string"
+																},
+																"branch_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																}
+															},
+															"required": ["node", "kind", "message", "expires_at", "branch_id"],
+															"additionalProperties": false
+														}
+													},
+													"branch_steps": {
+														"type": "object",
+														"properties": {
+															"branch_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"steps": {
+																"type": "array",
+																"items": {
+																	"$ref": "#/components/schemas/AutomationRunStep"
+																}
+															}
+														},
+														"required": ["branch_id", "steps"],
 														"additionalProperties": false
 													},
 													"steps": {
@@ -129080,6 +129400,20 @@
 						},
 						"description": "Outcome by branch name after a parallel workflow step joins."
 					},
+					"branch_runs": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_]*$",
+							"maxLength": 40
+						},
+						"additionalProperties": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"description": "Trace IDs for inline branches, indexed by branch name."
+					},
 					"tool_calls": {
 						"type": "integer",
 						"minimum": 1,
@@ -129220,6 +129554,369 @@
 					}
 				},
 				"required": ["size_bytes", "sha256"],
+				"additionalProperties": false
+			},
+			"AutomationRunStep": {
+				"type": "object",
+				"properties": {
+					"node": {
+						"type": "string",
+						"pattern": "^[a-z][a-z0-9_]*$",
+						"maxLength": 40
+					},
+					"type": {
+						"type": "string",
+						"enum": [
+							"agent",
+							"if",
+							"decide",
+							"wait",
+							"end",
+							"http",
+							"approve",
+							"code",
+							"tool",
+							"each",
+							"transform",
+							"run",
+							"parallel",
+							"memory",
+							"file",
+							"artifact",
+							"sessions",
+							"message",
+							"model"
+						]
+					},
+					"exit": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"started_at": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"finished_at": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"visit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"repeat": {
+						"type": "object",
+						"properties": {
+							"attempt": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"exhausted": {
+								"type": "boolean"
+							}
+						},
+						"required": ["attempt", "exhausted"],
+						"additionalProperties": false
+					},
+					"probabilities": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "number"
+						}
+					},
+					"probability": {
+						"type": "number"
+					},
+					"input_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"output_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"error": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 128
+							},
+							"message": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4096
+							}
+						},
+						"required": ["type", "message"],
+						"additionalProperties": false
+					},
+					"output": {},
+					"stored_output": {
+						"$ref": "#/components/schemas/AutomationStoredOutput"
+					},
+					"script_calls": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"tool": {
+									"type": "string",
+									"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+								},
+								"call": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"duration_ms": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"attempts": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"attempt": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											},
+											"item_index": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											},
+											"error_type": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"http_status": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["attempt"],
+										"additionalProperties": false
+									}
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								}
+							},
+							"required": ["tool", "call", "duration_ms"],
+							"additionalProperties": false
+						}
+					},
+					"attempts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"attempt": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"item_index": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"error_type": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 128
+								},
+								"http_status": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["attempt"],
+							"additionalProperties": false
+						}
+					},
+					"item_exits": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": ["out", "missing", "conflict", "none", "error"]
+						},
+						"description": "Resource and child workflow exits in input order for a For each step."
+					},
+					"branch_exits": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_]*$",
+							"maxLength": 40
+						},
+						"additionalProperties": {
+							"type": "string",
+							"enum": ["out", "error"]
+						},
+						"description": "Outcome by branch name after a parallel workflow step joins."
+					},
+					"branch_runs": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_]*$",
+							"maxLength": 40
+						},
+						"additionalProperties": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						"description": "Trace IDs for inline branches, indexed by branch name."
+					},
+					"tool_calls": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation."
+					},
+					"session_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"agent": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["id", "version"],
+						"additionalProperties": false,
+						"description": "The pinned Agent revision that opened the step's Session."
+					},
+					"guard": {
+						"type": "object",
+						"properties": {
+							"answer": {
+								"type": "string",
+								"enum": ["run", "review", "refuse", "unsure"]
+							},
+							"probabilities": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "number"
+								}
+							},
+							"input_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"approval": {
+								"type": "string",
+								"enum": ["approved", "declined", "timed_out", "cancelled"]
+							}
+						},
+						"required": ["answer", "probabilities"],
+						"additionalProperties": false
+					},
+					"criteria": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"attempt": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"checks": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									"additionalProperties": {
+										"type": "object",
+										"properties": {
+											"answer": {
+												"type": "string",
+												"enum": ["yes", "no", "unsure"]
+											},
+											"probability": {
+												"type": "number"
+											}
+										},
+										"required": ["answer", "probability"],
+										"additionalProperties": false
+									}
+								},
+								"input_tokens": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"artifact": {
+									"type": "object",
+									"properties": {
+										"artifact_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 256
+										},
+										"path": {
+											"type": "string"
+										},
+										"version": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991
+										}
+									},
+									"required": ["artifact_id", "path", "version"],
+									"additionalProperties": false
+								}
+							},
+							"required": ["attempt", "checks"],
+							"additionalProperties": false
+						},
+						"maxItems": 5
+					}
+				},
+				"required": ["node", "type", "exit"],
 				"additionalProperties": false
 			},
 			"AutomationDecisionCalibration": {
@@ -131097,22 +131794,42 @@
 							"maxLength": 40
 						},
 						"additionalProperties": {
-							"type": "object",
-							"properties": {
-								"automation_id": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 128
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["inline"]
+										},
+										"start": {
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										}
+									},
+									"required": ["type", "start"],
+									"additionalProperties": false
 								},
-								"input": {},
-								"timeout": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 2592000
+								{
+									"type": "object",
+									"properties": {
+										"automation_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"input": {},
+										"timeout": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2592000
+										}
+									},
+									"required": ["automation_id"],
+									"additionalProperties": false
 								}
-							},
-							"required": ["automation_id"],
-							"additionalProperties": false
+							]
 						},
 						"minProperties": 2,
 						"maxProperties": 8
@@ -131151,7 +131868,7 @@
 				},
 				"required": ["type", "branches", "then"],
 				"additionalProperties": false,
-				"description": "Start the named child workflows concurrently, then join their outcomes."
+				"description": "Start the named branches concurrently, then join their outcomes."
 			},
 			"AutomationTransformNode_1": {
 				"type": "object",
@@ -132846,7 +133563,7 @@
 						"additionalProperties": {
 							"$ref": "#/components/schemas/AutomationNode"
 						},
-						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
@@ -134747,22 +135464,42 @@
 							"maxLength": 40
 						},
 						"additionalProperties": {
-							"type": "object",
-							"properties": {
-								"automation_id": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 128
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["inline"]
+										},
+										"start": {
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										}
+									},
+									"required": ["type", "start"],
+									"additionalProperties": false
 								},
-								"input": {},
-								"timeout": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 2592000
+								{
+									"type": "object",
+									"properties": {
+										"automation_id": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"input": {},
+										"timeout": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2592000
+										}
+									},
+									"required": ["automation_id"],
+									"additionalProperties": false
 								}
-							},
-							"required": ["automation_id"],
-							"additionalProperties": false
+							]
 						},
 						"minProperties": 2,
 						"maxProperties": 8
@@ -134801,7 +135538,7 @@
 				},
 				"required": ["type", "branches", "then"],
 				"additionalProperties": false,
-				"description": "Start the named child workflows concurrently, then join their outcomes."
+				"description": "Start the named branches concurrently, then join their outcomes."
 			},
 			"AutomationTransformNode": {
 				"type": "object",
@@ -136078,7 +136815,7 @@
 						"additionalProperties": {
 							"$ref": "#/components/schemas/AutomationNode_1"
 						},
-						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join named children, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
@@ -136624,355 +137361,6 @@
 					}
 				},
 				"required": ["type", "node", "name", "arguments"],
-				"additionalProperties": false
-			},
-			"AutomationRunStep": {
-				"type": "object",
-				"properties": {
-					"node": {
-						"type": "string",
-						"pattern": "^[a-z][a-z0-9_]*$",
-						"maxLength": 40
-					},
-					"type": {
-						"type": "string",
-						"enum": [
-							"agent",
-							"if",
-							"decide",
-							"wait",
-							"end",
-							"http",
-							"approve",
-							"code",
-							"tool",
-							"each",
-							"transform",
-							"run",
-							"parallel",
-							"memory",
-							"file",
-							"artifact",
-							"sessions",
-							"message",
-							"model"
-						]
-					},
-					"exit": {
-						"anyOf": [
-							{
-								"type": "string"
-							},
-							{
-								"type": "null"
-							}
-						]
-					},
-					"started_at": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 9007199254740991
-					},
-					"finished_at": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 9007199254740991
-					},
-					"visit": {
-						"type": "integer",
-						"minimum": 1,
-						"maximum": 9007199254740991
-					},
-					"repeat": {
-						"type": "object",
-						"properties": {
-							"attempt": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							},
-							"exhausted": {
-								"type": "boolean"
-							}
-						},
-						"required": ["attempt", "exhausted"],
-						"additionalProperties": false
-					},
-					"probabilities": {
-						"type": "object",
-						"additionalProperties": {
-							"type": "number"
-						}
-					},
-					"probability": {
-						"type": "number"
-					},
-					"input_tokens": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 9007199254740991
-					},
-					"output_tokens": {
-						"type": "integer",
-						"minimum": 0,
-						"maximum": 9007199254740991
-					},
-					"error": {
-						"type": "object",
-						"properties": {
-							"type": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 128
-							},
-							"message": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 4096
-							}
-						},
-						"required": ["type", "message"],
-						"additionalProperties": false
-					},
-					"output": {},
-					"stored_output": {
-						"$ref": "#/components/schemas/AutomationStoredOutput"
-					},
-					"script_calls": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"tool": {
-									"type": "string",
-									"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-								},
-								"call": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 9007199254740991
-								},
-								"item_index": {
-									"type": "integer",
-									"minimum": 0,
-									"maximum": 9007199254740991
-								},
-								"duration_ms": {
-									"type": "integer",
-									"minimum": 0,
-									"maximum": 9007199254740991
-								},
-								"attempts": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"attempt": {
-												"type": "integer",
-												"minimum": 1,
-												"maximum": 9007199254740991
-											},
-											"item_index": {
-												"type": "integer",
-												"minimum": 0,
-												"maximum": 9007199254740991
-											},
-											"error_type": {
-												"type": "string",
-												"minLength": 1,
-												"maxLength": 128
-											},
-											"http_status": {
-												"type": "integer",
-												"minimum": 1,
-												"maximum": 9007199254740991
-											}
-										},
-										"required": ["attempt"],
-										"additionalProperties": false
-									}
-								},
-								"error_type": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 128
-								}
-							},
-							"required": ["tool", "call", "duration_ms"],
-							"additionalProperties": false
-						}
-					},
-					"attempts": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"attempt": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 9007199254740991
-								},
-								"item_index": {
-									"type": "integer",
-									"minimum": 0,
-									"maximum": 9007199254740991
-								},
-								"error_type": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 128
-								},
-								"http_status": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 9007199254740991
-								}
-							},
-							"required": ["attempt"],
-							"additionalProperties": false
-						}
-					},
-					"item_exits": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"enum": ["out", "missing", "conflict", "none", "error"]
-						},
-						"description": "Resource and child workflow exits in input order for a For each step."
-					},
-					"branch_exits": {
-						"type": "object",
-						"propertyNames": {
-							"type": "string",
-							"pattern": "^[a-z][a-z0-9_]*$",
-							"maxLength": 40
-						},
-						"additionalProperties": {
-							"type": "string",
-							"enum": ["out", "error"]
-						},
-						"description": "Outcome by branch name after a parallel workflow step joins."
-					},
-					"tool_calls": {
-						"type": "integer",
-						"minimum": 1,
-						"maximum": 9007199254740991,
-						"description": "Workflow tool invocations recorded in this step, including script calls and each items. Retries count as part of the original invocation."
-					},
-					"session_id": {
-						"type": "string",
-						"minLength": 1,
-						"maxLength": 256
-					},
-					"agent": {
-						"type": "object",
-						"properties": {
-							"id": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 256
-							},
-							"version": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							}
-						},
-						"required": ["id", "version"],
-						"additionalProperties": false,
-						"description": "The pinned Agent revision that opened the step's Session."
-					},
-					"guard": {
-						"type": "object",
-						"properties": {
-							"answer": {
-								"type": "string",
-								"enum": ["run", "review", "refuse", "unsure"]
-							},
-							"probabilities": {
-								"type": "object",
-								"additionalProperties": {
-									"type": "number"
-								}
-							},
-							"input_tokens": {
-								"type": "integer",
-								"minimum": 0,
-								"maximum": 9007199254740991
-							},
-							"approval": {
-								"type": "string",
-								"enum": ["approved", "declined", "timed_out", "cancelled"]
-							}
-						},
-						"required": ["answer", "probabilities"],
-						"additionalProperties": false
-					},
-					"criteria": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"attempt": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 9007199254740991
-								},
-								"checks": {
-									"type": "object",
-									"propertyNames": {
-										"type": "string",
-										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
-									},
-									"additionalProperties": {
-										"type": "object",
-										"properties": {
-											"answer": {
-												"type": "string",
-												"enum": ["yes", "no", "unsure"]
-											},
-											"probability": {
-												"type": "number"
-											}
-										},
-										"required": ["answer", "probability"],
-										"additionalProperties": false
-									}
-								},
-								"input_tokens": {
-									"type": "integer",
-									"minimum": 0,
-									"maximum": 9007199254740991
-								},
-								"artifact": {
-									"type": "object",
-									"properties": {
-										"artifact_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"path": {
-											"type": "string"
-										},
-										"version": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991
-										}
-									},
-									"required": ["artifact_id", "path", "version"],
-									"additionalProperties": false
-								}
-							},
-							"required": ["attempt", "checks"],
-							"additionalProperties": false
-						},
-						"maxItems": 5
-					}
-				},
-				"required": ["node", "type", "exit"],
 				"additionalProperties": false
 			},
 			"SessionEventPreview": {
