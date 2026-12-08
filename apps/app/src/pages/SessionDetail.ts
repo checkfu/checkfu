@@ -106,6 +106,10 @@ const SessionAutomation = Component.lazy("SessionAutomation", () =>
 	loadSessionInspector().then(({ SessionAutomation }) => SessionAutomation),
 )
 
+const desktop = "@media (min-width: 62rem)"
+const wideEvents = "@media (min-width: 86rem)"
+const singleColumn = "minmax(0, 1fr)"
+const conversationColumns = "minmax(0, 1.9fr) minmax(16rem, 1fr)"
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	layout: {
@@ -113,12 +117,21 @@ const styles = stylex.create({
 		alignItems: "start",
 		gap: space.xxl,
 		gridTemplateColumns: {
-			default: "minmax(0, 1fr)",
-			"@media (min-width: 62rem)": "minmax(0, 1.9fr) minmax(16rem, 1fr)",
+			default: singleColumn,
+			[desktop]: conversationColumns,
+		},
+	},
+	eventLayout: {
+		gridTemplateColumns: {
+			default: singleColumn,
+			[desktop]: conversationColumns,
+			[wideEvents]: "minmax(0, 1.15fr) minmax(0, 1fr)",
 		},
 	},
 	panel: { minWidth: 0 },
-	hidden: { display: "none" },
+	eventPanel: { minWidth: 0, order: { default: 0, [wideEvents]: 1 } },
+	eventConversation: { display: { default: "none", [wideEvents]: "flex" } },
+	eventSettings: { display: { default: "flex", [wideEvents]: "none" } },
 	renameForm: {
 		display: "flex",
 		flexDirection: "column",
@@ -918,6 +931,11 @@ export const SessionDetail = Html.component({
 				(more?._tag === "Loading" || more?._tag === "Available")
 			const details = h.props.details === "true"
 			const showingEvents = h.props.details === "events"
+			const conversationStyle = sx(
+				styles.stack,
+				styles.panel,
+				showingEvents && styles.eventConversation,
+			)
 			const diagnostics = () =>
 				SessionDiagnostics(h, {
 					key: session.id,
@@ -1005,8 +1023,9 @@ export const SessionDetail = Html.component({
 					],
 					actions: [
 						Button(h, { variant: "outline", size: "sm" })
+							.attr("aria-expanded", showingEvents ? "true" : "false")
 							.on("click", Message.ToggleDetails(showingEvents ? {} : { mode: "events" }))
-							.children(showingEvents ? "Back to conversation" : "Recorded events"),
+							.children(showingEvents ? "Close recorded events" : "Recorded events"),
 						actionLink(h, reuseHref, to(reuseHref), "outline").children("Reuse workspace"),
 						actionLink(h, scheduleHref, to(scheduleHref), "outline").children(
 							"Schedule this session",
@@ -1102,9 +1121,9 @@ export const SessionDetail = Html.component({
 				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
 					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
 				),
-				h.div.attrs(sx(styles.layout)).children(
-					showingEvents ? diagnostics() : null,
-					h.div.attrs(sx(styles.stack, styles.panel, showingEvents && styles.hidden)).children(
+				h.div.attrs(sx(styles.layout, showingEvents && styles.eventLayout)).children(
+					showingEvents ? h.div.attrs(sx(styles.eventPanel)).children(diagnostics()) : null,
+					h.div.attrs(conversationStyle).children(
 						history === undefined
 							? historyError === undefined
 								? h.p.attr("role", "status").children("Loading session…")
@@ -1287,7 +1306,10 @@ export const SessionDetail = Html.component({
 							: null,
 					),
 					h.aside
-						.attrs({ "aria-label": "Session activity and settings", ...sx(styles.inspector) })
+						.attrs({
+							"aria-label": "Session activity and settings",
+							...sx(styles.inspector, showingEvents && styles.eventSettings),
+						})
 						.children(
 							SessionInspectorSummary(h, {
 								props: { session, environmentName: environmentName ?? null },
