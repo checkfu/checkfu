@@ -190,6 +190,7 @@ const Message = UiSchema.TaggedEnum({
 	FocusFile: { id: Schema.String },
 	FocusSearch: {},
 	FocusClose: {},
+	ToggleUpload: {},
 	Uploaded: { id: Schema.String },
 	UploadBlocked: { blocked: Schema.Boolean },
 	Change: { draft: Schema.String },
@@ -214,6 +215,7 @@ const FileRowLink = Html.ref("FileLibrary.file", "a")
 const SearchInput = Html.ref("FileLibrary.search", "input")
 const DeleteTrigger = Html.ref("FileLibrary.delete", "button")
 const CloseDetails = Html.ref("FileLibrary.close", "a")
+const uploadPanelId = "file-library-upload"
 const FocusDetails = Mount.make("FileLibrary.FocusDetails", {}, (element: HTMLHeadingElement) =>
 	Effect.sync(() => {
 		element.focus()
@@ -244,6 +246,7 @@ export const FileLibrary = Html.component({
 	props: Search,
 	model: Schema.Struct({
 		draft: Schema.NullOr(Schema.String),
+		uploadOpen: Schema.Boolean,
 		uploadBlocked: Schema.Boolean,
 		download: Schema.NullOr(DownloadState),
 		deletion: Schema.NullOr(Deletion),
@@ -295,6 +298,7 @@ export const FileLibrary = Html.component({
 		},
 		init: () => ({
 			draft: null,
+			uploadOpen: false,
 			uploadBlocked: false,
 			download: null,
 			deletion: null,
@@ -322,8 +326,10 @@ export const FileLibrary = Html.component({
 					),
 				),
 			FocusSearch: ($) => $.run(HtmlCommand.focus(SearchInput, () => Component.noop)),
+			ToggleUpload: ($) =>
+				$.model.uploadBlocked ? $.model : $.evolve({ uploadOpen: !$.model.uploadOpen }),
 			Uploaded: ($, { id }) =>
-				$.evolve({ draft: null, uploadBlocked: false })
+				$.evolve({ draft: null, uploadOpen: false, uploadBlocked: false })
 					.emit(Events.ChangedUpload({ pending: false }))
 					.run(Navigate.make({ href: libraryHref({}, id) })),
 			UploadBlocked: ($, { blocked }) =>
@@ -422,7 +428,7 @@ export const FileLibrary = Html.component({
 						})
 					: $.model,
 		},
-		view: (h, { draft, uploadBlocked, download, deletion, deleted }) => {
+		view: (h, { draft, uploadOpen, uploadBlocked, download, deletion, deleted }) => {
 			const { filename, session_id: session } = searchArgs(h.props)
 			const id = h.props.file || undefined
 			const currentDownload = download?.id === id ? download : null
@@ -701,23 +707,45 @@ export const FileLibrary = Html.component({
 							)
 			return h.div.attrs(sx(styles.stack)).children(
 				session === undefined
-					? PageHeader(h, { title: "Files", description: "Uploads and files saved by sessions." })
+					? PageHeader(h, {
+							title: "Files",
+							description: "Uploads and files saved by sessions.",
+							actions: [
+								Button(h, { size: "sm", variant: uploadOpen ? "outline" : "default" })
+									.attrs({
+										"aria-controls": uploadPanelId,
+										"aria-expanded": uploadOpen ? "true" : "false",
+									})
+									.disabled(uploadBlocked)
+									.on("click", Message.ToggleUpload())
+									.children(uploadOpen ? "Close upload" : "Upload file"),
+							],
+						})
 					: PageHeader(h, {
 							title: "Session files",
 							breadcrumb: [link("/files", "Files")],
 							actions: [link(sessionPath(session, {}), "Open session")],
 						}),
 				session === undefined
-					? h.section.attrs({ "aria-label": "Upload file", ...sx(styles.upload) }).children(
-							WorkspaceFileUpload(h, {
-								props: { mode: "library" },
-								onEmit: {
-									Uploaded: Message.Uploaded,
-									Blocked: Message.UploadBlocked,
-									SignInRequired: () => undefined,
-								},
-							}),
-						)
+					? h.section
+							.attrs({
+								id: uploadPanelId,
+								"aria-label": "Upload file",
+								hidden: uploadOpen ? undefined : "",
+								...sx(styles.upload),
+							})
+							.children(
+								uploadOpen
+									? WorkspaceFileUpload(h, {
+											props: { mode: "library" },
+											onEmit: {
+												Uploaded: Message.Uploaded,
+												Blocked: Message.UploadBlocked,
+												SignInRequired: () => undefined,
+											},
+										})
+									: null,
+							)
 					: null,
 				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
 					Field(
