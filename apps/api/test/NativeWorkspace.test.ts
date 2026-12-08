@@ -31,7 +31,7 @@ const createFakeFs = (initial: Record<string, string>): NativeWorkspaceFsHandle 
 		files.set(path, encoder.encode(text))
 	}
 
-	const statOrNull = async (path: string) => {
+	const statOrThrow = async (path: string) => {
 		const data = files.get(path)
 		if (data !== undefined) {
 			return {
@@ -57,12 +57,13 @@ const createFakeFs = (initial: Record<string, string>): NativeWorkspaceFsHandle 
 				isSymbolicLink: false,
 			}
 		}
-		return null
+		const enoent = Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" })
+		throw enoent
 	}
 
 	return {
-		statOrNull,
-		lstatOrNull: statOrNull,
+		stat: statOrThrow,
+		lstat: statOrThrow,
 		readFile: async (path: string) => {
 			const data = files.get(path)
 			if (data === undefined) {
@@ -77,12 +78,11 @@ const createFakeFs = (initial: Record<string, string>): NativeWorkspaceFsHandle 
 		},
 		writeFile: async (path: string, content: unknown) => {
 			addParentDirs(path)
-			const bytes =
-				content instanceof Uint8Array
-					? content
-					: typeof content === "string"
-						? encoder.encode(content)
-						: new Uint8Array()
+			const bytes = ArrayBuffer.isView(content)
+				? new Uint8Array(content.buffer, content.byteOffset, content.byteLength)
+				: typeof content === "string"
+					? encoder.encode(content)
+					: new Uint8Array()
 			files.set(path, new Uint8Array(bytes))
 		},
 		mkdir: async (path: string) => {

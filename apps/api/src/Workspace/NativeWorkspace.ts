@@ -8,6 +8,7 @@ import type {
 } from "@checkfu/harnesses"
 import { SKILL_MOUNT_ROOT } from "@checkfu/domain/Session/SessionResource"
 import type { Workspace } from "@cloudflare/computer"
+import * as Predicate from "effect/Predicate"
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
@@ -19,8 +20,27 @@ const textDecoder = new TextDecoder()
 
 export type NativeWorkspaceFsHandle = Pick<
 	Workspace["fs"],
-	"statOrNull" | "lstatOrNull" | "readFile" | "writeFile" | "mkdir" | "rm" | "readdir"
+	"stat" | "lstat" | "readFile" | "writeFile" | "mkdir" | "rm" | "readdir"
 >
+
+const isEnoent = (error: unknown): boolean =>
+	Predicate.hasProperty(error, "code") && error.code === "ENOENT"
+
+const statOrNull = async (fs: NativeWorkspaceFsHandle, path: string) =>
+	fs.stat(path).catch((error: unknown) => {
+		if (isEnoent(error)) {
+			return null
+		}
+		throw error
+	})
+
+const lstatOrNull = async (fs: NativeWorkspaceFsHandle, path: string) =>
+	fs.lstat(path).catch((error: unknown) => {
+		if (isEnoent(error)) {
+			return null
+		}
+		throw error
+	})
 
 export type NativeWorkspaceOperation =
 	| { readonly op: "stat"; readonly path: string }
@@ -142,7 +162,7 @@ const parentDirOf = (path: string): string | null => {
 export const makeNativeWorkspaceFs = (fs: NativeWorkspaceFsHandle): HarnessWorkspaceNativeFs => ({
 	root: WORKING_DIRECTORY,
 	stat: async (path) => {
-		const info = await fs.statOrNull(resolveNativeFsPath(path))
+		const info = await statOrNull(fs, resolveNativeFsPath(path))
 		if (info === null) {
 			return undefined
 		}
@@ -153,7 +173,7 @@ export const makeNativeWorkspaceFs = (fs: NativeWorkspaceFsHandle): HarnessWorks
 		}
 	},
 	lstat: async (path) => {
-		const info = await fs.lstatOrNull(resolveNativeFsPath(path))
+		const info = await lstatOrNull(fs, resolveNativeFsPath(path))
 		if (info === null) {
 			return undefined
 		}
@@ -195,7 +215,7 @@ const readMountedSkill = async (
 	signal?: AbortSignal,
 ): Promise<HarnessWorkspaceNativeSkill | undefined> => {
 	const skillPath = `${SKILL_MOUNT_ROOT}/${directoryName}/SKILL.md`
-	const stat = await fs.statOrNull(skillPath)
+	const stat = await statOrNull(fs, skillPath)
 	if (stat === null || !stat.isFile) {
 		return undefined
 	}
@@ -216,7 +236,7 @@ const readMountedSkill = async (
 
 export const makeNativeWorkspaceSkills = (fs: NativeWorkspaceFsHandle) => ({
 	list: async (signal?: AbortSignal): Promise<ReadonlyArray<HarnessWorkspaceNativeSkill>> => {
-		const root = await fs.statOrNull(SKILL_MOUNT_ROOT)
+		const root = await statOrNull(fs, SKILL_MOUNT_ROOT)
 		if (root === null || !root.isDirectory) {
 			return []
 		}
@@ -245,7 +265,7 @@ export const makeNativeWorkspaceSkills = (fs: NativeWorkspaceFsHandle) => ({
 		if (direct !== undefined) {
 			return direct
 		}
-		const root = await fs.statOrNull(SKILL_MOUNT_ROOT)
+		const root = await statOrNull(fs, SKILL_MOUNT_ROOT)
 		if (root === null || !root.isDirectory) {
 			return undefined
 		}
@@ -349,7 +369,7 @@ export const runNativeWorkspaceOperation = async (
 			}
 		case "lstat": {
 			const stat = await deps.onActive(async (fs) => {
-				const info = await fs.lstatOrNull(resolveNativeFsPath(op.path))
+				const info = await lstatOrNull(fs, resolveNativeFsPath(op.path))
 				if (info === null) {
 					return undefined
 				}

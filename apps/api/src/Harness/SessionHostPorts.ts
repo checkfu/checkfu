@@ -78,6 +78,10 @@ export const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
 
 const NATIVE_WORKSPACE_TASK_BASE = 100_000
 
+const unexpectedNativeWorkspaceOutcome = (): never => {
+	throw new Error("Unexpected native workspace operation response.")
+}
+
 const createNativeWorkspacePort = (
 	session: string,
 	activeTurn: () => number,
@@ -107,9 +111,6 @@ const createNativeWorkspacePort = (
 		}
 		return outcome
 	}
-	const unexpected = (): never => {
-		throw new Error("Unexpected native workspace operation response.")
-	}
 
 	return {
 		cwd: WORKING_DIRECTORY,
@@ -117,31 +118,31 @@ const createNativeWorkspacePort = (
 			root: WORKING_DIRECTORY,
 			stat: async (path, signal) => {
 				const res = await invoke({ op: "stat", path }, signal)
-				return res.op === "stat" ? res.stat : unexpected()
+				return res.op === "stat" ? res.stat : unexpectedNativeWorkspaceOutcome()
 			},
 			lstat: async (path, signal) => {
 				const res = await invoke({ op: "lstat", path }, signal)
-				return res.op === "lstat" ? res.stat : unexpected()
+				return res.op === "lstat" ? res.stat : unexpectedNativeWorkspaceOutcome()
 			},
 			readBytes: async (path, signal) => {
 				const res = await invoke({ op: "readBytes", path }, signal)
-				return res.op === "readBytes" ? res.bytes : unexpected()
+				return res.op === "readBytes" ? res.bytes : unexpectedNativeWorkspaceOutcome()
 			},
 			writeBytes: async (path, content, signal) => {
 				const res = await invoke({ op: "writeBytes", path, content }, signal)
 				if (res.op !== "writeBytes") {
-					unexpected()
+					unexpectedNativeWorkspaceOutcome()
 				}
 			},
 			deleteFile: async (path, signal) => {
 				const res = await invoke({ op: "deleteFile", path }, signal)
 				if (res.op !== "deleteFile") {
-					unexpected()
+					unexpectedNativeWorkspaceOutcome()
 				}
 			},
 			listDir: async (path, signal) => {
 				const res = await invoke({ op: "listDir", path }, signal)
-				return res.op === "listDir" ? res.entries : unexpected()
+				return res.op === "listDir" ? res.entries : unexpectedNativeWorkspaceOutcome()
 			},
 		},
 		shell: {
@@ -159,23 +160,23 @@ const createNativeWorkspacePort = (
 					},
 					request.signal,
 				)
-				return res.op === "shellExec" ? res.result : unexpected()
+				return res.op === "shellExec" ? res.result : unexpectedNativeWorkspaceOutcome()
 			},
 		},
 		skills: {
 			list: async (signal) => {
 				const res = await invoke({ op: "listSkills" }, signal)
-				return res.op === "listSkills" ? res.skills : unexpected()
+				return res.op === "listSkills" ? res.skills : unexpectedNativeWorkspaceOutcome()
 			},
 			get: async (name, signal) => {
 				const res = await invoke({ op: "getSkill", name }, signal)
-				return res.op === "getSkill" ? res.skill : unexpected()
+				return res.op === "getSkill" ? res.skill : unexpectedNativeWorkspaceOutcome()
 			},
 		},
 		web: {
 			fetch: async ({ url }, signal) => {
 				const res = await invoke({ op: "webFetch", url }, signal)
-				return res.op === "webFetch" ? res.response : unexpected()
+				return res.op === "webFetch" ? res.response : unexpectedNativeWorkspaceOutcome()
 			},
 		},
 	}
