@@ -7,6 +7,8 @@ Open **Integrations**, choose a source, and select an existing automation by nam
 
 You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
 
+For catalog sources that let the receiver choose a freshness window, Checkfu accepts timestamps within five minutes of receipt. If setup asks for an account ID, paste the identifier exactly as the sender provides it. Keep long numeric IDs as text.
+
 ## Find the exact run from a delivery receipt
 
 When a sender records a response with `run_id` and `session_id`, use those IDs to find the exact run even if several endpoints start the same automation. Open `/sessions/{session_id}` on your Dashboard or retrieve the run with an authenticated request.
@@ -220,25 +222,25 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 
 | Surface                   | Listed | Supported | Evidence                                             |
 | ------------------------- | -----: | --------: | ---------------------------------------------------- |
-| Ranked definitions        |    500 |       335 | 165 remaining                                        |
-| Curated services          |    328 |         — | Vendor sources in definitions                        |
+| Ranked definitions        |    500 |       342 | 158 remaining                                        |
+| Curated services          |    335 |         — | Vendor sources in definitions                        |
 | Model providers           |     12 |        12 |                                                      |
 | Curated MCP servers       |    136 |       136 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    113 |        50 | Vendor SDK and published example checks              |
+| Vendor webhook sources    |    116 |        53 | Vendor SDK and documentation-based checks            |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
 | Webhook subscriptions     |     43 |        16 | Request and response fixtures                        |
 | Polling recipes           |     18 |        18 | Vendor response fixtures                             |
 | Polling services          |     10 |        10 | Distinct services with a recipe                      |
-| Services with an API base |    279 |       279 |                                                      |
-| Credential checks         |    270 |       270 | Request and response fixtures                        |
-| API actions               |    265 |       265 | Request builders                                     |
+| Services with an API base |    286 |       286 |                                                      |
+| Credential checks         |    277 |       277 | Request and response fixtures                        |
+| API actions               |    272 |       272 | Request builders                                     |
 | Linked OpenAPI documents  |     68 |        68 | Import metadata                                      |
 | Channels                  |      8 |         6 | Vendor SDK and message examples                      |
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, grafana, granola, heroku, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel, whatsapp.
+Documentation-based checks cover bitbucket, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, goto-webinar, grafana, granola, heroku, heygen, hibob, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel, whatsapp.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}
