@@ -42,7 +42,8 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { ListCatalog } from "./Catalog.ts"
 import { ArtifactFiles } from "./ArtifactFiles.ts"
-import { AccessSelect, ACCESS_LEVELS, Address, ArtifactLink } from "./ArtifactLink.ts"
+import { ArtifactLink } from "./ArtifactLink.ts"
+import { AccessSelect, ACCESS_LEVELS, Address } from "./ArtifactShareFields.ts"
 import { signInSearch } from "../return-to.ts"
 
 const detailStyles = stylex.create({
