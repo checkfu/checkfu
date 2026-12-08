@@ -787,7 +787,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										signal.addEventListener("abort", onAbort, { once: true })
 										const timer = setTimeout(
 											() => bounded.abort(new Error("Workspace checkpoint timed out.")),
-											5_000,
+											5000,
 										)
 										try {
 											await machine.checkpoint(bounded.signal)
