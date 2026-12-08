@@ -343,7 +343,9 @@ export const FileLibrary = Html.component({
 				),
 			Clear: ($) =>
 				$.evolve({ draft: null }).run(
-					Navigate.make({ href: libraryHref({ ...$.props, filename: "" }) }),
+					Command.map(Navigate.make({ href: libraryHref({ ...$.props, filename: "" }) }), () =>
+						Message.FocusSearch(),
+					),
 				),
 			More: ($) => $.loadMore("files"),
 			RetryList: ($) => $.run(ReloadSavedFiles.make(searchArgs($.props))),
@@ -747,34 +749,34 @@ export const FileLibrary = Html.component({
 									: null,
 							)
 					: null,
-				h.div.attrs({ role: "search", ...sx(styles.row, styles.searchBar) }).children(
-					Field(
-						h,
-						{ id: "file-library-search", label: "Filename", style: styles.search },
-						(attrs) => [
-							Input(h)
-								.ref(SearchInput)
-								.attrs({
-									...attrs,
-									"aria-label": "Search saved Files",
-									maxlength: String(MAX_FILE_NAME_LENGTH),
-									type: "search",
-								})
-								.value(draft ?? filename)
-								.on("input", ({ value }) => Message.Change({ draft: value }))
-								.on(
-									"keydown",
-									({ key, composing }) =>
-										key === "Enter" && !composing ? Message.Search() : undefined,
-									{ preventDefault: true },
-								),
-						],
+				h.form
+					.attrs({ role: "search", ...sx(styles.row, styles.searchBar) })
+					.on("submit", Message.Search())
+					.children(
+						Field(
+							h,
+							{ id: "file-library-search", label: "Filename", style: styles.search },
+							(attrs) => [
+								Input(h)
+									.ref(SearchInput)
+									.attrs({
+										...attrs,
+										"aria-label": "Search saved Files",
+										maxlength: String(MAX_FILE_NAME_LENGTH),
+										type: "search",
+									})
+									.value(draft ?? filename)
+									.on("input", ({ value }) => Message.Change({ draft: value })),
+							],
+						),
+						Button(h, { type: "submit", variant: "outline" }).children("Search"),
+						filename === ""
+							? null
+							: Button(h, { variant: "ghost" })
+									.attr("aria-label", "Clear File search")
+									.on("click", Message.Clear())
+									.children("Clear"),
 					),
-					Button(h, { variant: "outline" }).on("click", Message.Search()).children("Search"),
-					filename === ""
-						? null
-						: Button(h, { variant: "ghost" }).on("click", Message.Clear()).children("Clear"),
-				),
 				deleted === null
 					? null
 					: h.p.attrs({ role: "status", ...sx(ui.hint) }).children(`Deleted ${deleted.filename}.`),

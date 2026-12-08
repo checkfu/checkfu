@@ -4,7 +4,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Component, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { hrefWith } from "../effect-ui/Navigation.ts"
@@ -34,6 +34,7 @@ const Model = Schema.Struct({
 	selected: Schema.String,
 })
 const empty = { draft: "", filename: "", selected: "" }
+const SearchInput = Html.ref("WorkspaceSavedFiles.search", "input")
 export const WorkspaceSavedFiles = Html.component({
 	name: "WorkspaceSavedFiles",
 	props: Schema.Struct({ excluded: Schema.Array(Schema.String) }),
@@ -62,7 +63,7 @@ export const WorkspaceSavedFiles = Html.component({
 			},
 			EditSearch: ($, { text }) => ({ ...$.model, draft: text }),
 			Search: ($) => ({ ...$.model, filename: $.model.draft.trim(), selected: "" }),
-			ClearSearch: () => empty,
+			ClearSearch: ($) => $.evolve(empty).run(HtmlCommand.focus(SearchInput, () => Component.noop)),
 			More: ($) => $.loadMore("files"),
 			Retry: ($) =>
 				valueOf($.queries.files)?.more._tag === "Failed"
@@ -100,6 +101,7 @@ export const WorkspaceSavedFiles = Html.component({
 			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.search)).children(
 					Input(h, { style: styles.searchInput })
+						.ref(SearchInput)
 						.attrs({
 							type: "search",
 							"aria-label": "Search saved Files",
