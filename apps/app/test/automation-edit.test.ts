@@ -93,6 +93,20 @@ const startAutomation = () =>
 		BrowserHost.mountEffect(NewAutomation, {}, container),
 	)
 
+it("links a follow-up Automation to its creating Session", async () => {
+	stubApi(({ path }) => ({
+		body: path === endpoint ? { ...automation, creator_session_id: "sesn_origin" } : emptyPage,
+	}))
+	const page = await openAutomation()
+	try {
+		const configuration = await page.findByRole("region", { name: "Automation configuration" })
+		const creator = await within(configuration).findByRole("link", { name: "Session" })
+		expect(creator.getAttribute("href")).toBe("/sessions/sesn_origin")
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("continues through sparse Automation inventory pages to the scheduled row", async () => {
 	const next = "cursor with /+"
 	const last = "older cursor"

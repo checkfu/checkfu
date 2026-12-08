@@ -75,7 +75,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(29)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(30)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -101,6 +101,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"command-reply:Checkfu/ClaimWorkflowActionDispatch",
 						"state:Checkfu.SystemContext",
 						"state:Checkfu.ModelRequest",
+						"state:Checkfu.SessionAutomationSlots",
 						"state:Checkfu.SessionUsage",
 						"event:Checkfu.SystemContext/system_context.appended",
 						"event:Checkfu.AutomationCapacity/automation_slot.reserved",

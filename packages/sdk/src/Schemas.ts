@@ -50,7 +50,7 @@ export {
 import { AGENT_HARNESSES } from "./AgentInput.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
-export { AGENT_HARNESSES } from "./AgentInput.ts"
+export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import {
 	MACHINE_ENV_NAME,
@@ -246,11 +246,6 @@ export const McpServer = Schema.Struct({
 	url: McpServerUrl,
 })
 export type McpServer = typeof McpServer.Type
-
-export const SESSION_AUTOMATION_MCP_SERVER = {
-	name: "checkfu_followups",
-	url: "https://session-automations.checkfu.invalid/mcp",
-} as const
 
 export const McpServers = Schema.Array(McpServer).check(Schema.isMaxLength(MAX_MCP_SERVERS))
 

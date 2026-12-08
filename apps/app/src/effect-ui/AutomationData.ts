@@ -31,6 +31,7 @@ export const Schedule = Schema.Union([
 export const Automation = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("automation"),
+	creator_session_id: Schema.optionalKey(Schema.String),
 	name: Schema.String,
 	description: Schema.NullOr(Schema.String),
 	agent: Schema.NullOr(PinnedAgent),
