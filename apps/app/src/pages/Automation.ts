@@ -191,6 +191,7 @@ const Message = UiSchema.TaggedEnum({
 	EditTriggers: {},
 	EditWorkflow: {},
 	ToggleVersionHistory: {},
+	OpenWorkflowDraft: {},
 	WorkflowEditing: { active: Schema.Boolean },
 	WorkflowSaved: {},
 	FilterRuns: { filter: RunHistoryFilter },
@@ -370,6 +371,7 @@ export const Automation = Html.component({
 		editTriggers: Schema.Boolean,
 		editWorkflow: Schema.Boolean,
 		versionHistory: Schema.Boolean,
+		draftWorkflow: Schema.Boolean,
 		editingWorkflow: Schema.Boolean,
 	}),
 	message: Message,
@@ -430,6 +432,7 @@ export const Automation = Html.component({
 			editTriggers: false,
 			editWorkflow: false,
 			versionHistory: false,
+			draftWorkflow: false,
 			editingWorkflow: false,
 		}),
 
@@ -540,6 +543,7 @@ export const Automation = Html.component({
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
 			EditWorkflow: ($) => $.evolve({ editWorkflow: true, editingWorkflow: true }),
 			ToggleVersionHistory: ($) => $.evolve({ versionHistory: !$.model.versionHistory }),
+			OpenWorkflowDraft: ($) => $.evolve({ draftWorkflow: true }),
 			WorkflowEditing: ($, { active }) => $.evolve({ editingWorkflow: active }),
 			WorkflowSaved: ($) =>
 				$.evolve({ editingWorkflow: false }).run(ReloadAutomation.make({ id: $.props.id })),
@@ -1275,7 +1279,7 @@ export const Automation = Html.component({
 											props: { ...h.props, revision: automation.revision },
 										})
 									: null,
-								model.editWorkflow || !automation.workflow.agentOnly
+								model.editWorkflow || model.draftWorkflow || !automation.workflow.agentOnly
 									? WorkflowPanel(h, {
 											key: automation.id,
 											props: {
@@ -1283,6 +1287,7 @@ export const Automation = Html.component({
 												revision: automation.revision,
 												archived,
 												startEditing: model.editWorkflow,
+												startDraft: model.draftWorkflow,
 												prompt: messageOf(automation),
 												agent: automation.agent,
 												workflow: automation.workflow,
@@ -1308,6 +1313,12 @@ export const Automation = Html.component({
 															.disabled(controlsBlocked)
 															.on("click", Message.EditWorkflow())
 															.children("Edit workflow"),
+												archived
+													? null
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(controlsBlocked)
+															.on("click", Message.OpenWorkflowDraft())
+															.children("Draft workflow"),
 											),
 											h.p.attrs(sx(ui.muted)).children("Each run starts the configured agent."),
 										),

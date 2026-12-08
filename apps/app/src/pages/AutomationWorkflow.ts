@@ -39,6 +39,7 @@ import { ApiError, errorMessage, isSignedOut } from "../api.ts"
 import { messageOf } from "../automation-labels.ts"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { workflowApi } from "../workflow-api.ts"
+import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
@@ -503,6 +504,19 @@ const workflowRevisionOf = (automation: JsonAutomation): typeof WorkflowRevision
 	}),
 })
 
+const saveFailure = (error: unknown, scope: string | null) => {
+	const recovery = isSignedOut(error)
+		? "signed-out"
+		: automationScopeChanged(error)
+			? "scope-changed"
+			: null
+	return Message.SaveFailed({
+		error: recovery === "signed-out" ? null : errorMessage(error),
+		scope,
+		recovery,
+	})
+}
+
 class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkflow", {
 	args: {
 		action: Action,
@@ -516,6 +530,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 		saveScope: Schema.NullOr(Schema.String),
 		trigger: Sample,
 		step: Schema.optionalKey(AutomationStepPreview),
+		draft: Schema.optionalKey(WorkflowDraftEditorContext),
 	},
 	success: Message,
 }) {
@@ -532,6 +547,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 			saveScope,
 			trigger,
 			step,
+			draft,
 		}) =>
 			Effect.promise(async (signal) => {
 				try {
@@ -562,6 +578,34 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					if (action === "testTools") {
 						const result = await workflowApi.testTools(config, signal)
 						return Message.ToolsChecked({ result })
+					}
+					if (draft !== undefined) {
+						const { initial_events: _previousPrompt, ...base } = draft.definition
+						const result = await attemptAutomationWrite(draft.scope, signal, (client) =>
+							client("automations.saveDraft", {
+								path: { automation_id: id },
+								body: {
+									revision: draft.revision,
+									base_revision: draft.base_revision,
+									definition: {
+										...base,
+										...config,
+										connections: config.connections ?? {},
+										...(prompt.trim() === ""
+											? {}
+											: {
+													initial_events: [
+														{ type: "user.message", content: [{ type: "text", text: prompt }] },
+													],
+												}),
+									},
+								},
+								signal,
+							}),
+						)
+						return result._tag === "Saved"
+							? Message.Saved({})
+							: saveFailure(result.error, result.scope)
 					}
 					const changes = {
 						...(canonicalJson(config) === savedGraph
@@ -637,16 +681,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 							? Message.Saved({ snapshot: saved })
 							: Message.ReviewSave({ resource: conflict, scope: outcome.scope })
 					}
-					const recovery = isSignedOut(outcome.error)
-						? "signed-out"
-						: automationScopeChanged(outcome.error)
-							? "scope-changed"
-							: null
-					return Message.SaveFailed({
-						error: recovery === "signed-out" ? null : errorMessage(outcome.error),
-						scope: outcome.scope,
-						recovery,
-					})
+					return saveFailure(outcome.error, outcome.scope)
 				} catch (error) {
 					return Message.Failed({ error: errorMessage(error) })
 				}
@@ -1712,6 +1747,7 @@ const AutomationWorkflow = Html.component({
 		map: Schema.Boolean,
 		selected: Schema.String,
 		runs: Schema.Array(Run),
+		draft: Schema.optionalKey(WorkflowDraftEditorContext),
 	}),
 	model: WorkflowEditorModel,
 	message: Message,
@@ -2427,6 +2463,7 @@ const AutomationWorkflow = Html.component({
 							saveScope: $.model.saveScope,
 							trigger,
 							...(step === undefined ? {} : { step }),
+							...($.props.draft === undefined ? {} : { draft: $.props.draft }),
 						}),
 					)
 				} catch (error) {
@@ -3488,7 +3525,9 @@ const AutomationWorkflow = Html.component({
 											? `Save my edits to revision ${model.saveReview.revision}`
 											: model.saveScope !== null
 												? "Retry save"
-												: "Save workflow",
+												: h.props.draft === undefined
+													? "Save workflow"
+													: "Save draft",
 								),
 							Button(h, { size: "sm", variant: "outline" })
 								.disabled(model.busy)
@@ -3580,6 +3619,7 @@ export const AutomationWorkflowEditor = Html.component({
 		map: Schema.Boolean,
 		selected: Schema.String,
 		runs: Schema.Array(Run),
+		draft: Schema.optionalKey(WorkflowDraftEditorContext),
 	}),
 	model: Schema.Null,
 	message: Events,

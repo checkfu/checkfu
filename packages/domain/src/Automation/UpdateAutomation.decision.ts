@@ -95,9 +95,20 @@ const planUpdate = (
 	return { _tag: "Apply" as const, scheduleChanged }
 }
 
-const automationUpdated = (
+export const automationUpdated = (
 	current: AutomationState,
-	update: UpdateCommand,
+	update: Pick<
+		AutomationUpdated,
+		| "name"
+		| "description"
+		| "text"
+		| "schedule"
+		| "session_inputs"
+		| "metadata"
+		| "graph"
+		| "platform_triggers"
+		| "polling"
+	>,
 	defaults: Defaults,
 	scheduleChanged: boolean,
 ) => {
@@ -119,14 +130,14 @@ const automationUpdated = (
 	})
 }
 
-const agentIsAvailable = (workspace: string, agent: AgentState, version: number) =>
+export const agentIsAvailable = (workspace: string, agent: AgentState, version: number): boolean =>
 	Boolean.every([
 		agent.status === "active",
 		agent.workspace_id === workspace,
 		version <= agent.version,
 	])
 
-const environmentIsAvailable = (workspace: string, environment: EnvironmentState) =>
+export const environmentIsAvailable = (workspace: string, environment: EnvironmentState): boolean =>
 	Boolean.every([environment.status === "active", environment.workspace_id === workspace])
 
 const validateAgent = (

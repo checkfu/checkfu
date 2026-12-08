@@ -269,12 +269,24 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/automations/{automation_id}/nodes/{node}/feedback",
 			},
 			{ group: "automations", name: "create", httpMethod: "POST", path: "/v1/automations" },
+			{
+				group: "automations",
+				name: "discard-draft",
+				httpMethod: "POST",
+				path: "/v1/automations/{automation_id}/draft/discard",
+			},
 			{ group: "automations", name: "list", httpMethod: "GET", path: "/v1/automations" },
 			{
 				group: "automations",
 				name: "pause",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/pause",
+			},
+			{
+				group: "automations",
+				name: "publish-draft",
+				httpMethod: "POST",
+				path: "/v1/automations/{automation_id}/draft/publish",
 			},
 			{
 				group: "automations",
@@ -287,6 +299,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/automations/{automation_id}",
+			},
+			{
+				group: "automations",
+				name: "retrieve-draft",
+				httpMethod: "GET",
+				path: "/v1/automations/{automation_id}/draft",
 			},
 			{
 				group: "automations",
@@ -317,6 +335,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "run-with-input",
 				httpMethod: "POST",
 				path: "/v1/automations/{automation_id}/run_with_input",
+			},
+			{
+				group: "automations",
+				name: "save-draft",
+				httpMethod: "PUT",
+				path: "/v1/automations/{automation_id}/draft",
 			},
 			{
 				group: "automations",

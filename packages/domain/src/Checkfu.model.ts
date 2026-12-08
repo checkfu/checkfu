@@ -33,6 +33,16 @@ import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregat
 import { AutomationState, EraseAutomationState } from "./Automation/AutomationState.aggregate.ts"
 import { AutomationSamplePin } from "./Automation/AutomationSamplePin.aggregate.ts"
 import { UpdateAutomationSamplePinDecision } from "./Automation/UpdateAutomationSamplePin.decision.ts"
+import { AutomationDraft } from "./Automation/AutomationDraft.aggregate.ts"
+import { DiscardAutomationDraftDecision } from "./Automation/DiscardAutomationDraft.decision.ts"
+import { EraseAutomationDraft } from "./Automation/EraseAutomationDraft.rewrite.ts"
+import {
+	PublishAutomationDraftDecision,
+	PublishAutomationDraftWithAgentDecision,
+	PublishAutomationDraftWithDefaultsDecision,
+	PublishAutomationDraftWithEnvironmentDecision,
+} from "./Automation/PublishAutomationDraft.decision.ts"
+import { SaveAutomationDraftDecision } from "./Automation/SaveAutomationDraft.decision.ts"
 import {
 	AutomationSessionCursors,
 	EraseAutomationSessionCursors,
@@ -176,6 +186,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AutomationCapacity,
 		SessionAutomationSlots,
 		AutomationRunControl,
+		AutomationDraft,
 		WorkflowActionDispatch,
 		AutomationState,
 		AutomationSamplePin,
@@ -210,6 +221,12 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		UpdateAutomationWithEnvironmentDecision,
 		UpdateAutomationWithoutDefaultsDecision,
 		UpdateAutomationSamplePinDecision,
+		SaveAutomationDraftDecision,
+		DiscardAutomationDraftDecision,
+		PublishAutomationDraftDecision,
+		PublishAutomationDraftWithAgentDecision,
+		PublishAutomationDraftWithEnvironmentDecision,
+		PublishAutomationDraftWithDefaultsDecision,
 		ClaimAutomationSessionCursorsDecision,
 		RequestToolActionDecision,
 		PublishMcpToolResultDecision,
@@ -272,6 +289,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EraseAutomationDelivery,
 		EraseAutomationDecisionLabels,
 		EraseAutomationState,
+		EraseAutomationDraft,
 		EraseAutomationSessionCursors,
 		DeleteSession,
 	],

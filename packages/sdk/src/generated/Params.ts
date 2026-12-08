@@ -78,10 +78,16 @@ export type AutomationRunResumeParams = RequestBody<"automations", "resumeRun">
 export type AutomationArchiveParams = RelaxOptionalProps<EndpointQuery<"automations", "archive">>
 /** Parameters for `automations.create`. */
 export type AutomationCreateParams = RequestBody<"automations", "create">
+/** Parameters for `automations.discardDraft`. */
+export type AutomationDiscardDraftParams = RequestBody<"automations", "discardDraft">
 /** Parameters for `automations.list`. */
 export type AutomationListParams = RelaxOptionalProps<EndpointQuery<"automations", "list">>
+/** Parameters for `automations.publishDraft`. */
+export type AutomationPublishDraftParams = RequestBody<"automations", "publishDraft">
 /** Parameters for `automations.runWithInput`. */
 export type AutomationRunWithInputParams = RequestBody<"automations", "runWithInput">
+/** Parameters for `automations.saveDraft`. */
+export type AutomationSaveDraftParams = RequestBody<"automations", "saveDraft">
 /** Parameters for `automations.test`. */
 export type AutomationTestParams = RequestBody<"automations", "testAutomation">
 /** Parameters for `automations.testTools`. */
@@ -291,8 +297,11 @@ export interface ParamsByOperation {
 	readonly "automationRuns.resume": AutomationRunResumeParams
 	readonly "automations.archive": AutomationArchiveParams
 	readonly "automations.create": AutomationCreateParams
+	readonly "automations.discardDraft": AutomationDiscardDraftParams
 	readonly "automations.list": AutomationListParams
+	readonly "automations.publishDraft": AutomationPublishDraftParams
 	readonly "automations.runWithInput": AutomationRunWithInputParams
+	readonly "automations.saveDraft": AutomationSaveDraftParams
 	readonly "automations.test": AutomationTestParams
 	readonly "automations.testTools": AutomationTestToolsParams
 	readonly "automations.update": AutomationUpdateParams

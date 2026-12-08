@@ -91,6 +91,11 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await openDashboardLink(evaluate, path)
+								await click("Draft workflow")
+								await click("Create draft")
+								await until(prompt, "the draft editor for an Agent-only Automation")
+								await click("Cancel")
+								await click("Close draft panel")
 								await click("Edit workflow")
 								expect(await until(prompt, "the unchanged Workflow editor")).toBe(
 									"Count the chairs.",
@@ -564,6 +569,98 @@ it.skipIf(!required && !chrome)(
 								expect(result).toContain("finish")
 								expect(result).not.toContain("send_receipt")
 								expect((await owner.automations.runs.list(automation.id)).data).toEqual([])
+							}),
+						)
+					})
+				}).pipe(Effect.provideService(IsSupportedAgentModel, () => true)),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"publishes a saved Workflow draft only when the operator asks",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const automation = await owner.automations.create({
+							name: "Inventory workflow",
+							start: "done",
+							nodes: { done: { type: "end", result: "Original inventory" } },
+						})
+						const runAndRead = async (number: number) => {
+							await owner.automations.run(automation.id)
+							return until(async () => {
+								const runs = await owner.automations.runs.list(automation.id)
+								return runs.data.find(({ run, status }) => run === number && status === "succeeded")
+							}, `run ${number} to succeed`)
+						}
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const { click, fill } = connectionControls(browser)
+								await send("Page.navigate", { url: `${origin}/automations` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await openDashboardLink(evaluate, `/automations/${automation.id}`)
+								await click("Draft workflow")
+								await click("Create draft")
+								await click("Edit workflow YAML")
+								await fill(
+									"#workflow-yaml",
+									JSON.stringify({
+										start: "done",
+										nodes: { done: { type: "end", result: "Updated inventory" } },
+									}),
+								)
+								await click("Save draft")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.body.textContent.includes('Draft based on version 1.')",
+										),
+									"the saved draft",
+								)
+								expect(await owner.automations.retrieveDraft(automation.id)).toMatchObject({
+									revision: 1,
+									draft: {
+										status: "saved",
+										base_revision: 1,
+										definition: { nodes: { done: { type: "end", result: "Updated inventory" } } },
+									},
+								})
+								expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+									revision: 1,
+								})
+								expect(await runAndRead(1)).toMatchObject({
+									result: "Original inventory",
+									session_id: null,
+								})
+								await click("Publish draft")
+								await until(
+									() =>
+										evaluate<boolean>("document.body.textContent.includes('Published version 2.')"),
+									"the publication receipt",
+								)
+								expect(await owner.automations.retrieveDraft(automation.id)).toMatchObject({
+									revision: 2,
+									draft: { status: "empty" },
+								})
+								expect(await runAndRead(2)).toMatchObject({
+									result: "Updated inventory",
+									session_id: null,
+								})
 							}),
 						)
 					})

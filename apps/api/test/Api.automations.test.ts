@@ -52,8 +52,10 @@ import {
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import {
 	DEFAULT_WORKSPACE_ID,
+	MAX_AUTOMATION_DESCRIPTION_LENGTH,
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
+	MAX_AUTOMATION_NAME_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
@@ -998,6 +1000,120 @@ it("retrieves immutable workflow definitions by revision after a live edit", () 
 			expect(missing.status).toBe(404)
 		}),
 	))
+
+it(
+	"runs the published workflow until its saved draft is explicitly published",
+	{ timeout: 30_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const original = {
+					name: "Published workflow",
+					metadata: { project: "inventory" },
+					start: "done",
+					nodes: { done: { type: "end", result: "first revision" } },
+				}
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", original)
+				expect(created.status).toBe(201)
+				const path = `/v1/automations/${created.body.id}`
+				const empty = yield* call(apiFetch, "GET", `${path}/draft`)
+				expect(empty.status).toBe(200)
+				expect(empty.body).toMatchObject({ revision: 0, draft: { status: "empty" } })
+				const definition = {
+					name: "Draft workflow",
+					description: "Use the new inventory result.",
+					start: "after",
+					nodes: { after: { type: "end", result: "second revision" } },
+				}
+				const saved = yield* call(apiFetch, "PUT", `${path}/draft`, {
+					revision: 0,
+					base_revision: 1,
+					definition,
+				})
+				expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+				expect(saved.body).toMatchObject({
+					revision: 1,
+					draft: { status: "saved", base_revision: 1, definition },
+				})
+				const live = yield* call(apiFetch, "GET", path)
+				expect(live.body).toMatchObject({ revision: 1, ...original })
+				expect((yield* call(apiFetch, "POST", `${path}/run`)).status).toBe(201)
+				const first = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(first.body.data).toMatchObject([
+					{ run: 1, status: "succeeded", result: "first revision", session_id: null },
+				])
+				const stale = yield* call(apiFetch, "POST", `${path}/draft/publish`, { revision: 0 })
+				expect(stale.status).toBe(409)
+				const published = yield* call(apiFetch, "POST", `${path}/draft/publish`, { revision: 1 })
+				expect(published.status).toBe(200)
+				expect(published.body).toEqual({
+					automation_id: created.body.id,
+					revision: 2,
+					draft_revision: 2,
+				})
+				const revised = yield* call(apiFetch, "GET", path)
+				expect(revised.body).toMatchObject({
+					...definition,
+					revision: 2,
+					metadata: original.metadata,
+				})
+				const consumed = yield* call(apiFetch, "GET", `${path}/draft`)
+				expect(consumed.body).toMatchObject({ revision: 2, draft: { status: "empty" } })
+				expect((yield* call(apiFetch, "POST", `${path}/run`)).status).toBe(201)
+				const after = yield* settledRuns(apiFetch, created.body.id, 2)
+				expect([...after.body.data].sort((left, right) => left.run - right.run)).toMatchObject([
+					{ run: 1, status: "succeeded", result: "first revision", session_id: null },
+					{ run: 2, status: "succeeded", result: "second revision", session_id: null },
+				])
+			}),
+		),
+)
+
+it("publishes a draft with both pinned default resources", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const original = {
+				name: "Inventory workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "Ready" } },
+			}
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", original)
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			const draft = {
+				revision: 0,
+				base_revision: 1,
+				definition: {
+					...original,
+					name: "📦".repeat(MAX_AUTOMATION_NAME_LENGTH),
+					description: "📦".repeat(MAX_AUTOMATION_DESCRIPTION_LENGTH),
+					agent: { type: "agent", id: agentId, version: 1 },
+					environment_id: environmentId,
+				},
+			}
+			for (const field of ["name", "description"] as const) {
+				const oversized = yield* call(apiFetch, "PUT", `${path}/draft`, {
+					...draft,
+					definition: { ...draft.definition, [field]: draft.definition[field] + "📦" },
+				})
+				expect(oversized.status).toBe(400)
+			}
+			const saved = yield* call(apiFetch, "PUT", `${path}/draft`, draft)
+			expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+			const published = yield* call(apiFetch, "POST", `${path}/draft/publish`, { revision: 1 })
+			expect(published.status, JSON.stringify(published.body)).toBe(200)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+				...original,
+				revision: 2,
+				name: draft.definition.name,
+				description: draft.definition.description,
+				agent: { id: agentId, version: 1 },
+				environment_id: environmentId,
+			})
+		}),
+	),
+)
 
 it("clears workflow defaults and removes the Automation from the default Agent filter", () =>
 	run((apiFetch) =>

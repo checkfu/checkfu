@@ -13,6 +13,7 @@ import {
 	EraseAutomationState,
 	SealAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { makeEraseAutomationDraft } from "@checkfu/domain/Automation/EraseAutomationDraft.rewrite"
 import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -28,6 +29,7 @@ export const makeAutomationStorageErasure = Effect.gen(function* () {
 	const states = yield* AutomationState
 	const samplePins = yield* AutomationSamplePin
 	const cursors = yield* AutomationSessionCursors
+	const eraseDraft = yield* makeEraseAutomationDraft
 	const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 
 	return Effect.fnUntraced(function* ({
@@ -48,5 +50,7 @@ export const makeAutomationStorageErasure = Effect.gen(function* () {
 		})
 		yield* cursors.rewritten(cursor)
 		yield* samplePins.send(new SealAutomationSamplePin({ automation_id: automationId }))
+
+		yield* eraseDraft(automationId, rewriteId)
 	})
 })

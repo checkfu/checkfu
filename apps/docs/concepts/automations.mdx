@@ -270,6 +270,12 @@ Select a step in the workflow editor and choose **Preview selected step**. To pr
 
 For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
 
+## Draft and publish changes
+
+Open **Draft workflow** to start from the current published workflow. Save your edits with **Save draft**. Use **Publish draft** to publish those edits as a new revision. Schedules, incoming events and manual runs keep using the published definition while you edit. If another edit publishes first, discard the stale draft and start again from the current version.
+
+The draft has its own edit revision. Read it with `checkfu automations retrieve-draft --automation-id ID`. To save changes, pass `revision`, `base_revision` and `definition` on stdin to `checkfu automations save-draft --automation-id ID`. Use the current draft revision for `publish-draft` or `discard-draft`. The definition uses the same workflow document fields as Automation creation, including triggers and default Session inputs. The SDK and MCP expose the same operations and revision checks.
+
 ## Run and inspect an Automation
 
 Open **Version history** in an Automation's Dashboard to inspect the workflow at a saved revision. The history includes the steps, triggers configured on the definition, and the default Agent, Environment and Session inputs. Runs and later edits leave earlier versions intact.
