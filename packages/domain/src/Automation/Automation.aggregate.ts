@@ -192,7 +192,7 @@ export const manualAutomationFired = (
 ) => fired(automationId, state, "manual", null, details)
 
 const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) => {
-	if (state.status === "" || state.awaiting_session_receipt === true) {
+	if (state.status === "" || (state.awaiting_session_receipt ?? false)) {
 		return new AutomationNotFound({ automation_id })
 	}
 	if (state.status === "archived") {
@@ -507,7 +507,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			})
 		},
 		FirePlatformAutomation: (state, cmd, ctx) => {
-			if (state.status !== "active" || state.awaiting_session_receipt === true) {
+			if (state.status !== "active" || (state.awaiting_session_receipt ?? false)) {
 				return new AutomationPlatformTriggerInactive({ automation_id: ctx.id })
 			}
 			if (cmd.expected_revision !== state.revision) {
@@ -532,7 +532,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
-				state.awaiting_session_receipt === true ||
+				(state.awaiting_session_receipt ?? false) ||
 				state.polling === "" ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
@@ -554,7 +554,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		SettleAutomationPoll: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||
-				state.awaiting_session_receipt === true ||
+				(state.awaiting_session_receipt ?? false) ||
 				state.revision !== cmd.revision ||
 				state.activation !== cmd.activation ||
 				state.poll_requested_at !== cmd.scheduled_at ||
@@ -588,7 +588,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			const now = DateTime.toEpochMillis(ctx.now)
 			if (
 				state.status !== "active" ||
-				state.awaiting_session_receipt === true ||
+				(state.awaiting_session_receipt ?? false) ||
 				(state.schedule_expression === "" && state.schedule_once_at !== cmd.scheduled_at) ||
 				cmd.activation !== state.activation ||
 				cmd.scheduled_at <= state.last_scheduled_at ||

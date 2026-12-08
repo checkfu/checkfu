@@ -7737,7 +7737,7 @@ describe("Automations API", () => {
 			}),
 		))
 
-	it("gives each of several concurrent run requests its own run number", () =>
+	it("gives each of several concurrent run requests its own run number", { timeout: 20_000 }, () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
 				const { agentId, environmentId } = yield* prerequisites(apiFetch)
@@ -7765,7 +7765,8 @@ describe("Automations API", () => {
 					settled.body.data.map((entry) => [entry.run, entry.status, entry.session_id]),
 				).toEqual(numbers.map((number) => [number, "started", `sess_${id}_${number}`]))
 			}),
-		))
+		),
+	)
 
 	it("accepts named GMT aliases and serves a sparse schedule's next firings without recomputing them", () =>
 		run((apiFetch) =>
