@@ -7,6 +7,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeAlternateSession } from "@checkfu/harnesses"
 import { makeNativeContainer } from "@checkfu/harnesses/native-container"
+import { nativeStepReceiptToken } from "@checkfu/harnesses/native-protocol"
+import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
 import type { ModelUsageRecorder } from "@checkfu/harnesses/usage"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
@@ -29,6 +31,7 @@ import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { eraseObjectStorage } from "./ErasableSession.ts"
 import type { ErasableHarnessSession } from "./ErasableSession.ts"
 import { NativeHarnessMachine } from "./Native/NativeContainer.ts"
+import { dispatchNativeStep } from "../Workspace/ColocatedNativeStep.ts"
 import { G2_WORKSPACE_DIR } from "../Workspace/G2Bootstrap.ts"
 
 export type DurableHarnessSessionShape = ErasableHarnessSession
@@ -93,7 +96,32 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 				usage,
 				...modelOptions(run, usage),
 				codeModeLoader: () => workspaceScriptLoader(workerEnv),
-				nativeStep: (step, signal) => runNative(native.step(step), { signal }),
+				nativeStep: (step, signal) =>
+					dispatchNativeStep({
+						g2NativeHarnesses,
+						step,
+						runColocated: async (dispatched) => {
+							const sessionId = canonicalSessionOf(raw.id.name)
+							if (sessionId === undefined) {
+								throw new Error("Missing session id for colocated native harness step.")
+							}
+							const { [nativeStepReceiptToken]: receiptToken, ...request } = dispatched
+							const result = await run(
+								host.runColocatedNativeStep(
+									sessionId,
+									request,
+									{ turn: request.turn },
+									receiptToken,
+								),
+								{ signal },
+							)
+							if (result === null) {
+								throw new Error("This turn has ended; the workspace no longer accepts its calls.")
+							}
+							return result
+						},
+						runLegacy: (dispatched) => runNative(native.step(dispatched), { signal }),
+					}),
 				...(g2NativeHarnesses
 					? { g2Native: { enabled: true, workspaceDir: G2_WORKSPACE_DIR } }
 					: {}),

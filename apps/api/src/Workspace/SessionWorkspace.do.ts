@@ -69,6 +69,8 @@ import type {
 } from "./WorkspaceShapes.ts"
 import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
 import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
+import { executeColocatedNativeStep } from "./ColocatedNativeStep.ts"
+import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	ARTIFACT_DATA_TOOL,
@@ -103,6 +105,8 @@ const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
+const COLOCATED_CONTROL_TOKEN = "colocated-native-control-token"
+const COLOCATED_NATIVE_TASK_BASE = 200_000
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
@@ -178,6 +182,11 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: number,
 	) => Effect.Effect<NativeWorkspaceOutcome | null>
+	readonly runColocatedNativeStep: (
+		step: NativeStepRequest,
+		token: TurnToken,
+		receiptToken?: string,
+	) => Effect.Effect<NativeStepResult | null>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
 	readonly readOutputs: (
@@ -317,6 +326,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const allowedHosts = (): ReadonlyArray<string> | null =>
 					pinnedAllowedHosts(preparedEnvironment())
+				const colocatedControlToken = (): string => {
+					const existing = storage.kv.get<string>(COLOCATED_CONTROL_TOKEN)
+					if (existing !== undefined) {
+						return existing
+					}
+					const generated = crypto.randomUUID()
+					storage.kv.put(COLOCATED_CONTROL_TOKEN, generated)
+					return generated
+				}
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
 				const refreshMachineCredentials = async (
@@ -861,6 +879,47 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								),
 							)
 							return ran === undefined ? null : (outcome ?? null)
+						}),
+					runColocatedNativeStep: (
+						step: NativeStepRequest,
+						token: TurnToken,
+						receiptToken?: string,
+					): Effect.Effect<NativeStepResult | null> =>
+						Effect.promise(async (interrupted) => {
+							if (storage.kv.get(DISCARDED) === true) {
+								return null
+							}
+							let stepResult: NativeStepResult | undefined
+							const taskId = COLOCATED_NATIVE_TASK_BASE + step.turn * 1000 + step.results.length + 1
+							const ran = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
+								withCallSignal(
+									signal,
+									async () => {
+										await initializeWorkspace((await workspace()).fs)
+										await machine.setUp(signal)
+										if (signal.aborted) {
+											return { content: [], isError: true }
+										}
+										const execution = await machine.inMachine(
+											(sandbox) =>
+												executeColocatedNativeStep({
+													sandbox,
+													step,
+													allowWebSearch: allowedHosts() === null,
+													artifacts,
+													memory,
+													controlToken: colocatedControlToken(),
+													...(receiptToken === undefined ? {} : { receiptToken }),
+												}),
+											signal,
+										)
+										stepResult = execution.result
+										return { content: [], isError: false }
+									},
+									turn,
+								),
+							)
+							return ran === undefined ? null : (stepResult ?? null)
 						}),
 					writeScriptOutput: (
 						path: string,

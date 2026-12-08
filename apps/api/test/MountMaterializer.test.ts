@@ -12,11 +12,20 @@ import {
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-const makeFakeSandbox = () => {
+const toBytes = (value: string | Uint8Array): Uint8Array =>
+	typeof value === "string" ? encoder.encode(value) : new Uint8Array(value)
+
+interface FakeSandboxControls {
+	findResult?: (root: string) => {
+		readonly exitCode: number
+		readonly stdout: string
+		readonly stderr: string
+	}
+}
+
+const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 	const files = new Map<string, Uint8Array>()
 	const commands: Array<ReadonlyArray<string>> = []
-	const toBytes = (value: string | Uint8Array): Uint8Array =>
-		typeof value === "string" ? encoder.encode(value) : new Uint8Array(value)
 
 	const sandbox: Sandbox = {
 		incarnation: "inc-mounts",
@@ -25,7 +34,7 @@ const makeFakeSandbox = () => {
 			commands.push(argv)
 			if (argv[0] === "rm" && argv[1] === "-rf") {
 				const target = argv.at(-1) ?? ""
-				for (const path of [...files.keys()]) {
+				for (const path of files.keys()) {
 					if (path === target || path.startsWith(`${target}/`)) {
 						files.delete(path)
 					}
@@ -33,8 +42,12 @@ const makeFakeSandbox = () => {
 			}
 			if (argv[0] === "find") {
 				const root = argv[2] ?? ""
-				const matched = [...files.keys()].filter((path) => path.startsWith(`${root}/`)).sort()
-				return Effect.succeed({ exitCode: 0, stdout: matched.join("\n"), stderr: "" })
+				if (controls.findResult !== undefined) {
+					return Effect.succeed(controls.findResult(root))
+				}
+				const matched = [...files.keys()].filter((path) => path.startsWith(`${root}/`)).toSorted()
+				const stdout = matched.length === 0 ? "" : `${matched.join("\0")}\0`
+				return Effect.succeed({ exitCode: 0, stdout, stderr: "" })
 			}
 			return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
 		},
@@ -179,5 +192,96 @@ describe("Sandbox mount materialization and memory write-back", () => {
 				}),
 			),
 		).toThrow(RangeError)
+	})
+
+	it("refuses to delete memory files when find exits nonzero or output is truncated", async () => {
+		const controls: FakeSandboxControls = {}
+		const { sandbox } = makeFakeSandbox(controls)
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "project-notes",
+						access: "read_write",
+						files: [{ relativePath: "important.md", content: "Do not wipe me.\n" }],
+					},
+				],
+			}),
+		)
+
+		const written: Array<string> = []
+		const removed: Array<string> = []
+		const writer = {
+			write: (store: string, path: string) => {
+				written.push(`${store}/${path}`)
+				return Effect.void
+			},
+			remove: (store: string, path: string) => {
+				removed.push(`${store}/${path}`)
+				return Effect.void
+			},
+		}
+
+		// Nonzero find exit code must fail with zero writes and zero removals
+		controls.findResult = () => ({ exitCode: 1, stdout: "", stderr: "permission denied" })
+		await expect(
+			Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer)),
+		).rejects.toThrow(/Failed to scan memory store/)
+		expect(written).toEqual([])
+		expect(removed).toEqual([])
+
+		// Truncated stdout (missing trailing NUL) must also fail with zero writes and zero removals
+		controls.findResult = (root) => ({
+			exitCode: 0,
+			stdout: `${root}/important.md`,
+			stderr: "",
+		})
+		await expect(
+			Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer)),
+		).rejects.toThrow(/missing NUL terminator/)
+		expect(written).toEqual([])
+		expect(removed).toEqual([])
+
+		// Genuine empty scan (exit 0, empty stdout) removes the deleted file as expected
+		controls.findResult = () => ({ exitCode: 0, stdout: "", stderr: "" })
+		const emptyReport = await Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer))
+		expect(emptyReport.deleted).toEqual(["project-notes/important.md"])
+		expect(removed).toEqual(["project-notes/important.md"])
+	})
+
+	it("preserves exact memory paths with trailing spaces using NUL-delimited scans", async () => {
+		const { sandbox } = makeFakeSandbox()
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "notes",
+						access: "read_write",
+						files: [{ relativePath: "spaced/file .md", content: "Exact path.\n" }],
+					},
+				],
+			}),
+		)
+
+		const written: Array<string> = []
+		const removed: Array<string> = []
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (store, path) => {
+					written.push(`${store}/${path}`)
+					return Effect.void
+				},
+				remove: (store, path) => {
+					removed.push(`${store}/${path}`)
+					return Effect.void
+				},
+			}),
+		)
+
+		expect(report.unchanged).toBe(1)
+		expect(report.written).toEqual([])
+		expect(report.deleted).toEqual([])
+		expect(written).toEqual([])
+		expect(removed).toEqual([])
 	})
 })

@@ -15,17 +15,17 @@ const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const textEncoder = new TextEncoder()
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
-interface MaterializedFile {
+export interface MaterializedFile {
 	readonly relativePath: string
 	readonly content: string | Uint8Array
 }
 
-interface MaterializedMountEntry {
+export interface MaterializedMountEntry {
 	readonly name: string
 	readonly files: ReadonlyArray<MaterializedFile>
 }
 
-interface MaterializedMemoryStore {
+export interface MaterializedMemoryStore {
 	readonly name: string
 	readonly access: "read_write" | "read_only"
 	readonly files: ReadonlyArray<{
@@ -34,7 +34,7 @@ interface MaterializedMemoryStore {
 	}>
 }
 
-interface SandboxMountPlanInput {
+export interface SandboxMountPlanInput {
 	readonly harness?: G2NativeHarness
 	readonly skills?: ReadonlyArray<G2SkillSource>
 	readonly uploads?: ReadonlyArray<MaterializedFile>
@@ -48,12 +48,12 @@ interface MemoryStoreBaseline {
 	readonly hashes: ReadonlyMap<string, string>
 }
 
-interface SandboxMountSnapshot {
+export interface SandboxMountSnapshot {
 	readonly memoryStores: ReadonlyArray<MemoryStoreBaseline>
 	readonly writtenFiles: number
 }
 
-interface MemoryWriteBackPort {
+export interface MemoryWriteBackPort {
 	readonly write: (
 		storeName: string,
 		relativePath: string,
@@ -62,7 +62,7 @@ interface MemoryWriteBackPort {
 	readonly remove: (storeName: string, relativePath: string) => Effect.Effect<void, SandboxError>
 }
 
-interface MemorySyncReport {
+export interface MemorySyncReport {
 	readonly written: ReadonlyArray<string>
 	readonly deleted: ReadonlyArray<string>
 	readonly unchanged: number
@@ -287,6 +287,12 @@ export const syncMemoryMountsBack = (
 		const skippedReadOnly: Array<string> = []
 		let unchanged = 0
 
+		const scannedStores: Array<{
+			readonly store: MemoryStoreBaseline
+			readonly storeRoot: string
+			readonly entries: ReadonlyArray<string>
+		}> = []
+
 		for (const store of snapshot.memoryStores) {
 			if (store.access === "read_only") {
 				skippedReadOnly.push(store.name)
@@ -301,30 +307,43 @@ export const syncMemoryMountsBack = (
 				"1",
 				"-type",
 				"f",
-				"-print",
+				"-print0",
 			])
+			if (listing.exitCode !== 0) {
+				return yield* new SandboxError({
+					message: `Failed to scan memory store '${store.name}' (exit ${listing.exitCode}): ${listing.stderr}`,
+				})
+			}
+			if (listing.stdout !== "" && !listing.stdout.endsWith("\0")) {
+				return yield* new SandboxError({
+					message: `Incomplete memory store scan for '${store.name}': missing NUL terminator.`,
+				})
+			}
+			const entries = listing.stdout === "" ? [] : listing.stdout.slice(0, -1).split("\0")
+			scannedStores.push({ store, storeRoot, entries })
+		}
+
+		for (const { store, storeRoot, entries } of scannedStores) {
 			const currentPaths = new Set<string>()
-			if (listing.exitCode === 0) {
-				for (const rawLine of listing.stdout.split("\n")) {
-					const line = rawLine.trim()
-					if (line === "" || !line.startsWith(`${storeRoot}/`)) {
-						continue
-					}
-					const relativePath = line.slice(storeRoot.length + 1)
-					if (!isSafeMountRelativePath(relativePath)) {
-						continue
-					}
-					currentPaths.add(relativePath)
-					const bytes = yield* sandbox.readFile(line)
-					const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
-					if (store.hashes.get(relativePath) === nextHash) {
-						unchanged += 1
-						continue
-					}
-					const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
-					yield* writer.write(store.name, relativePath, text)
-					written.push(`${store.name}/${relativePath}`)
+			const prefix = `${storeRoot}/`
+			for (const entry of entries) {
+				if (entry === "" || !entry.startsWith(prefix)) {
+					continue
 				}
+				const relativePath = entry.slice(prefix.length)
+				if (!isSafeMountRelativePath(relativePath)) {
+					continue
+				}
+				currentPaths.add(relativePath)
+				const bytes = yield* sandbox.readFile(entry)
+				const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
+				if (store.hashes.get(relativePath) === nextHash) {
+					unchanged += 1
+					continue
+				}
+				const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
+				yield* writer.write(store.name, relativePath, text)
+				written.push(`${store.name}/${relativePath}`)
 			}
 
 			for (const previousPath of store.hashes.keys()) {

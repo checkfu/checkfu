@@ -48,6 +48,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 			checkpoint: planOnly,
 			runTool: planOnly,
 			nativeWorkspace: planOnly,
+			runColocatedNativeStep: planOnly,
 			stopTask: planOnly,
 			listOutputs: planOnly,
 			readOutputs: planOnly,

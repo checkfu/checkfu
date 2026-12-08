@@ -13,6 +13,7 @@ import type {
 	NativeWorkspaceOperation,
 	NativeWorkspaceOutcome,
 } from "../Workspace/NativeWorkspace.ts"
+import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -70,6 +71,12 @@ export type SessionHostShape = {
 			token: TurnToken,
 			taskId: number,
 		) => Effect.Effect<NativeWorkspaceOutcome | null>
+		readonly runColocatedNativeStep: (
+			session: string,
+			step: NativeStepRequest,
+			token: TurnToken,
+			receiptToken?: string,
+		) => Effect.Effect<NativeStepResult | null>
 		readonly stopHarnessWorkspaceTask: (
 			session: string,
 			token: TurnToken,
