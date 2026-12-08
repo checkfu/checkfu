@@ -164,19 +164,21 @@ function deliveryRoute(
 	if (channel.identity_id !== undefined) {
 		const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
 		const signed = surface?.signed_conversation
+		const resource = signed?.request !== undefined
 		const proof =
 			typeof source === "string" && signed === undefined
 				? (surface?.private_conversation_check?.proof ?? "shared_token")
 				: "signature"
 		if (
 			event.proof !== proof ||
-			(proof === "signature" && event.account !== channel.identity_id) ||
+			(proof === "signature" &&
+				(resource ? message.space : event.account) !== channel.identity_id) ||
 			message.kind !== "direct" ||
 			message.space !== channel.space ||
 			message.thread !== null ||
 			(signed === undefined
 				? !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
-				: message.sender !== channel.space || message.id.length > 512)
+				: (!resource && message.sender !== channel.space) || message.id.length > 512)
 		) {
 			return null
 		}
