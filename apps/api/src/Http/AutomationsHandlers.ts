@@ -863,6 +863,7 @@ const testAutomation = Effect.fnUntraced(function* (
 		return {
 			verdict: outcome.kind,
 			steps: outcome.steps,
+			...(outcome.action === undefined ? {} : { action: outcome.action }),
 			text: null,
 			error: null,
 			...(outcome.kind === "completed" && outcome.result !== undefined

@@ -1796,6 +1796,16 @@ export const AutomationToolNode = Schema.Struct({
 }).annotate({ identifier: "AutomationToolNode" })
 export type AutomationToolNode = typeof AutomationToolNode.Type
 
+export const AutomationToolPreview = Schema.Struct({
+	type: Schema.Literal("tool"),
+	node: AutomationNodeId,
+	name: Schema.String,
+	arguments: Schema.NullOr(Schema.JsonObject).annotate({
+		description: "Resolved tool arguments. Null when they exceed the tool input limit.",
+	}),
+}).annotate({ identifier: "AutomationToolPreview" })
+export type AutomationToolPreview = typeof AutomationToolPreview.Type
+
 const AutomationScriptTool = Schema.Struct({
 	target: AutomationToolTarget,
 	vault_id: ResourceId,

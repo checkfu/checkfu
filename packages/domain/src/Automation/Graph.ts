@@ -32,6 +32,7 @@ import type {
 	AutomationResourceAction,
 	AutomationScriptCall,
 	AutomationActionAttempt,
+	AutomationToolPreview,
 	SessionId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -1065,6 +1066,7 @@ export const GraphOutcomeCheckpoint = Schema.Union([
 ])
 export type GraphOutcome = typeof GraphOutcomeCheckpoint.Type & {
 	readonly steps: ReadonlyArray<AutomationRunStep>
+	readonly action?: AutomationToolPreview
 }
 
 export const JUDGMENT_INVALID = "judgment_invalid"
@@ -1348,6 +1350,7 @@ const unavailableAction = {
 
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
+	readonly preview?: Omit<AutomationToolPreview, "node">
 	readonly execute: Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 }
 
@@ -1399,12 +1402,21 @@ const renderAction = <R>(
 			return { summary: {}, execute: missingConnection(node.target.url) }
 		}
 		const target = { ...node.target, url }
+		const name = target.type === "mcp" ? target.name : target.operation.name
 		return {
-			summary: {
-				url: target.url,
-				name: target.type === "mcp" ? target.name : target.operation.name,
-				arguments: args,
-			},
+			summary: { url, name, arguments: args },
+			...(effects === undefined
+				? {
+						preview: {
+							type: "tool" as const,
+							name,
+							arguments:
+								utf8.encode(JSON.stringify(args)).byteLength <= MAX_AUTOMATION_DECISION_INPUT_BYTES
+									? args
+									: null,
+						},
+					}
+				: {}),
 			execute: effects?.tool(id, {
 				target,
 				vault_id: node.vault_id,
@@ -2194,7 +2206,11 @@ export const walkGraph = <R>(
 							exit: null,
 							...(guard === undefined ? {} : { guard }),
 						})
-						return { kind: "waiting", steps } satisfies GraphOutcome
+						return {
+							kind: "waiting",
+							steps,
+							...(action.preview === undefined ? {} : { action: { node: id, ...action.preview } }),
+						} satisfies GraphOutcome
 					}
 					callsTool = node.type === "tool" && effects?.recordToolCalls === true
 					result = yield* Effect.result(action.execute)

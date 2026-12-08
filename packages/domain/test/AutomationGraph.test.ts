@@ -4,7 +4,7 @@ import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import type { AutomationSnapshot } from "../src/Automation/AutomationView.view.ts"
 import { evaluateAutomationRun } from "../src/Automation/AutomationRunExecution.ts"
@@ -128,6 +128,53 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it.effect("previews resolved tool arguments with their JSON types before dispatch", () =>
+		Effect.gen(function* () {
+			const graph = Option.getOrThrow(
+				decodeGraph(
+					JSON.stringify({
+						start: "notify",
+						nodes: {
+							notify: {
+								type: "tool",
+								target: { type: "mcp", url: "https://tools.example.com/mcp", name: "notify" },
+								vault_id: "vlt_notifications",
+								credential_id: "vcrd_notifications",
+								arguments: {
+									text: "New issue: {{trigger.body.issue.title}}",
+									comments: "{{trigger.body.issue.comments}}",
+									labels: "{{trigger.body.issue.labels}}",
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				),
+			)
+			const preview = yield* walkGraph(graph, () => issue, answering([]))
+			expect(preview).toEqual({
+				kind: "waiting",
+				steps: [{ node: "notify", type: "tool", exit: null }],
+				action: {
+					type: "tool",
+					node: "notify",
+					name: "notify",
+					arguments: { text: "New issue: Crash on launch", comments: 3, labels: ["bug", "p1"] },
+				},
+			})
+			const largeInput = {
+				...issue,
+				body: { issue: { title: "x".repeat(MAX_AUTOMATION_DECISION_INPUT_BYTES) } },
+			}
+			const largePreview = yield* walkGraph(graph, () => largeInput, answering([]))
+			expect(largePreview).toMatchObject({
+				kind: "waiting",
+				action: { type: "tool", node: "notify", name: "notify", arguments: null },
+			})
+		}),
+	)
+
 	it.effect("pauses Preview at a join that will run two named child branches", () =>
 		Effect.gen(function* () {
 			const graph = Option.getOrThrow(

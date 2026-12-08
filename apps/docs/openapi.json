@@ -65536,7 +65536,7 @@
 						}
 					}
 				},
-				"description": "Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
+				"description": "Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
 				"summary": "Test an automation graph",
 				"requestBody": {
 					"content": {
@@ -129864,6 +129864,9 @@
 							"$ref": "#/components/schemas/AutomationRunStep"
 						}
 					},
+					"action": {
+						"$ref": "#/components/schemas/AutomationToolPreview"
+					},
 					"text": {
 						"anyOf": [
 							{
@@ -129902,6 +129905,36 @@
 					}
 				},
 				"required": ["verdict", "steps", "text", "error"],
+				"additionalProperties": false
+			},
+			"AutomationToolPreview": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["tool"]
+					},
+					"node": {
+						"type": "string",
+						"pattern": "^[a-z][a-z0-9_]*$",
+						"maxLength": 40
+					},
+					"name": {
+						"type": "string"
+					},
+					"arguments": {
+						"anyOf": [
+							{
+								"type": "object"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Resolved tool arguments. Null when they exceed the tool input limit."
+					}
+				},
+				"required": ["type", "node", "name", "arguments"],
 				"additionalProperties": false
 			},
 			"AutomationRunStep": {
