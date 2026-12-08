@@ -51,6 +51,7 @@ import {
 	RouteAutomationRun,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import {
+	DEFAULT_WORKSPACE_ID,
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
 } from "@checkfu/sdk/Schemas"
@@ -63,6 +64,8 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { makeSessionAutomationMcp } from "../src/Workflow/SessionAutomationMcp.ts"
+import { refuseWorkflowResource } from "../src/Workflow/WorkflowResourceAccess.ts"
+import { makeWorkflowSessions, WorkflowSessionAccess } from "../src/Workflow/WorkflowSessions.ts"
 import {
 	SESSION_AUTOMATION_MCP_NAME,
 	SESSION_AUTOMATION_MCP_URL,
@@ -264,6 +267,75 @@ const run = async <A>(
 		await closeAll()
 	}
 }
+
+it(
+	"rechecks hosted Session transcript access for IDs retained by an Automation cursor",
+	{ timeout: 20_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const session = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+					agent: agentId,
+					environment_id: environmentId,
+				})
+				expect(session.status).toBe(201)
+				const id = session.body.id
+				const text = "retained cursor fixture transcript"
+				yield* sendAndSettle(apiFetch, id, [text], 1)
+				const list = yield* makeWorkflowSessions
+				const query = {
+					type: "sessions",
+					agent_id: agentId,
+					status: "terminated",
+					limit: 10,
+					then: { out: null, none: null, error: null },
+				} as const
+				const pending = yield* list(DEFAULT_WORKSPACE_ID, query)
+				expect(pending).toMatchObject({ exit: "none", position: { pending: [id] } })
+				expect((yield* call(apiFetch, "POST", `/v1/sessions/${id}/archive`)).status).toBe(200)
+				const retained = yield* list(DEFAULT_WORKSPACE_ID, query, pending.position)
+				expect(JSON.stringify(retained.output)).toContain(text)
+
+				const denied = yield* list(DEFAULT_WORKSPACE_ID, query, pending.position).pipe(
+					Effect.provideService(WorkflowSessionAccess, (requested, workspace) => {
+						expect(requested).toBe(id)
+						expect(workspace).toBe(DEFAULT_WORKSPACE_ID)
+						return Effect.succeed(false)
+					}),
+				)
+				expect(denied).toMatchObject({
+					exit: "none",
+					output: { sessions: [], count: 0 },
+					position: { pending: [] },
+				})
+
+				let checks = 0
+				const interrupted = yield* list(DEFAULT_WORKSPACE_ID, query, pending.position).pipe(
+					Effect.provideService(WorkflowSessionAccess, () => Effect.sync(() => ++checks === 1)),
+				)
+				expect(checks).toBe(2)
+				expect(interrupted).toEqual(denied)
+
+				const unavailable = yield* list(DEFAULT_WORKSPACE_ID, query, pending.position).pipe(
+					Effect.provideService(WorkflowSessionAccess, () =>
+						Effect.fail(
+							refuseWorkflowResource(
+								"workflow_sessions_unavailable",
+								"Session custody is unavailable.",
+							),
+						),
+					),
+					Effect.result,
+				)
+				expect(unavailable).toMatchObject({
+					_tag: "Failure",
+					failure: { error_type: "workflow_sessions_unavailable", unrecoverable: false },
+				})
+				expect(yield* list(DEFAULT_WORKSPACE_ID, query, pending.position)).toEqual(retained)
+			}).pipe(Effect.orDie),
+		),
+)
 
 const followUpIdOf = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
