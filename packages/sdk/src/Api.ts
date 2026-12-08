@@ -1401,6 +1401,47 @@ export const CreateAutomationBody = Schema.Struct({
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
+export const AutomationDraftDocument = CreateAutomationBody.mapFields(
+	({ metadata: _metadata, ...definition }) => definition,
+).annotate({ identifier: "AutomationDraftDocument" })
+export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
+
+const DraftRevision = {
+	revision: NonNegativeInt.annotate({
+		description: "Current draft revision. Use zero for a new draft.",
+	}),
+}
+
+export const SaveAutomationDraftBody = Schema.Struct({
+	...DraftRevision,
+	base_revision: PositiveInt.annotate({
+		description: "Published revision this draft was made from.",
+	}),
+	definition: AutomationDraftDocument,
+})
+export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
+
+const AutomationDraftResource = Schema.Struct({
+	type: Schema.Literal("automation_draft"),
+	automation_id: AutomationId,
+	...DraftRevision,
+	draft: Schema.Union([
+		Schema.Struct({ status: Schema.Literal("empty") }),
+		Schema.Struct({
+			status: Schema.Literal("saved"),
+			base_revision: PositiveInt,
+			definition: AutomationDraftDocument,
+		}),
+	]),
+}).annotate({ identifier: "AutomationDraftResource" })
+export type AutomationDraft = typeof AutomationDraftResource.Type
+
+const PublishAutomationDraftReceipt = Schema.Struct({
+	automation_id: AutomationId,
+	revision: PositiveInt,
+	draft_revision: PositiveInt,
+})
+
 export const UpdateAutomationBody = Schema.Struct({
 	revision: Schema.optionalKey(
 		PositiveInt.annotate({
@@ -4988,6 +5029,78 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "updateSample",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "updateSample" },
 				"x-checkfu-mcp": { name: "automations_updateSample" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("retrieveDraft", "/v1/automations/:automation_id/draft", {
+			params: automationParams,
+			success: AutomationDraftResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read an Automation draft")
+			.annotate(
+				OpenApi.Description,
+				"Return the draft and its edit revision. An empty draft also has a revision.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveDraft",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveDraft" },
+				"x-checkfu-mcp": { name: "automations_retrieveDraft", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.put("saveDraft", "/v1/automations/:automation_id/draft", {
+			params: automationParams,
+			payload: SaveAutomationDraftBody,
+			success: AutomationDraftResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Save an Automation draft")
+			.annotate(
+				OpenApi.Description,
+				"Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "saveDraft",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "saveDraft" },
+				"x-checkfu-mcp": { name: "automations_saveDraft", destructive: false },
+				"x-checkfu-idempotent": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("discardDraft", "/v1/automations/:automation_id/draft/discard", {
+			params: automationParams,
+			payload: Schema.Struct(DraftRevision),
+			success: AutomationDraftResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Discard an Automation draft")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "discardDraft",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "discardDraft" },
+				"x-checkfu-mcp": { name: "automations_discardDraft", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("publishDraft", "/v1/automations/:automation_id/draft/publish", {
+			params: automationParams,
+			payload: Schema.Struct(DraftRevision),
+			success: PublishAutomationDraftReceipt,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Publish an Automation draft")
+			.annotate(
+				OpenApi.Description,
+				"Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "publishDraft",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "publishDraft" },
+				"x-checkfu-mcp": { name: "automations_publishDraft", destructive: true },
 			}),
 	)
 	.add(

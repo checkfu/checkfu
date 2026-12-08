@@ -822,3 +822,57 @@ it.live(
 		}).pipe(Effect.scoped),
 	{ timeout: 30_000, tags: ["acceptance"] },
 )
+
+it.live(
+	"shares the saved Automation draft and its publication between MCP and the SDK",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseURL: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const original = {
+						name: "Inventory updates",
+						start: "done",
+						nodes: { done: { type: "end" as const, result: "Original" } },
+					}
+					const automation = await owner.automations.create(original)
+					const path = { automation_id: automation.id }
+					const definition = {
+						...original,
+						nodes: { done: { type: "end", result: "Revised" } },
+					}
+					const saved = await callOk(client, {
+						name: "automations_saveDraft",
+						arguments: {
+							path,
+							body: { revision: 0, base_revision: automation.revision, definition },
+						},
+					})
+					expect(await owner.automations.retrieveDraft(automation.id)).toEqual(saved)
+					expect(await owner.automations.retrieve(automation.id)).toMatchObject(original)
+					const receipt = await owner.automations.publishDraft(automation.id, { revision: 1 })
+					expect(receipt.revision).toBe(automation.revision + 1)
+					expect(await owner.automations.retrieve(automation.id)).toMatchObject(definition)
+					expect(
+						await callOk(client, {
+							name: "automations_retrieveDraft",
+							arguments: { path },
+						}),
+					).toMatchObject({ revision: receipt.draft_revision, draft: { status: "empty" } })
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(
+			Effect.scoped,
+			Effect.provideService(IsSupportedAgentModel, () => true),
+		),
+	{ timeout: 30_000, tags: ["acceptance"] },
+)

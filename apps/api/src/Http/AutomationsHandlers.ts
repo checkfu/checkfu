@@ -24,6 +24,27 @@ import { AdmitAutomationDecision } from "@checkfu/domain/Automation/AdmitAutomat
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { AutomationDraft } from "@checkfu/domain/Automation/AutomationDraft.aggregate"
+import { AutomationDraftDefinition } from "@checkfu/domain/Automation/AutomationDraftDefinition"
+import {
+	DiscardAutomationDraft,
+	DiscardAutomationDraftDecision,
+} from "@checkfu/domain/Automation/DiscardAutomationDraft.decision"
+import {
+	PublishAutomationDraft,
+	PublishAutomationDraftDecision,
+	PublishAutomationDraftWithAgent,
+	PublishAutomationDraftWithAgentDecision,
+	PublishAutomationDraftWithDefaults,
+	PublishAutomationDraftWithDefaultsDecision,
+	PublishAutomationDraftWithEnvironment,
+	PublishAutomationDraftWithEnvironmentDecision,
+} from "@checkfu/domain/Automation/PublishAutomationDraft.decision"
+import {
+	SaveAutomationDraft,
+	SaveAutomationDraftDecision,
+} from "@checkfu/domain/Automation/SaveAutomationDraft.decision"
+import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import {
 	AutomationState as WorkflowState,
 	automationStateValues,
@@ -179,10 +200,14 @@ import { CheckfuApi } from "./Api.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import type {
 	Automation as AutomationResource,
+	AutomationDraft as AutomationDraftResource,
+	AutomationDraftDocument,
 	AutomationRun,
 	AutomationRunFirstTurn,
 	AutomationVersion,
 	CreateAutomationBody,
+	HandlerError,
+	SaveAutomationDraftBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
@@ -1025,14 +1050,85 @@ const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSna
 	return automationResource(snapshot, yield* Clock.currentTimeMillis, incoming)
 })
 
+const draftDocumentOf = (definition: AutomationDraftDefinition): AutomationDraftDocument => {
+	const { agent_id, agent_version, environment_id, graph, text, schedule } = definition
+	const polling = decodeAutomationPolling(definition.polling)
+	return {
+		name: definition.name,
+		description: definition.description,
+		...(agent_id === "" ? {} : { agent: { type: "agent", id: agent_id, version: agent_version } }),
+		...(environment_id === "" ? {} : { environment_id }),
+		...(text === null
+			? {}
+			: { initial_events: [{ type: "user.message", content: [{ type: "text", text }] }] }),
+		schedule: publicSchedule(schedule),
+		...(graph === "" ? {} : graphOfSnapshot(graph)),
+		...sessionInputsOfSnapshot(definition.session_inputs || undefined),
+		platform_triggers: decodePlatformAutomationConfig(definition.platform_triggers),
+		...(polling === undefined ? {} : { polling }),
+	}
+}
+
+const emptyDraft = (automation_id: AutomationId, revision: number): AutomationDraftResource => ({
+	type: "automation_draft",
+	automation_id,
+	revision,
+	draft: { status: "empty" },
+})
+const savedDraft = (
+	automation_id: AutomationId,
+	revision: number,
+	base_revision: number,
+	definition: AutomationDraftDefinition,
+): AutomationDraftResource => ({
+	type: "automation_draft",
+	automation_id,
+	revision,
+	draft: { status: "saved", base_revision, definition: draftDocumentOf(definition) },
+})
+
+const rejectDraftWrite = (
+	id: AutomationId,
+	error: { readonly _tag: string },
+): Effect.Effect<never, HandlerError> => {
+	switch (error._tag) {
+		case "AutomationNotFound":
+			return reject(404, `Automation ${id} not found.`)
+		case "AutomationDraftRevisionConflict":
+			return reject(409, "The draft changed. Reload it before trying again.")
+		case "AutomationRevisionConflict":
+		case "AutomationDraftBaseConflict":
+			return reject(409, "The published workflow changed. Start a draft from its current revision.")
+		case "AutomationGraphUnusable":
+			return rejectUnusableGraph()
+		case "AutomationScheduleUnusable":
+			return rejectUnusableSchedule()
+		case "AutomationDraftDefaultUnavailable":
+			return rejectUnavailableReference(
+				409,
+				"A default Agent or Environment is no longer available.",
+			)
+		default:
+			return reject(409, "This Automation draft is unavailable.")
+	}
+}
+
 export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (handlers) =>
 	Effect.gen(function* () {
 		const admission = yield* AdmitAutomationDecision
+		const drafts = yield* AutomationDraft
+		const draftSaves = yield* SaveAutomationDraftDecision
+		const draftDiscards = yield* DiscardAutomationDraftDecision
+		const draftPublishes = yield* PublishAutomationDraftDecision
+		const draftPublishesWithAgent = yield* PublishAutomationDraftWithAgentDecision
+		const draftPublishesWithEnvironment = yield* PublishAutomationDraftWithEnvironmentDecision
+		const draftPublishesWithDefaults = yield* PublishAutomationDraftWithDefaultsDecision
 		const updates = yield* UpdateAutomationDecision
 		const updatesWithAgent = yield* UpdateAutomationWithAgentDecision
 		const updatesWithEnvironment = yield* UpdateAutomationWithEnvironmentDecision
 		const updatesWithoutDefaults = yield* UpdateAutomationWithoutDefaultsDecision
 		const agents = yield* Agent
+		const environments = yield* Environment
 		const automations = yield* Automation
 		const workflowStates = yield* WorkflowState
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
@@ -2170,6 +2266,175 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* after(id, commit)
 			})
 
+		const validateDraftReferences = Effect.fnUntraced(function* (
+			id: AutomationId,
+			definition: AutomationDraftDefinition,
+			workspaceId: WorkspaceId,
+		) {
+			const graph = graphOfSnapshot(definition.graph)
+			const { agent_id, agent_version, environment_id } = definition
+			if (agent_id !== "") {
+				const agent = yield* agents.get(AgentId.make(agent_id))
+				if (agent.workspace_id !== workspaceId || agent.status === "") {
+					return yield* rejectUnavailableReference(404, AgentNotFound.annotations.description)
+				}
+				if (agent_version > agent.version) {
+					return yield* rejectUnavailableReference(
+						404,
+						AgentVersionNotFound.annotations.description,
+					)
+				}
+			}
+			if (environment_id !== "") {
+				const environment = yield* environments.get(EnvironmentId.make(environment_id))
+				if (
+					environment.workspace_id !== workspaceId ||
+					environment.status === "" ||
+					environment.status === "deleted"
+				) {
+					return yield* rejectUnavailableReference(404, EnvironmentNotFound.annotations.description)
+				}
+			}
+			yield* checkWorkflowResources(graph, workspaceId)
+			yield* checkWorkflowCredentials(
+				graph,
+				workspaceId,
+				decodeAutomationPolling(definition.polling)?.credential,
+			)
+			yield* checkWorkflowAgents(
+				graph,
+				id,
+				{
+					agent_id: agent_id === "" ? null : AgentId.make(agent_id),
+					agent_version: agent_version === 0 ? null : agent_version,
+					environment_id: environment_id === "" ? null : EnvironmentId.make(environment_id),
+				},
+				sessionInputsOfSnapshot(definition.session_inputs || undefined),
+				workspaceId,
+			)
+			return graph
+		})
+
+		const retrieveDraft = Effect.fnUntraced(function* (id: AutomationId) {
+			yield* committed(id)
+			const state = yield* drafts.get(id)
+			if (state.status === "sealed") {
+				return yield* rejectDraftWrite(id, { _tag: "AutomationDraftUnavailable" })
+			}
+			return state.status === "empty"
+				? emptyDraft(id, state.revision)
+				: savedDraft(id, state.revision, state.base_revision, state.definition)
+		})
+
+		const saveDraft = Effect.fnUntraced(function* (
+			id: AutomationId,
+			payload: SaveAutomationDraftBody,
+		) {
+			const workspace_id = yield* CurrentWorkspace
+			yield* committed(id)
+			const document = payload.definition
+			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
+			const agent_version =
+				selected === null
+					? 0
+					: (selected.agent_version ?? (yield* agents.get(selected.agent_id)).version)
+			const environment_id =
+				document.environment_id === undefined ? "" : yield* environmentOf(document.environment_id)
+			const graph = yield* graphOf(document, DEFAULT_GRAPH)
+			const inputs = yield* sessionInputsOf(document, NO_SESSION_INPUTS)
+			const definition = yield* Schema.decodeUnknownEffect(AutomationDraftDefinition)({
+				name: document.name,
+				description: document.description ?? null,
+				agent_id: selected?.agent_id ?? "",
+				agent_version,
+				environment_id,
+				text: document.initial_events === undefined ? null : yield* textOf(document.initial_events),
+				schedule: scheduleFromPublic(document.schedule ?? null),
+				...(yield* storedGraph(graph)),
+				...(yield* storedSessionInputs(inputs)),
+				platform_triggers: encodePlatformAutomationConfig(document.platform_triggers ?? []) ?? "",
+				...(document.polling === undefined || document.polling === null
+					? {}
+					: { polling: encodeAutomationPolling(document.polling) }),
+			}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+			const validated = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* requireJudgment(validated, workspace_id)
+			yield* draftSaves
+				.send(
+					new SaveAutomationDraft({
+						automation_id: id,
+						workspace_id,
+						expected_revision: payload.revision,
+						base_revision: payload.base_revision,
+						definition,
+					}),
+				)
+				.pipe(Effect.catch((error) => rejectDraftWrite(id, error)))
+			return savedDraft(id, payload.revision + 1, payload.base_revision, definition)
+		})
+
+		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const workspace_id = yield* CurrentWorkspace
+			const result = yield* draftDiscards
+				.send(
+					new DiscardAutomationDraft({
+						automation_id: id,
+						workspace_id,
+						expected_revision: revision,
+					}),
+				)
+				.pipe(Effect.catch((error) => rejectDraftWrite(id, error)))
+			return emptyDraft(id, revision + result.events.length)
+		})
+
+		const publishDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const workspace_id = yield* CurrentWorkspace
+			yield* committed(id)
+			const draft = yield* drafts.get(id)
+			if (draft.revision !== revision) {
+				return yield* rejectDraftWrite(id, { _tag: "AutomationDraftRevisionConflict" })
+			}
+			if (draft.status !== "saved") {
+				return yield* rejectDraftWrite(id, { _tag: "AutomationDraftUnavailable" })
+			}
+			const { definition } = draft
+			const graph = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* validateGraph(graph, definition.text, {
+				agent_id: definition.agent_id || null,
+				environment_id: definition.environment_id || null,
+			})
+			yield* validateCatalogPoll(decodeAutomationPolling(definition.polling))
+			yield* requireJudgment(graph, workspace_id)
+			const { agent_id, environment_id } = definition
+			const command = { automation_id: id, workspace_id, expected_revision: revision }
+			const publish =
+				agent_id === ""
+					? environment_id === ""
+						? draftPublishes.send(new PublishAutomationDraft(command))
+						: draftPublishesWithEnvironment.send(
+								new PublishAutomationDraftWithEnvironment({
+									...command,
+									environment_id: BoundedEnvironmentId.make(environment_id),
+								}),
+							)
+					: environment_id === ""
+						? draftPublishesWithAgent.send(
+								new PublishAutomationDraftWithAgent({
+									...command,
+									agent_id: BoundedAgentId.make(agent_id),
+								}),
+							)
+						: draftPublishesWithDefaults.send(
+								new PublishAutomationDraftWithDefaults({
+									...command,
+									agent_id: BoundedAgentId.make(agent_id),
+									environment_id: BoundedEnvironmentId.make(environment_id),
+								}),
+							)
+			const result = yield* publish.pipe(Effect.catch((error) => rejectDraftWrite(id, error)))
+			return { automation_id: id, ...result.reply }
+		})
+
 		const create = Effect.fnUntraced(function* (
 			payload: CreateAutomationBody,
 			idempotencyKey: string | undefined,
@@ -2722,6 +2987,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("retrieveSample", ({ params }) => retrieveSample(params.automation_id).pipe(handled))
 			.handle("updateSample", ({ params, payload }) =>
 				updateSample(params.automation_id, payload.revision, payload.run_id).pipe(handled),
+			)
+			.handle("retrieveDraft", ({ params }) => handled(retrieveDraft(params.automation_id)))
+			.handle("saveDraft", ({ params, payload }) =>
+				handled(saveDraft(params.automation_id, payload)),
+			)
+			.handle("discardDraft", ({ params, payload }) =>
+				handled(discardDraft(params.automation_id, payload.revision)),
+			)
+			.handle("publishDraft", ({ params, payload }) =>
+				handled(publishDraft(params.automation_id, payload.revision)),
 			)
 			.handle("retrieveState", ({ params }) =>
 				committed(params.automation_id).pipe(

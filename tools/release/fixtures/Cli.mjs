@@ -675,6 +675,45 @@ const child = await run(["automations", "create"], {
 	start: "done",
 	nodes: { done: { type: "end", result: "Ready" } },
 })
+const childId = ["--automation-id", child.id]
+const draftOf = () => run(["automations", "retrieve-draft", ...childId])
+const proposed = {
+	name: child.name,
+	start: "done",
+	nodes: { done: { type: "end", result: "Ready to publish" } },
+}
+const saveDraft = async (revision) => {
+	// JSON is valid YAML, but a block document also exercises the CLI's YAML body reader.
+	const input = `revision: ${revision}
+base_revision: ${child.revision}
+definition:
+  name: ${JSON.stringify(proposed.name)}
+  start: done
+  nodes:
+    done:
+      type: end
+      result: ${JSON.stringify(proposed.nodes.done.result)}
+`
+	return JSON.parse((await raw(["automations", "save-draft", ...childId], input)).stdout)
+}
+assert.deepEqual((await draftOf()).draft, { status: "empty" })
+const firstDraft = await saveDraft(0)
+assert.equal(firstDraft.draft.definition.nodes.done.result, "Ready to publish")
+const discarded = await run(["automations", "discard-draft", ...childId], {
+	revision: firstDraft.revision,
+})
+assert.deepEqual(discarded.draft, { status: "empty" })
+const secondDraft = await saveDraft(discarded.revision)
+assert.equal((await run(["automations", "retrieve", ...childId])).nodes.done.result, "Ready")
+const publication = await run(["automations", "publish-draft", ...childId], {
+	revision: secondDraft.revision,
+})
+assert.equal(publication.revision, child.revision + 1)
+assert.equal(
+	(await run(["automations", "retrieve", ...childId])).nodes.done.result,
+	"Ready to publish",
+)
+assert.deepEqual((await draftOf()).draft, { status: "empty" })
 const parent = await run(["automations", "create"], {
 	name: "CLI workflow output",
 	start: "check",
@@ -694,7 +733,7 @@ const { output: childOutput } = await run([
 	"1",
 ])
 assert.equal(childOutput.status, "succeeded")
-assert.equal(childOutput.result, "Ready")
+assert.equal(childOutput.result, "Ready to publish")
 assert.deepEqual(childOutput, checked.steps[0].output)
 
 const graph = {

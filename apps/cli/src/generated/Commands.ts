@@ -3025,6 +3025,49 @@ const automationsCreateCommand = CommandMake(
 	]),
 )
 
+const automationsDiscardDraftCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations discard-draft",
+	apiGroup: "automations",
+	apiEndpoint: "discardDraft",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const automationsDiscardDraftCommand = CommandMake(
+	"discard-draft",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsDiscardDraftCommandSpec, flags),
+).pipe(
+	CommandWithDescription("Discard an Automation draft (accepts flags and/or JSON/YAML on stdin)"),
+)
+
 const automationsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations list",
 	apiGroup: "automations",
@@ -3155,6 +3198,51 @@ const automationsPauseCommand = CommandMake(
 	),
 )
 
+const automationsPublishDraftCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations publish-draft",
+	apiGroup: "automations",
+	apiEndpoint: "publishDraft",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const automationsPublishDraftCommand = CommandMake(
+	"publish-draft",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsPublishDraftCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationsResetStateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations reset-state",
 	apiGroup: "automations",
@@ -3210,6 +3298,38 @@ const automationsRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an automation by ID"))
+
+const automationsRetrieveDraftCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations retrieve-draft",
+	apiGroup: "automations",
+	apiEndpoint: "retrieveDraft",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsRetrieveDraftCommand = CommandMake(
+	"retrieve-draft",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRetrieveDraftCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Return the draft and its edit revision. An empty draft also has a revision.",
+	),
+)
 
 const automationsRetrieveSampleCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations retrieve-sample",
@@ -3416,6 +3536,77 @@ const automationsRunWithInputCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const automationsSaveDraftCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations save-draft",
+	apiGroup: "automations",
+	apiEndpoint: "saveDraft",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "baseRevision",
+			flagName: "base-revision",
+			wireName: "base_revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "definition",
+			flagName: "definition",
+			wireName: "definition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const automationsSaveDraftCommand = CommandMake(
+	"save-draft",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagOptional,
+		),
+		baseRevision: FlagInt("base-revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Published revision this draft was made from."),
+			FlagOptional,
+		),
+		definition: FlagString("definition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field definition (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsSaveDraftCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -10183,15 +10374,19 @@ export const buildGeneratedResourceCommands = <
 				automationsCalibrationCommand,
 				automationsClearDecisionLabelsCommand,
 				automationsCreateCommand,
+				automationsDiscardDraftCommand,
 				automationsListCommand,
 				automationsPauseCommand,
+				automationsPublishDraftCommand,
 				automationsResetStateCommand,
 				automationsRetrieveCommand,
+				automationsRetrieveDraftCommand,
 				automationsRetrieveSampleCommand,
 				automationsRetrieveStateCommand,
 				automationsRetrieveVersionCommand,
 				automationsRunCommand,
 				automationsRunWithInputCommand,
+				automationsSaveDraftCommand,
 				automationsTestCommand,
 				automationsTestToolsCommand,
 				automationsUnpauseCommand,

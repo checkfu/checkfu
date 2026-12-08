@@ -34,6 +34,102 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"keeps an open run on its published revision while the next run uses the newly published draft",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const name = "Publish an updated checklist"
+			const id = await createWorkflow(
+				{
+					name,
+					start: "review",
+					nodes: {
+						review: {
+							type: "approve",
+							message: "Approve the original checklist.",
+							then: { approved: "done", declined: null, timed_out: null },
+						},
+						done: { type: "end", result: "Original checklist" },
+					},
+				},
+				signal,
+			)
+			const definitionPath = `/v1/automations/${id}`
+			await expect(
+				apiJson(`${definitionPath}/draft`, {
+					method: "PUT",
+					body: {
+						revision: 0,
+						base_revision: 1,
+						definition: {
+							name,
+							start: "done",
+							nodes: { done: { type: "end", result: "Updated checklist" } },
+						},
+					},
+					signal,
+				}),
+			).resolves.toMatchObject({ status: 200, body: { revision: 1 } })
+			const fire = (key: string) =>
+				apiJson<{ readonly id: string }>(`${definitionPath}/run`, {
+					method: "POST",
+					headers: { "idempotency-key": key },
+					signal,
+				})
+			const key = crypto.randomUUID()
+			const original = await fire(key)
+			expect(original.status).toBe(201)
+			expect((await fire(key)).body.id).toBe(original.body.id)
+			const originalRun = `/v1/automation_runs/${original.body.id}`
+			await expect
+				.poll(() => apiJson(originalRun, { signal }), { timeout: 20_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "waiting", automation_revision: 1, session_id: null },
+				})
+			await expect(
+				apiJson(`${definitionPath}/draft/publish`, {
+					method: "POST",
+					body: { revision: 1 },
+					signal,
+				}),
+			).resolves.toMatchObject({ status: 200, body: { revision: 2, draft_revision: 2 } })
+			const updated = await fire(crypto.randomUUID())
+			expect(updated.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${updated.body.id}`, { signal }), {
+					timeout: 20_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						automation_revision: 2,
+						result: "Updated checklist",
+						session_id: null,
+					},
+				})
+			await expect(
+				apiJson(`${originalRun}/approval`, {
+					method: "POST",
+					body: { node: "review", resolution: "approved" },
+					signal,
+				}),
+			).resolves.toMatchObject({ status: 200 })
+			await expect
+				.poll(() => apiJson(originalRun, { signal }), { timeout: 20_000 })
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						automation_revision: 1,
+						result: "Original checklist",
+						session_id: null,
+					},
+				})
+		},
+	)
+
+	it(
 		"completes one child run per item and puts the results in order",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {

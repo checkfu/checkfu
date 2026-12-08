@@ -447,6 +447,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "create">,
 		EndpointJsonBody<"automations", "create">
 	>
+	readonly "automations.discardDraft": OperationShape<
+		EndpointParams<"automations", "discardDraft">,
+		EndpointQuery<"automations", "discardDraft">,
+		RequestBody<"automations", "discardDraft">,
+		EndpointSuccess<"automations", "discardDraft">,
+		EndpointJsonSuccess<"automations", "discardDraft">,
+		EndpointJsonBody<"automations", "discardDraft">
+	>
 	readonly "automations.list": OperationShape<
 		EndpointParams<"automations", "list">,
 		RelaxOptionalProps<EndpointQuery<"automations", "list">>,
@@ -463,6 +471,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "pause">,
 		EndpointJsonBody<"automations", "pause">
 	>
+	readonly "automations.publishDraft": OperationShape<
+		EndpointParams<"automations", "publishDraft">,
+		EndpointQuery<"automations", "publishDraft">,
+		RequestBody<"automations", "publishDraft">,
+		EndpointSuccess<"automations", "publishDraft">,
+		EndpointJsonSuccess<"automations", "publishDraft">,
+		EndpointJsonBody<"automations", "publishDraft">
+	>
 	readonly "automations.resetState": OperationShape<
 		EndpointParams<"automations", "resetState">,
 		EndpointQuery<"automations", "resetState">,
@@ -478,6 +494,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "get">,
 		EndpointJsonSuccess<"automations", "get">,
 		EndpointJsonBody<"automations", "get">
+	>
+	readonly "automations.retrieveDraft": OperationShape<
+		EndpointParams<"automations", "retrieveDraft">,
+		EndpointQuery<"automations", "retrieveDraft">,
+		RequestBody<"automations", "retrieveDraft">,
+		EndpointSuccess<"automations", "retrieveDraft">,
+		EndpointJsonSuccess<"automations", "retrieveDraft">,
+		EndpointJsonBody<"automations", "retrieveDraft">
 	>
 	readonly "automations.retrieveSample": OperationShape<
 		EndpointParams<"automations", "retrieveSample">,
@@ -518,6 +542,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"automations", "runWithInput">,
 		EndpointJsonSuccess<"automations", "runWithInput">,
 		EndpointJsonBody<"automations", "runWithInput">
+	>
+	readonly "automations.saveDraft": OperationShape<
+		EndpointParams<"automations", "saveDraft">,
+		EndpointQuery<"automations", "saveDraft">,
+		RequestBody<"automations", "saveDraft">,
+		EndpointSuccess<"automations", "saveDraft">,
+		EndpointJsonSuccess<"automations", "saveDraft">,
+		EndpointJsonBody<"automations", "saveDraft">
 	>
 	readonly "automations.test": OperationShape<
 		EndpointParams<"automations", "testAutomation">,
@@ -3884,6 +3916,51 @@ export class EffectAutomationsResource {
 		)
 	}
 
+	/** Discard an Automation draft */
+	discardDraft(
+		automationId: PathParam<"automations", "discardDraft", "automation_id">,
+		params: RequestBody<"automations", "discardDraft">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "discardDraft">>, CheckfuSdkError>
+	discardDraft(
+		automationId: PathParam<"automations", "discardDraft", "automation_id">,
+		params: RequestBody<"automations", "discardDraft">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "discardDraft">, CheckfuSdkError>
+	discardDraft(
+		automationId: PathParam<"automations", "discardDraft", "automation_id">,
+		params: RequestBody<"automations", "discardDraft">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "discardDraft">
+		| WithResponse<EndpointSuccess<"automations", "discardDraft">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "discardDraft", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.discardDraft", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.discardDraft",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.discardDraft({
+									params: pathParams,
+									payload: requestPayload("automations", "discardDraft", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "discardDraft" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "list">> | undefined,
@@ -3992,6 +4069,51 @@ export class EffectAutomationsResource {
 		)
 	}
 
+	/** Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. */
+	publishDraft(
+		automationId: PathParam<"automations", "publishDraft", "automation_id">,
+		params: RequestBody<"automations", "publishDraft">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "publishDraft">>, CheckfuSdkError>
+	publishDraft(
+		automationId: PathParam<"automations", "publishDraft", "automation_id">,
+		params: RequestBody<"automations", "publishDraft">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "publishDraft">, CheckfuSdkError>
+	publishDraft(
+		automationId: PathParam<"automations", "publishDraft", "automation_id">,
+		params: RequestBody<"automations", "publishDraft">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "publishDraft">
+		| WithResponse<EndpointSuccess<"automations", "publishDraft">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "publishDraft", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.publishDraft", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.publishDraft",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.publishDraft({
+									params: pathParams,
+									payload: requestPayload("automations", "publishDraft", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "publishDraft" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Clear the saved state of an Automation */
 	resetState(
 		automationId: PathParam<"automations", "resetState", "automation_id">,
@@ -4061,6 +4183,46 @@ export class EffectAutomationsResource {
 							options,
 							() =>
 								this.#runtime.raw.automations.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Return the draft and its edit revision. An empty draft also has a revision. */
+	retrieveDraft(
+		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveDraft">>, CheckfuSdkError>
+	retrieveDraft(
+		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "retrieveDraft">, CheckfuSdkError>
+	retrieveDraft(
+		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "retrieveDraft">
+		| WithResponse<EndpointSuccess<"automations", "retrieveDraft">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "retrieveDraft", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.retrieveDraft", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.retrieveDraft",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.retrieveDraft({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -4274,6 +4436,51 @@ export class EffectAutomationsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "automations", endpoint: "runWithInput" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. */
+	saveDraft(
+		automationId: PathParam<"automations", "saveDraft", "automation_id">,
+		params: RequestBody<"automations", "saveDraft">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "saveDraft">>, CheckfuSdkError>
+	saveDraft(
+		automationId: PathParam<"automations", "saveDraft", "automation_id">,
+		params: RequestBody<"automations", "saveDraft">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "saveDraft">, CheckfuSdkError>
+	saveDraft(
+		automationId: PathParam<"automations", "saveDraft", "automation_id">,
+		params: RequestBody<"automations", "saveDraft">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "saveDraft">
+		| WithResponse<EndpointSuccess<"automations", "saveDraft">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "saveDraft", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.saveDraft", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.saveDraft",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.saveDraft({
+									params: pathParams,
+									payload: requestPayload("automations", "saveDraft", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "saveDraft" }),
 						),
 					),
 			),
@@ -10558,6 +10765,20 @@ export class AutomationsResource {
 		)
 	}
 
+	/** Discard an Automation draft */
+	discardDraft(
+		automationId: PathParam<"automations", "discardDraft", "automation_id">,
+		params: RequestBody<"automations", "discardDraft">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "discardDraft">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).discardDraft(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
@@ -10595,6 +10816,20 @@ export class AutomationsResource {
 		)
 	}
 
+	/** Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. */
+	publishDraft(
+		automationId: PathParam<"automations", "publishDraft", "automation_id">,
+		params: RequestBody<"automations", "publishDraft">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "publishDraft">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).publishDraft(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Clear the saved state of an Automation */
 	resetState(
 		automationId: PathParam<"automations", "resetState", "automation_id">,
@@ -10615,6 +10850,19 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).retrieve(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Return the draft and its edit revision. An empty draft also has a revision. */
+	retrieveDraft(
+		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "retrieveDraft">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).retrieveDraft(automationId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10682,6 +10930,20 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "runWithInput">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).runWithInput(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. */
+	saveDraft(
+		automationId: PathParam<"automations", "saveDraft", "automation_id">,
+		params: RequestBody<"automations", "saveDraft">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "saveDraft">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).saveDraft(automationId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

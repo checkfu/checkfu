@@ -523,6 +523,28 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 				expect(
 					yield* call("POST", `/v1/automations/${automationB}`, { polling }, headersB),
 				).toMatchObject(credentialProblem("Polling trigger"))
+				const draftA = `/v1/automations/${automationA}/draft`
+				const draftB = `/v1/automations/${automationB}/draft`
+				for (const [method, path, payload] of [
+					["GET", draftA, undefined],
+					["PUT", draftA, { revision: 0, base_revision: 1, definition: definitionB }],
+					["POST", `${draftA}/discard`, { revision: 0 }],
+					["POST", `${draftA}/publish`, { revision: 0 }],
+				] as const) {
+					expect((yield* call(method, path, payload, headersB)).status).toBe(404)
+				}
+				expect(
+					yield* call(
+						"PUT",
+						draftB,
+						{ revision: 0, base_revision: 1, definition: { ...definitionB, ...graph(tool) } },
+						headersB,
+					),
+				).toMatchObject(credentialProblem("lookup"))
+				expect(yield* call("GET", draftB, undefined, headersB)).toMatchObject({
+					status: 200,
+					body: { revision: 0, draft: { status: "empty" } },
+				})
 				expect(
 					yield* call(
 						"POST",

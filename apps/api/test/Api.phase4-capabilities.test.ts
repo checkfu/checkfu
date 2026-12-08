@@ -1,3 +1,4 @@
+import { AutomationDraft } from "@checkfu/domain/Automation/AutomationDraft.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { AutomationSamplePin } from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
 import {
@@ -481,6 +482,25 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						)).status,
 					).toBe(404)
 
+					const draftPath = `/v1/automations/${automation_id}/draft`
+					const drafts = yield* AutomationDraft
+					const privateDraft = {
+						name: "Unpublished workspace workflow",
+						start: "done",
+						nodes: { done: { type: "end", result: "Unpublished workspace data" } },
+					}
+					expect(
+						yield* call(
+							"PUT",
+							draftPath,
+							{ revision: 0, base_revision: 1, definition: privateDraft },
+							wsAHeaders,
+						),
+					).toMatchObject({
+						status: 200,
+						body: { revision: 1, draft: { status: "saved", definition: privateDraft } },
+					})
+
 					// Now erase the entire Alpha workspace
 					const wsErase = yield* call(
 						"POST",
@@ -497,6 +517,8 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(yield* states.get(automation_id)).toMatchObject({ sealed: true, values: "{}" })
 					const pins = yield* AutomationSamplePin
 					expect(yield* pins.get(automation_id)).toEqual({ status: "sealed", revision: 2 })
+					expect(yield* drafts.get(automation_id)).toEqual({ status: "sealed", revision: 2 })
+					expect((yield* call("GET", draftPath, undefined, wsAHeaders)).status).toBe(404)
 					const lateCommit = yield* states
 						.send(
 							new CommitAutomationState({

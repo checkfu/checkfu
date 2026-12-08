@@ -352,6 +352,36 @@ const STANDING = {
 	"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": "proved",
 	"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": "proved",
 	"ReturnCustomToolResult.AResultKeepsTheTurn": "proved",
+	"AutomationDraft.DraftChangesAdvanceItsRevisionOnce": "proved",
+	"AutomationDraft.AnExistingDraftKeepsItsBaseRevision": "proved",
+	"AutomationDraft.ASealedDraftStaysSealed": "proved",
+	"SaveAutomationDraft.OnlyTheOwnerCanSaveTheCurrentDraft": "proved",
+	"SaveAutomationDraft.AStoredDraftStartsFromTheCurrentLiveRevision": "proved",
+	"SaveAutomationDraft.SavingRecordsTheSubmittedWorkflow": "proved",
+	"DiscardAutomationDraft.OnlyTheOwnerCanDiscardTheCurrentDraft": "proved",
+	"PublishAutomationDraft.OnlyTheOwnerCanPublishTheCurrentDraft": "proved",
+	"PublishAutomationDraft.PublishingUsesTheSavedWorkflow": "proved",
+	"PublishAutomationDraft.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether": "proved",
+	"PublishAutomationDraftWithAgent.OnlyTheOwnerCanPublishTheCurrentDraft": "proved",
+	"PublishAutomationDraftWithAgent.PublishingUsesTheSavedWorkflow": "proved",
+	"PublishAutomationDraftWithAgent.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether":
+		"proved",
+	"PublishAutomationDraftWithAgent.PublishingWithAnAgentPinsAnActiveVersionInItsWorkspace":
+		"proved",
+	"PublishAutomationDraftWithEnvironment.OnlyTheOwnerCanPublishTheCurrentDraft": "proved",
+	"PublishAutomationDraftWithEnvironment.PublishingUsesTheSavedWorkflow": "proved",
+	"PublishAutomationDraftWithEnvironment.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether":
+		"proved",
+	"PublishAutomationDraftWithEnvironment.PublishingWithAnEnvironmentPinsAnActiveEnvironmentInItsWorkspace":
+		"proved",
+	"PublishAutomationDraftWithDefaults.OnlyTheOwnerCanPublishTheCurrentDraft": "proved",
+	"PublishAutomationDraftWithDefaults.PublishingUsesTheSavedWorkflow": "proved",
+	"PublishAutomationDraftWithDefaults.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether":
+		"proved",
+	"PublishAutomationDraftWithDefaults.PublishingWithAnAgentPinsAnActiveVersionInItsWorkspace":
+		"proved",
+	"PublishAutomationDraftWithDefaults.PublishingWithAnEnvironmentPinsAnActiveEnvironmentInItsWorkspace":
+		"proved",
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",

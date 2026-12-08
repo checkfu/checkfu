@@ -1401,6 +1401,98 @@
 			"UpdateAutomationSamplePin.APinNamesAnAutomationRunAtTheCurrentErasureRevision": {
 				"kind": "transition",
 				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\tcommand.run === null ||\n\t\t\tBoolean.every([\n\t\t\t\tcommand.run <= before.automation.runs,\n\t\t\t\tcommand.expected_delivery_erasure_revision ===\n\t\t\t\t\t(before.automation.delivery_erasure_revision ?? 0),\n\t\t\t])"
+			},
+			"AutomationDraft.DraftChangesAdvanceItsRevisionOnce": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tafter.revision === before.revision + events.length"
+			},
+			"AutomationDraft.AnExistingDraftKeepsItsBaseRevision": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"saved\" ||\n\t\t\tafter.status !== \"saved\" ||\n\t\t\tbefore.base_revision === after.base_revision"
+			},
+			"AutomationDraft.ASealedDraftStaysSealed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"sealed\" || after.status === \"sealed\""
+			},
+			"SaveAutomationDraft.OnlyTheOwnerCanSaveTheCurrentDraft": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 || canEditDraft(before.automation, before.draft, command)"
+			},
+			"SaveAutomationDraft.AStoredDraftStartsFromTheCurrentLiveRevision": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(after.draft.status === \"saved\" &&\n\t\t\t\tafter.draft.base_revision === before.automation.revision &&\n\t\t\t\tafter.draft.base_revision === command.base_revision)"
+			},
+			"SaveAutomationDraft.SavingRecordsTheSubmittedWorkflow": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(after.draft.status === \"saved\" &&\n\t\t\t\tafter.draft.definition.name === command.definition.name &&\n\t\t\t\tafter.draft.definition.graph === command.definition.graph)"
+			},
+			"DiscardAutomationDraft.OnlyTheOwnerCanDiscardTheCurrentDraft": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(canEditDraft(before.automation, before.draft, command) &&\n\t\t\t\tbefore.draft.status === \"saved\" &&\n\t\t\t\tafter.draft.status === \"empty\")"
+			},
+			"PublishAutomationDraft.OnlyTheOwnerCanPublishTheCurrentDraft": {
+				"kind": "transition",
+				"source": "publishesCurrentDraft"
+			},
+			"PublishAutomationDraft.PublishingUsesTheSavedWorkflow": {
+				"kind": "transition",
+				"source": "publishesSavedWorkflow"
+			},
+			"PublishAutomationDraft.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether": {
+				"kind": "transition",
+				"source": "publishesAndConsumesDraft"
+			},
+			"PublishAutomationDraftWithAgent.OnlyTheOwnerCanPublishTheCurrentDraft": {
+				"kind": "transition",
+				"source": "publishesCurrentDraft"
+			},
+			"PublishAutomationDraftWithAgent.PublishingUsesTheSavedWorkflow": {
+				"kind": "transition",
+				"source": "publishesSavedWorkflow"
+			},
+			"PublishAutomationDraftWithAgent.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether": {
+				"kind": "transition",
+				"source": "publishesAndConsumesDraft"
+			},
+			"PublishAutomationDraftWithAgent.PublishingWithAnAgentPinsAnActiveVersionInItsWorkspace": {
+				"kind": "transition",
+				"source": "({\n\t\t\t\tbefore,\n\t\t\t\tafter,\n\t\t\t\tcommand,\n\t\t\t\tevents,\n\t\t\t}) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tafter.automation.agent_id === command.agent_id,\n\t\t\t\t\tagentIsAvailable(\n\t\t\t\t\t\tbefore.automation.workspace_id,\n\t\t\t\t\t\tbefore.agent,\n\t\t\t\t\t\tafter.automation.agent_version,\n\t\t\t\t\t),\n\t\t\t\t])"
+			},
+			"PublishAutomationDraftWithEnvironment.OnlyTheOwnerCanPublishTheCurrentDraft": {
+				"kind": "transition",
+				"source": "publishesCurrentDraft"
+			},
+			"PublishAutomationDraftWithEnvironment.PublishingUsesTheSavedWorkflow": {
+				"kind": "transition",
+				"source": "publishesSavedWorkflow"
+			},
+			"PublishAutomationDraftWithEnvironment.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether": {
+				"kind": "transition",
+				"source": "publishesAndConsumesDraft"
+			},
+			"PublishAutomationDraftWithEnvironment.PublishingWithAnEnvironmentPinsAnActiveEnvironmentInItsWorkspace": {
+				"kind": "transition",
+				"source": "({\n\t\t\t\tbefore,\n\t\t\t\tafter,\n\t\t\t\tcommand,\n\t\t\t\tevents,\n\t\t\t}) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tafter.automation.environment_id === command.environment_id,\n\t\t\t\t\tenvironmentIsAvailable(before.automation.workspace_id, before.environment),\n\t\t\t\t])"
+			},
+			"PublishAutomationDraftWithDefaults.OnlyTheOwnerCanPublishTheCurrentDraft": {
+				"kind": "transition",
+				"source": "publishesCurrentDraft"
+			},
+			"PublishAutomationDraftWithDefaults.PublishingUsesTheSavedWorkflow": {
+				"kind": "transition",
+				"source": "publishesSavedWorkflow"
+			},
+			"PublishAutomationDraftWithDefaults.PublishingAdvancesTheLiveRevisionAndConsumesTheDraftTogether": {
+				"kind": "transition",
+				"source": "publishesAndConsumesDraft"
+			},
+			"PublishAutomationDraftWithDefaults.PublishingWithAnAgentPinsAnActiveVersionInItsWorkspace": {
+				"kind": "transition",
+				"source": "({\n\t\t\t\tbefore,\n\t\t\t\tafter,\n\t\t\t\tcommand,\n\t\t\t\tevents,\n\t\t\t}) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tafter.automation.agent_id === command.agent_id,\n\t\t\t\t\tagentIsAvailable(\n\t\t\t\t\t\tbefore.automation.workspace_id,\n\t\t\t\t\t\tbefore.agent,\n\t\t\t\t\t\tafter.automation.agent_version,\n\t\t\t\t\t),\n\t\t\t\t])"
+			},
+			"PublishAutomationDraftWithDefaults.PublishingWithAnEnvironmentPinsAnActiveEnvironmentInItsWorkspace": {
+				"kind": "transition",
+				"source": "({\n\t\t\t\tbefore,\n\t\t\t\tafter,\n\t\t\t\tcommand,\n\t\t\t\tevents,\n\t\t\t}) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tafter.automation.environment_id === command.environment_id,\n\t\t\t\t\tenvironmentIsAvailable(before.automation.workspace_id, before.environment),\n\t\t\t\t])"
 			}
 		}
 	}
