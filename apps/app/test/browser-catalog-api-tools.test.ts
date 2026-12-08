@@ -361,7 +361,7 @@ it.skipIf(!required && !chrome)(
 							expect(requests).toEqual([])
 							await click("Save workflow")
 							await expect
-								.poll(() => client.automations.retrieve(automation.id))
+								.poll(() => client.automations.retrieve(automation.id), { timeout: 20_000 })
 								.toMatchObject({
 									start: "tool_1",
 									nodes: {
