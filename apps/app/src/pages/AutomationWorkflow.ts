@@ -1,4 +1,8 @@
-import { firstWorkflowConnectionProblem } from "@checkfu/domain/Automation/Graph"
+import {
+	firstWorkflowConnectionProblem,
+	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	workflowInputsBefore,
+} from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
 import {
 	AutomationStepPreview,
@@ -370,6 +374,7 @@ const Message = UiSchema.TaggedEnum({
 	Connection: { name: Schema.String, url: Schema.NullOr(Schema.String) },
 	Sample: { text: Schema.String },
 	StepSamples: { text: Schema.String },
+	StepSampleLoaded: { run: Schema.String, node: Schema.String, output: Schema.Json },
 	Prompt: { text: Schema.String },
 	ChooseStepKind: { kind: WorkflowStepKind },
 	ChooseStepPosition: { position: Schema.String },
@@ -761,7 +766,20 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 	return options.find((option) => option.value === selected)
 }
 
-const triggerFields = (root: Schema.Json, prefix = "trigger.body") => {
+const inputsBeforeInsertion = (
+	graph: Graph,
+	selected: string,
+	placement: ReturnType<typeof stepPosition>,
+): ReadonlyArray<string> => {
+	if (placement === undefined || placement.kind === "entry") {
+		return []
+	}
+	return placement.kind === "agent"
+		? workflowInputsBefore(graph, placement.target)
+		: [...workflowInputsBefore(graph, selected), selected]
+}
+
+const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
 	const fields: Array<WorkflowSampleField> = []
 	const add = (path: string, value: Schema.Json, depth: number) => {
 		if (fields.length >= 60) {
@@ -785,7 +803,9 @@ const isSampleList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> =
 	Array.isArray(value)
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
-const decodeStepSamples = Schema.decodeUnknownSync(Schema.fromJsonString(AutomationStepSamples))
+const stepSampleText = Schema.fromJsonString(AutomationStepSamples)
+const decodeStepSamples = Schema.decodeUnknownSync(stepSampleText)
+const parseStepSamples = Schema.decodeUnknownOption(stepSampleText)
 const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const triggerFieldPicker = (
 	h: Html.H<Message>,
@@ -1923,6 +1943,46 @@ const AutomationWorkflow = Html.component({
 			Yaml: ($, { text }) => $.evolve({ source: text, preview: null, toolCheck: null }),
 			Sample: ($, { text }) => $.evolve({ sample: text, sampleRun: null, preview: null }),
 			StepSamples: ($, { text }) => $.evolve({ stepSamples: text, preview: null }),
+			StepSampleLoaded: ($, { run, node, output }) => {
+				const {
+					busy,
+					graph,
+					selected,
+					sampleRun,
+					stepSamples,
+					map,
+					stepInsertKind,
+					stepInsertPosition,
+				} = $.model
+				if (busy || sampleRun !== run) {
+					return $.model
+				}
+				const previous = workflowInputsBefore(graph, selected)
+				if (!previous.includes(node)) {
+					const placement = stepPosition(
+						stepPlacements(graph, selected, simpleChain(graph) === null || map, stepInsertKind),
+						stepInsertPosition,
+					)
+					if (
+						stepInsertKind !== "openapi" ||
+						!inputsBeforeInsertion(graph, selected, placement).includes(node)
+					) {
+						return $.model
+					}
+				}
+				const samples = parseStepSamples(stepSamples)
+				if (samples._tag === "None") {
+					return $.evolve({ error: "Fix the earlier step samples JSON before loading an output." })
+				}
+				const next = { ...samples.value, [node]: { ...samples.value[node], output } }
+				if (
+					new TextEncoder().encode(JSON.stringify(next)).byteLength >
+					MAX_AUTOMATION_DELIVERY_BODY_LENGTH
+				) {
+					return $.evolve({ error: "The earlier step samples exceed the 64 KiB Preview limit." })
+				}
+				return $.evolve({ stepSamples: JSON.stringify(next, null, 2), preview: null, error: null })
+			},
 			Prompt: ($, { text }) => $.evolve({ prompt: text, preview: null }),
 			ChooseStepKind: ($, { kind }) => $.evolve({ stepInsertKind: kind, newStep: null }),
 			ChooseStepPosition: ($, { position }) => $.evolve({ stepInsertPosition: position }),
@@ -2397,6 +2457,7 @@ const AutomationWorkflow = Html.component({
 					sampleMeta: source,
 					sampleRun: run,
 					sample: JSON.stringify(source.body, null, 2),
+					...($.model.sampleRun === run ? {} : { stepSamples: "{}" }),
 					preview: null,
 				}),
 			Submit: ($, { action }) => {
@@ -2437,13 +2498,23 @@ const AutomationWorkflow = Html.component({
 						action === "test" || action === "testStep"
 							? { ...$.model.sampleMeta, body: decodeSample($.model.sample) }
 							: $.model.sampleMeta
+					const previous =
+						action === "testStep" && $.model.selected !== $.model.graph.start
+							? new Set(workflowInputsBefore($.model.graph, $.model.selected))
+							: undefined
 					const step =
 						action === "testStep"
 							? {
 									node: $.model.selected,
-									...($.model.selected === $.model.graph.start
+									...(previous === undefined
 										? {}
-										: { samples: decodeStepSamples($.model.stepSamples) }),
+										: {
+												samples: Object.fromEntries(
+													Object.entries(decodeStepSamples($.model.stepSamples)).filter(([node]) =>
+														previous.has(node),
+													),
+												),
+											}),
 								}
 							: undefined
 					return $.evolve({
@@ -2601,7 +2672,24 @@ const AutomationWorkflow = Html.component({
 				(model.source === null && model.newStep !== null) ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
-			const sampleFields = sample._tag === "Some" ? triggerFields(sample.value) : []
+			const sampleFields =
+				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger.body") : []
+			const recorded = parseStepSamples(model.stepSamples)
+			const previous = workflowInputsBefore(graph, selected)
+			const insertionInputs =
+				model.stepInsertKind === "openapi" || model.stepInsertKind === "transform"
+					? inputsBeforeInsertion(graph, selected, placement)
+					: []
+			const knownInputs = Array.from(new Set([...previous, ...insertionInputs]))
+			const recordedFields = (sources: ReadonlyArray<string>) =>
+				recorded._tag === "Some"
+					? sources
+							.flatMap((node) => {
+								const output = recorded.value[node]?.output
+								return output === undefined ? [] : sampleFieldsAt(output, `nodes.${node}.output`)
+							})
+							.slice(0, 60)
+					: []
 			const fields = sampleFields.map(({ path }) => path)
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
 				isDecisionCredentialProvider(provider),
@@ -2623,6 +2711,10 @@ const AutomationWorkflow = Html.component({
 				draft: ConfiguredStepDraft,
 			) => {
 				const field = `workflow-${fieldId}`
+				const availableFields = () => [
+					...sampleFields,
+					...recordedFields(id === null ? insertionInputs : id === selected ? previous : []),
+				]
 				switch (draft.kind) {
 					case "model":
 						return workflowModelFields(h, field, draft.value, credentials, model.busy, (value) =>
@@ -2641,7 +2733,7 @@ const AutomationWorkflow = Html.component({
 							(value) =>
 								Message.ConfiguredStepDraftEdited({ id, draft: { kind: "openapi", value } }),
 							true,
-							sampleFields,
+							availableFields(),
 						)
 					case "run":
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
@@ -2657,13 +2749,13 @@ const AutomationWorkflow = Html.component({
 						)
 					case "transform": {
 						const { value } = draft
-						const lists = sampleFields.filter(({ value }) => isSampleList(value))
+						const lists = availableFields().filter(({ value }) => isSampleList(value))
 						const list = lists.find(({ path }) => value.items.slice(2, -2).trim() === path)?.value
 						const first = list !== undefined && isSampleList(list) ? list[0] : undefined
 						const itemPaths = [
 							...(first === undefined
 								? ["trigger.item"]
-								: triggerFields(first, "trigger.item").map(({ path }) => path)),
+								: sampleFieldsAt(first, "trigger.item").map(({ path }) => path)),
 							"trigger.index",
 						]
 						const edit = (value: typeof TransformDraft.Type) =>
@@ -3475,10 +3567,11 @@ const AutomationWorkflow = Html.component({
 							props: {
 								id: h.props.id,
 								run: model.sampleRun,
+								previous: knownInputs,
 								busy: model.busy,
 								archived: h.props.archived,
 							},
-							onEmit: { Load: Message.Load },
+							onEmit: { Load: Message.Load, Output: Message.StepSampleLoaded },
 						}),
 						model.source === null && model.selected !== graph.start
 							? text(
