@@ -51,6 +51,21 @@ it.skipIf(!required && !chrome)(
 									await click("Sign in")
 									await text("Reading room sync")
 									await click("Create API key")
+									const fieldFocused = () =>
+										evaluate<boolean>(`document.activeElement?.id === "api-key-name"`)
+									const createFocused = () =>
+										evaluate<boolean>(
+											`document.activeElement?.textContent.trim() === "Create API key"`,
+										)
+									await until(fieldFocused, "focus on the key name")
+									const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }
+									await send("Input.dispatchKeyEvent", { ...escape, type: "keyDown" })
+									await send("Input.dispatchKeyEvent", { ...escape, type: "keyUp" })
+									await until(createFocused, "focus restored after canceling key creation")
+									expect((await owner.apiKeys.list()).data.map(({ id }) => id)).toEqual([
+										previous.id,
+									])
+									await click("Create API key")
 									const name = "Reading room sync replacement"
 									await fill("#api-key-name", name)
 									await click("Create key")
@@ -60,6 +75,11 @@ it.skipIf(!required && !chrome)(
 												`document.querySelector('[aria-label="API key created"] code')?.textContent`,
 											),
 										"the one-time replacement key",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`document.activeElement?.id === "api-key-receipt-title"`),
+										"focus on the one-time receipt",
 									)
 									expect(/^cfk_[A-Za-z0-9_-]{43}$/u.test(replacement)).toBe(true)
 									await click("Copy API key")
@@ -74,8 +94,24 @@ it.skipIf(!required && !chrome)(
 									expect(await authorizedAt(replacement, "/v1/api_keys")).toBe(403)
 									expect(await authorizedAt(oldSecret, "/v1/agents")).toBe(200)
 									await click("Done")
+									await until(createFocused, "focus restored after closing the receipt")
+									expect(
+										await evaluate<boolean>(
+											`!document.body.textContent.includes(${JSON.stringify(replacement)})`,
+										),
+									).toBe(true)
 									await click("Archive Reading room sync")
 									await text("Anything using this key stops working immediately.")
+									await click("Cancel")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.activeElement?.getAttribute("aria-label") === "Archive Reading room sync"`,
+											),
+										"focus restored to the key after canceling archive",
+									)
+									expect(await authorizedAt(oldSecret, "/v1/agents")).toBe(200)
+									await click("Archive Reading room sync")
 									await click("Archive key")
 									await until(
 										async () => (await owner.apiKeys.retrieve(previous.id)).status === "archived",

@@ -4,9 +4,9 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -17,12 +17,28 @@ import { signInSearch } from "../return-to.ts"
 
 const styles = stylex.create({
 	root: { display: "contents" },
-	panel: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
+	panel: {
+		maxWidth: "36rem",
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		padding: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
 	actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
 	secret: { overflowWrap: "anywhere" },
 	archiveFilter: { display: "flex", alignItems: "center", gap: space.sm },
 	loadMore: { alignSelf: "flex-start" },
 })
+
+const CreateTrigger = Html.ref("ApiKeys.createTrigger", "button")
+const KeyName = Html.ref("ApiKeys.keyName", "input")
+const ReceiptTitle = Html.ref("ApiKeys.receiptTitle", "h2")
+const ArchiveTrigger = Html.ref("ApiKeys.archiveTrigger", "button")
+const ignoreFocusResult = () => Component.noop
 
 const ROOT_KEY_ONLY =
 	"Only this deployment's root key can manage API keys. Sign in with the root key to create or archive keys."
@@ -235,12 +251,16 @@ export const ApiKeys = Html.component({
 						),
 			ClickedCreate: ($) =>
 				$.model.creation === "closed"
-					? $.evolve({ creation: "draft", name: "", createError: null, receipt: null })
+					? $.evolve({ creation: "draft", name: "", createError: null, receipt: null }).run(
+							HtmlCommand.focus(KeyName, ignoreFocusResult),
+						)
 					: $.model,
 			ClosedCreate: ($) =>
 				$.model.creation === "pending"
 					? $.model
-					: $.evolve({ creation: "closed", createError: null, receipt: null }),
+					: $.evolve({ creation: "closed", createError: null, receipt: null }).run(
+							HtmlCommand.focus(CreateTrigger, ignoreFocusResult),
+						),
 			ChangedName: ($, { value }) =>
 				$.model.creation === "draft" ? $.evolve({ name: value, createError: null }) : $.model,
 			SubmittedCreate: ($) => {
@@ -249,7 +269,10 @@ export const ApiKeys = Html.component({
 					? $.model
 					: $.evolve({ creation: "pending", createError: null }).run(CreateApiKey.make({ name }))
 			},
-			Created: ($, { receipt }) => $.evolve({ creation: "closed", name: "", receipt }),
+			Created: ($, { receipt }) =>
+				$.evolve({ creation: "closed", name: "", receipt }).run(
+					HtmlCommand.focus(ReceiptTitle, ignoreFocusResult),
+				),
 			FailedCreate: ($, { message, forbidden }) =>
 				$.evolve({
 					creation: "draft",
@@ -258,8 +281,14 @@ export const ApiKeys = Html.component({
 				}),
 			RequestedArchive: ($, { id }) =>
 				$.model.archiving ? $.model : $.evolve({ archiveTarget: id, archiveError: null }),
-			CanceledArchive: ($) =>
-				$.model.archiving ? $.model : $.evolve({ archiveTarget: null, archiveError: null }),
+			CanceledArchive: ($) => {
+				const { archiving, archiveTarget } = $.model
+				return archiving || archiveTarget === null
+					? $.model
+					: $.evolve({ archiveTarget: null, archiveError: null }).run(
+							HtmlCommand.focus(ArchiveTrigger.at(archiveTarget), ignoreFocusResult),
+						)
+			},
 			ConfirmedArchive: ($) => {
 				const { archiveTarget, archiving } = $.model
 				return archiveTarget === null || archiving
@@ -291,14 +320,22 @@ export const ApiKeys = Html.component({
 						"Named keys for scripts, services and agents. Archive a key to stop it from working.",
 					actions:
 						creation === "closed" && receipt === null && !forbidden
-							? [Button(h).on("click", Message.ClickedCreate()).children("Create API key")]
+							? [
+									Button(h)
+										.ref(CreateTrigger)
+										.on("click", Message.ClickedCreate())
+										.children("Create API key"),
+								]
 							: [],
 				}),
 				forbidden ? Callout(h, "info", [ROOT_KEY_ONLY]) : null,
 				receipt === null
 					? null
 					: h.section.attrs({ "aria-label": "API key created", ...sx(styles.panel) }).children(
-							h.h2.children(`API key “${receipt.name}” created`),
+							h.h2
+								.ref(ReceiptTitle)
+								.attrs({ id: "api-key-receipt-title", tabindex: "-1", ...sx(ui.label) })
+								.children(`API key “${receipt.name}” created`),
 							Callout(h, "info", [
 								"Store this key now. It won't be shown again; if you lose it, create a new key and archive this one.",
 							]),
@@ -317,18 +354,25 @@ export const ApiKeys = Html.component({
 					: h.form
 							.attrs({ "aria-label": "Create API key", ...sx(styles.panel) })
 							.on("submit", Message.SubmittedCreate())
+							.on("keydown", ({ key, composing }) =>
+								key === "Escape" && !composing && creation === "draft"
+									? Message.ClosedCreate()
+									: undefined,
+							)
 							.children(
 								Field(
 									h,
 									{
 										id: "api-key-name",
 										label: "Name",
+										description: "For example, nightly report sync.",
 										...(trimmed === "" || validName(trimmed)
 											? {}
 											: { error: "The name is too long." }),
 									},
 									(attrs) => [
 										Input(h)
+											.ref(KeyName)
 											.attrs({
 												...attrs,
 												value: name,
@@ -419,6 +463,7 @@ export const ApiKeys = Html.component({
 									cell: ({ id, name, active }) =>
 										active
 											? Button(h, { variant: "ghost", size: "sm" })
+													.ref(ArchiveTrigger.at(id))
 													.attr("aria-label", `Archive ${name}`)
 													.disabled(archiving || archiveTarget === id)
 													.on("click", Message.RequestedArchive({ id }))
