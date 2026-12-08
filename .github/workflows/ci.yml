@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
@@ -20,10 +21,10 @@ env:
   TURBO_CACHE_DIR: .turbo/cache
   # On a pull request, a turbo task runs only when the pull request changes one of its inputs:
   # nothing else can change its result, and main's own run checks every merged state in full.
-  TURBO_AFFECTED: ${{ github.event_name == 'pull_request' && '--affected' || '' }}
+  TURBO_AFFECTED: ${{ github.event_name != 'push' && '--affected' || '' }}
   # The base is the pull request merge commit's first parent: what the run is tested against, even
   # when the pull request's base branch is a stale branch of a merged pull request it was stacked on.
-  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+  TURBO_SCM_BASE: ${{ github.event_name != 'push' && 'HEAD^1' || '' }}
   TURBO_TELEMETRY_DISABLED: 1
 
 # The summary jobs below skip in a cancelled run: a cancelled pull request run is replaced by a
@@ -32,7 +33,9 @@ env:
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, the package tests and the affected domain proofs. The
-# heavy suites (workerd, the journeys, and the CLI platform matrix)
+# merge queue runs static and the package tests on the merged result; the proofs already passed on
+# the pull request and run again on main. The heavy suites (workerd, the journeys, and the CLI
+# platform matrix)
 # run on pushes to main, where at most two runs exist at a time: with many agents pushing,
 # running them on every pull request push needed more runners than the plan has. A failure there is
 # fixed on main.
@@ -100,12 +103,12 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
       - uses: ./.github/actions/setup
         with:
           turbo-cache: test-${{ matrix.leg.name }}
       - run: bun x turbo run test $TURBO_AFFECTED --continue --concurrency=1 ${{ matrix.leg.filter }}
-      - if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.leg.name == 'cli' }}
+      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'cli' }}
         name: Check executable documentation
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
@@ -123,7 +126,7 @@ jobs:
       - run: |
           test "$TYPECHECK" = success
           test "$PACKAGES" = success
-          if [ "$EVENT" = pull_request ]; then exit 0; fi
+          if [ "$EVENT" != push ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
@@ -133,6 +136,7 @@ jobs:
 
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -149,7 +153,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
           filter: blob:none
       - uses: ./.github/actions/setup
         with:
@@ -184,7 +188,7 @@ jobs:
 
   domain:
     needs: domain-proofs
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -193,13 +197,14 @@ jobs:
           RESULT: ${{ needs.domain-proofs.result }}
 
   domain-checkfu:
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
           filter: blob:none
       - uses: ./.github/actions/setup
         with:
