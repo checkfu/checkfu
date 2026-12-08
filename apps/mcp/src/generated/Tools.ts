@@ -7336,6 +7336,43 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_getAutomationVersion",
+		title: "Retrieve an Automation version",
+		description: "Read the immutable workflow definition at a published revision.",
+		method: "GET",
+		path: "/v1/automations/{automation_id}/versions/{revision}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+						revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Published Automation revision",
+						},
+					},
+					required: ["automation_id", "revision"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_getRun",
 		title: "Retrieve an automation run",
 		description:

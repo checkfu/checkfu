@@ -3239,6 +3239,46 @@ const automationsRetrieveStateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRetrieveStateCommandSpec, flags),
 ).pipe(CommandWithDescription("Read the saved state of an Automation"))
 
+const automationsRetrieveVersionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations retrieve-version",
+	apiGroup: "automations",
+	apiEndpoint: "getVersion",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const automationsRetrieveVersionCommand = CommandMake(
+	"retrieve-version",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagString("revision").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Published Automation revision"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRetrieveVersionCommandSpec, flags),
+).pipe(CommandWithDescription("Read the immutable workflow definition at a published revision."))
+
 const automationsRunCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations run",
 	apiGroup: "automations",
@@ -10060,6 +10100,7 @@ export const buildGeneratedResourceCommands = <
 				automationsResetStateCommand,
 				automationsRetrieveCommand,
 				automationsRetrieveStateCommand,
+				automationsRetrieveVersionCommand,
 				automationsRunCommand,
 				automationsRunWithInputCommand,
 				automationsTestCommand,
