@@ -35,6 +35,7 @@ export const NewAutomation = Html.component({
 	props: Schema.Struct({
 		from_session: Schema.optionalKey(Schema.String),
 		source: Schema.optionalKey(Schema.String),
+		poll_source: Schema.optionalKey(Schema.String),
 		environment: Schema.optionalKey(Schema.String),
 		mode: Schema.optionalKey(Schema.Literal("recipes")),
 	}),
@@ -62,6 +63,13 @@ export const NewAutomation = Html.component({
 			const seed = valueOf(h.queries.seed)
 			const error = errorOf(h.queries.seed)
 			const source = selectedSource(h.props)
+			const pollSource =
+				h.props.from_session === undefined &&
+				h.props.source === undefined &&
+				h.props.poll_source !== undefined &&
+				/^[a-z0-9][a-z0-9-]{0,79}$/u.test(h.props.poll_source)
+					? h.props.poll_source
+					: undefined
 			const initialTrigger =
 				!h.props.from_session && h.props.source === "schedule" ? "cron" : undefined
 			const link = (href: string, label: string) =>
@@ -69,7 +77,8 @@ export const NewAutomation = Html.component({
 			if (
 				h.props.mode === "recipes" &&
 				h.props.from_session === undefined &&
-				h.props.source === undefined
+				h.props.source === undefined &&
+				pollSource === undefined
 			) {
 				return h.div.children(
 					PageHeader(h, {
@@ -87,7 +96,9 @@ export const NewAutomation = Html.component({
 				)
 			}
 			const recipeHref =
-				h.props.from_session === undefined && h.props.source === undefined
+				h.props.from_session === undefined &&
+				h.props.source === undefined &&
+				pollSource === undefined
 					? h.props.environment === undefined
 						? "/automations/new?mode=recipes"
 						: `/automations/new?mode=recipes&environment=${encodeURIComponent(h.props.environment)}`
@@ -102,7 +113,12 @@ export const NewAutomation = Html.component({
 					],
 					...(recipeHref === undefined
 						? {}
-						: { actions: [link(recipeHref, "Start with a recipe")] }),
+						: {
+								actions: [
+									link("/integrations?view=catalog&category=trigger", "Choose an app trigger"),
+									link(recipeHref, "Start with a recipe"),
+								],
+							}),
 				}),
 				source === undefined
 					? null
@@ -148,6 +164,7 @@ export const NewAutomation = Html.component({
 								initial: null,
 								seed: seed ?? null,
 								...(source === undefined ? {} : { source }),
+								...(pollSource === undefined ? {} : { pollSource, workflow: true }),
 								...(initialTrigger === undefined ? {} : { initialTrigger }),
 								...(h.props.environment === undefined
 									? {}
