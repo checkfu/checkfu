@@ -238,7 +238,24 @@ describe("first view", () => {
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		expectWithinBudget(route, route, route === "NewAgent" ? ["src/pages/AgentForm.ts"] : [])
+		expectWithinBudget(
+			route,
+			route,
+			route === "NewAgent"
+				? ["src/pages/AgentForm.ts"]
+				: route === "Automation"
+					? ["src/pages/AutomationPage.ts"]
+					: [],
+		)
+	})
+
+	it("keeps a saved Automation revision within budget", () => {
+		expectWithinBudget(
+			"Automation",
+			"Saved Automation revision",
+			["src/pages/AutomationPage.ts"],
+			"src/pages/AutomationVersionHistory.ts",
+		)
 	})
 
 	it("keeps a completed Automation run with its reply within budget", () => {

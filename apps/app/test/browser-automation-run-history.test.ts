@@ -18,7 +18,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"opens an earlier Automation version without changing the live workflow",
+	"opens the exact Automation version from a run and keeps the live workflow separate",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -38,34 +38,97 @@ it.skipIf(!required && !chrome)(
 							start: "original",
 							nodes: { original: { type: "end", result: "Original rule" } },
 						})
+						const run = await client.automations.run(automation.id)
+						await until(async () => {
+							const saved = await client.automationRuns.retrieve(run.id)
+							return saved.status === "succeeded" && saved.result === "Original rule"
+						}, "the original Automation run to finish")
 						await client.automations.update(automation.id, {
 							revision: automation.revision,
 							name: "Route inventory reports",
 							start: "updated",
 							nodes: { updated: { type: "end", result: "Updated rule" } },
 						})
+						const overview = `/automations/${automation.id}`
+						const runPath = `${overview}/runs/${run.run}?runs=completed`
+						const versionPath = `${overview}?version=${automation.revision}&run=${run.run}&runs=completed`
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, fill, text } = connectionControls(browser)
-								await browser.send("Page.navigate", {
-									url: `${origin}/automations/${automation.id}`,
-								})
+								const { click, fill, link, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: origin + runPath })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
-								await click("Version history")
-								await click("View version")
+								await text("Automation version")
+								expect(await link("Revision 1")).toBe(origin + versionPath)
+								await browser.send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 840,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
+								await click("Revision 1", "a")
 								await text("Route reports · Revision 1")
+								expect(await browser.evaluate<string>("document.activeElement.tagName")).toBe("H1")
+								await text("Starts here")
+								expect(
+									await browser.evaluate<boolean>(
+										"document.documentElement.scrollWidth <= innerWidth && document.querySelector('[aria-label=\"Selected workflow node\"]') === null",
+									),
+								).toBe(true)
+								await click("Workflow map", "summary")
+								await until(
+									() =>
+										browser.evaluate<boolean>(
+											"document.querySelector('[aria-label=\"Selected workflow node\"]')?.textContent.includes('Original rule') === true",
+										),
+									"the exact saved step on the workflow map",
+								)
 								await click("Workflow YAML", "summary")
 								await text("result: Original rule")
+								expect(
+									await browser.evaluate<boolean>(
+										"document.body.innerText.includes('Updated rule')",
+									),
+								).toBe(false)
+								expect(await link(`Run #${run.run}`)).toBe(origin + runPath)
+								await click(`Run #${run.run}`, "a")
+								await text("Automation version")
+								expect(await browser.evaluate<string>("location.href")).toBe(origin + runPath)
+
+								expect(
+									await browser.evaluate<number>(
+										'fetch("/auth/sign-out", { method: "POST" }).then(r => r.status)',
+									),
+								).toBe(204)
+								await browser.send("Page.navigate", { url: origin + versionPath })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await text("Route reports · Revision 1")
+								expect(await browser.evaluate<string>("location.href")).toBe(origin + versionPath)
+								await click("Workflow YAML", "summary")
+								await text("result: Original rule")
+
+								await browser.send("Page.navigate", { url: origin + overview })
+								await click("Version history")
 								await fill("#automation-version-revision", "2")
 								await click("View version")
 								await text("Route inventory reports · Revision 2")
+								await click("Workflow YAML", "summary")
+								await text("result: Updated rule")
+
+								await browser.send("Page.navigate", { url: origin + overview + "?version=999" })
+								await text("This Automation revision is unavailable.")
+								expect(
+									await browser.evaluate<boolean>(
+										"document.querySelector('main summary') === null",
+									),
+								).toBe(true)
 							}),
 						)
 						expect(await client.automations.retrieve(automation.id)).toMatchObject({
 							revision: 2,
 							start: "updated",
-							run_count: 0,
+							run_count: 1,
 						})
 					} finally {
 						await client.close()
@@ -911,7 +974,7 @@ it.skipIf(!required && !chrome)(
 									await evaluate<string | undefined>(`[...document.querySelectorAll('dt')].find(
 										label => label.textContent.trim() === "Automation version"
 									)?.nextElementSibling?.textContent.trim()`),
-								).toBe(String(automation.revision))
+								).toBe(`Revision ${automation.revision}`)
 								expect(await evaluate<string>("document.title")).toBe(
 									`${automation.name} · Run #${first.run} · Checkfu`,
 								)

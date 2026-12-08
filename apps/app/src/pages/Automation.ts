@@ -1272,7 +1272,7 @@ export const Automation = Html.component({
 								model.versionHistory
 									? VersionHistory(h, {
 											key: automation.id,
-											props: { id: automation.id, revision: automation.revision },
+											props: { ...h.props, revision: automation.revision },
 										})
 									: null,
 								model.editWorkflow || !automation.workflow.agentOnly
