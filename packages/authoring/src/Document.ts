@@ -11,11 +11,11 @@ import {
 	maxProjectSourceBytes,
 	savedAutomationDefinition,
 } from "./Project.ts"
+import { parseYamlMapping } from "./Yaml.ts"
 
 const markdownStart = /^---[ \t]*\r?\n/u
 const frontmatter = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/mu
 const jsonSchemaDialect = /^https?:\/\/json-schema\.org\/(?:[^/#]+\/)*schema(?:#.*)?$/u
-const decodeMapping = Schema.decodeUnknownSync(Schema.JsonObject)
 const decodeAgent = Schema.decodeUnknownSync(CreateAgentBody, { onExcessProperty: "error" })
 
 const normalizeProse = (text: string): string =>
@@ -38,15 +38,7 @@ export const parseProjectDocument = (text: string, format: "mapping" | "markdown
 		throw new Error("Markdown frontmatter needs a closing --- line.")
 	}
 	const source = markdown ? (header?.[1] ?? "") : raw
-	let mapping: Schema.JsonObject = {}
-	if (source.trim() !== "") {
-		const document = YAML.parseDocument(source, { logLevel: "error", stringKeys: true })
-		const diagnostic = document.errors[0] ?? document.warnings[0]
-		if (diagnostic !== undefined) {
-			throw diagnostic
-		}
-		mapping = decodeMapping(document.toJS({ maxAliasCount: 0 }))
-	}
+	const mapping: Schema.JsonObject = source.trim() === "" ? {} : parseYamlMapping(source)
 	const { type, $schema, ...body } = mapping
 	const prose = markdown ? normalizeProse(raw.slice(header?.[0].length ?? 0)) : ""
 	const isJsonSchema = typeof $schema === "string" && jsonSchemaDialect.test($schema)

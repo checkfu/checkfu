@@ -23,6 +23,73 @@ const previewOpenApi = (input: JsonObject) =>
 	)
 
 it.skipIf(!required && !chrome)(
+	"previews and selects operations from a pasted YAML document",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					const preview = vi.fn(previewOpenApi)
+					yield* Effect.promise(() =>
+						withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const page = connectionControls(browser)
+									await browser.send("Page.navigate", { url: origin + "/agents/new" })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await page.click("Sign in")
+									await page.click("Edit OpenAPI toolsets")
+									await page.fill("#openapi-name", "inventory")
+									await page.fill(
+										"#openapi-json",
+										"openapi: 3.1.0\npaths: &routes {}\ncopy: *routes",
+									)
+									await page.click("Preview operations")
+									await page.text("Enter an OpenAPI document in JSON or YAML.")
+									expect(preview).not.toHaveBeenCalled()
+									await page.fill(
+										"#openapi-json",
+										`openapi: 3.1.0
+info: { title: Inventory, version: "1" }
+servers: [{ url: https://inventory.example.com }]
+paths:
+  /entries:
+    get:
+      operationId: listEntries
+      responses:
+        "200": { description: ok }
+`,
+									)
+									await page.click("Preview operations")
+									await page.text("GET /entries")
+									await page.choose("openapi-policy-listEntries", "always_ask")
+									await page.click("Use selected operations")
+									await page.text("Review inventory")
+									expect(preview).toHaveBeenCalledExactlyOnceWith(
+										expect.objectContaining({
+											document: expect.objectContaining({
+												openapi: "3.1.0",
+												paths: expect.objectContaining({ "/entries": expect.any(Object) }),
+											}),
+										}),
+									)
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{ previewOpenApi: preview },
+						),
+					)
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"imports Stripe read tools from the catalog and checks the pasted key before the Vault write",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {

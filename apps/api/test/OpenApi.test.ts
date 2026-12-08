@@ -49,6 +49,47 @@ const reasonOf = <A, E extends { readonly reason: string }>(effect: Effect.Effec
 const isOperation = Schema.is(OperationSchema)
 
 describe("importOpenApi", () => {
+	it.effect("compiles YAML into the same operations as JSON", () =>
+		Effect.gen(function* () {
+			const yaml = `openapi: 3.1.0
+info: { title: Test, version: "1" }
+servers: [{ url: "${BASE}" }]
+paths:
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        "200": { description: ok }
+`
+			const source = {
+				...document({ "/items": { get: { operationId: "listItems", responses: OK } } }),
+				servers: [{ url: BASE }],
+			}
+			expect(yield* importOpenApi(yaml)).toEqual(yield* importOpenApi(source))
+			expect(yield* reasonOf(importOpenApi(yaml, undefined, { maxDocumentLength: 50 }))).toBe(
+				"too_large",
+			)
+			expect(yield* reasonOf(importOpenApi(yaml, undefined, { maxDepth: 2 }))).toBe("too_deep")
+		}),
+	)
+
+	it.effect("refuses YAML aliases, duplicate keys and external references", () =>
+		Effect.gen(function* () {
+			const start = 'openapi: 3.1.0\ninfo: { title: Test, version: "1" }\n'
+			expect(yield* reasonOf(importOpenApi(`${start}paths: &routes {}\nx-example: *routes`))).toBe(
+				"not_json",
+			)
+			expect(yield* reasonOf(importOpenApi(`${start}paths: {}\npaths: {}`))).toBe("not_json")
+			expect(
+				yield* reasonOf(
+					importOpenApi(
+						`${start}paths:\n  /items:\n    $ref: https://elsewhere.example.com/path.yaml`,
+					),
+				),
+			).toBe("remote_reference")
+		}),
+	)
+
 	it.effect(
 		"names operations from their ids, falls back to method and path, and settles collisions",
 		() =>

@@ -244,13 +244,13 @@ export const AgentOpenApiTools = Html.component({
 										Message.Source({ source: value === "url" ? "url" : "json" }),
 									)
 									.children(
-										h.option.attr("value", "json").children("Paste JSON"),
+										h.option.attr("value", "json").children("Paste JSON or YAML"),
 										h.option.attr("value", "url").children("Public HTTPS URL"),
 									),
 							]),
 							fields.source === "url"
 								? textField("address", "Document URL")
-								: Field(h, { id: "openapi-json", label: "OpenAPI JSON" }, (attrs) => [
+								: Field(h, { id: "openapi-json", label: "OpenAPI document" }, (attrs) => [
 										Textarea(h, { style: ui.code })
 											.attrs({ ...attrs, rows: "6" })
 											.value(fields.json)
