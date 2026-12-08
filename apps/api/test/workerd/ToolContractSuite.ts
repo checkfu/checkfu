@@ -13,7 +13,6 @@ import {
 	askTools,
 	contractJourneys,
 	HUGE_RESULT_BYTES,
-	type ContractShard,
 	harnessTable,
 	huge,
 	largeTargets,
@@ -27,7 +26,7 @@ import {
 	unavailableServers,
 	wideArgument,
 } from "./ToolContract.ts"
-import type { CaseName } from "./ToolContract.ts"
+import type { CaseName, ContractShard } from "./ToolContract.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 const declaredTools = Schema.decodeUnknownOption(
