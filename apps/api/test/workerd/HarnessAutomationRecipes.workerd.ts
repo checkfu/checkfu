@@ -631,7 +631,7 @@ const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
 					initial_events: [userMessage(observation)],
 				})
 				const followRuns = () => sdk.automations.runs.list(follow.id).then(({ data }) => data)
-				await expect.poll(followRuns, { timeout: 150_000 }).toHaveLength(1)
+				await expect.poll(followRuns, { timeout: replyDeadlineMs }).toHaveLength(1)
 				const runId = (await followRuns())[0]?.id
 				if (runId === undefined) {
 					throw new Error("The Session did not receive a platform firing.")
@@ -679,6 +679,11 @@ const recipeGaps = new Map<string, string>([
 		"Proactivity: turn 1 exhausted its retries (native_harness_unavailable)",
 	],
 	["claude-code/Outcomes", "Outcomes: turn 1 exhausted its retries (native_harness_unavailable)"],
+	["claude-code/Dreaming", "Dreaming: turn 1 exhausted its retries (native_harness_unavailable)"],
+	[
+		"claude-code/Idle Session follow-up",
+		"Idle Session follow-up: turn 2 exhausted its retries (native_harness_unavailable)",
+	],
 ])
 const unexpectedGapFailures: Array<unknown> = []
 
