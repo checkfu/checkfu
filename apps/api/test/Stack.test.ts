@@ -62,6 +62,7 @@ describe("Alchemy stack and worker entry", () => {
 				expect(API_WORKER_PROPS.observability).toEqual({
 					enabled: true,
 					issues: { enabled: true },
+					logs: { enabled: true, invocationLogs: false },
 				})
 				expect(SESSION_HOST_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
 				expect(SESSION_HOST_WORKER_PROPS.compatibility.flags).toEqual([
