@@ -1,5 +1,10 @@
 import type * as Schema from "effect/Schema"
-import { credentialBinding, sendHeaders, sentSecrets } from "@checkfu/sdk/CredentialTarget"
+import {
+	credentialBinding,
+	sendAddress,
+	sendHeaders,
+	sentSecrets,
+} from "@checkfu/sdk/CredentialTarget"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
@@ -80,6 +85,10 @@ export const makeCredentialedFetch =
 				status: 403,
 			}
 		}
+		const address = sendAddress(binding.send, held.token, request.url)
+		if (address === null) {
+			return { refused: "The credential cannot be attached to this request.", status: 403 }
+		}
 		const added = sendHeaders(binding.send, held.token)
 		const headers = new Headers(request.headers)
 		for (const name of [...DROPPED_HEADERS, ...added.map(([name]) => name)]) {
@@ -92,9 +101,10 @@ export const makeCredentialedFetch =
 		if (lease?.valid() === false || request.signal.aborted) {
 			return { refused: "The connection changed before this request.", status: 403 }
 		}
-		const response = await fetchFn(new Request(request, { headers, redirect: "manual" })).catch(
-			() => null,
-		)
+		const outbound = new Request(request, { headers, redirect: "manual" })
+		const response = await fetchFn(
+			address === request.url ? outbound : new Request(address, outbound),
+		).catch(() => null)
 		if (response === null) {
 			return {
 				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,

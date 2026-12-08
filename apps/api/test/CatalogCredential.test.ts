@@ -27,6 +27,32 @@ describe("catalog credential checks", () => {
 		expect(fetcher).toHaveBeenCalledTimes(1)
 	})
 
+	it("checks a catalog credential whose token is attached to the request path", async () => {
+		const botToken = "12345:bot_fixture"
+		const fetcher = vi.fn<typeof fetch>(async (input) => {
+			const request = new Request(input)
+			expect(request.url).toBe(`https://api.telegram.org/bot${botToken}/getMe`)
+			expect(request.redirect).toBe("manual")
+			expect(request.headers.has("authorization")).toBe(false)
+			return Response.json({ ok: true, result: { id: 12_345, username: "fixture_bot" } })
+		})
+		expect(
+			await checkCatalogCredential(
+				{ service: "telegram", credential: "bot_token", token: botToken },
+				fetcher,
+			),
+		).toEqual({
+			ok: true,
+			account: "fixture_bot",
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
+				send: { type: "path_prefix", prefix: "/bot{token}" },
+			},
+		})
+		expect(fetcher).toHaveBeenCalledTimes(1)
+	})
+
 	it("returns the vendor rejection without echoing the token", async () => {
 		const fetcher = vi.fn<typeof fetch>(async () =>
 			Response.json({ error: { message: "Invalid API key " + token } }, { status: 401 }),
@@ -36,7 +62,7 @@ describe("catalog credential checks", () => {
 		expect(JSON.stringify(result)).not.toContain(token)
 	})
 
-	it("discards redirects and refuses an unsupported attachment or private catalog destination", async () => {
+	it("discards redirects and refuses an invalid path token or a private catalog destination", async () => {
 		const fetcher = vi.fn<typeof fetch>(
 			async () =>
 				new Response(null, { status: 302, headers: { location: "https://elsewhere.example" } }),
@@ -46,7 +72,7 @@ describe("catalog credential checks", () => {
 		fetcher.mockClear()
 		expect(
 			await checkCatalogCredential(
-				{ service: "telegram", credential: "bot_token", token },
+				{ service: "telegram", credential: "bot_token", token: "invalid/token" },
 				fetcher,
 			),
 		).toMatchObject({ ok: false })

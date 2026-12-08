@@ -64,27 +64,41 @@ export const BasicSend = Schema.Struct({
 	}),
 })
 
-const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+const PATH_PREFIX = /^\/[A-Za-z0-9_-]{0,64}\{token\}$/u
 
-export const CredentialSend = Schema.Union([HeaderSend, BasicSend]).annotate({
+export const PathPrefixSend = Schema.Struct({
+	type: Schema.Literal("path_prefix"),
+	prefix: SendTemplate.check(
+		Schema.isPattern(PATH_PREFIX, { expected: "one path segment ending in {token}" }),
+	).annotate({
+		description: "One path segment prepended after the request matches the credential scope.",
+	}),
+})
+
+const SEND_DESCRIPTION =
+	"How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+
+export const CredentialSend = Schema.Union([HeaderSend, BasicSend, PathPrefixSend]).annotate({
 	description: SEND_DESCRIPTION,
 })
 export type CredentialSend = typeof CredentialSend.Type
 
-const usesOfToken = (send: CredentialSend): ReadonlyArray<number> =>
-	send.type === "header"
-		? [placeholders(send.value)]
-		: [placeholders(send.username), placeholders(send.password)]
-
 export const sendProblem = (send: CredentialSend): string | undefined => {
+	if (send.type === "path_prefix") {
+		return PATH_PREFIX.test(send.prefix)
+			? undefined
+			: "The path prefix must be one segment ending in {token}."
+	}
 	if (send.type === "header") {
 		const name = send.name.toLowerCase()
 		if (REFUSED_HEADERS.has(name) || name.startsWith("mcp-")) {
 			return `The ${send.name} header cannot carry a credential.`
 		}
 	}
-	const uses = usesOfToken(send)
+	const uses =
+		send.type === "header"
+			? [placeholders(send.value)]
+			: [placeholders(send.username), placeholders(send.password)]
 	if (uses.some((count) => count > 1)) {
 		return `"${TOKEN_PLACEHOLDER}" may appear at most once in each template.`
 	}
@@ -177,15 +191,35 @@ export const credentialBinding = (auth: CredentialAuth): CredentialBinding => ({
 	send: auth.send,
 })
 
-export const tokenProblem = (send: CredentialSend, token: string): string | undefined =>
-	send.type === "basic" && send.username.includes(TOKEN_PLACEHOLDER) && token.includes(":")
-		? "This credential sends its token as the Basic auth username, which cannot contain a colon. Use a token without one, or put the token in the password."
-		: undefined
+export const tokenProblem = (send: CredentialSend, token: string): string | undefined => {
+	if (send.type === "path_prefix" && !/^[A-Za-z0-9:_-]+$/u.test(token)) {
+		return "A path credential token may contain letters, digits, colons, underscores and hyphens."
+	}
+	if (send.type === "basic" && send.username.includes(TOKEN_PLACEHOLDER) && token.includes(":")) {
+		return "This credential sends its token as the Basic auth username, which cannot contain a colon. Use a token without one, or put the token in the password."
+	}
+	return undefined
+}
 
 const filled = (template: string, token: string): string =>
 	template.split(TOKEN_PLACEHOLDER).join(token)
 
+export const sendAddress = (send: CredentialSend, token: string, url: string): string | null => {
+	if (send.type !== "path_prefix") {
+		return url
+	}
+	if (sendProblem(send) !== undefined || tokenProblem(send, token) !== undefined) {
+		return null
+	}
+	const target = new URL(url)
+	target.pathname = filled(send.prefix, token) + target.pathname
+	return target.href
+}
+
 export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<string> => {
+	if (send.type === "path_prefix") {
+		return [token, filled(send.prefix, token)]
+	}
 	if (send.type === "header") {
 		return [token, filled(send.value, token)]
 	}
@@ -196,12 +230,17 @@ export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<
 export const sendHeaders = (
 	send: CredentialSend,
 	token: string,
-): ReadonlyArray<readonly [string, string]> =>
-	send.type === "header"
-		? [[send.name, filled(send.value, token)]]
-		: [
-				[
-					"Authorization",
-					`Basic ${btoa(`${filled(send.username, token)}:${filled(send.password, token)}`)}`,
-				],
-			]
+): ReadonlyArray<readonly [string, string]> => {
+	if (send.type === "path_prefix") {
+		return []
+	}
+	if (send.type === "header") {
+		return [[send.name, filled(send.value, token)]]
+	}
+	return [
+		[
+			"Authorization",
+			`Basic ${btoa(`${filled(send.username, token)}:${filled(send.password, token)}`)}`,
+		],
+	]
+}
