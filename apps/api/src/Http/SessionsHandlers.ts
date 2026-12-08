@@ -73,6 +73,7 @@ import { makeStoreFile } from "../Files/StoreFile.ts"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { checkImageBytes, queuedImagesTooLarge, splitImages, storeImages } from "./MessageImages.ts"
 import { ModelImageSupport } from "./ModelImageSupport.ts"
+import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
@@ -718,6 +719,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const usageRequests = yield* ModelRequest
 		const usageHistory = yield* ModelUsageHistory
 		const harness = yield* Harness
+		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
 			Effect.map(
@@ -1680,6 +1682,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						workspaceId,
 						sessionToolConfiguration(agent, decodeSessionOverrides(current.overrides)).tools,
 					)
+					if (Option.isSome(workspaces) && current.turn > 0) {
+						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
+							Effect.tapError((error) =>
+								Effect.logWarning(
+									"Workspace checkpoint failed before runtime switch",
+									sessionId,
+									error.cause,
+								),
+							),
+							Effect.ignore,
+						)
+					}
 					const receipt = yield* sessions.send(
 						new SelectSessionRuntime({
 							session_id: sessionId,

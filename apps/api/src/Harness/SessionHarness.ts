@@ -533,6 +533,18 @@ export const SessionHarnessLive = boundedHarness(
 			Effect.gen(function* () {
 				if (outcome.ok === true) {
 					yield* record(args, outcome)
+					yield* withRetry(
+						workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }),
+					).pipe(
+						Effect.tapError((error) =>
+							Effect.logWarning(
+								"Workspace checkpoint failed at end of turn",
+								args.session_id,
+								error.cause,
+							),
+						),
+						Effect.ignore,
+					)
 					return outcome.reply
 				}
 				if (outcome.ok === false) {
@@ -1025,15 +1037,21 @@ export const SessionHarnessLive = boundedHarness(
 				)
 			},
 			eraseSession: ({ session_id, generation }) =>
-				Effect.forEach(
+				Effect.all(
 					[
-						conversationName(session_id),
-						...Array.from({ length: generation }, (_, index) =>
-							conversationName(session_id, index + 1),
+						Effect.forEach(
+							[
+								conversationName(session_id),
+								...Array.from({ length: generation }, (_, index) =>
+									conversationName(session_id, index + 1),
+								),
+							],
+							(conversation) => withRetry(executor.eraseConversation(conversation)),
+							{ concurrency: 4, discard: true },
 						),
+						withRetry(workspaces.discardWorkspace(session_id)),
 					],
-					(conversation) => withRetry(executor.eraseConversation(conversation)),
-					{ concurrency: 4, discard: true },
+					{ concurrency: "unbounded", discard: true },
 				).pipe(
 					Effect.tapError((error) =>
 						Effect.logError("Session runtime not erased", session_id, error.cause),
