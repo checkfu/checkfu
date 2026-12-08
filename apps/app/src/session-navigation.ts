@@ -42,6 +42,7 @@ export const sessionPath = (
 export const sessionToolAnchor = (seq: number) => `session-tool-${seq}`
 export const sessionRequestAnchor = (seq: number) => `session-request-${seq}`
 export const sessionHistoryAnchor = (id: string) => `session-history-${id}`
+export const sessionRecordedEventsTriggerId = "session-events"
 
 export const readSessionPosition = (raw: string | undefined): number | undefined => {
 	const position = Number(raw)
