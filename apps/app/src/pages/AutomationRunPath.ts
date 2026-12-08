@@ -84,15 +84,16 @@ export const AutomationRunPathDetails = Html.component({
 				stepSessions.set(step.session_id, label)
 			}
 		}
-		return h.div
-			.attrs(sx(styles.stack))
-			.children(
-				h.section
-					.attr("aria-label", "Workflow path")
-					.children(AutomationRunPath(h, { props: path, onEmit: { Open: (event) => event } })),
-				...Array.from(stepSessions, ([sessionId, step]) =>
-					AutomationRunFiles(h, { key: sessionId, props: { sessionId, step } }),
-				),
-			)
+		return h.div.attrs(sx(styles.stack)).children(
+			h.section
+				.attr("aria-label", "Workflow path")
+				.children(AutomationRunPath(h, { props: path, onEmit: { Open: (event) => event } })),
+			...Array.from(stepSessions, ([sessionId, step]) =>
+				AutomationRunFiles(h, {
+					key: sessionId,
+					props: { sessionId, step, runHref: path.runHref },
+				}),
+			),
+		)
 	},
 })

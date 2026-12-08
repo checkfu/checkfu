@@ -11,9 +11,9 @@ import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
+import { sessionOrigin } from "../session-origin.ts"
 import {
 	readSessionPosition,
-	sessionOrigin,
 	sessionPath,
 	sessionRecordedEventsTriggerId,
 } from "../session-navigation.ts"

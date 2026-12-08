@@ -1,6 +1,4 @@
-import { readAutomationRunNumber } from "./automation-run-path.ts"
 import { hrefWith, withAnchor } from "./effect-ui/Navigation.ts"
-import { returnTo } from "./return-to.ts"
 
 export const sessionPath = (
 	id: string,
@@ -48,31 +46,5 @@ export const readSessionPosition = (raw: string | undefined): number | undefined
 	const position = Number(raw)
 	return raw !== undefined && /^[1-9][0-9]*$/u.test(raw) && Number.isSafeInteger(position)
 		? position
-		: undefined
-}
-
-const runPath =
-	/^\/automations\/[^/?#]+\/runs\/([1-9][0-9]*)(?:\?[^#]*)?(?:#run-step-[1-9][0-9]*)?$/u
-
-export const sessionOrigin = (from: string | undefined, sessionId?: string) => {
-	const href = returnTo(from)
-	const historyLink = (href: string) =>
-		sessionId === undefined ? href : withAnchor(href, sessionHistoryAnchor(sessionId))
-	if (href === "/sessions" || href?.startsWith("/sessions?") === true) {
-		return { href: historyLink(href), label: "Sessions" }
-	}
-	if (href === "/files" || href?.startsWith("/files?") === true) {
-		return { href, label: "Files" }
-	}
-	if (href === undefined) {
-		return undefined
-	}
-	const agentSearch = /^\/agents\/[^/?#]+\?([^#]+)$/u.exec(href)?.[1]
-	if (agentSearch !== undefined && new URLSearchParams(agentSearch).get("view") === "sessions") {
-		return { href: historyLink(href), label: "Agent sessions" }
-	}
-	const match = runPath.exec(href)?.[1]
-	return match !== undefined && readAutomationRunNumber(match) !== undefined
-		? { href, label: `Run #${match}` }
 		: undefined
 }

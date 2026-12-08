@@ -800,6 +800,7 @@ export const AutomationRun = Html.component({
 											key: run.session_id,
 											props: {
 												sessionId: run.session_id,
+												runHref: runHref(run.run),
 												expectCapture: capturesOutputs(run.first_turn?.stop_reason),
 											},
 											fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
