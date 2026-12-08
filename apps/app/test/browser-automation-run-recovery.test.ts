@@ -11,7 +11,7 @@ import {
 	TEST_API_KEY as WORKFLOW_API_KEY,
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
-import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -57,6 +57,7 @@ it.skipIf(!required && !chrome)(
 							apiKey: WORKFLOW_API_KEY,
 							fetch: apiFetch,
 						})
+						const releaseSource = Promise.withResolvers<void>()
 						try {
 							const automation = await checkfu.automations.create({
 								name: "Check publishing status",
@@ -83,13 +84,37 @@ it.skipIf(!required && !chrome)(
 								start: "new",
 								nodes: { new: { type: "end", result: "New workflow" } },
 							})
+							const sourcePath = `/automations/${automation.id}/runs/${first.run}`
+							let sourceRequested = false
+							let recoveryAccepted = false
+							const dashboardFetch: typeof fetch = async (input, init) => {
+								const request = new Request(input, init)
+								const { pathname } = new URL(request.url)
+								if (
+									recoveryAccepted &&
+									request.method === "GET" &&
+									pathname === `/v1${sourcePath}`
+								) {
+									sourceRequested = true
+									await releaseSource.promise
+								}
+								const response = await apiFetch(request)
+								if (
+									request.method === "POST" &&
+									pathname === `/v1/automation_runs/${first.id}/recover` &&
+									response.ok
+								) {
+									recoveryAccepted = true
+								}
+								return response
+							}
 							await withDashboard(
-								apiFetch,
+								dashboardFetch,
 								(origin) =>
 									withChrome(chrome, async (browser) => {
 										const page = connectionControls(browser)
 										await browser.send("Page.navigate", {
-											url: `${origin}/automations/${automation.id}/runs/${first.run}`,
+											url: origin + sourcePath,
 										})
 										await enterDashboardKey(browser, WORKFLOW_API_KEY)
 										await page.click("Sign in")
@@ -97,17 +122,31 @@ it.skipIf(!required && !chrome)(
 										await page.text("Publication ready")
 										await page.text("Recovered from")
 										await page.click(`Run ${first.run}`, "a")
-										await page.text("The server returned HTTP 503.")
+										await page.text(`Run #${first.run}`)
+										await until(() => sourceRequested, "a fresh read of the original run")
 										expect(
 											await browser.evaluate<boolean>(
-												`[...document.querySelectorAll('button')].every(button => !button.textContent.includes('Resume from check'))`,
+												`[...document.querySelectorAll('button')].some(button => !button.disabled && button.textContent.includes('Resume from check'))`,
 											),
-										).toBe(true)
+										).toBe(false)
+										releaseSource.resolve()
+										await page.text("The server returned HTTP 503.")
+										await until(
+											() =>
+												browser.evaluate<boolean>(
+													`[...document.querySelectorAll('button')].every(button => !button.textContent.includes('Resume from check'))`,
+												),
+											"the refreshed original run no longer offers recovery",
+										)
 									}),
 								WORKFLOW_API_KEY,
 							)
+							expect(
+								(await checkfu.automationRuns.retrieve(first.id)).recoverable_step,
+							).toBeUndefined()
 							expect(calls).toBe(2)
 						} finally {
+							releaseSource.resolve()
 							await checkfu.close()
 						}
 					})
