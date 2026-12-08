@@ -16,6 +16,7 @@ import {
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
 	MemoryPath,
 } from "@checkfu/sdk/Schemas"
@@ -440,8 +441,12 @@ const argumentTemplates = (value: Json): ReadonlyArray<string> => {
 }
 
 type EachNode = Extract<AutomationNode, { readonly type: "each" }>
+type TransformNode = Extract<AutomationNode, { readonly type: "transform" }>
 type ActionNode = EachNode["do"]
 type ResourceNode = AutomationResourceNode | AutomationResourceAction
+
+const conditionComparisons = (condition: AutomationCondition) =>
+	"all" in condition ? condition.all : condition.any
 
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	if (node.type === "wait" || node.type === "code") {
@@ -459,6 +464,14 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	}
 	if (node.type === "each") {
 		return [node.items, ...templatesOf(node.do)]
+	}
+	if (node.type === "transform") {
+		return [
+			node.items,
+			...(node.operation.type === "map"
+				? argumentTemplates(node.operation.fields)
+				: conditionComparisons(node.operation.where).map(({ value }) => value)),
+		]
 	}
 	if (node.type === "model") {
 		return [node.prompt]
@@ -513,16 +526,19 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	return node.type === "decide"
 		? [node.input]
 		: node.cases.flatMap(({ when }) =>
-				("all" in when ? when.all : when.any).map((comparison) => comparison.value),
+				conditionComparisons(when).map((comparison) => comparison.value),
 			)
 }
 
 const comparisonProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
-	if (node.type !== "if") {
-		return []
-	}
-	return node.cases.flatMap(({ when }) =>
-		("all" in when ? when.all : when.any).flatMap((comparison) => {
+	const conditions =
+		node.type === "if"
+			? node.cases.map(({ when }) => when)
+			: node.type === "transform" && node.operation.type === "filter"
+				? [node.operation.where]
+				: []
+	return conditions.flatMap((condition) =>
+		conditionComparisons(condition).flatMap((comparison) => {
 			if (comparison.op === "exists") {
 				return comparison.to === undefined ? [] : [`${id}: exists takes no "to" value.`]
 			}
@@ -690,6 +706,23 @@ const eachProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 		return [`${id}: run each child with a concurrency of 1.`]
 	}
 	return [...httpProblems(id, node.do), ...resourceProblems(id, node.do)]
+}
+
+const transformProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	if (node.type !== "transform") {
+		return []
+	}
+	const problems = isWorkflowListReference(node.items)
+		? []
+		: [`${id}: items must be a single reference to a list.`]
+	if (node.operation.type === "map") {
+		for (const [field, value] of Object.entries(node.operation.fields)) {
+			if (typeof value === "string" && value.includes(OPEN) && !isWorkflowListReference(value)) {
+				problems.push(`${id}: mapped field "${field}" needs a literal or a single reference.`)
+			}
+		}
+	}
+	return problems
 }
 
 const scriptProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
@@ -893,6 +926,7 @@ export const graphProblems = (
 			...decideProblems(id, node),
 			...httpProblems(id, node),
 			...eachProblems(id, node),
+			...transformProblems(id, node),
 			...connectionProblems(id, node, graph.connections),
 			...(node.type === "model" &&
 			node.output_schema !== undefined &&
@@ -1250,6 +1284,45 @@ const mapArgument = (value: Json, render: (text: string) => Json): Json => {
 
 const mapArguments = (args: Schema.JsonObject, render: (text: string) => Json): Schema.JsonObject =>
 	Object.fromEntries(Object.entries(args).map(([key, value]) => [key, mapArgument(value, render)]))
+
+const transformItems = (
+	node: TransformNode,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	outputLimit: number,
+): Result.Result<ReadonlyArray<Json>, WorkflowActionFailure> => {
+	const items = resolveTemplate(node.items, context, steps)
+	if (!isList(items) || items.length > MAX_AUTOMATION_EACH_ITEMS) {
+		return Result.fail({
+			error_type: "workflow_transform_items_invalid",
+			message: `The items reference must resolve to a list of at most ${MAX_AUTOMATION_EACH_ITEMS} items.`,
+			unrecoverable: false,
+		})
+	}
+	const { operation } = node
+	const output: Array<Json> = []
+	let bytes = 2
+	for (const [index, item] of items.entries()) {
+		const delivery = { ...context, index, item }
+		if (operation.type === "filter" && !conditionHolds(operation.where, delivery, steps)) {
+			continue
+		}
+		const value =
+			operation.type === "map"
+				? mapArguments(operation.fields, (text) => resolveTemplate(text, delivery, steps, true))
+				: item
+		bytes += utf8.encode(JSON.stringify(value)).byteLength + (output.length === 0 ? 0 : 1)
+		if (bytes > outputLimit) {
+			return Result.fail({
+				error_type: "workflow_transform_output_too_large",
+				message: `The transformed list exceeds ${outputLimit} bytes.`,
+				unrecoverable: false,
+			})
+		}
+		output.push(value)
+	}
+	return Result.succeed(output)
+}
 
 type DecisionRequest = Pick<
 	Extract<AutomationNode, { readonly type: "decide" }>,
@@ -2033,6 +2106,46 @@ export const walkGraph = <R>(
 				continue
 			}
 
+			if (node.type === "transform") {
+				const store = effects?.storeOutput
+				const transformed = transformItems(
+					node,
+					context(),
+					inputs,
+					store === undefined
+						? LEGACY_AUTOMATION_EACH_OUTPUT_BYTES
+						: MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+				)
+				const result = yield* Effect.fromResult(transformed).pipe(
+					Effect.flatMap((output) =>
+						Effect.map(
+							store?.(activity, output) ?? Effect.undefined,
+							(stored_output): WorkflowActionResult => ({
+								output,
+								...(stored_output === undefined ? {} : { stored_output }),
+							}),
+						),
+					),
+					Effect.result,
+				)
+				if (Result.isSuccess(result)) {
+					yield* appendOutput({ node: id, type: "transform", exit: "out" }, result.success)
+					at = node.then.out
+				} else {
+					const failure = result.failure
+					yield* append({
+						node: id,
+						type: "transform",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
+					if (node.then.error === null) {
+						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+					}
+					at = node.then.error
+				}
+				continue
+			}
 			if (node.type === "each") {
 				const items = resolveTemplate(node.items, context(), inputs)
 				let toolCalls = 0

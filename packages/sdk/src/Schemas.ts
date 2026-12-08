@@ -1596,6 +1596,7 @@ export const MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES = 256 * 1024
 export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
+export const MAX_AUTOMATION_TRANSFORM_FIELDS = 16
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
 export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
@@ -2765,6 +2766,32 @@ export const AutomationParallelNode = Schema.Struct({
 	description: "Start the named child workflows concurrently, then join their outcomes.",
 })
 
+const AutomationTransformValue = Schema.Union([
+	AutomationTemplate,
+	Schema.Finite,
+	Schema.Boolean,
+	Schema.Null,
+])
+
+export const AutomationTransformNode = Schema.Struct({
+	type: Schema.Literal("transform"),
+	items: AutomationTemplate,
+	operation: Schema.Union([
+		Schema.Struct({
+			type: Schema.Literal("map"),
+			fields: Schema.Record(AutomationNodeId, AutomationTransformValue).check(
+				Schema.isMinProperties(1),
+				Schema.isMaxProperties(MAX_AUTOMATION_TRANSFORM_FIELDS),
+			),
+		}),
+		Schema.Struct({ type: Schema.Literal("filter"), where: AutomationCondition }),
+	]),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({
+	identifier: "AutomationTransformNode",
+	description: "Map fields or filter items in an input list without running a model or an action.",
+})
+
 const AutomationEachNode = Schema.Struct({
 	type: Schema.Literal("each"),
 	items: AutomationTemplate,
@@ -2794,6 +2821,7 @@ export const AutomationNode = Schema.Union([
 	AutomationToolNode,
 	AutomationCodeNode,
 	AutomationEachNode,
+	AutomationTransformNode,
 	...AutomationResourceNode.members,
 	AutomationChildNode,
 	AutomationParallelNode,

@@ -614,6 +614,79 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"keeps typed transform output in R2 and feeds it to the next deterministic step",
+		{ timeout: 80_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const graph = {
+				start: "map",
+				nodes: {
+					map: {
+						type: "transform",
+						items: "{{trigger.body.items}}",
+						operation: {
+							type: "map",
+							fields: { id: "{{trigger.item.id}}", text: "{{trigger.item.text}}" },
+						},
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "Item {{nodes.map.output.0.id}}" },
+				},
+			} satisfies WorkflowGraph
+			const items = [{ id: 42, text: "x".repeat(8192) }]
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { body: { items } } },
+					signal,
+				}),
+			).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "completed",
+					result: "Item 42",
+					steps: [{ output: items }, { node: "done" }],
+				},
+			})
+			const id = await createWorkflow({ name: "Prepare typed items", ...graph }, signal)
+			const queued = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { items } },
+					signal,
+				},
+			)
+			expect(queued.status).toBe(201)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			await expect
+				.poll(() => apiJson<typeof AutomationRunResource.Encoded>(path, { signal }), {
+					timeout: 20_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "Item 42",
+						session_id: null,
+						steps: [
+							{
+								node: "map",
+								type: "transform",
+								exit: "out",
+								stored_output: { sha256: sha256Hex(JSON.stringify(items)) },
+							},
+							{ node: "done" },
+						],
+					},
+				})
+			expect(await apiJson(`${path}/steps/1/output`, { signal })).toMatchObject({
+				status: 200,
+				body: { output: items },
+			})
+		},
+	)
+
+	it(
 		"passes a stored 100 KiB script result to the next step",
 		{ timeout: 80_000, tags: ["acceptance"] },
 		async ({ signal }) => {

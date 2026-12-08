@@ -58,6 +58,7 @@ import {
 	approvalPaths,
 	childPaths,
 	parallelPaths,
+	transformPaths,
 	eachPaths,
 	automationWorkflowMap,
 	focusWorkflowCard,
@@ -167,6 +168,13 @@ import {
 	emptyEachDraft,
 	workflowEachFields,
 } from "./WorkflowEachEditor.ts"
+import {
+	emptyTransformDraft,
+	TransformDraft,
+	transformDraftOf,
+	transformNodeOf,
+	workflowTransformFields,
+} from "./WorkflowTransformEditor.ts"
 import {
 	emptyResourceDraft,
 	isResourceNode,
@@ -291,12 +299,21 @@ const ConfiguredStepDraft = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("run"), value: ChildDraft }),
 	Schema.Struct({ kind: Schema.Literal("parallel"), value: ParallelDraft }),
 	Schema.Struct({ kind: Schema.Literal("each"), value: EachDraft }),
+	Schema.Struct({ kind: Schema.Literal("transform"), value: TransformDraft }),
 	Schema.Struct({ kind: Schema.Literal("model"), value: ModelDraft }),
 	Schema.Struct({ kind: Schema.Literal("resource"), value: ResourceDraft }),
 ])
 type ConfiguredStepDraft = typeof ConfiguredStepDraft.Type
 function initialStepDraft(
-	kind: "mcp" | "openapi" | "run" | "parallel" | "each" | "model" | typeof ResourceDraft.Type.kind,
+	kind:
+		| "mcp"
+		| "openapi"
+		| "run"
+		| "parallel"
+		| "each"
+		| "transform"
+		| "model"
+		| typeof ResourceDraft.Type.kind,
 ): ConfiguredStepDraft {
 	if (isResourceStepKind(kind)) {
 		return { kind: "resource", value: emptyResourceDraft(kind) }
@@ -314,6 +331,8 @@ function initialStepDraft(
 			return { kind, value: emptyParallelDraft }
 		case "each":
 			return { kind, value: emptyEachDraft }
+		case "transform":
+			return { kind, value: emptyTransformDraft }
 	}
 }
 function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
@@ -330,6 +349,8 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 			return parallelNodeOf(draft.value, parent)
 		case "each":
 			return eachNodeOf(draft.value, parent)
+		case "transform":
+			return transformNodeOf(draft.value)
 		case "resource":
 			return resourceNodeOf(draft.value)
 	}
@@ -705,7 +726,7 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 	return options.find((option) => option.value === selected)
 }
 
-const triggerFields = (root: Schema.Json) => {
+const triggerFields = (root: Schema.Json, prefix = "trigger.body") => {
 	const fields: Array<WorkflowSampleField> = []
 	const add = (path: string, value: Schema.Json, depth: number) => {
 		if (fields.length >= 60) {
@@ -721,9 +742,12 @@ const triggerFields = (root: Schema.Json) => {
 			}
 		}
 	}
-	add("trigger.body", root, 0)
+	add(prefix, root, 0)
 	return fields
 }
+
+const isSampleList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> =>
+	Array.isArray(value)
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 const decodeStepSamples = Schema.decodeUnknownSync(Schema.fromJsonString(AutomationStepSamples))
@@ -879,6 +903,7 @@ function conditionComparison(
 	fields: ReadonlyArray<string>,
 	busy: boolean,
 	update: (comparison: AutomationComparison) => Message,
+	fieldLabel = "Trigger field",
 ) {
 	const setValue = (value: string) => update({ ...comparison, value })
 	return [
@@ -905,7 +930,7 @@ function conditionComparison(
 			: triggerFieldPicker(
 					h,
 					`workflow-${id}-field`,
-					"Trigger field",
+					fieldLabel,
 					fields,
 					busy,
 					setValue,
@@ -1926,7 +1951,8 @@ const AutomationWorkflow = Html.component({
 						? undefined
 						: (next.type === "run" && previous.type === "run") ||
 							  (next.type === "model" && previous.type === "model") ||
-							  (next.type === "each" && previous.type === "each")
+							  (next.type === "each" && previous.type === "each") ||
+							  (next.type === "transform" && previous.type === "transform")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
 								? { ...previous, ...next, then: previous.then }
@@ -2518,6 +2544,7 @@ const AutomationWorkflow = Html.component({
 				model.stepInsertKind === "openapi" ||
 				model.stepInsertKind === "model" ||
 				model.stepInsertKind === "each" ||
+				model.stepInsertKind === "transform" ||
 				model.stepInsertKind === "run" ||
 				model.stepInsertKind === "parallel" ||
 				isResourceStepKind(model.stepInsertKind)
@@ -2591,6 +2618,89 @@ const AutomationWorkflow = Html.component({
 						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
 						)
+					case "transform": {
+						const { value } = draft
+						const lists = sampleFields.filter(({ value }) => isSampleList(value))
+						const list = lists.find(({ path }) => value.items.slice(2, -2).trim() === path)?.value
+						const first = list !== undefined && isSampleList(list) ? list[0] : undefined
+						const itemPaths = [
+							...(first === undefined
+								? ["trigger.item"]
+								: triggerFields(first, "trigger.item").map(({ path }) => path)),
+							"trigger.index",
+						]
+						const edit = (value: typeof TransformDraft.Type) =>
+							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "transform", value } })
+						return [
+							...workflowTransformFields(
+								h,
+								field,
+								value,
+								lists.map(({ path }) => path),
+								itemPaths,
+								model.busy,
+								edit,
+							),
+							value.mode === "map"
+								? null
+								: h.div.attrs(sx(ui.body)).children(
+										Field(h, { id: `${field}-match`, label: "Keep an item when" }, (attrs) => [
+											Select(h)
+												.attrs(attrs)
+												.value(value.match)
+												.disabled(model.busy)
+												.on("change", ({ value: match }) =>
+													edit({ ...value, match: match === "any" ? "any" : "all" }),
+												)
+												.children(
+													h.option.attr("value", "all").children("All comparisons match"),
+													h.option.attr("value", "any").children("Any comparison matches"),
+												),
+										]),
+										...value.comparisons.map((comparison, index) =>
+											h.div
+												.key(String(index))
+												.attrs(sx(ui.body))
+												.children(
+													...conditionComparison(
+														h,
+														`${fieldId}-filter-${index + 1}`,
+														comparison,
+														itemPaths,
+														model.busy,
+														(next) =>
+															edit({
+																...value,
+																comparisons: value.comparisons.map((current, at) =>
+																	index === at ? next : current,
+																),
+															}),
+														"Item field",
+													),
+													button(
+														"Remove comparison",
+														edit({
+															...value,
+															comparisons: value.comparisons.filter((_, at) => at !== index),
+														}),
+														model.busy || value.comparisons.length === 1,
+													),
+												),
+										),
+										button(
+											"Add comparison",
+											edit({
+												...value,
+												comparisons: [
+													...value.comparisons,
+													{ value: "{{trigger.item}}", op: "exists" },
+												],
+											}),
+											model.busy || value.comparisons.length >= MAX_AUTOMATION_CONDITIONS,
+										),
+									),
+						]
+					}
 					case "resource":
 						return workflowResourceFields(h, field, draft.value, model.busy, (value) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "resource", value } }),
@@ -2831,26 +2941,27 @@ const AutomationWorkflow = Html.component({
 							),
 					]
 				}
-				if (node.type === "model") {
+				if (node.type === "model" || node.type === "transform") {
 					const targets = forwardDestinations(graph, id)
+					const draft =
+						node.type === "model"
+							? { kind: "model" as const, value: modelDraftOf(node) }
+							: { kind: "transform" as const, value: transformDraftOf(node) }
 					return [
-						...editConfiguredStep(
-							id,
-							id,
-							model.configuredDrafts[id] ?? { kind: "model", value: modelDraftOf(node) },
-						),
-						...modelPaths.map(([exit, label, endLabel]) =>
-							workflowDestination(
-								h,
-								`${id}-${exit}`,
-								label,
-								node.then[exit],
-								targets,
-								model.busy,
-								(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
-								false,
-								endLabel,
-							),
+						...editConfiguredStep(id, id, model.configuredDrafts[id] ?? draft),
+						...(node.type === "model" ? modelPaths : transformPaths).map(
+							([exit, label, endLabel]) =>
+								workflowDestination(
+									h,
+									`${id}-${exit}`,
+									label,
+									node.then[exit],
+									targets,
+									model.busy,
+									(next) => Message.Replace({ id, node: replaceWorkflowExit(node, exit, next) }),
+									false,
+									endLabel,
+								),
 						),
 					]
 				}

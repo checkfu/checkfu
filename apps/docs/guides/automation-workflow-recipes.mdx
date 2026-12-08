@@ -312,3 +312,36 @@ nodes:
     type: end
     result: Sent the follow-up message.
 ```
+
+## Select and map records
+
+Send a manual run with an `entries` list. This workflow keeps entries whose `ready` field is `true`, then maps their IDs and labels. The result contains those fields in their original order. Both steps run without a model.
+
+```yaml
+name: Select and map ready entries
+start: select
+nodes:
+  select:
+    type: transform
+    items: "{{trigger.body.entries}}"
+    operation:
+      type: filter
+      where:
+        all:
+          - value: "{{trigger.item.ready}}"
+            op: equals
+            to: true
+    then: { out: map, error: null }
+  map:
+    type: transform
+    items: "{{nodes.select.output}}"
+    operation:
+      type: map
+      fields:
+        id: "{{trigger.item.id}}"
+        labels: "{{trigger.item.labels}}"
+    then: { out: done, error: null }
+  done:
+    type: end
+    result: "{{nodes.map.output}}"
+```

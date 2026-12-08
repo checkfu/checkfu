@@ -12,6 +12,7 @@ import {
 	toolPaths,
 	modelPaths,
 	parallelPaths,
+	transformPaths,
 	scriptPaths,
 	waitExitLabel,
 	workflowNamedExits,
@@ -41,6 +42,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"mcp",
 	"openapi",
 	"each",
+	"transform",
 	"run",
 	"parallel",
 	...ResourceStepKind.literals,
@@ -56,6 +58,7 @@ type ConfiguredNode = Extract<
 			| "run"
 			| "parallel"
 			| "each"
+			| "transform"
 			| "model"
 			| "memory"
 			| "file"
@@ -79,6 +82,7 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	mcp: "MCP tool",
 	openapi: "OpenAPI operation",
 	each: "For each",
+	transform: "Transform items",
 	run: "Run automation",
 	parallel: "Run in parallel",
 	...resourceStepLabels,
@@ -182,6 +186,9 @@ function exitLabel(node: Node, exit: string) {
 	}
 	if (node.type === "each") {
 		return eachPaths.find(([key]) => key === exit)?.[1] ?? exit
+	}
+	if (node.type === "transform") {
+		return transformPaths.find(([key]) => key === exit)?.[1] ?? exit
 	}
 	if (node.type === "wait" && (exit === "out" || exit === "timed_out")) {
 		return waitExitLabel(node, exit)
@@ -402,6 +409,7 @@ function stepForRoute(
 		case "parallel":
 		case "run":
 		case "each":
+		case "transform":
 			return configured?.type !== kind
 				? undefined
 				: { ...configured, then: { out: target, error: null } }
