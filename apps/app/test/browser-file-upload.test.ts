@@ -54,6 +54,36 @@ const renewAttachmentSignIn = async ({
 	)
 }
 
+const interruptedWorkspaceReads = (forward: typeof fetch) => {
+	const statuses = new Map<string, number>()
+	let expired = false
+	return {
+		expire(agentId: string, environmentId: string) {
+			statuses.set(`/v1/agents/${agentId}`, 0)
+			statuses.set(`/v1/environments/${environmentId}`, 0)
+			expired = true
+		},
+		renew() {
+			expired = false
+		},
+		saw(status: number) {
+			return statuses.size === 2 && [...statuses.values()].every((value) => value === status)
+		},
+		async fetch(request: Request) {
+			const pathname = new URL(request.url).pathname
+			if (request.method !== "GET" || !statuses.has(pathname)) {
+				return forward(request)
+			}
+			if (expired) {
+				request.headers.delete("authorization")
+			}
+			const response = await forward(request)
+			statuses.set(pathname, response.status)
+			return response
+		},
+	}
+}
+
 it.skipIf(!required && !chrome)(
 	"keeps new and edited Automation drafts through attachment sign-in",
 	{ timeout: 75_000, tags: ["acceptance"] },
@@ -82,10 +112,12 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						const uploads: Array<{ key: string | null; status: number }> = []
+						const workspaceReads = interruptedWorkspaceReads(apiFetch)
 						const forward: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
-							const response = await apiFetch(request)
-							if (request.method === "POST" && new URL(request.url).pathname === "/v1/files") {
+							const pathname = new URL(request.url).pathname
+							const response = await workspaceReads.fetch(request)
+							if (request.method === "POST" && pathname === "/v1/files") {
 								uploads.push({
 									key: request.headers.get("idempotency-key"),
 									status: response.status,
@@ -94,8 +126,11 @@ it.skipIf(!required && !chrome)(
 							return response
 						}
 						try {
-							await owner.agents.create({ name: "Notes reviewer", model: "fixture" })
-							await owner.environments.create({ name: "Reading group" })
+							const reviewer = await owner.agents.create({
+								name: "Notes reviewer",
+								model: "fixture",
+							})
+							const readingGroup = await owner.environments.create({ name: "Reading group" })
 							const name = "Review reading list"
 							const task = "Summarize the attached reading list.\nKeep the titles in order."
 							await withDashboard(forward, (origin) =>
@@ -220,7 +255,12 @@ it.skipIf(!required && !chrome)(
 										() => evaluate<boolean>(`location.pathname === ${JSON.stringify(location)}`),
 										"the saved Automation opened in the dashboard",
 									)
+									workspaceReads.expire(reviewer.id, readingGroup.id)
 									await click("Edit")
+									await until(
+										() => workspaceReads.saw(401),
+										"the saved Agent and Environment reads are refused while signed out",
+									)
 									await until(
 										() =>
 											evaluate<boolean>(`(() => {
@@ -236,6 +276,7 @@ it.skipIf(!required && !chrome)(
 									await send("Input.insertText", { text: editedTask })
 									await send("Network.clearBrowserCookies")
 									await pickAttachment(followUpPath)
+									workspaceReads.renew()
 									await renewAttachmentSignIn(browser)
 									expect(await evaluate<string>("location.pathname")).toBe(location)
 									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
@@ -251,6 +292,10 @@ it.skipIf(!required && !chrome)(
 												`document.body.innerText.includes(${JSON.stringify(followUp + " · read-only")})`,
 											),
 										"the additional File in the edited Automation",
+									)
+									await until(
+										() => workspaceReads.saw(200),
+										"the saved Agent and Environment are rechecked after sign-in",
 									)
 									await click("Save")
 									const updated = await until(async () => {
@@ -1537,11 +1582,11 @@ it.skipIf(!required && !chrome)(
 						const uploadStatuses: Array<number> = []
 						const sessionKeys: Array<string | null> = []
 						const uploadedIds: Array<string> = []
+						const workspaceReads = interruptedWorkspaceReads(apiFetch)
 						let loseReply = true
 						let loseSessionReply = true
 						const interrupted: typeof globalThis.fetch = async (input, init) => {
-							const request =
-								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const request = new Request(input, init)
 							const upload =
 								request.method === "POST" && new URL(request.url).pathname === "/v1/files"
 							const createSession =
@@ -1552,7 +1597,7 @@ it.skipIf(!required && !chrome)(
 							if (createSession) {
 								sessionKeys.push(request.headers.get("idempotency-key"))
 							}
-							const response = await apiFetch(input, init)
+							const response = await workspaceReads.fetch(request)
 							if (upload) {
 								uploadStatuses.push(response.status)
 								if (response.ok) {
@@ -1579,8 +1624,12 @@ it.skipIf(!required && !chrome)(
 							fetch: apiFetch,
 						})
 						try {
-							await owner.agents.create({ name: "Code reviewer", model: "fixture" })
-							await owner.environments.create({ name: "Workspace" })
+							const reviewer = await owner.agents.create({
+								name: "Code reviewer",
+								model: "fixture",
+							})
+							const environment = await owner.environments.create({ name: "Workspace" })
+							workspaceReads.expire(reviewer.id, environment.id)
 							await withDashboard(interrupted, (origin) =>
 								withChrome(chrome, async ({ send, evaluate, onEvent }) => {
 									const contains = (value: string) =>
@@ -1599,7 +1648,9 @@ it.skipIf(!required && !chrome)(
 												),
 											label,
 										)
-									await send("Page.navigate", { url: origin + "/sessions/new" })
+									await send("Page.navigate", {
+										url: origin + "/sessions/new?environment=" + environment.id,
+									})
 									await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 									await click("Sign in")
 									await contains("New session")
@@ -1676,6 +1727,11 @@ it.skipIf(!required && !chrome)(
 												),
 											).toBe(401)
 											await click("Retry attachment")
+											await until(
+												() => workspaceReads.saw(401),
+												"the selected Session Agent and Environment reads are refused while signed out",
+											)
+											workspaceReads.renew()
 											await renewAttachmentSignIn({ evaluate, send })
 											expect(await evaluate<string>("location.pathname")).toBe("/sessions/new")
 											expect(await evaluate<number>("performance.timeOrigin")).toBe(
@@ -1689,6 +1745,12 @@ it.skipIf(!required && !chrome)(
 											await pressEnter(send)
 										}
 										await contains(input.name + " · read-only")
+										if (input === inputs[0]) {
+											await until(
+												() => workspaceReads.saw(200),
+												"the selected Session Agent and Environment are rechecked after sign-in",
+											)
+										}
 									}
 									await send("Page.setInterceptFileChooserDialog", { enabled: false })
 									await contains("Choose File paths that are neither equal nor inside one another.")

@@ -450,6 +450,10 @@ const checkedEnvironment = (model: Model, props: Props) => {
 		? id
 		: undefined
 }
+const reloadAgent = (id: string, version?: number) => [
+	RefreshAgent.make({ id }),
+	...(version === undefined ? [] : [RefreshAgent.make({ id, version })]),
+]
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const revisionOf = (model: Model, props: Props) =>
@@ -963,9 +967,7 @@ const SessionForm = Html.component({
 				$.run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			RetryAgent: ($) => {
 				const key = selectedAgentKey($.model, $.props)
-				return key === undefined
-					? $.model
-					: $.run(RefreshAgent.make(key), RefreshAgent.make({ id: key.id }))
+				return key === undefined ? $.model : $.run(...reloadAgent(key.id, key.version))
 			},
 			RetryEnvironment: ($) => {
 				const id = checkedEnvironment($.model, $.props)
@@ -996,10 +998,18 @@ const SessionForm = Html.component({
 				}),
 			AttachmentSignInRequired: ($, { key }) =>
 				$.evolve({ attachmentRecovery: { key, phase: "sign-in" } }),
-			AttachmentAuthenticated: ($) =>
-				$.evolve({
+			AttachmentAuthenticated: ($) => {
+				const agent = selectedAgentKey($.model, $.props)
+				const environment = checkedEnvironment($.model, $.props)
+				return $.evolve({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "ready"),
-				}),
+				}).run(
+					ReloadWorkspaceItems.make({ kind: "agents" }),
+					ReloadWorkspaceItems.make({ kind: "environments" }),
+					...(agent === undefined ? [] : reloadAgent(agent.id, agent.version)),
+					...(environment === undefined ? [] : [reloadEnvironment(environment)]),
+				)
+			},
 			DismissAttachmentSignIn: ($) =>
 				$.evolve({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
