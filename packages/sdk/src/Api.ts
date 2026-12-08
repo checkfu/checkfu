@@ -1938,6 +1938,29 @@ export const AutomationResource = Schema.Struct({
 })
 export type Automation = typeof AutomationResource.Type
 
+export const AutomationVersionResource = Schema.Struct({
+	...Struct.pick(AutomationResource.fields, [
+		"name",
+		"description",
+		"agent",
+		"environment_id",
+		"initial_events",
+		"schedule",
+		"start",
+		"nodes",
+		"connections",
+		"platform_triggers",
+		"polling",
+		"created_at",
+	]),
+	...AutomationSessionInputs.fields,
+	approvals: AutomationApprovals,
+	type: Schema.Literal("automation_version"),
+	automation_id: AutomationId,
+	revision: PositiveInt,
+}).annotate({ identifier: "AutomationVersionResource" })
+export type AutomationVersion = typeof AutomationVersionResource.Type
+
 export const AutomationRunFirstTurn = Schema.Struct({
 	status: AutomationRunFirstTurnStatus,
 	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
@@ -2912,6 +2935,7 @@ const ArchiveVersionFromString = positiveIntegerFromString(
 const ArchiveRevisionFromString = positiveIntegerFromString(
 	"Expected revision. The archive is refused if the automation changed.",
 )
+const AutomationRevisionFromString = positiveIntegerFromString("Published Automation revision")
 
 const resourceListQuery = {
 	page: Schema.optionalKey(ResourceListCursor),
@@ -4833,6 +4857,24 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "get" },
 				"x-checkfu-mcp": { name: "automations_getAutomation" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getVersion", "/v1/automations/:automation_id/versions/:revision", {
+			params: { ...automationParams, revision: AutomationRevisionFromString },
+			success: AutomationVersionResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve an Automation version")
+			.annotate(
+				OpenApi.Description,
+				"Read the immutable workflow definition at a published revision.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "retrieveVersion",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getVersion" },
+				"x-checkfu-mcp": { name: "automations_getAutomationVersion", readOnly: true },
 			}),
 	)
 	.add(

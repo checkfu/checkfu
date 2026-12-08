@@ -661,6 +661,48 @@ it("returns resolved tool arguments from Preview without admitting a run", () =>
 		}),
 	))
 
+it("retrieves immutable workflow definitions by revision after a live edit", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Publish changes",
+				start: "done",
+				nodes: { done: { type: "end", result: "first version" } },
+			})
+			expect(saved.status).toBe(201)
+			const path = `/v1/automations/${saved.body.id}`
+			const updated = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				name: "Publish an update",
+				start: "updated",
+				nodes: { updated: { type: "end", result: "second version" } },
+			})
+			expect(updated.status).toBe(200)
+			expect(updated.body.revision).toBe(2)
+
+			const first = yield* call(apiFetch, "GET", `${path}/versions/1`)
+			expect(first.status).toBe(200)
+			expect(first.body).toMatchObject({
+				type: "automation_version",
+				automation_id: saved.body.id,
+				revision: 1,
+				name: "Publish changes",
+				start: "done",
+				nodes: { done: { type: "end", result: "first version" } },
+				initial_events: null,
+			})
+			const second = yield* call(apiFetch, "GET", `${path}/versions/2`)
+			expect(second.status).toBe(200)
+			expect(second.body).toMatchObject({
+				revision: 2,
+				name: "Publish an update",
+				start: "updated",
+				nodes: { updated: { type: "end", result: "second version" } },
+			})
+			const missing = yield* call(apiFetch, "GET", `${path}/versions/3`)
+			expect(missing.status).toBe(404)
+		}),
+	))
+
 it("clears workflow defaults and removes the Automation from the default Agent filter", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

@@ -58,6 +58,11 @@ import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
 import {
+	AutomationVersionView,
+	automationVersionKey,
+} from "@checkfu/domain/Automation/AutomationVersionView.view"
+import type { AutomationVersionSnapshot } from "@checkfu/domain/Automation/AutomationVersionView.view"
+import {
 	decodeAutomationPolling,
 	encodeAutomationPolling,
 } from "@checkfu/domain/Automation/Polling"
@@ -171,6 +176,7 @@ import type {
 	Automation as AutomationResource,
 	AutomationRun,
 	AutomationRunFirstTurn,
+	AutomationVersion,
 	CreateAutomationBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
@@ -289,6 +295,31 @@ const automationResource = (
 			snapshot.status === "active"
 				? firingsAhead(upcoming, now).map((at) => DateTime.makeUnsafe(at))
 				: [],
+	}
+}
+
+const automationVersionResource = (snapshot: AutomationVersionSnapshot): AutomationVersion => {
+	const poll = decodeAutomationPolling(snapshot.polling)
+	return {
+		type: "automation_version",
+		automation_id: snapshot.automation_id,
+		revision: snapshot.revision,
+		created_at: snapshot.created_at,
+		name: snapshot.name,
+		description: snapshot.description,
+		agent: agentResource(snapshot.agent_id, snapshot.agent_version),
+		environment_id: snapshot.environment_id,
+		initial_events:
+			snapshot.text === null
+				? null
+				: [{ type: "user.message", content: [{ type: "text", text: snapshot.text }] }],
+		schedule: publicSchedule(snapshot.schedule),
+		...sessionInputsOfSnapshot(snapshot.session_inputs),
+		...graphOfSnapshot(snapshot.graph),
+		...(snapshot.platform_triggers === undefined
+			? {}
+			: { platform_triggers: decodePlatformAutomationConfig(snapshot.platform_triggers) }),
+		...(poll === undefined ? {} : { polling: poll }),
 	}
 }
 
@@ -960,6 +991,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const guardedArchive = yield* ArchiveAutomationIfCurrentDecision
 		const automationViews = yield* AutomationView
+		const automationVersions = yield* AutomationVersionView
 		const automationRuns = yield* AutomationRunView
 		const controls = yield* AutomationRunControl
 		const pendingRun = (
@@ -1088,6 +1120,28 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				return state
 			})
+
+		const getVersion = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const state = yield* committed(id)
+			if (revision > state.revision) {
+				return yield* reject(404, `Automation ${id} version ${revision} not found.`)
+			}
+			const key = automationVersionKey(id, revision)
+			const current = Option.getOrNull(yield* automationVersions.get(key))
+			const version =
+				current ??
+				(yield* automationVersions.waitFor(
+					key,
+					{ revision },
+					{
+						timeout: yield* AutomationReadWaitTimeout,
+					},
+				))
+			if (version === null) {
+				return yield* reject(503, `Automation ${id} version ${revision} projection is not ready.`)
+			}
+			return automationVersionResource(version)
+		})
 
 		const firstTurn = Effect.fnUntraced(function* (id: SessionId) {
 			const {
@@ -2612,6 +2666,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("get", ({ params }) =>
 				Effect.flatMap(currentOf(params.automation_id), presentWithIncoming).pipe(handled),
+			)
+			.handle("getVersion", ({ params }) =>
+				getVersion(params.automation_id, params.revision).pipe(handled),
 			)
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))

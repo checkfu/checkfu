@@ -466,6 +466,12 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 					headersB,
 					"Beta",
 				)
+				const version = `/v1/automations/${automationA}/versions/1`
+				const ownVersion = yield* call("GET", version, undefined, headersA)
+				expect(ownVersion.status).toBe(200)
+				expect(ownVersion.body).toMatchObject({ name: "Alpha Inbound Automation", revision: 1 })
+				const foreignVersion = yield* call("GET", version, undefined, headersB)
+				expect(foreignVersion.status).toBe(404)
 				const credential = { vault_id: vaultA, credential_id: credA }
 				const http = { type: "http", method: "GET", url: "https://api.alpha.example/", credential }
 				const tool = {

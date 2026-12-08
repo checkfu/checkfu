@@ -132,6 +132,11 @@ const WorkflowPanel = Component.lazy("AutomationWorkflowPanel", () =>
 		({ AutomationWorkflowPanel }) => AutomationWorkflowPanel,
 	),
 )
+const VersionHistory = Component.lazy("AutomationVersionHistory", () =>
+	import("./AutomationVersionHistory.ts").then(
+		({ AutomationVersionHistory }) => AutomationVersionHistory,
+	),
+)
 const ChangeAction = Schema.Literals(["pause", "resume", "repin"])
 const Action = Schema.Union([ChangeAction, Schema.Literal("archive")])
 const ArchiveReview = Schema.Struct({
@@ -185,6 +190,7 @@ const Message = UiSchema.TaggedEnum({
 	TogglePath: { id: Schema.String, open: Schema.Boolean },
 	EditTriggers: {},
 	EditWorkflow: {},
+	ToggleVersionHistory: {},
 	WorkflowEditing: { active: Schema.Boolean },
 	WorkflowSaved: {},
 	FilterRuns: { filter: RunHistoryFilter },
@@ -363,6 +369,7 @@ export const Automation = Html.component({
 		narrowHistory: Schema.Boolean,
 		editTriggers: Schema.Boolean,
 		editWorkflow: Schema.Boolean,
+		versionHistory: Schema.Boolean,
 		editingWorkflow: Schema.Boolean,
 	}),
 	message: Message,
@@ -422,6 +429,7 @@ export const Automation = Html.component({
 			narrowHistory: runHistoryViewport()?.matches === false,
 			editTriggers: false,
 			editWorkflow: false,
+			versionHistory: false,
 			editingWorkflow: false,
 		}),
 
@@ -531,6 +539,7 @@ export const Automation = Html.component({
 			MoreRuns: ($) => $.loadMore("runs"),
 			EditTriggers: ($) => $.evolve({ editTriggers: true }),
 			EditWorkflow: ($) => $.evolve({ editWorkflow: true, editingWorkflow: true }),
+			ToggleVersionHistory: ($) => $.evolve({ versionHistory: !$.model.versionHistory }),
 			WorkflowEditing: ($, { active }) => $.evolve({ editingWorkflow: active }),
 			WorkflowSaved: ($) =>
 				$.evolve({ editingWorkflow: false }).run(ReloadAutomation.make({ id: $.props.id })),
@@ -1118,6 +1127,15 @@ export const Automation = Html.component({
 										.attrs({ "aria-label": "Automation configuration", ...sx(styles.panel) })
 										.children(
 											h.h2.attrs(sx(styles.panelTitle)).children("Configuration"),
+											Button(h, { size: "sm", variant: "outline" })
+												.attrs({
+													"aria-expanded": model.versionHistory ? "true" : "false",
+													"aria-controls": model.versionHistory
+														? "automation-version-history"
+														: undefined,
+												})
+												.on("click", Message.ToggleVersionHistory())
+												.children("Version history"),
 											DescriptionList(h, [
 												...(automation.creator_session_id === undefined
 													? []
@@ -1251,6 +1269,12 @@ export const Automation = Html.component({
 																	.children("Edit triggers"),
 													),
 											),
+								model.versionHistory
+									? VersionHistory(h, {
+											key: automation.id,
+											props: { id: automation.id, revision: automation.revision },
+										})
+									: null,
 								model.editWorkflow || !automation.workflow.agentOnly
 									? WorkflowPanel(h, {
 											key: automation.id,
