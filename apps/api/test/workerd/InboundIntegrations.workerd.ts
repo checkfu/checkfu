@@ -1,6 +1,7 @@
 import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http"
 import type { AutomationRunResource, InboundBindingPage } from "@checkfu/sdk/Api"
+import { MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { signedWebhookHeaders } from "./AutomationTriggerFixtures.ts"
@@ -577,6 +578,8 @@ it(
 				name: "Inbound environment",
 			})
 			const createAutomation = automationCreator(api)
+			const storedOutput = { total: 15, report: "é".repeat(1300) }
+			const storedJson = JSON.stringify(storedOutput)
 			const transform = await createAutomation("workflow-transform-fixture", {
 				name: "Transform incoming data",
 				agent: agent.id,
@@ -588,7 +591,8 @@ it(
 						type: "code",
 						timeout: 1,
 						script: `if (typeof fetch !== "undefined" || typeof require !== "undefined") throw new Error("Unexpected globals")
-if (trigger.body.items === "oversized") return "é".repeat(1300)
+if (trigger.body.items === "stored") return ${storedJson}
+if (trigger.body.items === "oversized") return "é".repeat(${MAX_AUTOMATION_STORED_OUTPUT_BYTES / 2})
 if (trigger.body.items === "store") {
   store("large", "é".repeat(140000))
   return { total: 0 }
@@ -604,6 +608,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			for (const [items, result, error] of [
 				[[2, 5, 8], "Total 15", null],
+				["stored", "Total 15", null],
 				[null, "Invalid input", "code_failed"],
 				["oversized", "Invalid input", "code_result_too_large"],
 				["store", "Invalid input", "code_failed"],
@@ -632,6 +637,17 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 						{ type: "end" },
 					],
 				})
+				if (items === "stored") {
+					expect(body.steps?.[0]?.stored_output).toMatchObject({
+						size_bytes: Buffer.byteLength(storedJson),
+					})
+					expect(
+						await api.apiJson(`/v1/automation_runs/${queued.body.id}/steps/1/output`),
+					).toMatchObject({
+						status: 200,
+						body: { output: storedOutput },
+					})
+				}
 			}
 			const automation = await createAutomation("inbound-automation-fixture", {
 				name: "External deliveries",
