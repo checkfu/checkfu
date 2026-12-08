@@ -3,7 +3,6 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
-import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
@@ -13,15 +12,13 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"configures a catalog poll using a workspace Vault and the vendor's setup fields",
+	"starts a model-free Automation from a catalog poll and binds a matching Vault credential",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer.pipe(
-					Effect.provideService(IsSupportedAgentModel, () => true),
-				)
+				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
 						dangerouslyAllowBrowser: true,
@@ -29,8 +26,6 @@ it.skipIf(!required && !chrome)(
 						apiKey: TEST_API_KEY,
 						fetch: apiFetch,
 					})
-					const agent = await owner.agents.create({ name: "Issue reviewer", model: "fixture" })
-					const environment = await owner.environments.create({ name: "Review desk" })
 					const vault = await owner.vaults.create({ display_name: "Repository credentials" })
 					const createCredential = (display_name: string, target: string) =>
 						owner.vaults.credentials.create(vault.id, {
@@ -50,22 +45,41 @@ it.skipIf(!required && !chrome)(
 						"Other repository",
 						"https://api.github.com/repos/fixture/other/",
 					)
-					const automation = await owner.automations.create({
-						name: "Review updates",
-						agent: agent.id,
-						environment_id: environment.id,
-						initial_events: [
-							{ type: "user.message", content: [{ type: "text", text: "Review the change." }] },
-						],
-					})
 					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const page = connectionControls(browser)
-							await browser.send("Page.navigate", { url: origin + "/automations/" + automation.id })
+							await browser.send("Page.navigate", { url: origin + "/automations/new" })
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await page.click("Sign in")
-							await page.click("Edit triggers")
-							await page.choose("poll-source", "github")
+							await page.click("Choose an app trigger", "a")
+							await until(
+								() =>
+									browser.evaluate<boolean>(`(() => {
+										const link = document.querySelector('a[aria-label="Set up GitHub polling"]');
+										if (!link) return false;
+										link.click();
+										return true;
+									})()`),
+								"the GitHub polling setup action",
+							)
+							await page.fill("#automation-name", "Review updates")
+							await page.click("Create automation")
+							await until(
+								() =>
+									browser.evaluate<boolean>(
+										`document.querySelector('#poll-source')?.value === 'github'`,
+									),
+								"opening the GitHub poll setup",
+							)
+							const automation = await until(
+								async () =>
+									(await owner.automations.list()).data.find(
+										({ name }) => name === "Review updates",
+									),
+								"the new model-free Automation",
+							)
+							expect(automation).toMatchObject({ agent: null, run_count: 0 })
+							expect(automation.polling).toBeUndefined()
 							await page.choose("poll-recipe", "updated_issues")
 							await page.fill("#poll-input-owner", "fixture")
 							await page.fill("#poll-input-repo", "sample")

@@ -245,16 +245,21 @@ const AutomationRoute = Schema.Struct({
 	page: Schema.optionalKey(Schema.String),
 	from: Schema.optionalKey(Schema.String),
 	draft: Schema.optionalKey(Schema.Literal("1")),
+	poll_source: Schema.optionalKey(Schema.String),
 })
 const historyQuery = ({ id, runs, page }: typeof AutomationRoute.Type) => ({
 	id,
 	filter: readRunHistoryFilter(runs),
 	...(page === undefined ? {} : { page }),
 })
-const signInHref = ({ id, runs, page, from }: typeof AutomationRoute.Type) =>
+const signInHref = ({ id, runs, page, from, poll_source }: typeof AutomationRoute.Type) =>
 	hrefWith(
 		"/sign-in",
-		signInSearch(automationLinks(id, from).detail(readRunHistoryFilter(runs), page)),
+		signInSearch(
+			poll_source === undefined
+				? automationLinks(id, from).detail(readRunHistoryFilter(runs), page)
+				: hrefWith(`/automations/${encodeURIComponent(id)}`, { runs, page, from, poll_source }),
+		),
 	)
 
 class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutomation", {
@@ -430,7 +435,7 @@ export const Automation = Html.component({
 			runFollow: null,
 			runPaths: {},
 			narrowHistory: runHistoryViewport()?.matches === false,
-			editTriggers: false,
+			editTriggers: props.poll_source !== undefined,
 			editWorkflow: false,
 			versionHistory: false,
 			draftWorkflow: props.draft === "1",
@@ -1254,6 +1259,9 @@ export const Automation = Html.component({
 													: { last_poll: automation.last_poll }),
 												archived,
 												startEditing: model.editTriggers,
+												...(h.props.poll_source === undefined
+													? {}
+													: { pollSource: h.props.poll_source }),
 											},
 											fallback: () =>
 												h.p.attr("role", "status").children("Loading workflow triggers…"),

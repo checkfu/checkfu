@@ -30,6 +30,7 @@ export const AutomationTriggerSettings = Html.component({
 		...TriggerState.fields,
 		archived: Schema.Boolean,
 		startEditing: Schema.Boolean,
+		pollSource: Schema.optionalKey(Schema.String),
 		incoming: Schema.Array(AutomationIncomingTrigger),
 		integrations_href: Schema.String,
 		last_poll: Schema.optionalKey(
@@ -47,7 +48,7 @@ export const AutomationTriggerSettings = Html.component({
 		Saved: ($, { state }) => $.evolve({ editing: false, saved: state }),
 	},
 	view: (h, model) => {
-		const { id, archived, incoming, integrations_href, last_poll } = h.props
+		const { id, archived, incoming, integrations_href, last_poll, pollSource } = h.props
 		const { revision, triggers, polling } =
 			model.saved !== null && model.saved.revision > h.props.revision ? model.saved : h.props
 		return h.section.attr("aria-label", "Workflow triggers").children(
@@ -63,7 +64,13 @@ export const AutomationTriggerSettings = Html.component({
 			h.a.attr("href", integrations_href).children("Manage incoming endpoints"),
 			model.editing && !archived
 				? Editor(h, {
-						props: { id, revision, triggers, polling },
+						props: {
+							id,
+							revision,
+							triggers,
+							polling,
+							...(pollSource === undefined ? {} : { pollSource }),
+						},
 						onEmit: {
 							Closed: () => Message.Closed(),
 							Saved: ({ state }) => Message.Saved({ state }),

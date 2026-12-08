@@ -71,6 +71,14 @@ const argumentGroups = Schema.Literals(["settings", "inputs"])
 const catalogServices = catalogByKind.trigger.filter(({ capabilities }) =>
 	capabilities.some(({ surface, supported }) => surface === "poll" && supported),
 )
+const emptyCatalogDraft = (source: string): CatalogDraft => ({
+	source,
+	poll: "",
+	settings: {},
+	inputs: {},
+	vault: "",
+	credential: "",
+})
 const draftOf = (poll: typeof AutomationCatalogPolling.Type): CatalogDraft => ({
 	source: poll.source,
 	poll: poll.poll,
@@ -79,6 +87,14 @@ const draftOf = (poll: typeof AutomationCatalogPolling.Type): CatalogDraft => ({
 	vault: poll.credential.vault_id,
 	credential: poll.credential.credential_id,
 })
+const initialCatalogDraft = (polling: AutomationPolling | null, source?: string) => {
+	if (polling !== null && "kind" in polling) {
+		return draftOf(polling)
+	}
+	return polling === null && source !== undefined && catalogServices.some(({ id }) => id === source)
+		? emptyCatalogDraft(source)
+		: null
+}
 const supplied = (values: Record<string, string>) =>
 	Object.fromEntries(
 		Object.entries(values).flatMap(([key, value]) => {
@@ -170,7 +186,7 @@ const isDedupe = Schema.is(AutomationTriggerDedupe)
 const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { state: TriggerState } })
 export const AutomationTriggerEditor = Html.component({
 	name: "AutomationTriggerEditor",
-	props: SaveInput,
+	props: Schema.Struct({ ...SaveInput.fields, pollSource: Schema.optionalKey(Schema.String) }),
 	model: Schema.Struct({
 		revision: Schema.Int,
 		triggers: Triggers,
@@ -204,7 +220,7 @@ export const AutomationTriggerEditor = Html.component({
 			revision: props.revision,
 			triggers: props.triggers,
 			polling: pollDraftOf(props.polling),
-			catalog: props.polling !== null && "kind" in props.polling ? draftOf(props.polling) : null,
+			catalog: initialCatalogDraft(props.polling, props.pollSource),
 			event: null,
 			dedupe: "",
 			pending: false,
@@ -219,17 +235,7 @@ export const AutomationTriggerEditor = Html.component({
 				$.evolve({ polling: { ...$.model.polling, [field]: value }, error: null }),
 			CatalogSource: ($, { value: source }) =>
 				$.evolve({
-					catalog:
-						source === ""
-							? null
-							: {
-									source,
-									poll: "",
-									settings: {},
-									inputs: {},
-									vault: "",
-									credential: "",
-								},
+					catalog: source === "" ? null : emptyCatalogDraft(source),
 					error: null,
 				}),
 			CatalogRecipe: ($, { value: poll }) => {

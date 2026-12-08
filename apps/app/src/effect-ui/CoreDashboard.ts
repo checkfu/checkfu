@@ -292,6 +292,7 @@ export const renderCoreRoute = <M>(
 			const {
 				from_session,
 				source,
+				poll_source,
 				environment: _environment,
 				mode: _mode,
 				...mountSetup
@@ -301,7 +302,7 @@ export const renderCoreRoute = <M>(
 					key: JSON.stringify(route.search),
 					props: {
 						...mountSetup,
-						hasOtherSource: !!from_session || source !== undefined,
+						hasOtherSource: !!from_session || source !== undefined || poll_source !== undefined,
 					},
 					fallback,
 				})

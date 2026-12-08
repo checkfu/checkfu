@@ -107,6 +107,13 @@ function setupAction(
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
 	const { surface } = capability
+	if (surface === "poll" && capability.supported) {
+		return {
+			href: hrefWith("/automations/new", { poll_source: id }),
+			label: "Set up polling",
+			accessibleName: `Set up ${name} polling`,
+		}
+	}
 	if (surface === "api" && apiTools === true) {
 		return {
 			href: hrefWith("/agents/new", { api: id }),

@@ -7,6 +7,8 @@ An Automation is a workflow that runs on demand, on a schedule, or when an event
 
 Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. An Agent, Environment, and starting message are optional defaults for an explicit workflow. Each `agent` node needs all three and can supply its own. When you omit the graph, the Automation uses a single Agent step and requires the defaults. The following example creates that shortcut.
 
+To start with an app, select **Choose an app trigger** on the new Automation page. For a polling integration, select its setup action in the catalog and create the workflow. Then choose a polling recipe and a matching Vault credential in Trigger settings. The polling trigger starts after you save those settings.
+
 Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
 
 <CodeGroup>

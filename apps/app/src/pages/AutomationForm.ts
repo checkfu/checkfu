@@ -211,6 +211,7 @@ const Props = Schema.Struct({
 	recipe: Schema.optionalKey(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
 	frequentSchedule: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
+	pollSource: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
@@ -407,14 +408,15 @@ export const AutomationForm = Html.component({
 })
 	.make({
 		init: ({ props }) => {
-			const draft =
+			const defaults =
 				props.initial !== null
-					? { ...draftOf(props.initial), ...(props.workflow === true ? { workflow: true } : {}) }
+					? draftOf(props.initial)
 					: (props.seed?.draft ??
 						props.recipe?.draft ?? {
 							...emptyDraft(localTimezone()),
 							environmentId: props.environmentId ?? "",
 						})
+			const draft = props.workflow === true ? { ...defaults, workflow: true } : defaults
 			const trigger: typeof TriggerMode.Type =
 				props.source !== undefined
 					? "manual"
@@ -702,10 +704,10 @@ export const AutomationForm = Html.component({
 				if ($.props.initial !== null) {
 					return saved.emit(Events.Saved({ id }))
 				}
-				const { source } = $.props
+				const { source, pollSource } = $.props
 				const href =
 					source === undefined
-						? `/automations/${encodeURIComponent(id)}`
+						? hrefWith(`/automations/${encodeURIComponent(id)}`, { poll_source: pollSource })
 						: incomingSetupHref(source, id)
 				return saved.run(Navigate.make({ href }))
 			},
@@ -739,6 +741,7 @@ export const AutomationForm = Html.component({
 								hrefWith("/automations/new", {
 									from_session: $.props.seed?.sessionId,
 									environment: $.props.environmentId,
+									poll_source: $.props.pollSource,
 								}))
 					return $.evolve({ pending: false, attempt: null, recovery: null }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),

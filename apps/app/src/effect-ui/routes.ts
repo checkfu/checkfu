@@ -91,6 +91,7 @@ export const DashboardRoute = Route.union({
 		search: {
 			from_session: optionalTextKey,
 			source: optionalTextKey,
+			poll_source: optionalTextKey,
 			environment: optionalTextKey,
 			mode: Schema.optionalKey(Schema.Literal("recipes")),
 			...automationMountSearch,
@@ -102,6 +103,7 @@ export const DashboardRoute = Route.union({
 			version: optionalTextKey,
 			run: optionalTextKey,
 			draft: Schema.optionalKey(Schema.Literal("1")),
+			poll_source: optionalTextKey,
 			...runHistorySearch,
 		},
 	}),
