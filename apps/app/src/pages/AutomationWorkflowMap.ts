@@ -151,6 +151,25 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 	end: "End",
 }
 
+export const workflowModelUse = (node: typeof AutomationNode.Encoded): string => {
+	if (node.type === "agent") {
+		return node.criteria === undefined ? "Agent model turn" : "Agent model turns and judgments"
+	}
+	if (node.type === "decide") {
+		return "Model judgment"
+	}
+	if (node.type === "message") {
+		return "Can start a Session model turn"
+	}
+	if (node.type === "run") {
+		return "Depends on the child workflow"
+	}
+	if ("guard" in node && node.guard !== undefined) {
+		return "Model judgment before the action"
+	}
+	return "No model calls"
+}
+
 export function workflowNamedExits(node: typeof AutomationNode.Encoded) {
 	if (node.type === "end") {
 		return []
@@ -451,7 +470,10 @@ function selectedStep<M>(
 	const decoded = decodeNode(raw)
 	const node = decoded._tag === "Some" ? decoded.value : undefined
 	const panel = h.section.attrs({ "aria-label": "Selected workflow node", ...sx(styles.step) })
-	const heading = h.strong.children(id)
+	const heading = h.div.children(
+		h.strong.children(id),
+		node === undefined ? null : h.p.attrs(sx(ui.hint)).children(workflowModelUse(node)),
+	)
 	const details = h.details.children(h.summary.children("Step JSON"), rawView)
 	const destination = (target: string | null) =>
 		target === null ? "End workflow" : h.code.attrs(sx(ui.codeSmall)).children(target)

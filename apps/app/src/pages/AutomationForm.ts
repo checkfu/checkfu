@@ -164,6 +164,7 @@ const Attempt = Schema.Struct({
 	scope: Schema.NullOr(Schema.String),
 	seed: Schema.NullOr(ScheduleSeed),
 	eventDriven: Schema.Boolean,
+	recipe: Schema.optionalKey(Schema.JsonObject),
 })
 const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
@@ -173,6 +174,7 @@ const Props = Schema.Struct({
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	workflow: Schema.optionalKey(Schema.Boolean),
+	recipe: Schema.optionalKey(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
 	frequentSchedule: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
 })
@@ -370,7 +372,8 @@ export const AutomationForm = Html.component({
 			const draft =
 				props.initial !== null
 					? { ...draftOf(props.initial), ...(props.workflow === true ? { workflow: true } : {}) }
-					: (props.seed?.draft ?? {
+					: (props.seed?.draft ??
+						props.recipe?.draft ?? {
 							...emptyDraft(localTimezone()),
 							environmentId: props.environmentId ?? "",
 						})
@@ -381,7 +384,7 @@ export const AutomationForm = Html.component({
 						? (props.initial.schedule?.type ?? "manual")
 						: props.seed?.draft.onceAt
 							? "once"
-							: props.seed?.draft.expression
+							: props.seed?.draft.expression || props.recipe?.draft.expression
 								? "cron"
 								: (props.initialTrigger ?? "manual")
 			const mounted = props.mountSetup
@@ -633,6 +636,7 @@ export const AutomationForm = Html.component({
 					scope: $.model.base === null ? null : (previous?.scope ?? null),
 					seed: $.props.seed,
 					eventDriven: $.props.source !== undefined,
+					...($.props.recipe === undefined ? {} : { recipe: $.props.recipe.plan }),
 				}
 				return $.evolve({ pending: true, attempt, error: null }).run(
 					Save.make({
@@ -906,7 +910,7 @@ export const AutomationForm = Html.component({
 							h.section.attrs(sx(styles.section)).children(
 								h.h2.attrs(sx(styles.sectionTitle)).children("Details"),
 								h.div.attrs(sx(styles.sectionContent)).children(
-									creating && h.props.seed === null
+									creating && h.props.seed === null && h.props.recipe === undefined
 										? h.div
 												.attrs({ role: "group", "aria-label": "Start with", ...sx(styles.trigger) })
 												.children(

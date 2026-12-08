@@ -1,0 +1,214 @@
+import { CreateAutomationBody } from "@checkfu/sdk/Api"
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { AutomationForm } from "./AutomationForm.ts"
+import { emptyDraft } from "../automation-form-draft.ts"
+import { Draft } from "../effect-ui/AutomationData.ts"
+import { creationRecipeIds, creationRecipes, recipeInputs } from "./AutomationWorkflowRecipes.ts"
+import type { RecipeInputKey } from "./AutomationWorkflowRecipes.ts"
+
+const styles = stylex.create({
+	gallery: {
+		display: "grid",
+		gap: space.md,
+		gridTemplateColumns: {
+			default: "minmax(0, 1fr)",
+			[screen.md]: "repeat(2, minmax(0, 1fr))",
+		},
+	},
+	card: {
+		display: "grid",
+		gap: space.sm,
+		alignContent: "start",
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		borderRadius: radius.lg,
+		padding: space.lg,
+	},
+	setup: { display: "grid", gap: space.md, maxWidth: "38rem", marginBlock: space.xl },
+	controls: { display: "flex", flexWrap: "wrap", gap: space.sm },
+})
+const RecipeId = Schema.Literals(creationRecipeIds)
+type RecipeId = typeof RecipeId.Type
+const InputValues = Schema.Record(Schema.String, Schema.String)
+const Model = Schema.Struct({
+	selected: Schema.NullOr(RecipeId),
+	values: InputValues,
+	seed: Schema.NullOr(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
+	invalid: Schema.Boolean,
+})
+const Message = UiSchema.TaggedEnum({
+	Select: { id: RecipeId },
+	Input: { key: Schema.String, value: Schema.String },
+	Prepare: {},
+	Back: {},
+})
+const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+const readDocument = Schema.decodeUnknownOption(CreateAutomationBody)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const isInputKey = (key: string): key is RecipeInputKey => Object.hasOwn(recipeInputs, key)
+const requiredFields = (id: RecipeId): ReadonlyArray<RecipeInputKey> => {
+	const recipe = creationRecipes[id]
+	return "fields" in recipe ? recipe.fields : []
+}
+
+const resolveFields = (
+	value: Schema.Json,
+	replacements: Readonly<Record<string, string>>,
+): Schema.Json => {
+	if (typeof value === "string") {
+		const literal = replacements[value]
+		if (literal !== undefined && isInputKey(value)) {
+			return literal
+		}
+		return Object.entries(replacements).reduce(
+			(text, [token, replacement]) =>
+				text.replaceAll(JSON.stringify(token), () => JSON.stringify(replacement)),
+			value,
+		)
+	}
+	if (isJsonArray(value)) {
+		return value.map((element) => resolveFields(element, replacements))
+	}
+	if (value === null || typeof value !== "object") {
+		return value
+	}
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [key, resolveFields(entry, replacements)]),
+	)
+}
+
+const prepareRecipe = (id: RecipeId, values: typeof InputValues.Type) => {
+	const recipe = creationRecipes[id]
+	const value = readDocument(resolveFields(jsonObject(recipe.document), values))
+	if (value._tag === "None") {
+		return null
+	}
+	const {
+		name,
+		agent,
+		environment_id,
+		initial_events,
+		schedule,
+		start,
+		nodes,
+		polling,
+		platform_triggers,
+	} = value.value
+	return {
+		draft: {
+			...emptyDraft(schedule?.type === "cron" ? schedule.timezone : ""),
+			name,
+			agentId: typeof agent === "string" ? agent : (agent?.id ?? ""),
+			environmentId: environment_id ?? "",
+			message: initial_events?.[0]?.content.map(({ text }) => text).join("\n") ?? "",
+			expression: schedule?.type === "cron" ? schedule.expression : "",
+			workflow: true,
+		},
+		plan: jsonObject({
+			...(start === undefined ? {} : { start }),
+			...(nodes === undefined ? {} : { nodes }),
+			...(polling === undefined ? {} : { polling }),
+			...(platform_triggers === undefined ? {} : { platform_triggers }),
+		}),
+	}
+}
+
+export const AutomationRecipeGallery = Html.component({
+	name: "AutomationRecipeGallery",
+	props: Schema.Struct({ environment: Schema.String }),
+	model: Model,
+	message: Message,
+	restore: false,
+}).make({
+	init: () => ({ selected: null, values: {}, seed: null, invalid: false }),
+	update: {
+		Select: ($, { id }) =>
+			$.evolve({
+				selected: id,
+				values: $.props.environment === "" ? {} : { env_recipe: $.props.environment },
+				seed: null,
+				invalid: false,
+			}),
+		Input: ($, { key, value }) =>
+			isInputKey(key) && $.model.selected !== null
+				? $.evolve({ values: { ...$.model.values, [key]: value }, invalid: false })
+				: $.model,
+		Prepare: ($) => {
+			const { selected, values } = $.model
+			if (selected === null) {
+				return $.model
+			}
+			const inputs = Object.fromEntries(
+				requiredFields(selected).map((key) => [key, values[key]?.trim() ?? ""]),
+			)
+			if (Object.values(inputs).some((value) => value === "")) {
+				return $.model
+			}
+			const seed = prepareRecipe(selected, inputs)
+			return $.evolve({ seed, invalid: seed === null })
+		},
+		Back: ($) => $.evolve({ selected: null, seed: null, invalid: false }),
+	},
+	view: (h, { selected, values, seed, invalid }) => {
+		if (seed !== null) {
+			return h.div.children(
+				h.p.attrs(sx(ui.hint)).children("Review the Automation settings before creating it."),
+				AutomationForm(h, {
+					key: selected ?? seed.draft.name,
+					props: { initial: null, seed: null, recipe: seed },
+				}),
+			)
+		}
+		if (selected === null) {
+			return h.div.attrs(sx(styles.gallery)).children(
+				creationRecipeIds.map((id) => {
+					const { document, description, modelSpend } = creationRecipes[id]
+					return h.article
+						.key(id)
+						.attrs(sx(styles.card))
+						.children(
+							h.h2.attrs(sx(ui.label)).children(document.name),
+							h.p.attrs(sx(ui.body)).children(description),
+							h.p.attrs(sx(ui.hint)).children(modelSpend),
+							Button(h, { type: "button", variant: "outline" })
+								.on("click", Message.Select({ id }))
+								.children(`Choose ${document.name}`),
+						)
+				}),
+			)
+		}
+		const fields = requiredFields(selected)
+		const { document, description, modelSpend } = creationRecipes[selected]
+		return h.section.attrs(sx(styles.setup)).children(
+			h.h2.attrs(sx(ui.label)).children(document.name),
+			h.p.attrs(sx(ui.body)).children(description),
+			h.p.attrs(sx(ui.hint)).children(modelSpend),
+			fields.map((key, index) =>
+				Field(h, { id: `workflow-recipe-input-${index}`, label: recipeInputs[key] }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, required: "" })
+						.value(values[key] ?? "")
+						.on("input", ({ value }) => Message.Input({ key, value })),
+				]),
+			),
+			invalid ? Callout(h, "error", ["Check the resource IDs and use public HTTPS URLs."]) : null,
+			h.div.attrs(sx(styles.controls)).children(
+				Button(h, { type: "button", variant: "outline" })
+					.on("click", Message.Back())
+					.children("All recipes"),
+				Button(h, { type: "button" })
+					.disabled(fields.some((key) => !values[key]?.trim()))
+					.on("click", Message.Prepare())
+					.children("Use recipe"),
+			),
+		)
+	},
+})

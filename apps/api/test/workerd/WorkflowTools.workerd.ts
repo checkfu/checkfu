@@ -3,13 +3,16 @@ import {
 	MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
-import { readFile } from "node:fs/promises"
+import { once } from "node:events"
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { text } from "node:stream/consumers"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
-import { parse } from "yaml"
+import { installCodingClients } from "./CodingClients.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { historyMessages, piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 
 it(
 	"runs a scoped MCP step and keeps its credential out of workflow results",
@@ -763,7 +766,7 @@ it.for(["tool", "script", "repeatable script"] as const)(
 )
 
 it(
-	"checks CI five minutes apart and opens one Session for a newly failed run",
+	"applies the CI recipe and opens one Session when a five-minute alarm finds a new failure",
 	{ timeout: 1_500_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const token = `workflow-ci-${crypto.randomUUID()}`
@@ -777,7 +780,9 @@ it(
 			listWorkflowRuns: () => [testRun],
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 		try {
+			installed = await installCodingClients()
 			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
 				oauthProviderUrl: upstream.url,
 				signal,
@@ -815,60 +820,39 @@ it(
 				"utf8",
 			)
 			const yaml = /^```yaml\n([\s\S]*?)^```$/mu.exec(guide)?.[1]
-			expect(yaml).toBeDefined()
-			const decoded = Schema.decodeUnknownSync(Schema.JsonObject)(
-				parse(
-					(yaml ?? "")
-						.replace("https://mcp.example.com/", "https://tools.example.com/")
-						.replace("agent_example", agent.id)
-						.replace("env_example", environment.id)
-						.replace("vlt_example", vault.id)
-						.replace("vcrd_example", credential.id),
-				),
+			if (yaml === undefined) {
+				throw new Error("The CI guide has no YAML recipe.")
+			}
+			const file = join(installed.root, "ci-watch.yaml")
+			await writeFile(
+				file,
+				yaml
+					.replace("https://mcp.example.com/", "https://tools.example.com/")
+					.replace("agent_example", agent.id)
+					.replace("env_example", environment.id)
+					.replace("vlt_example", vault.id)
+					.replace("vcrd_example", credential.id),
 			)
-			const { type: _type, ...body } = decoded
-			const { id } = await api.createResource("/v1/automations", body)
+			const cli = installed.startCli(
+				["--base-url", baseUrl, "--format", "json", "apply", "./ci-watch.yaml", "--yes"],
+				{ CHECKFU_API_KEY: TEST_API_KEY },
+				{ cwd: installed.root, signal },
+			)
+			const [completion, output, errors] = await Promise.all([
+				once(cli, "close"),
+				text(cli.stdout),
+				text(cli.stderr),
+			])
+			const exit: unknown = completion[0]
+			expect(exit, errors).toBe(0)
+			const [{ id }] = Schema.decodeUnknownSync(
+				Schema.Tuple([Schema.Struct({ action: Schema.Literal("create"), id: Schema.String })]),
+			)(JSON.parse(output))
 			const history = `/v1/automations/${id}/runs`
 			type Run = typeof AutomationRunResource.Encoded
 			const list = () =>
 				api.apiJson<{ readonly data: ReadonlyArray<Run> }>(`${history}?order=asc`, { signal })
-			const scheduled = async (count: number) => {
-				await expect
-					.poll(
-						async () =>
-							(await list()).body.data.filter(({ status }) => status === "skipped").length,
-						{
-							interval: 750,
-							timeout: 320_000,
-						},
-					)
-					.toBe(count)
-				return (await list()).body.data[count - 1]
-			}
-			const first = await scheduled(1)
-			const second = await scheduled(2)
-			for (const run of [first, second]) {
-				expect(run).toMatchObject({
-					status: "skipped",
-					session_id: null,
-					steps: [
-						{ node: "check", output: { broken: false } },
-						{ node: "broken", exit: "else" },
-					],
-				})
-				expect(run?.steps?.some(({ input_tokens }) => input_tokens !== undefined)).toBe(false)
-			}
-			expect(first?.trigger.type).toBe("schedule")
-			expect(second?.trigger.type).toBe("schedule")
-			if (first?.trigger.type !== "schedule" || second?.trigger.type !== "schedule") {
-				throw new Error("Both CI checks must run on the schedule.")
-			}
-			expect(
-				Date.parse(String(second.trigger.scheduled_at)) -
-					Date.parse(String(first.trigger.scheduled_at)),
-			).toBe(300_000)
-
-			testRun.conclusion = "failure"
+			const settled = ({ status }: Run) => !["queued", "running", "waiting"].includes(status)
 			const runNow = async () => {
 				const queued = await api.apiJson<typeof AutomationRunQueued.Encoded>(
 					`/v1/automations/${id}/run`,
@@ -877,12 +861,48 @@ it(
 				expect(queued.status).toBe(201)
 				return api.pollResourceReady<Run>(
 					`/v1/automation_runs/${queued.body.id}`,
-					(run) => !["queued", "running", "waiting"].includes(run.status),
+					settled,
 					30_000,
 					signal,
 				)
 			}
-			const red = await runNow()
+			const scheduled = async (index: number) => {
+				const read = async () =>
+					(await list()).body.data.filter(({ trigger }) => trigger.type === "schedule").at(index)
+				await expect
+					.poll(
+						async () => {
+							const run = await read()
+							return run !== undefined && settled(run)
+						},
+						{ interval: 750, timeout: 320_000 },
+					)
+					.toBe(true)
+				const run = await read()
+				if (run?.trigger.type !== "schedule") {
+					throw new Error("Expected a settled scheduled CI check.")
+				}
+				return { run, scheduledAt: Date.parse(String(run.trigger.scheduled_at)) }
+			}
+
+			const manualGreen = await runNow()
+			const first = await scheduled(0)
+			for (const run of [manualGreen, first.run]) {
+				expect(run).toMatchObject({
+					status: "skipped",
+					session_id: null,
+					steps: [
+						{ node: "check", output: { broken: false } },
+						{ node: "broken", exit: "else" },
+					],
+				})
+				expect(run.steps?.some(({ input_tokens }) => input_tokens !== undefined)).toBe(false)
+			}
+
+			testRun.conclusion = "failure"
+			const second = await scheduled(1)
+			expect(second.scheduledAt - first.scheduledAt).toBe(300_000)
+			const red = second.run
 			expect(red).toMatchObject({
 				status: "started",
 				steps: [
@@ -915,8 +935,11 @@ it(
 				Array.from({ length: 4 }, () => ({ repo: "acme/api", branch: "main" })),
 			)
 		} finally {
-			await worker?.stop()
-			await upstream.close()
+			try {
+				await worker?.stop()
+			} finally {
+				await Promise.all([upstream.close(), installed?.close()])
+			}
 		}
 	},
 )

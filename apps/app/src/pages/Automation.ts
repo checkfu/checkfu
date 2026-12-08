@@ -382,6 +382,11 @@ export const Automation = Html.component({
 			dropPrevious: true,
 			restore: false,
 		},
+		pinnedAgent: {
+			query: GetAgent,
+			args: ({ queries }) => valueOf(queries.automation)?.agent ?? undefined,
+			dropPrevious: true,
+		},
 		controlled: {
 			query: GetAutomationRun,
 			args: ({ props, model }) =>
@@ -390,11 +395,6 @@ export const Automation = Html.component({
 					: undefined,
 			dropPrevious: true,
 			restore: false,
-		},
-		pinnedAgent: {
-			query: GetAgent,
-			args: ({ queries }) => valueOf(queries.automation)?.agent ?? undefined,
-			dropPrevious: true,
 		},
 	},
 })

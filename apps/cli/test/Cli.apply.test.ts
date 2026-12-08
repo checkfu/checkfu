@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
-import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import { OpenApiDocumentFetch } from "@checkfu/api/Http/OpenApiTools"
 import {
@@ -140,10 +139,10 @@ describe("YAML projects", () => {
 		const recipes = new Map(
 			Array.from(guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu), ([, yaml], index) => [
 				`./recipe-${index + 1}.yaml`,
-				parseProjectDocument(yaml ?? "", "mapping").body,
+				yaml ?? "",
 			]),
 		)
-		expect(recipes.size).toBe(4)
+		expect(recipes.size).toBe(6)
 
 		await Effect.runPromise(
 			Effect.scoped(
@@ -171,28 +170,51 @@ describe("YAML projects", () => {
 					expect(environment.exitCode, environment.stderr).toBe(0)
 					const agentId = (JSON.parse(agent.stdout) as JsonAgent).id
 					const environmentId = (JSON.parse(environment.stdout) as JsonEnvironment).id
-					for (const [file, graph] of recipes) {
-						const { nodes } = yield* Schema.decodeUnknownEffect(AutomationGraph)(graph)
-						const needsAgent = Object.values(nodes).some((node) => node.type === "agent")
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Automation recipes"])
+					const memory = yield* cli.run(["memory-stores", "create", "--name", "Durable lessons"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					expect(memory.exitCode, memory.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const { id: memoryId } = JSON.parse(memory.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								display_name: "Recipe tools",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: "fixture-recipe-token",
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const documents = new Map(
+						Array.from(
+							recipes,
+							([file, yaml]) =>
+								[
+									file,
+									parseProjectDocument(
+										yaml
+											.replaceAll("agent_sessions_recipe", agentId)
+											.replaceAll("agent_recipe", agentId)
+											.replaceAll("env_recipe", environmentId)
+											.replaceAll("vlt_recipe", vaultId)
+											.replaceAll("vcrd_recipe", credentialId)
+											.replaceAll("mst_recipe", memoryId),
+										"mapping",
+									).body,
+								] as const,
+						),
+					)
+					for (const [file, document] of documents) {
 						yield* fs.writeFileString(
 							path.join(root, file),
-							stringify({
-								type: "automation",
-								name: path.basename(file, ".yaml"),
-								...(needsAgent
-									? {
-											agent: agentId,
-											environment_id: environmentId,
-											initial_events: [
-												{
-													type: "user.message",
-													content: [{ type: "text", text: "Run the recipe." }],
-												},
-											],
-										}
-									: {}),
-								...graph,
-							}),
+							stringify({ type: "automation", ...document }),
 						)
 					}
 
@@ -211,8 +233,9 @@ describe("YAML projects", () => {
 							id ?? "",
 						])
 						expect(response.exitCode, response.stderr).toBe(0)
+						const document = documents.get(file)
 						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
-						expect({ start, nodes }).toEqual(recipes.get(file))
+						expect({ start, nodes }).toEqual({ start: document?.start, nodes: document?.nodes })
 					}
 					const unchanged = plan(yield* apply("--dry-run"))
 					expect(unchanged).toHaveLength(recipes.size)
