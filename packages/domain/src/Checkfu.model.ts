@@ -42,6 +42,7 @@ import {
 	PublishAutomationDraftWithDefaultsDecision,
 	PublishAutomationDraftWithEnvironmentDecision,
 } from "./Automation/PublishAutomationDraft.decision.ts"
+import { RestoreAutomationDraftDecision } from "./Automation/RestoreAutomationDraft.decision.ts"
 import { SaveAutomationDraftDecision } from "./Automation/SaveAutomationDraft.decision.ts"
 import {
 	AutomationSessionCursors,
@@ -222,6 +223,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		UpdateAutomationWithoutDefaultsDecision,
 		UpdateAutomationSamplePinDecision,
 		SaveAutomationDraftDecision,
+		RestoreAutomationDraftDecision,
 		DiscardAutomationDraftDecision,
 		PublishAutomationDraftDecision,
 		PublishAutomationDraftWithAgentDecision,

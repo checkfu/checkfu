@@ -824,7 +824,7 @@ it.live(
 )
 
 it.live(
-	"shares the saved Automation draft and its publication between MCP and the SDK",
+	"shares a saved Automation draft, publication and restoration between MCP and the SDK",
 	() =>
 		Effect.gen(function* () {
 			const { fetchWeb, apiFetch } = yield* makeTestServer
@@ -865,6 +865,26 @@ it.live(
 							arguments: { path },
 						}),
 					).toMatchObject({ revision: receipt.draft_revision, draft: { status: "empty" } })
+					const restored = await callOk(client, {
+						name: "automations_restoreDraft",
+						arguments: {
+							path,
+							body: {
+								revision: receipt.draft_revision,
+								base_revision: receipt.revision,
+								source_revision: automation.revision,
+							},
+						},
+					})
+					expect(restored).toMatchObject({
+						draft: {
+							status: "saved",
+							source_revision: automation.revision,
+							definition: original,
+						},
+					})
+					expect(await owner.automations.retrieveDraft(automation.id)).toEqual(restored)
+					expect(await owner.automations.retrieve(automation.id)).toMatchObject(definition)
 				} finally {
 					await client.close()
 					await owner.close()

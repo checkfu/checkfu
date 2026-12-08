@@ -244,6 +244,7 @@ const AutomationRoute = Schema.Struct({
 	runs: Schema.optionalKey(Schema.String),
 	page: Schema.optionalKey(Schema.String),
 	from: Schema.optionalKey(Schema.String),
+	draft: Schema.optionalKey(Schema.Literal("1")),
 })
 const historyQuery = ({ id, runs, page }: typeof AutomationRoute.Type) => ({
 	id,
@@ -415,7 +416,7 @@ export const Automation = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Checkfu`)]
 		},
-		init: () => ({
+		init: ({ props }) => ({
 			edit: null,
 			archiveReview: null,
 			archiveError: null,
@@ -432,7 +433,7 @@ export const Automation = Html.component({
 			editTriggers: false,
 			editWorkflow: false,
 			versionHistory: false,
-			draftWorkflow: false,
+			draftWorkflow: props.draft === "1",
 			editingWorkflow: false,
 		}),
 

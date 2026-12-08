@@ -41,6 +41,12 @@ import {
 	PublishAutomationDraftWithEnvironmentDecision,
 } from "@checkfu/domain/Automation/PublishAutomationDraft.decision"
 import {
+	AutomationDraftAlreadySaved,
+	AutomationDraftSourceNotEarlier,
+	RestoreAutomationDraft,
+	RestoreAutomationDraftDecision,
+} from "@checkfu/domain/Automation/RestoreAutomationDraft.decision"
+import {
 	SaveAutomationDraft,
 	SaveAutomationDraftDecision,
 } from "@checkfu/domain/Automation/SaveAutomationDraft.decision"
@@ -207,6 +213,7 @@ import type {
 	AutomationVersion,
 	CreateAutomationBody,
 	HandlerError,
+	RestoreAutomationDraftBody,
 	SaveAutomationDraftBody,
 	TestAutomationBody,
 	UpdateAutomationBody,
@@ -1069,6 +1076,22 @@ const draftDocumentOf = (definition: AutomationDraftDefinition): AutomationDraft
 	}
 }
 
+const draftDefinitionOfVersion = (
+	version: AutomationVersionSnapshot,
+): AutomationDraftDefinition => ({
+	name: version.name,
+	description: version.description,
+	agent_id: version.agent_id ?? "",
+	agent_version: version.agent_version ?? 0,
+	environment_id: version.environment_id ?? "",
+	text: version.text,
+	schedule: version.schedule,
+	session_inputs: version.session_inputs ?? "",
+	graph: version.graph ?? "",
+	platform_triggers: version.platform_triggers ?? "",
+	polling: version.polling ?? "",
+})
+
 const emptyDraft = (automation_id: AutomationId, revision: number): AutomationDraftResource => ({
 	type: "automation_draft",
 	automation_id,
@@ -1080,11 +1103,17 @@ const savedDraft = (
 	revision: number,
 	base_revision: number,
 	definition: AutomationDraftDefinition,
+	source_revision?: number,
 ): AutomationDraftResource => ({
 	type: "automation_draft",
 	automation_id,
 	revision,
-	draft: { status: "saved", base_revision, definition: draftDocumentOf(definition) },
+	draft: {
+		status: "saved",
+		base_revision,
+		...(source_revision === undefined ? {} : { source_revision }),
+		definition: draftDocumentOf(definition),
+	},
 })
 
 const rejectDraftWrite = (
@@ -1099,6 +1128,13 @@ const rejectDraftWrite = (
 		case "AutomationRevisionConflict":
 		case "AutomationDraftBaseConflict":
 			return reject(409, "The published workflow changed. Start a draft from its current revision.")
+		case "AutomationDraftAlreadySaved":
+			return rejectUnavailableReference(409, AutomationDraftAlreadySaved.annotations.description)
+		case "AutomationDraftSourceNotEarlier":
+			return rejectUnavailableReference(
+				409,
+				AutomationDraftSourceNotEarlier.annotations.description,
+			)
 		case "AutomationGraphUnusable":
 			return rejectUnusableGraph()
 		case "AutomationScheduleUnusable":
@@ -1118,6 +1154,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const admission = yield* AdmitAutomationDecision
 		const drafts = yield* AutomationDraft
 		const draftSaves = yield* SaveAutomationDraftDecision
+		const draftRestores = yield* RestoreAutomationDraftDecision
 		const draftDiscards = yield* DiscardAutomationDraftDecision
 		const draftPublishes = yield* PublishAutomationDraftDecision
 		const draftPublishesWithAgent = yield* PublishAutomationDraftWithAgentDecision
@@ -1266,7 +1303,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return state
 			})
 
-		const getVersion = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+		const getVersionSnapshot = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
 			const state = yield* committed(id)
 			if (revision > state.revision) {
 				return yield* reject(404, `Automation ${id} version ${revision} not found.`)
@@ -1285,7 +1322,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (version === null) {
 				return yield* reject(503, `Automation ${id} version ${revision} projection is not ready.`)
 			}
-			return automationVersionResource(version)
+			return version
 		})
 
 		const firstTurn = Effect.fnUntraced(function* (id: SessionId) {
@@ -2323,7 +2360,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			return state.status === "empty"
 				? emptyDraft(id, state.revision)
-				: savedDraft(id, state.revision, state.base_revision, state.definition)
+				: savedDraft(
+						id,
+						state.revision,
+						state.base_revision,
+						state.definition,
+						state.source_revision,
+					)
 		})
 
 		const saveDraft = Effect.fnUntraced(function* (
@@ -2332,6 +2375,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			const workspace_id = yield* CurrentWorkspace
 			yield* committed(id)
+			const existing = yield* drafts.get(id)
 			const document = payload.definition
 			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
 			const agent_version =
@@ -2370,7 +2414,43 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					}),
 				)
 				.pipe(Effect.catch((error) => rejectDraftWrite(id, error)))
-			return savedDraft(id, payload.revision + 1, payload.base_revision, definition)
+			return savedDraft(
+				id,
+				payload.revision + 1,
+				payload.base_revision,
+				definition,
+				existing.status === "saved" ? existing.source_revision : undefined,
+			)
+		})
+
+		const restoreDraft = Effect.fnUntraced(function* (
+			id: AutomationId,
+			payload: RestoreAutomationDraftBody,
+		) {
+			const workspace_id = yield* CurrentWorkspace
+			const version = yield* getVersionSnapshot(id, payload.source_revision)
+			const definition = draftDefinitionOfVersion(version)
+			const graph = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* requireJudgment(graph, workspace_id)
+			yield* draftRestores
+				.send(
+					new RestoreAutomationDraft({
+						automation_id: id,
+						workspace_id,
+						expected_revision: payload.revision,
+						base_revision: payload.base_revision,
+						source_revision: version.revision,
+						definition,
+					}),
+				)
+				.pipe(Effect.catch((error) => rejectDraftWrite(id, error)))
+			return savedDraft(
+				id,
+				payload.revision + 1,
+				payload.base_revision,
+				definition,
+				version.revision,
+			)
 		})
 
 		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
@@ -2992,6 +3072,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("saveDraft", ({ params, payload }) =>
 				handled(saveDraft(params.automation_id, payload)),
 			)
+			.handle("restoreDraft", ({ params, payload }) =>
+				handled(restoreDraft(params.automation_id, payload)),
+			)
 			.handle("discardDraft", ({ params, payload }) =>
 				handled(discardDraft(params.automation_id, payload.revision)),
 			)
@@ -3045,7 +3128,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				Effect.flatMap(currentOf(params.automation_id), presentWithIncoming).pipe(handled),
 			)
 			.handle("getVersion", ({ params }) =>
-				getVersion(params.automation_id, params.revision).pipe(handled),
+				getVersionSnapshot(params.automation_id, params.revision).pipe(
+					Effect.map(automationVersionResource),
+					handled,
+				),
 			)
 			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
 			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))

@@ -12,7 +12,12 @@ export const SavedDraftFields = {
 
 const AutomationDraftState = Schema.Union([
 	Schema.Struct({ status: Schema.Literal("empty"), revision: NonNegativeInt }),
-	Schema.Struct({ status: Schema.Literal("saved"), revision: PositiveInt, ...SavedDraftFields }),
+	Schema.Struct({
+		status: Schema.Literal("saved"),
+		revision: PositiveInt,
+		...SavedDraftFields,
+		source_revision: Schema.optionalKey(PositiveInt),
+	}),
 	Schema.Struct({ status: Schema.Literal("sealed"), revision: PositiveInt }),
 ])
 
@@ -20,6 +25,11 @@ export type AutomationDraftState = typeof AutomationDraftState.Type
 
 export class AutomationDraftSaved extends Domain.Event("automation_draft.saved", {
 	base_revision: SavedDraftFields.base_revision,
+	definition: Schema.NullOr(AutomationDraftDefinition),
+}) {}
+export class AutomationDraftRestored extends Domain.Event("automation_draft.restored", {
+	base_revision: PositiveInt,
+	source_revision: PositiveInt,
 	definition: Schema.NullOr(AutomationDraftDefinition),
 }) {}
 export class AutomationDraftDiscarded extends Domain.Event("automation_draft.discarded", {}) {}
@@ -57,7 +67,12 @@ export class AutomationDraft extends Domain.Aggregate("AutomationDraft", {
 	state: versionedSnapshot({ current: 1, schema: AutomationDraftState }),
 	initial: { status: "empty", revision: 0 },
 	commands: [SealAutomationDraft],
-	events: [AutomationDraftSaved, AutomationDraftDiscarded, AutomationDraftPublished],
+	events: [
+		AutomationDraftSaved,
+		AutomationDraftRestored,
+		AutomationDraftDiscarded,
+		AutomationDraftPublished,
+	],
 	keyOf: (command) => command.automation_id,
 	transitions: {
 		DraftChangesAdvanceItsRevisionOnce: ({ before, after, events }) =>
@@ -81,6 +96,19 @@ export class AutomationDraft extends Domain.Aggregate("AutomationDraft", {
 						status: "saved",
 						revision: state.revision + 1,
 						base_revision: event.base_revision,
+						definition: event.definition,
+						...(state.status === "saved" && state.source_revision !== undefined
+							? { source_revision: state.source_revision }
+							: {}),
+					},
+		"automation_draft.restored": (state, event): AutomationDraftState =>
+			event.definition === null
+				? { status: "empty", revision: state.revision + 1 }
+				: {
+						status: "saved",
+						revision: state.revision + 1,
+						base_revision: event.base_revision,
+						source_revision: event.source_revision,
 						definition: event.definition,
 					},
 		"automation_draft.discarded": (state): AutomationDraftState => ({

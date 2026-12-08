@@ -1493,6 +1493,18 @@
 			"PublishAutomationDraftWithDefaults.PublishingWithAnEnvironmentPinsAnActiveEnvironmentInItsWorkspace": {
 				"kind": "transition",
 				"source": "({\n\t\t\t\tbefore,\n\t\t\t\tafter,\n\t\t\t\tcommand,\n\t\t\t\tevents,\n\t\t\t}) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tafter.automation.environment_id === command.environment_id,\n\t\t\t\t\tenvironmentIsAvailable(before.automation.workspace_id, before.environment),\n\t\t\t\t])"
+			},
+			"RestoreAutomationDraft.OnlyTheOwnerCanRestoreIntoTheCurrentEmptyDraft": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(canEditDraft(before.automation, before.draft, command) && before.draft.status === \"empty\")"
+			},
+			"RestoreAutomationDraft.RestoringStartsADraftFromAnEarlierRevisionOfTheLiveWorkflow": {
+				"kind": "transition",
+				"source": "({\n\t\t\tbefore,\n\t\t\tafter,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(after.draft.status === \"saved\" &&\n\t\t\t\tafter.draft.base_revision === before.automation.revision &&\n\t\t\t\tafter.draft.base_revision === command.base_revision &&\n\t\t\t\tafter.draft.source_revision === command.source_revision &&\n\t\t\t\tcommand.source_revision < command.base_revision)"
+			},
+			"RestoreAutomationDraft.RestoringRecordsTheSelectedWorkflow": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(after.draft.status === \"saved\" &&\n\t\t\t\tafter.draft.definition.name === command.definition.name &&\n\t\t\t\tafter.draft.definition.graph === command.definition.graph)"
 			}
 		}
 	}

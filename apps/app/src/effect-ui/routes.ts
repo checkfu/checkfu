@@ -98,7 +98,12 @@ export const DashboardRoute = Route.union({
 	}),
 	Automation: Route.make("/automations/:id", {
 		params: { id: Schema.String },
-		search: { version: optionalTextKey, run: optionalTextKey, ...runHistorySearch },
+		search: {
+			version: optionalTextKey,
+			run: optionalTextKey,
+			draft: Schema.optionalKey(Schema.Literal("1")),
+			...runHistorySearch,
+		},
 	}),
 	AutomationRun: Route.make("/automations/:id/runs/:run", {
 		params: { id: Schema.String, run: Schema.String },

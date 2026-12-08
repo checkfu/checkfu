@@ -6,6 +6,7 @@ import {
 	AutomationDraft,
 	AutomationDraftDiscarded,
 	AutomationDraftPublished,
+	AutomationDraftRestored,
 	AutomationDraftSaved,
 } from "../src/Automation/AutomationDraft.aggregate.ts"
 import { DiscardAutomationDraftDecision } from "../src/Automation/DiscardAutomationDraft.decision.ts"
@@ -16,6 +17,7 @@ import {
 	PublishAutomationDraftWithEnvironmentDecision,
 	PublishAutomationDraftWithDefaultsDecision,
 } from "../src/Automation/PublishAutomationDraft.decision.ts"
+import { RestoreAutomationDraftDecision } from "../src/Automation/RestoreAutomationDraft.decision.ts"
 import { SaveAutomationDraftDecision } from "../src/Automation/SaveAutomationDraft.decision.ts"
 import {
 	differsFromScheduleFields,
@@ -23,6 +25,10 @@ import {
 } from "../src/Automation/Schedule.ts"
 
 const saveSource = new URL("../src/Automation/SaveAutomationDraft.decision.ts", import.meta.url)
+const restoreSource = new URL(
+	"../src/Automation/RestoreAutomationDraft.decision.ts",
+	import.meta.url,
+)
 const discardSource = new URL(
 	"../src/Automation/DiscardAutomationDraft.decision.ts",
 	import.meta.url,
@@ -55,6 +61,7 @@ it.live(
 			])
 			expect(report.outside, description).toEqual([
 				AutomationDraftSaved.tag,
+				AutomationDraftRestored.tag,
 				AutomationDraftDiscarded.tag,
 				AutomationDraftPublished.tag,
 			])
@@ -82,6 +89,15 @@ it.each([
 			"OnlyTheOwnerCanSaveTheCurrentDraft",
 			"AStoredDraftStartsFromTheCurrentLiveRevision",
 			"SavingRecordsTheSubmittedWorkflow",
+		],
+	},
+	{
+		decision: RestoreAutomationDraftDecision,
+		source: restoreSource,
+		rules: [
+			"OnlyTheOwnerCanRestoreIntoTheCurrentEmptyDraft",
+			"RestoringStartsADraftFromAnEarlierRevisionOfTheLiveWorkflow",
+			"RestoringRecordsTheSelectedWorkflow",
 		],
 	},
 	{

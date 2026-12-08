@@ -89,6 +89,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"state:Checkfu.AutomationDraft",
 						"event:Checkfu.AutomationDraft/automation_draft.saved",
 						"event:Checkfu.AutomationDraft/automation_draft.published",
+						"event:Checkfu.AutomationDraft/automation_draft.restored",
 						"event:Checkfu.AutomationDraft/automation_draft.sealed",
 						"state:Checkfu.AutomationSamplePin",
 						"event:Checkfu.AutomationSamplePin/automation_sample_pin.changed",

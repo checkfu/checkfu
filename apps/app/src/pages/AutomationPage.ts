@@ -22,11 +22,15 @@ export const AutomationPage = Html.component({
 	view: (h) => {
 		const {
 			params: { id },
-			search: { version, run, ...history },
+			search: { version, run, draft, ...history },
 		} = h.props
 		const loading = () => h.p.attr("role", "status").children("Loading Automation…")
 		return version === undefined
-			? Overview(h, { key: id, props: { id, ...history }, fallback: loading })
+			? Overview(h, {
+					key: id,
+					props: { id, ...history, ...(draft === undefined ? {} : { draft }) },
+					fallback: loading,
+				})
 			: SavedVersion(h, {
 					key: version,
 					props: { id, ...history, version, ...(run === undefined ? {} : { run }) },

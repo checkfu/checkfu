@@ -15,6 +15,9 @@ const historySearch = (filter: RunHistoryStatus, page?: string) => ({
 export const automationPath = (id: string, filter: RunHistoryStatus = "all", page?: string) =>
 	hrefWith(`/automations/${encodeURIComponent(id)}`, historySearch(filter, page))
 
+export const automationDraftPath = (id: string, filter: RunHistoryStatus = "all", page?: string) =>
+	hrefWith(automationPath(id), { draft: "1", ...historySearch(filter, page) })
+
 export const automationVersionPath = (
 	id: string,
 	version: string | number,
