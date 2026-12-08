@@ -58,10 +58,18 @@ const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran
 
 const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
+export interface DockerProxyConfig {
+	readonly url: string
+	readonly noProxy?: string
+	readonly addHost?: string
+	readonly network?: string
+}
+
 export const dockerMachines = (options: {
 	readonly image: string
 	readonly environmentId: string
 	readonly runnerId: string
+	readonly proxy?: DockerProxyConfig
 }): Effect.Effect<Machines, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -111,6 +119,32 @@ export const dockerMachines = (options: {
 						return removed
 					}
 				}
+				const proxyArgs =
+					options.proxy === undefined
+						? []
+						: [
+								"--add-host",
+								options.proxy.addHost ?? "host.docker.internal:host-gateway",
+								...(options.proxy.network === undefined
+									? []
+									: ["--network", options.proxy.network]),
+								"-e",
+								`HTTP_PROXY=${options.proxy.url}`,
+								"-e",
+								`HTTPS_PROXY=${options.proxy.url}`,
+								"-e",
+								`http_proxy=${options.proxy.url}`,
+								"-e",
+								`https_proxy=${options.proxy.url}`,
+								...(options.proxy.noProxy === undefined
+									? []
+									: [
+											"-e",
+											`NO_PROXY=${options.proxy.noProxy}`,
+											"-e",
+											`no_proxy=${options.proxy.noProxy}`,
+										]),
+							]
 				return yield* docker([
 					"run",
 					"-d",
@@ -122,6 +156,7 @@ export const dockerMachines = (options: {
 					`checkfu.environment=${options.environmentId}`,
 					"--label",
 					`checkfu.session=${session}`,
+					...proxyArgs,
 					options.image,
 					"sleep",
 					"infinity",
