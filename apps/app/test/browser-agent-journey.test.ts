@@ -712,6 +712,8 @@ it.skipIf(!required && !chrome)(
 						const prompt = "Find the newest guide to the river."
 						const agent = await owner.agents.create({ name: "Catalog helper", model })
 						const environment = await owner.environments.create({ name: "Reading room" })
+						await owner.agents.create({ name: "Shelf helper", model })
+						await owner.environments.create({ name: "Archive room" })
 						const writes: Array<{ key: string; body: unknown }> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -738,6 +740,12 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
+								await send("Emulation.setDeviceMetricsOverride", {
+									width: 390,
+									height: 760,
+									deviceScaleFactor: 1,
+									mobile: false,
+								})
 								const click = (label: string) =>
 									until(
 										() =>
@@ -764,6 +772,36 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								const page = await evaluate<number>("performance.timeOrigin")
+								const draftUrl = await evaluate<string>("location.href")
+								const pickRequired = async (kind: string, label: string, id: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const link = document.querySelector('#session-start-hint button');
+											const submit = link?.closest('[role="status"]')?.parentElement.querySelector('button[type="submit"]');
+											const bounds = link?.getBoundingClientRect();
+											if (!submit?.disabled || link?.textContent.trim() !== ${JSON.stringify(label)} || !bounds ||
+												bounds.top < 0 || bounds.bottom > innerHeight || bounds.left < 0 || bounds.right > innerWidth) return false;
+											link.click(); return true;
+										})()`),
+										`${label} beside the disabled start action`,
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+											const field = document.activeElement;
+											const id = ${JSON.stringify(id)};
+											if (field?.id !== 'workspace-${kind}' || ![...field.options].some(option => option.value === id)) return false;
+											field.value = id;
+											field.dispatchEvent(new Event('change', { bubbles: true })); return true;
+										})()`),
+										`focus on the ${kind} selector`,
+									)
+								}
+								await pickRequired("agent", "Choose an Agent", agent.id)
+								await pickRequired("environment", "Choose an environment", environment.id)
+								expect(await evaluate<string>("location.href")).toBe(draftUrl)
+								expect(writes).toHaveLength(0)
 								await openSessionOptions(evaluate)
 								await fill("#session-title", title)
 								await fill("#session-task", prompt)
@@ -2731,10 +2769,20 @@ it.skipIf(!required && !chrome)(
 									"the collapsed invalid spend limit to remain visible and block the start",
 								)
 								expect((await owner.sessions.list()).data).toEqual([])
-								await toggleOptions()
 								await until(
 									() =>
-										evaluate<boolean>(`document.getElementById("session-title")?.value === ${JSON.stringify(title)} &&
+										evaluate<boolean>(`(() => {
+										const link = document.querySelector('#session-start-hint button');
+										if (link?.textContent.trim() !== 'Review Session options') return false;
+										link.focus(); return document.activeElement === link;
+									})()`),
+									"keyboard access to the Session options from the start action",
+								)
+								await pressEnter()
+								await until(
+									() =>
+										evaluate<boolean>(`document.activeElement?.id === "session-options-trigger" &&
+											document.getElementById("session-title")?.value === ${JSON.stringify(title)} &&
 											document.getElementById("session-start-spend-limit")?.value === "invalid limit"`),
 									"retained title and spend limit after reopening",
 								)
