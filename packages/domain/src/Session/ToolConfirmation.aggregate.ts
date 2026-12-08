@@ -133,7 +133,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						tool_use_id: e.tool_use_id,
 						turn: e.turn,
 						awaits: e.awaits,
-						...(e.requested_at === undefined ? {} : { requested_at: e.requested_at }),
+						...(e.requested_at ? { requested_at: e.requested_at } : {}),
 					}
 				: state,
 		"tool_confirmation.answered": (state, e) =>
@@ -142,7 +142,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						...state,
 						status: e.result === "allow" ? ("allowed" as const) : ("denied" as const),
 						deny_message: e.result === "allow" ? "" : e.deny_message,
-						...(e.answered_at === undefined ? {} : { answered_at: e.answered_at }),
+						...(e.answered_at ? { answered_at: e.answered_at } : {}),
 					}
 				: state,
 		"tool_confirmation.mcp_result_tracking_started": (state) =>
@@ -164,7 +164,7 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						result_text: e.text,
 						result_is_error: e.is_error,
 						result_images: e.images,
-						...(e.answered_at === undefined ? {} : { answered_at: e.answered_at }),
+						...(e.answered_at ? { answered_at: e.answered_at } : {}),
 					}
 				: state,
 	},
