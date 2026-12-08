@@ -32,6 +32,7 @@ import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHo
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Layer from "effect/Layer"
@@ -159,11 +160,13 @@ function deliveryRoute(
 	source: CatalogChannelSource,
 	event: ChannelDelivery,
 	message: ChannelMessage,
-) {
+): { readonly deliveryId: string; readonly thread: string; readonly retrySeconds?: number } | null {
 	if (channel.identity_id !== undefined) {
+		const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
+		const signed = surface?.signed_conversation
 		const proof =
-			typeof source === "string"
-				? (catalogChannel(source)?.surface.private_conversation_check?.proof ?? "shared_token")
+			typeof source === "string" && signed === undefined
+				? (surface?.private_conversation_check?.proof ?? "shared_token")
 				: "signature"
 		if (
 			event.proof !== proof ||
@@ -171,11 +174,17 @@ function deliveryRoute(
 			message.kind !== "direct" ||
 			message.space !== channel.space ||
 			message.thread !== null ||
-			!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
+			(signed === undefined
+				? !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
+				: message.sender !== channel.space || message.id.length > 512)
 		) {
 			return null
 		}
-		return { deliveryId: message.id, thread: channel.space }
+		return {
+			deliveryId: message.id,
+			thread: channel.space,
+			...(signed === undefined ? {} : { retrySeconds: signed.retry_seconds }),
+		}
 	}
 	const { admission } = event
 	return admission === undefined ||
@@ -320,9 +329,10 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const source = channelSource(owned)
+				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
 				const maxReplyCharacters =
 					typeof source === "string"
-						? catalogChannel(source)?.channel.maxReplyCharacters
+						? catalog?.channel.maxReplyCharacters
 						: source?.surfaces?.channel?.maxReplyCharacters
 				if (source === undefined || maxReplyCharacters === undefined) {
 					yield* storage.delete(key)
@@ -351,6 +361,10 @@ const channelObject = Effect.gen(function* () {
 					{
 						space: owned.channel.space,
 						thread: owned.channel.identity_id === undefined ? job.thread : null,
+						...(owned.channel.identity_id === undefined ||
+						catalog?.surface.signed_conversation === undefined
+							? {}
+							: { route: owned.channel.identity_id }),
 					},
 					truncateText(text, maxReplyCharacters),
 					key,
@@ -550,10 +564,12 @@ const channelObject = Effect.gen(function* () {
 					if (options !== undefined) {
 						return "invalid_custom_options" as const
 					}
+					const surface = catalogChannel(input.type)?.surface
 					const supported =
 						identity_id === undefined
 							? signedDirectChannel(input.type)
-							: catalogChannel(input.type)?.surface.private_conversation_check !== undefined
+							: surface?.private_conversation_check !== undefined ||
+								surface?.signed_conversation !== undefined
 					if (!supported) {
 						return "unsupported_channel" as const
 					}
@@ -627,7 +643,10 @@ const channelObject = Effect.gen(function* () {
 					}),
 				)
 			})
-			const enqueue = Effect.fnUntraced(function* (incoming: Omit<DeliveryJob, "position">) {
+			const enqueue = Effect.fnUntraced(function* (
+				incoming: Omit<DeliveryJob, "position">,
+				retrySeconds?: number,
+			) {
 				const { deliveryId, thread } = incoming
 				return yield* storage.transaction(
 					Effect.gen(function* () {
@@ -657,7 +676,10 @@ const channelObject = Effect.gen(function* () {
 							payload: deliveryId,
 						})
 
-						yield* forget.schedule(key, { after: "1 day", payload: key })
+						yield* forget.schedule(key, {
+							after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
+							payload: key,
+						})
 						return accepted
 					}),
 				)
@@ -758,12 +780,20 @@ const channelObject = Effect.gen(function* () {
 						}
 						const text =
 							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
-						const result = yield* enqueue({
-							...route,
-							text,
-							receivedAt: now,
-							...(file === undefined ? {} : { file }),
-						})
+						const deliveryId =
+							route.retrySeconds === undefined
+								? route.deliveryId
+								: yield* idempotentId(digest, "event", [owned.channel.id, route.deliveryId])
+						const result = yield* enqueue(
+							{
+								deliveryId,
+								thread: route.thread,
+								text,
+								receivedAt: now,
+								...(file === undefined ? {} : { file }),
+							},
+							route.retrySeconds,
+						)
 						if (result.status !== 200) {
 							return result
 						}

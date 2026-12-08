@@ -6,10 +6,12 @@ import {
 	channelCredentialCheckRequest,
 	channelPrivateConversationChecks,
 	channelReplyRequest,
+	channelSignedConversationCheck,
 	readChannelCredentialCheck,
 	readChannelPrivateConversation,
 	readChannelPrivateIdentity,
 	readChannelReply,
+	readChannelSignedConversationIdentity,
 } from "@checkfu/integrations/channel-messages"
 import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
@@ -83,8 +85,8 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			? ({ state: "ended" } as const)
 			: ({ state: "held", authorization: checked.value } as const)
 	})
-	const active = (scope: BoundScope) =>
-		Effect.map(revision(scope), (current) =>
+	const active = (scope: BoundScope, destination?: string) =>
+		Effect.map(revision(scope, destination), (current) =>
 			current.state === "unavailable"
 				? ("unavailable" as const)
 				: current.state === "held" && current.authorization === scope.authorization
@@ -147,23 +149,49 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			callId: string,
 		) {
 			const requests = channelPrivateConversationChecks(source, target.space)
-			if (requests === null) {
+			const signed =
+				requests === null ? channelSignedConversationCheck(source, target.identity) : null
+			const identityRequest = requests?.identity ?? signed?.identity
+			if (identityRequest === undefined) {
 				return null
 			}
-			const current = yield* revision(scope)
+			let destination: string | undefined
+			if (signed !== null) {
+				const prepared = yield* Effect.try({
+					try: () =>
+						channelReplyRequest(
+							source,
+							{ route: target.identity, space: target.space, thread: null },
+							"Check credential scope",
+						).request.url,
+					catch: () => "invalid_reply" as const,
+				}).pipe(Effect.option)
+				if (Option.isNone(prepared)) {
+					return null
+				}
+				destination = prepared.value
+			}
+			const current = yield* revision(scope, destination)
 			if (current.state !== "held") {
 				return null
 			}
 			const bound = { ...scope, authorization: current.authorization }
-			const identityResponse = yield* send(bound, requests.identity, `${callId}:identity`)
+			const identityResponse = yield* send(bound, identityRequest, `${callId}:identity`)
 			if (identityResponse === null) {
 				return null
 			}
 			const identity = yield* Effect.promise(() =>
-				readChannelPrivateIdentity(source, identityResponse),
+				signed === null
+					? readChannelPrivateIdentity(source, identityResponse)
+					: readChannelSignedConversationIdentity(source, identityResponse),
 			)
 			if (identity !== target.identity) {
 				return null
+			}
+			if (requests === null) {
+				return (yield* active(bound, destination)) === "active"
+					? { identity, authorization: bound.authorization }
+					: null
 			}
 			const conversationResponse = yield* send(
 				bound,
