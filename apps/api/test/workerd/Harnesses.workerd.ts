@@ -2395,7 +2395,9 @@ it(
 		expect(sent.status, await sent.text()).toBe(200)
 		await delivered(2, nextPrompt)
 
-		const refused = await apiFetch(eventsPath, {
+		// OpenCode accepts images in custom tool results (since @checkfu/harnesses 0.0.33), so an
+		// idle session passes image validation and rejects the unknown tool_use_id with 409.
+		const idleToolResult = await apiFetch(eventsPath, {
 			method: "POST",
 			body: {
 				events: [
@@ -2403,8 +2405,10 @@ it(
 				],
 			},
 		})
-		expect(refused.status).toBe(400)
-		expect(await refused.text()).toContain("does not accept images in custom tool results")
+		expect(idleToolResult.status).toBe(409)
+		expect(await idleToolResult.text()).not.toContain(
+			"does not accept images in custom tool results",
+		)
 	},
 )
 
