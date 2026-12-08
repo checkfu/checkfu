@@ -144,6 +144,9 @@ const matchingCredentials = (
 					expected.value === send.value
 				)
 			}
+			if ("path" in expected && send.type === "path_prefix") {
+				return expected.path.replaceAll(/\{[a-zA-Z][a-zA-Z0-9_]*\}/gu, "{token}") === send.prefix
+			}
 			return (
 				"basic" in expected &&
 				send.type === "basic" &&

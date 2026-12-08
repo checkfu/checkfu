@@ -21,8 +21,11 @@ const replaceWithToken = (value: string) => value.replaceAll(placeholder, "{toke
 
 function attachment(service: string, credential: string): CredentialAuth["send"] | undefined {
 	const send = credentialSend(service, credential)
-	if (send === undefined || "path" in send) {
+	if (send === undefined) {
 		return undefined
+	}
+	if ("path" in send) {
+		return { type: "path_prefix", prefix: replaceWithToken(send.path) }
 	}
 	if ("basic" in send) {
 		return {

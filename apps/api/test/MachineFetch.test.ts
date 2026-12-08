@@ -16,6 +16,11 @@ const basicAuth: CredentialAuth = {
 	scope: { match: "prefix", targets: ["https://acme.example.com/api"] },
 	send: { type: "basic", username: "{token}", password: "X" },
 }
+const pathAuth: CredentialAuth = {
+	type: "static_secret",
+	scope: { match: "prefix", targets: ["https://acme.example.com/api"] },
+	send: { type: "path_prefix", prefix: "/session-{token}" },
+}
 
 const custodyOf = (held: Record<string, HeldSecret>, ended: ReadonlyArray<string> = []) => ({
 	read: (id: string) => held[id] ?? null,
@@ -55,6 +60,46 @@ describe("a machine request sent with a vault credential", () => {
 		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: basicAuth, token: TOKEN } }), fetch)
 		await run(asked("https://acme.example.com/api/tickets"))
 		expect(sent[0]?.headers.get("authorization")).toBe(`Basic ${btoa(`${TOKEN}:X`)}`)
+	})
+
+	it("attaches a scoped path credential only to the outbound request and scrubs an echoed path", async () => {
+		const pathToken = "12345:test_value"
+		const { sent, fetch } = recording(
+			() =>
+				new Response(`/session-${pathToken}/api/tickets`, {
+					headers: { "x-provider-path": `/session-${pathToken}/api/tickets` },
+				}),
+		)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: pathAuth, token: pathToken } }), fetch)
+		const request = asked(
+			"https://acme.example.com/api/tickets?limit=2",
+			{},
+			{
+				method: "POST",
+				body: "plain request",
+			},
+		)
+		const response = await run(request)
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.url).toBe(`https://acme.example.com/session-${pathToken}/api/tickets?limit=2`)
+		expect(sent[0]?.method).toBe("POST")
+		expect(await sent[0]?.text()).toBe("plain request")
+		expect(sent[0]?.redirect).toBe("manual")
+		expect(request.url).toBe("https://acme.example.com/api/tickets?limit=2")
+		expect(response.headers.get("x-provider-path")).not.toContain(pathToken)
+		expect(await response.text()).not.toContain(pathToken)
+		expect((await run(asked("https://acme.example.com/other"))).status).toBe(403)
+		expect(sent).toHaveLength(1)
+	})
+
+	it("refuses a path credential with a token that cannot occupy one path segment", async () => {
+		const { sent, fetch } = recording()
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: pathAuth, token: "sample/token" } }),
+			fetch,
+		)
+		expect((await run(asked("https://acme.example.com/api/tickets"))).status).toBe(403)
+		expect(sent).toEqual([])
 	})
 
 	it("refuses an address outside the credential's scope before sending anything", async () => {

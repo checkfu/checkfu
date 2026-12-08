@@ -109,10 +109,15 @@ function oauthServer(credential: Credential, writable: boolean) {
 		: undefined
 }
 
-const sendRule = ({ auth: { send } }: Credential) =>
-	send.type === "header"
-		? `${send.name}: ${send.value}`
-		: `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
+const sendRule = ({ auth: { send } }: Credential) => {
+	if (send.type === "header") {
+		return `${send.name}: ${send.value}`
+	}
+	if (send.type === "path_prefix") {
+		return `Path prefix ${send.prefix}`
+	}
+	return `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
+}
 
 function InspectConnection(
 	h: Html.H<Message>,

@@ -1,6 +1,7 @@
 import { vaultWrites } from "../resource-writes-api.ts"
 import type { JsonVaultCredential } from "@checkfu/sdk/client"
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
+import { CredentialSend } from "@checkfu/sdk/CredentialTarget"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTargetUrl"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Command, Query, UiSchema } from "effect/ui"
@@ -21,7 +22,7 @@ export const Vault = Schema.Struct({
 })
 export type Vault = typeof Vault.Type
 
-const Send = Schema.Union([
+const DraftSend = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("header"), name: Schema.String, value: Schema.String }),
 	Schema.Struct({
 		type: Schema.Literal("basic"),
@@ -43,7 +44,7 @@ export const Credential = Schema.Struct({
 			match: Schema.Literals(["exact", "prefix"]),
 			targets: Schema.Array(Schema.String),
 		}),
-		send: Send,
+		send: CredentialSend,
 	}),
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),
@@ -128,11 +129,15 @@ export class RefreshVault extends Command.Service<RefreshVault>()("dashboard/Ref
 
 export const CredentialDraft = UiSchema.TaggedEnum({
 	Exact: { server: Schema.String, name: Schema.NullOr(Schema.String) },
-	Prefix: { targets: Schema.Array(Schema.String), send: Send, name: Schema.NullOr(Schema.String) },
+	Prefix: {
+		targets: Schema.Array(Schema.String),
+		send: DraftSend,
+		name: Schema.NullOr(Schema.String),
+	},
 	EnvironmentVariable: {
 		variable: Schema.String,
 		hosts: Schema.Array(Schema.String),
-		send: Send,
+		send: DraftSend,
 		name: Schema.NullOr(Schema.String),
 	},
 })

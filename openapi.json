@@ -104571,9 +104571,31 @@
 																},
 																"required": ["type", "username", "password"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["path_prefix"]
+																	},
+																	"prefix": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"allOf": [
+																			{
+																				"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+																				"description": "One path segment prepended after the request matches the credential scope."
+																			}
+																		]
+																	}
+																},
+																"required": ["type", "prefix"],
+																"additionalProperties": false
 															}
 														],
-														"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -104792,9 +104814,31 @@
 																},
 																"required": ["type", "username", "password"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["path_prefix"]
+																	},
+																	"prefix": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"allOf": [
+																			{
+																				"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+																				"description": "One path segment prepended after the request matches the credential scope."
+																			}
+																		]
+																	}
+																},
+																"required": ["type", "prefix"],
+																"additionalProperties": false
 															}
 														],
-														"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -123011,9 +123055,31 @@
 										},
 										"required": ["type", "username", "password"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["path_prefix"]
+											},
+											"prefix": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"allOf": [
+													{
+														"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+														"description": "One path segment prepended after the request matches the credential scope."
+													}
+												]
+											}
+										},
+										"required": ["type", "prefix"],
+										"additionalProperties": false
 									}
 								],
-								"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "scope", "send"],
@@ -123163,9 +123229,31 @@
 										},
 										"required": ["type", "username", "password"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["path_prefix"]
+											},
+											"prefix": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"allOf": [
+													{
+														"pattern": "^\\/[A-Za-z0-9_-]{0,64}\\{token\\}$",
+														"description": "One path segment prepended after the request matches the credential scope."
+													}
+												]
+											}
+										},
+										"required": ["type", "prefix"],
+										"additionalProperties": false
 									}
 								],
-								"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "name", "allowed_hosts", "send"],
