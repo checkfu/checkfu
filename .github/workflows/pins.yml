@@ -41,6 +41,7 @@ jobs:
           jq --tab --arg pin "@checkfu/$PIN" --arg next "$next" '.workspaces.catalog[$pin] = $next' package.json > package.next.json
           mv package.next.json package.json
           bun install
+          bun run generate
           bun run format
           echo "next=$next" >> "$GITHUB_ENV"
       - id: pr
