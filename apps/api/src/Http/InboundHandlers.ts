@@ -239,9 +239,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (created === "invalid_credential") {
 							return yield* reject(
 								400,
-								input.identity_id === undefined
-									? "Choose a bot credential for the specified team in this workspace."
-									: "Choose a bot credential for the specified private conversation in this workspace.",
+								input.type === "custom"
+									? "Choose a Vault credential scoped to the custom reply URL."
+									: input.identity_id === undefined
+										? "Choose a bot credential for the specified team in this workspace."
+										: "Choose a bot credential for the specified private conversation in this workspace.",
 							)
 						}
 						if (created === "unsupported_channel") {
@@ -254,6 +256,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(
 								400,
 								"Choose either an application and team or a private conversation identity.",
+							)
+						}
+						if (created === "invalid_custom_options") {
+							return yield* reject(
+								400,
+								"Provide a signed direct-message definition for a custom channel.",
 							)
 						}
 						if (created === "invalid_verification_token") {
@@ -329,9 +337,10 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					const bytes = new Uint8Array(buffer)
 					if (isChannelId(params.binding_id)) {
 						const channels = yield* channelService
+						const extraHeaders = yield* channels.customVerificationHeaders(params.binding_id)
 						const reply = yield* channels.receive(
 							params.binding_id,
-							selectHeaders(deliveryHeaders),
+							selectHeaders([...deliveryHeaders, ...extraHeaders]),
 							bytes,
 						)
 						return channelResponse(reply)

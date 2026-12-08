@@ -3272,12 +3272,19 @@ const inboundChannelTarget = {
 	}),
 	space: channelCoordinate,
 }
+const InboundCustomChannelOptions = Schema.Record(
+	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
+	Schema.String.check(Schema.isMaxLength(2048)),
+).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
 	signing_secret: InboundSigningSecret,
+	options: Schema.optionalKey(InboundCustomChannelOptions).annotate({
+		description: "The non-secret guided channel definition when type is custom.",
+	}),
 	verification_token: Schema.optionalKey(InboundChannelVerificationToken).annotate({
 		description:
 			"The separate setup token for a channel that verifies its callback with a query challenge.",
@@ -3300,7 +3307,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Bind an agent to a catalog direct-message conversation")
+			.annotate(OpenApi.Summary, "Bind an agent to a direct-message conversation")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",
