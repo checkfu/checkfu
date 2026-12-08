@@ -43,3 +43,11 @@ it("allows only the existing first-party endpoint occurrences", () => {
 		),
 	).toHaveLength(2)
 })
+
+it("keeps catalog channel IDs out of generic channel admission", () => {
+	const source = 'const provider = "slack"; const note = "Slack can send direct messages.";'
+	expect(
+		integrationLiteralViolations("apps/api/src/Incoming/InboundChannels.ts", source, new Set()),
+	).toHaveLength(1)
+	expect(integrationLiteralViolations("packages/sdk/src/Api.ts", source, new Set())).toHaveLength(1)
+})

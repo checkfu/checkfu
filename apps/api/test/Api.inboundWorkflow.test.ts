@@ -780,6 +780,7 @@ it(
 		)
 		const replies: Array<{ thread: string | null; text: string }> = []
 		let access: "active" | "ended" | "unavailable" = "active"
+		let credentialChecks = 0
 		const test = Effect.gen(function* () {
 			const host = yield* callbackHost
 			const context = yield* Layer.build(
@@ -792,9 +793,12 @@ it(
 						}),
 						Layer.succeed(InboundChannelVault, {
 							check: () =>
-								Effect.succeed({
-									authorization: "bound-vault",
-									installation: { team: "TLOCAL", botUser: "UBOT" },
+								Effect.sync(() => {
+									credentialChecks += 1
+									return {
+										authorization: "bound-vault",
+										installation: { team: "TLOCAL", botUser: "UBOT" },
+									}
 								}),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
@@ -830,8 +834,7 @@ it(
 			const agent = yield* create("/v1/agents", { name: "Slack agent", model: "gpt-4o-mini" })
 			const environment = yield* create("/v1/environments", { name: "Slack environment" })
 			const secret = "slack-local-signed-callback"
-			const binding = yield* create("/v1/inbound_channels", {
-				type: "slack",
+			const target = {
 				agent_id: agent.id,
 				environment_id: environment.id,
 				application_id: "ALOCAL",
@@ -839,7 +842,20 @@ it(
 				space: "DLOCAL",
 				signing_secret: secret,
 				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+			}
+			for (const type of ["catalog-fixture-missing", "telegram"]) {
+				const refused = yield* api("POST", "/v1/inbound_channels", { ...target, type })
+				expect(refused.status).toBe(400)
+				expect(yield* Effect.promise(() => refused.text())).toContain(
+					"This catalog channel does not support direct-message binding.",
+				)
+			}
+			expect(credentialChecks).toBe(0)
+			const binding = yield* create("/v1/inbound_channels", {
+				...target,
+				type: "slack",
 			})
+			expect(credentialChecks).toBe(1)
 			if (binding.path === undefined) {
 				return yield* Effect.die(new Error("Missing channel callback path."))
 			}

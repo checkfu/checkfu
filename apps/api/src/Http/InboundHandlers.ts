@@ -238,6 +238,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"Choose a bot credential for the specified team in this workspace.",
 							)
 						}
+						if (created === "unsupported_channel") {
+							return yield* reject(
+								400,
+								"This catalog channel does not support direct-message binding.",
+							)
+						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
 							: created

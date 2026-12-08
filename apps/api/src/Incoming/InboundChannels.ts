@@ -17,7 +17,6 @@ import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { receiveChannel } from "@checkfu/integrations/channel-messages"
-import { channels } from "@checkfu/integrations/channels"
 import { webhookHandshake } from "@checkfu/integrations/webhooks"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
@@ -39,12 +38,14 @@ import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { catalogChannel, signedDirectChannel } from "./CatalogChannels.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 
 type ChannelInput = Omit<CreateInboundChannel, "signing_secret">
+type CreateChannelResult = InboundChannel | "invalid_credential" | "unsupported_channel" | null
 type ChannelReply =
 	| {
 			readonly status: number
@@ -62,7 +63,7 @@ interface Service {
 		input: ChannelInput,
 		secret: string,
 		workspace: WorkspaceId,
-	) => Effect.Effect<InboundChannel | "invalid_credential" | null>
+	) => Effect.Effect<CreateChannelResult>
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
 	readonly receive: (
@@ -257,6 +258,11 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.delete(key)
 					return
 				}
+				const catalog = catalogChannel(owned.channel.type)
+				if (catalog === undefined) {
+					yield* storage.delete(key)
+					return
+				}
 				const access = yield* vault.active(owned)
 				if (access === "ended") {
 					yield* storage.delete(key)
@@ -274,12 +280,11 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
-				const channel = channels[owned.channel.type].channel
 				const sent = yield* vault.reply(
 					owned,
 					owned.channel.type,
 					{ space: owned.channel.space, thread: job.thread },
-					truncateText(text, channel.maxReplyCharacters),
+					truncateText(text, catalog.channel.maxReplyCharacters),
 					key,
 				)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
@@ -453,6 +458,9 @@ const channelObject = Effect.gen(function* () {
 				secret: string,
 				workspaceId: WorkspaceId,
 			) {
+				if (!signedDirectChannel(input.type)) {
+					return "unsupported_channel" as const
+				}
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
 				}
@@ -644,15 +652,7 @@ export const InboundChannelsLive = Layer.effect(
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		return {
 			create: (id, input, secret, workspace) =>
-				callPlacedObject<InboundChannel | "invalid_credential" | null>(
-					objects,
-					id,
-					"create",
-					id,
-					input,
-					secret,
-					workspace,
-				),
+				callPlacedObject<CreateChannelResult>(objects, id, "create", id, input, secret, workspace),
 			get: (id, workspace) =>
 				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
 			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),

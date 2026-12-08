@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { catalogByKind } from "@checkfu/integrations/catalog"
+import { channels } from "@checkfu/integrations/channels"
 import { connectors } from "@checkfu/integrations/connectors"
 import type { ConnectorDefinition } from "@checkfu/integrations/connectors"
 import { providers } from "@checkfu/integrations/providers"
@@ -12,6 +13,13 @@ import { listSourceFilesUnder, REPO_ROOT } from "./CheckDirectives.ts"
 
 const sourceTree = /^(?:apps|packages)\/[^/]+\/src\//u
 const standaloneHost = /^[\da-z-]+(?:\.[\da-z-]+)+$/iu
+const catalogChannelHosts =
+	/^(?:apps\/api\/src\/(?:Incoming\/[^/]+|Connection\/VaultChannelFile|Http\/InboundHandlers)|packages\/sdk\/src\/Api)\.ts$/u
+const catalogChannelIds = new Set(
+	Object.entries(channels).flatMap(([id, entry]) =>
+		entry.channel.protocol === "catalog" ? [id] : [],
+	),
+)
 
 const endpointHost = (value: string): string | undefined => {
 	const authority = /^https?:\/\/([^/?#]+)/iu.exec(value)?.[1]
@@ -101,7 +109,10 @@ export function integrationLiteralViolations(
 	const cliFlags = new Set<number>()
 	const record = (value: string, start: number) => {
 		const host = endpointHost(value) ?? (standaloneHost.test(value) ? value.toLowerCase() : "")
-		const forbidden = hosts.has(host) || webhookNames.has(value.toLowerCase())
+		const forbidden =
+			hosts.has(host) ||
+			webhookNames.has(value.toLowerCase()) ||
+			(catalogChannelHosts.test(file) && catalogChannelIds.has(value.toLowerCase()))
 		if (forbidden && !cliFlags.has(start) && !allowed.delete(value)) {
 			const line = source.slice(0, start).split("\n").length
 			violations.push(
