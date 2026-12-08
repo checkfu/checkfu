@@ -36,7 +36,7 @@ class RecoverRun extends Command.Service<RecoverRun>()("dashboard/RecoverFailedA
 
 export const AutomationRunRecovery = Html.component({
 	name: "AutomationRunRecovery",
-	props: Schema.Struct({ runId: Schema.String, node: Schema.String }),
+	props: Schema.Struct({ runId: Schema.String, node: Schema.String, available: Schema.Boolean }),
 	model: Schema.Struct({ submitting: Schema.Boolean, error: Schema.NullOr(CollectionError) }),
 	message: Message,
 	events: Events,
@@ -46,7 +46,7 @@ export const AutomationRunRecovery = Html.component({
 		init: () => ({ submitting: false, error: null }),
 		update: {
 			Recover: ($) =>
-				$.model.submitting
+				$.model.submitting || !$.props.available
 					? $.model
 					: $.evolve({ submitting: true, error: null }).run(
 							RecoverRun.make({ runId: $.props.runId }),
@@ -58,7 +58,7 @@ export const AutomationRunRecovery = Html.component({
 			h.div.children(
 				Button(h, { variant: "outline", size: "sm" })
 					.on("click", Message.Recover())
-					.disabled(submitting)
+					.disabled(submitting || !h.props.available)
 					.children(submitting ? "Queuing recovery…" : `Resume from ${h.props.node}`),
 				error === null ? null : Callout(h, "error", [error.message]),
 			),

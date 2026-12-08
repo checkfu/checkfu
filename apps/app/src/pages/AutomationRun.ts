@@ -586,7 +586,11 @@ export const AutomationRun = Html.component({
 												? null
 												: RunRecovery(h, {
 														key: run.id,
-														props: { runId: run.id, node: run.recoverable_step.node },
+														props: {
+															runId: run.id,
+															node: run.recoverable_step.node,
+															available: !h.queries.run.waiting && problem === undefined,
+														},
 														onEmit: { Queued: ({ run }) => go(runHref(run)) },
 													}),
 											recovery === undefined
