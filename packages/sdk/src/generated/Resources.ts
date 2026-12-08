@@ -487,6 +487,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "retrieveState">,
 		EndpointJsonBody<"automations", "retrieveState">
 	>
+	readonly "automations.retrieveVersion": OperationShape<
+		EndpointParams<"automations", "getVersion">,
+		EndpointQuery<"automations", "getVersion">,
+		RequestBody<"automations", "getVersion">,
+		EndpointSuccess<"automations", "getVersion">,
+		EndpointJsonSuccess<"automations", "getVersion">,
+		EndpointJsonBody<"automations", "getVersion">
+	>
 	readonly "automations.run": OperationShape<
 		EndpointParams<"automations", "run">,
 		EndpointQuery<"automations", "run">,
@@ -4077,6 +4085,52 @@ export class EffectAutomationsResource {
 							options,
 							() =>
 								this.#runtime.raw.automations.retrieveState({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Read the immutable workflow definition at a published revision. */
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getVersion">>, CheckfuSdkError>
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getVersion">, CheckfuSdkError>
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getVersion">
+		| WithResponse<EndpointSuccess<"automations", "getVersion">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getVersion", {
+					automation_id: automationId,
+					revision,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.retrieveVersion", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.retrieveVersion",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getVersion({
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
@@ -10473,6 +10527,20 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "retrieveState">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).retrieveState(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Read the immutable workflow definition at a published revision. */
+	retrieveVersion(
+		automationId: PathParam<"automations", "getVersion", "automation_id">,
+		revision: PathParam<"automations", "getVersion", "revision">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "getVersion">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).retrieveVersion(automationId, revision, {
 				...effectOpts,
 				withResponse: true,
 			}),

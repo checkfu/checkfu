@@ -1,11 +1,17 @@
 import { MAX_AUTOMATION_FIRINGS_PER_MINUTE, MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
+import { AutomationId } from "../src/Automation/Automation.id.ts"
 import {
 	AUTOMATION_FIRING_WINDOW_MS,
 	automationFiringLimit,
 } from "../src/Automation/AutomationFiringLimits.ts"
+import {
+	AutomationVersionView,
+	automationVersionKey,
+} from "../src/Automation/AutomationVersionView.view.ts"
 import { AutomationCreated } from "../src/Automation/CreateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
@@ -69,6 +75,33 @@ describe("automation event decoding", () => {
 			platform_triggers: "",
 			schedule: saved.schedule,
 		})
+		const source = Automation.ref(AutomationId.make("auto_history"))
+		const eventEnvelope = (seq: number) => ({
+			id: source.id,
+			stream: `Automation/${source.id}`,
+			seq,
+			at: DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"),
+			commandId: `history-${seq}`,
+			correlationId: `history-${seq}`,
+		})
+		const first = {
+			name: "Automation" as const,
+			event: created,
+			source,
+			key: automationVersionKey(source.id, 1),
+			envelope: eventEnvelope(1),
+		}
+		const version = AutomationVersionView.evolve(null, first)
+		expect(version).toMatchObject({ revision: 1, agent_version: 1, text: saved.text })
+		expect(AutomationVersionView.evolve(version, first)).toEqual(version)
+		expect(
+			AutomationVersionView.evolve(null, {
+				...first,
+				event: updated,
+				key: automationVersionKey(source.id, 2),
+				envelope: eventEnvelope(2),
+			}),
+		).toMatchObject({ revision: 2, agent_version: 2, text: "Review the morning notes." })
 	})
 
 	it("decodes historical updates with omitted metadata and with Session and platform settings", () => {

@@ -594,6 +594,18 @@ describe("independent MCP SDK interoperability", () => {
 							schedule: null,
 							agent: { id: agent.id, version: 1 },
 						})
+						const version = await callOk(client, {
+							name: "automations_getAutomationVersion",
+							arguments: { path: { ...path, revision: 1 } },
+						})
+						expect(version).toMatchObject({
+							automation_id: created.id,
+							type: "automation_version",
+							revision: 1,
+							name: "On-demand report",
+							start: "agent",
+						})
+						expect(await inspector.automations.retrieveVersion(created.id, 1)).toEqual(version)
 						const refused = await client.callTool({
 							name: "environments_archiveEnvironment",
 							arguments: {

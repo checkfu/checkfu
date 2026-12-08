@@ -601,6 +601,17 @@ assert.deepEqual(await run(["automations", "retrieve-state", ...automationId]), 
 })
 await run(["automations", "pause", ...automationId])
 await run(["automations", "update", ...automationId, "--description", "Updated report"])
+const firstVersion = await run([
+	"automations",
+	"retrieve-version",
+	...automationId,
+	"--revision",
+	"1",
+])
+assert.equal(firstVersion.type, "automation_version")
+assert.equal(firstVersion.automation_id, automation.id)
+assert.equal(firstVersion.revision, 1)
+assert.equal(firstVersion.description, automation.description)
 await run(["automations", "unpause", ...automationId])
 await run(["automations", "run", ...automationId])
 await listed(["automations", "list"], automation.id)

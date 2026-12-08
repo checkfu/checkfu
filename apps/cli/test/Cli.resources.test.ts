@@ -698,6 +698,20 @@ describe("CLI help, errors, and resource commands", () => {
 					})
 					const retrieved = yield* cli.run(["automations", "retrieve", ...id])
 					expect(JSON.parse(retrieved.stdout).run_count).toBe(1)
+					const original = yield* cli.run([
+						"automations",
+						"retrieve-version",
+						...id,
+						"--revision",
+						"1",
+					])
+					expect(original.exitCode).toBe(0)
+					expect(JSON.parse(original.stdout)).toMatchObject({
+						type: "automation_version",
+						automation_id: automation.id,
+						revision: 1,
+						name: "Morning report",
+					})
 					const archived = yield* cli.run(["automations", "archive", ...id])
 					expect(archived.exitCode).toBe(0)
 					expect(JSON.parse(archived.stdout).status).toBe("archived")
