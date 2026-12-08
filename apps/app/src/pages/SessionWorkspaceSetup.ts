@@ -4,11 +4,87 @@ import { sx } from "@checkfu/ui/sx"
 import * as stylex from "@stylexjs/stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { signInSearch } from "../return-to.ts"
+import { SessionStartIssue } from "./session-setup-choice.ts"
+
+const hintStyles = stylex.create({
+	action: {
+		maxWidth: "100%",
+		height: "auto",
+		paddingInline: 0,
+		whiteSpace: "normal",
+		textAlign: "start",
+		textDecorationLine: "underline",
+	},
+})
+const startHints: Record<SessionStartIssue, string> = {
+	agent: "Choose an Agent",
+	environment: "Choose an environment",
+	task: "Review the task",
+	options: "Review Session options",
+	resources: "Review attached resources",
+	credentials: "Review credentials",
+	checking: "Checking Session setup…",
+}
+const startTargets = {
+	agent: "#workspace-agent",
+	environment: "#workspace-environment",
+	task: "#session-task",
+	options: "#session-options-trigger",
+	resources: "#session-resources",
+	credentials: "#session-credentials",
+}
+
+const ReviewStartIssue = Mount.make(
+	"SessionStartHint.Review",
+	{ args: { target: Schema.String }, beforeCommit: true },
+	(button: HTMLButtonElement, { target }) =>
+		Stream.fromEventListener(button, "click").pipe(
+			Stream.runForEach(() =>
+				Effect.sync(() => {
+					const field = button.closest("[data-session-draft]")?.querySelector<HTMLElement>(target)
+					if (target === startTargets.options) {
+						const options = field?.closest("details")
+						if (options !== null && options !== undefined) {
+							options.open = true
+						}
+					}
+					field?.focus()
+				}),
+			),
+			Effect.as(Component.noop),
+		),
+)
+
+export const SessionStartHint = Html.component({
+	name: "SessionStartHint",
+	props: Schema.Struct({ issue: SessionStartIssue, selected: Schema.Boolean }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) => {
+		const { issue, selected } = h.props
+		if (issue === "checking") {
+			return h.span.children(startHints.checking)
+		}
+		const text =
+			selected && issue === "agent"
+				? "Review the Agent"
+				: selected && issue === "environment"
+					? "Review the environment"
+					: startHints[issue]
+		return Button(h, { size: "sm", variant: "ghost", style: hintStyles.action })
+			.onMount(ReviewStartIssue({ target: startTargets[issue] }))
+			.children(text)
+	},
+})
 
 export const FocusSetupHeading = Mount.make(
 	"dashboard/FocusSetupHeading",

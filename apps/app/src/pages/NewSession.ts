@@ -54,7 +54,6 @@ import {
 } from "../session-agent-settings.ts"
 import { parseModelSpendLimit, usd } from "../session-usage-format.ts"
 import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
-import { WorkspaceResources } from "./WorkspaceResources.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
@@ -62,6 +61,7 @@ import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-set
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
 import { SetupChoice, SetupDraft } from "./session-setup-choice.ts"
+import type { SessionStartIssue } from "./session-setup-choice.ts"
 import {
 	AttachmentRecovery,
 	AttachmentSignIn,
@@ -80,6 +80,11 @@ const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
 const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
+const WorkspaceResources = Component.lazy("SessionWorkspaceResources", () =>
+	import("./SessionWorkspaceResources.ts").then(
+		({ SessionWorkspaceResources }) => SessionWorkspaceResources,
+	),
+)
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
 const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
 	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
@@ -87,6 +92,9 @@ const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
 const loadWorkspaceSetup = () => import("./SessionWorkspaceSetup.ts")
 const SessionSetupHeading = Component.lazy("SessionSetupHeading", () =>
 	loadWorkspaceSetup().then(({ SessionSetupHeading }) => SessionSetupHeading),
+)
+const SessionStartHint = Component.lazy("SessionStartHint", () =>
+	loadWorkspaceSetup().then(({ SessionStartHint }) => SessionStartHint),
 )
 const SessionSourceMessageIssue = Component.lazy("SessionSourceMessageIssue", () =>
 	loadWorkspaceSetup().then(({ SessionSourceMessageIssue }) => SessionSourceMessageIssue),
@@ -151,10 +159,13 @@ const styles = stylex.create({
 		zIndex: 1,
 		display: "flex",
 		justifyContent: "flex-end",
+		alignItems: "center",
+		gap: space.md,
 		backgroundColor: color.background,
 		borderTop: `1px solid ${color.border}`,
 		paddingBlock: space.lg,
 	},
+	startHint: { marginInlineEnd: "auto", minWidth: 0 },
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xl },
 	choice: { minWidth: 0, display: "grid", gap: space.md },
 	choiceAction: { justifySelf: "start" },
@@ -597,19 +608,18 @@ const sessionState = (
 			: Object.keys(workspace.explicit).filter((name) => !availableServers.has(name))
 	const taskError = lengthError(task, MAX_MESSAGE_TEXT_LENGTH)
 	const titleError = lengthError(title, MAX_TITLE_LENGTH)
-	const ready =
+	const validAgent =
 		agent !== undefined &&
 		!noAgent &&
 		(!checking || (model.createdAgent?.agent !== undefined && model.createdAgent.id === agentId)) &&
-		((workspace.vaultIds.length === 0 && overrides === undefined) ||
-			agentVersion === agent.version) &&
-		environment !== undefined &&
-		mounts.valid &&
+		((workspace.vaultIds.length === 0 && overrides === undefined) || agentVersion === agent.version)
+	const validCredentials =
 		!credentialProblem.failed &&
 		!credentialProblem.gone &&
 		unboundServers.length === 0 &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
+	const ready = validAgent && environment !== undefined && mounts.valid && validCredentials
 	const resourceInputs =
 		resources.length > 0 && (ready || retry !== null)
 			? { resources: resources.map(resourceBody) }
@@ -641,6 +651,34 @@ const sessionState = (
 						? { machine_credentials: machine.bindings }
 						: {}),
 				}
+	const pending = model.uploadBlocked || model.sourceMessageStatus === "loading"
+	const startIssue = (): SessionStartIssue | null => {
+		if (pending) {
+			return "checking"
+		}
+		if (taskError !== undefined) {
+			return "task"
+		}
+		if (titleError !== undefined || overrideError !== null || spendLimit === undefined) {
+			return "options"
+		}
+		if (retry !== null || request !== undefined) {
+			return null
+		}
+		if (!validAgent || agentVersion === null) {
+			return props.agents.waiting || queries.agent.waiting || queries.owner.waiting
+				? "checking"
+				: "agent"
+		}
+		if (environment === undefined) {
+			return props.environments.waiting || queries.environment.waiting ? "checking" : "environment"
+		}
+		if (!mounts.valid) {
+			return queries.mounts.waiting ? "checking" : "resources"
+		}
+		return queries.credentials.waiting ? "checking" : "credentials"
+	}
+	const issue = startIssue()
 	return {
 		agent,
 		agentId,
@@ -663,14 +701,8 @@ const sessionState = (
 		spendLimit,
 		credentialProblem,
 		unboundServers,
-		canStart:
-			!model.uploadBlocked &&
-			model.sourceMessageStatus !== "loading" &&
-			taskError === undefined &&
-			titleError === undefined &&
-			overrideError === null &&
-			spendLimit !== undefined &&
-			(retry !== null || request !== undefined),
+		issue,
+		canStart: issue === null,
 	}
 }
 
@@ -1250,6 +1282,7 @@ const SessionForm = Html.component({
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const workspaceError = selectedError === undefined ? model.error : null
 			const blocked = model.saving
+			const issue = blocked ? null : info.issue
 			const optionsSummary =
 				info.titleError ??
 				info.overrideError ??
@@ -1325,7 +1358,7 @@ const SessionForm = Html.component({
 			const attachmentSignIn = model.attachmentRecovery?.phase === "sign-in"
 			const editorAttrs = attachmentSignIn ? { hidden: "", inert: "" } : sx(styles.form)
 			const draftRegion = h.div.key("session-draft")
-			const editor = draftRegion.attrs(editorAttrs).children(
+			const editor = draftRegion.attrs({ ...editorAttrs, "data-session-draft": "" }).children(
 				revision === undefined ? null : SessionPinnedAgent(h, { props: revision }),
 				h.div.attrs(sx(styles.surface, styles.task)).children(
 					Field(
@@ -1368,7 +1401,7 @@ const SessionForm = Html.component({
 						.on("toggle", ({ open }) => Message.ToggledOptions({ open }))
 						.children(
 							h.summary
-								.attrs(sx(styles.options))
+								.attrs({ id: "session-options-trigger", ...sx(styles.options) })
 								.children(
 									"Session options",
 									model.optionsOpen || optionsSummary === null
@@ -1442,16 +1475,36 @@ const SessionForm = Html.component({
 												props.environments,
 											),
 										),
-									h.div.attrs(sx(styles.workspaceResources)).children(
-										WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
-											tokens: true,
-											add: (kind) => Message.AddedResource({ kind }),
-											change: (row) => Message.ChangedResource({ row }),
-											remove: (key) => Message.RemovedResource({ key }),
-											retry: Message.RetryMounts(),
-											openMemory: Message.OpenMemory(),
-										}).key("workspace-resources"),
-									),
+									h.div
+										.attrs({
+											id: "session-resources",
+											tabindex: "-1",
+											...sx(styles.workspaceResources),
+										})
+										.children(
+											WorkspaceResources(h, {
+												props: {
+													resources,
+													checks: [...mounts.checks],
+													errors: [...mounts.errors],
+												},
+												onEmit: {
+													Added: Message.AddedResource,
+													Changed: Message.ChangedResource,
+													Removed: Message.RemovedResource,
+													Retry: () => Message.RetryMounts(),
+													OpenMemory: () => Message.OpenMemory(),
+												},
+												fallback: (result) =>
+													h.p
+														.attrs({ role: "status", ...sx(ui.controlHint) })
+														.children(
+															result._tag === "Failure"
+																? "Could not load resources."
+																: "Loading resources…",
+														),
+											}),
+										),
 									WorkspaceFileUpload(h, {
 										props: { mode: "attachment", attachmentRecovery: model.attachmentRecovery },
 										onEmit: {
@@ -1499,7 +1552,7 @@ const SessionForm = Html.component({
 											moreVaults: Message.MoreVaults(),
 										},
 										selectedError,
-									),
+									).attrs({ id: "session-credentials", tabindex: "-1" }),
 									workspaceError !== null ||
 										info.credentialProblem.gone ||
 										info.credentialProblem.failed ||
@@ -1515,8 +1568,29 @@ const SessionForm = Html.component({
 											})
 										: null,
 									h.div.attrs(sx(styles.actions)).children(
+										h.p
+											.attrs({
+												id: "session-start-hint",
+												role: "status",
+												...sx(ui.controlHint, styles.startHint),
+											})
+											.children(
+												issue === null
+													? null
+													: SessionStartHint(h, {
+															key: issue,
+															props: {
+																issue,
+																selected:
+																	issue === "agent"
+																		? id !== ""
+																		: environmentIdOf(model, props) !== "",
+															},
+														}),
+											),
 										Button(h, { type: "submit" })
 											.ref(StartTrigger)
+											.attr("aria-describedby", issue === null ? undefined : "session-start-hint")
 											.disabled(blocked || !info.canStart)
 											.children(model.saving ? "Starting session…" : "Start session"),
 									),

@@ -9,3 +9,14 @@ export const SetupChoice = Schema.Struct({
 })
 
 export const SetupDraft = Schema.Literals(["clean", "edited", "saving"])
+
+export const SessionStartIssue = Schema.Literals([
+	"agent",
+	"environment",
+	"task",
+	"options",
+	"resources",
+	"credentials",
+	"checking",
+])
+export type SessionStartIssue = typeof SessionStartIssue.Type
