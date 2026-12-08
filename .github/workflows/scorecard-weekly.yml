@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   scorecard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     env:
       OPENAI_API_KEY: ${{ secrets.SCORECARD_OPENAI_API_KEY }}

@@ -17,7 +17,7 @@ concurrency:
 jobs:
   scorecard:
     if: contains(github.event.pull_request.labels.*.name, 'tool-surface')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 240
     env:
       OPENAI_API_KEY: ${{ secrets.SCORECARD_OPENAI_API_KEY }}

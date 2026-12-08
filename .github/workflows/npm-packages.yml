@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   candidate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 6
     outputs:
       record-integrity: ${{ steps.pack.outputs.record-integrity }}
@@ -25,7 +25,7 @@ jobs:
         env:
           MACOS: ${{ inputs.macos }}
         run: |
-          linux='{"os":"ubuntu-latest","node":"22.0.0"},{"os":"ubuntu-latest","node":"22"}'
+          linux='{"os":"ubuntu-26.04","node":"22.0.0"},{"os":"ubuntu-26.04","node":"22"}'
           if [[ "$MACOS" == true ]]; then
             echo "matrix={\"include\":[$linux,{\"os\":\"macos-latest\",\"node\":\"22.0.0\"}]}" >> "$GITHUB_OUTPUT"
           else
@@ -102,7 +102,7 @@ jobs:
 
   qualified:
     needs: [candidate, node22]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

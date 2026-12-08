@@ -57,7 +57,7 @@ concurrency:
 
 jobs:
   packages:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 8
     outputs:
       groups: ${{ steps.selection.outputs.groups }}
@@ -122,7 +122,7 @@ jobs:
   verify:
     name: Verify (${{ matrix.group }})
     needs: packages
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Keep time for cold dependency setup outside the journey limit.
     timeout-minutes: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || (matrix.group == 'harnesses' || matrix.group == 'tool-contract-native') && 55 || 40 }}
     strategy:
@@ -211,7 +211,7 @@ jobs:
     name: Write the deployment bundle
     needs: [packages, verify]
     if: ${{ inputs.group == 'all' && inputs.deployment_tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
