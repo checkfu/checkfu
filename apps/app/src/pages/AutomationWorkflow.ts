@@ -27,6 +27,7 @@ import {
 	MAX_AUTOMATION_CONDITIONS,
 	MAX_AUTOMATION_IF_CASES,
 	MAX_AUTOMATION_NODES,
+	MAX_AUTOMATION_PARALLEL_BRANCHES,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 	MAX_AUTOMATION_WAIT_SECONDS,
 	MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS,
@@ -109,7 +110,9 @@ import {
 	WorkflowStepKind,
 	workflowStepLabels,
 	stepPlacements,
+	addParallelPath,
 	insertStep,
+	removeEmptyParallelPath,
 	replaceWorkflowExit,
 } from "./WorkflowInsertion.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
@@ -379,6 +382,8 @@ const Message = UiSchema.TaggedEnum({
 	ChooseStepKind: { kind: WorkflowStepKind },
 	ChooseStepPosition: { position: Schema.String },
 	InsertStep: {},
+	AddParallelPath: { id: Schema.String },
+	RemoveEmptyParallelPath: { id: Schema.String, name: Schema.String },
 	Replace: { id: Schema.String, node: AutomationNode, focus: Schema.optionalKey(BranchFocus) },
 	StepTimeout: { id: Schema.String, value: Schema.String },
 	FocusStepTimeout: { id: Schema.String },
@@ -777,9 +782,11 @@ const inputsBeforeInsertion = (
 	if (placement === undefined || placement.kind === "entry") {
 		return []
 	}
-	return placement.kind === "agent"
-		? workflowInputsBefore(graph, placement.target)
-		: [...workflowInputsBefore(graph, selected), selected]
+	if (placement.kind === "agent") {
+		return workflowInputsBefore(graph, placement.target)
+	}
+	const inputs = workflowInputsBefore(graph, selected)
+	return placement.kind === "branch" ? inputs : [...inputs, selected]
 }
 
 const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
@@ -2019,6 +2026,32 @@ const AutomationWorkflow = Html.component({
 							HtmlCommand.focus(StepHeading.at(step.selected), () => Component.noop),
 						)
 			},
+			AddParallelPath: ($, { id }) => {
+				const { busy, source, graph, configuredDrafts } = $.model
+				const next = busy || source !== null ? undefined : addParallelPath(graph, id)
+				return next === undefined
+					? $.model
+					: $.evolve({
+							graph: next,
+							configuredDrafts: withoutStep(configuredDrafts, id),
+							preview: null,
+							toolCheck: null,
+							error: null,
+						})
+			},
+			RemoveEmptyParallelPath: ($, { id, name }) => {
+				const { busy, source, graph, configuredDrafts } = $.model
+				const next = busy || source !== null ? undefined : removeEmptyParallelPath(graph, id, name)
+				return next === undefined
+					? $.model
+					: $.evolve({
+							graph: next,
+							configuredDrafts: withoutStep(configuredDrafts, id),
+							preview: null,
+							toolCheck: null,
+							error: null,
+						})
+			},
 			ArtifactCriteriaDraftEdited: ($, { id, draft }) =>
 				$.model.busy
 					? $.model
@@ -2051,6 +2084,7 @@ const AutomationWorkflow = Html.component({
 						: (next.type === "run" && previous.type === "run") ||
 							  (next.type === "model" && previous.type === "model") ||
 							  (next.type === "each" && previous.type === "each") ||
+							  (next.type === "parallel" && previous.type === "parallel") ||
 							  (next.type === "transform" && previous.type === "transform")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
@@ -2742,8 +2776,29 @@ const AutomationWorkflow = Html.component({
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "run", value } }),
 						)
 					case "parallel":
-						return workflowParallelFields(h, field, h.props.id, draft.value, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "parallel", value } }),
+						return workflowParallelFields(
+							h,
+							field,
+							h.props.id,
+							draft.value,
+							model.busy,
+							(value) =>
+								Message.ConfiguredStepDraftEdited({ id, draft: { kind: "parallel", value } }),
+							id === null
+								? undefined
+								: {
+										open: (start) => Message.SelectNode({ node: start }),
+										...(canAddStep &&
+										configuredNodeOf(draft, h.props.id) !== undefined &&
+										draft.value.length < MAX_AUTOMATION_PARALLEL_BRANCHES
+											? { add: Message.AddParallelPath({ id }) }
+											: {}),
+										remove: (name) =>
+											configuredNodeOf(draft, h.props.id) !== undefined &&
+											removeEmptyParallelPath(graph, id, name) !== undefined
+												? Message.RemoveEmptyParallelPath({ id, name })
+												: undefined,
+									},
 						)
 					case "each":
 						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>

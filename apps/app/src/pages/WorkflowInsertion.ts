@@ -1,4 +1,4 @@
-import { MAX_AUTOMATION_NODES } from "@checkfu/sdk/Schemas"
+import { MAX_AUTOMATION_NODES, MAX_AUTOMATION_PARALLEL_BRANCHES } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationNode, AutomationTarget } from "@checkfu/sdk/Schemas"
 import { Schema } from "effect"
 import { simpleChain } from "../workflow-overview.ts"
@@ -45,6 +45,7 @@ export const WorkflowStepKind = Schema.Literals([
 	"transform",
 	"run",
 	"parallel",
+	"parallel-paths",
 	...ResourceStepKind.literals,
 	"agent",
 	"end",
@@ -84,7 +85,8 @@ export const workflowStepLabels: Record<WorkflowStepKind, string> = {
 	each: "For each",
 	transform: "Transform items",
 	run: "Run automation",
-	parallel: "Run in parallel",
+	parallel: "Run child workflows in parallel",
+	"parallel-paths": "Run paths in parallel",
 	...resourceStepLabels,
 	agent: "Agent",
 	end: "End with a result",
@@ -148,6 +150,11 @@ type Placement =
 	| (Choice & { readonly kind: "agent"; readonly target: string })
 	| (Choice & { readonly kind: "entry" })
 	| (Choice & { readonly kind: "exit"; readonly node: Node; readonly exit: string })
+	| (Choice & {
+			readonly kind: "branch"
+			readonly node: Extract<Node, { type: "parallel" }>
+			readonly branch: string
+	  })
 	| (Choice & {
 			readonly kind: "repeat-limit"
 			readonly node: Extract<Node, { type: "if" | "decide" }>
@@ -253,6 +260,22 @@ function mapRoutes(source: string, node: Node): ReadonlyArray<Placement> {
 					},
 				],
 	)
+	if (node.type === "parallel") {
+		const branches: Array<Placement> = []
+		for (const [branch, entry] of Object.entries(node.branches)) {
+			if ("start" in entry) {
+				branches.push({
+					kind: "branch",
+					value: `branch:${source}:${branch}`,
+					label: routeLabel(source, `Start of ${branch}`, entry.start),
+					target: entry.start,
+					branch,
+					node,
+				})
+			}
+		}
+		choices.unshift(...branches)
+	}
 	if (branch !== undefined && repeat !== undefined) {
 		choices.push({
 			kind: "repeat-limit",
@@ -417,9 +440,80 @@ function stepForRoute(
 			return { type: kind, then: { ...endAgentPaths, done: target } }
 		case "end":
 			return { type: kind }
+		case "parallel-paths":
+			return undefined
 		default:
 			return newDecision(kind, target, placement.kind === "agent")
 	}
+}
+
+const inlineFork = (graph: Graph, target: AutomationTarget) => {
+	const first = nextWorkflowStepId(graph, "end")
+	if (first === undefined) {
+		return undefined
+	}
+	const firstNode = { ...graph.nodes, [first]: { type: "end" as const } }
+	const second = nextWorkflowStepId({ ...graph, nodes: firstNode }, "end")
+	if (second === undefined) {
+		return undefined
+	}
+	return {
+		nodes: { ...firstNode, [second]: { type: "end" as const } },
+		node: {
+			type: "parallel",
+			branches: {
+				first: { type: "inline", start: first },
+				second: { type: "inline", start: second },
+			},
+			then: { out: target, error: null },
+		} satisfies Node,
+	}
+}
+
+export function addParallelPath(graph: Graph, fork: string): Graph | undefined {
+	const node = graph.nodes[fork]
+	const start = nextWorkflowStepId(graph, "end")
+	if (
+		node?.type !== "parallel" ||
+		start === undefined ||
+		Object.keys(node.branches).length >= MAX_AUTOMATION_PARALLEL_BRANCHES
+	) {
+		return undefined
+	}
+	let number = 1
+	while (Object.hasOwn(node.branches, `branch_${number}`)) {
+		number += 1
+	}
+	return {
+		...graph,
+		nodes: {
+			...graph.nodes,
+			[fork]: {
+				...node,
+				branches: { ...node.branches, [`branch_${number}`]: { type: "inline", start } },
+			},
+			[start]: { type: "end" },
+		},
+	}
+}
+
+export function removeEmptyParallelPath(
+	graph: Graph,
+	fork: string,
+	name: string,
+): Graph | undefined {
+	const node = graph.nodes[fork]
+	if (node?.type !== "parallel" || Object.keys(node.branches).length <= 2) {
+		return undefined
+	}
+	const { [name]: branch, ...branches } = node.branches
+	if (branch === undefined || !("start" in branch)) {
+		return undefined
+	}
+	const { [branch.start]: end, ...nodes } = graph.nodes
+	return end?.type === "end" && end.result === undefined
+		? { ...graph, nodes: { ...nodes, [fork]: { ...node, branches } } }
+		: undefined
 }
 
 export function insertStep(
@@ -429,25 +523,35 @@ export function insertStep(
 	placement: Placement,
 	configured?: ConfiguredNode,
 ) {
-	const node = stepForRoute(kind, placement, configured)
+	const fork = kind === "parallel-paths" ? inlineFork(graph, placement.target) : undefined
+	const node = fork?.node ?? stepForRoute(kind, placement, configured)
 	if (node === undefined) {
 		return undefined
 	}
-	const id = nextWorkflowStepId(graph, node.type)
+	const source = fork === undefined ? graph : { ...graph, nodes: fork.nodes }
+	const id = nextWorkflowStepId(source, node.type)
 	if (id === undefined) {
 		return undefined
 	}
 	if (placement.kind === "agent") {
-		return insertBeforeAgent(graph, placement.target, id, node)
+		return insertBeforeAgent(source, placement.target, id, node)
 	}
-	const nodes = { ...graph.nodes, [id]: node }
+	const nodes = { ...source.nodes, [id]: node }
 	if (placement.kind === "exit") {
 		nodes[selected] = replaceWorkflowExit(placement.node, placement.exit, id)
 	} else if (placement.kind === "repeat-limit" && placement.node.repeat !== undefined) {
 		nodes[selected] = { ...placement.node, repeat: { ...placement.node.repeat, exhausted: id } }
+	} else if (placement.kind === "branch") {
+		nodes[selected] = {
+			...placement.node,
+			branches: {
+				...placement.node.branches,
+				[placement.branch]: { type: "inline", start: id },
+			},
+		}
 	}
 	return {
 		selected: id,
-		graph: { ...graph, start: placement.kind === "entry" ? id : graph.start, nodes },
+		graph: { ...source, start: placement.kind === "entry" ? id : source.start, nodes },
 	}
 }

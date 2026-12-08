@@ -331,7 +331,9 @@ export const automationDependencyIds = (body: {
 			case "run":
 				return [action.automation_id]
 			case "parallel":
-				return Object.values(action.branches).map(({ automation_id }) => automation_id)
+				return Object.values(action.branches).flatMap((branch) =>
+					"start" in branch ? [] : [branch.automation_id],
+				)
 			case "memory":
 				return [action.memory_store_id]
 			case "file":

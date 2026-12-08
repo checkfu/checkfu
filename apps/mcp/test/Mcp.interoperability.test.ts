@@ -896,3 +896,99 @@ it.live(
 		),
 	{ timeout: 30_000, tags: ["acceptance"] },
 )
+
+it.live(
+	"runs nested inline paths through MCP and reads the same branch trace through the SDK",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseURL: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const definition = {
+						name: "Two model-free checks",
+						start: "check",
+						nodes: {
+							check: {
+								type: "parallel",
+								branches: {
+									inventory: { type: "inline", start: "locations" },
+									shipping: { type: "inline", start: "region" },
+								},
+								then: { out: "report", error: null },
+							},
+							locations: {
+								type: "parallel",
+								branches: {
+									warehouse: { type: "inline", start: "warehouse_stock" },
+									store: { type: "inline", start: "store_stock" },
+								},
+								then: { out: "stock", error: null },
+							},
+							warehouse_stock: { type: "end", result: "Stock ready" },
+							store_stock: { type: "end", result: "Store restocking" },
+							stock: { type: "end", result: "{{nodes.locations.output.warehouse.result}}" },
+							region: { type: "end", result: "Shipping ready" },
+							report: { type: "end", result: "{{nodes.check.output.inventory.result}}" },
+						},
+					}
+					const created = decodeAutomation(
+						await callOk(client, {
+							name: "automations_createAutomation",
+							arguments: { body: definition, idempotency_key: "create-two-model-free-paths" },
+						}),
+					)
+					expect(await owner.automations.retrieve(created.id)).toMatchObject(definition)
+					const queued = decodeQueuedRun(
+						await callOk(client, {
+							name: "automations_runAutomation",
+							arguments: {
+								path: { automation_id: created.id },
+								idempotency_key: "two-model-free-paths",
+							},
+						}),
+					)
+					const retrieve = () => owner.automationRuns.retrieve(queued.id)
+					await expect.poll(retrieve, { timeout: 10_000 }).toMatchObject({
+						status: "succeeded",
+						result: "Stock ready",
+						session_id: null,
+					})
+					const report = await retrieve()
+					const branch_id = report.steps?.[0]?.branch_runs?.["inventory"]
+					if (branch_id === undefined) {
+						throw new Error("The workflow did not record the inventory path.")
+					}
+					const fromMcp = decodeRun(
+						await callOk(client, {
+							name: "automationRuns_retrieve",
+							arguments: { path: { automation_run_id: queued.id }, query: { branch_id } },
+						}),
+					)
+					expect(fromMcp).toMatchObject({
+						branch_steps: { branch_id, steps: [{ node: "locations" }, { node: "stock" }] },
+					})
+					const fromSdk = decodeRun(await owner.automationRuns.retrieve(queued.id, { branch_id }))
+					expect(fromSdk).toEqual(fromMcp)
+					const warehouseId = fromSdk.branch_steps?.steps[0]?.branch_runs?.["warehouse"]
+					if (warehouseId === undefined) {
+						throw new Error("The workflow did not record the warehouse path.")
+					}
+					expect(
+						await owner.automationRuns.retrieve(queued.id, { branch_id: warehouseId }),
+					).toMatchObject({
+						branch_steps: { branch_id: warehouseId, steps: [{ node: "warehouse_stock" }] },
+					})
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance"] },
+)

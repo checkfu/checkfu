@@ -24,6 +24,7 @@ import {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
+	isInlineWorkflowRunId,
 } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
@@ -317,7 +318,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 18
+export const LISTING_VERSION = 19
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {
@@ -332,8 +333,9 @@ export const ListingLive = Listing.toLayer(
 			batch: ReadonlyArray<Projection.InputOf<typeof Listing>>,
 		) {
 			const rawRows = batch.flatMap((input) =>
-				(input.event._tag === "file.created" || input.event._tag === "file.deleted") &&
-				input.event.internal
+				isInlineWorkflowRunId(input.key) ||
+				((input.event._tag === "file.created" || input.event._tag === "file.deleted") &&
+					input.event.internal)
 					? []
 					: [changeOf(input)],
 			)
@@ -363,9 +365,10 @@ export const ListingLive = Listing.toLayer(
 							return workspace_id === undefined ? row : { ...row, workspace_id }
 						})
 			const opening = batch.find(
-				({ event }) =>
-					event._tag === "automation_run.execution_queued" ||
-					event._tag === "automation_run.execution_opened",
+				({ key, event }) =>
+					!isInlineWorkflowRunId(key) &&
+					(event._tag === "automation_run.execution_queued" ||
+						event._tag === "automation_run.execution_opened"),
 			)
 			const position = opening === undefined ? undefined : automationRunPosition(opening.key)
 			if (position === undefined) {

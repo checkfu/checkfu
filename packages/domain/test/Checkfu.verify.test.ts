@@ -50,7 +50,11 @@ import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
 import { UpdateAgent } from "../src/Agent/UpdateAgent.command.ts"
 import { UpdateAgentDecision } from "../src/Agent/UpdateAgent.decision.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
-import { fitsSessionCursorPositions } from "../src/Automation/AutomationSessionCursors.aggregate.ts"
+import { parallelChildActivity } from "../src/Automation/AutomationRunLifecycle.command.ts"
+import {
+	fitsSessionCursorPositions,
+	mergeSessionCursorPosition,
+} from "../src/Automation/AutomationSessionCursors.aggregate.ts"
 import { fitsAutomationState } from "../src/Automation/AutomationState.aggregate.ts"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AdmitAutomation } from "../src/Automation/AdmitAutomation.command.ts"
@@ -443,6 +447,7 @@ const STANDING = {
 	"AutomationSessionCursors.SealedCursorsAreEmpty": "proved",
 	"AutomationSessionCursors.OnlyASuccessfulOwnerAdvancesTheCursor": "proved",
 	"AutomationSessionCursors.SealedCursorsStaySealed": "proved",
+	"AutomationSessionCursors.OnlyTheCurrentRunStagesItsCursorChanges": "proved",
 	"AutomationSamplePin.EverySamplePinChangeAdvancesItsRevision": "proved",
 	"AutomationSamplePin.ASealedSamplePinStaysSealed": "proved",
 	"UpdateAutomationSamplePin.OnlyTheCurrentWorkspaceRevisionCanChangeASamplePin": "proved",
@@ -450,6 +455,18 @@ const STANDING = {
 	"ClaimAutomationSessionCursors.OnlyAnOpenRunClaimsAnUnownedCursor": "proved",
 	"WorkflowActionDispatch.OnlyAnUnclaimedActionCanBeClaimed": "proved",
 	"WorkflowActionDispatch.ClaimedActionsStayClaimed": "proved",
+	"WorkflowFork.RemainingBranchesDoNotExceedDeclaredBranches": "proved",
+	"WorkflowFork.AJoinedForkHasNoRemainingBranches": "proved",
+	"WorkflowFork.AJoinRequiresAnOpenForkWithNoRemainingBranches": "proved",
+	"WorkflowFork.AClosedForkDoesNotReopen": "proved",
+	"WorkflowFork.TheDeclaredBranchCountChangesOnlyWhenTheForkOpens": "proved",
+	"WorkflowForkBranch.ASettledBranchKeepsItsExit": "proved",
+	"WorkflowStepBudget.AWorkflowDoesNotReserveMoreThanItsStepBudget": "proved",
+	"WorkflowStepBudget.ReservedStepsStayReserved": "proved",
+	"ReserveInlineWorkflowBranch.AnInlineBranchOwnsOnlyAnAvailableSlotOfAnActiveStep": "proved",
+	"ReserveInlineWorkflowBranch.AnInlineBranchReservationRecordsItsExecution": "proved",
+	"SettleWorkflowForkBranch.OnlyADeclaredUnsettledBranchReportsToAnOpenFork": "proved",
+	"SettleWorkflowForkBranch.AReceiptAndItsBranchExitAreRecordedTogether": "proved",
 	"StartWorkflowAgentRevision.ARevisionStartsOnlyTheNextOwnedTurn": "proved",
 	"ArchiveAutomationIfCurrent.AnArchiveHappensAtTheExpectedRevision": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
@@ -853,6 +870,8 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					differsFromScheduleFields,
 					fitsAutomationState,
 					fitsSessionCursorPositions,
+					mergeSessionCursorPosition,
+					parallelChildActivity,
 					isUsableGraphText,
 					isUsableGraphWithDefaults,
 					isSessionAutomationGraphText,

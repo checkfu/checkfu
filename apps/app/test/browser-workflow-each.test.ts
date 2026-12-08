@@ -475,3 +475,83 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"authors three inline paths and inserts a step at the start of one path",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: IN_PROCESS_KEY,
+						dangerouslyAllowBrowser: true,
+						fetch: (input, init) => apiFetch(new Request(input, init)),
+					})
+					try {
+						const workflow = await client.automations.create({
+							name: "Compare inventory and shipping",
+							start: "done",
+							nodes: { done: { type: "end" } },
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${workflow.id}`,
+									})
+									await enterDashboardKey(browser, IN_PROCESS_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									const addStep = async () => {
+										await browser.evaluate(`(() => {
+									const menu = Array.from(document.querySelectorAll('summary'))
+										.find((item) => item.textContent === 'Add step');
+									if (menu?.parentElement && !menu.parentElement.open) menu.click();
+								})()`)
+									}
+									await addStep()
+									await choose("workflow-step-kind", "parallel-paths")
+									await choose("workflow-step-position", "entry")
+									await click("Insert step")
+									await click("Add workflow path")
+									await addStep()
+									await choose("workflow-step-kind", "code")
+									await choose("workflow-step-position", "branch:parallel_1:first")
+									await click("Insert step")
+									await click("Save workflow")
+									await expect
+										.poll(() => client.automations.retrieve(workflow.id), { timeout: 20_000 })
+										.toMatchObject({
+											start: "parallel_1",
+											nodes: {
+												parallel_1: {
+													type: "parallel",
+													branches: {
+														first: { type: "inline", start: "code_1" },
+														second: { type: "inline", start: "end_2" },
+														branch_1: { type: "inline", start: "end_3" },
+													},
+													then: { out: "done", error: null },
+												},
+												code_1: { type: "code", then: { out: "end_1", error: null } },
+												end_1: { type: "end" },
+												end_2: { type: "end" },
+											},
+										})
+								}),
+							IN_PROCESS_KEY,
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

@@ -235,7 +235,9 @@ Use a `run` node to call another automation by `automation_id`. Its `input` can 
 
 If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
 
-Use `parallel` to run two to eight named child workflows together. Give each branch an `automation_id` and optional `input` and `timeout`. Each branch sees the delivery and outputs available before the fork. The node waits for every branch, then exposes the successful outcomes by branch name on `out`, such as `{{nodes.checks.output.inventory.result}}`. The trace lists each branch's exit. If a branch fails, is cancelled or times out, the join takes `error` after the remaining branches finish. Cancelling the parent requests cancellation of every active child. One branch can call models if its child workflow contains a model step.
+Use `parallel` to run two to eight paths and join their results. In the Dashboard, choose **Run paths in parallel** to add paths inside the current workflow or **Run child workflows in parallel** to call other Automations. An inline branch names its first step with `{ type: inline, start: check_stock }`. A child branch names an `automation_id` and accepts optional `input` and `timeout`.
+
+An inline path reads the delivery, outputs produced before the fork, and outputs from earlier steps on that path. Give each path its own steps and use `end` to return a result. The parent waits for all branches and can read results by name, for example `{{nodes.checks.output.inventory.result}}`. If a branch fails, is cancelled or times out, the join takes `error` after the remaining branches finish. Cancelling the parent requests cancellation of every active branch. Each inline step appears in the parent run's branch trace and counts toward the run's shared step limit. An approval in one branch can be answered while another branch waits.
 
 An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
 
@@ -377,6 +379,8 @@ The Dashboard lists metered runs, recorded steps and workflow tool calls under *
 ### Step outputs
 
 Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
+
+Expand an inline path under the parallel step to see its trace. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
 Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 

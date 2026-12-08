@@ -345,3 +345,28 @@ nodes:
     type: end
     result: "{{nodes.map.output}}"
 ```
+
+## Combine results from parallel paths
+
+Run this workflow with a delivery that includes `stock_status` and `shipping_status`. The two paths compute their results independently and the join combines them in one model-free run.
+
+```yaml
+name: Combine inventory and shipping checks
+start: checks
+nodes:
+  checks:
+    type: parallel
+    branches:
+      inventory: { type: inline, start: check_inventory }
+      shipping: { type: inline, start: check_shipping }
+    then: { out: report, error: null }
+  check_inventory:
+    type: end
+    result: "{{trigger.body.stock_status}}"
+  check_shipping:
+    type: end
+    result: "{{trigger.body.shipping_status}}"
+  report:
+    type: end
+    result: "{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}"
+```

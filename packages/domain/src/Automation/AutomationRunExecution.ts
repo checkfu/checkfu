@@ -127,6 +127,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		state: NonNullable<AutomationRunTrigger["state"]>,
 		event: AutomationRunTrigger["event"],
 		evaluated?: GraphOutcome,
+		metered?: ReadonlyArray<AutomationRunStep>,
 	) {
 		if (state.graph === undefined && event.replay === undefined && event.parent === undefined) {
 			return { toAgent: true as const }
@@ -146,7 +147,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 				agent_id: state.agent_id,
 				agent_version: state.agent_version,
 				steps,
-				...runUsage(event.workflow_metering, outcome.steps),
+				...runUsage(event.workflow_metering, metered ?? outcome.steps),
 				...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
 				...(event.parent === undefined ? {} : { parent: event.parent }),
 				verdict: verdictOf(outcome),
@@ -269,6 +270,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 	const execute = Effect.fn(function* (
 		{ source, state, event, inputEvent, priorSteps }: AutomationRunTrigger,
 		evaluated?: GraphOutcome,
+		metered?: ReadonlyArray<AutomationRunStep>,
 	) {
 		if (state === null) {
 			return
@@ -282,11 +284,11 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			...(event.replay === undefined ? {} : { rerun_of: event.replay.from }),
 			...(event.parent === undefined ? {} : { parent: event.parent }),
 		}
-		const routed = yield* route(source, state, event, evaluated)
+		const routed = yield* route(source, state, event, evaluated, metered)
 		if (!routed.toAgent) {
 			return
 		}
-		const report = { ...run, ...runUsage(event.workflow_metering, routed.path) }
+		const report = { ...run, ...runUsage(event.workflow_metering, metered ?? routed.path) }
 		const fail = (error_type: string, message: string, unrecoverable: boolean) =>
 			failures.send(
 				new RecordAutomationRunFailed({
@@ -355,6 +357,7 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 		activity: string,
 	) => Effect.Effect<JudgmentAnswer, JudgmentFailure, R>,
 	effects?: AutomationEffects<R>,
+	inline?: { readonly start: string; readonly inputs: ReadonlyArray<AutomationRunStep> },
 ): Effect.fn.Return<GraphOutcome, never, R> {
 	const graph = Option.getOrUndefined(decodeGraph(state.graph))
 	return graph === undefined
@@ -366,7 +369,10 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 				unrecoverable: true,
 			}
 		: yield* walkGraph(
-				{ ...graph, start: event.recovery?.node ?? event.replay?.start ?? graph.start },
+				{
+					...graph,
+					start: inline?.start ?? event.recovery?.node ?? event.replay?.start ?? graph.start,
+				},
 				() => triggerContext(inputEvent),
 				(node, decide, text, visit) =>
 					ask(
@@ -384,6 +390,8 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 						nodeVisitKey(node, visit),
 					),
 				effects,
-				event.parent !== undefined,
+				event.parent !== undefined || inline !== undefined,
+				undefined,
+				inline === undefined ? undefined : { inputs: inline.inputs },
 			)
 })

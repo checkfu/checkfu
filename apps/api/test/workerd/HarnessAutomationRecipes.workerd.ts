@@ -15,7 +15,7 @@ import { MCP_PATH } from "../../../mcp/src/Server.ts"
 import mcp from "../../../mcp/src/Worker.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { productModels } from "./HarnessProductJourney.ts"
+import { productModels, workflowChildPrompt, workflowChildReply } from "./HarnessProductJourney.ts"
 import { startProductProviders } from "./HarnessProductProviders.ts"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
 
@@ -32,6 +32,7 @@ const replyRules = [
 	["Add durable new lessons", lesson],
 	[observation, "Recorded the observation."],
 	[followup, "Follow-up recorded."],
+	[workflowChildPrompt, workflowChildReply],
 ] as const
 
 const recipeReply = (input: string) => {
@@ -430,6 +431,91 @@ const agentOutcome = async (sdk: Checkfu, id: string, recipe: string, agentId: s
 		throw error
 	}
 }
+
+it.for(AGENT_HARNESSES)(
+	"joins a committed Agent reply and a model-free path using %s",
+	{ tags: ["acceptance"], timeout: 480_000 },
+	async (harness) => {
+		const workspace = await root.workspaces.create({ name: `Inline handoff for ${harness}` })
+		const recipes = await connectRecipes(workspace.id)
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const [agent, environment] = await Promise.all([
+				sdk.agents.create({
+					name: "Inline handoff reviewer",
+					harness,
+					model: productModels[harness],
+				}),
+				sdk.environments.create({ name: "Inline handoff" }),
+			])
+			const automation = await recipes.create(
+				readDocument({
+					name: "Join handoff checks",
+					start: "checks",
+					nodes: {
+						checks: {
+							type: "parallel",
+							branches: {
+								agent_reply: { type: "inline", start: "review" },
+								inventory: { type: "inline", start: "stock" },
+							},
+							then: { out: "joined", error: null },
+						},
+						review: {
+							type: "agent",
+							agent: { type: "agent", id: agent.id, version: 1 },
+							environment_id: environment.id,
+							prompt: workflowChildPrompt,
+							then: { done: "answer", needs_action: null, error: null },
+						},
+						answer: { type: "end", result: "{{nodes.review.output.text}}" },
+						stock: { type: "end", result: "Stock checked" },
+						joined: {
+							type: "end",
+							result:
+								"{{nodes.checks.output.agent_reply.result}} · {{nodes.checks.output.inventory.result}}",
+						},
+					},
+				}),
+			)
+			const firing = await recipes.run(automation.id)
+			const joined = await agentOutcome(sdk, firing.id, "Inline handoff", agent.id)
+			expect(joined).toMatchObject({
+				status: "succeeded",
+				result: `${workflowChildReply} · Stock checked`,
+				session_id: null,
+				steps: [{ node: "checks", exit: "out" }, { node: "joined" }],
+			})
+			const branch = joined.steps?.[0]?.branch_runs?.["agent_reply"]
+			if (branch === undefined) {
+				throw new Error("The join did not record the Agent path.")
+			}
+			const receipt = await sdk.automationRuns.retrieve(firing.id, { branch_id: branch })
+			expect(receipt.branch_steps).toMatchObject({
+				branch_id: branch,
+				steps: [
+					{ node: "review", exit: "done", output: { text: workflowChildReply } },
+					{ node: "answer" },
+				],
+			})
+			const sessionId = receipt.branch_steps?.steps[0]?.session_id
+			if (sessionId === undefined) {
+				throw new Error("The Agent path did not record a Session.")
+			}
+			expect(await sdk.sessions.retrieve(sessionId)).toMatchObject({
+				agent: { id: agent.id, harness, version: 1 },
+				automation_run: {
+					run_id: firing.id,
+					automation_id: automation.id,
+					branch_id: branch,
+					node: "review",
+				},
+			})
+		} finally {
+			await Promise.all([recipes.close(), sdk.close()])
+		}
+	},
+)
 
 const agentRecipes = [
 	"Check CI",

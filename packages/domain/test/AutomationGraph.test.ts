@@ -1,12 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import type { AutomationGraph, AutomationQuestion } from "@checkfu/sdk/Schemas"
+import type { AutomationGraph, AutomationQuestion, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import type { AutomationSnapshot } from "../src/Automation/AutomationView.view.ts"
+import type { AutomationEffects } from "../src/Automation/Graph.ts"
 import { evaluateAutomationRun } from "../src/Automation/AutomationRunExecution.ts"
 import { AutomationFired } from "../src/Automation/RunAutomation.command.ts"
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
@@ -102,6 +103,149 @@ const issue = triggerContext({
 })
 
 const yesNo: AutomationQuestion = { type: "yes_no", ask: "Does this need a maintainer?" }
+
+describe("inline workflow branches", () => {
+	const workflow = {
+		start: "prepare",
+		nodes: {
+			prepare: { type: "code", script: "return 'ready'", then: { out: "fork", error: null } },
+			fork: {
+				type: "parallel",
+				branches: {
+					left: { type: "inline", start: "left_first" },
+					right: { type: "inline", start: "right_end" },
+				},
+				then: { out: "joined", error: null },
+			},
+			left_first: {
+				type: "if",
+				cases: [
+					{
+						when: { all: [{ value: "{{nodes.prepare.output}}", op: "equals", to: "ready" }] },
+						then: "left_end",
+					},
+				],
+				else: null,
+			},
+			left_end: { type: "end", result: "{{nodes.prepare.output}}" },
+			right_end: { type: "end", result: "right" },
+			joined: { type: "end", result: "{{nodes.fork.output.left.result}}" },
+		},
+	} as const
+	type WorkflowDocument = { readonly start: string; readonly nodes: unknown }
+	const validate = (graph: WorkflowDocument) =>
+		graphProblems(Option.getOrThrow(decodeGraph(JSON.stringify(graph))))
+
+	it("admits a branch that uses a parent output and reads its result through the join", () => {
+		expect(validate(workflow)).toEqual([])
+	})
+
+	it("offers only the outputs available on every path at each branch and its join", () => {
+		expect(workflowInputsBefore(workflow, "left_first")).toEqual(["prepare"])
+		expect(workflowInputsBefore(workflow, "left_end")).toEqual(["prepare", "left_first"])
+		expect(workflowInputsBefore(workflow, "right_end")).toEqual(["prepare"])
+		expect(workflowInputsBefore(workflow, "joined")).toEqual(["prepare", "fork"])
+	})
+
+	it("refuses a branch that shares a node with another branch or the parent", () => {
+		for (const target of ["right_end", "joined"]) {
+			const left = { ...workflow.nodes.left_first, else: target }
+			expect(validate({ ...workflow, nodes: { ...workflow.nodes, left_first: left } })).toContain(
+				`fork: branch "left" cannot share node "${target}".`,
+			)
+		}
+	})
+
+	it("keeps another branch's outputs and pre-join outputs out of scope", () => {
+		const right = { type: "end", result: "{{nodes.left_end.output}}" }
+		const left = { type: "end", result: "{{nodes.fork.output}}" }
+		expect(
+			validate({ ...workflow, nodes: { ...workflow.nodes, left_end: left, right_end: right } }),
+		).toEqual([
+			'left_end: "fork" must run before this reference on every path.',
+			'right_end: "left_end" must run before this reference on every path.',
+		])
+	})
+
+	it("refuses a repeat from a branch into the parent sequence", () => {
+		const edge = workflow.nodes.left_first.cases[0]
+		const left = {
+			...workflow.nodes.left_first,
+			cases: [{ ...edge, then: "prepare" }],
+			repeat: { exit: "case_1", max_attempts: 2, exhausted: "left_end" },
+		}
+		expect(validate({ ...workflow, nodes: { ...workflow.nodes, left_first: left } })).toContain(
+			"left_first: the repeated exit must point back to a node that always precedes this step, or to this step itself.",
+		)
+	})
+
+	it.effect("starts each inline branch before joining and routes the named result", () =>
+		Effect.gen(function* () {
+			const graph = Option.getOrThrow(decodeGraph(JSON.stringify(workflow)))
+			const trace: Array<string> = []
+			const parentSteps: Array<AutomationRunStep> = []
+			const effects: AutomationEffects<never> = {
+				startStep: () => Effect.succeed({ at: 0, stop: null }),
+				finishStep: (_position, _startedAt, step) =>
+					Effect.sync(() => {
+						parentSteps.push(step)
+						return step
+					}),
+				code: () => Effect.succeed({ output: "ready" }),
+				http: () => Effect.die("Unexpected HTTP step"),
+				tool: () => Effect.die("Unexpected tool step"),
+				agent: () => Effect.die("Unexpected Agent step"),
+				wait: () => Effect.die("Unexpected wait"),
+				child: () => Effect.die("Unexpected child Automation"),
+				inlineBranch: ({ activity, branch, name, start, position }) =>
+					Effect.sync(() => {
+						trace.push(`start:${activity}/${branch}:${start}:${position}`)
+						const prefix = [...parentSteps]
+						return {
+							join: Effect.gen(function* () {
+								trace.push(`join:${name}`)
+								const branchEffects = {
+									...effects,
+									finishStep: (_position: number, _startedAt: number, step: AutomationRunStep) =>
+										Effect.succeed(step),
+								}
+								const outcome = yield* walkGraph(
+									{ ...graph, start },
+									() => issue,
+									answering([]),
+									branchEffects,
+									false,
+									undefined,
+									{ inputs: prefix },
+								)
+								if (outcome.kind !== "completed") {
+									return yield* Effect.die("The inline branch did not reach its end node.")
+								}
+								return { result: outcome.result ?? null }
+							}),
+						}
+					}),
+			}
+			const run = yield* walkGraph(graph, () => issue, answering([]), effects)
+			expect(trace.slice(0, 2)).toEqual(["start:fork/1:left_first:2", "start:fork/2:right_end:2"])
+			expect(trace.slice(2).sort()).toEqual(["join:left", "join:right"])
+			expect(run).toMatchObject({
+				kind: "completed",
+				result: "ready",
+				steps: [
+					{ node: "prepare", exit: "out" },
+					{
+						node: "fork",
+						exit: "out",
+						branch_exits: { left: "out", right: "out" },
+						output: { left: { result: "ready" }, right: { result: "right" } },
+					},
+					{ node: "joined", exit: null },
+				],
+			})
+		}),
+	)
+})
 
 it.effect("maps and filters a list in order while preserving the JSON types of mapped fields", () =>
 	Effect.gen(function* () {

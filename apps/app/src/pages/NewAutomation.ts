@@ -22,11 +22,15 @@ const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
 	Retry: {},
 })
+const appName = /^[a-z0-9][a-z0-9-]{0,79}$/u
+const catalogPrefix = "catalog:"
 
 const selectedSource = (props: { readonly source?: string; readonly from_session?: string }) =>
 	!props.from_session &&
 	props.source !== undefined &&
-	(isSource(props.source) || /^catalog:[a-z0-9][a-z0-9-]{0,79}$/u.test(props.source))
+	(isSource(props.source) ||
+		(props.source.startsWith(catalogPrefix) &&
+			appName.test(props.source.slice(catalogPrefix.length))))
 		? props.source
 		: undefined
 
@@ -67,7 +71,7 @@ export const NewAutomation = Html.component({
 				h.props.from_session === undefined &&
 				h.props.source === undefined &&
 				h.props.poll_source !== undefined &&
-				/^[a-z0-9][a-z0-9-]{0,79}$/u.test(h.props.poll_source)
+				appName.test(h.props.poll_source)
 					? h.props.poll_source
 					: undefined
 			const initialTrigger =
@@ -80,20 +84,11 @@ export const NewAutomation = Html.component({
 				h.props.source === undefined &&
 				pollSource === undefined
 			) {
-				return h.div.children(
-					PageHeader(h, {
-						title: "Workflow recipes",
-						breadcrumb: [
-							link("/automations", "Automations"),
-							link("/automations/new", "New automation"),
-						],
-					}),
-					RecipeGallery(h, {
-						key: h.props.environment ?? "recipes",
-						props: { environment: h.props.environment ?? "" },
-						fallback: () => h.p.attr("role", "status").children("Loading recipes…"),
-					}),
-				)
+				return RecipeGallery(h, {
+					key: h.props.environment ?? "recipes",
+					props: { environment: h.props.environment ?? "" },
+					fallback: () => h.p.attr("role", "status").children("Loading recipes…"),
+				})
 			}
 			const recipeHref =
 				h.props.from_session === undefined &&

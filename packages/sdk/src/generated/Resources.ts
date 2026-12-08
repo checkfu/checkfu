@@ -401,7 +401,7 @@ export interface CheckfuOperations {
 	>
 	readonly "automationRuns.retrieve": OperationShape<
 		EndpointParams<"automations", "getRunById">,
-		EndpointQuery<"automations", "getRunById">,
+		RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
 		RequestBody<"automations", "getRunById">,
 		EndpointSuccess<"automations", "getRunById">,
 		EndpointJsonSuccess<"automations", "getRunById">,
@@ -409,7 +409,7 @@ export interface CheckfuOperations {
 	>
 	readonly "automationRuns.signalToken": OperationShape<
 		EndpointParams<"automations", "getSignalToken">,
-		EndpointQuery<"automations", "getSignalToken">,
+		RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
 		RequestBody<"automations", "getSignalToken">,
 		EndpointSuccess<"automations", "getSignalToken">,
 		EndpointJsonSuccess<"automations", "getSignalToken">,
@@ -417,7 +417,7 @@ export interface CheckfuOperations {
 	>
 	readonly "automationRuns.stepOutput": OperationShape<
 		EndpointParams<"automations", "getStepOutput">,
-		EndpointQuery<"automations", "getStepOutput">,
+		RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
 		RequestBody<"automations", "getStepOutput">,
 		EndpointSuccess<"automations", "getStepOutput">,
 		EndpointJsonSuccess<"automations", "getStepOutput">,
@@ -3104,6 +3104,9 @@ export class EffectAutomationRunsResource {
 									query: {
 										...(params?.["node"] === undefined ? {} : { node: params["node"] }),
 										...(params?.["visit"] === undefined ? {} : { visit: params["visit"] }),
+										...(params?.["branch_id"] === undefined
+											? {}
+											: { branch_id: params["branch_id"] }),
 									},
 									responseMode: "decoded-and-response",
 								}),
@@ -3519,17 +3522,20 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
+	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "getRunById">>, CheckfuSdkError>
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "getRunById">, CheckfuSdkError>
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "getRunById">
@@ -3550,6 +3556,8 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.getRunById({
 									params: pathParams,
+									query:
+										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -3562,14 +3570,17 @@ export class EffectAutomationRunsResource {
 	/** Read the token for an active workflow signal */
 	signalToken(
 		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "getSignalToken">>, CheckfuSdkError>
 	signalToken(
 		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "getSignalToken">, CheckfuSdkError>
 	signalToken(
 		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "getSignalToken">
@@ -3592,6 +3603,8 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.getSignalToken({
 									params: pathParams,
+									query:
+										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -3605,16 +3618,19 @@ export class EffectAutomationRunsResource {
 	stepOutput(
 		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
 		position: PathParam<"automations", "getStepOutput", "position">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "getStepOutput">>, CheckfuSdkError>
 	stepOutput(
 		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
 		position: PathParam<"automations", "getStepOutput", "position">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "getStepOutput">, CheckfuSdkError>
 	stepOutput(
 		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
 		position: PathParam<"automations", "getStepOutput", "position">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "getStepOutput">
@@ -3638,6 +3654,8 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.getStepOutput({
 									params: pathParams,
+									query:
+										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -10728,13 +10746,14 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Get a run by ID. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
+	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonResult<"automations", "getRunById">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).retrieve(automationRunId, {
+			new EffectAutomationRunsResource(effectRuntime).retrieve(automationRunId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10744,10 +10763,11 @@ export class AutomationRunsResource {
 	/** Read the token for an active workflow signal */
 	signalToken(
 		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonResult<"automations", "getSignalToken">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, {
+			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10758,13 +10778,16 @@ export class AutomationRunsResource {
 	stepOutput(
 		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
 		position: PathParam<"automations", "getStepOutput", "position">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonResult<"automations", "getStepOutput">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).stepOutput(automationRunId, position, {
-				...effectOpts,
-				withResponse: true,
-			}),
+			new EffectAutomationRunsResource(effectRuntime).stepOutput(
+				automationRunId,
+				position,
+				params,
+				{ ...effectOpts, withResponse: true },
+			),
 		)
 	}
 }

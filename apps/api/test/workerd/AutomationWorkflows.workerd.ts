@@ -34,6 +34,186 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"joins inline workflow paths after an independent durable wait without opening a Session",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				{
+					name: "Check the inventory and its report",
+					start: "prepare",
+					nodes: {
+						prepare: {
+							type: "code",
+							script: "return { name: trigger.body.name, source: 'a'.repeat(100000) }",
+							then: { out: "checks", error: null },
+						},
+						checks: {
+							type: "parallel",
+							branches: {
+								name: { type: "inline", start: "report" },
+								freshness: { type: "inline", start: "allow_refresh" },
+							},
+							then: { out: "done", error: null },
+						},
+						report: {
+							type: "code",
+							script: "return { name: nodes.prepare.output.name, content: 'b'.repeat(100000) }",
+							then: { out: "report_name", error: null },
+						},
+						report_name: { type: "end", result: "{{nodes.report.output.name}}" },
+						allow_refresh: { type: "wait", for: 1, then: { out: "fresh" } },
+						fresh: { type: "end", result: "refreshed" },
+						done: {
+							type: "end",
+							result:
+								"{{nodes.checks.output.name.result}} {{nodes.checks.output.freshness.result}}",
+						},
+					},
+				},
+				signal,
+			)
+			const firing = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { name: "Inventory" } },
+					signal,
+				},
+			)
+			expect(firing.status).toBe(201)
+			const path = `/v1/automation_runs/${firing.body.id}`
+			await expect
+				.poll(() => apiJson(path, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "succeeded",
+						result: "Inventory refreshed",
+						session_id: null,
+						steps: [
+							{ node: "prepare", exit: "out" },
+							{
+								node: "checks",
+								exit: "out",
+								branch_exits: { name: "out", freshness: "out" },
+								output: {
+									name: { status: "succeeded", result: "Inventory" },
+									freshness: { status: "succeeded", result: "refreshed" },
+								},
+							},
+							{ node: "done" },
+						],
+					},
+				})
+			const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				`/v1/automations/${id}/runs`,
+				{ signal },
+			)
+			expect(listed.body.data.map(({ id }) => id)).toEqual([firing.body.id])
+			const completed = await apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			const branch = completed.body.steps?.[1]?.branch_runs?.["name"]
+			expect(branch).toBeDefined()
+			const query = `branch_id=${encodeURIComponent(branch ?? "")}`
+			expect(await apiJson(`${path}?${query}`, { signal })).toMatchObject({
+				status: 200,
+				body: {
+					branch_steps: {
+						branch_id: branch,
+						steps: [
+							{ node: "report", stored_output: { size_bytes: 100_033 } },
+							{ node: "report_name" },
+						],
+					},
+				},
+			})
+			const output = `${path}/steps/1/output?${query}`
+			expect(await apiJson(output, { signal })).toMatchObject({
+				status: 200,
+				body: { output: { name: "Inventory", content: "b".repeat(100_000) } },
+			})
+			await expect
+				.poll(() => apiJson(`/v1/automations/${id}`, { signal }), { timeout: 30_000 })
+				.toMatchObject({ body: { workflow_usage: { metered_runs: 1, steps: 7, tool_calls: 0 } } })
+			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(output, { signal })).status).toBe(404)
+		},
+	)
+
+	it(
+		"erases retained outputs from a branch when the parent has no delivery or stored output",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				{
+					name: "Retain the inventory export",
+					start: "checks",
+					nodes: {
+						checks: {
+							type: "parallel",
+							branches: {
+								export: { type: "inline", start: "export_inventory" },
+								availability: { type: "inline", start: "available" },
+							},
+							then: { out: "done", error: null },
+						},
+						export_inventory: {
+							type: "code",
+							script: "return 'inventory'.repeat(10000)",
+							then: { out: "exported", error: null },
+						},
+						exported: { type: "end", result: "Inventory exported" },
+						available: { type: "end", result: "Available" },
+						done: { type: "end", result: "Checks completed" },
+					},
+				},
+				signal,
+			)
+			const firing = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(firing.status).toBe(201)
+			const path = `/v1/automation_runs/${firing.body.id}`
+			const read = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			await expect.poll(read, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "succeeded", result: "Checks completed" },
+			})
+			const run = (await read()).body
+			expect(run.steps?.every((step) => step.stored_output === undefined)).toBe(true)
+			const branch = run.steps?.[0]?.branch_runs?.["export"]
+			if (branch === undefined) {
+				throw new Error("The run did not record its export path.")
+			}
+			const output = `${path}/steps/1/output?branch_id=${encodeURIComponent(branch)}`
+			const value = "inventory".repeat(10_000)
+			const physical = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${id}/${firing.body.id}/${sha256Hex(JSON.stringify(value))}`,
+				)
+			expect(await apiJson(output, { signal })).toMatchObject({
+				status: 200,
+				body: { output: value },
+			})
+			expect((await physical()).status).toBe(200)
+			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(output, { signal })).status).toBe(404)
+			expect((await physical()).status).toBe(404)
+		},
+	)
+
+	it(
 		"keeps an open run on its published revision while the next run uses the newly published draft",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
