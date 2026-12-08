@@ -11,7 +11,10 @@ import {
 	workflowChildFields,
 } from "./WorkflowChildEditor.ts"
 
-const BranchDraft = Schema.Struct({ name: Schema.String, child: ChildDraft })
+const BranchDraft = Schema.Union([
+	Schema.Struct({ name: Schema.String, start: Schema.String }),
+	Schema.Struct({ name: Schema.String, child: ChildDraft }),
+])
 export const ParallelDraft = Schema.Array(BranchDraft)
 type ParallelDraft = typeof ParallelDraft.Type
 type ParallelNode = typeof AutomationParallelNode.Encoded
@@ -23,7 +26,9 @@ export const emptyParallelDraft: ParallelDraft = [
 const validName = Schema.is(AutomationNodeId)
 
 export const parallelDraftOf = (node: ParallelNode): ParallelDraft =>
-	Object.entries(node.branches).map(([name, child]) => ({ name, child: childDraftOf(child) }))
+	Object.entries(node.branches).map(([name, branch]) =>
+		"start" in branch ? { name, start: branch.start } : { name, child: childDraftOf(branch) },
+	)
 
 const branchProblem = (draft: ParallelDraft, name: string) =>
 	!validName(name)
@@ -37,9 +42,20 @@ export function parallelNodeOf(draft: ParallelDraft, parent: string): ParallelNo
 		return undefined
 	}
 	const branches: Array<readonly [string, ParallelNode["branches"][string]]> = []
-	for (const { name, child } of draft) {
-		const node = childNodeOf(child, parent)
-		if (node === undefined || branchProblem(draft, name) !== undefined) {
+	for (const entry of draft) {
+		const { name } = entry
+		if (branchProblem(draft, name) !== undefined) {
+			return undefined
+		}
+		if ("start" in entry) {
+			if (!validName(entry.start)) {
+				return undefined
+			}
+			branches.push([name, { type: "inline", start: entry.start }])
+			continue
+		}
+		const node = childNodeOf(entry.child, parent)
+		if (node === undefined) {
 			return undefined
 		}
 		const { type: _type, then: _then, ...branch } = node
@@ -59,6 +75,11 @@ export function workflowParallelFields<M>(
 	draft: ParallelDraft,
 	busy: boolean,
 	edit: (next: ParallelDraft) => M,
+	paths?: {
+		readonly open: (start: string) => M
+		readonly add?: M
+		readonly remove: (name: string) => M | undefined
+	},
 ) {
 	const change = (index: number, branch: typeof BranchDraft.Type) =>
 		edit(draft.map((original, position) => (position === index ? branch : original)))
@@ -73,6 +94,7 @@ export function workflowParallelFields<M>(
 		...draft.map((branch, index) => {
 			const id = `${field}-branch-${index}`
 			const error = branchProblem(draft, branch.name)
+			const removePath = "start" in branch ? paths?.remove(branch.name) : undefined
 			return h.fieldset.children(
 				h.legend.children(`Branch ${index + 1}`),
 				Field(
@@ -86,20 +108,35 @@ export function workflowParallelFields<M>(
 							.on("input", ({ value }) => change(index, { ...branch, name: value })),
 					],
 				),
-				...workflowChildFields(h, id, parent, branch.child, busy, (child) =>
-					change(index, { ...branch, child }),
-				),
-				draft.length <= 2
+				...("start" in branch
+					? [
+							paths === undefined
+								? null
+								: Button(h, { variant: "outline", size: "sm" })
+										.disabled(busy)
+										.on("click", paths.open(branch.start))
+										.children(`Open first step (${branch.start})`),
+						]
+					: workflowChildFields(h, id, parent, branch.child, busy, (child) =>
+							change(index, { ...branch, child }),
+						)),
+				draft.length <= 2 || ("start" in branch && removePath === undefined)
 					? null
 					: Button(h, { variant: "outline", size: "sm" })
 							.disabled(busy)
-							.on("click", edit(draft.filter((_, position) => position !== index)))
+							.on("click", removePath ?? edit(draft.filter((_, position) => position !== index)))
 							.children("Remove branch"),
 			)
 		}),
 		Button(h, { variant: "outline", size: "sm" })
 			.disabled(busy || draft.length >= MAX_AUTOMATION_PARALLEL_BRANCHES)
 			.on("click", add())
-			.children("Add branch"),
+			.children("Add child workflow"),
+		paths?.add === undefined
+			? null
+			: Button(h, { variant: "outline", size: "sm" })
+					.disabled(busy)
+					.on("click", paths.add)
+					.children("Add workflow path"),
 	]
 }

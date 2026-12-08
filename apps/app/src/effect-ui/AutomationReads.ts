@@ -56,6 +56,14 @@ const FirstTurn = Schema.Struct({
 		]),
 	),
 })
+const RunWait = Schema.Struct({
+	node: Schema.String,
+	kind: Schema.Literals(["delay", "approval", "signal"]),
+	visit: Schema.optionalKey(Schema.Int),
+	message: Schema.NullOr(Schema.String),
+	expires_at: Schema.String,
+})
+
 const Run = Schema.Struct({
 	id: Schema.String,
 	automation_id: Schema.String,
@@ -76,14 +84,9 @@ const Run = Schema.Struct({
 	status: AutomationRunStatus,
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
 	result: Schema.optionalKey(Schema.String),
-	wait: Schema.optionalKey(
-		Schema.Struct({
-			node: Schema.String,
-			kind: Schema.Literals(["delay", "approval", "signal"]),
-			visit: Schema.optionalKey(Schema.Int),
-			message: Schema.NullOr(Schema.String),
-			expires_at: Schema.String,
-		}),
+	wait: Schema.optionalKey(RunWait),
+	branch_waits: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ ...RunWait.fields, branch_id: Schema.String })),
 	),
 	trigger: Schema.Union([
 		Schema.Struct({ type: Schema.Literals(["manual", "platform", "poll"]) }),

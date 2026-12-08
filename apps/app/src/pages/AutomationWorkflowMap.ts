@@ -183,7 +183,7 @@ export const workflowModelUse = (node: typeof AutomationNode.Encoded): string =>
 		return "Can start a Session model turn"
 	}
 	if (node.type === "parallel") {
-		return "Depends on the child workflows"
+		return "Depends on the branches"
 	}
 	if (node.type === "run" || (node.type === "each" && node.do.type === "run")) {
 		return "Depends on the child workflow"
@@ -206,9 +206,15 @@ export function workflowNamedExits(node: typeof AutomationNode.Encoded) {
 		: Object.entries(node.then ?? {})
 }
 
+export const inlinePathStarts = (node: typeof AutomationNode.Encoded) =>
+	node.type === "parallel"
+		? Object.values(node.branches).flatMap((branch) => ("start" in branch ? [branch.start] : []))
+		: []
+
 export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
-		return { targets: [...new Set(workflowTargets(node).filter((target) => target !== null))] }
+		const targets = [...inlinePathStarts(node), ...workflowTargets(node)]
+		return { targets: [...new Set(targets.filter((target) => target !== null))] }
 	}
 	const branches = workflowNamedExits(node)
 	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
@@ -220,6 +226,29 @@ export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 		targets: [...new Set(forward.filter((target) => target !== null))],
 		...(repeat === undefined || repeat === null ? {} : { repeat }),
 	}
+}
+
+export const serialWorkflowTargets = (node: typeof AutomationNode.Encoded) => {
+	const starts = new Set(inlinePathStarts(node))
+	return mapTargets(node).targets.filter((id) => !starts.has(id))
+}
+
+export function workflowPathMembers(
+	graph: typeof AutomationGraph.Encoded,
+	starts: ReadonlyArray<string>,
+	includeNested: boolean,
+) {
+	const members = new Set(starts)
+	for (const id of members) {
+		const node = graph.nodes[id]
+		if (node !== undefined) {
+			const targets = includeNested ? mapTargets(node).targets : serialWorkflowTargets(node)
+			for (const target of targets) {
+				members.add(target)
+			}
+		}
+	}
+	return members
 }
 
 export function forwardDestinations(graph: typeof AutomationGraph.Encoded, source: string) {
@@ -240,7 +269,16 @@ export function forwardDestinations(graph: typeof AutomationGraph.Encoded, sourc
 			ancestors.add(parent)
 		}
 	}
-	return Object.keys(graph.nodes).filter((id) => !ancestors.has(id))
+	const scopes = new Map<string, string>()
+	for (const node of Object.values(graph.nodes)) {
+		for (const start of inlinePathStarts(node)) {
+			for (const member of workflowPathMembers(graph, [start], false)) {
+				scopes.set(member, start)
+			}
+		}
+	}
+	const scope = scopes.get(source)
+	return Object.keys(graph.nodes).filter((id) => !ancestors.has(id) && scopes.get(id) === scope)
 }
 
 export interface WorkflowMapNode {
@@ -697,12 +735,14 @@ function selectedStep<M>(
 			DescriptionList(h, [
 				...Object.entries(node.branches).flatMap(([name, branch]) =>
 					Description(h, name, [
-						h.a
-							.attrs({
-								href: `/automations/${encodeURIComponent(branch.automation_id)}`,
-								...sx(ui.link),
-							})
-							.children("Open child Automation"),
+						"start" in branch
+							? destination(branch.start)
+							: h.a
+									.attrs({
+										href: `/automations/${encodeURIComponent(branch.automation_id)}`,
+										...sx(ui.link),
+									})
+									.children("Open child Automation"),
 					]),
 				),
 				...parallelPaths.flatMap(([exit, label, endLabel]) =>

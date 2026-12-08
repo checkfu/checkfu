@@ -35,7 +35,7 @@ const WORKER_RESTART_TIMEOUT = 540_000
 const runPath = (runId: string) => `/v1/automation_runs/${runId}`
 
 it(
-	"resumes the pinned failed step across a Worker restart without repeating its earlier write",
+	"recovers from a failed read into parallel paths without repeating its earlier write",
 	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const origin = "https://workflows.example.com"
@@ -128,8 +128,18 @@ it(
 						url: origin + "/check/{{nodes.publish.output.body.id}}",
 						credential: auth,
 						retry: { max_attempts: 3, backoff_seconds: 5 },
+						then: { out: "verify", error: null },
+					},
+					verify: {
+						type: "parallel",
+						branches: {
+							original: { type: "inline", start: "article" },
+							fresh: { type: "inline", start: "approval" },
+						},
 						then: { out: "receipt", error: null },
 					},
+					article: { type: "end", result: "{{nodes.publish.output.body.id}}" },
+					approval: { type: "end", result: "{{nodes.check.output.body.status}}" },
 					receipt: {
 						type: "http",
 						method: "POST",
@@ -139,7 +149,8 @@ it(
 					},
 					done: {
 						type: "end",
-						result: "{{trigger.body.title}} is {{nodes.check.output.body.status}}",
+						result:
+							"{{trigger.body.title}} is {{nodes.verify.output.fresh.result}} ({{nodes.verify.output.original.result}})",
 					},
 				},
 			})
@@ -196,8 +207,17 @@ it(
 			expect(await ready(recovery.body.id, "succeeded")).toMatchObject({
 				automation_revision: 1,
 				recovered_from: { run_id: initial.body.id, node: "check", position: 2 },
-				result: "Original story is ready",
-				steps: [{ node: "check", exit: "out" }, { node: "receipt", exit: "out" }, { node: "done" }],
+				result: "Original story is ready (published-article)",
+				steps: [
+					{ node: "check", exit: "out" },
+					{
+						node: "verify",
+						exit: "out",
+						branch_exits: { original: "out", fresh: "out" },
+					},
+					{ node: "receipt", exit: "out" },
+					{ node: "done" },
+				],
 			})
 			expect(sent).toEqual([
 				"POST /publish",
@@ -225,6 +245,153 @@ describe("automation workflow recovery through native Workers", () => {
 		automationWorkflowTestFixture("AutomationWorkflowRestartFixture")
 	beforeAll(setup, WORKER_SETUP_TIMEOUT)
 	afterAll(stop, 30_000)
+
+	it(
+		"recovers both inline approvals after restart and keeps the earlier File write to one dispatch",
+		{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const name = "inline-inventory-proof.txt"
+			const automation = await createWorkflow(
+				{
+					name: "Review inventory and shipping in parallel",
+					start: "checks",
+					nodes: {
+						checks: {
+							type: "parallel",
+							branches: {
+								inventory: { type: "inline", start: "save_inventory" },
+								shipping: { type: "inline", start: "review_shipping" },
+							},
+							then: { out: "done", error: null },
+						},
+						save_inventory: {
+							type: "file",
+							action: "write",
+							name,
+							mime_type: "text/plain",
+							content: "Inventory validated.",
+							then: { out: "review_inventory", error: null },
+						},
+						review_inventory: {
+							type: "approve",
+							message: "Approve inventory",
+							then: { approved: "inventory_done", declined: null, timed_out: null },
+						},
+						review_shipping: {
+							type: "approve",
+							message: "Approve shipping",
+							then: { approved: "shipping_done", declined: null, timed_out: null },
+						},
+						inventory_done: { type: "end", result: "inventory" },
+						shipping_done: { type: "end", result: "shipping" },
+						done: {
+							type: "end",
+							result:
+								"{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}",
+						},
+					},
+				},
+				signal,
+			)
+			const firing = await apiJson<AutomationRunQueued>(`/v1/automations/${automation}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(firing.status).toBe(201)
+			const path = runPath(firing.body.id)
+			const current = () => apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
+			const waiting = async () => {
+				await expect.poll(current, { timeout: 40_000 }).toMatchObject({
+					status: 200,
+					body: {
+						status: "waiting",
+						branch_waits: [
+							{ node: "review_inventory", kind: "approval" },
+							{ node: "review_shipping", kind: "approval" },
+						],
+					},
+				})
+				return (await current()).body.branch_waits ?? []
+			}
+			const inbox = async () =>
+				(
+					await apiJson<ListAutomationRunsResponse>(
+						`/v1/automation_runs?automation_id=${automation}&wait_kind=approval`,
+						{ signal },
+					)
+				).body.data
+			const original = await waiting()
+			await expect
+				.poll(inbox, { timeout: 10_000 })
+				.toMatchObject([{ id: firing.body.id, branch_waits: original }])
+			const { stage } = worker()
+			await worker().crash()
+			await start(stage, signal)
+			expect(await waiting()).toEqual(original)
+			const [inventory, shipping] = original
+			if (inventory === undefined || shipping === undefined) {
+				throw new Error("Both inline approvals must be open.")
+			}
+			const approve = (wait: typeof inventory, headers?: Readonly<Record<string, string>>) =>
+				apiJson(`${path}/approval`, {
+					method: "POST",
+					body: { node: wait.node, resolution: "approved", branch_id: wait.branch_id },
+					signal,
+					...(headers === undefined ? {} : { headers }),
+				})
+			const foreign = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Other fork owner" },
+				signal,
+			})
+			expect((await approve(inventory, { [WORKSPACE_HEADER]: foreign.body.id })).status).toBe(404)
+			expect((await approve(inventory)).status).toBe(200)
+			await expect.poll(current, { timeout: 30_000 }).toMatchObject({
+				body: { status: "waiting", branch_waits: [{ branch_id: shipping.branch_id }] },
+			})
+			await expect
+				.poll(inbox, { timeout: 10_000 })
+				.toMatchObject([{ id: firing.body.id, branch_waits: [shipping] }])
+			expect((await approve(shipping)).status).toBe(200)
+			await expect.poll(current, { timeout: 30_000 }).toMatchObject({
+				body: { status: "succeeded", result: "inventory and shipping", session_id: null },
+			})
+			await expect.poll(inbox, { timeout: 10_000 }).toEqual([])
+			const files = await apiJson<typeof ListFilesResponse.Encoded>("/v1/files", { signal })
+			expect(files.status).toBe(200)
+			expect(files.body.data.filter(({ filename }) => filename === name)).toHaveLength(1)
+
+			const queuedAgain = await apiJson<AutomationRunQueued>(`/v1/automations/${automation}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queuedAgain.status).toBe(201)
+			const nextPath = runPath(queuedAgain.body.id)
+			const next = () => apiJson<typeof AutomationRunResource.Encoded>(nextPath, { signal })
+			await expect.poll(next, { timeout: 40_000 }).toMatchObject({
+				body: {
+					status: "waiting",
+					branch_waits: [{ node: "review_inventory" }, { node: "review_shipping" }],
+				},
+			})
+			const waitingOnCancellation = (await next()).body.branch_waits ?? []
+			expect(await apiJson(`${nextPath}/cancel`, { method: "POST", signal })).toMatchObject({
+				status: 200,
+				body: { resolution: "cancelled" },
+			})
+			for (const { node, branch_id } of waitingOnCancellation) {
+				expect(
+					await apiJson(`${nextPath}/approval`, {
+						method: "POST",
+						body: { resolution: "approved", node, branch_id },
+						signal,
+					}),
+				).toMatchObject({ status: 409 })
+			}
+			await expect.poll(next, { timeout: 30_000 }).toMatchObject({ body: { status: "cancelled" } })
+			await expect.poll(inbox, { timeout: 10_000 }).toEqual([])
+		},
+	)
 
 	it(
 		"continues a child iteration after restart without firing the first child again",
@@ -1118,10 +1285,13 @@ describe("automation workflow recovery through native Workers", () => {
 	)
 })
 
-it(
-	"reports an unconfirmed HTTP write after a crash without repeating it",
+it.for([
+	{ scope: "in a serial workflow", inline: false },
+	{ scope: "inside an inline branch", inline: true },
+])(
+	"reports an unconfirmed HTTP write after a crash without repeating it $scope",
 	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
-	async ({ signal }) => {
+	async ({ inline }, { signal }) => {
 		const release = Promise.withResolvers<void>()
 		const requests: Array<{
 			method: string | undefined
@@ -1182,8 +1352,22 @@ it(
 					initial_events: [
 						{ type: "user.message", content: [{ type: "text", text: "Call the action." }] },
 					],
-					start: "approve_write",
+					start: inline ? "fork" : "approve_write",
 					nodes: {
+						...(inline
+							? {
+									fork: {
+										type: "parallel",
+										branches: {
+											perform: { type: "inline", start: "approve_write" },
+											control: { type: "inline", start: "control" },
+										},
+										then: { out: "joined", error: null },
+									},
+									control: { type: "end", result: "control finished" },
+									joined: { type: "end", result: "{{nodes.fork.output.perform.result}}" },
+								}
+							: {}),
 						approve_write: {
 							type: "approve",
 							message: "Write the item?",
@@ -1213,20 +1397,27 @@ it(
 				)
 				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
 				const path = `/v1/automation_runs/${receipt.body.id}`
-				await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+				const waiting = await api.pollResourceReady<typeof AutomationRunResource.Encoded>(
 					path,
-					(entry) => entry.wait?.node === "approve_write",
+					(entry) =>
+						entry.wait?.node === "approve_write" ||
+						entry.branch_waits?.some(({ node }) => node === "approve_write") === true,
 					30_000,
 					signal,
 				)
+				const branch = waiting.branch_waits?.find(({ node }) => node === "approve_write")?.branch_id
 				expect(
 					await api.apiJson(`${path}/approval`, {
 						method: "POST",
-						body: { node: "approve_write", resolution: "approved" },
+						body: {
+							node: "approve_write",
+							resolution: "approved",
+							...(branch === undefined ? {} : { branch_id: branch }),
+						},
 						signal,
 					}),
 				).toMatchObject({ status: 200, body: { resolution: "approved" } })
-				return receipt.body.id
+				return { id: receipt.body.id, branch }
 			}
 			const read = (id: string) =>
 				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
@@ -1236,7 +1427,7 @@ it(
 					signal,
 				)
 			const request = { method: "POST", target: destination }
-			const interrupted = await run()
+			const { id: interrupted, branch } = await run()
 			await expect.poll(() => requests, { timeout: 15_000 }).toEqual([request])
 			// The receiver is still holding the request open. A run read must not wait
 			// for the terminal receipt after the workflow leaves its approval.
@@ -1249,7 +1440,7 @@ it(
 				body: {
 					id: interrupted,
 					status: "running",
-					steps: [{ node: "approve_write", exit: "approved" }],
+					steps: inline ? [] : [{ node: "approve_write", exit: "approved" }],
 				},
 			})
 			expect(live.body).not.toHaveProperty("wait")
@@ -1259,16 +1450,26 @@ it(
 			worker = await start(stage)
 			const recovered = await read(interrupted)
 			expect(requests).toEqual([request])
-			expect(recovered).toMatchObject({
-				id: interrupted,
-				result: "Check the receiver",
+			expect(recovered).toMatchObject({ id: interrupted, result: "Check the receiver" })
+			const expected = {
 				steps: [
 					{ node: "approve_write", exit: "approved" },
 					{ node: "write", exit: "error", error: { type: "http_outcome_unconfirmed" } },
 					{ node: "review" },
 				],
-			})
-			const fresh = await run()
+			}
+			if (branch === undefined) {
+				expect(recovered).toMatchObject(expected)
+			} else {
+				expect(recovered.steps?.[0]).toMatchObject({ branch_runs: { perform: branch } })
+				expect(
+					await api.apiJson(
+						`/v1/automation_runs/${interrupted}?branch_id=${encodeURIComponent(branch)}`,
+						{ signal },
+					),
+				).toMatchObject({ status: 200, body: { branch_steps: { branch_id: branch, ...expected } } })
+			}
+			const { id: fresh } = await run()
 			expect(fresh).not.toBe(interrupted)
 			expect(await read(fresh)).toMatchObject({ id: fresh, result: "Saved" })
 			expect(requests).toEqual([request, request])

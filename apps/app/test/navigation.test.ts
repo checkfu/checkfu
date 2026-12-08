@@ -24,12 +24,19 @@ it("links Session provenance to its own canonical Automation run", () => {
 
 it("keeps the exact step or saved files when a Session links back to a filtered run", () => {
 	const run = "/automations/auto_team_report/runs/15"
-	for (const anchor of ["run-step-3", "run-files-sess_team_report_15_draft"]) {
+	const branch = `wfbranch_${"a".repeat(64)}`
+	const nested = `wfbranch_${"b".repeat(64)}`
+	for (const anchor of [
+		"run-step-3",
+		"run-files-sess_team_report_15_draft",
+		`${branch}-${nested}-run-step-2`,
+	]) {
 		const href = `${run}?runs=completed&page=previous#${anchor}`
 		expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
 		expect(sessionOrigin(`//outside.invalid${href}`)).toBeUndefined()
 	}
 	expect(sessionOrigin(`${run}#run-step-0`)).toBeUndefined()
+	expect(sessionOrigin(`${run}#${branch}-run-step-0`)).toBeUndefined()
 	expect(sessionOrigin(`${run}#unrelated`)).toBeUndefined()
 })
 

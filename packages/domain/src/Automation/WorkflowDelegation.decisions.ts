@@ -125,6 +125,56 @@ const branchIsAvailable = (delegation: WorkflowDelegation | undefined, branch: n
 	(delegation.type === "parallel" &&
 		Boolean.every([delegation.earlier[0].branch === 0, branch > delegation.latest.branch]))
 
+export class ReserveInlineWorkflowBranch extends Domain.Command("ReserveInlineWorkflowBranch", {
+	input: {
+		run_id: ResourceId,
+		position: AutomationStepPosition,
+		branch: ParallelBranchIndex,
+		branch_run_id: ResourceId,
+	},
+	events: [AutomationRunParallelChildStarted],
+}) {}
+
+export class ReserveInlineWorkflowBranchDecision extends Domain.Decision(
+	ReserveInlineWorkflowBranch,
+	{
+		reads: { run: AutomationRunControl },
+		keyOf: ({ run_id }) => ({ run: run_id }),
+		decide: ({ run }, command, ctx) =>
+			Boolean.every([
+				runCanDelegate(run.state, command.position, DateTime.toEpochMillis(ctx.now)),
+				branchIsAvailable(run.state.delegation, command.branch),
+			])
+				? [
+						run.record(
+							new AutomationRunParallelChildStarted({
+								position: command.position,
+								branch: command.branch,
+								activity: parallelChildActivity(command.position, command.branch),
+								child_run_id: command.branch_run_id,
+							}),
+						),
+					]
+				: [],
+		transitions: {
+			AnInlineBranchOwnsOnlyAnAvailableSlotOfAnActiveStep: ({ before, command, events }) =>
+				events.length === 0 ||
+				Boolean.every([
+					before.run.stop === undefined,
+					before.run.cancellation_requested !== true,
+					before.run.execution_deadline !== undefined,
+					command.position === (before.run.step_count ?? 0) + 1,
+					branchIsAvailable(before.run.delegation, command.branch),
+				]),
+			AnInlineBranchReservationRecordsItsExecution: ({ after, command, events }) =>
+				events.length === 0 ||
+				(after.run.delegation?.type === "parallel" &&
+					after.run.delegation.latest.branch === command.branch &&
+					after.run.delegation.latest.child_run_id === command.branch_run_id),
+		},
+	},
+) {}
+
 export class StartParallelWorkflowChildDecision extends Domain.Decision(
 	StartParallelWorkflowChild,
 	{

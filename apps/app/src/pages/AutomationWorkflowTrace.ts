@@ -1,12 +1,18 @@
 import type { AutomationActionAttempt, AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { AutomationRunStep as WorkflowStepSchema } from "@checkfu/sdk/Schemas"
+import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Component } from "effect/ui"
+import { Effect, Schema } from "effect"
+import { Component, Mount, Query, UiSchema } from "effect/ui"
+import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { automationRunStepAnchor } from "../automation-run-path.ts"
-import { routeLink } from "../effect-ui/Collection.ts"
+import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { withAnchor } from "../effect-ui/Navigation.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { sessionPath } from "../session-navigation.ts"
@@ -14,6 +20,91 @@ import { sessionPath } from "../session-navigation.ts"
 const AutomationRunStoredOutput = Component.lazy("AutomationRunStoredOutput", () =>
 	import("./AutomationRunStoredOutput.ts").then((module) => module.AutomationRunStoredOutput),
 )
+
+const branchChoice = { run: Schema.String, branchId: Schema.String }
+const BranchMessage = UiSchema.TaggedEnum({ Open: { open: Schema.Boolean } })
+const OpenLinkedBranch = Mount.make(
+	"AutomationWorkflowTrace.OpenLinkedBranch",
+	{ args: { branchPath: Schema.String, pathname: Schema.String } },
+	(element: HTMLElement, { branchPath, pathname }) =>
+		Effect.sync(() => {
+			const location = element.ownerDocument.defaultView?.location
+			return location?.pathname === pathname && location.hash.startsWith(`#${branchPath}-`)
+				? BranchMessage.Open({ open: true })
+				: Component.noop
+		}),
+)
+
+class ReadBranchTrace extends Query.Service<ReadBranchTrace>()(
+	"dashboard/ReadAutomationBranchTrace",
+	{
+		args: branchChoice,
+		success: Schema.Array(WorkflowStepSchema),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ run, branchId }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const scope = await readAutomationScope(signal)
+				const trace = await scopedAutomationClient(scope)("automationRuns.retrieve", {
+					path: { automation_run_id: run },
+					query: { branch_id: branchId },
+					signal,
+				})
+				return trace.branch_steps?.steps ?? []
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+const InlineBranchTrace = Html.component({
+	name: "InlineBranchTrace",
+	props: Schema.Struct({
+		...branchChoice,
+		branchPath: Schema.String,
+		name: Schema.String,
+		from: Schema.String,
+	}),
+	model: Schema.Boolean,
+	message: BranchMessage,
+	restore: false,
+	queries: {
+		steps: {
+			query: ReadBranchTrace,
+			args: ({ props: { run, branchId }, model }) => (model ? { run, branchId } : undefined),
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: () => false,
+		update: { Open: (_, { open }) => open },
+		view: (h, open) => {
+			const steps = valueOf(h.queries.steps)
+			const error = errorOf(h.queries.steps)
+			const { run, branchId, branchPath, from, name } = h.props
+			return h.details
+				.attr("open", open ? "" : undefined)
+				.onMount(OpenLinkedBranch({ branchPath, pathname: from.split("?", 1)[0] ?? from }))
+				.on("toggle", ({ open }) => BranchMessage.Open({ open }))
+				.children(
+					h.summary.children(`Steps in ${name}`),
+					!open
+						? null
+						: error !== undefined
+							? Callout(h, "error", [error.message])
+							: steps === undefined
+								? h.p.attr("role", "status").children("Loading branch steps…")
+								: steps.length === 0
+									? h.p.children("No steps recorded yet.")
+									: automationTrace(h, steps, { from, run, branchId, branchPath }),
+				)
+		},
+	})
+	.pipe(Component.provide(ReadBranchTrace.layer))
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -58,16 +149,26 @@ const retryTrace = <M>(
 export function automationTrace<M>(
 	h: Html.H<M>,
 	steps: ReadonlyArray<AutomationRunStep>,
-	navigation?: { readonly from: string; readonly run?: string; readonly open: (href: string) => M },
-) {
+	navigation?: {
+		readonly from: string
+		readonly run?: string
+		readonly branchId?: string
+		readonly branchPath?: string
+		readonly open?: (href: string) => M
+	},
+): View.Input<M> {
+	const anchorFor = (index: number) =>
+		navigation?.branchPath === undefined
+			? automationRunStepAnchor(index)
+			: `${navigation.branchPath}-${automationRunStepAnchor(index)}`
 	const openSession = (id: string, index: number) => {
 		const from =
-			navigation === undefined
-				? undefined
-				: withAnchor(navigation.from, automationRunStepAnchor(index))
+			navigation === undefined ? undefined : withAnchor(navigation.from, anchorFor(index))
 		const href = sessionPath(id, { from })
 		const link =
-			navigation === undefined ? h.a.attr("href", href) : routeLink(h, href, navigation.open(href))
+			navigation?.open === undefined
+				? h.a.attr("href", href)
+				: routeLink(h, href, navigation.open(href))
 		return link.attrs(sx(ui.underlined)).children("Open session")
 	}
 	const pathname = navigation?.from.split("?", 1)[0]
@@ -75,16 +176,18 @@ export function automationTrace<M>(
 		steps.map((step, index) =>
 			h.li
 				.key(`${step.node}-${index}`)
-				.ref(WorkflowTraceStep.at(String(index)))
+				.ref(
+					WorkflowTraceStep.at(
+						navigation?.branchId === undefined ? String(index) : anchorFor(index),
+					),
+				)
 				.attrs({
 					...sx(styles.node),
-					id: navigation === undefined ? undefined : automationRunStepAnchor(index),
+					id: navigation === undefined ? undefined : anchorFor(index),
 					tabindex: navigation === undefined ? undefined : "-1",
 				})
 				.onMount(
-					FocusFragmentTarget(
-						pathname === undefined ? {} : { anchor: automationRunStepAnchor(index), pathname },
-					),
+					FocusFragmentTarget(pathname === undefined ? {} : { anchor: anchorFor(index), pathname }),
 				)
 				.children(
 					h.span.children(
@@ -112,7 +215,12 @@ export function automationTrace<M>(
 					step.stored_output === undefined || navigation?.run === undefined
 						? null
 						: AutomationRunStoredOutput(h, {
-								props: { run: navigation.run, position: index + 1, reference: step.stored_output },
+								props: {
+									run: navigation.run,
+									position: index + 1,
+									reference: step.stored_output,
+									...(navigation.branchId === undefined ? {} : { branchId: navigation.branchId }),
+								},
 							}),
 					retryTrace(h, step.attempts),
 					step.branch_exits === undefined
@@ -125,6 +233,23 @@ export function automationTrace<M>(
 									),
 								),
 							),
+					...Object.entries(step.branch_runs ?? {}).map(([name, branchId]) =>
+						navigation?.run === undefined
+							? null
+							: InlineBranchTrace(h, {
+									key: branchId,
+									props: {
+										run: navigation.run,
+										branchId,
+										branchPath:
+											navigation.branchPath === undefined
+												? branchId
+												: `${navigation.branchPath}-${branchId}`,
+										name,
+										from: navigation.from,
+									},
+								}),
+					),
 					step.item_exits === undefined || step.item_exits.length === 0
 						? null
 						: h.details.children(

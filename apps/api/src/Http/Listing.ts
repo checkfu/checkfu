@@ -44,6 +44,7 @@ export interface ListQuery {
 	readonly trigger_type?: ListingFilter["trigger_type"]
 	readonly has_error?: ListingFilter["has_error"]
 	readonly run_status?: ListingFilter["run_status"]
+	readonly run_statuses?: ListingFilter["run_statuses"]
 }
 
 export const byResourceName = (query: ListQuery & { readonly name?: string }): ListQuery => {
@@ -549,6 +550,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					...(input.trigger_type === undefined ? {} : { trigger_type: input.trigger_type }),
 					...(input.has_error === undefined ? {} : { has_error: input.has_error }),
 					...(input.run_status === undefined ? {} : { run_status: input.run_status }),
+					...(input.run_statuses === undefined ? {} : { run_statuses: input.run_statuses }),
 					...(input.created_from === undefined ? {} : { created_from: input.created_from }),
 					...(input.created_through === undefined
 						? {}

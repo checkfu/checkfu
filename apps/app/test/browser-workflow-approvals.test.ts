@@ -549,3 +549,130 @@ it
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"answers each inline path independently from the approvals inbox",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const client = new Checkfu({
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							dangerouslyAllowBrowser: true,
+							fetch: apiFetch,
+						})
+						try {
+							const approval = (message: string, approved: string) => ({
+								type: "approve" as const,
+								message,
+								timeout: 300,
+								then: { approved, declined: null, timed_out: null },
+							})
+							const workflow = await client.automations.create({
+								name: "Purchase review",
+								start: "checks",
+								nodes: {
+									checks: {
+										type: "parallel",
+										branches: {
+											inventory: { type: "inline", start: "inventory" },
+											shipping: { type: "inline", start: "shipping" },
+										},
+										then: { out: "done", error: null },
+									},
+									inventory: approval("Review inventory order", "inventory_done"),
+									shipping: approval("Review shipping quote", "shipping_quotes"),
+									inventory_done: { type: "end", result: "Inventory" },
+									shipping_quotes: {
+										type: "parallel",
+										branches: {
+											domestic: { type: "inline", start: "shipping_domestic" },
+											international: { type: "inline", start: "shipping_international" },
+										},
+										then: { out: "shipping_done", error: null },
+									},
+									shipping_domestic: { type: "end", result: "Shipping" },
+									shipping_international: { type: "end", result: "Other quotes" },
+									shipping_done: {
+										type: "end",
+										result: "{{nodes.shipping_quotes.output.domestic.result}}",
+									},
+									done: {
+										type: "end",
+										result:
+											"{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}",
+									},
+								},
+							})
+							const firing = await client.automations.run(workflow.id)
+							const current = () => client.automationRuns.retrieve(firing.id)
+							await expect.poll(current, { timeout: 15_000 }).toMatchObject({
+								status: "waiting",
+								branch_waits: [{ node: "inventory" }, { node: "shipping" }],
+							})
+							await withDashboard(apiFetch, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, text } = connectionControls(browser)
+									const answer = (message: string) =>
+										until(
+											() =>
+												browser.evaluate<boolean>(`(() => {
+								const button = document.querySelector('button[aria-label="Approve Purchase review · Run #1 · ${message}"]');
+								if (!button || button.disabled) return false;
+								button.click(); return true;
+							})()`),
+											`approving ${message}`,
+										)
+									await browser.send("Page.navigate", { url: `${origin}/automations/approvals` })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await text("Review inventory order")
+									await text("Review shipping quote")
+									await answer("Review inventory order")
+									await expect.poll(current, { timeout: 15_000 }).toMatchObject({
+										status: "waiting",
+										branch_waits: [{ node: "shipping" }],
+									})
+									await answer("Review shipping quote")
+									await text("No pending approvals.")
+									await expect.poll(current, { timeout: 15_000 }).toMatchObject({
+										status: "succeeded",
+										result: "Inventory and Shipping",
+										session_id: null,
+									})
+									const report = await current()
+									const shipping = report.steps?.[0]?.branch_runs?.["shipping"]
+									assert.ok(shipping)
+									const branch = await client.automationRuns.retrieve(firing.id, {
+										branch_id: shipping,
+									})
+									const domestic = branch.branch_steps?.steps[1]?.branch_runs?.["domestic"]
+									assert.ok(domestic)
+									const anchor = `${shipping}-${domestic}-run-step-1`
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${workflow.id}/runs/${report.run}?runs=completed#${anchor}`,
+									})
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+										const step = document.getElementById(${JSON.stringify(anchor)});
+										return step?.textContent?.includes("shipping_domestic") === true && document.activeElement === step;
+									})()`),
+										"the focused step in the linked nested branch",
+									)
+								}),
+							)
+						} finally {
+							await client.close()
+						}
+					})
+				}).pipe(Effect.provideService(IsSupportedAgentModel, () => true)),
+			),
+		)
+	},
+)

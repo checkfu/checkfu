@@ -55,7 +55,12 @@ import {
 	SettleWorkflowSessionCursorsLive,
 } from "./Automation/SettleWorkflowSessionCursors.policy.ts"
 import { WorkflowActionDispatch } from "./Automation/WorkflowActionDispatch.aggregate.ts"
+import { WorkflowFork } from "./Automation/WorkflowFork.aggregate.ts"
+import { WorkflowForkBranch } from "./Automation/WorkflowForkBranch.aggregate.ts"
+import { WorkflowStepBudget } from "./Automation/WorkflowStepBudget.aggregate.ts"
+import { SettleWorkflowForkBranchDecision } from "./Automation/SettleWorkflowForkBranch.decision.ts"
 import {
+	ReserveInlineWorkflowBranchDecision,
 	StartWorkflowAgentRevisionDecision,
 	StartParallelWorkflowChildDecision,
 	StartWorkflowChildDecision,
@@ -192,6 +197,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AutomationDraft,
 		AutomationRunDelivery,
 		WorkflowActionDispatch,
+		WorkflowFork,
+		WorkflowForkBranch,
+		WorkflowStepBudget,
 		AutomationState,
 		AutomationSamplePin,
 		AutomationSessionCursors,
@@ -219,6 +227,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		RecordAutomationRunFailedDecision,
 		RecoverFailedAutomationRunDecision,
 		StartParallelWorkflowChildDecision,
+		ReserveInlineWorkflowBranchDecision,
+		SettleWorkflowForkBranchDecision,
 		StartWorkflowChildDecision,
 		StartWorkflowAgentRevisionDecision,
 		UpdateAutomationDecision,

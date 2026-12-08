@@ -156,6 +156,7 @@ export const creationRecipeIds = [
 	"lessons",
 	"followup",
 	"select",
+	"combine",
 ] as const
 export const creationRecipes = {
 	check: {
@@ -411,6 +412,31 @@ export const creationRecipes = {
 					then: { out: "done", error: null },
 				},
 				done: { type: "end", result: "{{nodes.map.output}}" },
+			},
+		},
+	},
+	combine: {
+		description: "Combine inventory and shipping status from two independent paths.",
+		modelSpend: "No model calls",
+		document: {
+			name: "Combine inventory and shipping checks",
+			start: "checks",
+			nodes: {
+				checks: {
+					type: "parallel",
+					branches: {
+						inventory: { type: "inline", start: "check_inventory" },
+						shipping: { type: "inline", start: "check_shipping" },
+					},
+					then: { out: "report", error: null },
+				},
+				check_inventory: { type: "end", result: "{{trigger.body.stock_status}}" },
+				check_shipping: { type: "end", result: "{{trigger.body.shipping_status}}" },
+				report: {
+					type: "end",
+					result:
+						"{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}",
+				},
 			},
 		},
 	},

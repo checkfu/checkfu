@@ -67,6 +67,7 @@ export const listingPage = (
 			: [
 					sql`COALESCE(run_status, CASE run_has_error WHEN 1 THEN 'failed' WHEN 0 THEN 'started' END) = ${filter.run_status}`,
 				]),
+		...(filter.run_statuses === undefined ? [] : [sql.in("run_status", filter.run_statuses)]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
 		...(filter.requires_action === undefined
 			? []

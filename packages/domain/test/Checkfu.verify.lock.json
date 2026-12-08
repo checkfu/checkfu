@@ -1529,6 +1529,58 @@
 			"AutomationRunDelivery.OnlyAnUnsealedDeliveryCanGainARecovery": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t!before.sealed || before.recovery_run === after.recovery_run"
+			},
+			"WorkflowFork.RemainingBranchesDoNotExceedDeclaredBranches": {
+				"kind": "invariant",
+				"source": "({ remaining, expected }) =>\n\t\t\tremaining <= expected"
+			},
+			"WorkflowFork.AJoinedForkHasNoRemainingBranches": {
+				"kind": "invariant",
+				"source": "({ phase, remaining }) =>\n\t\t\tphase !== \"joined\" || remaining === 0"
+			},
+			"WorkflowFork.AJoinRequiresAnOpenForkWithNoRemainingBranches": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.phase !== \"joined\" ||\n\t\t\tbefore.phase === \"joined\" ||\n\t\t\t(before.phase === \"open\" && before.remaining === 0)"
+			},
+			"WorkflowFork.AClosedForkDoesNotReopen": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t(before.phase !== \"joined\" && before.phase !== \"cancelled\") || before.phase === after.phase"
+			},
+			"WorkflowFork.TheDeclaredBranchCountChangesOnlyWhenTheForkOpens": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.expected === after.expected || (before.phase === \"idle\" && after.phase === \"open\")"
+			},
+			"WorkflowForkBranch.ASettledBranchKeepsItsExit": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.exit === \"pending\" || before.exit === after.exit"
+			},
+			"WorkflowStepBudget.AWorkflowDoesNotReserveMoreThanItsStepBudget": {
+				"kind": "invariant",
+				"source": "({ used }) => used <= MAX_AUTOMATION_RUN_STEPS"
+			},
+			"WorkflowStepBudget.ReservedStepsStayReserved": {
+				"kind": "transition",
+				"source": "({ before, after }) => before.used <= after.used"
+			},
+			"AutomationSessionCursors.OnlyTheCurrentRunStagesItsCursorChanges": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.staged === after.staged ||\n\t\t\t(command._tag !== \"StageAutomationSessionCursors\" &&\n\t\t\t\tcommand._tag !== \"StageAutomationSessionCursor\") ||\n\t\t\t(!before.sealed && before.owner === command.run_id)"
+			},
+			"ReserveInlineWorkflowBranch.AnInlineBranchOwnsOnlyAnAvailableSlotOfAnActiveStep": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.run.stop === undefined,\n\t\t\t\t\tbefore.run.cancellation_requested !== true,\n\t\t\t\t\tbefore.run.execution_deadline !== undefined,\n\t\t\t\t\tcommand.position === (before.run.step_count ?? 0) + 1,\n\t\t\t\t\tbranchIsAvailable(before.run.delegation, command.branch),\n\t\t\t\t])"
+			},
+			"ReserveInlineWorkflowBranch.AnInlineBranchReservationRecordsItsExecution": {
+				"kind": "transition",
+				"source": "({ after, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\t(after.run.delegation?.type === \"parallel\" &&\n\t\t\t\t\tafter.run.delegation.latest.branch === command.branch &&\n\t\t\t\t\tafter.run.delegation.latest.child_run_id === command.branch_run_id)"
+			},
+			"SettleWorkflowForkBranch.OnlyADeclaredUnsettledBranchReportsToAnOpenFork": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(before.fork.phase === \"open\" &&\n\t\t\t\tbefore.fork.remaining > 0 &&\n\t\t\t\tcommand.branch_id === workflowForkBranchId(command.fork_id, command.branch) &&\n\t\t\t\tcommand.branch <= before.fork.expected &&\n\t\t\t\tbefore.branch.exit === \"pending\")"
+			},
+			"SettleWorkflowForkBranch.AReceiptAndItsBranchExitAreRecordedTogether": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(after.fork.remaining === before.fork.remaining - 1 && after.branch.exit === command.exit)"
 			}
 		}
 	}

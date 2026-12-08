@@ -74,7 +74,8 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 			if (link === undefined) {
 				return
 			}
-			const run = yield* controls.get(link.run_id)
+			const executionId = link.branch_id ?? link.run_id
+			const run = yield* controls.get(executionId)
 			const delegation = run.delegation
 			if (
 				run.stop !== undefined ||
@@ -85,7 +86,7 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 			) {
 				return
 			}
-			const execution = executions.get(link.run_id)
+			const execution = executions.get(executionId)
 			const signal = automationAgentSignal(source.id, turn)
 			const stop =
 				event._tag === "session.status_idle"

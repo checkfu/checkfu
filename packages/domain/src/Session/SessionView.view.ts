@@ -85,7 +85,7 @@ const finishPreview = (
 }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 22,
+	version: 23,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionViewSnapshot),

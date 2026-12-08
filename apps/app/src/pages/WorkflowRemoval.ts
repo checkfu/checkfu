@@ -2,7 +2,12 @@ import { graphProblems } from "@checkfu/domain/Automation/Graph"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import type { AutomationTarget } from "@checkfu/sdk/Schemas"
 import { Schema } from "effect"
-import { mapTargets, workflowNamedExits } from "./AutomationWorkflowMap.ts"
+import {
+	inlinePathStarts,
+	serialWorkflowTargets,
+	workflowNamedExits,
+	workflowPathMembers,
+} from "./AutomationWorkflowMap.ts"
 import { replaceWorkflowExit } from "./WorkflowInsertion.ts"
 
 type Graph = typeof AutomationGraph.Encoded
@@ -14,6 +19,17 @@ function reconnect(node: Node, removed: string, target: AutomationTarget) {
 			destination === removed ? replaceWorkflowExit(current, exit, target) : current,
 		node,
 	)
+	if (rewired.type === "parallel" && target !== null) {
+		return {
+			...rewired,
+			branches: Object.fromEntries(
+				Object.entries(rewired.branches).map(([name, branch]) => [
+					name,
+					"start" in branch && branch.start === removed ? { ...branch, start: target } : branch,
+				]),
+			),
+		}
+	}
 	return (rewired.type === "if" || rewired.type === "decide") &&
 		rewired.repeat?.exhausted === removed
 		? { ...rewired, repeat: { ...rewired.repeat, exhausted: target } }
@@ -27,7 +43,9 @@ export function planWorkflowRemoval(graph: Graph, removed: string, prompt: strin
 	if (node === undefined) {
 		return { choices: [], problem: "This step is no longer in the workflow." }
 	}
-	const { targets } = mapTargets(node)
+	const targets = serialWorkflowTargets(node)
+	const removedNodes = workflowPathMembers(graph, inlinePathStarts(node), true)
+	removedNodes.add(removed)
 	const candidates = targets.length > 0 ? targets : [null]
 	const choices: Array<{ readonly target: AutomationTarget; readonly graph: Graph }> = []
 	let problem: string | null = null
@@ -42,7 +60,7 @@ export function planWorkflowRemoval(graph: Graph, removed: string, prompt: strin
 			start,
 			nodes: Object.fromEntries(
 				Object.entries(graph.nodes)
-					.filter(([id]) => id !== removed)
+					.filter(([id]) => !removedNodes.has(id))
 					.map(([id, existing]) => [id, reconnect(existing, removed, target)]),
 			),
 		}
