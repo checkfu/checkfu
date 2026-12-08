@@ -19,19 +19,19 @@ These counts come from the Integrations snapshot installed by this Checkfu check
 <!-- catalog-coverage:start -->
 | Surface | Listed | Supported | Evidence |
 | --- | ---: | ---: | --- |
-| Ranked definitions | 500 | 310 | 190 remaining |
-| Curated services | 302 | — | Vendor sources in definitions |
+| Ranked definitions | 500 | 314 | 186 remaining |
+| Curated services | 306 | — | Vendor sources in definitions |
 | Model providers | 12 | 12 |  |
 | Curated MCP servers | 133 | 133 |  |
 | Indexed MCP servers | 1494 | 1474 | Credential-free probes |
 | Vendor webhook sources | 107 | 35 | Vendor SDK and published example checks |
 | Standard Webhooks | 1 | 1 | Reference implementation check |
-| Webhook subscriptions | 40 | 9 | Request and response fixtures |
+| Webhook subscriptions | 40 | 12 | Request and response fixtures |
 | Polling recipes | 18 | 18 | Vendor response fixtures |
 | Polling services | 10 | 10 | Distinct services with a recipe |
-| Services with an API base | 254 | 254 |  |
-| Credential checks | 246 | 246 | Request and response fixtures |
-| API actions | 238 | 238 | Request builders |
+| Services with an API base | 258 | 258 |  |
+| Credential checks | 250 | 250 | Request and response fixtures |
+| API actions | 242 | 242 | Request builders |
 | Linked OpenAPI documents | 68 | 68 | Import metadata |
 | Channels | 8 | 3 | Vendor SDK and message examples |
 | Guided custom surfaces | 4 | 4 | Package forms for MCP, polls, channels, and webhooks |
