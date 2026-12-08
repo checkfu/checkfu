@@ -157,6 +157,7 @@ it.skipIf(!required && !chrome)(
 										mobile: false,
 									})
 									await navigate("/files")
+									await click("Upload file")
 									const path = join(directory, filename)
 									await writeFile(path, source)
 									await until(
