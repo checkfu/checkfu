@@ -1333,16 +1333,13 @@ const SessionForm = Html.component({
 						{
 							id: "session-task",
 							label: "Task",
-							description: "Optional. The first message sent when this session starts.",
+							description: "Optional first message.",
 							...(info.taskError === undefined ? {} : { error: info.taskError }),
 						},
 						(attrs) => [
 							Textarea(h, { invalid: info.taskError !== undefined, style: styles.taskInput })
 								.ref(TaskField)
-								.attrs({
-									...attrs,
-									rows: "4",
-								})
+								.attrs(attrs)
 								.disabled(blocked)
 								.value(model.task)
 								.on("input", ({ value }) => Message.ChangedTask({ value })),
