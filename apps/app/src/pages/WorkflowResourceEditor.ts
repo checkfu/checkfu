@@ -2,7 +2,13 @@ import { AutomationResourceNode, SessionStatus } from "@checkfu/sdk/Schemas"
 import { Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { Schema } from "effect"
+import { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
+
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
 
 export const ResourceStepKind = Schema.Literals([
 	"memory_read",
@@ -55,10 +61,15 @@ interface ResourceField {
 	readonly multiline?: boolean
 	readonly optional?: boolean
 	readonly choices?: ReadonlyArray<string>
+	readonly resource?: typeof WorkspaceFinderKind.Type
 }
 
-const memoryStore = { key: "memory_store_id", label: "Memory store ID" }
-const artifact = { key: "artifact_id", label: "Artifact ID" }
+const memoryStore = {
+	key: "memory_store_id",
+	label: "Memory store ID",
+	resource: "memory",
+} as const
+const artifact = { key: "artifact_id", label: "Artifact ID", resource: "artifact" } as const
 const path = { key: "path", label: "Path" }
 const content = { key: "content", label: "Text content", multiline: true }
 const hashHelp = "Use a SHA-256 hash or reference the hash from a Memory read."
@@ -80,7 +91,7 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 		path,
 		{ key: "expected_content_sha256", label: "Expected content SHA-256", description: hashHelp },
 	],
-	file_read: [{ key: "file_id", label: "File ID" }],
+	file_read: [{ key: "file_id", label: "File ID", resource: "file" }],
 	file_write: [
 		{ key: "name", label: "File name" },
 		{ key: "mime_type", label: "Text MIME type" },
@@ -98,7 +109,7 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 		},
 	],
 	sessions: [
-		{ key: "agent_id", label: "Agent ID" },
+		{ key: "agent_id", label: "Agent ID", resource: "agent" },
 		{ key: "limit", label: "Session limit", description: "Choose from 1 to 50 Sessions." },
 		{ key: "status", label: "Session status", choices: SessionStatus.literals, optional: true },
 	],
@@ -106,7 +117,7 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 		{
 			key: "session_id",
 			label: "Session ID",
-			description: "Enter an ID or a reference from the delivery or an earlier step.",
+			resource: "session",
 		},
 		{ key: "text", label: "Message", multiline: true },
 	],
@@ -242,34 +253,56 @@ export function workflowResourceFields<M>(
 	busy: boolean,
 	edit: (draft: ResourceDraft) => M,
 ) {
-	return fieldsFor[draft.kind].map(({ key, label, description, multiline, choices, optional }) => {
-		const value = draft.fields[key] ?? ""
-		const change = ({ value }: { readonly value: string }) =>
-			edit({ ...draft, fields: { ...draft.fields, [key]: value } })
-		return Field(
-			h,
-			{ id: `${id}-${key}`, label, ...(description === undefined ? {} : { description }) },
-			(attrs) => [
-				choices !== undefined
-					? Select(h)
-							.attrs(attrs)
-							.value(value)
-							.disabled(busy)
-							.on("change", change)
-							.children(
-								h.option.attr("value", "").children(optional ? "Any status" : "Choose a value"),
-								choices.map((choice) =>
-									h.option.key(choice).attr("value", choice).children(choice),
-								),
-							)
-					: multiline === true
-						? Textarea(h, { style: key === "files" ? ui.code : ui.body })
-								.attrs({ ...attrs, rows: "4" })
+	return fieldsFor[draft.kind].map(
+		({ key, label, description, multiline, choices, optional, resource }) => {
+			const fieldId = `${id}-${key}`
+			const hint =
+				resource === undefined
+					? description
+					: "Choose a saved resource, enter an ID, or use a reference from the trigger or an earlier step."
+			const value = draft.fields[key] ?? ""
+			const change = ({ value }: { readonly value: string }) =>
+				edit({ ...draft, fields: { ...draft.fields, [key]: value } })
+			return Field(
+				h,
+				{ id: fieldId, label, ...(hint === undefined ? {} : { description: hint }) },
+				(attrs) => [
+					choices !== undefined
+						? Select(h)
+								.attrs(attrs)
 								.value(value)
 								.disabled(busy)
-								.on("input", change)
-						: Input(h).attrs(attrs).value(value).disabled(busy).on("input", change),
-			],
-		)
-	})
+								.on("change", change)
+								.children(
+									h.option.attr("value", "").children(optional ? "Any status" : "Choose a value"),
+									choices.map((choice) =>
+										h.option.key(choice).attr("value", choice).children(choice),
+									),
+								)
+						: multiline === true
+							? Textarea(h, { style: key === "files" ? ui.code : ui.body })
+									.attrs({ ...attrs, rows: "4" })
+									.value(value)
+									.disabled(busy)
+									.on("input", change)
+							: Input(h).attrs(attrs).value(value).disabled(busy).on("input", change),
+					resource === undefined
+						? null
+						: FindWorkspace(h, {
+								key: fieldId,
+								props: {
+									kind: resource,
+									selected: value,
+									fieldId,
+									browse: true,
+									disabled: busy,
+									...(draft.kind === "memory_read" ? { readArchivedMemory: true } : {}),
+								},
+								onEmit: { Selected: ({ id }) => change({ value: id }) },
+								fallback: () => h.p.attr("role", "status").children("Loading resource picker…"),
+							}),
+				],
+			)
+		},
+	)
 }
