@@ -2,6 +2,8 @@ import {
 	MAX_AGENT_NAME_LENGTH,
 	MAX_ARTIFACT_NAME_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
+	MAX_FILE_NAME_LENGTH,
+	MAX_TITLE_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -11,8 +13,14 @@ import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
-import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { checkfu } from "../api.ts"
+import {
+	CatalogChanged,
+	CollectionError,
+	SavedFilesChanged,
+	collectionError,
+} from "../effect-ui/Collection.ts"
+import { SessionsChanged } from "../effect-ui/SessionCache.ts"
+import { apiRequest, checkfu, isArchived } from "../api.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { namedOptions } from "../option-labels.ts"
 
@@ -27,7 +35,7 @@ const styles = stylex.create({
 		border: `1px solid ${color.border}`,
 		borderRadius: radius.md,
 	},
-	search: { display: "flex", alignItems: "end", gap: space.sm },
+	search: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: space.sm },
 	field: { flex: "1 1 12rem", minWidth: 0 },
 	results: {
 		display: "grid",
@@ -49,13 +57,33 @@ const styles = stylex.create({
 	},
 })
 
-const Kind = Schema.Literals(["agent", "environment", "artifact"])
-const fields = {
-	agent: { label: "Agent", limit: MAX_AGENT_NAME_LENGTH },
-	environment: { label: "Environment", limit: MAX_ENVIRONMENT_NAME_LENGTH },
-	artifact: { label: "Artifact", limit: MAX_ARTIFACT_NAME_LENGTH },
+export const WorkspaceFinderKind = Schema.Literals([
+	"agent",
+	"environment",
+	"artifact",
+	"memory",
+	"file",
+	"session",
+])
+const fields: Record<
+	typeof WorkspaceFinderKind.Type,
+	{
+		readonly label: string
+		readonly search?: { readonly field: string; readonly limit: number }
+	}
+> = {
+	agent: { label: "Agent", search: { field: "name", limit: MAX_AGENT_NAME_LENGTH } },
+	environment: {
+		label: "Environment",
+		search: { field: "name", limit: MAX_ENVIRONMENT_NAME_LENGTH },
+	},
+	artifact: { label: "Artifact", search: { field: "name", limit: MAX_ARTIFACT_NAME_LENGTH } },
+	memory: { label: "Memory store" },
+	file: { label: "File", search: { field: "name", limit: MAX_FILE_NAME_LENGTH } },
+	session: { label: "Session", search: { field: "title", limit: MAX_TITLE_LENGTH } },
 }
-const Criteria = Schema.Struct({ kind: Kind, name: Schema.String })
+const Target = { kind: WorkspaceFinderKind, readArchivedMemory: Schema.optionalKey(Schema.Boolean) }
+const Criteria = Schema.Struct({ ...Target, name: Schema.String })
 const Match = Schema.Struct({ id: Schema.String, label: Schema.String })
 
 class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
@@ -75,37 +103,77 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 				? Option.none()
 				: Option.some(next),
 		error: CollectionError,
-		tags: [CatalogChanged],
+		tags: [CatalogChanged, SavedFilesChanged, SessionsChanged],
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ kind, name }, after) =>
+	static readonly layer = this.toLayer(({ kind, name, readArchivedMemory }, after) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const cursor = Option.getOrUndefined(after)
-				if (kind === "agent") {
-					const page = await checkfu.agents.list(cursor, signal, false, name)
-					return {
-						items: page.data
-							.filter(({ archived_at }) => archived_at === null)
-							.map(({ id, name, version }) => ({ id, label: `${name} v${version}` })),
-						cursor: cursor ?? null,
-						next: page.next_page,
-					}
-				}
-				const page =
-					kind === "artifact"
-						? await checkfu.artifacts.list(cursor, signal, name)
-						: await checkfu.environments.list(cursor, signal, false, name)
-				return {
+				const from = <A>(
+					page: { readonly data: ReadonlyArray<A>; readonly next_page: string | null },
+					project: (row: A) => typeof Match.Type,
+				) => ({
 					items: page.data
-						.filter((row) => !("archived_at" in row) || row.archived_at === null)
-						.map(({ id, name, version }) => ({
-							id,
-							label: kind === "artifact" ? `${name} v${version}` : name,
-						})),
+						.filter((row) => readArchivedMemory === true || !isArchived(row))
+						.map(project),
 					cursor: cursor ?? null,
 					next: page.next_page,
+				})
+				const term = name === "" ? undefined : name
+				const query = {
+					limit: 25,
+					order: "desc" as const,
+					...(cursor === undefined ? {} : { page: cursor }),
+				}
+				switch (kind) {
+					case "agent":
+						return from(
+							await checkfu.agents.list(cursor, signal, false, term),
+							({ id, name, version }) => ({ id, label: `${name} v${version}` }),
+						)
+					case "artifact":
+						return from(
+							await checkfu.artifacts.list(cursor, signal, term),
+							({ id, name, version }) => ({ id, label: `${name} v${version}` }),
+						)
+					case "environment":
+						return from(
+							await checkfu.environments.list(cursor, signal, false, term),
+							({ id, name }) => ({ id, label: name }),
+						)
+					case "memory":
+						return from(
+							await checkfu.memoryStores.list(cursor, signal, readArchivedMemory),
+							({ id, name, archived_at }) => ({
+								id,
+								label: archived_at === null ? name : `${name} · Archived`,
+							}),
+						)
+					case "file":
+						return from(
+							await apiRequest("files.list", {
+								query: { ...query, ...(term === undefined ? {} : { filename: term }) },
+								signal,
+							}),
+							({ id, filename }) => ({ id, label: filename }),
+						)
+					case "session":
+						return from(
+							await apiRequest("sessions.list", {
+								query: {
+									...query,
+									statuses: ["idle", "running"],
+									...(term === undefined ? {} : { title: term }),
+								},
+								signal,
+							}),
+							({ id, title, agent }) => ({
+								id,
+								label: title || `Untitled Session · ${agent.name}`,
+							}),
+						)
 				}
 			},
 			catch: collectionError,
@@ -133,14 +201,25 @@ const Message = UiSchema.TaggedEnum({
 })
 const InputRef = Html.ref("WorkspaceNameFinder.input", "input")
 const Trigger = Html.ref("WorkspaceNameFinder.trigger", "button")
+const Panel = Html.ref("WorkspaceNameFinder.panel", "section")
 const empty = { open: false, draft: "", name: "" }
+const criteriaFor = (
+	{ kind, readArchivedMemory }: Pick<typeof Criteria.Type, "kind" | "readArchivedMemory">,
+	name: string,
+) => ({
+	kind,
+	name,
+	...(readArchivedMemory === true ? { readArchivedMemory } : {}),
+})
 
 export const WorkspaceNameFinder = Html.component({
 	name: "WorkspaceNameFinder",
 	props: Schema.Struct({
-		kind: Kind,
+		...Target,
 		selected: Schema.String,
 		fieldId: Schema.optionalKey(Schema.String),
+		browse: Schema.optionalKey(Schema.Boolean),
+		disabled: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({ open: Schema.Boolean, draft: Schema.String, name: Schema.String }),
 	message: Message,
@@ -149,8 +228,8 @@ export const WorkspaceNameFinder = Html.component({
 	queries: {
 		results: {
 			query: SearchWorkspace,
-			args: ({ props: { kind }, model: { open, name } }) =>
-				open && name !== "" ? { kind, name } : undefined,
+			args: ({ props, model: { open, name } }) =>
+				open && (props.browse === true || name !== "") ? criteriaFor(props, name) : undefined,
 			dropPrevious: true,
 		},
 	},
@@ -158,7 +237,12 @@ export const WorkspaceNameFinder = Html.component({
 	.make({
 		init: () => empty,
 		update: {
-			Open: ($) => $.evolve({ open: true }).run(HtmlCommand.focus(InputRef, () => Component.noop)),
+			Open: ($) =>
+				$.evolve({ open: true }).run(
+					fields[$.props.kind].search === undefined
+						? HtmlCommand.focus(Panel, () => Component.noop)
+						: HtmlCommand.focus(InputRef, () => Component.noop),
+				),
 			Close: ($) => $.evolve(empty).run(HtmlCommand.focus(Trigger, () => Component.noop)),
 			Edit: ($, { draft }) => $.evolve({ draft }),
 			Search: ($) => $.evolve({ name: $.model.draft.trim() }),
@@ -172,11 +256,13 @@ export const WorkspaceNameFinder = Html.component({
 			Retry: ($) =>
 				valueOf($.queries.results)?.more._tag === "Failed"
 					? $.loadMore("results")
-					: $.run(RetrySearch.make({ kind: $.props.kind, name: $.model.name })),
+					: $.run(RetrySearch.make(criteriaFor($.props, $.model.name))),
 		},
 		view: (h, { open, draft, name }) => {
-			const { kind, selected, fieldId } = h.props
-			const { label, limit } = fields[kind]
+			const { kind, selected, fieldId, browse, disabled } = h.props
+			const { label, search } = fields[kind]
+			const panelLabel =
+				browse === true ? `Choose ${label}` : `Find ${label} by ${search?.field ?? "name"}`
 			const panelId = `workspace-find-${fieldId ?? kind}`
 			const results = valueOf(h.queries.results)
 			const more = results?.more
@@ -187,66 +273,85 @@ export const WorkspaceNameFinder = Html.component({
 			return h.div.attrs(sx(styles.root)).children(
 				Button(h, { size: "sm", variant: "outline" })
 					.ref(Trigger)
+					.disabled(disabled === true)
 					.attrs({
 						"aria-expanded": open ? "true" : "false",
 						"aria-controls": open ? panelId : undefined,
 					})
 					.on("click", open ? Message.Close() : Message.Open())
-					.children(open ? `Close ${label} search` : `Find ${label} by name`),
+					.children(
+						open
+							? browse === true
+								? `Close ${label} picker`
+								: `Close ${label} search`
+							: panelLabel,
+					),
 				open
 					? h.section
+							.ref(Panel)
 							.attrs({
 								id: panelId,
-								role: "search",
-								"aria-label": `Find ${label} by name`,
+								role: search === undefined ? "region" : "search",
+								tabindex: search === undefined ? "-1" : undefined,
+								"aria-label": panelLabel,
 								...sx(styles.panel),
 							})
 							.on("keydown", ({ key, composing }) =>
 								key === "Escape" && !composing ? Message.Close() : undefined,
 							)
 							.children(
-								h.div.attrs(sx(styles.search)).children(
-									Field(
-										h,
-										{ id: panelId + "-name", label: `${label} name`, style: styles.field },
-										(attrs) => [
-											Input(h)
-												.ref(InputRef)
-												.attrs({
-													...attrs,
-													type: "search",
-													enterkeyhint: "search",
-													maxlength: String(limit),
-												})
-												.value(draft)
-												.on("input", ({ value }) => Message.Edit({ draft: value }))
-												.on(
-													"keydown",
-													({ key, composing }) =>
-														composing
-															? undefined
-															: key === "Enter"
-																? Message.Search()
-																: key === "Escape"
-																	? Message.Close()
-																	: undefined,
-													{ preventDefault: true },
-												),
-										],
-									),
-									Button(h, { size: "sm", variant: "outline" })
-										.disabled(draft.trim() === "")
-										.on("click", Message.Search())
-										.children("Search"),
-									draft === "" && name === ""
-										? null
-										: Button(h, { size: "sm", variant: "ghost" })
-												.attr("aria-label", `Clear ${label} search`)
-												.on("click", Message.Clear())
-												.children("Clear"),
-								),
+								search === undefined
+									? null
+									: h.div.attrs(sx(styles.search)).children(
+											Field(
+												h,
+												{
+													id: panelId + "-name",
+													label: `${label} ${search.field}`,
+													style: styles.field,
+												},
+												(attrs) => [
+													Input(h)
+														.ref(InputRef)
+														.attrs({
+															...attrs,
+															type: "search",
+															enterkeyhint: "search",
+															maxlength: String(search.limit),
+														})
+														.disabled(disabled === true)
+														.value(draft)
+														.on("input", ({ value }) => Message.Edit({ draft: value }))
+														.on(
+															"keydown",
+															({ key, composing }) =>
+																composing
+																	? undefined
+																	: key === "Enter"
+																		? Message.Search()
+																		: key === "Escape"
+																			? Message.Close()
+																			: undefined,
+															{ preventDefault: true },
+														),
+												],
+											),
+											Button(h, { size: "sm", variant: "outline" })
+												.disabled(disabled === true || draft.trim() === "")
+												.on("click", Message.Search())
+												.children("Search"),
+											draft === "" && name === ""
+												? null
+												: Button(h, { size: "sm", variant: "ghost" })
+														.attr("aria-label", `Clear ${label} search`)
+														.disabled(disabled === true)
+														.on("click", Message.Clear())
+														.children("Clear"),
+										),
 								waiting
-									? h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Searching…")
+									? h.p
+											.attrs({ role: "status", ...sx(ui.controlHint) })
+											.children(name === "" ? "Loading…" : "Searching…")
 									: null,
 								problem === undefined
 									? null
@@ -254,13 +359,18 @@ export const WorkspaceNameFinder = Html.component({
 											problem.message,
 											" ",
 											Button(h, { size: "sm", variant: "outline" })
+												.disabled(disabled === true)
 												.on("click", Message.Retry())
 												.children("Try again"),
 										]),
 								more?._tag === "End" && options.length === 0
 									? h.p
 											.attrs({ role: "status", ...sx(ui.controlHint) })
-											.children(`No ${label.toLowerCase()}s match “${name}”.`)
+											.children(
+												name === ""
+													? `No saved ${label.toLowerCase()}s available.`
+													: `No ${label.toLowerCase()}s match “${name}”.`,
+											)
 									: null,
 								options.length === 0
 									? null
@@ -268,15 +378,21 @@ export const WorkspaceNameFinder = Html.component({
 											options.map(({ id, label }) =>
 												h.li.key(id).children(
 													Button(h, { size: "sm", variant: "outline", style: styles.result })
-														.disabled(id === selected)
+														.disabled(disabled === true || id === selected)
 														.on("click", Message.Select({ id }))
-														.children(id === selected ? "Current selection" : label),
+														.children(
+															id === selected
+																? browse === true
+																	? `${label} · Selected`
+																	: "Current selection"
+																: label,
+														),
 												),
 											),
 										),
 								more?._tag === "Available" || more?._tag === "Loading"
 									? Button(h, { size: "sm", variant: "ghost" })
-											.disabled(waiting)
+											.disabled(disabled === true || waiting)
 											.on("click", Message.More())
 											.children("More matches")
 									: null,
