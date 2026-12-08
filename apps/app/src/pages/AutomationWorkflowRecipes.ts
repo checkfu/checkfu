@@ -176,6 +176,7 @@ export const creationRecipes = {
 			nodes: {
 				check: {
 					type: "code",
+					timeout: 60,
 					tools: {
 						runs: {
 							...issueVault,

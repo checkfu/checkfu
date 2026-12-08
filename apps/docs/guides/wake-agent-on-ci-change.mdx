@@ -15,6 +15,7 @@ start: check
 nodes:
   check:
     type: code
+    timeout: 60
     tools:
       runs:
         target: { type: mcp, url: https://mcp.example.com/mcp, name: list_workflow_runs }
