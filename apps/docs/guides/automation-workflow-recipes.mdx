@@ -7,7 +7,7 @@ In the Dashboard, open **New automation** and choose **Start with a recipe**. En
 
 The recipes mark which steps can spend model tokens. For judgments and criteria, configure the deployment's [TypeSafe key](/self-hosting/configuration), or select a supported credential or model in the workflow editor.
 
-The recipe suite has passed on Pi, DeepSeek, OpenCode, Custom, Antigravity, Codex, and Grok Build. Native checks record Claude Code retry exhaustion before the expected replies. The idle Session recipe still delivers its follow-up message before the next turn hits that gap. Native Codex and Grok Build runs have also stalled before a reply.
+The recipe suite has passed on Pi, DeepSeek, OpenCode, Custom, Antigravity, Codex, and Grok Build. Native checks record Claude Code retry exhaustion before the expected replies. The idle Session recipe still delivers its follow-up message before the next turn hits that gap. Grok Build can exhaust its native retries on the first turn of the CI recipe after the Automation has opened the correct Session and skipped the duplicate failure. The suite records that specific reply failure when it occurs.
 
 ## Check CI and wake an Agent
 

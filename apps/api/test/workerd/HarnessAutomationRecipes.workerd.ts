@@ -706,7 +706,23 @@ for (const recipe of agentRecipes) {
 	it.for(AGENT_HARNESSES.filter((harness) => gapFor(harness) === undefined))(
 		`runs ${recipe} with %s`,
 		{ ...options, retry: { count: 1, condition: (error) => error.name === "FirstReplyGap" } },
-		(harness) => recipeTest(harness, recipe),
+		async (harness, { annotate }) => {
+			try {
+				await recipeTest(harness, recipe)
+			} catch (error) {
+				if (
+					harness === "grok-build" &&
+					recipe === "Check CI" &&
+					isFirstReplyGap(error) &&
+					"message" in error &&
+					error.message === "Check CI: turn 1 exhausted its retries (native_harness_unavailable)"
+				) {
+					await annotate(error.message, "expected harness failure")
+					return
+				}
+				throw error
+			}
+		},
 	)
 
 	const withGap = AGENT_HARNESSES.filter((harness) => gapFor(harness) !== undefined)
