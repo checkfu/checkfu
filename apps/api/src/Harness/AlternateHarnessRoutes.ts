@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
+import * as Headers from "effect/http/Headers"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { placedStub, placement } from "../Placement.ts"
@@ -21,12 +22,10 @@ export const alternateHarnessRoutes = Effect.gen(function* () {
 			if (caller === WORKSPACE_RELAY_CALLER) {
 				const conversation = request.headers[NATIVE_RELAY_CONVERSATION_HEADER]
 				if (typeof conversation === "string" && conversation !== "") {
-					const web = yield* HttpServerRequest.toWeb(request)
-					const headers = new Headers(web.headers)
-					headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
-					return yield* Effect.orDie(
-						sessions(conversation).fetch(HttpServerRequest.fromWeb(new Request(web, { headers }))),
-					)
+					const forwarded = request.modify({
+						headers: Headers.remove(request.headers, NATIVE_RELAY_CONVERSATION_HEADER),
+					})
+					return yield* Effect.orDie(sessions(conversation).fetch(forwarded))
 				}
 			}
 			return HttpServerResponse.empty({ status: 404 })
