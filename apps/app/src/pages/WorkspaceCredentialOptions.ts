@@ -1,12 +1,12 @@
 import { matchVaultCredentials } from "@checkfu/domain/Mcp/CredentialMatches"
 import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
 import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
-import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { font, space } from "@checkfu/ui/tokens.stylex"
-import { Html } from "effect/ui/html"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import * as stylex from "@stylexjs/stylex"
@@ -15,6 +15,7 @@ import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCr
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { credentialsFor } from "../effect-ui/workspace-bindings.ts"
+import { mcpAccountSetupHref } from "../mcp-account-setup.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 import type { ReviewTools } from "./WorkspaceCredentialFields.ts"
 import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
@@ -22,6 +23,8 @@ import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
 const styles = stylex.create({
 	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", alignItems: "center", gap: space.md, fontSize: font.control },
+	setupActions: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
+	setup: { display: "grid", gap: space.sm },
 	machineBody: { paddingLeft: space.xxl },
 })
 
@@ -32,11 +35,15 @@ const labelOf = (credential: Credential, vaults: ReadonlyArray<VaultName>) =>
 		shortId(credential.id),
 	].join(" · ")
 
+const SetupKind = Schema.Literals(["vaults", "accounts"])
+type SetupKind = typeof SetupKind.Type
+
 interface CredentialControls<M> {
 	readonly change: (workspace: Workspace) => M
 	readonly retry: M
 	readonly retryVaults: M
 	readonly moreVaults: M
+	readonly openSetup: (kind: SetupKind) => M
 }
 
 const permissionLabel = (permission: ReturnType<typeof configuredToolPermission>) =>
@@ -81,6 +88,84 @@ function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
 		)
 }
 
+function accountSetup<M>(
+	h: Html.H<M>,
+	server: Server,
+	selected: ReadonlyArray<VaultName>,
+	available: VaultOptions,
+	vaultLabel: (entry: { readonly id: string; readonly text: string }) => string,
+	controls: CredentialControls<M>,
+) {
+	const [vault] = selected
+	const setupLink = (id: string | undefined, label: string, kind: SetupKind) =>
+		ButtonLink(h, mcpAccountSetupHref(id, server.url), { size: "sm", variant: "outline" })
+			.attrs({ target: "_blank", rel: "noopener" })
+			.on("click", controls.openSetup(kind))
+			.children(label)
+	const refresh = (kind: SetupKind, action: M) =>
+		Button(h, { size: "sm", variant: "ghost" })
+			.attr("aria-label", `Refresh ${kind} for ${server.name}`)
+			.on("click", action)
+			.children(kind === "accounts" ? "Refresh accounts" : "Refresh Vaults")
+	if (vault === undefined) {
+		if (available.waiting || available.error !== undefined) {
+			return null
+		}
+		if (available.items.length > 0 || available.more) {
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children("If this server needs an account, select a Vault above.")
+		}
+		return h.div
+			.attrs(sx(styles.setup))
+			.children(
+				h.p
+					.attrs(sx(ui.controlHint))
+					.children("If this server needs an account, create a Vault, then select it here."),
+				h.div
+					.attrs(sx(styles.setupActions))
+					.children(
+						setupLink(undefined, "Create a Vault (new tab)", "vaults"),
+						refresh("vaults", controls.retryVaults),
+					),
+			)
+	}
+	return h.div
+		.attrs(sx(styles.setup))
+		.children(
+			h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					"No matching account in the selected Vaults. If the server needs one, connect it in a new tab and return here.",
+				),
+			h.div
+				.attrs(sx(styles.setupActions))
+				.children(
+					selected.length === 1
+						? setupLink(vault.id, "Connect an account (new tab)", "accounts")
+						: h.details.children(
+								h.summary.children("Connect an account"),
+								h.ul
+									.attrs(sx(styles.setup))
+									.children(
+										selected.map(({ id, name }) =>
+											h.li
+												.key(id)
+												.children(
+													setupLink(
+														id,
+														`Connect in ${vaultLabel({ id, text: name })} (new tab)`,
+														"accounts",
+													),
+												),
+										),
+									),
+							),
+					refresh("accounts", controls.retry),
+				),
+		)
+}
+
 function credentialOptions<M>(
 	h: Html.H<M>,
 	workspace: Workspace,
@@ -99,6 +184,7 @@ function credentialOptions<M>(
 	].filter(({ id }) => !checks.goneVaults.includes(id))
 	const vaultLabel = distinctOptionLabels(vaults.map(({ id, name }) => ({ id, text: name })))
 	const selected = workspace.vaultIds
+	const selectedVaults = vaults.filter(({ id }) => selected.includes(id))
 	const claims = new Map(
 		selected.map((id) => [
 			id,
@@ -254,7 +340,7 @@ function credentialOptions<M>(
 			}
 			return h.div
 				.key(server.name)
-				.attrs(sx(styles.fields))
+				.attrs({ role: "group", "aria-label": `Access for ${server.name}`, ...sx(styles.fields) })
 				.children(
 					Field(
 						h,
@@ -297,6 +383,9 @@ function credentialOptions<M>(
 								"More than one account matches this server. Choose an account above.",
 							])
 						: null,
+					server.type === "url" && vaultsChecked && chosen === undefined && options.length === 0
+						? accountSetup(h, server, selectedVaults, vaultOptions, vaultLabel, controls)
+						: null,
 					tools === undefined ? null : toolPermissions(h, server, tools),
 					server.type !== "openapi" &&
 						chosen === undefined &&
@@ -328,11 +417,17 @@ function credentialOptions<M>(
 	)
 }
 
-const Message = UiSchema.TaggedEnum({
+const eventFields = {
 	Changed: { workspace: Workspace },
 	Retry: {},
 	RetryVaults: {},
 	MoreVaults: {},
+}
+const Events = UiSchema.TaggedEnum(eventFields)
+const Message = UiSchema.TaggedEnum({
+	...eventFields,
+	SetupOpened: { kind: SetupKind },
+	SetupReturned: {},
 })
 
 export const WorkspaceCredentialOptions = Html.component({
@@ -346,17 +441,28 @@ export const WorkspaceCredentialOptions = Html.component({
 		checking: Schema.Boolean,
 		error: Schema.optional(Schema.Struct({ server: Schema.String, message: Schema.String })),
 	}),
-	model: Schema.Null,
+	model: Schema.Struct({ setup: Schema.NullOr(SetupKind) }),
 	message: Message,
-	events: Message,
+	events: Events,
 	restore: false,
 }).make({
-	init: () => null,
+	init: () => ({ setup: null }),
+	subscriptions: () => [
+		HtmlSubscription.onVisibility((visible) => (visible ? Message.SetupReturned() : undefined)),
+		HtmlSubscription.onWindow("focus", Message.SetupReturned()),
+	],
 	update: {
-		Changed: ($, { workspace }) => $.emit(Message.Changed({ workspace })),
-		Retry: ($) => $.emit(Message.Retry()),
-		RetryVaults: ($) => $.emit(Message.RetryVaults()),
-		MoreVaults: ($) => $.emit(Message.MoreVaults()),
+		Changed: ($, { workspace }) => $.emit(Events.Changed({ workspace })),
+		Retry: ($) => $.emit(Events.Retry()),
+		RetryVaults: ($) => $.emit(Events.RetryVaults()),
+		MoreVaults: ($) => $.emit(Events.MoreVaults()),
+		SetupOpened: ($, { kind }) => $.evolve({ setup: kind }),
+		SetupReturned: ($) => {
+			const { setup } = $.model
+			return setup !== null
+				? $.evolve({ setup: null }).emit(setup === "vaults" ? Events.RetryVaults() : Events.Retry())
+				: $.model
+		},
 	},
 	view: (h) => {
 		const { workspace, servers, tools, vaultOptions, checks, checking, error } = h.props
@@ -373,6 +479,7 @@ export const WorkspaceCredentialOptions = Html.component({
 				retry: Message.Retry(),
 				retryVaults: Message.RetryVaults(),
 				moreVaults: Message.MoreVaults(),
+				openSetup: (kind) => Message.SetupOpened({ kind }),
 			},
 			error,
 		)

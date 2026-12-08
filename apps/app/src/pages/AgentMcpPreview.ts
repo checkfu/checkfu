@@ -12,11 +12,11 @@ import { AgentTestAccount, agentTestAccountLabel } from "../agent-test-setup.ts"
 import { toolFormStyles } from "../agent-styles.ts"
 import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
-import { hrefWith, vaultCredentialPath } from "../effect-ui/Navigation.ts"
+import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ListVaultCredentials, RefreshVault } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { mcpConnectors } from "../mcp-connectors.ts"
+import { mcpAccountSetupHref } from "../mcp-account-setup.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 import { ConnectionCheck } from "./ConnectionCheck.ts"
 
@@ -41,25 +41,6 @@ const Events = UiSchema.TaggedEnum({
 	Rule: { name: Schema.String },
 	TestAccount: { account: Schema.NullOr(AgentTestAccount) },
 })
-
-const setupHref = (vault: string, server: string) => {
-	const connector = mcpConnectors.find(([, entry]) => entry.mcp.url === server)?.[0]
-	const url = URL.canParse(server) ? new URL(server) : undefined
-	const preset =
-		connector === undefined &&
-		url !== undefined &&
-		url.protocol === "https:" &&
-		url.username === "" &&
-		url.password === "" &&
-		url.search === "" &&
-		url.hash === ""
-			? url.href
-			: undefined
-	return hrefWith(vault === "" ? "/vaults/new" : `/vaults/${encodeURIComponent(vault)}`, {
-		connector,
-		server: preset,
-	})
-}
 
 const selectedTestConnection = (
 	{ vault, credential }: { readonly vault: string; readonly credential: string },
@@ -293,7 +274,7 @@ export const AgentMcpPreview = Html.component({
 										.attrs(sx(ui.controlHint))
 										.children("The test account is no longer available for this server."),
 								vaults !== undefined &&
-									ButtonLink(h, setupHref(model.vault, server.url), {
+									ButtonLink(h, mcpAccountSetupHref(model.vault || undefined, server.url), {
 										size: "sm",
 										variant: "outline",
 									})

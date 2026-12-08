@@ -23,7 +23,7 @@ const browserRuntime = (id: string) => {
 		path === "\0vite/preload-helper.js" ||
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
 			!/node_modules\/effect\/dist\/(?:http-api\/|ui\/html\/HtmlSubscription\.js$)/u.test(path)) ||
-		/\/src\/(?:agent-create-draft|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
+		/\/src\/(?:agent-create-draft-state|api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/(?:src\/(?:Boundary|ErrorCodes|Fetch|IdempotencyKey|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
