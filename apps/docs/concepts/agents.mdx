@@ -68,7 +68,7 @@ Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to control how 
 | Pi, OpenCode, Codex, Claude Code | Passes the setting to the model or engine. Supported levels depend on the model.                                                              |
 | Antigravity, Grok Build          | Passes effort through OpenRouter, Vercel AI Gateway, Cloudflare AI Gateway, or Workers AI. Cloudflare routes map `xhigh` and `max` to `high`. |
 | Custom                           | Includes the setting in the request to your endpoint. Your endpoint decides how to use it.                                                    |
-| DeepSeek                         | Uses the harness default.                                                                                                                     |
+| DeepSeek                         | Passes the setting to the model (`low`, `high`, or `max`; `medium` maps to `high` and `xhigh` maps to `max`).                                 |
 
 ```ts
 await client.agents.create({ name: "Support", model: { id: "gpt-5.4", effort: "high" } })

@@ -158,6 +158,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 						tool_use_id: "tu_7",
 						turn: 1,
 						awaits: "confirmation",
+						requested_at: t0,
 					}),
 					new McpToolResultTrackingStarted(),
 				),
@@ -226,7 +227,10 @@ describe("Sessions: a turn that waits on its calls", () => {
 						deny_message: "",
 					}),
 				),
-				Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
+				Story.then(
+					call,
+					new ToolConfirmationAnswered({ result: "allow", deny_message: "", answered_at: t0 }),
+				),
 				Story.then(
 					session,
 					new UserToolConfirmation({ processed_at: t0, tool_use_id: "tu_7", result: "allow" }),
@@ -283,6 +287,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id: "tu_1",
 					turn: 1,
 					awaits: "confirmation",
+					requested_at: t0,
 				}),
 				new McpToolResultTrackingStarted(),
 			),
@@ -305,7 +310,10 @@ describe("Sessions: a turn that waits on its calls", () => {
 					deny_message: "Not now",
 				}),
 			),
-			Story.then(call, new ToolConfirmationAnswered({ result: "deny", deny_message: "Not now" })),
+			Story.then(
+				call,
+				new ToolConfirmationAnswered({ result: "deny", deny_message: "Not now", answered_at: t0 }),
+			),
 			Story.then(
 				session,
 				new UserToolConfirmation({
@@ -367,6 +375,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 						tool_use_id: "tu_9",
 						turn: 1,
 						awaits: "confirmation",
+						requested_at: t0,
 					}),
 					new McpToolResultTrackingStarted(),
 				),
@@ -456,6 +465,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id: "tu_c",
 					turn: 1,
 					awaits: "result",
+					requested_at: t0,
 				}),
 			),
 			Story.then(
@@ -512,7 +522,10 @@ describe("Sessions: a turn that waits on its calls", () => {
 					is_error: false,
 				}),
 			),
-			Story.then(call, new ToolResultReturned({ text: "shipped", images: "", is_error: false })),
+			Story.then(
+				call,
+				new ToolResultReturned({ text: "shipped", images: "", is_error: false, answered_at: t0 }),
+			),
 			Story.then(
 				session,
 				new UserCustomToolResult({
@@ -594,6 +607,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id,
 					turn: 1,
 					awaits: "confirmation",
+					requested_at: t0,
 				}),
 				new McpToolResultTrackingStarted(),
 			),
@@ -641,6 +655,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id: "tu_3",
 					turn: 1,
 					awaits: "confirmation",
+					requested_at: t0,
 				}),
 				new McpToolResultTrackingStarted(),
 			),
@@ -708,6 +723,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id: "tu_approval",
 					turn: 1,
 					awaits: "confirmation",
+					requested_at: t0,
 				}),
 				new McpToolResultTrackingStarted(),
 			),
@@ -732,6 +748,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					tool_use_id: "tu_custom",
 					turn: 1,
 					awaits: "result",
+					requested_at: t0,
 				}),
 			),
 			Story.when(new SendUserInterrupt({ session_id: session.id })),
@@ -916,7 +933,10 @@ describe("Sessions: a turn that waits on its calls", () => {
 					deny_message: "",
 				}),
 			),
-			Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
+			Story.then(
+				call,
+				new ToolConfirmationAnswered({ result: "allow", deny_message: "", answered_at: t0 }),
+			),
 			Story.then(
 				session,
 				new UserToolConfirmation({ processed_at: t0, tool_use_id: "tu_5", result: "allow" }),
@@ -985,7 +1005,10 @@ describe("Sessions: a turn that waits on its calls", () => {
 					deny_message: "",
 				}),
 			),
-			Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
+			Story.then(
+				call,
+				new ToolConfirmationAnswered({ result: "allow", deny_message: "", answered_at: t0 }),
+			),
 			Story.then(
 				session,
 				new UserToolConfirmation({ processed_at: t0, tool_use_id: "tu_7", result: "allow" }),
@@ -1103,6 +1126,7 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 				tool_use_id: toolUseId,
 				turn: 1,
 				awaits: "confirmation",
+				requested_at: t0,
 			}),
 			new McpToolResultTrackingStarted(),
 		),
@@ -1119,7 +1143,10 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 		Story.when(publish(session)),
 		Story.then(session),
 		Story.when(approve, { commandId: "approved-before-interrupt" }),
-		Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
+		Story.then(
+			call,
+			new ToolConfirmationAnswered({ result: "allow", deny_message: "", answered_at: t0 }),
+		),
 		Story.then(
 			session,
 			new UserToolConfirmation({ tool_use_id: toolUseId, result: "allow", processed_at: t0 }),
