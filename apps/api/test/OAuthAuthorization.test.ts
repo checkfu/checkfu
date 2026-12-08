@@ -341,3 +341,44 @@ describe("OAuth authorization protocol", { tags: ["acceptance"] }, () => {
 		)
 	})
 })
+
+it("adds a catalog OAuth option only on the discovered issuer and authorization endpoint", async () => {
+	const catalogServer = "https://calendarmcp.googleapis.com/mcp/v1"
+	const catalogIssuer = "https://accounts.google.com"
+	const authorizationEndpoint = catalogIssuer + "/o/oauth2/v2/auth"
+	const prepared = {
+		profile: {
+			server_url: catalogServer,
+			issuer: catalogIssuer,
+			resource: catalogServer,
+			authorization_endpoint: authorizationEndpoint,
+			token_endpoint: "https://oauth2.googleapis.com/token",
+			client_id: "fixture-client",
+			client_secret: "fixture-client-secret",
+			client_auth: "client_secret_post" as const,
+		},
+		scope: "calendar.read",
+		issParameterSupported: true,
+		redirect,
+	}
+	const start = await startOAuthAuthorization(prepared, "fixture-state", redirect)
+	expect(Object.fromEntries(start.authorizationUrl.searchParams)).toMatchObject({
+		access_type: "offline",
+		client_id: "fixture-client",
+		state: "fixture-state",
+		code_challenge_method: "S256",
+		redirect_uri: redirect,
+		scope: prepared.scope,
+		resource: catalogServer,
+	})
+	expect(start.authorizationUrl.href).not.toContain("fixture-client-secret")
+
+	for (const profile of [
+		{ ...prepared.profile, server_url: catalogServer + "/other" },
+		{ ...prepared.profile, issuer },
+		{ ...prepared.profile, authorization_endpoint: authorizationEndpoint + "/other" },
+	]) {
+		const other = await startOAuthAuthorization({ ...prepared, profile }, "fixture-state", redirect)
+		expect(other.authorizationUrl.searchParams.has("access_type")).toBe(false)
+	}
+})
