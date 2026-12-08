@@ -113,7 +113,7 @@ describe("automation workflows through native Workers", () => {
 			)
 			expect(listed.body.data.map(({ id }) => id)).toEqual([firing.body.id])
 			const completed = await apiJson<typeof AutomationRunResource.Encoded>(path, { signal })
-			const branch = completed.body.steps[1]?.branch_runs?.["name"]
+			const branch = completed.body.steps?.[1]?.branch_runs?.["name"]
 			expect(branch).toBeDefined()
 			const query = `branch_id=${encodeURIComponent(branch ?? "")}`
 			expect(await apiJson(`${path}?${query}`, { signal })).toMatchObject({
@@ -185,8 +185,8 @@ describe("automation workflows through native Workers", () => {
 				body: { status: "succeeded", result: "Checks completed" },
 			})
 			const run = (await read()).body
-			expect(run.steps.every((step) => step.stored_output === undefined)).toBe(true)
-			const branch = run.steps[0]?.branch_runs?.["export"]
+			expect(run.steps?.every((step) => step.stored_output === undefined)).toBe(true)
+			const branch = run.steps?.[0]?.branch_runs?.["export"]
 			if (branch === undefined) {
 				throw new Error("The run did not record its export path.")
 			}

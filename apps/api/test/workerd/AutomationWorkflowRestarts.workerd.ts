@@ -1461,7 +1461,7 @@ it.for([
 			if (branch === undefined) {
 				expect(recovered).toMatchObject(expected)
 			} else {
-				expect(recovered.steps[0]).toMatchObject({ branch_runs: { perform: branch } })
+				expect(recovered.steps?.[0]).toMatchObject({ branch_runs: { perform: branch } })
 				expect(
 					await api.apiJson(
 						`/v1/automation_runs/${interrupted}?branch_id=${encodeURIComponent(branch)}`,

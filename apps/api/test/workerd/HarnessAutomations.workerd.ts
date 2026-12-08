@@ -311,7 +311,7 @@ it.for(AGENT_HARNESSES)(
 			session_id: null,
 			steps: [{ node: "checks", exit: "out" }, { node: "joined" }],
 		})
-		const branch = joined.steps[0]?.branch_runs?.["agent_reply"]
+		const branch = joined.steps?.[0]?.branch_runs?.["agent_reply"]
 		if (branch === undefined) {
 			throw new Error("The join did not record the Agent path.")
 		}
