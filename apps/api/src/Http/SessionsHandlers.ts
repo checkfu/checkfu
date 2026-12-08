@@ -1684,6 +1684,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 					if (Option.isSome(workspaces) && current.turn > 0) {
 						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
+							Effect.timeoutOption("6 seconds"),
 							Effect.tapError((error) =>
 								Effect.logWarning(
 									"Workspace checkpoint failed before runtime switch",
