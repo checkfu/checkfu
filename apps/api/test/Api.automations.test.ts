@@ -600,6 +600,67 @@ it("runs a workflow without Automation defaults", () =>
 		}),
 	))
 
+it("returns resolved tool arguments from Preview without admitting a run", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Issue tracker",
+			})
+			const credential = yield* call<{ id: string }>(
+				apiFetch,
+				"POST",
+				`/v1/vaults/${vault.body.id}/credentials`,
+				{
+					auth: {
+						type: "static_secret",
+						token: "workflow-preview-fixture",
+						scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
+				},
+			)
+			const graph = {
+				start: "notify",
+				nodes: {
+					notify: {
+						type: "tool",
+						target: { type: "mcp", url: "https://tools.example.com/mcp", name: "notify" },
+						vault_id: vault.body.id,
+						credential_id: credential.body.id,
+						arguments: { labels: "{{trigger.body.labels}}" },
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			} satisfies AutomationGraph
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Notify on an issue",
+				...graph,
+			})
+			expect(saved.status).toBe(201)
+			const preview = yield* call(apiFetch, "POST", "/v1/automations/test", {
+				...graph,
+				automation_id: saved.body.id,
+				trigger: { body: { labels: ["bug", "urgent"] } },
+			})
+			expect(preview.status).toBe(200)
+			expect(preview.body).toEqual({
+				verdict: "waiting",
+				steps: [{ node: "notify", type: "tool", exit: null }],
+				action: {
+					type: "tool",
+					node: "notify",
+					name: "notify",
+					arguments: { labels: ["bug", "urgent"] },
+				},
+				text: null,
+				error: null,
+			})
+			const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
+			expect(runs.body).toMatchObject({ data: [] })
+		}),
+	))
+
 it("clears workflow defaults and removes the Automation from the default Agent filter", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

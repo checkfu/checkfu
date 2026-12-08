@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
-import { Redacted } from "effect"
+import { AutomationGraph } from "@checkfu/sdk/Schemas"
+import { Redacted, Schema } from "effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -201,10 +202,12 @@ it.skipIf(!required && !chrome)(
 						arguments: { text: "Order {{trigger.body.order}}" },
 						then: { out: "done" },
 					})
-					assert.ok(saved.nodes && saved.start)
-					const preview = await client.automations.test({
+					const graph = Schema.decodeSync(AutomationGraph)({
 						start: saved.start,
 						nodes: saved.nodes,
+					})
+					const preview = await client.automations.test({
+						...graph,
 						trigger: { body: { order: "A-19" } },
 					})
 					expect(preview.action).toEqual({
