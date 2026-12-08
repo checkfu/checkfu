@@ -9,10 +9,13 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"loads and deletes a stored workflow output even without a delivery",
+it.skipIf(!required && !chrome).for([
+	{ scope: "in the workflow", inline: false },
+	{ scope: "in an inline path", inline: true },
+])(
+	"loads and deletes a stored output $scope even without a delivery",
 	{ timeout: 600_000, tags: ["acceptance"] },
-	async ({ signal }) => {
+	async ({ inline }, { signal }) => {
 		assert.ok(chrome)
 		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
 			signal,
@@ -32,7 +35,7 @@ it.skipIf(!required && !chrome)(
 		try {
 			const automation = await sdk.automations.create({
 				name: "Store a detailed result",
-				start: "script",
+				start: inline ? "checks" : "script",
 				nodes: {
 					script: {
 						type: "code",
@@ -40,6 +43,20 @@ it.skipIf(!required && !chrome)(
 						then: { out: "done", error: null },
 					},
 					done: { type: "end", result: "Report ready" },
+					...(inline
+						? {
+								checks: {
+									type: "parallel",
+									branches: {
+										detailed: { type: "inline", start: "script" },
+										inventory: { type: "inline", start: "available" },
+									},
+									then: { out: "joined", error: null },
+								},
+								available: { type: "end", result: "Available" },
+								joined: { type: "end", result: "Report ready" },
+							}
+						: {}),
 				},
 			})
 			const queued = await sdk.automations.run(automation.id)
@@ -47,7 +64,19 @@ it.skipIf(!required && !chrome)(
 				const run = await sdk.automationRuns.retrieve(queued.id)
 				return run.status === "succeeded" ? run : undefined
 			}, "the completed report workflow")
-			expect(saved.steps?.[0]?.stored_output).toMatchObject({
+			const branchId = saved.steps?.[0]?.branch_runs?.["detailed"]
+			if (inline && branchId === undefined) {
+				throw new Error("The completed run has no detailed branch trace.")
+			}
+			const branch = branchId === undefined ? undefined : { branch_id: branchId }
+			const steps =
+				branch === undefined
+					? saved.steps
+					: (await sdk.automationRuns.retrieve(queued.id, branch)).branch_steps?.steps
+			if (inline) {
+				expect(saved.steps?.every((step) => step.stored_output === undefined)).toBe(true)
+			}
+			expect(steps?.[0]?.stored_output).toMatchObject({
 				size_bytes: expect.any(Number),
 				preview: expect.stringContaining("Line of detail."),
 			})
@@ -72,6 +101,9 @@ it.skipIf(!required && !chrome)(
 						})
 						await enterDashboardKey(browser, TEST_API_KEY)
 						await click("Sign in")
+						if (inline) {
+							await click("Steps in detailed", "summary")
+						}
 						await text("Line of detail.")
 						expect(requests).toEqual([])
 						await until(
@@ -98,7 +130,7 @@ it.skipIf(!required && !chrome)(
 						await text("No stored delivery.")
 						await click("Delete stored outputs")
 						await click("Keep outputs")
-						expect(await sdk.automationRuns.stepOutput(queued.id, 1)).toMatchObject({
+						expect(await sdk.automationRuns.stepOutput(queued.id, 1, branch)).toMatchObject({
 							output: { report: expect.stringContaining("End of report.") },
 						})
 						await click("Delete stored outputs")
@@ -108,9 +140,9 @@ it.skipIf(!required && !chrome)(
 						expect(
 							await evaluate<boolean>("document.body.innerText.includes('End of report.')"),
 						).toBe(false)
-						await expect(sdk.automationRuns.stepOutput(queued.id, 1)).rejects.toMatchObject({
-							status: 404,
-						})
+						await expect(sdk.automationRuns.stepOutput(queued.id, 1, branch)).rejects.toMatchObject(
+							{ status: 404 },
+						)
 						expect((await sdk.automationRuns.retrieve(queued.id)).result).toBe("Report ready")
 					}),
 				TEST_API_KEY,

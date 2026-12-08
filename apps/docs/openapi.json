@@ -83408,6 +83408,10 @@
 														"required": ["branch_id", "steps"],
 														"additionalProperties": false
 													},
+													"stored_outputs_available": {
+														"type": "boolean",
+														"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
+													},
 													"steps": {
 														"type": "array",
 														"items": {
@@ -84277,6 +84281,10 @@
 											"required": ["branch_id", "steps"],
 											"additionalProperties": false
 										},
+										"stored_outputs_available": {
+											"type": "boolean",
+											"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
+										},
 										"steps": {
 											"type": "array",
 											"items": {
@@ -85119,6 +85127,10 @@
 											},
 											"required": ["branch_id", "steps"],
 											"additionalProperties": false
+										},
+										"stored_outputs_available": {
+											"type": "boolean",
+											"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
 										},
 										"steps": {
 											"type": "array",
@@ -91955,6 +91967,10 @@
 														},
 														"required": ["branch_id", "steps"],
 														"additionalProperties": false
+													},
+													"stored_outputs_available": {
+														"type": "boolean",
+														"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
 													},
 													"steps": {
 														"type": "array",

@@ -11,6 +11,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { automationRunStepAnchor } from "../automation-run-path.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
+import { AutomationStoredOutputsChanged } from "../effect-ui/AutomationCache.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { withAnchor } from "../effect-ui/Navigation.ts"
@@ -40,6 +41,7 @@ class ReadBranchTrace extends Query.Service<ReadBranchTrace>()(
 	{
 		args: branchChoice,
 		success: Schema.Array(WorkflowStepSchema),
+		tags: [AutomationStoredOutputsChanged],
 		error: CollectionError,
 		staleTime: 0,
 	},

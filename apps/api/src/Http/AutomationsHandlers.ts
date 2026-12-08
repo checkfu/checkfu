@@ -2002,6 +2002,36 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return found?.steps ?? (yield* reject(404, "This run has no branch with that ID."))
 		})
 
+		const withStoredOutputAvailability = Effect.fnUntraced(function* (run: AutomationRun) {
+			if (
+				outputs === undefined ||
+				run.status === "queued" ||
+				run.status === "running" ||
+				run.status === "waiting"
+			) {
+				return run
+			}
+			if (run.steps.some(({ stored_output }) => stored_output?.preview !== undefined)) {
+				return { ...run, stored_outputs_available: true as const }
+			}
+			if (!run.steps.some(({ branch_runs }) => branch_runs !== undefined)) {
+				return run
+			}
+			const firing = yield* findFiringEntry({
+				id: AutomationId.make(run.automation_id),
+				run: run.run,
+			})
+			if (firing?.event.stored_outputs !== true) {
+				return run
+			}
+			const branches = yield* readBranches(run.id, run.steps).pipe(Effect.orElseSucceed(() => []))
+			return branches.some(({ steps }) =>
+				steps.some(({ stored_output }) => stored_output !== undefined),
+			)
+				? { ...run, stored_outputs_available: firing.event.delivery_erased !== true }
+				: run
+		})
+
 		const retrieveRunTrace = Effect.fnUntraced(function* (
 			raw: string,
 			branch_id: string | undefined,
@@ -2011,7 +2041,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				Effect.flatMap(withOutputPreviews),
 			)
 			if (branch_id === undefined) {
-				return run
+				return yield* withStoredOutputAvailability(run)
 			}
 			const steps = yield* branchSteps(run, branch_id)
 			const detail = yield* withOutputPreviews({ ...run, steps })
@@ -3410,9 +3440,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
-				findRunById(automationRunId(params.automation_id, params.run)).pipe(
-					Effect.flatMap(withRecoveryCandidate),
-					Effect.flatMap(withOutputPreviews),
+				retrieveRunTrace(automationRunId(params.automation_id, params.run), undefined).pipe(
 					handled,
 				),
 			)

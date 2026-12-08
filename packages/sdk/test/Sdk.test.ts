@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import {
 	AgentResource,
+	AutomationRunResource,
 	CreateSessionBody,
 	RequestValidation,
 	SessionResource,
@@ -778,6 +779,28 @@ it("drops an unfinished preview on interrupt or model error and keeps a committe
 })
 
 describe("Resource responses", () => {
+	it("preserves stored branch output availability on a finished run response", () => {
+		const decode = Schema.decodeUnknownSync(AutomationRunResource)
+		const stored = {
+			id: "arun_auto_report_1",
+			type: "automation_run",
+			automation_id: "auto_report",
+			run: 1,
+			status: "succeeded",
+			trigger: { type: "manual" },
+			agent: null,
+			session_id: null,
+			error: null,
+			created_at: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+		}
+		expect(decode({ ...stored, stored_outputs_available: true })).toMatchObject({
+			stored_outputs_available: true,
+		})
+		expect(decode({ ...stored, stored_outputs_available: false })).toMatchObject({
+			stored_outputs_available: false,
+		})
+	})
+
 	it("documents the initial message budget and sends full-length messages in order", async () => {
 		const { schema } = Schema.toJsonSchemaDocument(CreateSessionBody)
 		const document = JSON.stringify(schema)

@@ -2065,6 +2065,10 @@ export const AutomationRunResource = Schema.Struct({
 	branch_steps: Schema.optionalKey(
 		Schema.Struct({ branch_id: ResourceId, steps: Schema.Array(AutomationRunStep) }),
 	),
+	stored_outputs_available: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Whether the finished run's recorded outputs are still available, including inline branch outputs.",
+	}),
 	steps: Schema.Array(AutomationRunStep)
 		.annotate({
 			description:
