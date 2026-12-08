@@ -24,7 +24,6 @@ import {
 	openAgentCreateDraft,
 	rememberAgentCreateDraft,
 } from "../agent-create-draft.ts"
-import { readDashboardScope } from "../dashboard-write-scope.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 import {
 	Agent,
@@ -145,6 +144,7 @@ class OpenCreateDraft extends Command.Service<OpenCreateDraft>()("dashboard/Open
 	static readonly layer = this.toLayer(() =>
 		Effect.promise(async (signal) => {
 			try {
+				const { readDashboardScope } = await import("../dashboard-write-scope.ts")
 				const scope = await readDashboardScope(signal)
 				if (!signal.aborted) {
 					return Message.OpenedCreateDraft({ scope, ...openAgentCreateDraft(scope) })
