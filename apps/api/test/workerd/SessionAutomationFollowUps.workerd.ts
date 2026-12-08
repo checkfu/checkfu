@@ -135,7 +135,6 @@ const isNativeReplyFailure = (error: unknown) =>
 	Predicate.isTagged("FollowUpFirstTurnExhausted")(error) &&
 	"reason" in error &&
 	error.reason === "native_harness_unavailable"
-const unexpectedGapFailures: Array<unknown> = []
 
 beforeAll(async () => {
 	providers = await modelProviders()
@@ -172,9 +171,6 @@ afterAll(async () => {
 			providers?.custom.close(),
 			upstream?.close(),
 		])
-	}
-	if (unexpectedGapFailures.length > 0) {
-		throw new AggregateError(unexpectedGapFailures, "Unexpected Session follow-up failures")
 	}
 }, 120_000)
 
@@ -384,7 +380,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 }
 
 const journeyOptions = { timeout: 700_000, tags: ["acceptance"] }
-it.for(AGENT_HARNESSES.filter((harness) => harness !== "claude-code"))(
+it.for(AGENT_HARNESSES)(
 	"creates a scoped scheduled follow-up and delivers one message on %s",
 	journeyOptions,
 	async (harness, { annotate }) => {
@@ -399,21 +395,6 @@ it.for(AGENT_HARNESSES.filter((harness) => harness !== "claude-code"))(
 				return
 			}
 			throw error
-		}
-	},
-)
-
-it.fails(
-	"creates a scheduled follow-up on Claude Code after its first-turn retry gap closes",
-	journeyOptions,
-	async () => {
-		try {
-			await followUpJourney("claude-code")
-		} catch (error) {
-			if (isNativeReplyFailure(error)) {
-				throw error
-			}
-			unexpectedGapFailures.push(error)
 		}
 	},
 )
