@@ -75,6 +75,7 @@ import {
 	WorkflowAgentVersion,
 } from "./WorkflowAgentStep.ts"
 import type { AgentStep } from "./WorkflowAgentStep.ts"
+import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
 import {
 	ConfidenceInput,
 	decisionConfidence,
@@ -505,7 +506,12 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					}
 					if (action === "test") {
 						const result = await workflowApi.test(
-							{ ...config, automation_id: id, text: prompt, trigger },
+							{
+								...config,
+								automation_id: id,
+								...(prompt.trim() === "" ? {} : { text: prompt }),
+								trigger,
+							},
 							signal,
 						)
 						return Message.Tested({ result })
@@ -676,24 +682,24 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 	return options.find((option) => option.value === selected)
 }
 
-const triggerPaths = (root: Schema.Json) => {
-	const paths: Array<string> = []
+const triggerFields = (root: Schema.Json) => {
+	const fields: Array<WorkflowSampleField> = []
 	const add = (path: string, value: Schema.Json, depth: number) => {
-		if (paths.length >= 60) {
+		if (fields.length >= 60) {
 			return
 		}
-		paths.push(path)
+		fields.push({ path, value })
 		if (depth >= 8 || typeof value !== "object" || value === null) {
 			return
 		}
-		for (const [key, child] of Object.entries<Schema.Json>(value).slice(0, 60 - paths.length)) {
+		for (const [key, child] of Object.entries<Schema.Json>(value).slice(0, 60 - fields.length)) {
 			if (/^[a-zA-Z0-9_-]+$/u.test(key)) {
 				add(`${path}.${key}`, child, depth + 1)
 			}
 		}
 	}
 	add("trigger.body", root, 0)
-	return paths
+	return fields
 }
 
 const decodeSample = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
@@ -2490,7 +2496,8 @@ const AutomationWorkflow = Html.component({
 				(model.source === null && model.newStep !== null) ||
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
-			const fields = sample._tag === "Some" ? triggerPaths(sample.value) : []
+			const sampleFields = sample._tag === "Some" ? triggerFields(sample.value) : []
+			const fields = sampleFields.map(({ path }) => path)
 			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
 				isDecisionCredentialProvider(provider),
 			)
@@ -2521,8 +2528,15 @@ const AutomationWorkflow = Html.component({
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
 						)
 					case "openapi":
-						return workflowOpenApiFields(h, field, draft.value, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "openapi", value } }),
+						return workflowOpenApiFields(
+							h,
+							field,
+							draft.value,
+							model.busy,
+							(value) =>
+								Message.ConfiguredStepDraftEdited({ id, draft: { kind: "openapi", value } }),
+							true,
+							sampleFields,
 						)
 					case "run":
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>

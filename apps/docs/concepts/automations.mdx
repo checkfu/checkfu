@@ -209,6 +209,8 @@ A workflow can declare up to 16 public HTTPS servers in `connections`. Use `conn
 
 ### Run one tool call without a model
 
+To map an OpenAPI input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery.
+
 To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
 
 ```ts
