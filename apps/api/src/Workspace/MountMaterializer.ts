@@ -58,8 +58,13 @@ export interface MemoryWriteBackPort {
 		storeName: string,
 		relativePath: string,
 		content: string,
+		expectedSha256: string | null,
 	) => Effect.Effect<void, SandboxError>
-	readonly remove: (storeName: string, relativePath: string) => Effect.Effect<void, SandboxError>
+	readonly remove: (
+		storeName: string,
+		relativePath: string,
+		expectedSha256: string,
+	) => Effect.Effect<void, SandboxError>
 }
 
 export interface MemorySyncReport {
@@ -337,18 +342,19 @@ export const syncMemoryMountsBack = (
 				currentPaths.add(relativePath)
 				const bytes = yield* sandbox.readFile(entry)
 				const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
-				if (store.hashes.get(relativePath) === nextHash) {
+				const baselineHash = store.hashes.get(relativePath) ?? null
+				if (baselineHash === nextHash) {
 					unchanged += 1
 					continue
 				}
 				const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
-				yield* writer.write(store.name, relativePath, text)
+				yield* writer.write(store.name, relativePath, text, baselineHash)
 				written.push(`${store.name}/${relativePath}`)
 			}
 
-			for (const previousPath of store.hashes.keys()) {
+			for (const [previousPath, previousHash] of store.hashes.entries()) {
 				if (!currentPaths.has(previousPath)) {
-					yield* writer.remove(store.name, previousPath)
+					yield* writer.remove(store.name, previousPath, previousHash)
 					deleted.push(`${store.name}/${previousPath}`)
 				}
 			}

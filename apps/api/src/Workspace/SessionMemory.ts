@@ -94,6 +94,10 @@ export const SessionMemoryCalls = {
 		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.Boolean]),
 		result: MemoryOutcome,
 	},
+	memoryReplace: {
+		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.String]),
+		result: MemoryOutcome,
+	},
 	memoryRemove: {
 		args: Schema.Tuple([Session, StoreName, Path, Schema.NullOr(Schema.String)]),
 		result: MemoryOutcome,
@@ -116,6 +120,12 @@ export interface SessionMemory {
 		content: string,
 		exclusive: boolean,
 	) => Promise<MemoryOutcome>
+	readonly replace?: (
+		name: string,
+		path: string,
+		content: string,
+		expected: string,
+	) => Promise<MemoryOutcome>
 	readonly remove: (name: string, path: string, expected: string | null) => Promise<MemoryOutcome>
 }
 
@@ -133,6 +143,7 @@ export interface SessionMemoryCalls {
 		range: MemoryByteRange,
 	) => Promise<ReadResult<MemoryRangeContent | null>>
 	readonly write: SessionMemory["write"]
+	readonly replace?: NonNullable<SessionMemory["replace"]>
 	readonly remove: SessionMemory["remove"]
 }
 
@@ -181,6 +192,19 @@ export const makeSessionMemory = (
 		const others = Object.entries(store.get() ?? {}).filter(([held]) => held !== name)
 		store.put(Object.fromEntries(receipts.length === 0 ? others : [...others, [name, receipts]]))
 	}
+	const recordReceipt = (name: string, outcome: MemoryOutcome): MemoryOutcome => {
+		if (outcome.ok && outcome.receipt !== null) {
+			const { receipt } = outcome
+			const held = pendingFor(name)
+			if (
+				!held.some((other) => other.stream === receipt.stream && other.version >= receipt.version)
+			) {
+				keep(name, [...held.filter((other) => other.stream !== receipt.stream), receipt])
+			}
+		}
+		return outcome
+	}
+	const replaceCall = calls.replace
 	return {
 		mounts,
 		stat: async (name, path) => readValue(await calls.stat(name, path)),
@@ -212,17 +236,15 @@ export const makeSessionMemory = (
 		},
 		write: async (name, path, content, exclusive) => {
 			throwIfCallStopped()
-			const outcome = await calls.write(name, path, content, exclusive)
-			if (outcome.ok && outcome.receipt !== null) {
-				const { receipt } = outcome
-				const held = pendingFor(name)
-				if (
-					!held.some((other) => other.stream === receipt.stream && other.version >= receipt.version)
-				) {
-					keep(name, [...held.filter((other) => other.stream !== receipt.stream), receipt])
-				}
-			}
-			return outcome
+			return recordReceipt(name, await calls.write(name, path, content, exclusive))
 		},
+		...(replaceCall === undefined
+			? {}
+			: {
+					replace: async (name: string, path: string, content: string, expected: string) => {
+						throwIfCallStopped()
+						return recordReceipt(name, await replaceCall(name, path, content, expected))
+					},
+				}),
 	}
 }

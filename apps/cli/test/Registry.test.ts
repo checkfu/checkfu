@@ -7,7 +7,7 @@ import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
 import { sandboxImageTag } from "../src/SelfHosted/SandboxImage.ts"
-import { nativeImageTag } from "../scripts/Image.ts"
+import { colocatedImageTag, nativeImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
 import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
@@ -59,6 +59,17 @@ it("keeps browser and CLI source changes out of the native image build context",
 	expect(newLimit).not.toBe(installed)
 	await write("harness/container/src/Serve.ts", "export const main = false")
 	expect(await nativeImageTag(join(root, "harness"))).not.toBe(newLimit)
+
+	await write("colocated/Dockerfile", "ARG NATIVE_BASE_IMAGE\nFROM ${NATIVE_BASE_IMAGE}\n")
+	const colocatedOriginal = await colocatedImageTag(join(root, "harness"), join(root, "colocated"))
+	expect(colocatedOriginal).toMatch(/^sha256-[0-9a-f]{64}$/u)
+	await write(
+		"colocated/Dockerfile",
+		"ARG NATIVE_BASE_IMAGE\nFROM ${NATIVE_BASE_IMAGE}\nRUN true\n",
+	)
+	expect(await colocatedImageTag(join(root, "harness"), join(root, "colocated"))).not.toBe(
+		colocatedOriginal,
+	)
 })
 
 afterEach(async () => {

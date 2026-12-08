@@ -40,6 +40,12 @@ const decodeWireResult = Schema.decodeUnknownSync(Schema.fromJsonString(NativeSt
 	onExcessProperty: "error",
 })
 
+const toMountRelativePath = (memoryPath: string): string =>
+	memoryPath.startsWith("/") ? memoryPath.slice(1) : memoryPath
+
+const toCanonicalMemoryPath = (relativePath: string): string =>
+	relativePath.startsWith("/") ? relativePath : `/${relativePath}`
+
 const readAllArtifactBytes = async (
 	artifacts: SessionArtifacts,
 	mountPath: string,
@@ -128,7 +134,10 @@ const loadSessionMountPlan = (
 				for (const file of listed) {
 					const entry = await memory.read(store.name, file.path)
 					if (entry !== null) {
-						materialized.push({ relativePath: file.path, content: entry.content })
+						materialized.push({
+							relativePath: toMountRelativePath(file.path),
+							content: entry.content,
+						})
 					}
 				}
 				memoryStores.push({
@@ -153,10 +162,23 @@ const loadSessionMountPlan = (
 	})
 
 const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
-	write: (storeName, relativePath, content) =>
+	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
-				const outcome = await memory.write(storeName, relativePath, content, false)
+				const memoryPath = toCanonicalMemoryPath(relativePath)
+				if (expectedSha256 === null) {
+					const outcome = await memory.write(storeName, memoryPath, content, true)
+					if (!outcome.ok) {
+						throw new Error(outcome.message)
+					}
+					return
+				}
+				if (memory.replace === undefined) {
+					throw new Error(
+						`Baseline CAS replacement is unavailable for memory '${storeName}/${relativePath}'.`,
+					)
+				}
+				const outcome = await memory.replace(storeName, memoryPath, content, expectedSha256)
 				if (!outcome.ok) {
 					throw new Error(outcome.message)
 				}
@@ -166,10 +188,11 @@ const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort 
 					message: `Failed to write memory '${storeName}/${relativePath}': ${String(cause)}`,
 				}),
 		}),
-	remove: (storeName, relativePath) =>
+	remove: (storeName, relativePath, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
-				const outcome = await memory.remove(storeName, relativePath, null)
+				const memoryPath = toCanonicalMemoryPath(relativePath)
+				const outcome = await memory.remove(storeName, memoryPath, expectedSha256)
 				if (!outcome.ok && outcome.code !== "ENOENT") {
 					throw new Error(outcome.message)
 				}

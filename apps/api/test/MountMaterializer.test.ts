@@ -143,17 +143,22 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			readonly store: string
 			readonly path: string
 			readonly content: string
+			readonly expectedSha256: string | null
 		}> = []
-		const removed: Array<{ readonly store: string; readonly path: string }> = []
+		const removed: Array<{
+			readonly store: string
+			readonly path: string
+			readonly expectedSha256: string
+		}> = []
 
 		const report = await Effect.runPromise(
 			syncMemoryMountsBack(sandbox, snapshot, {
-				write: (store, path, content) => {
-					written.push({ store, path, content })
+				write: (store, path, content, expectedSha256) => {
+					written.push({ store, path, content, expectedSha256 })
 					return Effect.void
 				},
-				remove: (store, path) => {
-					removed.push({ store, path })
+				remove: (store, path, expectedSha256) => {
+					removed.push({ store, path, expectedSha256 })
 					return Effect.void
 				},
 			}),
@@ -164,9 +169,17 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(report.deleted).toEqual(["project-notes/obsolete.md"])
 		expect(report.skippedReadOnly).toEqual(["team-handbook"])
 		expect(written).toEqual([
-			{ store: "project-notes", path: "new-finding.md", content: "Found it.\n" },
+			{
+				store: "project-notes",
+				path: "new-finding.md",
+				content: "Found it.\n",
+				expectedSha256: null,
+			},
 		])
-		expect(removed).toEqual([{ store: "project-notes", path: "obsolete.md" }])
+		expect(removed).toHaveLength(1)
+		expect(removed[0]?.store).toBe("project-notes")
+		expect(removed[0]?.path).toBe("obsolete.md")
+		expect(removed[0]?.expectedSha256).toMatch(/^[0-9a-f]{64}$/u)
 	})
 
 	it("rejects path traversal and unsafe mount names", () => {
