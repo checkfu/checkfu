@@ -61,6 +61,17 @@ const Run = Schema.Struct({
 	automation_id: Schema.String,
 	automation_name: Schema.optionalKey(Schema.String),
 	automation_revision: Schema.optionalKey(Schema.Finite),
+	recovered_from: Schema.optionalKey(
+		Schema.Struct({
+			run_id: Schema.String,
+			run: Schema.Finite,
+			node: Schema.String,
+			position: Schema.Finite,
+		}),
+	),
+	recoverable_step: Schema.optionalKey(
+		Schema.Struct({ node: Schema.String, position: Schema.Finite }),
+	),
 	run: Schema.Finite,
 	status: AutomationRunStatus,
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),

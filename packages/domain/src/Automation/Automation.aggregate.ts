@@ -164,7 +164,7 @@ const pollCursorOf = (state: AutomationState) =>
 
 type FiringDetails = Pick<
 	AutomationFired,
-	"incoming_event" | "delivery" | "replay" | "parent" | "platform_origin"
+	"incoming_event" | "delivery" | "replay" | "recovery" | "parent" | "platform_origin"
 >
 
 const fired = (
@@ -191,7 +191,7 @@ export const manualAutomationFired = (
 	details: FiringDetails,
 ) => fired(automationId, state, "manual", null, details)
 
-const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) => {
+export const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) => {
 	if (state.status === "" || (state.awaiting_session_receipt ?? false)) {
 		return new AutomationNotFound({ automation_id })
 	}
@@ -201,7 +201,7 @@ const manualRunRefusal = (state: AutomationState, automation_id: AutomationId) =
 	return undefined
 }
 
-const firingLimitReached = (
+export const firingLimitReached = (
 	state: AutomationState,
 	automation_id: AutomationId,
 	limit: typeof AutomationFiringLimit.Type,
@@ -333,6 +333,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			[
 				"RunAutomation",
 				"ReplayAutomationRun",
+				"RecoverFailedAutomationRun",
 				"FireAutomation",
 				"FirePlatformAutomation",
 				"SettleAutomationPoll",

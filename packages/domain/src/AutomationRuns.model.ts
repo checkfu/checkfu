@@ -17,7 +17,9 @@ import {
 } from "./Automation/FreeAutomationSlot.policy.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunDelivery } from "./Automation/AutomationRunDelivery.aggregate.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { RecoverFailedAutomationRunDecision } from "./Automation/RecoverFailedAutomationRun.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunSetup } from "./AutomationRuns/AutomationRunSetup.aggregate.ts"
@@ -42,6 +44,7 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		Automation,
 		AutomationCapacity,
 		AutomationRunControl,
+		AutomationRunDelivery,
 	],
 	decisions: [
 		CreateAgentDecision,
@@ -50,6 +53,7 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		RecoverFailedAutomationRunDecision,
 	],
 	views: [AutomationView, AutomationRunView],
 	policies: [

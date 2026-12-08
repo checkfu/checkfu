@@ -6,7 +6,22 @@ import { expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Result from "effect/Result"
+import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
+import {
+	RecoverFailedAutomationRun,
+	RecoverFailedAutomationRunDecision,
+} from "../src/Automation/RecoverFailedAutomationRun.decision.ts"
+import { RouteAutomationRun } from "../src/Automation/RouteAutomationRun.command.ts"
+import { RouteAutomationRunDecision } from "../src/Automation/RouteAutomationRun.decision.ts"
+import { RunAutomation } from "../src/Automation/RunAutomation.command.ts"
+import { WorkspaceId } from "../src/Workspaces/WorkspaceTypes.ts"
 import { AutomationRunControl } from "../src/Automation/AutomationRunControl.aggregate.ts"
+import {
+	AutomationRunDelivery,
+	SealAutomationRunDelivery,
+} from "../src/Automation/AutomationRunDelivery.aggregate.ts"
 import {
 	AutomationRunProgress,
 	makeAutomationRunProgressReader,
@@ -50,6 +65,136 @@ const wait = {
 	message: "Confirm the result",
 	deadline: 100,
 } as const
+
+class WorkflowRecoveries extends Domain.Model("WorkflowRecoveries", {
+	aggregates: [Automation, AutomationRunControl, AutomationRunDelivery],
+	decisions: [RouteAutomationRunDecision, RecoverFailedAutomationRunDecision],
+}) {}
+
+it.effect.each(["recovery", "erasure"] as const)(
+	"allows only the first claim to acquire a settled delivery when %s wins",
+	(winner) => {
+		const platform = InMemory.make({ manual: true, now: () => 1 })
+		return Effect.gen(function* () {
+			const automations = yield* Automation
+			const runs = yield* AutomationRunControl
+			const deliveries = yield* AutomationRunDelivery
+			const route = yield* RouteAutomationRunDecision
+			const recover = yield* RecoverFailedAutomationRunDecision
+			const { automation_id } = firing
+			const workspace_id = WorkspaceId.make("workspace_recovery_owner")
+			const command = {
+				automation_id,
+				workspace_id,
+				expected_delivery_erasure_revision: 0,
+				recovery: { from: 1, revision: 1, node: "fetch", position: 1 },
+			}
+			yield* automations.send(
+				new CreateAutomation({
+					automation_id,
+					workspace_id,
+					name: "Fetch a publishing result",
+					description: null,
+					agent_id: "agent_recovery",
+					agent_version: 1,
+					environment_id: "env_recovery",
+					text: "Check publishing status.",
+					schedule: null,
+					graph: JSON.stringify({
+						start: "fetch",
+						nodes: {
+							fetch: {
+								type: "http",
+								method: "GET",
+								url: "https://example.com/status",
+								then: { out: "done", error: null },
+							},
+							done: { type: "end" },
+						},
+					}),
+				}),
+			)
+			yield* automations.send(new RunAutomation({ automation_id }))
+			expect(
+				yield* Effect.result(recover.send(new RecoverFailedAutomationRun(command))),
+			).toMatchObject({ _tag: "Failure", failure: { _tag: "AutomationRecoveryUnavailable" } })
+			yield* runs.send(new OpenAutomationRunExecution({ run_id: run.id, ...firing, deadline: 200 }))
+			yield* runs.send(
+				new RecordAutomationRunStep({
+					run_id: run.id,
+					position: 1,
+					step: encodeRecordedStep({ node: "fetch", type: "http", exit: "error" }),
+				}),
+			)
+			yield* runs.send(new CloseAutomationRunExecution({ run_id: run.id, stop: "finished" }))
+			yield* route.send(
+				new RouteAutomationRun({
+					...firing,
+					run_id: run.id,
+					run: 1,
+					revision: 1,
+					scheduled_at: null,
+					agent_id: null,
+					agent_version: null,
+					steps: "[]",
+					verdict: {
+						_tag: "Failed",
+						error_type: "http_status_refused",
+						message: "Retry later.",
+						unrecoverable: false,
+					},
+				}),
+			)
+			const foreign = new RecoverFailedAutomationRun({
+				...command,
+				workspace_id: WorkspaceId.make("workspace_other"),
+			})
+			expect(yield* Effect.result(recover.send(foreign))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "AutomationNotFound" },
+			})
+			const stale = new RecoverFailedAutomationRun({
+				...command,
+				expected_delivery_erasure_revision: 1,
+			})
+			expect(yield* Effect.result(recover.send(stale))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "AutomationReplayDeliveryChanged" },
+			})
+			const request = new RecoverFailedAutomationRun(command)
+			const seal = new SealAutomationRunDelivery({ run_id: run.id, expected_recovery: null })
+			if (winner === "erasure") {
+				yield* deliveries.send(seal)
+				expect(yield* Effect.result(recover.send(request))).toMatchObject({
+					_tag: "Failure",
+					failure: { _tag: "AutomationReplayDeliveryChanged" },
+				})
+				expect(yield* deliveries.get(run.id)).toEqual({ sealed: true, recovery_run: null })
+				expect(yield* automations.get(automation_id)).toMatchObject({ runs: 1 })
+				return
+			}
+			const claims = yield* Effect.forEach(
+				["recover-left", "recover-right"],
+				(commandId) => Effect.result(recover.send(request, { commandId })),
+				{ concurrency: 2 },
+			)
+			expect(claims.filter(Result.isSuccess)).toHaveLength(1)
+			expect(claims.find(Result.isFailure)?.failure).toMatchObject({
+				_tag: "AutomationRecoveryAlreadyQueued",
+			})
+			expect(yield* deliveries.get(run.id)).toEqual({ sealed: false, recovery_run: 2 })
+			expect(yield* runs.get(run.id)).toMatchObject({ report: "settled" })
+			expect(yield* automations.get(automation_id)).toMatchObject({ runs: 2, reported: 1 })
+			expect(yield* Effect.result(deliveries.send(seal))).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "AutomationRunRecoveryChanged" },
+			})
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(WorkflowRecoveries.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
+		)
+	},
+)
 
 it.effect("keeps the recorded path and gives an accepted stop precedence over a late result", () =>
 	story(

@@ -96,6 +96,8 @@ export interface AutomationRunTrigger {
 	readonly source: { readonly id: AutomationId }
 	readonly state: AutomationSnapshot | null
 	readonly event: AutomationFired
+	readonly inputEvent?: AutomationFired
+	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 }
 
 export const automationAgentPin = (
@@ -157,7 +159,12 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			: { toAgent: false as const }
 	})
 	const openAgent = Effect.fn(function* (
-		{ source, state, event }: AutomationRunTrigger & { readonly state: AutomationSnapshot },
+		{
+			source,
+			state,
+			event,
+			inputEvent = event,
+		}: AutomationRunTrigger & { readonly state: AutomationSnapshot },
 		session_id: SessionId,
 		node: Extract<AutomationNode, { readonly type: "agent" }> | undefined,
 		steps: ReadonlyArray<AutomationRunStep>,
@@ -176,7 +183,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 		if (promptText === null) {
 			return refused(GRAPH_UNUSABLE, "The agent node has no prompt.", false)
 		}
-		const prompt = renderStartingMessage(promptText, () => triggerContext(event), steps)
+		const prompt = renderStartingMessage(promptText, () => triggerContext(inputEvent), steps)
 		if (!prompt.ok) {
 			return refused(prompt.error_type, prompt.message, false)
 		}
@@ -198,7 +205,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 				)
 			}
 		}
-		const incomingEvent = event.incoming_event
+		const incomingEvent = inputEvent.incoming_event
 		return yield* inputs === undefined
 			? opening
 					.send(
@@ -260,7 +267,7 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 					)
 	})
 	const execute = Effect.fn(function* (
-		{ source, state, event }: AutomationRunTrigger,
+		{ source, state, event, inputEvent, priorSteps }: AutomationRunTrigger,
 		evaluated?: GraphOutcome,
 	) {
 		if (state === null) {
@@ -303,11 +310,17 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 			yield* fail(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, false)
 			return
 		}
-		const outcome = yield* openAgent({ source, state, event }, event.session_id, agentNode, steps, {
-			run_id: automationRunId(source.id, event.run),
-			automation_id: source.id,
-			node: id ?? "agent",
-		})
+		const outcome = yield* openAgent(
+			{ source, state, event, ...(inputEvent === undefined ? {} : { inputEvent }) },
+			event.session_id,
+			agentNode,
+			priorSteps === undefined ? steps : [...priorSteps, ...steps],
+			{
+				run_id: automationRunId(source.id, event.run),
+				automation_id: source.id,
+				node: id ?? "agent",
+			},
+		)
 		if (!outcome.opened) {
 			yield* fail(
 				outcome.error_type,
@@ -331,7 +344,12 @@ export const makeAutomationRunExecution = Effect.fnUntraced(function* (
 })
 
 export const evaluateAutomationRun = Effect.fn(function* <R>(
-	{ source, state, event }: AutomationRunTrigger & { readonly state: AutomationSnapshot },
+	{
+		source,
+		state,
+		event,
+		inputEvent = event,
+	}: AutomationRunTrigger & { readonly state: AutomationSnapshot },
 	ask: (
 		input: Parameters<typeof Judgment.Service.ask>[0],
 		activity: string,
@@ -348,8 +366,8 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 				unrecoverable: true,
 			}
 		: yield* walkGraph(
-				event.replay === undefined ? graph : { ...graph, start: event.replay.start },
-				() => triggerContext(event),
+				{ ...graph, start: event.recovery?.node ?? event.replay?.start ?? graph.start },
+				() => triggerContext(inputEvent),
 				(node, decide, text, visit) =>
 					ask(
 						{

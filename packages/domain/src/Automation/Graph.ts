@@ -448,6 +448,60 @@ type ResourceNode = AutomationResourceNode | AutomationResourceAction
 const conditionComparisons = (condition: AutomationCondition) =>
 	"all" in condition ? condition.all : condition.any
 
+const repeatableRequest = (
+	node: Extract<ActionNode | AutomationNode, { readonly type: "http" | "tool" }>,
+) =>
+	node.type === "http" ? node.method === "GET" || node.method === "HEAD" : node.idempotent === true
+
+const isUnconfirmed = (type: string | undefined) => type?.endsWith("_outcome_unconfirmed") === true
+
+export function workflowRecoveryPoint(
+	graph: AutomationGraph,
+	steps: ReadonlyArray<AutomationRunStep>,
+): { readonly node: string; readonly position: number } | undefined {
+	const failed = steps.at(-1)
+	if (failed === undefined || failed.exit !== "error" || (failed.visit ?? 1) !== 1) {
+		return undefined
+	}
+	const node = Object.hasOwn(graph.nodes, failed.node) ? graph.nodes[failed.node] : undefined
+	if (
+		node?.type !== failed.type ||
+		(node.type !== "http" && node.type !== "tool") ||
+		node.guard !== undefined ||
+		node.then.error !== null ||
+		!repeatableRequest(node)
+	) {
+		return undefined
+	}
+	if (
+		steps.some(
+			(step) =>
+				isUnconfirmed(step.error?.type) ||
+				step.script_calls?.some(({ error_type }) => isUnconfirmed(error_type)),
+		)
+	) {
+		return undefined
+	}
+	const completed = new Set(steps.slice(0, -1).map((step) => step.node))
+	const reached = new Set<string>()
+	const pending: Array<string | null> = [failed.node]
+	while (pending.length > 0) {
+		const id = pending.pop()
+		if (id === undefined || id === null || reached.has(id)) {
+			continue
+		}
+		if (completed.has(id) || !Object.hasOwn(graph.nodes, id)) {
+			return undefined
+		}
+		reached.add(id)
+		const next = graph.nodes[id]
+		if (next !== undefined) {
+			pending.push(...targetsOf(next))
+		}
+	}
+	return { node: failed.node, position: steps.length }
+}
+
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	if (node.type === "wait" || node.type === "code") {
 		return []
@@ -759,11 +813,11 @@ const retryProblems = (id: string, node: AutomationNode): ReadonlyArray<string> 
 	const action = node.type === "each" ? node.do : node
 	switch (action.type) {
 		case "http":
-			return action.retry === undefined || action.method === "GET" || action.method === "HEAD"
+			return action.retry === undefined || repeatableRequest(action)
 				? []
 				: [`${id}: only GET and HEAD requests can retry.`]
 		case "tool":
-			return action.retry === undefined || action.idempotent === true
+			return action.retry === undefined || repeatableRequest(action)
 				? []
 				: [`${id}: declare the tool idempotent before enabling retries.`]
 		case "code":
@@ -1217,6 +1271,7 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 }
 
 export interface AutomationEffects<R> {
+	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 	readonly resource?: (
 		id: string,
 		step: string,
@@ -1819,7 +1874,7 @@ export const walkGraph = <R>(
 		let loadedContext: AutomationTriggerContext | undefined
 		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
-		const inputs: Array<AutomationRunStep> = [...(stepPreview?.inputs ?? [])]
+		const inputs: Array<AutomationRunStep> = [...(stepPreview?.inputs ?? effects?.priorSteps ?? [])]
 		let at: string | null = stepPreview?.node ?? graph.start
 		let spent = 0
 		let startedAt = 0

@@ -50,6 +50,9 @@ const AutomationRunTask = Component.lazy("AutomationRunTask", () =>
 const RunDelivery = Component.lazy("AutomationRunDelivery", () =>
 	import("./AutomationRunDelivery.ts").then(({ AutomationRunDelivery }) => AutomationRunDelivery),
 )
+const RunRecovery = Component.lazy("AutomationRunRecovery", () =>
+	import("./AutomationRunRecovery.ts").then(({ AutomationRunRecovery }) => AutomationRunRecovery),
+)
 
 const CopyResult = Component.lazy("CopyRunResult", () =>
 	import("@checkfu/ui/clipboard").then(({ CopyButton }) => CopyButton),
@@ -579,6 +582,13 @@ export const AutomationRun = Html.component({
 									: Callout(h, "error", [
 											h.p.children(run.error.message),
 											showFailedStep(),
+											run.recoverable_step === undefined
+												? null
+												: RunRecovery(h, {
+														key: run.id,
+														props: { runId: run.id, node: run.recoverable_step.node },
+														onEmit: { Queued: ({ run }) => go(runHref(run)) },
+													}),
 											recovery === undefined
 												? null
 												: h.div
@@ -682,6 +692,12 @@ export const AutomationRun = Html.component({
 											: [runSourceLabel(run.trigger.type, run.incoming)],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
+									...(run.recovered_from === undefined
+										? []
+										: Description(h, "Recovered from", [
+												link(runHref(run.recovered_from.run), `Run ${run.recovered_from.run}`),
+												`, step ${run.recovered_from.position} (${run.recovered_from.node})`,
+											])),
 									...(run.automation_revision === undefined
 										? []
 										: Description(h, "Automation version", [

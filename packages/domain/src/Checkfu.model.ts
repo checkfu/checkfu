@@ -30,6 +30,7 @@ import {
 } from "./Automation/GuardedArchives.ts"
 import { AutomationCapacity } from "./Automation/AutomationCapacity.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
+import { AutomationRunDelivery } from "./Automation/AutomationRunDelivery.aggregate.ts"
 import { AutomationState, EraseAutomationState } from "./Automation/AutomationState.aggregate.ts"
 import { AutomationSamplePin } from "./Automation/AutomationSamplePin.aggregate.ts"
 import { UpdateAutomationSamplePinDecision } from "./Automation/UpdateAutomationSamplePin.decision.ts"
@@ -93,6 +94,7 @@ import {
 } from "./Automation/UpdateAutomation.decision.ts"
 import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSession.decision.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { RecoverFailedAutomationRunDecision } from "./Automation/RecoverFailedAutomationRun.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import {
@@ -188,6 +190,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		SessionAutomationSlots,
 		AutomationRunControl,
 		AutomationDraft,
+		AutomationRunDelivery,
 		WorkflowActionDispatch,
 		AutomationState,
 		AutomationSamplePin,
@@ -214,6 +217,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		RecoverFailedAutomationRunDecision,
 		StartParallelWorkflowChildDecision,
 		StartWorkflowChildDecision,
 		StartWorkflowAgentRevisionDecision,

@@ -2030,6 +2030,21 @@ export const AutomationRunResource = Schema.Struct({
 			description: "The Automation revision selected when this run was accepted.",
 		}),
 	),
+	recovered_from: Schema.optionalKey(
+		Schema.Struct({
+			run_id: ResourceId,
+			run: PositiveInt,
+			node: AutomationNodeId,
+			position: PositiveInt,
+		}).annotate({
+			description: "The original run and one-based step position used to resume the workflow.",
+		}),
+	),
+	recoverable_step: Schema.optionalKey(
+		Schema.Struct({ node: AutomationNodeId, position: PositiveInt }).annotate({
+			description: "The failed step available for recovery when reading the run by ID or number.",
+		}),
+	),
 	run: PositiveInt,
 	status: AutomationRunStatus.annotate({
 		description:
@@ -5425,6 +5440,25 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "rerun",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "rerun" },
 				"x-checkfu-mcp": { name: "automationRuns_rerun" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("recoverFailedRun", "/v1/automation_runs/:automation_run_id/recover", {
+			params: { automation_run_id: ResourceId },
+			headers: IdempotencyHeaders,
+			success: AutomationRunQueued,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Recover a failed workflow step")
+			.annotate(
+				OpenApi.Description,
+				"Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "recover",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "recoverFailedRun" },
+				"x-checkfu-mcp": { name: "automationRuns_recover" },
 			}),
 	)
 	.add(

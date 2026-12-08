@@ -3428,6 +3428,45 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automationRuns_recover",
+		title: "Recover a failed workflow step",
+		description:
+			"Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/recover",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automationRuns_rerun",
 		title: "Run a workflow again with its original delivery",
 		description:

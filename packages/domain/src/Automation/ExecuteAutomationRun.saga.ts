@@ -155,6 +155,10 @@ import {
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 import { WorkflowOutputRefused, WorkflowOutputs } from "./WorkflowOutputs.external.ts"
 import type { WorkflowOutputValue } from "./WorkflowOutputs.external.ts"
+import {
+	makeReadWorkflowRecovery,
+	WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE,
+} from "./WorkflowRecoveryInputs.ts"
 import { WorkflowResourceRefused, WorkflowResources } from "./WorkflowResources.external.ts"
 import { retryWorkflowAction } from "./WorkflowRetry.ts"
 import { nodeVisitKey } from "./WorkflowLoop.ts"
@@ -313,6 +317,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const sessionCursors = yield* AutomationSessionCursors
 		const claimSessionCursors = yield* ClaimAutomationSessionCursorsDecision
 		const readProgress = yield* makeAutomationRunProgressReader
+		const readRecovery = yield* makeReadWorkflowRecovery
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
 		const children = yield* StartWorkflowChildDecision
@@ -1122,13 +1127,27 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		return Effect.fn(function* ({
 			key,
 			automation_id,
-			snapshot,
+			snapshot: firingSnapshot,
 			firing,
 		}: typeof ExecuteAutomationRun.workflow.payloadSchema.Type) {
-			const trigger = { source: { id: automation_id }, state: snapshot, event: firing }
+			// On replay, reload the source so a cached activity cannot restore erased inputs.
+			const recovery =
+				firing.recovery === undefined
+					? undefined
+					: yield* readRecovery(automation_id, firingSnapshot, firing)
+			const snapshot = recovery?.snapshot ?? firingSnapshot
+			const trigger = {
+				source: { id: automation_id },
+				state: snapshot,
+				event: firing,
+				...(recovery === undefined
+					? {}
+					: { inputEvent: recovery.inputEvent, priorSteps: recovery.priorSteps }),
+			}
 			if (
 				snapshot.graph === undefined &&
 				firing.replay === undefined &&
+				firing.recovery === undefined &&
 				firing.parent === undefined
 			) {
 				yield* recordRunResult(execution.execute(trigger))
@@ -1167,6 +1186,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 						),
 					),
 				{
+					...(recovery === undefined ? {} : { priorSteps: recovery.priorSteps }),
 					...(storage === undefined
 						? {}
 						: {
@@ -1394,7 +1414,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							id,
 							request,
 							position,
-							firing.platform_origin,
+							recovery?.inputEvent.platform_origin ?? firing.platform_origin,
 							mode,
 						),
 					tool: (id, request) => toolAction(key, id, snapshot.workspace_id, request, storage),
@@ -1405,27 +1425,31 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					http: (id, request) => httpAction(key, id, snapshot.workspace_id, request, storage),
 				},
 			)
-			const outcome = mayRun
-				? yield* DurableDeferred.raceAll({
-						name: "run-outcome",
-						success: GraphOutcomeCheckpoint,
-						error: Schema.Never,
-						effects: [
-							// Each step is durable already. The accumulated output can exceed a single journal row.
-							evaluate.pipe(
-								Effect.map(
-									({ steps: _steps, ...outcome }): typeof GraphOutcomeCheckpoint.Type => outcome,
-								),
-							),
-							DurableDeferred.await(automationCancelSignal).pipe(Effect.as(cancelledRun)),
-							DurableClock.sleep({
-								name: "run-deadline",
-								duration: deadline * 1000,
-								inMemoryThreshold: 0,
-							}).pipe(Effect.as(expiredRun)),
-						],
-					})
-				: cancelledRun
+			const outcome =
+				mayRun && firing.recovery !== undefined && recovery === undefined
+					? WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE
+					: mayRun
+						? yield* DurableDeferred.raceAll({
+								name: "run-outcome",
+								success: GraphOutcomeCheckpoint,
+								error: Schema.Never,
+								effects: [
+									// Each step is durable already. The accumulated output can exceed a single journal row.
+									evaluate.pipe(
+										Effect.map(
+											({ steps: _steps, ...outcome }): typeof GraphOutcomeCheckpoint.Type =>
+												outcome,
+										),
+									),
+									DurableDeferred.await(automationCancelSignal).pipe(Effect.as(cancelledRun)),
+									DurableClock.sleep({
+										name: "run-deadline",
+										duration: deadline * 1000,
+										inMemoryThreshold: 0,
+									}).pipe(Effect.as(expiredRun)),
+								],
+							})
+						: cancelledRun
 			const stop = yield* closeRunExecution(
 				Effect.gen(function* () {
 					const latest = yield* executionStatus(key)
