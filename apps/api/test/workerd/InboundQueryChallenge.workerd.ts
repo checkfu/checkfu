@@ -217,10 +217,7 @@ it(
 				auth: {
 					type: "static_secret",
 					token: vaultToken,
-					scope: {
-						match: "exact",
-						targets: [origin + businessPath, origin + businessPath + "/messages"],
-					},
+					scope: { match: "prefix", targets: [origin + businessPath] },
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				},
 			})
@@ -240,7 +237,7 @@ it(
 			expect((await verify(verificationToken, false, privateBatch.path)).status).toBe(200)
 			expect((await verify(signedText.secret, false, privateBatch.path)).status).toBe(404)
 
-			const sendBatch = (account: string, sender: string, secret = signedText.secret) => {
+			const sendBatch = (account: string, sender: string, secret: string = signedText.secret) => {
 				const item = (id: string, replyText: string) => ({
 					id,
 					from_user_id: sender,
