@@ -40,10 +40,10 @@ nodes:
     script: |-
       const last = load("last_failed_run")
       const { workflow_runs } = await tools.runs({ repo: "recipe-owner/repo", branch: "main" })
-      const failed = workflow_runs.find((run) => run.conclusion === "failure")
-      if (!failed || failed.id === last) return { broken: false }
-      store("last_failed_run", failed.id)
-      return { broken: true, name: failed.name, url: failed.html_url }
+      const latest = workflow_runs.find((run) => run.conclusion != null)
+      if (!latest || latest.conclusion !== "failure" || latest.id === last) return { broken: false }
+      store("last_failed_run", latest.id)
+      return { broken: true, name: latest.name, url: latest.html_url }
     then:
       out: broken
       error: null

@@ -72,7 +72,7 @@ const judged: Array<string> = []
 
 const startConnectionFixture = async () => {
 	const mcp = await startFakeMcpServer([token], {
-		listWorkflowRuns: () => [ci],
+		listWorkflowRuns: () => [ci, { ...ci, id: 730, conclusion: "failure" }],
 		createIssue: async (title) => issued.push(title),
 	})
 	const proxy = createServer((request, response) => {
