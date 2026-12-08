@@ -160,9 +160,16 @@ it.skipIf(!required && !chrome)(
 							await selectStep("done")
 							await fill("#workflow-done-result", "{{nodes.tool_1.output.0.text}}")
 							await fill("#workflow-sample", '{"order":"A-19"}')
+							const listsBeforePreview = fixture.mcp.lists.length
 							await click("Test workflow")
 							await text("Would call MCP tool")
+							expect(
+								await evaluate<string>(
+									`document.querySelector('[aria-label="Resolved tool arguments"]')?.textContent`,
+								),
+							).toBe(JSON.stringify({ text: "A-19" }, null, 2))
 							expect(fixture.mcp.calls).toEqual([])
+							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
 							expect((await retrieve()).revision).toBe(automation.revision)
 							await click("Save workflow")
 							await click("Edit workflow")
@@ -185,7 +192,8 @@ it.skipIf(!required && !chrome)(
 						},
 						{ arguments: fixture.browserArguments },
 					)
-					expect((await retrieve()).nodes?.["tool_1"]).toMatchObject({
+					const saved = await retrieve()
+					expect(saved.nodes?.["tool_1"]).toMatchObject({
 						type: "tool",
 						target: { type: "mcp", url: fixture.provider.server, name: "echo" },
 						vault_id: vault.id,
@@ -193,6 +201,19 @@ it.skipIf(!required && !chrome)(
 						arguments: { text: "Order {{trigger.body.order}}" },
 						then: { out: "done" },
 					})
+					assert.ok(saved.nodes && saved.start)
+					const preview = await client.automations.test({
+						start: saved.start,
+						nodes: saved.nodes,
+						trigger: { body: { order: "A-19" } },
+					})
+					expect(preview.action).toEqual({
+						type: "tool",
+						node: "tool_1",
+						name: "echo",
+						arguments: { text: "Order A-19" },
+					})
+					expect(JSON.stringify(preview)).not.toContain(token)
 					expect(fixture.mcp.calls).toEqual([])
 					const run = await client.automations.runWithInput(automation.id, {
 						input: { order: "A-19" },

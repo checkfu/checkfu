@@ -4171,7 +4171,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options: WithResponseRequestOptions<never>,
@@ -10506,7 +10506,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
+	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges. */
 	test(
 		params: RequestBody<"automations", "testAutomation">,
 		options?: PromiseRequestOptions<never>,

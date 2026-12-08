@@ -10,6 +10,7 @@ import {
 	AutomationNode as AutomationNodeCodec,
 	AutomationNodeId,
 	AutomationRunStep,
+	AutomationToolPreview,
 	DEFAULT_AUTOMATION_GRAPH,
 	isDecisionCredentialProvider,
 	MAX_AUTOMATION_CODE_LENGTH,
@@ -248,6 +249,7 @@ const AutomationNode = Schema.toEncoded(AutomationNodeCodec)
 const Outcome = Schema.Struct({
 	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
 	steps: Schema.Array(AutomationRunStep),
+	action: Schema.optionalKey(AutomationToolPreview),
 	text: Schema.NullOr(Schema.String),
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
@@ -3337,6 +3339,15 @@ const AutomationWorkflow = Html.component({
 										previewAction === undefined
 											? null
 											: h.p.attrs(sx(ui.controlHint)).children(previewAction.description),
+										model.preview.action === undefined
+											? null
+											: h.pre
+													.attrs({ "aria-label": "Resolved tool arguments", ...sx(styles.detail) })
+													.children(
+														model.preview.action.arguments === null
+															? "These arguments exceed the tool input limit."
+															: JSON.stringify(model.preview.action.arguments, null, 2),
+													),
 										model.preview.error === null
 											? null
 											: Callout(h, "error", [model.preview.error.message]),

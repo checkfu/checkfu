@@ -104,6 +104,7 @@ import {
 	AutomationRunOutcome,
 	AutomationRunStatus,
 	AutomationRunStep,
+	AutomationToolPreview,
 	AutomationWorkflowUsage,
 	DEFAULT_AUTOMATION_GRAPH,
 	AutomationSchedule,
@@ -2041,6 +2042,7 @@ export type TestAutomationBody = typeof TestAutomationBody.Type
 export const AutomationTestResult = Schema.Struct({
 	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
 	steps: Schema.Array(AutomationRunStep),
+	action: Schema.optionalKey(AutomationToolPreview),
 	text: Schema.NullOr(MessageText),
 	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
 	error: Schema.NullOr(AutomationRunError),
@@ -4726,7 +4728,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Test an automation graph")
 			.annotate(
 				OpenApi.Description,
-				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
+				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions use the configured provider and incur its usual token charges.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
