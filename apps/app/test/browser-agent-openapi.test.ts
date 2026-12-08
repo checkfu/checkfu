@@ -4,13 +4,19 @@ import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { text } from "node:stream/consumers"
 import { Checkfu } from "@checkfu/sdk"
+import { Effect, Redacted } from "effect"
 import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
+import {
+	makeTestServer,
+	TEST_API_KEY as DASHBOARD_API_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
 import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -125,6 +131,89 @@ const startInventory = async () => {
 }
 
 it.skipIf(!required && !chrome)(
+	"maps an OpenAPI argument from a sample delivery and saves the canonical reference",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: DASHBOARD_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const vault = await client.vaults.create({ display_name: "Inventory accounts" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make(accountToken),
+								scope: { match: "prefix", targets: [`${base}/`] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						})
+						const automation = await client.automations.create({
+							name: "Read an inventory entry",
+							start: "read",
+							nodes: {
+								read: {
+									type: "tool",
+									target: {
+										type: "openapi",
+										url: base,
+										operation: {
+											name: "getEntry",
+											method: "get",
+											path: readEntry(1),
+											description: "Read an item",
+											parameters: [
+												{ name: "id", in: "path", required: true, style: "simple", explode: false },
+											],
+											input_schema: { type: "object" },
+										},
+									},
+									vault_id: vault.id,
+									credential_id: credential.id,
+									arguments: { path: { id: "seed" } },
+									then: { out: "done", error: null },
+								},
+								done: { type: "end" },
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}`,
+								})
+								await enterDashboardKey(browser, DASHBOARD_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill("#workflow-sample", '{"id":"seed"}')
+								await choose("workflow-read-map-path-id", "trigger.body.id")
+								await click("Test workflow")
+								await text("Would call OpenAPI operation")
+								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(automation.id))
+									.toMatchObject({
+										nodes: { read: { arguments: { path: { id: "{{trigger.body.id}}" } } } },
+									})
+							}),
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"authors a Workflow OpenAPI operation and runs the exact saved request",
 	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ signal }) => {
@@ -212,6 +301,7 @@ it.skipIf(!required && !chrome)(
 							await enterDashboardKey(browser, TEST_API_KEY)
 							await click("Sign in")
 							await click("Edit workflow")
+							await fill("#workflow-sample", '{"id":"seed"}')
 							await click("Add step", "summary")
 							await until(
 								() =>
@@ -242,11 +332,10 @@ it.skipIf(!required && !chrome)(
 									`[...document.getElementById('workflow-openapi-add-credential').options].every(option => option.value !== ${JSON.stringify(other.id)})`,
 								),
 							).toBe(true)
-							await fill("#workflow-openapi-add-arguments", '{"path":{"id":"{{trigger.body.id}}"}}')
+							await choose("workflow-openapi-add-map-path-id", "trigger.body.id")
 							await click("Insert step")
 							await openNode("result")
 							await fill("#workflow-result-result", "{{nodes.tool_1.output.body.title}}")
-							await fill("#workflow-sample", '{"id":"seed"}')
 							await click("Test workflow")
 							await text("Would call OpenAPI operation")
 							expect(inventory.calls).toEqual([])

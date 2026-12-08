@@ -11,6 +11,8 @@ import { Schema } from "effect"
 import { OpenApiSourceKind, PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import { workflowOpenApiArguments } from "./WorkflowOpenApiArguments.ts"
+import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
 import {
 	ToolRetryFields,
 	workflowRetrySettings,
@@ -235,9 +237,11 @@ export function workflowOpenApiFields<M>(
 	busy: boolean,
 	edit: (draft: OpenApiDraft) => M,
 	showArguments = true,
+	samples?: ReadonlyArray<WorkflowSampleField>,
 ) {
 	const { target, credential } = draft
-	const badArguments = readArguments(draft.arguments)._tag === "None"
+	const args = readArguments(draft.arguments)
+	const badArguments = args._tag === "None"
 	const badUrl = target !== null && !validUrl(target.url)
 	return [
 		WorkflowOpenApiPicker(h, {
@@ -298,6 +302,16 @@ export function workflowOpenApiFields<M>(
 						.attrs(sx(styles.schema))
 						.children(JSON.stringify(target.operation.input_schema, null, 2)),
 				),
+		showArguments && target !== null && samples !== undefined && args._tag === "Some"
+			? workflowOpenApiArguments(h, {
+					field,
+					operation: target.operation,
+					args: args.value,
+					samples,
+					busy,
+					edit: (mapped) => edit({ ...draft, arguments: JSON.stringify(mapped, null, 2) }),
+				})
+			: null,
 		showArguments
 			? Field(
 					h,
