@@ -39,20 +39,25 @@ import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
-import { catalogChannel, signedDirectChannel } from "./CatalogChannels.ts"
+import {
+	catalogChannel,
+	channelRequiresVerificationToken,
+	signedDirectChannel,
+} from "./CatalogChannels.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 
-type ChannelInput = Omit<CreateInboundChannel, "signing_secret">
+type ChannelInput = Omit<CreateInboundChannel, "signing_secret" | "verification_token">
 type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
 	| "invalid_coordinates"
+	| "invalid_verification_token"
 	| "unsupported_channel"
 	| null
-type ChannelReply =
+export type ChannelReply =
 	| {
 			readonly status: number
 			readonly body: { readonly status: "accepted" | "ignored" } | { readonly error: string }
@@ -69,9 +74,11 @@ interface Service {
 		input: ChannelInput,
 		secret: string,
 		workspace: WorkspaceId,
+		verificationToken?: string,
 	) => Effect.Effect<CreateChannelResult>
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
 	readonly receive: (
 		id: string,
 		headers: Readonly<Record<string, string>>,
@@ -92,6 +99,7 @@ interface Binding {
 	readonly credential: ChannelInput["credential"]
 	readonly authorization: string
 	readonly sealed: string
+	readonly sealedVerificationToken?: string
 	readonly sessionInputs: AutomationSessionInputs
 }
 
@@ -126,6 +134,7 @@ const queueKey = (thread: string) => `queue:${thread}`
 const REPLY_MS = 10 * 60 * 1000
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
+const verificationTokenScope = (id: string) => `channel-verification:${id}`
 const replyKey = (session: SessionId, turn: number) => `reply:${session}:${turn}`
 const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
@@ -492,6 +501,7 @@ const channelObject = Effect.gen(function* () {
 				input: ChannelInput,
 				secret: string,
 				workspaceId: WorkspaceId,
+				verificationToken?: string,
 			) {
 				const { application_id, team_id, identity_id } = input
 				const coordinates =
@@ -509,6 +519,12 @@ const channelObject = Effect.gen(function* () {
 						: catalogChannel(input.type)?.surface.private_conversation_check !== undefined
 				if (!supported) {
 					return "unsupported_channel" as const
+				}
+				if (
+					channelRequiresVerificationToken(input.type) !== (verificationToken !== undefined) ||
+					verificationToken === secret
+				) {
+					return "invalid_verification_token" as const
 				}
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
@@ -531,6 +547,10 @@ const channelObject = Effect.gen(function* () {
 					return "invalid_credential" as const
 				}
 				const sealed = yield* secrets.seal(id, secret)
+				const sealedVerificationToken =
+					verificationToken === undefined
+						? undefined
+						: yield* secrets.seal(verificationTokenScope(id), verificationToken)
 				const channel: InboundChannel = {
 					id,
 					type: input.type,
@@ -552,6 +572,7 @@ const channelObject = Effect.gen(function* () {
 							credential: input.credential,
 							authorization: proof.authorization,
 							sealed,
+							...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
 							sessionInputs: {
 								resources: [],
 								custom_tools: "refuse",
@@ -600,6 +621,38 @@ const channelObject = Effect.gen(function* () {
 					}),
 				)
 			})
+			const challenge = Effect.fnUntraced(function* (query: string) {
+				const owned = yield* binding
+				if (owned?.sealedVerificationToken === undefined) {
+					return missing
+				}
+				const token = yield* secrets.open(
+					verificationTokenScope(owned.channel.id),
+					owned.sealedVerificationToken,
+				)
+				const result = yield* Effect.promise(() =>
+					webhookHandshake(
+						owned.channel.type,
+						{
+							method: "GET",
+							query: new URLSearchParams(query),
+							headers: new Headers(),
+							body: new Uint8Array(),
+						},
+						[],
+						{ challengeToken: token },
+					),
+				)
+				if (result === null || !("respond" in result) || (yield* binding) === undefined) {
+					return missing
+				}
+				return {
+					status: result.respond.status,
+					text: result.respond.body,
+					headers: result.respond.headers,
+				} satisfies ChannelReply
+			})
+
 			const receive = Effect.fnUntraced(function* (
 				headers: Readonly<Record<string, string>>,
 				encoded: string,
@@ -667,8 +720,13 @@ const channelObject = Effect.gen(function* () {
 				return queued ? accepted : ignored
 			})
 			return {
-				create: (id: string, input: ChannelInput, secret: string, workspace: WorkspaceId) =>
-					reportDefects(Effect.orDie(create(id, input, secret, workspace))),
+				create: (
+					id: string,
+					input: ChannelInput,
+					secret: string,
+					workspace: WorkspaceId,
+					verificationToken?: string,
+				) => reportDefects(Effect.orDie(create(id, input, secret, workspace, verificationToken))),
 				get: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -698,6 +756,7 @@ const channelObject = Effect.gen(function* () {
 							),
 						),
 					),
+				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
 					reportDefects(Effect.orDie(receive(headers, bytes))),
 			}
@@ -711,11 +770,21 @@ export const InboundChannelsLive = Layer.effect(
 		const host = yield* ObjectHost
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		return {
-			create: (id, input, secret, workspace) =>
-				callPlacedObject<CreateChannelResult>(objects, id, "create", id, input, secret, workspace),
+			create: (id, input, secret, workspace, verificationToken) =>
+				callPlacedObject<CreateChannelResult>(
+					objects,
+					id,
+					"create",
+					id,
+					input,
+					secret,
+					workspace,
+					verificationToken,
+				),
 			get: (id, workspace) =>
 				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
 			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
+			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
 		}

@@ -15,6 +15,11 @@ const apiPublicDir = import.meta.url.endsWith(".ts") ? "../public" : "../../publ
 
 export const API_WORKER_PROPS = {
 	...TURN_WORKER_PROPS,
+	// Callback verification tokens arrive in the URL. Platform invocation logs include the full URL.
+	observability: {
+		...TURN_WORKER_PROPS.observability,
+		logs: { enabled: true, invocationLogs: false },
+	},
 	main: import.meta.url,
 	assets: fileURLToPath(new URL(apiPublicDir, import.meta.url)),
 } satisfies Cloudflare.WorkerProps

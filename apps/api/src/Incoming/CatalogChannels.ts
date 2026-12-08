@@ -1,7 +1,14 @@
 import { channels } from "@checkfu/integrations/channels"
 import type { ChannelDefinition } from "@checkfu/integrations/channels"
+import { webhooks } from "@checkfu/integrations/webhooks"
+import type { WebhookDefinition } from "@checkfu/integrations/webhooks"
 
 const channelsById: Readonly<Record<string, ChannelDefinition | undefined>> = channels
+const webhooksById: Readonly<Record<string, WebhookDefinition | undefined>> = webhooks
+
+export function channelRequiresVerificationToken(source: string): boolean {
+	return Object.hasOwn(webhooksById, source) && webhooksById[source]?.handshake?.kind === "query"
+}
 
 export function catalogChannel(source: string) {
 	const entry = Object.hasOwn(channelsById, source) ? channelsById[source] : undefined

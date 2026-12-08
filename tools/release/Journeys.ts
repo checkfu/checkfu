@@ -71,6 +71,7 @@ export const groups = {
 	project: workerd("acceptance", [
 		"InboundIntegrations",
 		"InboundRegistration",
+		"InboundQueryChallenge",
 		"OAuthCustody",
 		"ApiRoles",
 		"MemoryStat",

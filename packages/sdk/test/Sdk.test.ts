@@ -2665,6 +2665,7 @@ describe("@checkfu/sdk", () => {
 				"artifacts.uploadBlob",
 				"files.content",
 				"files.upload",
+				"inbound_deliveries.challenge",
 				"inbound_deliveries.receive",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)

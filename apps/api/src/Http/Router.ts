@@ -83,9 +83,12 @@ const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 	handlers.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const })),
 )
 
-export const HealthTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
+export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
 	HttpMiddleware.TracerDisabledWhen,
-	(request) => requestPath(request) === "/health",
+	(request) => {
+		const path = requestPath(request)
+		return path === "/health" || (request.method === "GET" && path.startsWith("/v1/incoming/"))
+	},
 )
 
 const isPublicPath = (path: string): boolean => path === "/health" || path === "/openapi.json"
