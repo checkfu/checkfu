@@ -89,7 +89,6 @@ const Message = UiSchema.TaggedEnum({
 	Source: { source: OpenApiSourceKind },
 	Read: {},
 	ToggleApps: {},
-	AppSource: { fields: Fields },
 	Select: { target: Target },
 })
 const Events = UiSchema.TaggedEnum({ Selected: { target: Target } })
@@ -135,8 +134,6 @@ const WorkflowOpenApiPicker = Html.component({
 				$.evolve({ fields: { ...$.model.fields, source }, requested: false }),
 			Read: ($) => $.evolve({ requested: true, attempt: $.model.attempt + 1 }),
 			ToggleApps: ($) => $.evolve({ showApps: !$.model.showApps }),
-			AppSource: ($, { fields }) =>
-				$.evolve({ fields, requested: true, attempt: $.model.attempt + 1 }),
 			Select: ($, { target }) => $.emit(Events.Selected({ target })),
 		},
 		view: (h, { fields, requested, showApps }) => {
@@ -186,8 +183,8 @@ const WorkflowOpenApiPicker = Html.component({
 					? CatalogActionPicker(h, {
 							props: { field, busy: busy || waiting },
 							onEmit: {
-								Selected: ({ source: { source, address, json, base } }) =>
-									Message.AppSource({ fields: { source, address, json, base } }),
+								Selected: ({ url, operation }) =>
+									Message.Select({ target: { type: "openapi", url, operation } }),
 							},
 							fallback: () => h.p.attr("role", "status").children("Loading apps…"),
 						})
@@ -208,13 +205,13 @@ const WorkflowOpenApiPicker = Html.component({
 									Message.Source({ source: value === "url" ? "url" : "json" }),
 								)
 								.children(
-									h.option.attr("value", "json").children("Paste JSON"),
+									h.option.attr("value", "json").children("Paste JSON or YAML"),
 									h.option.attr("value", "url").children("Public HTTPS URL"),
 								),
 						]),
 						fields.source === "url"
 							? input("address", "Document URL")
-							: Field(h, { id: `${field}-json`, label: "OpenAPI JSON" }, (attrs) => [
+							: Field(h, { id: `${field}-json`, label: "OpenAPI document" }, (attrs) => [
 									Textarea(h, { style: ui.code })
 										.attrs({ ...attrs, rows: "5", spellcheck: "false" })
 										.value(fields.json)

@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 import { apiSetup } from "@checkfu/integrations/api"
 import { expect, it } from "vitest"
 import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
@@ -9,4 +11,18 @@ it("lists only the operation documents the workflow catalog can import directly"
 		source: "url",
 		address: apiSetup("github")?.documentUrl,
 	})
+})
+
+it("projects the selected catalog action without importing a vendor's entire OpenAPI document", () => {
+	const target = catalogApiPreset("github", { source: "curated", action: "create_issue" })
+	expect(target).toMatchObject({ source: "json", address: "", operationIds: "create_issue" })
+	assert.ok(target)
+	expect(JSON.parse(target.json)).toMatchObject({
+		paths: { "/repos/{owner}/{repo}/issues": { post: { operationId: "create_issue" } } },
+	})
+	expect(catalogApiPreset("slack", { source: "curated", action: "send_message" })).toMatchObject({
+		source: "json",
+		operationIds: "send_message",
+	})
+	expect(catalogApiPreset("github", { source: "curated", action: "unavailable" })).toBeUndefined()
 })
