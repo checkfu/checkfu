@@ -58,7 +58,7 @@ export default defineConfig({
 								},
 								{
 									name: "automation-reads",
-									test: /[/\\](?:AutomationReads|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
+									test: /[/\\](?:AutomationReads|AutomationRuns|AutomationTriggers|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

@@ -206,9 +206,15 @@ export function workflowNamedExits(node: typeof AutomationNode.Encoded) {
 		: Object.entries(node.then ?? {})
 }
 
+export const inlinePathStarts = (node: typeof AutomationNode.Encoded) =>
+	node.type === "parallel"
+		? Object.values(node.branches).flatMap((branch) => ("start" in branch ? [branch.start] : []))
+		: []
+
 export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
-		return { targets: [...new Set(workflowTargets(node).filter((target) => target !== null))] }
+		const targets = [...inlinePathStarts(node), ...workflowTargets(node)]
+		return { targets: [...new Set(targets.filter((target) => target !== null))] }
 	}
 	const branches = workflowNamedExits(node)
 	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
@@ -221,11 +227,6 @@ export const mapTargets = (node: typeof AutomationNode.Encoded) => {
 		...(repeat === undefined || repeat === null ? {} : { repeat }),
 	}
 }
-
-export const inlinePathStarts = (node: typeof AutomationNode.Encoded) =>
-	node.type === "parallel"
-		? Object.values(node.branches).flatMap((branch) => ("start" in branch ? [branch.start] : []))
-		: []
 
 export const serialWorkflowTargets = (node: typeof AutomationNode.Encoded) => {
 	const starts = new Set(inlinePathStarts(node))
