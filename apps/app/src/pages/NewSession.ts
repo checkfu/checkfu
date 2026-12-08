@@ -1772,7 +1772,6 @@ export const NewSession = Html.component({
 							: SessionDraftReturn(h, {
 									props: { from },
 									onEmit: { Open: ({ href }) => PageMessage.Open({ href }) },
-									fallback: () => null,
 								}),
 					],
 				}),
