@@ -787,9 +787,10 @@ describe("vault pages", () => {
 			const sent = stubApi(() => ({ body: pageOf([credential]) }))
 			const page = await openVault(vault, [credential])
 			try {
-				const controls = page.container.querySelector<HTMLElement>(
-					kind === "vault" ? "header" : "tbody tr",
-				)
+				const controls =
+					kind === "vault"
+						? within(page.container).getByRole("region", { name: "Vault details" })
+						: page.container.querySelector<HTMLElement>("tbody tr")
 				await click(button(controls ?? page.container, "Delete"))
 				expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
 				expect(button(page.container, `Delete ${kind}`)).toBeDefined()
@@ -874,8 +875,8 @@ describe("vault pages", () => {
 			credential,
 		])
 		const requestsBeforeDeletion = sent.length
-		const header = page.container.querySelector<HTMLElement>("header") ?? page.container
-		await click(button(header, "Delete"))
+		const details = within(page.container).getByRole("region", { name: "Vault details" })
+		await click(button(details, "Delete"))
 		await click(button(page.container, "Delete vault"))
 		expect(sent.find((request) => request.method === "DELETE")?.path).toBe("/v1/vaults/vlt_1")
 		expect(page.location().url).toBe("/vaults")
@@ -921,8 +922,8 @@ describe("vault pages", () => {
 				: { body: pageOf([credential]) },
 		)
 		const page = await openVault(vault, [credential])
-		const header = page.container.querySelector<HTMLElement>("header") ?? page.container
-		await click(button(header, "Delete"))
+		const details = within(page.container).getByRole("region", { name: "Vault details" })
+		await click(button(details, "Delete"))
 		await click(button(page.container, "Delete vault"))
 		expect(page.location().url).toBe(vaultPath)
 		expect(page.container.textContent).toContain("still being erased")
