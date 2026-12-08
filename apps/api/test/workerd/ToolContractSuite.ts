@@ -13,6 +13,7 @@ import {
 	askTools,
 	contractJourneys,
 	HUGE_RESULT_BYTES,
+	type ContractShard,
 	harnessTable,
 	huge,
 	largeTargets,
@@ -45,7 +46,7 @@ const contractTest = (
 	it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
 }
 
-export const contractSuite = (shard: "core" | "native") => {
+export const contractSuite = (shard: ContractShard) => {
 	const harnesses = AGENT_HARNESSES.filter((harness) => harnessTable[harness].shard === shard)
 	addJourneys(contractJourneys(harnesses))
 

@@ -5,10 +5,13 @@ import type { Step } from "./HarnessProductJourney.ts"
 export type Route = "load" | "call" | "declared"
 export type UnavailableNotice = "namespace" | "description" | "finder"
 
+// Each shard is one CI leg; native harnesses are split so no leg runs much past 15 minutes.
+export type ContractShard = "core" | "native-a" | "native-b"
+
 export const harnessTable: Record<
 	AgentHarness,
 	{
-		readonly shard: "core" | "native"
+		readonly shard: ContractShard
 		readonly route: Route
 		readonly unavailable: UnavailableNotice
 		readonly argumentLimit?: number
@@ -19,21 +22,21 @@ export const harnessTable: Record<
 	opencode: { shard: "core", route: "call", unavailable: "description" },
 	deepseek: { shard: "core", route: "call", unavailable: "description" },
 	custom: { shard: "core", route: "call", unavailable: "description", argumentLimit: 16_384 },
-	codex: { shard: "native", route: "call", unavailable: "description", argumentLimit: 16_384 },
+	codex: { shard: "native-a", route: "call", unavailable: "description", argumentLimit: 16_384 },
 	"claude-code": {
-		shard: "native",
+		shard: "native-a",
 		route: "call",
 		unavailable: "description",
 		argumentLimit: 16_384,
 	},
 	antigravity: {
-		shard: "native",
+		shard: "native-b",
 		route: "call",
 		unavailable: "description",
 		argumentLimit: 16_384,
 	},
 	"grok-build": {
-		shard: "native",
+		shard: "native-b",
 		route: "declared",
 		unavailable: "finder",
 		argumentLimit: 16_384,

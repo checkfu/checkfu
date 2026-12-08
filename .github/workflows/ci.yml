@@ -297,11 +297,16 @@ jobs:
             mode: --full
             timeout: 30
             jobTimeout: 45
-          - name: tool-contract-native
-            group: tool-contract-native
+          - name: tool-contract-native-a
+            group: tool-contract-native-a
             mode: --full
-            timeout: 40
-            jobTimeout: 55
+            timeout: 26
+            jobTimeout: 40
+          - name: tool-contract-native-b
+            group: tool-contract-native-b
+            mode: --full
+            timeout: 26
+            jobTimeout: 40
           - name: sandboxes
             group: sandboxes
             mode: --full
