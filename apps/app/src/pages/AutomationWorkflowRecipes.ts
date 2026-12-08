@@ -155,6 +155,7 @@ export const creationRecipeIds = [
 	"draft",
 	"lessons",
 	"followup",
+	"select",
 ] as const
 export const creationRecipes = {
 	check: {
@@ -379,6 +380,37 @@ export const creationRecipes = {
 					then: { out: "done", error: null },
 				},
 				done: { type: "end", result: "Sent the follow-up message." },
+			},
+		},
+	},
+	select: {
+		description: "Keep ready entries and return their IDs and labels in order.",
+		modelSpend: "No model calls",
+		document: {
+			name: "Select and map ready entries",
+			start: "select",
+			nodes: {
+				select: {
+					type: "transform",
+					items: "{{trigger.body.entries}}",
+					operation: {
+						type: "filter",
+						where: {
+							all: [{ value: "{{trigger.item.ready}}", op: "equals", to: true }],
+						},
+					},
+					then: { out: "map", error: null },
+				},
+				map: {
+					type: "transform",
+					items: "{{nodes.select.output}}",
+					operation: {
+						type: "map",
+						fields: { id: "{{trigger.item.id}}", labels: "{{trigger.item.labels}}" },
+					},
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "{{nodes.map.output}}" },
 			},
 		},
 	},
