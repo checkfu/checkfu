@@ -153,6 +153,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["automations.pause", "POST", "/v1/automations/{automation_id}/pause", 0],
 	["automations.publishDraft", "POST", "/v1/automations/{automation_id}/draft/publish", 24],
 	["automations.resetState", "DELETE", "/v1/automations/{automation_id}/state", 0],
+	["automations.restoreDraft", "POST", "/v1/automations/{automation_id}/draft/restore", 24],
 	["automations.retrieve", "GET", "/v1/automations/{automation_id}", 0],
 	["automations.retrieveDraft", "GET", "/v1/automations/{automation_id}/draft", 0],
 	["automations.retrieveSample", "GET", "/v1/automations/{automation_id}/sample", 0],

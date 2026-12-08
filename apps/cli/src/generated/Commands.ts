@@ -3271,6 +3271,77 @@ const automationsResetStateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsResetStateCommandSpec, flags),
 ).pipe(CommandWithDescription("Clear the saved state of an Automation"))
 
+const automationsRestoreDraftCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automations restore-draft",
+	apiGroup: "automations",
+	apiEndpoint: "restoreDraft",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "baseRevision",
+			flagName: "base-revision",
+			wireName: "base_revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "sourceRevision",
+			flagName: "source-revision",
+			wireName: "source_revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const automationsRestoreDraftCommand = CommandMake(
+	"restore-draft",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Automation ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current draft revision. Use zero for a new draft."),
+			FlagOptional,
+		),
+		baseRevision: FlagInt("base-revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Current published revision."),
+			FlagOptional,
+		),
+		sourceRevision: FlagInt("source-revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Earlier published revision to restore."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(automationsRestoreDraftCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations retrieve",
 	apiGroup: "automations",
@@ -10379,6 +10450,7 @@ export const buildGeneratedResourceCommands = <
 				automationsPauseCommand,
 				automationsPublishDraftCommand,
 				automationsResetStateCommand,
+				automationsRestoreDraftCommand,
 				automationsRetrieveCommand,
 				automationsRetrieveDraftCommand,
 				automationsRetrieveSampleCommand,

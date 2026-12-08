@@ -84,6 +84,8 @@ export type AutomationDiscardDraftParams = RequestBody<"automations", "discardDr
 export type AutomationListParams = RelaxOptionalProps<EndpointQuery<"automations", "list">>
 /** Parameters for `automations.publishDraft`. */
 export type AutomationPublishDraftParams = RequestBody<"automations", "publishDraft">
+/** Parameters for `automations.restoreDraft`. */
+export type AutomationRestoreDraftParams = RequestBody<"automations", "restoreDraft">
 /** Parameters for `automations.runWithInput`. */
 export type AutomationRunWithInputParams = RequestBody<"automations", "runWithInput">
 /** Parameters for `automations.saveDraft`. */
@@ -300,6 +302,7 @@ export interface ParamsByOperation {
 	readonly "automations.discardDraft": AutomationDiscardDraftParams
 	readonly "automations.list": AutomationListParams
 	readonly "automations.publishDraft": AutomationPublishDraftParams
+	readonly "automations.restoreDraft": AutomationRestoreDraftParams
 	readonly "automations.runWithInput": AutomationRunWithInputParams
 	readonly "automations.saveDraft": AutomationSaveDraftParams
 	readonly "automations.test": AutomationTestParams

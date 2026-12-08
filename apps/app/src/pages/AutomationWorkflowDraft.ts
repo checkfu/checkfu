@@ -63,6 +63,7 @@ const LoadedDraft = Schema.Struct({
 	context: WorkflowDraftEditorContext,
 	live_revision: Schema.Finite,
 	saved: Schema.Boolean,
+	source_revision: Schema.optionalKey(Schema.Finite),
 })
 const PanelState = UiSchema.TaggedEnum({
 	Loading: {},
@@ -114,6 +115,9 @@ class LoadDraft extends Command.Service<LoadDraft>()("dashboard/LoadAutomationDr
 						},
 						live_revision: automation.revision,
 						saved: draft.status === "saved",
+						...(draft.status === "saved" && draft.source_revision !== undefined
+							? { source_revision: draft.source_revision }
+							: {}),
 					},
 				})
 			} catch (error) {
@@ -253,7 +257,7 @@ export const AutomationWorkflowDraft = Html.component({
 					button("Close draft panel", Message.ClosePanel()),
 				)
 			}
-			const { context, live_revision, saved } = panel.draft
+			const { context, live_revision, saved, source_revision } = panel.draft
 			const stale = context.base_revision !== live_revision
 			if (panel._tag === "Editing") {
 				const { definition } = context
@@ -296,7 +300,11 @@ export const AutomationWorkflowDraft = Html.component({
 						: h.p.attr("role", "status").children(`Published version ${model.published}.`),
 					model.error === null ? null : Callout(h, "error", [model.error]),
 					saved
-						? h.p.children(`Draft based on version ${context.base_revision}.`)
+						? h.p.children(
+								source_revision === undefined
+									? `Draft based on version ${context.base_revision}.`
+									: `Restored from version ${source_revision}. Based on version ${context.base_revision}.`,
+							)
 						: h.p.children("No saved draft."),
 					stale
 						? h.p.children(

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import type { AutomationId } from "./Automation.id.ts"
 import {
 	AutomationDraft,
+	AutomationDraftRestored,
 	AutomationDraftSaved,
 	SealAutomationDraft,
 } from "./AutomationDraft.aggregate.ts"
@@ -12,6 +13,8 @@ export class EraseAutomationDraft extends Domain.Rewrite("EraseAutomationDraft",
 	events: {
 		"automation_draft.saved": ({ base_revision }) =>
 			new AutomationDraftSaved({ base_revision, definition: null }),
+		"automation_draft.restored": ({ base_revision, source_revision }) =>
+			new AutomationDraftRestored({ base_revision, source_revision, definition: null }),
 	},
 }) {}
 

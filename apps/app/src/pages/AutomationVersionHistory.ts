@@ -27,6 +27,11 @@ const WorkflowMap = Component.lazy("AutomationWorkflowPreviewMap", () =>
 const WorkflowYaml = Component.lazy("AutomationVersionYaml", () =>
 	import("./AutomationVersionYaml.ts").then(({ AutomationVersionYaml }) => AutomationVersionYaml),
 )
+const RestoreDraft = Component.lazy("AutomationVersionRestore", () =>
+	import("./AutomationVersionRestore.ts").then(
+		({ AutomationVersionRestore }) => AutomationVersionRestore,
+	),
+)
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg, minWidth: 0 },
@@ -116,6 +121,7 @@ const Message = UiSchema.TaggedEnum({
 	Toggle: { panel: Schema.Literals(["map", "yaml"]), open: Schema.Boolean },
 	Link: { href: Schema.String },
 	Retry: {},
+	Restore: {},
 })
 
 class ReadVersion extends Query.Service<ReadVersion>()("dashboard/ReadAutomationVersion", {
@@ -177,6 +183,7 @@ export const AutomationVersion = Html.component({
 		selected: Schema.NullOr(Schema.String),
 		map: Schema.Boolean,
 		yaml: Schema.Boolean,
+		restoreDraft: Schema.Boolean,
 	}),
 	message: Message,
 	restore: false,
@@ -185,7 +192,7 @@ export const AutomationVersion = Html.component({
 	},
 })
 	.make({
-		init: () => ({ selected: null, map: false, yaml: false }),
+		init: () => ({ selected: null, map: false, yaml: false, restoreDraft: false }),
 		head: ({ queries }) => {
 			const version = valueOf(queries.version)
 			return version === undefined
@@ -196,12 +203,13 @@ export const AutomationVersion = Html.component({
 			Select: ($, { node }) => $.evolve({ selected: node }),
 			Toggle: ($, { panel, open }) => $.evolve({ [panel]: open }),
 			Link: ($, { href }) => $.run(Navigate.make({ href })),
+			Restore: ($) => $.evolve({ restoreDraft: true }),
 			Retry: ($) => {
 				const key = versionKey($.props)
 				return key === undefined ? $.model : $.run(ReloadVersion.make(key))
 			},
 		},
-		view: (h, { selected, map, yaml }) => {
+		view: (h, { selected, map, yaml, restoreDraft }) => {
 			const { id, from, page, runs, run } = h.props
 			const runNumber = run === undefined ? undefined : readAutomationRunNumber(run)
 			const filter = readRunHistoryFilter(runs)
@@ -260,6 +268,18 @@ export const AutomationVersion = Html.component({
 						: version === undefined
 							? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("Loading version…")
 							: [
+									restoreDraft
+										? RestoreDraft(h, {
+												props: {
+													id,
+													source: version.revision,
+													draftHref: links.draft(filter, page),
+												},
+												fallback: () => h.p.attr("role", "status").children("Checking draft…"),
+											})
+										: Button(h, { size: "sm", variant: "outline" })
+												.on("click", Message.Restore())
+												.children("Restore as draft"),
 									h.section
 										.attrs({ "aria-label": "Saved workflow steps", ...sx(styles.steps) })
 										.children(

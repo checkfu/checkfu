@@ -16,6 +16,7 @@ import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import {
 	AutomationDraft,
+	AutomationDraftRestored,
 	AutomationDraftSaved,
 	SealAutomationDraft,
 } from "../src/Automation/AutomationDraft.aggregate.ts"
@@ -40,6 +41,10 @@ import {
 	PublishAutomationDraftWithEnvironmentDecision,
 } from "../src/Automation/PublishAutomationDraft.decision.ts"
 import {
+	RestoreAutomationDraft,
+	RestoreAutomationDraftDecision,
+} from "../src/Automation/RestoreAutomationDraft.decision.ts"
+import {
 	SaveAutomationDraft,
 	SaveAutomationDraftDecision,
 } from "../src/Automation/SaveAutomationDraft.decision.ts"
@@ -54,11 +59,12 @@ import { WorkspaceId } from "../src/Workspaces/WorkspaceTypes.ts"
 class DraftSaveHistory extends Domain.View("DraftSaveHistory", {
 	from: [AutomationDraft],
 	key: AutomationDraft,
-	events: [AutomationDraftSaved],
+	events: [AutomationDraftSaved, AutomationDraftRestored],
 	state: Schema.Array(Schema.NullOr(AutomationDraftDefinition)),
 	initial: [],
 	evolve: {
 		"automation_draft.saved": (history, event) => [...history, event.definition],
+		"automation_draft.restored": (history, event) => [...history, event.definition],
 	},
 }) {}
 
@@ -69,6 +75,7 @@ class AutomationDrafts extends Domain.Model("AutomationDrafts", {
 	decisions: [
 		CreateAgentDecision,
 		SaveAutomationDraftDecision,
+		RestoreAutomationDraftDecision,
 		DiscardAutomationDraftDecision,
 		PublishAutomationDraftDecision,
 		PublishAutomationDraftWithAgentDecision,
@@ -328,6 +335,75 @@ it.effect("allows one concurrent draft save at a given revision", () => {
 			definition: firstWon ? first.definition : second.definition,
 		})
 		expect((yield* automations.get(automation_id)).revision).toBe(1)
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(AutomationDrafts.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
+	)
+})
+
+it.live("fences concurrent restores and erases the retained draft definition", () => {
+	const platform = InMemory.make()
+	return Effect.gen(function* () {
+		const automations = yield* Automation
+		const drafts = yield* AutomationDraft
+		const updates = yield* UpdateAutomationWithoutDefaultsDecision
+		const restores = yield* RestoreAutomationDraftDecision
+		const saves = yield* SaveAutomationDraftDecision
+		const history = yield* DraftSaveHistory
+		const erase = yield* makeEraseAutomationDraft
+		yield* automations.send(create)
+		yield* updates.send(
+			new UpdateAutomationWithoutDefaults({
+				automation_id,
+				expected_revision: 1,
+				...definition,
+				name: "Updated live workflow",
+				content_changed: true,
+				clear_agent: false,
+				clear_environment: false,
+			}),
+		)
+		const restored = {
+			automation_id,
+			workspace_id: owner,
+			expected_revision: 0,
+			base_revision: 2,
+			source_revision: 1,
+			definition: modelFree("Earlier private workflow", "original"),
+		}
+		const denied = yield* Effect.flip(
+			restores.send(new RestoreAutomationDraft({ ...restored, workspace_id: stranger })),
+		)
+		expect(denied._tag).toBe("AutomationNotFound")
+		const races = yield* Effect.forEach(
+			[restored, restored],
+			(input) => Effect.result(restores.send(new RestoreAutomationDraft(input))),
+			{ concurrency: "unbounded" },
+		)
+		expect(races.filter(Result.isSuccess)).toHaveLength(1)
+		expect(races.filter(Result.isFailure).map((result) => result.failure._tag)).toEqual([
+			"AutomationDraftRevisionConflict",
+		])
+		const edited = save(1, 2, "Edited restored workflow")
+		const saved = yield* saves.send(edited)
+		const ref = AutomationDraft.ref(automation_id)
+		const commit = saved.commits.find(({ stream }) => stream === `AutomationDraft/${automation_id}`)
+		assert.ok(commit)
+		expect(Option.getOrNull(yield* history.get(ref, { atLeast: commit }))).toEqual([
+			restored.definition,
+			edited.definition,
+		])
+		expect(yield* drafts.get(automation_id)).toEqual({
+			status: "saved",
+			revision: 2,
+			base_revision: 2,
+			source_revision: 1,
+			definition: edited.definition,
+		})
+		expect((yield* erase(automation_id, "erase-restored-draft")).changed).toBe(2)
+		expect((yield* history.snapshot(ref)).state).toEqual([null, null])
+		expect(yield* drafts.get(automation_id)).toEqual({ status: "sealed", revision: 3 })
+		expect((yield* automations.get(automation_id)).revision).toBe(2)
 	}).pipe(
 		Effect.scoped,
 		Effect.provide(AutomationDrafts.layer(Layer.empty).pipe(Layer.provide(platform.layer))),

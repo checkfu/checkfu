@@ -1421,6 +1421,13 @@ export const SaveAutomationDraftBody = Schema.Struct({
 })
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
 
+export const RestoreAutomationDraftBody = Schema.Struct({
+	...DraftRevision,
+	base_revision: PositiveInt.annotate({ description: "Current published revision." }),
+	source_revision: PositiveInt.annotate({ description: "Earlier published revision to restore." }),
+})
+export type RestoreAutomationDraftBody = typeof RestoreAutomationDraftBody.Type
+
 const AutomationDraftResource = Schema.Struct({
 	type: Schema.Literal("automation_draft"),
 	automation_id: AutomationId,
@@ -1430,6 +1437,7 @@ const AutomationDraftResource = Schema.Struct({
 		Schema.Struct({
 			status: Schema.Literal("saved"),
 			base_revision: PositiveInt,
+			source_revision: Schema.optionalKey(PositiveInt),
 			definition: AutomationDraftDocument,
 		}),
 	]),
@@ -5082,6 +5090,25 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "discardDraft",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "discardDraft" },
 				"x-checkfu-mcp": { name: "automations_discardDraft", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("restoreDraft", "/v1/automations/:automation_id/draft/restore", {
+			params: automationParams,
+			payload: RestoreAutomationDraftBody,
+			success: AutomationDraftResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Restore a published Automation version as a draft")
+			.annotate(
+				OpenApi.Description,
+				"Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automations",
+				"x-forge-method-name": "restoreDraft",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "restoreDraft" },
+				"x-checkfu-mcp": { name: "automations_restoreDraft", destructive: false },
 			}),
 	)
 	.add(

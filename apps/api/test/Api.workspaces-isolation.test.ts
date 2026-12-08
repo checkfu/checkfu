@@ -530,6 +530,7 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 					["PUT", draftA, { revision: 0, base_revision: 1, definition: definitionB }],
 					["POST", `${draftA}/discard`, { revision: 0 }],
 					["POST", `${draftA}/publish`, { revision: 0 }],
+					["POST", `${draftA}/restore`, { revision: 0, base_revision: 2, source_revision: 1 }],
 				] as const) {
 					expect((yield* call(method, path, payload, headersB)).status).toBe(404)
 				}

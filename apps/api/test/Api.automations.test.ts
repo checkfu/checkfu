@@ -1069,6 +1069,73 @@ it(
 		),
 )
 
+it("restores an earlier published Automation into an empty draft", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const first = {
+				name: "First workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "original result" } },
+			}
+			const second = {
+				name: "Second workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "updated result" } },
+			}
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", first)
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			expect((yield* call(apiFetch, "POST", path, second)).status).toBe(200)
+			const restore = { revision: 0, base_revision: 2, source_revision: 1 }
+			const restored = yield* call(apiFetch, "POST", `${path}/draft/restore`, restore)
+			expect(restored.status, JSON.stringify(restored.body)).toBe(200)
+			expect(restored.body).toMatchObject({
+				revision: 1,
+				draft: { status: "saved", base_revision: 2, source_revision: 1, definition: first },
+			})
+			expect((yield* call(apiFetch, "GET", `${path}/draft`)).body).toEqual(restored.body)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ revision: 2, ...second })
+			const occupied = yield* call(apiFetch, "POST", `${path}/draft/restore`, {
+				...restore,
+				revision: 1,
+			})
+			expect(occupied.status).toBe(409)
+			const receipt = yield* call(apiFetch, "POST", `${path}/draft/publish`, { revision: 1 })
+			expect(receipt.status, JSON.stringify(receipt.body)).toBe(200)
+			expect(receipt.body).toMatchObject({ revision: 3, draft_revision: 2 })
+			const stale = yield* call(apiFetch, "POST", `${path}/draft/restore`, {
+				...restore,
+				revision: 2,
+			})
+			expect(stale.status).toBe(409)
+			const current = yield* call(apiFetch, "POST", `${path}/draft/restore`, {
+				revision: 2,
+				base_revision: 3,
+				source_revision: 3,
+			})
+			expect(current.status).toBe(409)
+			for (const [revision, expected] of [
+				[1, first],
+				[2, second],
+				[3, first],
+			] as const) {
+				const version = yield* call(apiFetch, "GET", `${path}/versions/${revision}`)
+				expect(version.status).toBe(200)
+				expect(version.body).toMatchObject({ revision, ...expected })
+			}
+			expect((yield* call(apiFetch, "POST", `${path}/run`)).status).toBe(201)
+			expect((yield* settledRuns(apiFetch, created.body.id, 1)).body.data).toMatchObject([
+				{
+					automation_revision: 3,
+					status: "succeeded",
+					result: "original result",
+					session_id: null,
+				},
+			])
+		}),
+	),
+)
+
 it("publishes a draft with both pinned default resources", { timeout: 30_000 }, () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

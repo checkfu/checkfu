@@ -7813,6 +7813,63 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automations_restoreDraft",
+		title: "Restore a published Automation version as a draft",
+		description:
+			"Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live.",
+		method: "POST",
+		path: "/v1/automations/{automation_id}/draft/restore",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Automation ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						revision: {
+							type: "integer",
+							minimum: 0,
+							maximum: 9007199254740991,
+							description: "Current draft revision. Use zero for a new draft.",
+						},
+						base_revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 9007199254740991,
+							description: "Current published revision.",
+						},
+						source_revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 9007199254740991,
+							description: "Earlier published revision to restore.",
+						},
+					},
+					required: ["revision", "base_revision", "source_revision"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automations_retrieveDraft",
 		title: "Read an Automation draft",
 		description: "Return the draft and its edit revision. An empty draft also has a revision.",

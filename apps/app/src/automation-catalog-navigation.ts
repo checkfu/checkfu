@@ -1,5 +1,10 @@
 import type { RunHistoryStatus } from "./automation-run-filter.ts"
-import { automationPath, automationRunPath, automationVersionPath } from "./automation-run-path.ts"
+import {
+	automationDraftPath,
+	automationPath,
+	automationRunPath,
+	automationVersionPath,
+} from "./automation-run-path.ts"
 import { hrefWith, withAnchor } from "./effect-ui/Navigation.ts"
 import { catalogOrigin } from "./catalog-navigation.ts"
 
@@ -15,6 +20,8 @@ export const automationLinks = (id: string, from: string | undefined) => {
 		catalog: catalog === undefined ? "/automations" : withAnchor(catalog, id),
 		detail: (filter?: RunHistoryStatus, page?: string) =>
 			withCatalog(automationPath(id, filter, page)),
+		draft: (filter?: RunHistoryStatus, page?: string) =>
+			withCatalog(automationDraftPath(id, filter, page)),
 		version: (version: string | number, run?: number, filter?: RunHistoryStatus, page?: string) =>
 			withCatalog(automationVersionPath(id, version, run, filter, page)),
 		run,

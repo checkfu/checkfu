@@ -155,6 +155,7 @@ describe("MCP tool projection", () => {
 			"artifacts_createArtifactLink",
 			"artifacts_createArtifactVersion",
 			"automations_createAutomation",
+			"automations_restoreDraft",
 			"automations_saveDraft",
 			"environments_createEnvironment",
 			"memoryStores_createMemory",

@@ -487,6 +487,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "resetState">,
 		EndpointJsonBody<"automations", "resetState">
 	>
+	readonly "automations.restoreDraft": OperationShape<
+		EndpointParams<"automations", "restoreDraft">,
+		EndpointQuery<"automations", "restoreDraft">,
+		RequestBody<"automations", "restoreDraft">,
+		EndpointSuccess<"automations", "restoreDraft">,
+		EndpointJsonSuccess<"automations", "restoreDraft">,
+		EndpointJsonBody<"automations", "restoreDraft">
+	>
 	readonly "automations.retrieve": OperationShape<
 		EndpointParams<"automations", "get">,
 		EndpointQuery<"automations", "get">,
@@ -4147,6 +4155,51 @@ export class EffectAutomationsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. */
+	restoreDraft(
+		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
+		params: RequestBody<"automations", "restoreDraft">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "restoreDraft">>, CheckfuSdkError>
+	restoreDraft(
+		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
+		params: RequestBody<"automations", "restoreDraft">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "restoreDraft">, CheckfuSdkError>
+	restoreDraft(
+		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
+		params: RequestBody<"automations", "restoreDraft">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "restoreDraft">
+		| WithResponse<EndpointSuccess<"automations", "restoreDraft">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "restoreDraft", { automation_id: automationId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automations.restoreDraft", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automations.restoreDraft",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.restoreDraft({
+									params: pathParams,
+									payload: requestPayload("automations", "restoreDraft", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "automations", endpoint: "restoreDraft" }),
 						),
 					),
 			),
@@ -10837,6 +10890,20 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonResult<"automations", "resetState">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).resetState(automationId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. */
+	restoreDraft(
+		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
+		params: RequestBody<"automations", "restoreDraft">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"automations", "restoreDraft">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationsResource(effectRuntime).restoreDraft(automationId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

@@ -714,6 +714,14 @@ assert.equal(
 	"Ready to publish",
 )
 assert.deepEqual((await draftOf()).draft, { status: "empty" })
+const restored = await run(["automations", "restore-draft", ...childId], {
+	revision: publication.draft_revision,
+	base_revision: publication.revision,
+	source_revision: child.revision,
+})
+assert.equal(restored.draft.source_revision, child.revision)
+assert.equal(restored.draft.definition.nodes.done.result, "Ready")
+await run(["automations", "discard-draft", ...childId], { revision: restored.revision })
 const parent = await run(["automations", "create"], {
 	name: "CLI workflow output",
 	start: "check",
