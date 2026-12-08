@@ -154,6 +154,12 @@ For Messenger, use the Page ID as `identity_id` and the recipient's Page-scoped 
 
 Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation. For a signed callback, each message must match the checked account and conversation. A delivery can contain several messages. Checkfu deduplicates matching messages for one day.
 
+### Bind a conversation identified by signed messages
+
+For WhatsApp, use the business phone number ID as `identity_id` and the sender’s business-scoped user ID as `space`. Use a Vault credential that covers the business number’s Graph API URL and its `/messages` child. Include the Meta app secret as `signing_secret` and a separate `verification_token`. Enter that token and the returned callback URL in the WhatsApp app setup, then subscribe to `messages`.
+
+Checkfu verifies the business number with the Vault credential when you create the binding. A signed individual text message must match both the configured business number and recipient before it enters the Session. The reply uses the same signed conversation and the scoped Vault credential. WhatsApp accepts free-form replies in the customer-service window after an opted-in recipient messages the business. [Webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) · [Business-scoped IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) · [Customer-service window](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows)
+
 ### Bind a custom signed conversation
 
 Create an inbound channel with `type: "custom"`. Set `identity_id` to the account your sender includes in the signed payload, and set `space` to the one private conversation the agent should receive. Use a Vault credential scoped to the HTTPS reply endpoint. The incoming signing secret is separate from the reply credential.
@@ -219,7 +225,7 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 | Model providers           |     12 |        12 |                                                      |
 | Curated MCP servers       |    136 |       136 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    113 |        49 | Vendor SDK and published example checks              |
+| Vendor webhook sources    |    113 |        50 | Vendor SDK and published example checks              |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
 | Webhook subscriptions     |     43 |        16 | Request and response fixtures                        |
 | Polling recipes           |     18 |        18 | Vendor response fixtures                             |
@@ -228,11 +234,11 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 | Credential checks         |    270 |       270 | Request and response fixtures                        |
 | API actions               |    265 |       265 | Request builders                                     |
 | Linked OpenAPI documents  |     68 |        68 | Import metadata                                      |
-| Channels                  |      8 |         5 | Vendor SDK and message examples                      |
+| Channels                  |      8 |         6 | Vendor SDK and message examples                      |
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, grafana, granola, heroku, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
+Published vendor examples cover bitbucket, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, grafana, granola, heroku, hugging-face, incidentio, lemonsqueezy, line, linq, loops, mindee, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel, whatsapp.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}
