@@ -112,7 +112,7 @@ it(
 				api.apiFetch("/v1/inbound_channels", {
 					method: "POST",
 					headers: { "content-type": "application/json" },
-					body: JSON.stringify(payload),
+					body: payload,
 					signal,
 				})
 			const binding = await api.createResource<{ id: string; path: string }>(
@@ -139,8 +139,16 @@ it(
 			expect(await accepted.text()).toBe("1158201444")
 			expect((await verify(example.secret)).status).toBe(404)
 			expect((await verify(verificationToken, true)).status).toBe(404)
-			expect((await create({ ...input, verification_token: example.secret })).status).toBe(400)
-			expect((await create(input)).status).toBe(400)
+			for (const invalid of [input, { ...input, verification_token: example.secret }]) {
+				const response = await create(invalid)
+				expect(response.status).toBe(400)
+				expect(await response.json()).toMatchObject({
+					error: {
+						message:
+							"Provide a separate verification token for a channel that uses query verification.",
+					},
+				})
+			}
 
 			const details = await api.apiFetch(`/v1/inbound_channels/${binding.id}`)
 			expect(details.ok).toBe(true)

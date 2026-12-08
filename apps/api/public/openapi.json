@@ -33904,7 +33904,7 @@
 						}
 					}
 				},
-				"summary": "Bind an agent to a catalog direct-message conversation",
+				"summary": "Bind an agent to a direct-message conversation",
 				"requestBody": {
 					"content": {
 						"application/json": {
@@ -33992,6 +33992,16 @@
 										"writeOnly": true,
 										"x-forge-sensitive": true,
 										"pattern": "^[!-~]{16,512}$"
+									},
+									"options": {
+										"type": "object",
+										"patternProperties": {
+											"^[a-z][a-z0-9_]{0,63}$": {
+												"type": "string",
+												"maxLength": 2048
+											}
+										},
+										"additionalProperties": false
 									},
 									"verification_token": {
 										"type": "string",
