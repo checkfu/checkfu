@@ -213,6 +213,10 @@ const singleActiveId = (query: WorkspaceListing) => {
 }
 const selectedWorkspaceId = (id: string, listing: WorkspaceListing, workflow?: boolean) =>
 	id || (workflow === true ? undefined : singleActiveId(listing))
+const reloadAgent = (id: string, pin: AutomationDraft["agentPin"]) => [
+	RefreshAgent.make({ id }),
+	...(pin?.id === id ? [RefreshAgent.make({ id, version: pin.version })] : []),
+]
 const reloadEnvironment = (environmentId: string) =>
 	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const workspaceOf = (draft: AutomationDraft): Workspace => ({
@@ -530,10 +534,23 @@ export const AutomationForm = Html.component({
 				}),
 			AttachmentSignInRequired: ($, { key }) =>
 				$.evolve({ attachmentRecovery: { key, phase: "sign-in" } }),
-			AttachmentAuthenticated: ($) =>
-				$.evolve({
+			AttachmentAuthenticated: ($) => {
+				const { draft } = $.model
+				const agent = selectedWorkspaceId(draft.agentId, $.queries.agents, draft.workflow)
+				const environment = selectedWorkspaceId(
+					draft.environmentId,
+					$.queries.environments,
+					draft.workflow,
+				)
+				return $.evolve({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "ready"),
-				}),
+				}).run(
+					ReloadWorkspaceItems.make({ kind: "agents" }),
+					ReloadWorkspaceItems.make({ kind: "environments" }),
+					...(agent === undefined ? [] : reloadAgent(agent, draft.agentPin)),
+					...(environment === undefined ? [] : [reloadEnvironment(environment)]),
+				)
+			},
 			DismissAttachmentSignIn: ($) =>
 				$.evolve({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
@@ -568,13 +585,7 @@ export const AutomationForm = Html.component({
 					$.queries.agents,
 					$.model.draft.workflow,
 				)
-				const pin = $.model.draft.agentPin
-				return id === undefined
-					? $.model
-					: $.run(
-							RefreshAgent.make({ id }),
-							...(pin?.id === id ? [RefreshAgent.make({ id, version: pin.version })] : []),
-						)
+				return id === undefined ? $.model : $.run(...reloadAgent(id, $.model.draft.agentPin))
 			},
 			RetryEnvironment: ($) => {
 				const id = selectedWorkspaceId(
