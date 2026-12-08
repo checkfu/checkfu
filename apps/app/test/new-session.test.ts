@@ -2260,42 +2260,53 @@ const openSetup = async () => {
 	return open()
 }
 
-it("keeps both first-session forms during an empty inventory refresh", async () => {
-	const refreshed = Promise.withResolvers<{ body: ReturnType<typeof page> }>()
+it("keeps each first-session setup draft during an empty inventory refresh", async () => {
+	const created = { ...agent, name: "Reading room helper", mcp_servers: [] }
 	const reads = new Set<string>()
-	let holdInventory = false
-	stubApi(({ path }) => {
+	let refresh: Promise<{ body: ReturnType<typeof page> }> | undefined
+	stubApi(({ method, path }) => {
 		const [pathname] = path.split("?")
-		if (holdInventory && (pathname === "/v1/agents" || pathname === "/v1/environments")) {
+		if (method === "POST" && pathname === "/v1/agents") {
+			return { status: 201, body: created }
+		}
+		if (pathname === `/v1/agents/${created.id}`) {
+			return { body: created }
+		}
+		if (refresh !== undefined && (pathname === "/v1/agents" || pathname === "/v1/environments")) {
 			reads.add(pathname)
-			return refreshed.promise
+			return refresh
 		}
 		return { body: page([]) }
 	})
 	const { container, unmount } = await openSetup()
+	const fields = within(container)
+	const editThroughRefresh = async (label: string, value: string) => {
+		const field = await fields.findByRole<HTMLInputElement>("textbox", { name: label })
+		await type(field, value)
+		const pending = Promise.withResolvers<{ body: ReturnType<typeof page> }>()
+		reads.clear()
+		refresh = pending.promise
+		try {
+			await refreshFromVisibility()
+			await vi.waitFor(() => expect(reads).toEqual(new Set(["/v1/agents", "/v1/environments"])))
+			await settle()
+			expect(fields.getByRole("textbox", { name: label })).toBe(field)
+		} finally {
+			refresh = undefined
+			pending.resolve({ body: page([]) })
+		}
+		await settle()
+		expect(fields.getByRole("textbox", { name: label })).toBe(field)
+		expect(field.value).toBe(value)
+	}
 	try {
-		const agent = await within(container).findByRole<HTMLInputElement>("textbox", {
-			name: "Agent name",
-		})
-		const environment = await within(container).findByRole<HTMLInputElement>("textbox", {
-			name: "Environment name",
-		})
-		await type(agent, "Reading room helper")
-		await type(environment, "Reading room workspace")
-
-		holdInventory = true
-		await refreshFromVisibility()
-		await vi.waitFor(() => expect(reads).toEqual(new Set(["/v1/agents", "/v1/environments"])))
-		await settle()
-		expect(within(container).getByRole("textbox", { name: "Agent name" })).toBe(agent)
-		expect(within(container).getByRole("textbox", { name: "Environment name" })).toBe(environment)
-
-		refreshed.resolve({ body: page([]) })
-		await settle()
-		expect(agent.value).toBe("Reading room helper")
-		expect(environment.value).toBe("Reading room workspace")
+		await editThroughRefresh("Agent name", created.name)
+		expect(fields.queryByRole("textbox", { name: "Environment name" })).toBeNull()
+		await type(await fields.findByRole<HTMLInputElement>("textbox", { name: "Model" }), "fixture")
+		await click(button(container, "Create agent"))
+		await editThroughRefresh("Environment name", "Reading room workspace")
+		expect(fields.queryByRole("textbox", { name: "Agent name" })).toBeNull()
 	} finally {
-		refreshed.resolve({ body: page([]) })
 		await unmount()
 	}
 })

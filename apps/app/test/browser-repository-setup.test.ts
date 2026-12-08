@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionContext, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -132,6 +132,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
+								await openSessionContext(evaluate)
 								await checkRepository("sessions", "Start session", expected.url + ".git")
 								const session = await until(
 									async () => (await owner.sessions.list()).data[0],
@@ -153,6 +154,7 @@ it.skipIf(!required && !chrome)(
 								await openSavedSession(session.id)
 								await click("Sessions", "#dashboard-navigation a")
 								await click("New session", "main a")
+								await openSessionContext(evaluate)
 								await click("Repository")
 								const originalRepo = "https://github.com/example/private-notes"
 								const originalToken = "local-fixture-private-repository-token"

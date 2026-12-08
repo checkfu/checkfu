@@ -74,9 +74,6 @@ const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
 	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
 )
-const WorkspaceFileUpload = Component.lazy("WorkspaceFileUpload", () =>
-	import("./WorkspaceFiles.ts").then(({ WorkspaceFileUpload }) => WorkspaceFileUpload),
-)
 const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
 	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
 )
@@ -147,12 +144,13 @@ const styles = stylex.create({
 			[wide]: "repeat(2, minmax(0, 1fr))",
 		},
 	},
-	workspaceResources: {
+	context: {
 		borderTopWidth: 1,
 		borderTopStyle: "solid",
 		borderTopColor: color.border,
-		paddingTop: space.lg,
+		paddingTop: space.md,
 	},
+	contextFields: { display: "grid", gap: space.lg, minWidth: 0, paddingTop: space.md },
 	actions: {
 		position: "sticky",
 		bottom: 0,
@@ -274,6 +272,7 @@ const Model = Schema.Struct({
 	title: Schema.String,
 	spendLimit: Schema.String,
 	optionsOpen: Schema.Boolean,
+	contextOpen: Schema.NullOr(Schema.Boolean),
 	overrides: SessionOverrideDraft,
 	workspace: Workspace,
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
@@ -321,6 +320,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedTitle: { value: Schema.String },
 	ChangedSpendLimit: { value: Schema.String },
 	ToggledOptions: { open: Schema.Boolean },
+	ToggledContext: { open: Schema.Boolean },
 	ChangedOverride: SessionOverrideChange,
 	ReplaceWorkspace: { workspace: Workspace },
 	AddedResource: { kind: AddKind },
@@ -651,9 +651,11 @@ const sessionState = (
 						? { machine_credentials: machine.bindings }
 						: {}),
 				}
-	const pending = model.uploadBlocked || model.sourceMessageStatus === "loading"
 	const startIssue = (): SessionStartIssue | null => {
-		if (pending) {
+		if (model.uploadBlocked) {
+			return "attachment"
+		}
+		if (model.sourceMessageStatus === "loading") {
 			return "checking"
 		}
 		if (taskError !== undefined) {
@@ -806,6 +808,7 @@ const SessionForm = Html.component({
 			title: "",
 			spendLimit: props.reused?.spendLimit ?? "",
 			optionsOpen: false,
+			contextOpen: null,
 			overrides: emptySessionOverrides,
 			workspace: startingWorkspace(props),
 			filePath: null,
@@ -984,6 +987,7 @@ const SessionForm = Html.component({
 			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
 			ChangedSpendLimit: ($, { value }) => $.evolve({ spendLimit: value }),
 			ToggledOptions: ($, { open }) => $.evolve({ optionsOpen: open }),
+			ToggledContext: ($, { open }) => $.evolve({ contextOpen: open }),
 			ChangedOverride: ($, { changes }) =>
 				$.evolve({ overrides: { ...$.model.overrides, ...changes } }),
 			ReplaceWorkspace: ($, { workspace }) => $.evolve({ workspace }),
@@ -1247,15 +1251,22 @@ const SessionForm = Html.component({
 				model.creatingAgent ||
 				model.setupDrafts.agent !== "clean" ||
 				(id === "" && agents.length === 0 && props.agents.loaded && !props.agents.more)
+			const editingEnvironment =
+				model.creatingEnvironment || model.setupDrafts.environment !== "clean"
 			const needsEnvironment =
-				model.creatingEnvironment ||
-				model.setupDrafts.environment !== "clean" ||
+				editingEnvironment ||
 				(environmentIdOf(model, props) === "" &&
 					environments.length === 0 &&
 					props.environments.loaded &&
 					!props.environments.more)
-			const setup =
-				model.inlineSetup !== null || (info.retry === null && (needsAgent || needsEnvironment))
+			const requiredSetup = editingEnvironment
+				? "environment"
+				: needsAgent
+					? "agent"
+					: needsEnvironment && (!props.agents.waiting || id !== "")
+						? "environment"
+						: null
+			const setup = model.inlineSetup ?? (info.retry === null ? requiredSetup : null)
 			const agentError = errorOf(queries.agent) ?? errorOf(queries.owner)
 			const checkingAgent = checking && !ownerGone && agentError === undefined
 			const agentErrorMessage = ownerGone
@@ -1283,6 +1294,12 @@ const SessionForm = Html.component({
 			const workspaceError = selectedError === undefined ? model.error : null
 			const blocked = model.saving
 			const issue = blocked ? null : info.issue
+			const contextOpen =
+				model.contextOpen ??
+				(resources.length > 0 ||
+					servers.length > 0 ||
+					model.workspace.forMachine ||
+					model.workspace.vaultIds.length > 0)
 			const optionsSummary =
 				info.titleError ??
 				info.overrideError ??
@@ -1438,15 +1455,8 @@ const SessionForm = Html.component({
 								: null,
 						),
 				),
-				setup
-					? h.div
-							.attrs(sx(styles.fields))
-							.children(
-								needsAgent || model.inlineSetup === "agent" ? setupChoice("agent") : null,
-								needsEnvironment || model.inlineSetup === "environment"
-									? setupChoice("environment")
-									: null,
-							)
+				setup !== null
+					? setupChoice(setup)
 					: form.on("submit", Message.Submit()).children(
 							h.fieldset
 								.attrs(sx(styles.fields, styles.surface))
@@ -1475,84 +1485,99 @@ const SessionForm = Html.component({
 												props.environments,
 											),
 										),
-									h.div
+									h.details
 										.attrs({
-											id: "session-resources",
-											tabindex: "-1",
-											...sx(styles.workspaceResources),
+											id: "session-context",
+											open: contextOpen ? "" : undefined,
+											...sx(styles.context),
 										})
+										.on("toggle", ({ open }) => Message.ToggledContext({ open }))
 										.children(
-											WorkspaceResources(h, {
-												props: {
-													resources,
-													checks: [...mounts.checks],
-													errors: [...mounts.errors],
-												},
-												onEmit: {
-													Added: Message.AddedResource,
-													Changed: Message.ChangedResource,
-													Removed: Message.RemovedResource,
-													Retry: () => Message.RetryMounts(),
-													OpenMemory: () => Message.OpenMemory(),
-												},
-												fallback: (result) =>
-													h.p
-														.attrs({ role: "status", ...sx(ui.controlHint) })
-														.children(
-															result._tag === "Failure"
-																? "Could not load resources."
-																: "Loading resources…",
-														),
-											}),
-										),
-									WorkspaceFileUpload(h, {
-										props: { mode: "attachment", attachmentRecovery: model.attachmentRecovery },
-										onEmit: {
-											Uploaded: ({ id }) => Message.FileSelected({ id }),
-											Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),
-											SignInRequired: Message.AttachmentSignInRequired,
-										},
-									}),
-									Button(h, { size: "sm", variant: "outline" })
-										.ref(SavedFilesTrigger)
-										.attr("aria-expanded", model.choosingFile ? "true" : "false")
-										.on("click", Message.ToggleFiles())
-										.children(model.choosingFile ? "Close saved Files" : "Choose a saved File"),
-									model.choosingFile
-										? WorkspaceSavedFiles(h, {
-												props: {
-													excluded: resources.flatMap((row) =>
-														row.type === "file" ? [row.fileId] : [],
+											h.summary
+												.attrs(sx(styles.options))
+												.children(
+													"Resources and credentials",
+													contextOpen || resources.length === 0
+														? null
+														: h.span
+																.attrs(sx(ui.hint))
+																.children(
+																	` · ${resources.length} ${resources.length === 1 ? "resource" : "resources"}`,
+																),
+												),
+											h.div.attrs(sx(styles.contextFields)).children(
+												WorkspaceResources(h, {
+													props: {
+														resources,
+														checks: [...mounts.checks],
+														errors: [...mounts.errors],
+														attachmentRecovery: model.attachmentRecovery,
+													},
+													onEmit: {
+														Added: Message.AddedResource,
+														Changed: Message.ChangedResource,
+														Removed: Message.RemovedResource,
+														Retry: () => Message.RetryMounts(),
+														OpenMemory: () => Message.OpenMemory(),
+														Uploaded: ({ id }) => Message.FileSelected({ id }),
+														UploadBlocked: Message.UploadBlocked,
+														SignInRequired: Message.AttachmentSignInRequired,
+													},
+													fallback: (result) =>
+														h.p
+															.attrs({ role: "status", ...sx(ui.controlHint) })
+															.children(
+																result._tag === "Failure"
+																	? "Could not load resources."
+																	: "Loading resources…",
+															),
+												}),
+												Button(h, { size: "sm", variant: "outline" })
+													.ref(SavedFilesTrigger)
+													.attr("aria-expanded", model.choosingFile ? "true" : "false")
+													.on("click", Message.ToggleFiles())
+													.children(
+														model.choosingFile ? "Close saved Files" : "Choose a saved File",
 													),
-												},
-												onEmit: {
-													Picked: ({ id }) => Message.FileSelected({ id, fromPicker: true }),
-												},
-											})
-										: null,
-									WorkspaceCredentialFields(
-										h,
-										model.workspace,
-										servers,
-										current?.replies_only ? null : current?.tools,
-										{
-											items: (vaults?.items ?? []).filter(({ archived }) => !archived),
-											waiting: queries.vaults.waiting,
-											more: vaults !== undefined && vaults.more._tag !== "End",
-											error: errorOf(queries.vaults)?.message,
-											moreError:
-												vaults?.more._tag === "Failed" ? vaults.more.error.message : undefined,
-										},
-										credentials,
-										checkingCredentials,
-										{
-											change: (workspace) => Message.ReplaceWorkspace({ workspace }),
-											retry: Message.RetryCredentials(),
-											retryVaults: Message.RetryVaults(),
-											moreVaults: Message.MoreVaults(),
-										},
-										selectedError,
-									).attrs({ id: "session-credentials", tabindex: "-1" }),
+												model.choosingFile
+													? WorkspaceSavedFiles(h, {
+															props: {
+																excluded: resources.flatMap((row) =>
+																	row.type === "file" ? [row.fileId] : [],
+																),
+															},
+															onEmit: {
+																Picked: ({ id }) => Message.FileSelected({ id, fromPicker: true }),
+															},
+														})
+													: null,
+												WorkspaceCredentialFields(
+													h,
+													model.workspace,
+													servers,
+													current?.replies_only ? null : current?.tools,
+													{
+														items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+														waiting: queries.vaults.waiting,
+														more: vaults !== undefined && vaults.more._tag !== "End",
+														error: errorOf(queries.vaults)?.message,
+														moreError:
+															vaults?.more._tag === "Failed"
+																? vaults.more.error.message
+																: undefined,
+													},
+													credentials,
+													checkingCredentials,
+													{
+														change: (workspace) => Message.ReplaceWorkspace({ workspace }),
+														retry: Message.RetryCredentials(),
+														retryVaults: Message.RetryVaults(),
+														moreVaults: Message.MoreVaults(),
+													},
+													selectedError,
+												).attrs({ id: "session-credentials", tabindex: "-1" }),
+											),
+										),
 									workspaceError !== null ||
 										info.credentialProblem.gone ||
 										info.credentialProblem.failed ||

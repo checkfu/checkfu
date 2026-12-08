@@ -3,7 +3,7 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionContext, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -116,6 +116,7 @@ it.skipIf(!required && !chrome)(
 
 								await send("Page.navigate", { url: origin + "/sessions/new" })
 								await fill("#session-task", "Review the reading list.")
+								await openSessionContext(evaluate)
 								await click("Skill")
 								expect(
 									await evaluate<boolean>(

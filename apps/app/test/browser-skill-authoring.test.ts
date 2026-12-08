@@ -5,6 +5,7 @@ import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import {
 	enterDashboardKey,
+	openSessionContext,
 	reserveVerticalScrollGutter,
 	until,
 	withChrome,
@@ -250,6 +251,7 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await page.click("Sign in")
 								await page.fill("#session-task", task)
+								await openSessionContext(browser.evaluate)
 								await page.click("Skill")
 								const link = "Create a skill (new tab)"
 								const href = await page.link(link)

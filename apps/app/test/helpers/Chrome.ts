@@ -303,18 +303,24 @@ export const goBackWithHeldRestore = async (evaluate: ChromeTab["evaluate"]) => 
 	}
 }
 
-export const openSessionOptions = (evaluate: ChromeTab["evaluate"]) =>
+const openSessionDisclosure = (evaluate: ChromeTab["evaluate"], id: string, label: string) =>
 	until(
 		() =>
 			evaluate<boolean>(`(() => {
-				const details = document.querySelector("#session-options")
+				const details = document.getElementById(${JSON.stringify(id)})
 				const summary = details?.querySelector("summary")
 				if (!summary) return false
 				if (!details.open) summary.click()
-				return true
+				return details.open
 			})()`),
-		"the Session options",
+		label,
 	)
+
+export const openSessionOptions = (evaluate: ChromeTab["evaluate"]) =>
+	openSessionDisclosure(evaluate, "session-options", "the Session options")
+
+export const openSessionContext = (evaluate: ChromeTab["evaluate"]) =>
+	openSessionDisclosure(evaluate, "session-context", "the Session resources and credentials")
 
 interface DebugPage {
 	readonly type: string

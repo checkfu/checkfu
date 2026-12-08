@@ -26,6 +26,7 @@ const startHints: Record<SessionStartIssue, string> = {
 	environment: "Choose an environment",
 	task: "Review the task",
 	options: "Review Session options",
+	attachment: "Review attachment",
 	resources: "Review attached resources",
 	credentials: "Review credentials",
 	checking: "Checking Session setup…",
@@ -35,6 +36,7 @@ const startTargets = {
 	environment: "#workspace-environment",
 	task: "#session-task",
 	options: "#session-options-trigger",
+	attachment: "#session-attachment",
 	resources: "#session-resources",
 	credentials: "#session-credentials",
 }
@@ -47,11 +49,9 @@ const ReviewStartIssue = Mount.make(
 			Stream.runForEach(() =>
 				Effect.sync(() => {
 					const field = button.closest("[data-session-draft]")?.querySelector<HTMLElement>(target)
-					if (target === startTargets.options) {
-						const options = field?.closest("details")
-						if (options !== null && options !== undefined) {
-							options.open = true
-						}
+					const disclosure = field?.closest("details")
+					if (disclosure !== null && disclosure !== undefined) {
+						disclosure.open = true
 					}
 					field?.focus()
 				}),

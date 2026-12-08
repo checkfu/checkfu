@@ -10,7 +10,7 @@ import type { CodingDriver } from "../../api/test/workerd/CodingJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
 import type { SavedOutputs } from "../../api/test/workerd/PiSessionStack.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openSessionContext, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -123,6 +123,7 @@ it.skipIf(!required && !chrome)(
 						}
 						const driver: CodingDriver = {
 							upload: async (filename, bytes) => {
+								await openSessionContext(evaluate)
 								const path = join(directory, filename)
 								await writeFile(path, bytes)
 								const before = new Set(
@@ -404,6 +405,9 @@ it.skipIf(!required && !chrome)(
 							create: async (resources) => {
 								await navigateNew()
 								await contains("New session")
+								if (resources.length > 0) {
+									await openSessionContext(evaluate)
+								}
 								for (const resource of resources) {
 									await click(resource.type === "artifact" ? "Artifact files" : "Skill")
 									const label = resource.type === "artifact" ? "Artifact" : "Skill"
