@@ -144,6 +144,12 @@ Give the bot the `files:read` scope to include images shared in the bound conver
 
 Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <id>` or `checkfu inbound-channels revoke --channel-id <id>`. Revoking the binding or replacing its bot credential stops new messages and replies through that binding.
 
+### Bind a private conversation with a shared callback secret
+
+If the catalog defines a private conversation check, provide the bot's `identity_id` and the private conversation ID as `space`. Omit the application and team fields. Checkfu checks both IDs with the selected Vault credential before creating the endpoint. Set the returned callback URL and the supplied secret using the channel's webhook setup instructions.
+
+Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.

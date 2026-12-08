@@ -5582,6 +5582,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "identityId",
+			flagName: "identity-id",
+			wireName: "identity_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "space",
 			flagName: "space",
 			wireName: "space",
@@ -5641,6 +5649,11 @@ const inboundChannelsCreateCommand = CommandMake(
 		teamId: FlagString("team-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Body field team_id"),
+			FlagOptional,
+		),
+		identityId: FlagString("identity-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The credential identity used to bind a private conversation."),
 			FlagOptional,
 		),
 		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),

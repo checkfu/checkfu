@@ -3,8 +3,11 @@ import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {
 	channelCredentialCheckRequest,
+	channelPrivateConversationChecks,
 	channelReplyRequest,
 	readChannelCredentialCheck,
+	readChannelPrivateConversation,
+	readChannelPrivateIdentity,
 	readChannelReply,
 } from "@checkfu/integrations/channel-messages"
 import type { ChannelAddress } from "@checkfu/integrations/channel-messages"
@@ -130,6 +133,47 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				return null
 			}
 			return { installation, authorization }
+		}),
+		checkPrivate: Effect.fnUntraced(function* (
+			scope: Scope,
+			source: string,
+			target: { readonly identity: string; readonly space: string },
+			callId: string,
+		) {
+			const requests = channelPrivateConversationChecks(source, target.space)
+			if (requests === null) {
+				return null
+			}
+			const current = yield* revision(scope)
+			if (current.state !== "held") {
+				return null
+			}
+			const bound = { ...scope, authorization: current.authorization }
+			const identityResponse = yield* send(bound, requests.identity, `${callId}:identity`)
+			if (identityResponse === null) {
+				return null
+			}
+			const identity = yield* Effect.promise(() =>
+				readChannelPrivateIdentity(source, identityResponse),
+			)
+			if (identity !== target.identity) {
+				return null
+			}
+			const conversationResponse = yield* send(
+				bound,
+				requests.conversation,
+				`${callId}:conversation`,
+			)
+			if (conversationResponse === null) {
+				return null
+			}
+			const conversation = yield* Effect.promise(() =>
+				readChannelPrivateConversation(source, conversationResponse),
+			)
+			if (conversation !== target.space || (yield* active(bound)) !== "active") {
+				return null
+			}
+			return { identity, authorization: bound.authorization }
 		}),
 		active,
 		file: Effect.fnUntraced(function* (

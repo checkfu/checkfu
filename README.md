@@ -19,25 +19,25 @@ These counts come from the Integrations snapshot installed by this Checkfu check
 <!-- catalog-coverage:start -->
 | Surface | Listed | Supported | Evidence |
 | --- | ---: | ---: | --- |
-| Ranked definitions | 500 | 293 | 207 remaining |
-| Curated services | 285 | — | Vendor sources in definitions |
+| Ranked definitions | 500 | 310 | 190 remaining |
+| Curated services | 302 | — | Vendor sources in definitions |
 | Model providers | 12 | 12 |  |
-| Curated MCP servers | 130 | 130 |  |
+| Curated MCP servers | 133 | 133 |  |
 | Indexed MCP servers | 1494 | 1474 | Credential-free probes |
-| Vendor webhook sources | 107 | 30 | Vendor SDK and published example checks |
+| Vendor webhook sources | 107 | 35 | Vendor SDK and published example checks |
 | Standard Webhooks | 1 | 1 | Reference implementation check |
 | Webhook subscriptions | 40 | 9 | Request and response fixtures |
 | Polling recipes | 18 | 18 | Vendor response fixtures |
 | Polling services | 10 | 10 | Distinct services with a recipe |
-| Services with an API base | 237 | 237 |  |
-| Credential checks | 229 | 229 | Request and response fixtures |
-| API actions | 222 | 222 | Request builders |
+| Services with an API base | 254 | 254 |  |
+| Credential checks | 246 | 246 | Request and response fixtures |
+| API actions | 238 | 238 | Request builders |
 | Linked OpenAPI documents | 68 | 68 | Import metadata |
 | Channels | 8 | 3 | Vendor SDK and message examples |
 | Guided custom surfaces | 4 | 4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Published vendor examples cover bitbucket, checkr, customer-io, discourse, elevenlabs, exa, grafana, hugging-face, loops, mindee, razorpay, slack, smartlead, square, telegram, toggl-track, twilio, typeform.
+Published vendor examples cover bitbucket, checkr, circleci, customer-io, discourse, docusign, elevenlabs, exa, grafana, hugging-face, lemonsqueezy, loops, mindee, razorpay, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel.
 Sources awaiting vendor evidence include notion.
 <!-- catalog-coverage:end -->
 

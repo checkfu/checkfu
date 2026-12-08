@@ -235,13 +235,21 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (created === "invalid_credential") {
 							return yield* reject(
 								400,
-								"Choose a bot credential for the specified team in this workspace.",
+								input.identity_id === undefined
+									? "Choose a bot credential for the specified team in this workspace."
+									: "Choose a bot credential for the specified private conversation in this workspace.",
 							)
 						}
 						if (created === "unsupported_channel") {
 							return yield* reject(
 								400,
 								"This catalog channel does not support direct-message binding.",
+							)
+						}
+						if (created === "invalid_coordinates") {
+							return yield* reject(
+								400,
+								"Choose either an application and team or a private conversation identity.",
 							)
 						}
 						return created === null
