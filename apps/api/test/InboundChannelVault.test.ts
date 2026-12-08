@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest"
+import type { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { credentialRefused, staticCredential } from "../src/Connection/CredentialResolver.ts"
@@ -144,4 +145,85 @@ it.effect("checks a private conversation against one held credential revision", 
 		expect(yield* channel.checkPrivate(scope, "telegram", target, "revoked")).toBeNull()
 		expect(captured).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
 	}),
+)
+
+it.effect(
+	"requires both the account receipt and the scoped reply address for a signed conversation",
+	() =>
+		Effect.gen(function* () {
+			const scope = {
+				workspaceId: "workspace-a",
+				credential: { vault_id: "vault-a", credential_id: "bot" },
+			}
+			const target = { identity: "106540352242922", space: "US.13491208655302741918" }
+			const api = `https://graph.facebook.com/v27.0/${target.identity}`
+			const captured: Array<string> = []
+			let responseId = target.identity
+			let replyAllowed = false
+			let authorization = "fixture-revision"
+			let rotateAfterIdentity = false
+			let replaceReplyScopeBeforeRevision = false
+			const channel = makeInboundChannelVault({
+				hasCredential: (workspace, _, destination) =>
+					Effect.succeed(
+						workspace === scope.workspaceId &&
+							(destination === undefined || (replyAllowed && destination === api + "/messages")),
+					),
+				authorization: () =>
+					Effect.sync(() => {
+						if (replaceReplyScopeBeforeRevision) {
+							replyAllowed = false
+							authorization = "lookup-only"
+						}
+						return authorization
+					}),
+				send: (_, request, _callId, revision) =>
+					Effect.sync(() => {
+						expect(revision).toBe(authorization)
+						expect(request.method).toBe("GET")
+						expect(request.headers).toEqual([])
+						captured.push(request.url)
+						if (rotateAfterIdentity) {
+							authorization = "rotated"
+						}
+						return {
+							ok: true,
+							status: 200,
+							content_type: "application/json",
+							location: null,
+							body: JSON.stringify({ id: responseId }),
+						} satisfies ApiAnswer
+					}),
+				file: () => Effect.die(new Error("Unexpected attachment in identity fixture.")),
+			})
+			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "denied-reply")).toBeNull()
+			expect(captured).toEqual([])
+			replyAllowed = true
+			expect(
+				yield* channel.checkPrivate(
+					{ ...scope, workspaceId: "other" },
+					"whatsapp",
+					target,
+					"wrong-workspace",
+				),
+			).toBeNull()
+			expect(captured).toEqual([])
+			responseId = "106540352242921"
+			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "wrong-account")).toBeNull()
+			expect(captured.splice(0)).toEqual([api])
+			responseId = target.identity
+			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "setup")).toEqual({
+				identity: target.identity,
+				authorization,
+			})
+			expect(captured.splice(0)).toEqual([api])
+			replaceReplyScopeBeforeRevision = true
+			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "lookup-only")).toBeNull()
+			expect(captured.splice(0)).toEqual([api])
+			replaceReplyScopeBeforeRevision = false
+			replyAllowed = true
+			rotateAfterIdentity = true
+			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "rotation")).toBeNull()
+			expect(captured).toEqual([api])
+		}),
 )

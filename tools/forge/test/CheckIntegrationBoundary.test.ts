@@ -51,3 +51,16 @@ it("keeps catalog channel IDs out of generic channel admission", () => {
 	).toHaveLength(1)
 	expect(integrationLiteralViolations("packages/sdk/src/Api.ts", source, new Set())).toHaveLength(1)
 })
+
+it("allows the shared signature proof tag and still catches the literal header", () => {
+	const source = [
+		'const proof = encrypted ? selectedProof : "signature";',
+		'if (proof === "signature" && event.proof !== "signature") throw error;',
+		'const signatureHeader = "signature";',
+		'const signed = headers.get("Signature");',
+	].join("\n")
+	expect(integrationLiteralViolations("apps/api/src/Example.ts", source, new Set())).toEqual([
+		"apps/api/src/Example.ts:3: import the integration fact from @checkfu/integrations (signature)",
+		"apps/api/src/Example.ts:4: import the integration fact from @checkfu/integrations (Signature)",
+	])
+})

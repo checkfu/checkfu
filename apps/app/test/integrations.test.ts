@@ -134,19 +134,37 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 	}
 })
 
-it("creates a catalog-signed endpoint and imports the vendor secret", async () => {
+const catalogEndpoints = [
+	{
+		name: "Typeform",
+		source: "typeform",
+		event: "form_response",
+		account: "form-Native123",
+		registration: /api\.typeform\.com/u,
+	},
+	{
+		name: "GoTo Webinar",
+		source: "goto-webinar",
+		event: "registrant.joined",
+		account: "9223372036854775807",
+		registration: undefined,
+	},
+]
+
+it.each(catalogEndpoints)("creates a $name endpoint and imports its secret", async (fixture) => {
+	const { name, source, event, account, registration } = fixture
 	const base = "/v1/inbound_bindings"
 	const id = "inb_000000000000000000000019"
 	const automation = "aut_000000000000000000000019"
-	const secret = "typeform-signing-secret-fixture"
+	const secret = "catalog-signing-secret-fixture"
 	const endpoint = {
 		id,
 		path: `/v1/incoming/${id}`,
 		automation_id: automation,
 		type: "webhook",
-		catalog_source: "typeform",
-		event: "form_response",
-		source_account: "form-Native123",
+		catalog_source: source,
+		event,
+		source_account: account,
 		metadata: {},
 		created_at: null,
 		updated_at: null,
@@ -175,9 +193,9 @@ it("creates a catalog-signed endpoint and imports the vendor secret", async () =
 		}
 		return { body: { data: [], next_page: null } }
 	})
-	const view = await mountRoute("/integrations?source=typeform")
+	const view = await mountRoute(`/integrations?source=${source}`)
 	try {
-		await view.findByText("Typeform")
+		await view.findByText(name)
 		const form = view.container.querySelector("form")
 		if (form === null) {
 			throw new Error("Expected catalog endpoint setup.")
@@ -192,16 +210,18 @@ it("creates a catalog-signed endpoint and imports the vendor secret", async () =
 				path: base,
 				body: {
 					type: "webhook",
-					catalog_source: "typeform",
+					catalog_source: source,
 					automation_id: automation,
 					event: endpoint.event,
 					source_account: endpoint.source_account,
 				},
 			}),
 		)
-		await view.findByRole("heading", { name: "Typeform endpoint created" })
-		await view.findByText(/api\.typeform\.com/u)
-		await view.findByLabelText("Typeform signing secret")
+		await view.findByRole("heading", { name: `${name} endpoint created` })
+		if (registration !== undefined) {
+			await view.findByText(registration)
+		}
+		await view.findByLabelText(`${name} signing secret`)
 		const password = view.container.querySelector<HTMLInputElement>('input[name="signing_secret"]')
 		await type(password, secret)
 		await submit(password?.closest("form") ?? null)

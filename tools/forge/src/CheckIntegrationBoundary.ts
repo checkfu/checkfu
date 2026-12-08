@@ -9,6 +9,7 @@ import type { ProviderDefinition } from "@checkfu/integrations/providers"
 import * as Schema from "effect/Schema"
 import { allWebhookHeaders, webhookHeaders } from "@checkfu/integrations/webhooks"
 import { parseSync, Visitor } from "oxc-parser"
+import type { Node } from "oxc-parser"
 import { listSourceFilesUnder, REPO_ROOT } from "./CheckDirectives.ts"
 
 const sourceTree = /^(?:apps|packages)\/[^/]+\/src\//u
@@ -107,11 +108,25 @@ export function integrationLiteralViolations(
 		}
 	}
 	const cliFlags = new Set<number>()
+	// The parsed proof tag can share a word with a raw catalog header.
+	const proofTags = new Set<number>()
+	const markSignatureProof = (reference: Node, literal: Node) => {
+		const property =
+			reference.type === "MemberExpression" && !reference.computed ? reference.property : reference
+		if (
+			property.type === "Identifier" &&
+			property.name === "proof" &&
+			literal.type === "Literal" &&
+			literal.value === "signature"
+		) {
+			proofTags.add(literal.start)
+		}
+	}
 	const record = (value: string, start: number) => {
 		const host = endpointHost(value) ?? (standaloneHost.test(value) ? value.toLowerCase() : "")
 		const forbidden =
 			hosts.has(host) ||
-			webhookNames.has(value.toLowerCase()) ||
+			(webhookNames.has(value.toLowerCase()) && !proofTags.has(start)) ||
 			(catalogChannelHosts.test(file) && catalogChannelIds.has(value.toLowerCase()))
 		if (forbidden && !cliFlags.has(start) && !allowed.delete(value)) {
 			const line = source.slice(0, start).split("\n").length
@@ -121,6 +136,17 @@ export function integrationLiteralViolations(
 		}
 	}
 	new Visitor({
+		BinaryExpression(node) {
+			if (node.operator === "===" || node.operator === "!==") {
+				markSignatureProof(node.left, node.right)
+				markSignatureProof(node.right, node.left)
+			}
+		},
+		VariableDeclarator(node) {
+			if (node.init?.type === "ConditionalExpression") {
+				markSignatureProof(node.id, node.init.alternate)
+			}
+		},
 		Property(node) {
 			if (
 				file === cliCommands &&

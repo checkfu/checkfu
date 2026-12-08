@@ -511,6 +511,19 @@ it.skipIf(!required && !chrome)(
 					)
 					await click("Endpoint setup", "a")
 					await browse()
+					await find("Triggers", "goto webinar")
+					await click("Add GoTo Webinar endpoint")
+					await selected("#incoming-event", "registrant.joined")
+					const organizer = 'input[name="source_account"]'
+					await fill(organizer, "9223372036854775807")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector(${JSON.stringify(organizer)})?.value === "9223372036854775807"`,
+							),
+						"the signed account identifier entered as text",
+					)
+					await browse()
 					await find("Channels", "discord")
 					await click("Add Discord endpoint")
 					await selected("#incoming-source", "discord")

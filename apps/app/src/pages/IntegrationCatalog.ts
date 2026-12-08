@@ -144,7 +144,9 @@ function setupAction(
 	if (
 		(surface === "webhook" &&
 			id !== "discord" &&
-			(isSource(id) || capability.manualSetup === true)) ||
+			(isSource(id) ||
+				capability.manualSetup === true ||
+				capability.manualSetupWithHostTimestamp === true)) ||
 		(surface === "channel" && id === "discord")
 	) {
 		return {

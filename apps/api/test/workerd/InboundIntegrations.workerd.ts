@@ -320,7 +320,7 @@ it(
 )
 
 it(
-	"fires once from a catalog-signed Typeform delivery for the pinned account",
+	"fires catalog webhooks only for the signed account and within the configured freshness window",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const provider = await startFakeOpenAIResponsesServer(() => ({
@@ -331,7 +331,17 @@ it(
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startInbound(provider.baseUrl, provider.baseUrl, signal)
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				oauthProviderUrl: provider.baseUrl,
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
+					stack: "CatalogPollingFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
 			const { baseUrl } = worker
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
@@ -408,6 +418,62 @@ it(
 			expect(provider.requests).toHaveLength(1)
 			expect((await api.apiFetch(endpoint, { method: "DELETE", signal })).status).toBe(200)
 			expect((await deliver("fixture-form")).status).toBe(404)
+
+			const owner = "9223372036854775807"
+			const neighboringOwner = "9223372036854775806"
+			const timedInput = {
+				type: "webhook",
+				catalog_source: "goto-webinar",
+				event: "registrant.joined",
+				automation_id: automation.id,
+			}
+			const timedPath = "/v1/inbound_bindings"
+			expect(
+				(await api.apiFetch(timedPath, { method: "POST", body: timedInput, signal })).status,
+			).toBe(400)
+			const timedBinding = await api.createResource<{ id: string; path: string }>(timedPath, {
+				...timedInput,
+				source_account: owner,
+			})
+			expect(
+				(
+					await api.apiFetch(`${timedPath}/${timedBinding.id}/signing_secret`, {
+						method: "PUT",
+						body: { signing_secret: secret },
+						signal,
+					})
+				).status,
+			).toBe(200)
+			const deliverTimed = (organizer: string, offset = 0) => {
+				const timestamp = String(Date.now() + offset)
+				const signed = `{"eventName":"registrant.joined","eventKey":"timed-event","webinarCreatorKey":${organizer}}`
+				const signature = createHmac("sha256", secret)
+					.update(timestamp + ":" + signed)
+					.digest("base64")
+				return fetch(baseUrl + timedBinding.path, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"x-webhook-signature-timestamp": timestamp,
+						"x-webhook-signature": signature,
+					},
+					body: signed,
+					signal,
+				})
+			}
+			expect((await deliverTimed(owner, -301_000)).status).toBe(401)
+			expect((await deliverTimed(owner, 310_000)).status).toBe(401)
+			expect(await (await deliverTimed(neighboringOwner)).json()).toEqual({ status: "ignored" })
+			expect(provider.requests).toHaveLength(1)
+			const timely = await deliverTimed(owner)
+			expect(timely.status).toBe(200)
+			const timedReceipt = (await timely.json()) as { readonly session_id: string }
+			expect(await (await deliverTimed(owner)).json()).toEqual(timedReceipt)
+			await api.waitForSession(
+				timedReceipt.session_id,
+				(session) => session.status === "idle" && session.turn === 1,
+			)
+			expect(provider.requests).toHaveLength(2)
 		} finally {
 			await worker?.stop()
 			await provider.close()

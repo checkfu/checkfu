@@ -1,5 +1,6 @@
 import { serve } from "@emulators/core"
 import messenger from "@checkfu/integrations/services/facebook-messenger"
+import whatsApp from "@checkfu/integrations/services/whatsapp"
 import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import { expect, it } from "vitest"
@@ -23,6 +24,12 @@ it(
 		const user = "12446668880"
 		const vaultToken = "fixture-messenger-page-access"
 		const verificationToken = "fixture-messenger-verification-token"
+		const [signedText] = whatsApp.reference.surfaces.events.examples
+		const [signedRecipient] = signedText.expected.events
+		const business = signedRecipient.account
+		const recipient = "US.13491208655302741918"
+		const businessPath = `/v27.0/${business}`
+		const businessReplies: Array<unknown> = []
 		const requests: Array<string> = []
 		const replies: Array<{
 			readonly recipient: { readonly id: string }
@@ -50,6 +57,13 @@ it(
 				if (request.method === "POST" && url.pathname === "/v27.0/me/messages") {
 					replies.push((await request.json()) as (typeof replies)[number])
 					return Response.json({ recipient_id: user, message_id: "m_fixture_reply" })
+				}
+				if (request.method === "GET" && url.pathname === businessPath) {
+					return Response.json({ id: business })
+				}
+				if (request.method === "POST" && url.pathname === businessPath + "/messages") {
+					businessReplies.push(await request.json())
+					return Response.json({ messages: [{ id: "wamid.c2NvcGVkLXJlcGx5==" }] })
 				}
 				return new Response(null, { status: 404 })
 			},
@@ -122,8 +136,8 @@ it(
 					verification_token: verificationToken,
 				},
 			)
-			const verify = (token: string, repeat = false) => {
-				const url = new URL(binding.path, baseUrl)
+			const verify = (token: string, repeat = false, path = binding.path) => {
+				const url = new URL(path, baseUrl)
 				url.searchParams.set("hub.mode", "subscribe")
 				url.searchParams.set("hub.challenge", "1158201444")
 				url.searchParams.set("hub.verify_token", token)
@@ -159,8 +173,8 @@ it(
 			}
 			expect(model.requests).toHaveLength(0)
 
-			const deliver = (body: string, signature: string) =>
-				fetch(baseUrl + binding.path, {
+			const deliver = (body: string, signature: string, path = binding.path) =>
+				fetch(baseUrl + path, {
 					method: "POST",
 					headers: { "content-type": "application/json", "x-hub-signature-256": signature },
 					body,
@@ -198,6 +212,98 @@ it(
 					.status,
 			).toBe(200)
 			expect((await verify(verificationToken)).status).toBe(404)
+
+			const batchCredential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token: vaultToken,
+					scope: { match: "prefix", targets: [origin + businessPath] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			const privateBatch = await api.createResource<{ id: string; path: string }>(
+				"/v1/inbound_channels",
+				{
+					...input,
+					type: whatsApp.id,
+					identity_id: business,
+					space: recipient,
+					signing_secret: signedText.secret,
+					verification_token: verificationToken,
+					credential: { vault_id: vault.id, credential_id: batchCredential.id },
+				},
+			)
+			expect(requests.slice(3)).toEqual([`GET ${businessPath}`])
+			expect((await verify(verificationToken, false, privateBatch.path)).status).toBe(200)
+			expect((await verify(signedText.secret, false, privateBatch.path)).status).toBe(404)
+
+			const sendBatch = (account: string, sender: string, secret: string = signedText.secret) => {
+				const item = (id: string, replyText: string) => ({
+					id,
+					from_user_id: sender,
+					type: "text",
+					text: { body: replyText },
+				})
+				const body = JSON.stringify({
+					object: "whatsapp_business_account",
+					entry: [
+						{
+							id: "fixture-account",
+							changes: [
+								{
+									field: "messages",
+									value: {
+										messaging_product: "whatsapp",
+										metadata: { phone_number_id: account },
+										messages: [
+											item("wamid.Zmlyc3Q=", "First signed message"),
+											item("wamid.c2Vjb25kIQ==", "Second signed message"),
+											{ ...item("wamid.group", "Shared conversation"), group_id: "group-fixture" },
+										],
+									},
+								},
+							],
+						},
+					],
+				})
+				return deliver(body, signDelivery(body, secret), privateBatch.path)
+			}
+			expect((await sendBatch(business, recipient, verificationToken)).status).toBe(401)
+			expect(await (await sendBatch("106540352242921", recipient)).json()).toEqual({
+				status: "ignored",
+			})
+			expect(await (await sendBatch(business, "US.13491208655302741919")).json()).toEqual({
+				status: "ignored",
+			})
+			expect(model.requests).toHaveLength(1)
+			expect(await (await sendBatch(business, recipient)).json()).toEqual({ status: "accepted" })
+			expect(await (await sendBatch(business, recipient)).json()).toEqual({ status: "accepted" })
+			const expected = {
+				messaging_product: "whatsapp",
+				recipient_type: "individual",
+				recipient,
+				type: "text",
+				text: { body: "Scoped reply" },
+			}
+			await expect.poll(() => businessReplies, { timeout: 60_000 }).toEqual([expected, expected])
+			expect(model.requests.slice(1).map((request) => request.lastUserText)).toEqual([
+				"First signed message",
+				"Second signed message",
+			])
+			expect(requests.slice(3)).toEqual([
+				`GET ${businessPath}`,
+				`POST ${businessPath}/messages`,
+				`POST ${businessPath}/messages`,
+			])
+			expect(
+				(
+					await api.apiFetch(`/v1/inbound_channels/${privateBatch.id}`, {
+						method: "DELETE",
+						signal,
+					})
+				).status,
+			).toBe(200)
+			expect((await sendBatch(business, recipient)).status).toBe(404)
 		} finally {
 			await worker?.stop()
 			await model.close()

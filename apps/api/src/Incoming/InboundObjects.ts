@@ -62,6 +62,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -792,7 +793,7 @@ const inboundObject = Effect.gen(function* () {
 							if (input.catalog_source !== undefined) {
 								if (
 									input.event === undefined ||
-									manualWebhookSetup(input.catalog_source) === null
+									manualWebhookSetup(input.catalog_source, catalogWebhookTiming) === null
 								) {
 									return null
 								}
@@ -1336,6 +1337,7 @@ const inboundObject = Effect.gen(function* () {
 						const delivery = yield* Effect.promise(() =>
 							verifyWebhook(source, { body: bytes, headers: signedHeaders }, secret, {
 								nowMs: now,
+								...(binding.type === "catalog_webhook" ? catalogWebhookTiming : {}),
 								...(registration?.status === "registered"
 									? { receiverUrl: registration.receiverUrl }
 									: {}),
