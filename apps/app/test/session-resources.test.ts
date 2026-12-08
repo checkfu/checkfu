@@ -7,13 +7,13 @@ import { editRepositoryUrl } from "../src/repository-url-edit.ts"
 import {
 	artifactMountError,
 	checkoutOf,
-	describeResource,
 	emptyDraft,
 	namesResource,
 	resourceBody,
 	resourceIdentity,
 } from "../src/session-resources.ts"
 import type { ResourceDraft } from "../src/session-resources.ts"
+import { describeResource } from "../src/session-resource-summary.ts"
 
 const repository = (fields: Partial<Extract<ResourceDraft, { type: "github_repository" }>>) =>
 	({

@@ -17,7 +17,7 @@ import { artifactPath, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { describeResource } from "../session-resources.ts"
+import { describeResource } from "../session-resource-summary.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.md },
