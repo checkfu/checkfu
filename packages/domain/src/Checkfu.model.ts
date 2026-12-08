@@ -64,6 +64,7 @@ import {
 import { capacityOf } from "./Automation/AutomationCapacity.id.ts"
 import { AdmitAutomationDecision } from "./Automation/AdmitAutomation.decision.ts"
 import { AdmitSessionAutomationDecision } from "./Automation/AdmitSessionAutomation.decision.ts"
+import { ConfirmSessionAutomationDecision } from "./Automation/ConfirmSessionAutomation.decision.ts"
 import { SessionAutomationSlots } from "./Automation/SessionAutomationSlots.aggregate.ts"
 import {
 	ArchiveSessionAutomations,
@@ -192,6 +193,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
 		AdmitSessionAutomationDecision,
+		ConfirmSessionAutomationDecision,
 		OpenAutomationSessionDecision,
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,

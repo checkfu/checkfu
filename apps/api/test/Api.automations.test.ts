@@ -51,6 +51,7 @@ import {
 	RouteAutomationRun,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import {
+	DEFAULT_WORKSPACE_ID,
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
 } from "@checkfu/sdk/Schemas"
@@ -62,6 +63,12 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import {
+	ConfirmSessionAutomation,
+	ConfirmSessionAutomationDecision,
+} from "@checkfu/domain/Automation/ConfirmSessionAutomation.decision"
+import { SessionAutomationCustody } from "@checkfu/domain/Automation/SessionAutomationCustody"
+import type { SessionAutomationOwner } from "@checkfu/domain/Automation/SessionAutomationCustody"
 import { makeSessionAutomationMcp } from "../src/Workflow/SessionAutomationMcp.ts"
 import {
 	SESSION_AUTOMATION_MCP_NAME,
@@ -282,7 +289,18 @@ it(
 		return run(
 			(apiFetch) =>
 				Effect.gen(function* () {
-					const responds = yield* makeSessionAutomationMcp
+					const custodyAttempts: Array<SessionAutomationOwner> = []
+					const responds = yield* makeSessionAutomationMcp.pipe(
+						Effect.provideService(SessionAutomationCustody, {
+							confirm: (owner) =>
+								Effect.sync(() => {
+									custodyAttempts.push(owner)
+									return custodyAttempts.length === 1 ? "unavailable" : "confirmed"
+								}),
+							close: () => Effect.void,
+						}),
+					)
+					const standaloneResponds = yield* makeSessionAutomationMcp
 					const sessions = yield* Session
 					const statusUrl = "https://status.example.com/mcp"
 					const token = "scoped-resolution-fixture"
@@ -369,8 +387,13 @@ it(
 					const second = yield* startSession(true)
 					const disabled = yield* startSession(false)
 
-					const invoke = ({ id, turn }: typeof first, name: string, args: unknown = {}) =>
-						responds(
+					const invoke = (
+						{ id, turn }: typeof first,
+						name: string,
+						args: unknown = {},
+						handler = responds,
+					) =>
+						handler(
 							id,
 							turn,
 							JSON.stringify({
@@ -458,12 +481,72 @@ it(
 					})
 					expect(denied.isError).toBe(true)
 					expect(denied.content[0].text).toContain("cannot access Automations")
+					expect(custodyAttempts).toEqual([])
+					const unconfirmed = yield* invoke(first, "create_follow_up", definition("first"))
+					expect(unconfirmed.isError).toBe(true)
+					expect(unconfirmed.content[0].text).toContain("same idempotency key")
+					const beforeConfirmation = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions/${first.id}/events`,
+					)
+					expect(
+						beforeConfirmation.body.data.filter(({ type }) => type === "agent.mcp_tool_result"),
+					).toEqual([])
+					const [premature] = custodyAttempts
+					if (premature === undefined) {
+						throw new Error("Missing ownership confirmation attempt.")
+					}
+					const confirm = yield* ConfirmSessionAutomationDecision
+					const request = {
+						automation_id: premature.automationId,
+						session_id: first.id,
+						name: premature.name,
+					}
+					const foreignConfirmation = yield* confirm
+						.send(new ConfirmSessionAutomation({ ...request, session_id: second.id }))
+						.pipe(Effect.result)
+					expect(foreignConfirmation).toMatchObject({
+						_tag: "Failure",
+						failure: { _tag: "SessionAutomationUnavailable" },
+					})
+					const beforeConfirmationRun = yield* call(
+						apiFetch,
+						"POST",
+						`/v1/automations/${premature.automationId}/run`,
+					)
+					expect(beforeConfirmationRun.status).toBe(404)
+					const pendingList = yield* invoke(first, "list_follow_ups")
+					expect(pendingList.isError, pendingList.content[0].text).toBe(false)
+					expect(followUpListOf(pendingList.content[0].text).data).toEqual([])
+					const pendingRead = yield* invoke(first, "get_follow_up", {
+						automation_id: premature.automationId,
+					})
+					expect(pendingRead.content[0].text).toContain("still being confirmed")
+					const changed = yield* invoke(first, "create_follow_up", {
+						...definition("first"),
+						name: "Replacement that was not admitted",
+					})
+					expect(changed.isError).toBe(true)
+					expect(changed.content[0].text).toContain("original arguments")
+					expect(custodyAttempts).toEqual([premature])
 					const created = yield* invoke(first, "create_follow_up", definition("first"))
 					expect(created.isError, created.content[0].text).toBe(false)
 					const { id } = followUpIdOf(created.content[0].text)
 					const repeated = yield* invoke(first, "create_follow_up", definition("first"))
 					expect(repeated.isError).toBe(false)
 					expect(followUpIdOf(repeated.content[0].text).id).toBe(id)
+					expect(
+						(yield* confirm.send(new ConfirmSessionAutomation(request)).pipe(Effect.orDie)).events,
+					).toEqual([])
+					expect(custodyAttempts).toEqual(
+						Array.from({ length: 2 }, () => ({
+							automationId: id,
+							sessionId: first.id,
+							workspaceId: DEFAULT_WORKSPACE_ID,
+							name: "Follow up on CI",
+						})),
+					)
 					const receipt = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
 						apiFetch,
 						"GET",
@@ -496,6 +579,31 @@ it(
 					const listed = yield* invoke(first, "list_follow_ups")
 					expect(listed.isError, listed.content[0].text).toBe(false)
 					expect(followUpListOf(listed.content[0].text).data).toHaveLength(3)
+
+					const standalone = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("standalone", second.id),
+						standaloneResponds,
+					)
+					expect(standalone.isError, standalone.content[0].text).toBe(false)
+					const hostedReplay = yield* invoke(
+						second,
+						"create_follow_up",
+						definition("standalone", second.id),
+					)
+					expect(hostedReplay.isError, hostedReplay.content[0].text).toBe(false)
+					expect(followUpIdOf(hostedReplay.content[0].text)).toEqual(
+						followUpIdOf(standalone.content[0].text),
+					)
+					const standaloneReceipts = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions/${second.id}/events`,
+					)
+					expect(
+						standaloneReceipts.body.data.filter(({ type }) => type === "agent.mcp_tool_result"),
+					).toHaveLength(1)
 
 					const automation = yield* call(apiFetch, "GET", `/v1/automations/${id}`)
 					expect(automation.body).toMatchObject({

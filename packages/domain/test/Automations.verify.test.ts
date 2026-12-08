@@ -49,6 +49,7 @@ const STANDING = {
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
 	"Automation.ReportedNeverExceedsRuns": "proved",
+	"Automation.AFollowUpAwaitingItsReceiptHasNotFired": "proved",
 	"RouteAutomationRun.ARunIsRoutedOnceAndBeforeItIsReported": "proved",
 	"RouteAutomationRun.ARoutedRunIsSettledOrClaimed": "proved",
 	"RouteAutomationRun.ARoutedFailurePausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",

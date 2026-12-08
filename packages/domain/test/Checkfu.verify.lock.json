@@ -1364,11 +1364,23 @@
 			},
 			"AdmitSessionAutomation.AnOwnedAutomationRecordsItsToolReceipt": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
+				"source": "({ command, events }) =>\n\t\t\tcommand.defer_receipt === true ||\n\t\t\tBoolean.every([\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" &&\n\t\t\t\t\t\tevent.mcp_server_name === SESSION_AUTOMATION_MCP_SERVER.name &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])"
 			},
 			"AutomationRunControl.AChildReleaseMatchesTheActiveDelegation": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"automation_run.child_released\" ||\n\t\t\t\t\tcanReleaseChild(before, event.child_run_id),\n\t\t\t)"
+			},
+			"Automation.AFollowUpAwaitingItsReceiptHasNotFired": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.awaiting_session_receipt !== true || s.runs === 0"
+			},
+			"AdmitSessionAutomation.HostedAdmissionLeavesTheReceiptPending": {
+				"kind": "transition",
+				"source": "({ command, events, after }) =>\n\t\t\tcommand.defer_receipt !== true ||\n\t\t\tBoolean.every([\n\t\t\t\tafter.automation.awaiting_session_receipt === true,\n\t\t\t\t!events.some(\n\t\t\t\t\t(event) => event._tag === \"agent.mcp_tool_use\" || event._tag === \"agent.mcp_tool_result\",\n\t\t\t\t),\n\t\t\t])"
+			},
+			"ConfirmSessionAutomation.OnlyAnOwnedPendingFollowUpCanPublishItsReceipt": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) => {\n\t\t\tif (events.length === 0) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tconst parent = before.session\n\t\t\tif (parent._tag !== \"Running\" && parent._tag !== \"Idle\") {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\treturn Boolean.every([\n\t\t\t\tbefore.automation.awaiting_session_receipt === true,\n\t\t\t\tbefore.automation.creator_session_id === command.session_id,\n\t\t\t\tbefore.automation.workspace_id === parent.workspace_id,\n\t\t\t\tbefore.automation.status !== \"\",\n\t\t\t\tbefore.automation.status !== \"archived\",\n\t\t\t\t!before.slots.closed,\n\t\t\t\tbefore.slots.slots.includes(command.automation_id),\n\t\t\t\tafter.automation.awaiting_session_receipt === false,\n\t\t\t\tevents.length === 3,\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_use\" && event.tool_use_id === command.automation_id,\n\t\t\t\t),\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"agent.mcp_tool_result\" &&\n\t\t\t\t\t\tevent.tool_use_id === command.automation_id &&\n\t\t\t\t\t\t!event.is_error,\n\t\t\t\t),\n\t\t\t])\n\t\t}"
 			}
 		}
 	}
