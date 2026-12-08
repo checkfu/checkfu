@@ -341,6 +341,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"memoryRead",
 						"memoryReadRange",
 						"memoryRemove",
+						"memoryReplace",
 						"memoryStat",
 						"memoryWrite",
 						"sessionArtifactData",

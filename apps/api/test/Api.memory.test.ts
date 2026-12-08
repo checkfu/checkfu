@@ -1649,4 +1649,63 @@ describe("Memory stores in a session", () => {
 				expect((yield* createSession([mount])).status).toBe(409)
 			}),
 		))
+
+	it("enforces content_sha256 preconditions in SessionMemoryAccess.memoryReplace", () =>
+		withSessions((apiFetch) =>
+			Effect.gen(function* () {
+				const { store, createSession } = yield* setUp(apiFetch, {})
+				const sessionResponse = yield* createSession([
+					{ type: "memory_store", memory_store_id: store.id, access: "read_write" },
+				])
+				expect(sessionResponse.status).toBe(201)
+				const session = yield* json<{ id: string }>(sessionResponse)
+				const access = yield* SessionMemoryAccess
+
+				const created = yield* access.memoryWrite(session.id, "team-notes", "/doc.md", "v1", true)
+				expect(created.ok).toBe(true)
+				if (!created.ok) {
+					return
+				}
+
+				const badHash = yield* access.memoryReplace(
+					session.id,
+					"team-notes",
+					"/doc.md",
+					"v2",
+					"not-a-sha",
+				)
+				expect(badHash).toMatchObject({ ok: false, code: "EINVAL" })
+
+				const wrongHash = yield* access.memoryReplace(
+					session.id,
+					"team-notes",
+					"/doc.md",
+					"v2",
+					"0".repeat(64),
+				)
+				expect(wrongHash).toMatchObject({ ok: false, code: "EEXIST" })
+
+				const replaced = yield* access.memoryReplace(
+					session.id,
+					"team-notes",
+					"/doc.md",
+					"v2",
+					created.content_sha256,
+				)
+				expect(replaced.ok).toBe(true)
+
+				const stale = yield* access.memoryReplace(
+					session.id,
+					"team-notes",
+					"/doc.md",
+					"stale-v3",
+					created.content_sha256,
+				)
+				expect(stale).toMatchObject({ ok: false, code: "EEXIST" })
+
+				const read = yield* access.memoryRead(session.id, "team-notes", "/doc.md")
+				expect(read).not.toBe("busy")
+				expect(read !== "busy" && read?.content).toBe("v2")
+			}),
+		))
 })

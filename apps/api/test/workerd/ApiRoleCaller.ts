@@ -143,6 +143,8 @@ const probes: Record<
 	memoryReadRange: (api, session) =>
 		probe(api.memoryReadRange(session, store, path, { offset: 0, length: 1 })),
 	memoryWrite: (api, session) => probe(api.memoryWrite(session, store, path, "probe", false)),
+	memoryReplace: (api, session) =>
+		probe(api.memoryReplace(session, store, path, "probe", "0".repeat(64))),
 	memoryRemove: (api, session) => probe(api.memoryRemove(session, store, path, null)),
 	artifactMounts: (api, session) => probe(api.artifactMounts(session)),
 	artifactFiles: (api, session) => probe(api.artifactFiles(session, mount, null)),

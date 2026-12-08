@@ -5,7 +5,9 @@ import { MemoryId } from "@checkfu/domain/Memory/Memory.id"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
+import type { MemoryWritePrecondition } from "@checkfu/domain/Memory/WriteMemory.command"
 import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
+import { ContentSha256 } from "@checkfu/sdk/Schemas"
 import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import * as Digest from "effect/crypto/Digest"
@@ -131,6 +133,61 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			return yield* access.read(storeId, memoryId)
 		})
 
+	const writeWithPrecondition = (
+		sessionId: string,
+		name: string,
+		path: string,
+		content: string,
+		precondition: MemoryWritePrecondition,
+	) =>
+		Effect.gen(function* () {
+			const storeId = yield* writable(sessionId, name)
+			if (typeof storeId !== "string") {
+				return storeId
+			}
+			if (!isMemoryPath(path)) {
+				return refused("EINVAL", `${path} is not a path a memory can have.`)
+			}
+			if (
+				precondition.type === "content_sha256" &&
+				!Schema.is(ContentSha256)(precondition.content_sha256)
+			) {
+				return refused("EINVAL", "Expected content hash must be a lowercase SHA-256 hex digest.")
+			}
+			const measured = yield* measureContent(digest, content)
+			if (measured.content_size_bytes > MAX_MEMORY_CONTENT_BYTES) {
+				return refused(
+					"EINVAL",
+					`A memory holds at most ${MAX_MEMORY_CONTENT_BYTES} bytes; this is ${measured.content_size_bytes}.`,
+				)
+			}
+			return yield* access
+				.write({
+					storeId,
+					memoryId: MemoryId.make(yield* memoryIdOf(digest, storeId, path)),
+					path,
+					content,
+					...measured,
+					precondition,
+					sessionId,
+				})
+				.pipe(
+					Effect.map(({ commit, listed }): MemoryOutcome => ({
+						ok: true,
+						content_sha256: measured.content_sha256,
+						receipt: listed ? null : (commit ?? null),
+					})),
+					Effect.catch((error) =>
+						Effect.succeed(
+							error._tag === "MemoryPathConflict" &&
+								error.path.startsWith(`${error.conflicts_with}/`)
+								? refused("ENOTDIR", `A parent of ${path} is a memory file.`)
+								: rejection(error._tag, path),
+						),
+					),
+				)
+		})
+
 	return {
 		memoryMounts: (sessionId: string) =>
 			Effect.flatMap(attached(sessionId), (all) =>
@@ -203,46 +260,23 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			content: string,
 			exclusive: boolean,
 		) =>
-			Effect.gen(function* () {
-				const storeId = yield* writable(sessionId, name)
-				if (typeof storeId !== "string") {
-					return storeId
-				}
-				if (!isMemoryPath(path)) {
-					return refused("EINVAL", `${path} is not a path a memory can have.`)
-				}
-				const measured = yield* measureContent(digest, content)
-				if (measured.content_size_bytes > MAX_MEMORY_CONTENT_BYTES) {
-					return refused(
-						"EINVAL",
-						`A memory holds at most ${MAX_MEMORY_CONTENT_BYTES} bytes; this is ${measured.content_size_bytes}.`,
-					)
-				}
-				return yield* access
-					.write({
-						storeId,
-						memoryId: MemoryId.make(yield* memoryIdOf(digest, storeId, path)),
-						path,
-						content,
-						...measured,
-						precondition: exclusive ? { type: "exclusive" } : { type: "none" },
-						sessionId,
-					})
-					.pipe(
-						Effect.map(({ commit, listed }): MemoryOutcome => ({
-							ok: true,
-							content_sha256: measured.content_sha256,
-							receipt: listed ? null : (commit ?? null),
-						})),
-						Effect.catch((error) =>
-							Effect.succeed(
-								error._tag === "MemoryPathConflict" &&
-									error.path.startsWith(`${error.conflicts_with}/`)
-									? refused("ENOTDIR", `A parent of ${path} is a memory file.`)
-									: rejection(error._tag, path),
-							),
-						),
-					)
+			writeWithPrecondition(
+				sessionId,
+				name,
+				path,
+				content,
+				exclusive ? { type: "exclusive" } : { type: "none" },
+			),
+		memoryReplace: (
+			sessionId: string,
+			name: string,
+			path: string,
+			content: string,
+			expected: string,
+		) =>
+			writeWithPrecondition(sessionId, name, path, content, {
+				type: "content_sha256",
+				content_sha256: expected,
 			}),
 		memoryRemove: (sessionId: string, name: string, path: string, expected: string | null) =>
 			Effect.gen(function* () {

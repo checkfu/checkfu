@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { workspaceImageTag } from "../src/SelfHosted/SandboxImage.ts"
+import { fileURLToPath } from "node:url"
+import { sandboxImageTag, workspaceImageTag } from "../src/SelfHosted/SandboxImage.ts"
 
 const nativeImage = async () =>
 	(await import("@checkfu/harnesses/container-image")).harnessContainerImage()
@@ -55,6 +56,23 @@ export const nativeImageTag = async (context?: string) => {
 	}).pipe(Effect.provide(BunServices.layer), Effect.runPromise)
 }
 
+const colocatedDirectory = fileURLToPath(
+	new URL("../../api/src/Sandbox/colocated", import.meta.url),
+)
+
+export const colocatedImageTag = async (nativeContext?: string, directory = colocatedDirectory) => {
+	const [nativeTag, layerTag] = await Promise.all([
+		nativeImageTag(nativeContext),
+		sandboxImageTag(directory),
+	])
+	const hash = createHash("sha256")
+		.update("checkfu-colocated/linux-amd64\0")
+		.update(`${nativeTag}\0`)
+		.update(`${layerTag}\0`)
+		.digest("hex")
+	return `sha256-${hash}`
+}
+
 if (import.meta.main) {
 	const mode = process.argv[2]
 	const value =
@@ -62,6 +80,8 @@ if (import.meta.main) {
 			? JSON.stringify(await nativeImage())
 			: mode === "--native"
 				? await nativeImageTag()
-				: await workspaceImageTag()
+				: mode === "--colocated"
+					? await colocatedImageTag()
+					: await workspaceImageTag()
 	process.stdout.write(`${value}\n`)
 }

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
@@ -11,6 +12,7 @@ import {
 } from "@checkfu/harnesses/native-protocol"
 import type { NativeStepDispatch, NativeStepRequest } from "@checkfu/harnesses/native-protocol"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
@@ -66,6 +68,8 @@ const runNodeProcess = (
 	})
 
 const UPDATED_AT = 1_700_000_000_000
+const sha256Of = (content: string): string =>
+	createHash("sha256").update(content, "utf8").digest("hex")
 
 const toBytes = (value: string | Uint8Array): Uint8Array =>
 	typeof value === "string" ? encoder.encode(value) : new Uint8Array(value)
@@ -218,6 +222,8 @@ const makeEmptyStoredFiles = (): StoredFiles => ({
 		),
 })
 
+const canonicalPath = (path: string): string => (path.startsWith("/") ? path : `/${path}`)
+
 const makeInMemorySessionMemory = (
 	initial: ReadonlyArray<{
 		readonly name: string
@@ -232,7 +238,9 @@ const makeInMemorySessionMemory = (
 	for (const store of initial) {
 		stores.set(store.name, {
 			access: store.access,
-			files: new Map(Object.entries(store.files)),
+			files: new Map(
+				Object.entries(store.files).map(([path, content]) => [canonicalPath(path), content]),
+			),
 		})
 	}
 
@@ -269,12 +277,12 @@ const makeInMemorySessionMemory = (
 			}
 			return Promise.resolve({
 				content,
-				content_sha256: "test-sha256",
+				content_sha256: sha256Of(content),
 				updated_at: UPDATED_AT,
 			})
 		},
 		readRange: () => Promise.resolve(null),
-		write: (name, path, content) => {
+		write: (name, path, content, exclusive) => {
 			const store = stores.get(name)
 			if (store === undefined) {
 				return Promise.resolve({ ok: false, code: "ENOENT", message: "store not found" })
@@ -282,14 +290,40 @@ const makeInMemorySessionMemory = (
 			if (store.access === "read_only") {
 				return Promise.resolve({ ok: false, code: "EROFS", message: "read-only store" })
 			}
+			if (exclusive && store.files.has(path)) {
+				return Promise.resolve({ ok: false, code: "EEXIST", message: `${path} already exists.` })
+			}
 			store.files.set(path, content)
 			return Promise.resolve({
 				ok: true,
-				content_sha256: "test-sha256",
+				content_sha256: sha256Of(content),
 				receipt: null,
 			})
 		},
-		remove: (name, path) => {
+		replace: (name, path, content, expected) => {
+			const store = stores.get(name)
+			if (store === undefined) {
+				return Promise.resolve({ ok: false, code: "ENOENT", message: "store not found" })
+			}
+			if (store.access === "read_only") {
+				return Promise.resolve({ ok: false, code: "EROFS", message: "read-only store" })
+			}
+			const existing = store.files.get(path)
+			if (existing === undefined || sha256Of(existing) !== expected) {
+				return Promise.resolve({
+					ok: false,
+					code: "EEXIST",
+					message: `${path} changed concurrently before write-back.`,
+				})
+			}
+			store.files.set(path, content)
+			return Promise.resolve({
+				ok: true,
+				content_sha256: sha256Of(content),
+				receipt: null,
+			})
+		},
+		remove: (name, path, expected) => {
 			const store = stores.get(name)
 			if (store === undefined || !store.files.has(path)) {
 				return Promise.resolve({ ok: false, code: "ENOENT", message: "not found" })
@@ -297,8 +331,16 @@ const makeInMemorySessionMemory = (
 			if (store.access === "read_only") {
 				return Promise.resolve({ ok: false, code: "EROFS", message: "read-only store" })
 			}
+			const existing = store.files.get(path) ?? ""
+			if (expected !== null && sha256Of(existing) !== expected) {
+				return Promise.resolve({
+					ok: false,
+					code: "EEXIST",
+					message: `${path} changed concurrently before delete.`,
+				})
+			}
 			store.files.delete(path)
-			return Promise.resolve({ ok: true, content_sha256: "test-sha256", receipt: null })
+			return Promise.resolve({ ok: true, content_sha256: sha256Of(existing), receipt: null })
 		},
 	}
 
@@ -450,8 +492,8 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		expect(turn1.result).toEqual({ type: "reply", text: "turn-1-done" })
 		expect(turn1.memorySync.written).toEqual(["notes/persisted.md"])
 		expect(turn1.memorySync.skippedReadOnly).toEqual(["rules"])
-		expect(stores.get("notes")?.files.get("persisted.md")).toBe("saved:initial-memory")
-		expect(stores.get("rules")?.files.get("policy.md")).toBe("immutable-policy")
+		expect(stores.get("notes")?.files.get("/persisted.md")).toBe("saved:initial-memory")
+		expect(stores.get("rules")?.files.get("/policy.md")).toBe("immutable-policy")
 
 		// Checkpoint & sleep destroys incarnation 1 completely (simulating container restart).
 		await machine.checkpoint()
@@ -533,6 +575,94 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		expect(routedLegacyFlagOff).toEqual({ type: "reply", text: "legacy" })
 		expect(colocatedCalls).toHaveLength(1)
 		expect(legacyCalls).toHaveLength(1)
+	})
+
+	it("enforces baseline-hash CAS across normal and racing create, replace, and delete memory write-backs", async () => {
+		const artifacts = makeInMemoryArtifacts({})
+		const runCase = (
+			initial: Readonly<Record<string, string>>,
+			stepBody: (
+				sandbox: Sandbox,
+				stores: ReturnType<typeof makeInMemorySessionMemory>["stores"],
+			) => Effect.Effect<void, SandboxError>,
+		) => {
+			const platform = makeMultiIncarnationPlatform()
+			const { memory, stores } = makeInMemorySessionMemory([
+				{ name: "shared", access: "read_write", files: initial },
+			])
+			return Effect.runPromise(
+				Effect.gen(function* () {
+					const sandbox = yield* platform.sandboxes.open("sess_cas")
+					const outcome = yield* Effect.exit(
+						executeColocatedNativeStep({
+							sandbox,
+							step: makeStepRequest(1),
+							allowWebSearch: false,
+							artifacts,
+							memory,
+							controlToken: "ctrl-token",
+							runInSandbox: (activeSandbox) =>
+								Effect.as(stepBody(activeSandbox, stores), {
+									type: "reply" as const,
+									text: "done",
+								}),
+						}),
+					)
+					return { outcome, files: stores.get("shared")?.files }
+				}),
+			)
+		}
+
+		// 1. Normal create
+		const normalCreate = await runCase({}, (sandbox) =>
+			sandbox.writeFile(`${MEMORY_MOUNT_ROOT}/shared/fresh.md`, "created-by-session-a"),
+		)
+		expect(Exit.isSuccess(normalCreate.outcome)).toBe(true)
+		expect(normalCreate.files?.get("/fresh.md")).toBe("created-by-session-a")
+
+		// 2. Normal replace
+		const normalReplace = await runCase({ "doc.md": "v1" }, (sandbox) =>
+			sandbox.writeFile(`${MEMORY_MOUNT_ROOT}/shared/doc.md`, "v2-by-session-a"),
+		)
+		expect(Exit.isSuccess(normalReplace.outcome)).toBe(true)
+		expect(normalReplace.files?.get("/doc.md")).toBe("v2-by-session-a")
+
+		// 3. Normal delete
+		const normalDelete = await runCase({ "old.md": "bye" }, (sandbox) =>
+			Effect.asVoid(sandbox.exec(["rm", "-f", "--", `${MEMORY_MOUNT_ROOT}/shared/old.md`])),
+		)
+		expect(Exit.isSuccess(normalDelete.outcome)).toBe(true)
+		expect(normalDelete.files?.has("/old.md")).toBe(false)
+
+		// 4. Racing create: another session creates fresh.md before write-back
+		const racingCreate = await runCase({}, (sandbox, stores) =>
+			Effect.gen(function* () {
+				stores.get("shared")?.files.set("/fresh.md", "created-by-session-b")
+				yield* sandbox.writeFile(`${MEMORY_MOUNT_ROOT}/shared/fresh.md`, "stale-create-from-a")
+			}),
+		)
+		expect(Exit.isFailure(racingCreate.outcome)).toBe(true)
+		expect(racingCreate.files?.get("/fresh.md")).toBe("created-by-session-b")
+
+		// 5. Racing replace: another session edits doc.md after snapshot
+		const racingReplace = await runCase({ "doc.md": "v1" }, (sandbox, stores) =>
+			Effect.gen(function* () {
+				stores.get("shared")?.files.set("/doc.md", "v2-by-session-b")
+				yield* sandbox.writeFile(`${MEMORY_MOUNT_ROOT}/shared/doc.md`, "stale-edit-from-a")
+			}),
+		)
+		expect(Exit.isFailure(racingReplace.outcome)).toBe(true)
+		expect(racingReplace.files?.get("/doc.md")).toBe("v2-by-session-b")
+
+		// 6. Racing delete: another session edits doc.md after snapshot before this session deletes it
+		const racingDelete = await runCase({ "doc.md": "v1" }, (sandbox, stores) =>
+			Effect.gen(function* () {
+				stores.get("shared")?.files.set("/doc.md", "v2-by-session-b")
+				yield* sandbox.exec(["rm", "-f", "--", `${MEMORY_MOUNT_ROOT}/shared/doc.md`])
+			}),
+		)
+		expect(Exit.isFailure(racingDelete.outcome)).toBe(true)
+		expect(racingDelete.files?.get("/doc.md")).toBe("v2-by-session-b")
 	})
 
 	it("bootstraps the loopback runner via env token, forwards receipts, and reuses the running listener", async () => {

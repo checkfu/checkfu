@@ -48,6 +48,7 @@ const expected = {
 	memoryRead: ["harness", null],
 	memoryReadRange: ["harness", null],
 	memoryWrite: ["harness", readOnly],
+	memoryReplace: ["harness", readOnly],
 	memoryRemove: ["harness", readOnly],
 	artifactMounts: ["harness", []],
 	artifactFiles: ["harness", []],
