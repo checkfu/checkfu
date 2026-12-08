@@ -234,6 +234,24 @@ it.skipIf(!required && !chrome)(
 									await click("button", "Sign in")
 									await openLink("/webhooks")
 									await click("button", "Add webhook")
+									const focusDestination = () =>
+										until(
+											() =>
+												evaluate<boolean>(`document.activeElement?.id === 'webhook-destination'`),
+											"the destination field to receive focus on opening registration",
+										)
+									await focusDestination()
+									await click("button", "Cancel")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`!document.querySelector('form[aria-label="Add webhook"]') && document.activeElement?.textContent.trim() === 'Add webhook'`,
+											),
+										"focus to return to Add webhook after canceling registration",
+									)
+									expect(creations).toEqual([])
+									await click("button", "Add webhook")
+									await focusDestination()
 									await fill("#webhook-destination", "http://hooks.example.com/checkfu")
 									await see("Enter a public HTTPS URL.")
 									await fill("#webhook-description", "Reading list receiver")

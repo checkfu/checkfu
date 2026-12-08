@@ -199,9 +199,12 @@ export const WebhookRegistration = Html.component({
 				.attrs({ "aria-label": "Add webhook", ...sx(styles.setup) })
 				.on("submit", Message.SubmittedSetup())
 				.children(
-					DestinationInput(h, setup.url, setupKey !== null, (value) =>
-						Message.ChangedDestination({ value }),
-					),
+					DestinationInput(h, {
+						value: setup.url,
+						disabled: setupKey !== null,
+						focus: true,
+						onChange: (value) => Message.ChangedDestination({ value }),
+					}),
 					Field(
 						h,
 						{

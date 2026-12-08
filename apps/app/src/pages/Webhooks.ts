@@ -6,7 +6,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Mount, Query, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -21,6 +21,7 @@ import { DestinationInput } from "./WebhookDestinationInput.ts"
 const WebhookRegistration = Component.lazy("WebhookRegistration", () =>
 	import("./WebhookRegistration.ts").then(({ WebhookRegistration }) => WebhookRegistration),
 )
+const RegistrationTrigger = Html.ref("Webhooks.registrationTrigger", "button")
 
 const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
 	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
@@ -546,7 +547,10 @@ export const Webhooks = Html.component({
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ registration: "draft" }),
-			ClosedRegistration: ($) => $.evolve({ registration: "closed" }),
+			ClosedRegistration: ($) =>
+				$.evolve({ registration: "closed" }).run(
+					HtmlCommand.focus(RegistrationTrigger, () => Component.noop),
+				),
 			SubmittedRegistration: ($) =>
 				$.evolve({ registration: "pending" }).emit(
 					WebhookEvents.ChangedOperation({ pending: true }),
@@ -788,7 +792,12 @@ export const Webhooks = Html.component({
 						focus: true,
 						actions:
 							registration === "closed" && !signedOut
-								? [Button(h).on("click", WebhooksMessage.ClickedAdd()).children("Add webhook")]
+								? [
+										Button(h)
+											.ref(RegistrationTrigger)
+											.on("click", WebhooksMessage.ClickedAdd())
+											.children("Add webhook"),
+									]
 								: [],
 					}),
 					registration === "closed"
@@ -945,12 +954,11 @@ export const Webhooks = Html.component({
 											.attrs({ "aria-label": "Edit destination", ...sx(styles.setup) })
 											.on("submit", WebhooksMessage.SubmittedDestination())
 											.children(
-												DestinationInput(
-													h,
-													editingDestination.value,
-													editingDestination.saving,
-													(value) => WebhooksMessage.ChangedEditedDestination({ value }),
-												),
+												DestinationInput(h, {
+													value: editingDestination.value,
+													disabled: editingDestination.saving,
+													onChange: (value) => WebhooksMessage.ChangedEditedDestination({ value }),
+												}),
 												editingDestination.error === null
 													? null
 													: Callout(h, "error", [editingDestination.error]),
