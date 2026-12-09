@@ -1585,7 +1585,6 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 										),
 										Effect.catchTag("CommandIdReused", (error) =>
 											readProgress(key, position).pipe(
-												Effect.orDie,
 												Effect.flatMap((steps) => {
 													const recorded = steps[position - 1]
 													return recorded === undefined
