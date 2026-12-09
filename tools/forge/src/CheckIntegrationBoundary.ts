@@ -29,7 +29,7 @@ const endpointHost = (value: string): string | undefined => {
 	return authority === undefined || authority.includes("{") ? undefined : URL.parse(value)?.hostname
 }
 
-const serviceEndpoints = Schema.decodeUnknownSync(
+const serviceExecutionFacts = Schema.decodeUnknownSync(
 	Schema.Struct({
 		default: Schema.Struct({
 			reference: Schema.Struct({
@@ -38,6 +38,7 @@ const serviceEndpoints = Schema.decodeUnknownSync(
 						Schema.Struct({
 							base_url: Schema.optionalKey(Schema.String),
 							document_base_url: Schema.optionalKey(Schema.String),
+							headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 						}),
 					),
 					mcp: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
@@ -47,12 +48,13 @@ const serviceEndpoints = Schema.decodeUnknownSync(
 	}),
 )
 
-async function executionHosts(): Promise<ReadonlySet<string>> {
-	const catalogUrls = await Promise.all(
+const sharedHttpHeaders = new Set(["content-type", "user-agent", "x-requested-with"])
+
+async function executionFacts() {
+	const catalog = await Promise.all(
 		catalogByKind.connector.map(async ({ id }) => {
 			const entry: unknown = await import("@checkfu/integrations/services/" + id)
-			const { api, mcp } = serviceEndpoints(entry).default.reference.surfaces
-			return [api?.base_url, api?.document_base_url, mcp?.url]
+			return serviceExecutionFacts(entry).default.reference.surfaces
 		}),
 	)
 	const urls = [
@@ -60,7 +62,7 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 			Object.values(routes).map((route) => route.base_url),
 		),
 		...Object.values<ConnectorDefinition>(connectors).map(({ mcp }) => mcp.url),
-		...catalogUrls.flat(),
+		...catalog.flatMap(({ api, mcp }) => [api?.base_url, api?.document_base_url, mcp?.url]),
 	]
 	const hosts = new Set<string>()
 	for (const url of urls) {
@@ -69,7 +71,14 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 			hosts.add(host)
 		}
 	}
-	return hosts
+	const apiHeaders = new Set(
+		catalog.flatMap(({ api }) =>
+			Object.keys(api?.headers ?? {})
+				.map((name) => name.toLowerCase())
+				.filter((name) => name.includes("-") && !sharedHttpHeaders.has(name)),
+		),
+	)
+	return { hosts, apiHeaders }
 }
 
 const webhookNames = new Set(
@@ -112,6 +121,7 @@ export function integrationLiteralViolations(
 	file: string,
 	source: string,
 	hosts: ReadonlySet<string>,
+	apiHeaders: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<string> {
 	const parsed = parseSync(file, source)
 	const violations: Array<string> = []
@@ -141,11 +151,13 @@ export function integrationLiteralViolations(
 	}
 	const record = (value: string, start: number) => {
 		const host = endpointHost(value) ?? (standaloneHost.test(value) ? value.toLowerCase() : "")
+		const normalized = value.toLowerCase()
 		const forbidden =
 			hosts.has(host) ||
-			(webhookNames.has(value.toLowerCase()) && !proofTags.has(start)) ||
+			apiHeaders.has(normalized) ||
+			(webhookNames.has(normalized) && !proofTags.has(start)) ||
 			(catalogChannelHosts.test(file) &&
-				catalogChannelIds.has(value.toLowerCase()) &&
+				catalogChannelIds.has(normalized) &&
 				!webhookTags.has(start))
 		if (forbidden && !cliFlags.has(start) && !allowed.delete(value)) {
 			const line = source.slice(0, start).split("\n").length
@@ -244,11 +256,16 @@ export function integrationLiteralViolations(
 export async function checkIntegrationBoundary(
 	repoRoot = REPO_ROOT,
 ): Promise<ReadonlyArray<string>> {
-	const hosts = await executionHosts()
+	const { hosts, apiHeaders } = await executionFacts()
 	return listSourceFilesUnder(repoRoot)
 		.filter((file) => sourceTree.test(file) && existsSync(resolve(repoRoot, file)))
 		.flatMap((file) =>
-			integrationLiteralViolations(file, readFileSync(resolve(repoRoot, file), "utf8"), hosts),
+			integrationLiteralViolations(
+				file,
+				readFileSync(resolve(repoRoot, file), "utf8"),
+				hosts,
+				apiHeaders,
+			),
 		)
 }
 
