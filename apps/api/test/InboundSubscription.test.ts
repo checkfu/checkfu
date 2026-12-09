@@ -696,6 +696,71 @@ describe("credential-selected subscription accounts", () => {
 		}).pipe(Effect.scoped),
 	)
 
+	it.effect(
+		"deletes only after confirmed same-ID deactivation under the original Vault revision",
+		() =>
+			Effect.gen(function* () {
+				const { reference } = accountSource
+				const { events } = reference.surfaces
+				const source = defineService({
+					...accountSource,
+					reference: {
+						...reference,
+						surfaces: {
+							...reference.surfaces,
+							events: {
+								...events,
+								subscribe: {
+									...events.subscribe,
+									deactivate: {
+										request: "PATCH /hooks/{subscription_id}/deactivate",
+										response_id: "id",
+										expect: { active: false },
+									},
+								},
+							},
+						},
+					},
+				})
+				let receipt = { id: "different-hook", active: false }
+				let rotateOnConfirmation = false
+				const { operations, sent, rotate } = yield* withAccount(undefined, () => {
+					if (rotateOnConfirmation) {
+						rotate()
+					}
+					return Response.json(receipt)
+				})
+				const installed = yield* operations.register(scope, source, accountInput, "create")
+				if (installed.status !== "registered" || installed.id === null) {
+					throw new Error("Expected a registered subscription")
+				}
+				const binding = { id: installed.id, inputs: accountInput.inputs }
+				const remove = (callId: string) =>
+					operations.remove(scope, source, binding, callId, installed.authorization)
+				const phases = () => sent.slice(2).map(({ method }) => method)
+				expect(yield* operations.remove(scope, source, binding, "no-revision")).toEqual({
+					status: "refused",
+				})
+				expect(phases()).toEqual([])
+				expect(yield* remove("another-id")).toEqual({ status: "uncertain" })
+				expect(phases()).toEqual(["GET", "PATCH"])
+				receipt = { id: installed.id, active: true }
+				expect(yield* remove("still-active")).toEqual({ status: "uncertain" })
+				expect(phases()).toEqual(["GET", "PATCH", "GET", "PATCH"])
+				receipt = { id: installed.id, active: false }
+				expect(yield* remove("confirmed")).toEqual({ status: "removed" })
+				expect(phases()).toEqual(["GET", "PATCH", "GET", "PATCH", "GET", "PATCH", "DELETE"])
+				expect(sent.at(-2)?.url).toBe(`${accountOrigin}/hooks/${installed.id}/deactivate`)
+				expect(sent.at(-1)?.url).toBe(`${accountOrigin}/hooks/${installed.id}`)
+				rotateOnConfirmation = true
+				expect(yield* remove("rotated-during-confirmation")).toEqual({ status: "uncertain" })
+				expect(phases().slice(7)).toEqual(["GET", "PATCH"])
+				expect(
+					sent.every((request) => request.headers.get("authorization") === "Bearer fixture-first"),
+				).toBe(true)
+			}).pipe(Effect.scoped),
+	)
+
 	it.effect("refuses cleanup with a new credential revision even for the same account", () =>
 		Effect.gen(function* () {
 			const { operations, sent, rotate } = yield* withAccount()

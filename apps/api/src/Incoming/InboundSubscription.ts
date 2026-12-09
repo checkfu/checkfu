@@ -5,8 +5,10 @@ import { readCheck } from "@checkfu/integrations/api"
 import {
 	activateRequest,
 	activationConfirmationRequest,
+	deactivateRequest,
 	readActivation,
 	readActivationAcknowledgement,
+	readDeactivation,
 	readSubscription,
 	readSubscriptionSecret,
 	readUnsubscribe,
@@ -400,15 +402,23 @@ export const makeInboundSubscription = ({
 		expectedRevision?: string,
 	) {
 		const prepared = yield* Effect.try({
-			try: () => unsubscribeRequest(source, binding),
+			try: () => {
+				const deactivation = deactivateRequest(source, binding)
+				return {
+					deactivation,
+					directRemoval: deactivation === null ? unsubscribeRequest(source, binding) : null,
+				}
+			},
 			catch: () => refused,
 		}).pipe(Effect.option)
 		if (Option.isNone(prepared)) {
 			return refused
 		}
+		const { deactivation, directRemoval } = prepared.value
 		if (
-			expectedRevision !== undefined &&
-			(yield* activeAuthorization(scope)) !== expectedRevision
+			(deactivation === null && directRemoval === null) ||
+			(deactivation !== null && (expectedRevision === undefined || binding.id === null)) ||
+			(expectedRevision !== undefined && (yield* activeAuthorization(scope)) !== expectedRevision)
 		) {
 			return refused
 		}
@@ -417,7 +427,32 @@ export const makeInboundSubscription = ({
 			return refused
 		}
 		const revision = checked.status === "verified" ? checked.revision : expectedRevision
-		const answer = yield* dispatch(scope, prepared.value, callId, revision)
+		let removal = directRemoval
+		if (deactivation !== null && binding.id !== null) {
+			const id = binding.id
+			const answer = yield* dispatch(scope, deactivation, `${callId}:deactivate`, revision)
+			if (!("ok" in answer)) {
+				return answer
+			}
+			const receipt = yield* Effect.promise(() =>
+				readDeactivation(
+					source,
+					new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
+					id,
+				).catch(() => null),
+			)
+			if (receipt === null) {
+				return uncertain
+			}
+			removal = yield* Effect.try({
+				try: () => unsubscribeRequest(source, binding, receipt),
+				catch: () => uncertain,
+			}).pipe(Effect.orElseSucceed(() => null))
+			if (removal === null) {
+				return uncertain
+			}
+		}
+		const answer = yield* dispatch(scope, removal, callId, revision)
 		if (!("ok" in answer)) {
 			return answer
 		}

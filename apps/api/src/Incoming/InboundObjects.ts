@@ -88,7 +88,11 @@ import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscript
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
-const subscriptionCapabilities = { confirmActivation: true, retrieveSecret: true } as const
+const subscriptionCapabilities = {
+	confirmActivation: true,
+	retrieveSecret: true,
+	deactivateBeforeRemoval: true,
+} as const
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
