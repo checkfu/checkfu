@@ -647,7 +647,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (shared !== null && (yield* active(scope, prepared.value.request.url)) !== "active") {
 				return false
 			}
-			const response = yield* send(scope, prepared.value.request, callId)
+			const response = yield* send(scope, prepared.value.request, callId, [200, 201, 202])
 			if (response === null) {
 				return false
 			}
