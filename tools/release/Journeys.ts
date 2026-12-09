@@ -24,6 +24,7 @@ const workerdGroups = {
 		"InboundRegistration",
 		"InboundQueryChallenge",
 		"InboundCustomChannel",
+		"InboundSharedChannel",
 		"OAuthCustody",
 		"ApiRoles",
 		"MemoryStat",
