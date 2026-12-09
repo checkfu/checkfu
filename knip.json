@@ -15,6 +15,9 @@
 		},
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
+		},
+		"packages/domain": {
+			"entry": ["vitest.mutation.config.ts"]
 		}
 	},
 	"ignoreDependencies": ["@effect/language-service", "lefthook"],
