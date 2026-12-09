@@ -1,9 +1,10 @@
 import type { SessionId } from "@checkfu/sdk/Schemas"
 import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import { Activity, DurableDeferred } from "effect/workflow"
+import { Activity, DurableClock, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
@@ -46,7 +47,18 @@ const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
 })
 
 // A projection can still be catching up after the run's actions have committed.
-const retryRunProgress = Activity.retry({ schedule: Schedule.spaced("30 seconds") })
+const runProgressRetrySchedule = Schedule.spaced("30 seconds")
+const retryRunProgress = Activity.retry({ schedule: runProgressRetrySchedule })
+
+export const readInlineWorkflowPrefix = <A, R>(
+	read: Effect.Effect<A, typeof RunProgressWaitTimeout.Type, R>,
+) =>
+	read.pipe(
+		Activity.retry({ name: "read-inline-workflow-prefix", schedule: runProgressRetrySchedule }),
+		// Parking the read lets cancellation wake it before the next retry.
+		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
+		Effect.orDie,
+	)
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
