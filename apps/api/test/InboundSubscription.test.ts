@@ -297,6 +297,7 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 		return Response.json(
 			{
 				id: "hook-1",
+				active: false,
 				secret: "fixture-signing-secret",
 				tenant: fault === "wrong create receipt" ? "tenant-b" : "tenant-a",
 				url: fault === "wrong callback receipt" ? "https://wrong.example.com/incoming" : callback,
@@ -336,6 +337,76 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect("activates only the staged registration through its original Vault revision", () =>
+		Effect.gen(function* () {
+			const { reference } = accountSource
+			const { events } = reference.surfaces
+			const source = defineService({
+				...accountSource,
+				reference: {
+					...reference,
+					surfaces: {
+						...reference.surfaces,
+						events: {
+							...events,
+							subscribe: {
+								...events.subscribe,
+								activate: {
+									create_expect: { active: false },
+									request: "PATCH /hooks/{subscription_id}",
+									body: { active: true },
+									response_id: "id",
+									response_callback_url: "url",
+									expect: { active: true },
+								},
+							},
+						},
+					},
+				},
+			})
+			let active = false
+			const { operations, rotate, sent } = yield* withAccount(undefined, () =>
+				Response.json({ id: "hook-1", url: callback, active }),
+			)
+			const registration = yield* operations.register(scope, source, accountInput, "create-staged")
+			if (registration.status !== "registered" || registration.id === null) {
+				throw new Error("Expected a staged subscription receipt")
+			}
+			const binding = {
+				id: registration.id,
+				inputs: accountInput.inputs,
+				receiverUrl: callback,
+				authorization: registration.authorization,
+			}
+			expect(
+				yield* operations.activate(
+					scope,
+					source,
+					binding,
+					"already-revoked",
+					Effect.succeed(false),
+				),
+			).toEqual({ status: "refused" })
+			expect(yield* operations.activate(scope, source, binding, "unconfirmed")).toEqual({
+				status: "uncertain",
+			})
+			active = true
+			expect(yield* operations.activate(scope, source, binding, "confirmed")).toEqual({
+				status: "activated",
+			})
+			rotate()
+			expect(yield* operations.activate(scope, source, binding, "rotated")).toEqual({
+				status: "refused",
+			})
+			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST", "PATCH", "PATCH"])
+			for (const request of sent.filter(({ method }) => method === "PATCH")) {
+				expect(request.url).toBe(accountOrigin + "/hooks/hook-1")
+				expect(request.headers.get("authorization")).toBe("Bearer fixture-first")
+				expect(yield* Effect.promise(() => request.json())).toEqual({ active: true })
+			}
+		}),
+	)
+
 	it.effect("uses the registered receipt ID and waits for explicit cleanup confirmation", () =>
 		Effect.gen(function* () {
 			const { reference } = accountSource
