@@ -28,12 +28,11 @@ const results = await Effect.runPromise(
 						value === undefined ? [] : [[id, value]],
 					),
 				)
-				let base: string | undefined
-				try {
-					base = openApi(id, settings)?.baseUrl
-				} catch {
-					// Preview can read the server from the document when settings are incomplete.
-				}
+				// Preview can read the server from the document when settings are incomplete.
+				const base = yield* Effect.try({
+					try: () => openApi(id, settings)?.baseUrl,
+					catch: () => null,
+				}).pipe(Effect.orElseSucceed(() => null))
 				const preview = yield* previewOpenApiToolset({
 					type: "openapi_toolset",
 					name: id,
@@ -68,6 +67,6 @@ const results = await Effect.runPromise(
 )
 
 for (const result of results) {
-	console.log(JSON.stringify(result))
+	process.stdout.write(JSON.stringify(result) + "\n")
 }
 process.exitCode = results.every(({ passed }) => passed) ? 0 : 1
