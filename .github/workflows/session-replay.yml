@@ -1,6 +1,6 @@
 name: Session replay proof
 
-# The depth-2 Session replay can take nearly three hours on a hosted runner. It runs on main
+# The Session replay takes two to three and a quarter hours on a hosted runner. It runs on main
 # on a schedule and on demand. The job leaves time for setup and results after Vitest exits.
 on:
   schedule:
@@ -18,7 +18,7 @@ jobs:
   session-replay:
     name: domain (sessions-replay)
     runs-on: ubuntu-26.04
-    timeout-minutes: 225
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
