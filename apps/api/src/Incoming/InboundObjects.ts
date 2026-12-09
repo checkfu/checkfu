@@ -29,6 +29,7 @@ import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import {
 	activationChallengeHeaders,
 	answerActivationChallenge,
+	answerActivationGetChallenge,
 	subscriptionEvent,
 	subscriptionSetup,
 } from "@checkfu/integrations/subscriptions"
@@ -88,6 +89,12 @@ import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscript
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
+const subscriptionCapabilities = {
+	confirmActivation: true,
+	retrieveSecret: true,
+	deactivateBeforeRemoval: true,
+	verifyActivationGet: true,
+} as const
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
@@ -1413,11 +1420,14 @@ const inboundObject = Effect.gen(function* () {
 							return { type: "result", result: null } as const
 						}
 						const source = webhookSource(binding)
-						const event = subscriptionEvent(source, route.event)
+						const event = subscriptionEvent(source, route.event, subscriptionCapabilities)
 						if (event === null || input.events.length !== 1 || input.events[0] !== event) {
 							return { type: "result", result: "refused" } as const
 						}
-						const setup = binding.type === "catalog_webhook" ? subscriptionSetup(source) : null
+						const setup =
+							binding.type === "catalog_webhook"
+								? subscriptionSetup(source, subscriptionCapabilities)
+								: null
 						if (
 							binding.type === "catalog_webhook" &&
 							(setup === null ||
@@ -1425,6 +1435,7 @@ const inboundObject = Effect.gen(function* () {
 								!setup.canRemove ||
 								(setup.expires && !setup.canRenew) ||
 								setup.secret === "held" ||
+								(setup.secret === "retrieved" && setup.canActivate !== true) ||
 								setup.settings.some(({ secret }) => secret === true) ||
 								(setup.accountInput === undefined
 									? binding.account !== null
@@ -1460,7 +1471,11 @@ const inboundObject = Effect.gen(function* () {
 					binding.sealed === null && setup?.secret === "supplied"
 						? newInboundWebhookSecret(setup.generatedSecretMaxLength)
 						: undefined
-				const secret = binding.sealed === null ? generated : yield* secrets.open(id, binding.sealed)
+				const retrievesSecret = setup?.secret === "retrieved"
+				const secret =
+					retrievesSecret || binding.sealed === null
+						? generated
+						: yield* secrets.open(id, binding.sealed)
 				const result = yield* subscription.operations.register(
 					scope,
 					source,
@@ -1513,7 +1528,7 @@ const inboundObject = Effect.gen(function* () {
 						const registration: Registration =
 							result.status === "registered" &&
 							registeredId !== null &&
-							sealed !== null &&
+							(sealed !== null || retrievesSecret) &&
 							(webhookPollEvent(source) === null ||
 								webhookPoll(source, { id: registeredId, inputs: config.inputs ?? {} }) !== null) &&
 							(vendorSecret === null || usableSecret)
@@ -1542,7 +1557,7 @@ const inboundObject = Effect.gen(function* () {
 							}
 							yield* storage.put(bindingKey(id), {
 								...base,
-								sealed,
+								sealed: retrievesSecret ? null : sealed,
 								registration: {
 									status: "registering",
 									activation,
@@ -1573,30 +1588,57 @@ const inboundObject = Effect.gen(function* () {
 				)
 				if (typeof settled === "object" && settled !== null && "activation" in settled) {
 					const { activation, startedAt } = settled
-					const active = yield* subscription.operations.activate(
-						scope,
-						source,
-						{ ...config, ...activation },
-						`inbound:${id}:${attempt}:activate`,
-						Effect.gen(function* () {
-							const current = yield* loadBinding(id)
-							return (
-								current?.type === "catalog_webhook" &&
-								current.registration?.attempt === attempt &&
-								current.registration.status === "registering" &&
-								current.registration.activation !== undefined
+					const currentActivation = Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						return current?.type === "catalog_webhook" &&
+							current.registration?.attempt === attempt &&
+							current.registration.status === "registering" &&
+							current.registration.activation?.id === activation.id &&
+							current.registration.activation.authorization === activation.authorization
+							? current
+							: null
+					})
+					const stillCurrent = currentActivation.pipe(Effect.map((current) => current !== null))
+					const prepared = { ...config, ...activation }
+					let keyReady = !retrievesSecret
+					if (retrievesSecret) {
+						const receipt = yield* subscription.operations.retrieveSecret(
+							scope,
+							source,
+							prepared,
+							`inbound:${id}:${attempt}:secret`,
+							stillCurrent,
+						)
+						if (receipt.status === "retrieved") {
+							const secret = Redacted.value(receipt.secret)
+							if (catalogSecretAccepted(source, secret)) {
+								const sealed = yield* secrets.seal(id, secret)
+								keyReady = yield* storage.transaction(
+									Effect.gen(function* () {
+										const current = yield* currentActivation
+										if (current === null) {
+											return false
+										}
+										yield* storage.put(bindingKey(id), { ...current, sealed } satisfies Binding)
+										return true
+									}),
+								)
+							}
+						}
+					}
+					const active = keyReady
+						? yield* subscription.operations.activate(
+								scope,
+								source,
+								prepared,
+								`inbound:${id}:${attempt}:activate`,
+								stillCurrent,
 							)
-						}),
-					)
+						: { status: "uncertain" as const }
 					const finished = yield* storage.transaction(
 						Effect.gen(function* () {
-							const current = yield* loadBinding(id)
-							if (
-								current?.type !== "catalog_webhook" ||
-								current.registration?.attempt !== attempt ||
-								current.registration.status !== "registering" ||
-								current.registration.activation === undefined
-							) {
+							const current = yield* currentActivation
+							if (current === null) {
 								return null
 							}
 							const now = yield* Clock.currentTimeMillis
@@ -1715,17 +1757,56 @@ const inboundObject = Effect.gen(function* () {
 				return cleanup === undefined ? {} : { subscription_cleanup: cleanup }
 			})
 
-			const customVerificationHeaders = (id: string) =>
+			const customVerificationHeaders = (id: string, method: "GET" | "POST") =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
 					if (binding?.type === "catalog_webhook") {
-						return activationChallengeHeaders(binding.catalog_source)
+						return activationChallengeHeaders(binding.catalog_source, method)
 					}
 					const definition =
-						binding?.type === "custom_webhook"
+						method === "POST" && binding?.type === "custom_webhook"
 							? customWebhook(binding.options, binding.event)
 							: null
 					return definition === null ? [] : webhookHeaders(definition)
+				})
+
+			const challengeActivation = (id: string, headers: Readonly<Record<string, string>>) =>
+				Effect.gen(function* () {
+					const pending = Effect.gen(function* () {
+						const binding = yield* loadBinding(id)
+						const now = yield* Clock.currentTimeMillis
+						return binding?.type === "catalog_webhook" &&
+							binding.sealed !== null &&
+							binding.registration?.status === "registering" &&
+							binding.registration.activation !== undefined &&
+							now < binding.registration.startedAt + REGISTRATION_WINDOW_MS
+							? {
+									source: binding.catalog_source,
+									sealed: binding.sealed,
+									registration: binding.registration,
+								}
+							: null
+					})
+					const current = yield* pending
+					if (current === null) {
+						return missing
+					}
+					const secret = yield* secrets.open(id, current.sealed)
+					const challenge = yield* Effect.promise(() =>
+						answerActivationGetChallenge(
+							current.source,
+							{ method: "GET", headers: new Headers(headers), body: new Uint8Array() },
+							secret,
+						),
+					)
+					if (challenge === null) {
+						return missing
+					}
+					const latest = yield* pending
+					return latest?.registration.attempt === current.registration.attempt &&
+						latest.sealed === current.sealed
+						? response(200, challenge)
+						: missing
 				})
 
 			const receive = (id: string, headers: Readonly<Record<string, string>>, bytes: Uint8Array) =>
@@ -1853,7 +1934,10 @@ const inboundObject = Effect.gen(function* () {
 										: missing
 								}
 							}
-							if (!active && subscriptionSetup(source)?.canActivate === true) {
+							if (
+								!active &&
+								subscriptionSetup(source, subscriptionCapabilities)?.canActivate === true
+							) {
 								return pending ? response(503, { error: "Registration is pending." }) : unauthorized
 							}
 						}
@@ -2028,8 +2112,10 @@ const inboundObject = Effect.gen(function* () {
 				) => reportDefects(Effect.orDie(registerSubscription(id, input, workspaceId))),
 				revoke: (id: string, workspaceId?: WorkspaceId) =>
 					reportDefects(Effect.orDie(revoke(id, workspaceId))),
-				customVerificationHeaders: (id: string) =>
-					reportDefects(Effect.orDie(customVerificationHeaders(id))),
+				customVerificationHeaders: (id: string, method: "GET" | "POST" = "POST") =>
+					reportDefects(Effect.orDie(customVerificationHeaders(id, method))),
+				challengeActivation: (id: string, headers: Readonly<Record<string, string>>) =>
+					reportDefects(Effect.orDie(challengeActivation(id, headers))),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
 					const body = Base64.decode(encoded)
 					return Result.isFailure(body)
@@ -2100,8 +2186,16 @@ export const InboundObjectsLive = Layer.effect(
 				),
 			revoke: (id, workspaceId) =>
 				callPlacedObject<InboundRevocation | null>(objects, objectId, "revoke", id, workspaceId),
-			customVerificationHeaders: (id) =>
-				callPlacedObject<ReadonlyArray<string>>(objects, objectId, "customVerificationHeaders", id),
+			customVerificationHeaders: (id, method = "POST") =>
+				callPlacedObject<ReadonlyArray<string>>(
+					objects,
+					objectId,
+					"customVerificationHeaders",
+					id,
+					method,
+				),
+			challengeActivation: (id, headers) =>
+				callPlacedObject<InboundReply>(objects, objectId, "challengeActivation", id, headers),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<InboundReply>(
 					objects,

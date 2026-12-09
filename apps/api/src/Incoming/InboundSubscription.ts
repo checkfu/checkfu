@@ -4,12 +4,18 @@ import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
 	activateRequest,
+	activationConfirmationRequest,
+	deactivateRequest,
 	readActivation,
+	readActivationAcknowledgement,
+	readDeactivation,
 	readSubscription,
+	readSubscriptionSecret,
 	readUnsubscribe,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
+	subscriptionSecretRequest,
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
 import type { SubscriptionBinding, SubscriptionInput } from "@checkfu/integrations/subscriptions"
@@ -283,19 +289,15 @@ export const makeInboundSubscription = ({
 			: uncertain
 	})
 
-	const activate = Effect.fnUntraced(function* (
+	const retrieveSecret = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
 		source: SubscriptionSource,
-		binding: SubscriptionBinding & {
-			readonly id: string
-			readonly receiverUrl: string
-			readonly authorization: string
-		},
+		binding: SubscriptionBinding & { readonly id: string; readonly authorization: string },
 		callId: string,
 		stillCurrent?: Effect.Effect<boolean>,
 	) {
 		const prepared = yield* Effect.try({
-			try: () => activateRequest(source, binding),
+			try: () => subscriptionSecretRequest(source, binding),
 			catch: () => refused,
 		}).pipe(Effect.option)
 		if (
@@ -315,15 +317,79 @@ export const makeInboundSubscription = ({
 		if (!("ok" in answer)) {
 			return answer
 		}
-		const confirmed = yield* Effect.promise(() =>
-			readActivation(
+		const secret = yield* Effect.promise(() =>
+			readSubscriptionSecret(
 				source,
 				new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
-				{
-					expectedSubscriptionId: binding.id,
-					expectedCallbackUrl: binding.receiverUrl,
-				},
-			).catch(() => false),
+			).catch(() => null),
+		)
+		return secret === null
+			? uncertain
+			: { status: "retrieved" as const, secret: Redacted.make(secret) }
+	})
+
+	const activate = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		source: SubscriptionSource,
+		binding: SubscriptionBinding & {
+			readonly id: string
+			readonly receiverUrl: string
+			readonly authorization: string
+		},
+		callId: string,
+		stillCurrent?: Effect.Effect<boolean>,
+	) {
+		const prepared = yield* Effect.try({
+			try: () => ({
+				activation: activateRequest(source, binding),
+				confirmation: activationConfirmationRequest(source, binding),
+			}),
+			catch: () => refused,
+		}).pipe(Effect.option)
+		if (
+			Option.isNone(prepared) ||
+			prepared.value.activation === null ||
+			(yield* activeAuthorization(scope)) !== binding.authorization
+		) {
+			return refused
+		}
+		const answer = yield* dispatch(
+			scope,
+			prepared.value.activation,
+			callId,
+			binding.authorization,
+			stillCurrent,
+		)
+		if (!("ok" in answer)) {
+			return answer
+		}
+		let receipt = new Response(answer.body === "" ? null : answer.body, { status: answer.status })
+		if (prepared.value.confirmation !== null) {
+			const acknowledged = yield* Effect.promise(() =>
+				readActivationAcknowledgement(source, receipt).catch(() => false),
+			)
+			if (!acknowledged) {
+				return uncertain
+			}
+			const readback = yield* dispatch(
+				scope,
+				prepared.value.confirmation,
+				`${callId}:confirm`,
+				binding.authorization,
+				stillCurrent,
+			)
+			if (!("ok" in readback)) {
+				return uncertain
+			}
+			receipt = new Response(readback.body === "" ? null : readback.body, {
+				status: readback.status,
+			})
+		}
+		const confirmed = yield* Effect.promise(() =>
+			readActivation(source, receipt, {
+				expectedSubscriptionId: binding.id,
+				expectedCallbackUrl: binding.receiverUrl,
+			}).catch(() => false),
 		)
 		return confirmed ? { status: "activated" as const } : uncertain
 	})
@@ -336,15 +402,23 @@ export const makeInboundSubscription = ({
 		expectedRevision?: string,
 	) {
 		const prepared = yield* Effect.try({
-			try: () => unsubscribeRequest(source, binding),
+			try: () => {
+				const deactivation = deactivateRequest(source, binding)
+				return {
+					deactivation,
+					directRemoval: deactivation === null ? unsubscribeRequest(source, binding) : null,
+				}
+			},
 			catch: () => refused,
 		}).pipe(Effect.option)
 		if (Option.isNone(prepared)) {
 			return refused
 		}
+		const { deactivation, directRemoval } = prepared.value
 		if (
-			expectedRevision !== undefined &&
-			(yield* activeAuthorization(scope)) !== expectedRevision
+			(deactivation === null && directRemoval === null) ||
+			(deactivation !== null && (expectedRevision === undefined || binding.id === null)) ||
+			(expectedRevision !== undefined && (yield* activeAuthorization(scope)) !== expectedRevision)
 		) {
 			return refused
 		}
@@ -353,7 +427,32 @@ export const makeInboundSubscription = ({
 			return refused
 		}
 		const revision = checked.status === "verified" ? checked.revision : expectedRevision
-		const answer = yield* dispatch(scope, prepared.value, callId, revision)
+		let removal = directRemoval
+		if (deactivation !== null && binding.id !== null) {
+			const id = binding.id
+			const answer = yield* dispatch(scope, deactivation, `${callId}:deactivate`, revision)
+			if (!("ok" in answer)) {
+				return answer
+			}
+			const receipt = yield* Effect.promise(() =>
+				readDeactivation(
+					source,
+					new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
+					id,
+				).catch(() => null),
+			)
+			if (receipt === null) {
+				return uncertain
+			}
+			removal = yield* Effect.try({
+				try: () => unsubscribeRequest(source, binding, receipt),
+				catch: () => uncertain,
+			}).pipe(Effect.orElseSucceed(() => null))
+			if (removal === null) {
+				return uncertain
+			}
+		}
+		const answer = yield* dispatch(scope, removal, callId, revision)
 		if (!("ok" in answer)) {
 			return answer
 		}
@@ -408,7 +507,7 @@ export const makeInboundSubscription = ({
 		).pipe(Effect.orElseSucceed(() => "unavailable" as const))
 	})
 
-	return { register, renew, activate, remove, readPoll, pollAuthorization }
+	return { register, renew, retrieveSecret, activate, remove, readPoll, pollAuthorization }
 }
 
 export const InboundSubscription = Context.Reference<{

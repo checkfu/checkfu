@@ -264,7 +264,11 @@ type Fault =
 	| "wrong create receipt"
 	| "wrong callback receipt"
 	| "wrong event receipt"
-const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Response) {
+const withAccount = Effect.fnUntraced(function* (
+	fault?: Fault,
+	renew?: () => Response,
+	confirmation?: () => Response,
+) {
 	const db = yield* Effect.acquireRelease(Effect.sync(makeCustodyDatabase), (db) =>
 		Effect.sync(db.close),
 	)
@@ -286,7 +290,9 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 		const request = new Request(input)
 		sent.push(request)
 		if (request.method === "GET") {
-			return Response.json({ tenant: fault === "wrong account" ? "tenant-b" : "tenant-a" })
+			return confirmation !== undefined && new URL(request.url).pathname !== "/identity"
+				? confirmation()
+				: Response.json({ tenant: fault === "wrong account" ? "tenant-b" : "tenant-a" })
 		}
 		if (request.method === "DELETE") {
 			return new Response(null, { status: 204 })
@@ -337,6 +343,80 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect(
+		"reads a signing key only for the current registration and original Vault revision",
+		() =>
+			Effect.gen(function* () {
+				const { reference } = accountSource
+				const { events } = reference.surfaces
+				const source = defineService({
+					...accountSource,
+					reference: {
+						...reference,
+						surfaces: {
+							...reference.surfaces,
+							events: {
+								...events,
+								subscribe: {
+									...events.subscribe,
+									secret: {
+										retrieve: {
+											request: "GET /hooks/{subscription_id}/signing-key",
+											field: "signing.key",
+											expect: { "signing.algorithm": "hmac" },
+										},
+									},
+								},
+							},
+						},
+					},
+				})
+				let algorithm = "other"
+				const { operations, rotate, sent } = yield* withAccount(undefined, undefined, () =>
+					Response.json({ signing: { key: "fixture-signing-key", algorithm } }),
+				)
+				const registration = yield* operations.register(scope, source, accountInput, "create-key")
+				if (registration.status !== "registered" || registration.id === null) {
+					throw new Error("Expected a staged subscription receipt")
+				}
+				const binding = {
+					id: registration.id,
+					inputs: accountInput.inputs,
+					authorization: registration.authorization,
+				}
+				expect(
+					yield* operations.retrieveSecret(
+						scope,
+						source,
+						binding,
+						"retired",
+						Effect.succeed(false),
+					),
+				).toEqual({ status: "refused" })
+				expect(sent).toHaveLength(2)
+				expect(yield* operations.retrieveSecret(scope, source, binding, "wrong-algorithm")).toEqual(
+					{ status: "uncertain" },
+				)
+				algorithm = "hmac"
+				const result = yield* operations.retrieveSecret(scope, source, binding, "correct-key")
+				expect(result.status).toBe("retrieved")
+				if (result.status === "retrieved") {
+					expect(Redacted.value(result.secret)).toBe("fixture-signing-key")
+				}
+				expect(
+					sent.slice(2).map((request) => [request.method, new URL(request.url).pathname]),
+				).toEqual([
+					["GET", "/hooks/hook-1/signing-key"],
+					["GET", "/hooks/hook-1/signing-key"],
+				])
+				rotate()
+				expect(yield* operations.retrieveSecret(scope, source, binding, "rotated")).toEqual({
+					status: "refused",
+				})
+				expect(sent).toHaveLength(4)
+			}),
+	)
+
 	it.effect("activates only the staged registration through its original Vault revision", () =>
 		Effect.gen(function* () {
 			const { reference } = accountSource
@@ -405,6 +485,115 @@ describe("credential-selected subscription accounts", () => {
 				expect(yield* Effect.promise(() => request.json())).toEqual({ active: true })
 			}
 		}),
+	)
+
+	it.effect(
+		"reads back bodyless activation through the original Vault revision before accepting it",
+		() =>
+			Effect.gen(function* () {
+				const { reference } = accountSource
+				const { events } = reference.surfaces
+				const source = defineService({
+					...accountSource,
+					reference: {
+						...reference,
+						surfaces: {
+							...reference.surfaces,
+							events: {
+								...events,
+								subscribe: {
+									...events.subscribe,
+									activate: {
+										create_expect: { active: false },
+										request: "PATCH /hooks/{subscription_id}",
+										body: { active: true },
+										response_id: "id",
+										response_callback_url: "url",
+										expect: { active: true },
+										confirm: {
+											request: "GET /hooks/{subscription_id}",
+											acknowledgement_status: 204,
+										},
+									},
+								},
+							},
+						},
+					},
+				})
+				let acknowledged = 204
+				let readback = { id: "hook-1", url: callback, active: true }
+				let afterPatch: (() => void) | undefined
+				const { operations, sent, rotate } = yield* withAccount(
+					undefined,
+					() => {
+						afterPatch?.()
+						return new Response(null, { status: acknowledged })
+					},
+					() => Response.json(readback),
+				)
+				const registration = yield* operations.register(
+					scope,
+					source,
+					accountInput,
+					"create-for-readback",
+				)
+				if (registration.status !== "registered" || registration.id === null) {
+					throw new Error("Expected a staged subscription receipt")
+				}
+				const binding = {
+					id: registration.id,
+					inputs: accountInput.inputs,
+					receiverUrl: callback,
+					authorization: registration.authorization,
+				}
+				expect(yield* operations.activate(scope, source, binding, "matching")).toEqual({
+					status: "activated",
+				})
+				readback = { ...readback, url: "https://other.example.com/incoming" }
+				expect(yield* operations.activate(scope, source, binding, "wrong-callback")).toEqual({
+					status: "uncertain",
+				})
+				acknowledged = 200
+				expect(yield* operations.activate(scope, source, binding, "unexpected-status")).toEqual({
+					status: "uncertain",
+				})
+				acknowledged = 204
+				readback = { ...readback, url: callback }
+				let pending = true
+				afterPatch = () => {
+					pending = false
+				}
+				expect(
+					yield* operations.activate(
+						scope,
+						source,
+						binding,
+						"retired-before-read",
+						Effect.sync(() => pending),
+					),
+				).toEqual({
+					status: "uncertain",
+				})
+				afterPatch = rotate
+				expect(
+					(yield* operations.activate(scope, source, binding, "rotated-before-read")).status,
+				).not.toBe("activated")
+				expect(sent.map(({ method }) => method)).toEqual([
+					"GET",
+					"POST",
+					"PATCH",
+					"GET",
+					"PATCH",
+					"GET",
+					"PATCH",
+					"PATCH",
+					"PATCH",
+				])
+				for (const request of sent.slice(2)) {
+					expect(request.url).toBe(accountOrigin + "/hooks/hook-1")
+					expect(request.headers.get("authorization")).toBe("Bearer fixture-first")
+				}
+			}),
 	)
 
 	it.effect("uses the registered receipt ID and waits for explicit cleanup confirmation", () =>
@@ -505,6 +694,71 @@ describe("credential-selected subscription accounts", () => {
 			expect(yield* renew("superseded-credential")).toEqual({ status: "refused" })
 			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST", "PATCH", "PATCH", "PATCH"])
 		}).pipe(Effect.scoped),
+	)
+
+	it.effect(
+		"deletes only after confirmed same-ID deactivation under the original Vault revision",
+		() =>
+			Effect.gen(function* () {
+				const { reference } = accountSource
+				const { events } = reference.surfaces
+				const source = defineService({
+					...accountSource,
+					reference: {
+						...reference,
+						surfaces: {
+							...reference.surfaces,
+							events: {
+								...events,
+								subscribe: {
+									...events.subscribe,
+									deactivate: {
+										request: "PATCH /hooks/{subscription_id}/deactivate",
+										response_id: "id",
+										expect: { active: false },
+									},
+								},
+							},
+						},
+					},
+				})
+				let receipt = { id: "different-hook", active: false }
+				let rotateOnConfirmation = false
+				const { operations, sent, rotate } = yield* withAccount(undefined, () => {
+					if (rotateOnConfirmation) {
+						rotate()
+					}
+					return Response.json(receipt)
+				})
+				const installed = yield* operations.register(scope, source, accountInput, "create")
+				if (installed.status !== "registered" || installed.id === null) {
+					throw new Error("Expected a registered subscription")
+				}
+				const binding = { id: installed.id, inputs: accountInput.inputs }
+				const remove = (callId: string) =>
+					operations.remove(scope, source, binding, callId, installed.authorization)
+				const phases = () => sent.slice(2).map(({ method }) => method)
+				expect(yield* operations.remove(scope, source, binding, "no-revision")).toEqual({
+					status: "refused",
+				})
+				expect(phases()).toEqual([])
+				expect(yield* remove("another-id")).toEqual({ status: "uncertain" })
+				expect(phases()).toEqual(["GET", "PATCH"])
+				receipt = { id: installed.id, active: true }
+				expect(yield* remove("still-active")).toEqual({ status: "uncertain" })
+				expect(phases()).toEqual(["GET", "PATCH", "GET", "PATCH"])
+				receipt = { id: installed.id, active: false }
+				expect(yield* remove("confirmed")).toEqual({ status: "removed" })
+				expect(phases()).toEqual(["GET", "PATCH", "GET", "PATCH", "GET", "PATCH", "DELETE"])
+				expect(sent.at(-2)?.url).toBe(`${accountOrigin}/hooks/${installed.id}/deactivate`)
+				expect(sent.at(-1)?.url).toBe(`${accountOrigin}/hooks/${installed.id}`)
+				rotateOnConfirmation = true
+				expect(yield* remove("rotated-during-confirmation")).toEqual({ status: "uncertain" })
+				expect(phases().slice(7)).toEqual(["GET", "PATCH"])
+				expect(
+					sent.every((request) => request.headers.get("authorization") === "Bearer fixture-first"),
+				).toBe(true)
+			}).pipe(Effect.scoped),
 	)
 
 	it.effect("refuses cleanup with a new credential revision even for the same account", () =>
