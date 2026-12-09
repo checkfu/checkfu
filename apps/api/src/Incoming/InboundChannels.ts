@@ -371,7 +371,7 @@ const channelObject = Effect.gen(function* () {
 						space: owned.channel.space,
 						thread: owned.channel.identity_id === undefined ? job.thread : null,
 						...(owned.channel.identity_id === undefined ||
-						catalog?.surface.signed_conversation === undefined
+						(!shared && catalog?.surface.signed_conversation === undefined)
 							? {}
 							: { route: owned.channel.identity_id }),
 					},
