@@ -49,6 +49,60 @@ const reasonOf = <A, E extends { readonly reason: string }>(effect: Effect.Effec
 const isOperation = Schema.is(OperationSchema)
 
 describe("importOpenApi", () => {
+	it.effect("imports a bounded Swagger document with its original request constraints", () =>
+		Effect.gen(function* () {
+			const source = {
+				swagger: "2.0",
+				info: { title: "Records", version: "1" },
+				host: "records.example.com",
+				schemes: ["https"],
+				basePath: "/api/v2",
+				paths: {
+					"/records/{id}": {
+						get: {
+							operationId: "getRecord",
+							parameters: [
+								{ name: "id", in: "path", type: "string", required: true },
+								{ name: "view", in: "query", type: "string", enum: ["compact"] },
+							],
+							responses: {
+								"200": { description: "Record", schema: { $ref: "#/definitions/Record" } },
+							},
+						},
+					},
+				},
+				definitions: { Record: { type: "object", properties: { id: { type: "string" } } } },
+			}
+			const imported = yield* importOpenApi(source, { operations: ["getRecord"] })
+			expect(imported.base_url).toBe("https://records.example.com/api/v2")
+			expect(imported.operations).toMatchObject([
+				{
+					name: "getRecord",
+					method: "get",
+					path: "/records/{id}",
+					parameters: [
+						{ name: "id", in: "path", required: true },
+						{ name: "view", in: "query", required: false },
+					],
+					input_schema: {
+						required: ["path"],
+						properties: {
+							path: { required: ["id"] },
+							query: { properties: { view: { enum: ["compact"] } } },
+						},
+					},
+					output_schema: { $ref: "#/$defs/Record" },
+				},
+			])
+			expect(source.swagger).toBe("2.0")
+			const external = {
+				...source,
+				definitions: { Record: { $ref: "https://records.example.com/record.json" } },
+			}
+			expect(yield* reasonOf(importOpenApi(external))).toBe("remote_reference")
+		}),
+	)
+
 	it.effect("compiles YAML into the same operations as JSON", () =>
 		Effect.gen(function* () {
 			const yaml = `openapi: 3.1.0
@@ -248,7 +302,7 @@ paths:
 
 	it.effect("refuses documents it cannot read", () =>
 		Effect.gen(function* () {
-			expect(yield* reasonOf(importOpenApi({ swagger: "2.0", paths: {} }))).toBe(
+			expect(yield* reasonOf(importOpenApi({ swagger: "1.2", paths: {} }))).toBe(
 				"unsupported_version",
 			)
 			expect(yield* reasonOf(importOpenApi("not json"))).toBe("not_json")

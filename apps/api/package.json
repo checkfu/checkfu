@@ -30,6 +30,7 @@
 		"@earendil-works/pi-codemode": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
 		"@platformatic/vfs": "catalog:",
+		"@scalar/openapi-upgrader": "catalog:",
 		"agents": "catalog:",
 		"alchemy": "catalog:",
 		"effect": "catalog:",

@@ -813,13 +813,13 @@ const OpenApiToolsetInput = keyedUnion(
 		Schema.Struct({
 			document: Schema.JsonObject.annotate({
 				description:
-					"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+					"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 			}),
 			...OpenApiImportFields,
 		}),
 		Schema.Struct({
 			document_url: OpenApiDocumentUrl.annotate({
-				description: `A public HTTPS URL serving an OpenAPI 3.0 or 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
+				description: `A public HTTPS URL serving an Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
 			}),
 			...OpenApiImportFields,
 		}),

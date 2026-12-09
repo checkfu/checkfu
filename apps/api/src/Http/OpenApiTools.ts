@@ -49,7 +49,7 @@ const IMPORT_REASONS = {
 	not_json: "it is not valid JSON or YAML",
 	too_large: "it is too large",
 	too_deep: "it nests too deeply",
-	unsupported_version: "it is not an OpenAPI 3.0 or 3.1 document",
+	unsupported_version: "it is not a Swagger 2.0 or OpenAPI 3.0 or 3.1 document",
 	remote_reference: "it refers to other documents",
 	invalid_document: "it is not an OpenAPI document",
 	too_many_operations: "it has too many operations. Choose some with include",

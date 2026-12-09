@@ -138,36 +138,11 @@ const parse = (
 	})
 }
 
-export const loadDocument = (
-	input: string | Schema.JsonObject,
+const checkDocument = (
+	root: Schema.JsonObject,
 	limits: OpenApiLimits,
-): Effect.Effect<OpenApiDocument, OpenApiImportError> =>
+): Effect.Effect<void, OpenApiImportError> =>
 	Effect.gen(function* () {
-		const root = yield* parse(input, limits)
-		if (!isJsonObject(root)) {
-			return yield* new OpenApiImportError({
-				reason: "invalid_document",
-				message: "The document is not a JSON object.",
-			})
-		}
-		const version = root["openapi"]
-		const dialect =
-			typeof version !== "string"
-				? undefined
-				: /^3\.0\.\d+/u.test(version)
-					? ("3.0" as const)
-					: /^3\.1\.\d+/u.test(version)
-						? ("3.1" as const)
-						: undefined
-		if (dialect === undefined) {
-			return yield* new OpenApiImportError({
-				reason: "unsupported_version",
-				message:
-					root["swagger"] === undefined
-						? "Only OpenAPI 3.0 and 3.1 documents are supported."
-						: "Swagger 2.0 is not supported. Convert the document to OpenAPI 3.0 or 3.1.",
-			})
-		}
 		let remote: string | undefined
 		const walked = walkKeywordObjects(
 			root,
@@ -194,6 +169,57 @@ export const loadDocument = (
 				message: `References to other documents are not followed: ${truncateText(remote, 200)}`,
 			})
 		}
+	})
+
+export const loadDocument = (
+	input: string | Schema.JsonObject,
+	limits: OpenApiLimits,
+): Effect.Effect<OpenApiDocument, OpenApiImportError> =>
+	Effect.gen(function* () {
+		const source = yield* parse(input, limits)
+		if (!isJsonObject(source)) {
+			return yield* new OpenApiImportError({
+				reason: "invalid_document",
+				message: "The document is not a JSON object.",
+			})
+		}
+		const swagger = source["openapi"] === undefined && source["swagger"] === "2.0"
+		let root = source
+		if (swagger) {
+			// Check the source before conversion and enforce the same bounds on its output.
+			yield* checkDocument(source, limits)
+			root = yield* Effect.tryPromise({
+				try: async () => {
+					const { upgradeFromTwoToThree } = await import("@scalar/openapi-upgrader/2.0-to-3.0")
+					const converted: unknown = upgradeFromTwoToThree(structuredClone(source))
+					if (!Schema.is(Schema.JsonObject)(converted)) {
+						throw new Error("Invalid Swagger conversion result.")
+					}
+					return converted
+				},
+				catch: () =>
+					new OpenApiImportError({
+						reason: "invalid_document",
+						message: "The Swagger document could not be converted to OpenAPI.",
+					}),
+			})
+		}
+		const version = root["openapi"]
+		const dialect =
+			typeof version !== "string"
+				? undefined
+				: /^3\.0\.\d+/u.test(version)
+					? ("3.0" as const)
+					: /^3\.1\.\d+/u.test(version)
+						? ("3.1" as const)
+						: undefined
+		if (dialect === undefined) {
+			return yield* new OpenApiImportError({
+				reason: "unsupported_version",
+				message: "Only Swagger 2.0 and OpenAPI 3.0 and 3.1 documents are supported.",
+			})
+		}
+		yield* checkDocument(root, limits)
 		return { root, dialect }
 	})
 

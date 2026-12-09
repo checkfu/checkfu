@@ -909,7 +909,7 @@ describe("OpenAPI toolsets on agents", () => {
 						mcp_servers,
 						tools: [{ type: "openapi_toolset", name: "billing", ...tool }],
 					})
-				const swagger = yield* create({ document: { swagger: "2.0", paths: {} } })
+				const swagger = yield* create({ document: { swagger: "1.2", paths: {} } })
 				expect(swagger.status).toBe(400)
 				expect(swagger.body.error.message).toContain("Swagger 2.0")
 				const unplaced = yield* create({ document: { ...BILLING, servers: [] } })
