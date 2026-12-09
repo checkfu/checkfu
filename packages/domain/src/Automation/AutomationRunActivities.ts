@@ -45,6 +45,9 @@ const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
 	key: Schema.String,
 })
 
+// A projection can still be catching up after the run's actions have committed.
+const retryRunProgress = Activity.retry({ schedule: Schedule.spaced("30 seconds") })
+
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
 	position: WorkflowResourceResult.fields.position,
@@ -130,7 +133,7 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	closeExecution: { name: "close-execution", success: AutomationExecutionStop },
 	startStep: { name: "start-step", success: AutomationStepStart },
 	reserveSteps: { name: "reserve-steps", success: Schema.Boolean },
-	finishStep: { name: "finish-step", success: AutomationRunStep },
+	finishStep: { name: "finish-step", success: AutomationRunStep, error: RunProgressWaitTimeout },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	stopChild: { name: "stop-child", success: Schema.Void },
 	releaseChild: { name: "release-child", success: Schema.Void },
@@ -156,8 +159,7 @@ export const recordRunResult = <R>(
 	execute: Effect.Effect<void, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute }).pipe(
-		// A projection can still be catching up after the run's actions have committed.
-		Activity.retry({ schedule: Schedule.spaced("30 seconds") }),
+		retryRunProgress,
 		Effect.orDie,
 	)
 
@@ -218,13 +220,13 @@ export const startRunStep = <R>(
 
 export const finishRunStep = <R>(
 	position: number,
-	execute: Effect.Effect<AutomationRunStep, never, R>,
+	execute: Effect.Effect<AutomationRunStep, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.finishStep,
 		name: `finish-step/${position}`,
 		execute,
-	})
+	}).pipe(retryRunProgress, Effect.orDie)
 
 export const automationChildSignal = (node: string) =>
 	DurableDeferred.make(`child-completion/${node}`, { success: AutomationChildOutcome })

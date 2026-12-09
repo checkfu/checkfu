@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Story } from "@alchemy.run/domain/Story"
-import { AutomationId } from "@checkfu/sdk/Schemas"
+import { AutomationId, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
@@ -12,7 +12,7 @@ import * as Result from "effect/Result"
 import * as TestClock from "effect/testing/TestClock"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
-import { recordRunResult } from "../src/Automation/AutomationRunActivities.ts"
+import { finishRunStep, recordRunResult } from "../src/Automation/AutomationRunActivities.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import {
 	PrepareFailedBranchRecovery,
@@ -493,6 +493,48 @@ it.effect("publishes the terminal result once after the run progress projection 
 		yield* Fiber.join(result)
 		expect(reads).toBe(2)
 		expect(reports).toBe(1)
+	}).pipe(Effect.scoped),
+)
+
+it.effect("reuses a committed step after its progress view catches up on replay", () =>
+	Effect.gen(function* () {
+		const committed = {
+			node: "policy",
+			type: "if",
+			exit: "case_1",
+			started_at: 1,
+			finished_at: 2,
+		} as const
+		const firstRead = yield* Deferred.make<void>()
+		let reads = 0
+		const workflow = Workflow.make("RecoverCommittedAutomationStep", {
+			payload: {},
+			success: AutomationRunStep,
+			idempotencyKey: () => run.id,
+		})
+		const finish = finishRunStep(
+			1,
+			Effect.gen(function* () {
+				reads++
+				if (reads === 1) {
+					yield* Deferred.succeed(firstRead, undefined)
+					return yield* new Domain.WaitTimeout({ view: "AutomationRunProgress", key: run.id })
+				}
+				return committed
+			}),
+		)
+		const result = yield* workflow
+			.execute({})
+			.pipe(
+				Effect.provide(
+					workflow.toLayer(() => finish).pipe(Layer.provideMerge(WorkflowEngine.layerMemory)),
+				),
+				Effect.forkScoped,
+			)
+		yield* Deferred.await(firstRead)
+		yield* TestClock.adjust("1 minute")
+		expect(yield* Fiber.join(result)).toEqual(committed)
+		expect(reads).toBe(2)
 	}).pipe(Effect.scoped),
 )
 
