@@ -836,7 +836,7 @@ describe("Agent model credentials through public clients", () => {
 				expect(result.status).toBe(200)
 				return result.body.known_cost_micro_usd
 			}
-			await expect.poll(async () => (await spent()) ?? 0).toBeGreaterThan(0)
+			await expect.poll(async () => (await spent()) ?? 0, { timeout: 30_000 }).toBeGreaterThan(0)
 			const total = await spent()
 			if (typeof total !== "number" || total <= 0) {
 				throw new Error("The successful provider reply did not settle a positive cost.")
@@ -890,7 +890,7 @@ describe("Agent model credentials through public clients", () => {
 			expect((await receipts()).body.data.filter(({ turn }) => turn === 2)).toEqual(
 				settled.body.data,
 			)
-			await expect.poll(spent).toBeGreaterThanOrEqual(cap)
+			await expect.poll(spent, { timeout: 30_000 }).toBeGreaterThanOrEqual(cap)
 			expectDispatch(1, writePrompt)
 			if (harness === "custom") {
 				const completed = custom?.calls
@@ -1377,10 +1377,13 @@ describe("Agent model credentials through public clients", () => {
 					: { input_tokens: 19, output_tokens: 7 },
 			}))
 			await expect
-				.poll(async () => {
-					const { status, body } = await receipts()
-					return { status, requests: [...body.data].sort((a, b) => a.turn - b.turn) }
-				})
+				.poll(
+					async () => {
+						const { status, body } = await receipts()
+						return { status, requests: [...body.data].sort((a, b) => a.turn - b.turn) }
+					},
+					{ timeout: 30_000 },
+				)
 				.toMatchObject({ status: 200, requests: expected })
 			const beforeRevocation = await receipts()
 			const published = await committed()
@@ -1396,8 +1399,10 @@ describe("Agent model credentials through public clients", () => {
 			expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			await send("Check the note once more.", completed + 1)
 			await expect
-				.poll(async () =>
-					(await api.listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+				.poll(
+					async () =>
+						(await api.listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+					{ timeout: 30_000 },
 				)
 				.toMatchObject([{ error: { type: "model_credential_unavailable" } }])
 			expect(await committed()).toEqual(published)

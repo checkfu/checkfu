@@ -116,6 +116,10 @@ const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
 const webSearchLimitedPrompt = "Check WebSearch availability under limited networking."
 const webSearchUnrestrictedPrompt = "Check WebSearch availability under unrestricted networking."
+const codexHttp500Prompt = "Trigger a single Codex HTTP 500 provider fault."
+const codexTruncatedStreamPrompt = "Trigger a single Codex truncated stream fault."
+const codexFaultFollowUpPrompt = "Confirm Codex recovers on the follow-up turn."
+const codexFaultFollowUpReply = "Codex recovered cleanly on the follow-up turn."
 const connectorSearchPrompt = "Read the connector catalog without invoking its tools."
 const connectorSearchReply = "Read the connector catalog."
 const connectorEcho = "mcp__reading__echo"
@@ -397,6 +401,15 @@ const scriptedOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction 
 	}
 	if (request.lastUserText === beforeRefusalPrompt) {
 		return { kind: "reply", text: beforeRefusalReply }
+	}
+	if (request.lastUserText === codexHttp500Prompt) {
+		return { kind: "http_error", status: 500, message: "Controlled provider failure." }
+	}
+	if (request.lastUserText === codexTruncatedStreamPrompt) {
+		return { kind: "hold", release: Promise.resolve(null) }
+	}
+	if (request.lastUserText === codexFaultFollowUpPrompt) {
+		return { kind: "reply", text: codexFaultFollowUpReply }
 	}
 	if (request.lastUserText === cappedPrompt) {
 		return {
@@ -5789,5 +5802,103 @@ it(
 			.toBe(true)
 		assert(unrestrictedCost !== null && limitedCost !== null)
 		expect(unrestrictedCost - limitedCost).toBe(20_000)
+	},
+)
+
+it(
+	"sends a single upstream Codex provider request on HTTP 500 and truncated stream faults and recovers on follow-up",
+	{ tags: ["acceptance"], timeout: 180_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, replyAfterTurn } = helpers()
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Codex single-request fault check",
+			harness: "codex",
+			model: productModels.codex,
+		})
+		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Codex fault check env",
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+			},
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+
+		const waitIdleAfter = async (afterSeq: number) => {
+			let idleStop: string | undefined
+			let lastSeq = afterSeq
+			let errorCount = 0
+			await expect
+				.poll(
+					async () => {
+						const events = await listAllEvents(session.id)
+						const idle = events.findLast(
+							(event) => event.type === "session.status_idle" && event.seq > afterSeq,
+						)
+						if (idle === undefined) {
+							return false
+						}
+						idleStop = idle.stop_reason?.type
+						lastSeq = events.at(-1)?.seq ?? afterSeq
+						errorCount = events.filter(
+							(event) => event.type === "session.error" && event.seq > afterSeq,
+						).length
+						return true
+					},
+					{ timeout: 120_000, interval: 250 },
+				)
+				.toBe(true)
+			return { idleStop, lastSeq, errorCount }
+		}
+
+		// Turn 1: HTTP 500 from upstream OpenAI must produce exactly one upstream request.
+		const send500 = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(codexHttp500Prompt)] },
+		})
+		expect(send500.status).toBe(200)
+		const turn1 = await waitIdleAfter(0)
+		expect(turn1.idleStop).toBe("retries_exhausted")
+		expect(turn1.errorCount).toBe(1)
+		expect(
+			openAI.requests.filter((request) => request.lastUserText === codexHttp500Prompt),
+		).toHaveLength(1)
+
+		// Turn 2: Truncated SSE stream after response.created must produce exactly one upstream request.
+		const sendTruncated = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(codexTruncatedStreamPrompt)] },
+		})
+		expect(sendTruncated.status).toBe(200)
+		const turn2 = await waitIdleAfter(turn1.lastSeq)
+		expect(turn2.idleStop).toBe("retries_exhausted")
+		expect(turn2.errorCount).toBe(1)
+		expect(
+			openAI.requests.filter((request) => request.lastUserText === codexTruncatedStreamPrompt),
+		).toHaveLength(1)
+
+		// Turn 3: Follow-up turn on the same Codex session succeeds cleanly.
+		const reply = await replyAfterTurn(session.id, codexFaultFollowUpPrompt, 3)
+		expect(reply).toBe(codexFaultFollowUpReply)
+		expect(
+			openAI.requests.filter((request) => request.lastUserText === codexFaultFollowUpPrompt),
+		).toHaveLength(1)
+
+		await expect
+			.poll(
+				async () => {
+					const receipts = await modelReceipts(session.id)
+					return receipts.map(({ turn, status }) => ({ turn, status }))
+				},
+				{ timeout: 30_000 },
+			)
+			.toEqual([
+				{ turn: 1, status: "settled" },
+				{ turn: 2, status: "settled" },
+				{ turn: 3, status: "settled" },
+			])
 	},
 )
