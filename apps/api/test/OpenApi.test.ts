@@ -49,6 +49,60 @@ const reasonOf = <A, E extends { readonly reason: string }>(effect: Effect.Effec
 const isOperation = Schema.is(OperationSchema)
 
 describe("importOpenApi", () => {
+	it.effect("imports a selected local operation without following unrelated references", () =>
+		Effect.gen(function* () {
+			const external = { $ref: "https://records.example.com/schema.json" }
+			const response = (schema: Schema.JsonObject) => ({
+				description: "Record",
+				content: { "application/json": { schema } },
+			})
+			const source = document(
+				{
+					"/records": {
+						get: {
+							operationId: "listRecords",
+							responses: {
+								"200": response({ type: "object" }),
+								"404": response(external),
+							},
+						},
+					},
+					"/remote-response": {
+						get: {
+							operationId: "remoteResponse",
+							responses: { "200": response({ $ref: "#/components/schemas/Remote" }) },
+						},
+					},
+					"/remote-input": {
+						post: {
+							operationId: "remoteInput",
+							requestBody: {
+								required: true,
+								content: { "application/json": { schema: external } },
+							},
+							responses: OK,
+						},
+					},
+				},
+				{ schemas: { Remote: external } },
+			)
+			expect(yield* reasonOf(importOpenApi(source))).toBe("remote_reference")
+			const safe = yield* importOpenApi(source, { operations: ["listRecords"] })
+			expect(safe.operations).toMatchObject([
+				{
+					name: "listRecords",
+					path: "/records",
+					output_schema: { type: "object" },
+				},
+			])
+			for (const name of ["remoteResponse", "remoteInput"]) {
+				expect(yield* reasonOf(importOpenApi(source, { operations: [name] }))).toBe(
+					"remote_reference",
+				)
+			}
+		}),
+	)
+
 	it.effect("imports a bounded Swagger document with its original request constraints", () =>
 		Effect.gen(function* () {
 			const source = {
