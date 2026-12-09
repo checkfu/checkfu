@@ -6218,6 +6218,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "resourceSubscription",
+			flagName: "resource-subscription",
+			wireName: "resource_subscription",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "options",
 			flagName: "options",
 			wireName: "options",
@@ -6280,6 +6288,11 @@ const inboundChannelsCreateCommand = CommandMake(
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		resourceSubscription: FlagString("resource-subscription").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field resource_subscription (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		options: FlagString("options").pipe(

@@ -111,7 +111,11 @@ function setupAction(
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
 	const { surface } = capability
-	if (surface === "channel" && capability.formMessageSetup === true) {
+	if (
+		surface === "channel" &&
+		(capability.formMessageSetup === true ||
+			(capability.supported && capability.resourceSubscriptionSetup === true))
+	) {
 		return {
 			href: hrefWith("/integrations", {
 				view: "catalog",

@@ -7,6 +7,7 @@ import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Clock from "effect/Clock"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -17,13 +18,18 @@ import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
-import { InboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
+import {
+	InboundChannelVault,
+	makeInboundChannelVault,
+} from "../src/Incoming/InboundChannelVault.ts"
 import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
 import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
 import {
@@ -37,6 +43,7 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 	TEST_API_KEY,
+	TEST_RUNTIME,
 } from "./helpers/ApiHarness.ts"
 
 const callbackHost = Effect.gen(function* () {
@@ -102,6 +109,14 @@ it(
 									open: (_, value) => Effect.succeed(value),
 								}),
 								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: () => Effect.die("Unexpected resource identity check."),
+										setup: () => Effect.die("Unexpected resource setup check."),
+										subscription: () => Effect.die("Unexpected resource subscription operation."),
+										discover: () => Effect.die("Unexpected resource subscription discovery."),
+										read: () => Effect.die("Unexpected resource message read."),
+										reply: () => Effect.die("Unexpected resource message reply."),
+									},
 									checkShared: () => Effect.die("Unexpected shared conversation check."),
 									checkForm: () => Effect.die("Unexpected form channel check."),
 									readForm: () => Effect.die("Unexpected form message read."),
@@ -1578,6 +1593,14 @@ it(
 							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
 						}),
 						Layer.succeed(InboundChannelVault, {
+							resource: {
+								identity: () => Effect.die("Unexpected resource identity check."),
+								setup: () => Effect.die("Unexpected resource setup check."),
+								subscription: () => Effect.die("Unexpected resource subscription operation."),
+								discover: () => Effect.die("Unexpected resource subscription discovery."),
+								read: () => Effect.die("Unexpected resource message read."),
+								reply: () => Effect.die("Unexpected resource message reply."),
+							},
 							checkShared: () => Effect.die("Unexpected shared conversation check."),
 							checkForm: () => Effect.die("Unexpected form channel check."),
 							readForm: () => Effect.die("Unexpected form message read."),
@@ -1947,3 +1970,437 @@ it("acknowledges a signed provisioning probe without accepting deliveries before
 		await closeAll()
 	}
 })
+
+it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"] as const)(
+	"gates resource callback activation and delivery when create is %s",
+	{ timeout: 90_000 },
+	async (outcome) => {
+		const revoked = outcome === "revoked" || outcome === "lost-revoked"
+		const lost = outcome === "lost" || outcome === "lost-revoked"
+		let now = Date.parse("2026-12-09T12:00:00Z")
+		const platform = InMemory.make({ now: () => now })
+		const turns: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const message = extractLastUserText(context)
+				turns.push(message)
+				return makeAssistantReply(model, null, `Reply to ${message}`, 1, 1)
+			},
+			{ platform: platform.layer },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const origin = "https://receiver.example.test"
+					const author = "8c0a1a67-50ce-4114-bb6c-da9c5dbcf6ca"
+					const tenant = "2432b57b-0abd-43db-aa7b-16eadd115d34"
+					const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
+					const space = "19:fixture@thread.tacv2"
+					const root = "1765285500000"
+					const replies: Array<string> = []
+					const subscriptionId = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
+					const replacementId = "c321cedd-0440-44e2-b813-00212bfe0100"
+					let providerCreates = 0
+					type RegistrationPayload = {
+						notificationUrl: string
+						lifecycleNotificationUrl: string
+						clientState: string
+						resource: string
+						expirationDateTime: string
+						changeType: string
+					}
+					const registered = yield* Deferred.make<RegistrationPayload>()
+					let providerReceipt: (RegistrationPayload & { id: string; creatorId: string }) | undefined
+					let lostRenewal = false
+					let lostCleanup = false
+					const resume = yield* Deferred.make<void>()
+					const providerCalls: Array<string> = []
+					const host = yield* callbackHost
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								ConfigProvider.layer(
+									ConfigProvider.fromUnknown({ CHECKFU_INBOUND_REGISTRATION_ORIGIN: origin }),
+								),
+								Layer.succeed(InboundSecrets, {
+									seal: (id, secret) => Effect.succeed(`sealed:${id}:${secret}`),
+									open: (id, sealed) => Effect.succeed(sealed.slice(`sealed:${id}:`.length)),
+								}),
+								Layer.succeed(
+									InboundChannelVault,
+									makeInboundChannelVault({
+										hasCredential: () => Effect.succeed(true),
+										authorization: () => Effect.succeed("scoped-registration-fixture"),
+										send: (_, request) =>
+											Effect.gen(function* () {
+												providerCalls.push(request.method)
+												const answer = (body: unknown, status = 200) => ({
+													ok: true as const,
+													status,
+													content_type: "application/json",
+													body: JSON.stringify(body),
+													location: null,
+												})
+												if (request.url.includes("/subscriptions/")) {
+													if (
+														providerReceipt === undefined ||
+														!request.url.endsWith(`/${providerReceipt.id}`)
+													) {
+														return answer({}, 404)
+													}
+													if (request.method === "DELETE") {
+														if (providerReceipt === undefined) {
+															return answer({}, 404)
+														}
+														providerReceipt = undefined
+														if (outcome === "acknowledged" && !lostCleanup) {
+															lostCleanup = true
+															return {
+																ok: false,
+																message: "Fixture dropped cleanup acknowledgement.",
+															} as const
+														}
+														return answer(null, 204)
+													}
+													if (request.method === "PATCH") {
+														const proposed = JSON.parse(request.body ?? "") as {
+															expirationDateTime: string
+														}
+														providerReceipt = {
+															...providerReceipt,
+															expirationDateTime: proposed.expirationDateTime,
+														}
+														if (!lostRenewal) {
+															lostRenewal = true
+															return {
+																ok: false,
+																message: "Fixture dropped successful renewal acknowledgement.",
+															} as const
+														}
+													}
+													return answer(providerReceipt)
+												}
+												if (request.method === "GET" && request.url.endsWith("/subscriptions")) {
+													return answer({
+														value: providerReceipt === undefined ? [] : [providerReceipt],
+													})
+												}
+												if (request.method === "GET") {
+													return request.url.endsWith("/me")
+														? answer({ id: author })
+														: answer({
+																id: root,
+																channelIdentity: { teamId: team, channelId: space },
+																messageType: "message",
+																deletedDateTime: null,
+																replyToId: null,
+																from: { user: { id: "88cf3ed2-2038-4446-ac92-14a306a153bd" } },
+																body: { content: "canonical channel message", contentType: "text" },
+																createdDateTime: "2026-12-09T12:00:00Z",
+															})
+												}
+												if (request.url.endsWith(`/messages/${root}/replies`)) {
+													const body = JSON.parse(request.body ?? "") as {
+														body: { content: string; contentType: string }
+													}
+													expect(body.body.contentType).toBe("text")
+													replies.push(body.body.content)
+													return answer(
+														{
+															id: "1765285500001",
+															replyToId: root,
+															from: { user: { id: author, tenantId: tenant } },
+														},
+														201,
+													)
+												}
+												const payload: RegistrationPayload = JSON.parse(request.body ?? "")
+												providerCreates += 1
+												providerReceipt = {
+													...payload,
+													id: providerCreates === 1 ? subscriptionId : replacementId,
+													creatorId: author,
+												}
+												yield* Deferred.succeed(registered, payload)
+												yield* Deferred.await(resume)
+												if (lost) {
+													return {
+														ok: false,
+														message: "Fixture dropped the create acknowledgement.",
+													} as const
+												}
+												return answer(providerReceipt, 201)
+											}),
+										file: () => Effect.die("Unexpected attachment lookup."),
+									}),
+								),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const callback = (url: string, body?: string) =>
+						fetch.pipe(
+							Effect.provideService(
+								HttpServerRequest.HttpServerRequest,
+								HttpServerRequest.fromWeb(
+									new Request(url, { method: "POST", ...(body === undefined ? {} : { body }) }),
+								),
+							),
+							Effect.provideService(RuntimeContext, TEST_RUNTIME),
+							Effect.map(HttpServerResponse.toWeb),
+						)
+					const agentResponse = yield* api("POST", "/v1/agents", {
+						name: "Resource agent",
+						model: "gpt-4o-mini",
+					})
+					const environmentResponse = yield* api("POST", "/v1/environments", {
+						name: "Resource environment",
+					})
+					const agent = (yield* Effect.promise(() => agentResponse.json())) as { id: string }
+					const environment = (yield* Effect.promise(() => environmentResponse.json())) as {
+						id: string
+					}
+					const opening = yield* api("POST", "/v1/inbound_channels", {
+						type: "microsoft-teams",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						space: "fixture-channel",
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						resource_subscription: {
+							tenant,
+							inputs: { team, channel: space },
+						},
+					}).pipe(Effect.forkScoped)
+					const plan = yield* Effect.raceFirst(
+						Deferred.await(registered),
+						Effect.gen(function* () {
+							const response = yield* Fiber.join(opening)
+							const body = yield* Effect.promise(() => response.text())
+							return yield* Effect.die(
+								new Error(
+									`Registration ended before reaching the provider (${response.status}) ${body}`,
+								),
+							)
+						}),
+					)
+					const { pathname } = new URL(plan.notificationUrl)
+					const channelId = pathname.split("/")[3]
+					const channelPath = `/v1/inbound_channels/${channelId}`
+					const pending = yield* api("GET", channelPath)
+					expect(yield* Effect.promise(() => pending.json())).toMatchObject({
+						id: channelId,
+						resource_state: "pending",
+					})
+					const challenge = "?validationToken=graph%20fixture%2B"
+					for (const url of [plan.notificationUrl, plan.lifecycleNotificationUrl]) {
+						expect((yield* callback(url, "early notification")).status).toBe(503)
+						expect((yield* callback(url + challenge, "unexpected")).status).toBe(404)
+						const result = yield* callback(url + challenge)
+						expect(result.status).toBe(200)
+						expect(yield* Effect.promise(() => result.text())).toBe("graph fixture+")
+						expect(result.headers.get("x-content-type-options")).toBe("nosniff")
+					}
+					expect(
+						(yield* callback(
+							plan.notificationUrl.replace(origin, "https://other.example.test") + challenge,
+						)).status,
+					).toBe(404)
+					expect(
+						(yield* callback(
+							plan.notificationUrl.replace(/[a-f0-9]{32}$/u, "0".repeat(32)) + challenge,
+						)).status,
+					).toBe(404)
+					if (revoked) {
+						expect((yield* api("DELETE", channelPath)).status).toBe(200)
+					}
+					if (outcome === "late") {
+						now += 15_001
+						yield* host.fire
+						const recovered = yield* api("GET", channelPath)
+						expect(yield* Effect.promise(() => recovered.json())).toMatchObject({
+							resource_state: "registered",
+						})
+					}
+					yield* Deferred.succeed(resume, undefined)
+					const response = yield* Fiber.join(opening)
+					expect(response.status).toBe(revoked ? 404 : 201)
+					if (!revoked) {
+						const publicBody = yield* Effect.promise(() => response.text())
+						expect(JSON.parse(publicBody)).toMatchObject({
+							id: channelId,
+							resource_state: lost ? "pending" : "registered",
+						})
+						expect(publicBody).not.toContain(plan.clientState)
+						expect(publicBody).not.toContain(plan.notificationUrl)
+					}
+					if (lost) {
+						now += 15_001
+						yield* host.fire
+					}
+					expect((yield* callback(plan.notificationUrl + challenge)).status).toBe(404)
+					const latest = yield* api("GET", channelPath)
+					expect(latest.status).toBe(revoked ? 404 : 200)
+					if (!revoked) {
+						expect(yield* Effect.promise(() => latest.json())).toMatchObject({
+							resource_state: "registered",
+						})
+					}
+					expect(turns).toEqual([])
+					const advance = Effect.gen(function* () {
+						now += 3001
+						yield* host.fire
+						yield* platform.control.drain
+					})
+					if (revoked) {
+						yield* advance
+						expect(providerCalls).toEqual(
+							lost ? ["GET", "POST", "GET", "DELETE"] : ["GET", "POST", "DELETE"],
+						)
+						expect(providerReceipt).toBeUndefined()
+					} else if (lost || outcome === "late") {
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET"])
+						expect(providerReceipt?.id).toBe(subscriptionId)
+					} else {
+						expect(providerCalls).toEqual(["GET", "POST"])
+					}
+					if (outcome === "recreated") {
+						const notice = JSON.stringify({
+							value: [
+								{
+									subscriptionId,
+									clientState: plan.clientState,
+									tenantId: tenant,
+									lifecycleEvent: "subscriptionRemoved",
+								},
+							],
+						})
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(202)
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(202)
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET"])
+						expect(providerCreates).toBe(1)
+						providerReceipt = undefined
+						now += 15_001
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "GET", "POST"])
+						expect(providerCreates).toBe(2)
+						const recreated = providerReceipt as (RegistrationPayload & { id: string }) | undefined
+						expect(recreated?.id).toBe(replacementId)
+						expect(recreated?.notificationUrl).not.toBe(plan.notificationUrl)
+						expect(recreated?.lifecycleNotificationUrl).not.toBe(plan.lifecycleNotificationUrl)
+						expect(recreated?.clientState).not.toBe(plan.clientState)
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(404)
+						const current = yield* api("GET", channelPath)
+						expect(yield* Effect.promise(() => current.json())).toMatchObject({
+							id: channelId,
+							resource_state: "registered",
+						})
+						yield* advance
+						expect(providerCreates).toBe(2)
+					}
+					if (outcome === "acknowledged") {
+						const notification = {
+							tenantId: tenant,
+							subscriptionId,
+							clientState: plan.clientState,
+							changeType: "created",
+							resource: `teams('${team}')/channels('${space}')/messages('${root}')`,
+							resourceData: { id: root, content: "untrusted callback text" },
+						}
+						const post = (row: typeof notification) =>
+							callback(plan.notificationUrl, JSON.stringify({ value: [row] }))
+						expect((yield* post({ ...notification, tenantId: team })).status).toBe(401)
+						expect((yield* post({ ...notification, clientState: "wrong" })).status).toBe(401)
+						expect((yield* post(notification)).status).toBe(202)
+						expect((yield* post(notification)).status).toBe(202)
+						expect(providerCalls).toEqual(["GET", "POST"])
+						expect(host.storage.peek("resource-pending")).toBe(1)
+						yield* advance.pipe(
+							Effect.repeat({
+								times: 30,
+								schedule: Schedule.spaced("75 millis"),
+								until: () => replies.length === 1,
+							}),
+						)
+						expect(turns).toEqual(["canonical channel message"])
+						expect(replies).toEqual(["Reply to canonical channel message"])
+						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "POST"])
+						expect((yield* post(notification)).status).toBe(202)
+						yield* advance
+						const lifecycle = (secret: string) =>
+							callback(
+								plan.lifecycleNotificationUrl,
+								JSON.stringify({
+									value: [
+										{
+											subscriptionId,
+											clientState: secret,
+											tenantId: tenant,
+											lifecycleEvent: "reauthorizationRequired",
+										},
+									],
+								}),
+							)
+						expect((yield* lifecycle("invalid")).status).toBe(401)
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						expect(providerCalls).toHaveLength(5)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH"])
+						const afterRenewal = providerReceipt?.expirationDateTime
+						expect(Date.parse(afterRenewal ?? "")).toBeGreaterThan(
+							Date.parse(plan.expirationDateTime),
+						)
+						now += 15_001
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET"])
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET"])
+						expect((yield* api("DELETE", channelPath)).status).toBe(200)
+						expect((yield* post(notification)).status).toBe(404)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE"])
+						expect(providerReceipt).toBeUndefined()
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE"])
+						now += 60_001
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE", "DELETE"])
+						expect(host.storage.peek(`resource-cleanup:${subscriptionId}`)).toBeUndefined()
+					}
+				}).pipe(
+					(test) =>
+						Effect.clockWith((clock) =>
+							test.pipe(
+								Effect.provideService(Clock.Clock, {
+									currentTimeMillisUnsafe: () => now,
+									currentTimeMillis: Effect.sync(() => now),
+									currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+									currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+									monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+									monotonicTimeNanos: clock.monotonicTimeNanos,
+									sleep: (duration) => clock.sleep(duration),
+								}),
+							),
+						),
+					Effect.provide(layer),
+					Effect.scoped,
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)

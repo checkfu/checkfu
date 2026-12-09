@@ -4,6 +4,17 @@ import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {
 	channelCredentialCheckRequest,
+	channelResourceIdentityRequest,
+	channelResourceMessageRequest,
+	channelResourceReplyRequest,
+	channelResourceSubscriptionListRequest,
+	createChannelResourceSubscription,
+	maintainChannelResourceSubscription,
+	readChannelResourceIdentity,
+	readChannelResourceMessage,
+	readChannelResourceReply,
+	readChannelResourceSubscription,
+	readChannelResourceSubscriptionPage,
 	formMessageInstallationRequest,
 	formMessageReplyRequest,
 	readFormMessageInstallation,
@@ -20,7 +31,12 @@ import {
 	readChannelSharedConversation,
 	readChannelSignedConversationIdentity,
 } from "@checkfu/integrations/channel-messages"
-import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
+import type {
+	CatalogChannelSource,
+	ChannelAddress,
+	channelResourceSubscriptionDestinations,
+	ChannelResourceSubscriptionInput,
+} from "@checkfu/integrations/channel-messages"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
@@ -49,11 +65,16 @@ interface BoundScope extends Scope {
 	readonly authorization: string
 }
 
+type ResourceSubscriptionOperation =
+	| { readonly action: "create" }
+	| { readonly action: "confirm" | "renew" | "remove"; readonly id: string }
+
 interface ChannelTransport {
 	readonly hasCredential: (
 		workspaceId: string,
 		credential: WorkspaceCredential,
 		destination?: string,
+		requirePrefix?: boolean,
 	) => Effect.Effect<boolean>
 	readonly authorization: (
 		credential: WorkspaceCredential,
@@ -63,6 +84,7 @@ interface ChannelTransport {
 		request: ApiRequest,
 		callId: string,
 		authorization: string,
+		responseLimit?: number,
 	) => Effect.Effect<Schema.Json, HarnessCallFailed>
 	readonly file: (
 		credential: WorkspaceCredential,
@@ -108,6 +130,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		request: Request,
 		callId: string,
 		statuses: ReadonlyArray<number> = [200],
+		responseLimit?: number,
 	) {
 		if (parsePublicHttpsWebhookUrl(request.url) === null) {
 			return null
@@ -127,6 +150,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				},
 				callId,
 				scope.authorization,
+				responseLimit,
 			)
 			.pipe(Effect.option)
 		if (Option.isNone(wire)) {
@@ -134,7 +158,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		}
 		const parsed = Option.getOrNull(decode(wire.value))
 		return parsed?.ok === true && statuses.includes(parsed.status)
-			? new Response(parsed.body, { status: parsed.status })
+			? new Response(parsed.status === 204 ? null : parsed.body, { status: parsed.status })
 			: null
 	})
 
@@ -160,7 +184,219 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 
 	type FormRecipient = { readonly account: string; readonly recipient: string }
 
+	const resourceIdentity = Effect.fnUntraced(function* (
+		scope: Scope,
+		source: CatalogChannelSource,
+		callId: string,
+		expected?: BoundScope["authorization"],
+	) {
+		const prepared = channelResourceIdentityRequest(source)
+		if (prepared === null) {
+			return null
+		}
+		const { request } = prepared
+		const current = yield* revision(scope, request.url)
+		if (
+			current.state !== "held" ||
+			(expected !== undefined && current.authorization !== expected)
+		) {
+			return null
+		}
+		const bound = { ...scope, authorization: current.authorization }
+		const response = yield* send(bound, request, callId)
+		const identity =
+			response === null
+				? null
+				: yield* Effect.promise(() => readChannelResourceIdentity(source, response))
+		return identity !== null && (yield* active(bound, request.url)) === "active"
+			? { identity, authorization: bound.authorization }
+			: null
+	})
+
 	return {
+		resource: {
+			identity: resourceIdentity,
+			setup: Effect.fnUntraced(function* (
+				scope: Scope,
+				source: CatalogChannelSource,
+				targets: NonNullable<ReturnType<typeof channelResourceSubscriptionDestinations>>,
+				callId: string,
+			) {
+				for (const url of targets.prefixes) {
+					if (!(yield* transport.hasCredential(scope.workspaceId, scope.credential, url, true))) {
+						return null
+					}
+				}
+				return yield* resourceIdentity(scope, source, callId)
+			}),
+			subscription: Effect.fnUntraced(function* (
+				scope: BoundScope,
+				source: CatalogChannelSource,
+				input: ChannelResourceSubscriptionInput,
+				operation: ResourceSubscriptionOperation,
+				callId: string,
+			) {
+				const { action } = operation
+				const request =
+					action === "create"
+						? createChannelResourceSubscription(source, input)?.request
+						: maintainChannelResourceSubscription(source, operation.id, input)?.[action]
+				if (request === undefined) {
+					return { status: "unavailable" } as const
+				}
+				const access = yield* active(scope, request.url)
+				if (access !== "active") {
+					return { status: access } as const
+				}
+				const response = yield* send(scope, request, callId, [200, 201, 204, 404])
+				if (response === null) {
+					return { status: "unavailable" } as const
+				}
+				const after = yield* active(scope, request.url)
+				if (after !== "active") {
+					yield* Effect.promise(
+						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+					)
+					return { status: after } as const
+				}
+				if (response.status === 404) {
+					yield* Effect.promise(
+						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+					)
+					return { status: "absent" } as const
+				}
+				if (action === "remove" && response.status === 204) {
+					return { status: "removed" } as const
+				}
+				const receipt = yield* Effect.promise(() =>
+					readChannelResourceSubscription(
+						source,
+						response,
+						input,
+						action === "create" ? undefined : operation.id,
+					),
+				)
+				return action !== "remove" && receipt !== null
+					? ({ status: "registered", receipt } as const)
+					: ({ status: "unavailable" } as const)
+			}),
+			discover: Effect.fnUntraced(function* (
+				scope: BoundScope,
+				source: CatalogChannelSource,
+				input: ChannelResourceSubscriptionInput,
+				callId: string,
+			) {
+				const visited = new Set<string>()
+				let next: string | undefined
+				let match: { readonly id: string; readonly expiresAt: string } | null = null
+				for (let page = 0; page < 8; page += 1) {
+					const prepared = channelResourceSubscriptionListRequest(source, input, next)
+					if (prepared === null || visited.has(prepared.request.url)) {
+						return { status: "unavailable" } as const
+					}
+					const { request } = prepared
+					visited.add(request.url)
+					const access = yield* active(scope, request.url)
+					if (access !== "active") {
+						return { status: access } as const
+					}
+					const response = yield* send(scope, request, `${callId}:${page}`, [200], 128 * 1024)
+					if (response === null) {
+						return { status: "unavailable" } as const
+					}
+					const list = yield* Effect.promise(() =>
+						readChannelResourceSubscriptionPage(source, response, input),
+					)
+					const after = yield* active(scope, request.url)
+					if (after !== "active") {
+						return { status: after } as const
+					}
+					if (list === null || (match !== null && list.match !== null)) {
+						return { status: "unavailable" } as const
+					}
+					match ??= list.match
+					if (list.next === null) {
+						return match === null
+							? ({ status: "absent" } as const)
+							: ({ status: "registered", receipt: match } as const)
+					}
+					next = list.next
+				}
+				return { status: "unavailable" } as const
+			}),
+			read: Effect.fnUntraced(function* (
+				scope: BoundScope,
+				source: CatalogChannelSource,
+				id: string,
+				options: {
+					readonly inputs: Readonly<Record<string, string>>
+					readonly sender: string
+					readonly nowMs: number
+					readonly maxAgeMs: number
+				},
+				callId: string,
+			) {
+				const lookup = channelResourceMessageRequest(source, options.inputs, id)
+				if (lookup === null) {
+					return { status: "ok", message: null } as const
+				}
+				const { request } = lookup
+				const access = yield* active(scope, request.url)
+				if (access !== "active") {
+					return { status: access } as const
+				}
+				const response = yield* send(scope, request, callId, [200, 404])
+				if (response === null) {
+					return { status: "unavailable" } as const
+				}
+				const message = yield* Effect.promise(() =>
+					readChannelResourceMessage(source, response, lookup, options.inputs, {
+						...options,
+						ignoreSender: options.sender,
+					}),
+				)
+				const after = yield* active(scope, request.url)
+				return after === "active"
+					? ({ status: "ok", message } as const)
+					: ({ status: after } as const)
+			}),
+			reply: Effect.fnUntraced(function* (
+				scope: BoundScope,
+				source: CatalogChannelSource,
+				parent: string,
+				binding: {
+					readonly inputs: Readonly<Record<string, string>>
+					readonly sender: string
+					readonly tenant: string
+				},
+				text: string,
+				callId: string,
+			) {
+				const lookup = channelResourceMessageRequest(source, binding.inputs, parent)
+				const prepared =
+					lookup === null ? null : channelResourceReplyRequest(source, lookup, binding.inputs, text)
+				if (prepared === null || (yield* active(scope, prepared.request.url)) !== "active") {
+					return false
+				}
+				const identity = yield* resourceIdentity(
+					scope,
+					source,
+					`${callId}:identity`,
+					scope.authorization,
+				)
+				if (identity?.identity !== binding.sender) {
+					return false
+				}
+				const response = yield* send(scope, prepared.request, callId, [200, 201])
+				if (response === null) {
+					return false
+				}
+				const id = yield* Effect.promise(() =>
+					readChannelResourceReply(source, response, { ...binding, parent }),
+				)
+				return id !== null && (yield* active(scope, prepared.request.url)) === "active"
+			}),
+		},
 		checkForm: Effect.fnUntraced(function* (
 			scope: Scope,
 			source: CatalogChannelSource,
@@ -431,7 +667,7 @@ export const InboundChannelVaultLive = Layer.effect(
 		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		const read = yield* makeWorkspaceCredentialReader
 		return makeInboundChannelVault({
-			hasCredential: (workspaceId, { vault_id, credential_id }, destination) =>
+			hasCredential: (workspaceId, { vault_id, credential_id }, destination, requirePrefix) =>
 				Effect.map(read(workspaceId, credential_id, vault_id), (credential) => {
 					if (credential === null) {
 						return false
@@ -440,14 +676,18 @@ export const InboundChannelVaultLive = Layer.effect(
 						return true
 					}
 					const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
-					return auth !== null && matchesBinding(credentialBinding(auth), destination)
+					return (
+						auth !== null &&
+						(!requirePrefix || auth.scope.match === "prefix") &&
+						matchesBinding(credentialBinding(auth), destination)
+					)
 				}),
 			authorization: ({ vault_id, credential_id }) =>
 				harnessCall(Effect.suspend(() => host.toolAuthorization(vault_id, credential_id))),
-			send: ({ vault_id, credential_id }, request, callId, revision) =>
+			send: ({ vault_id, credential_id }, request, callId, revision, responseLimit = 16 * 1024) =>
 				harnessCall(
 					Effect.suspend(() =>
-						host.apiCall(vault_id, credential_id, request, callId, revision, 16 * 1024),
+						host.apiCall(vault_id, credential_id, request, callId, revision, responseLimit),
 					),
 				),
 			file: ({ vault_id, credential_id }, revision, source, file, callId) =>

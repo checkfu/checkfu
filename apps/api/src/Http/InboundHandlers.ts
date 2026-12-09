@@ -24,6 +24,7 @@ import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import type { ChannelReply } from "../Incoming/InboundChannels.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
+import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const service = Effect.gen(function* () {
@@ -233,27 +234,47 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const { signing_secret, verification_token, ...input } = payload
+						const resource = input.resource_subscription !== undefined
+						if ((signing_secret === undefined) !== resource) {
+							return yield* reject(
+								400,
+								resource
+									? "Managed resource registration generates its signing proof."
+									: "Provide a signing secret for this channel.",
+							)
+						}
 						const created = yield* channels.create(
 							yield* randomId(random, "inc"),
 							input,
-							Redacted.value(signing_secret),
+							signing_secret === undefined
+								? yield* newWebhookSecretSalt(random)
+								: Redacted.value(signing_secret),
 							workspace,
 							verification_token === undefined ? undefined : Redacted.value(verification_token),
+							resource ? yield* newWebhookSecretSalt(random) : undefined,
 						)
 						if (created === "invalid_credential") {
 							return yield* reject(
 								400,
-								input.type === "custom"
-									? "Choose a Vault credential scoped to the custom reply URL."
-									: input.identity_id === undefined
-										? "Choose a bot credential for the specified team in this workspace."
-										: "Choose a bot credential for the specified private conversation in this workspace.",
+								resource
+									? "Choose a Vault credential authorized for the resource subscription."
+									: input.type === "custom"
+										? "Choose a Vault credential scoped to the custom reply URL."
+										: input.identity_id === undefined
+											? "Choose a bot credential for the specified team in this workspace."
+											: "Choose a bot credential for the specified private conversation in this workspace.",
 							)
 						}
 						if (created === "unsupported_channel") {
 							return yield* reject(
 								400,
 								"This catalog channel does not support direct-message binding.",
+							)
+						}
+						if (created === "invalid_resource_coordinates") {
+							return yield* reject(
+								400,
+								"Choose a catalog resource subscription and its exact coordinates. The server needs a public callback origin.",
 							)
 						}
 						if (created === "invalid_form_coordinates") {
@@ -329,6 +350,33 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 	"inbound_deliveries",
 	(handlers) =>
 		handlers
+			.handleRaw("receiveResource", ({ params, request }) =>
+				Effect.gen(function* () {
+					const url =
+						URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+					if (url === null) {
+						return yield* reject(400, "Invalid resource callback URL.")
+					}
+					const body = yield* request.arrayBuffer.pipe(
+						Effect.provideService(
+							HttpIncomingMessage.MaxBodySize,
+							ByteSize.bytes(MAX_INBOUND_BYTES),
+						),
+						Effect.option,
+					)
+					if (Option.isNone(body)) {
+						return yield* reject(413, "Body is too large.")
+					}
+					const channels = yield* channelService
+					return channelResponse(
+						yield* channels.receiveResource(
+							params.binding_id,
+							url.href,
+							new Uint8Array(body.value),
+						),
+					)
+				}),
+			)
 			.handleRaw("challenge", ({ params, request }) =>
 				Effect.gen(function* () {
 					if (!isChannelId(params.binding_id)) {
