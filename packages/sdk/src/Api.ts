@@ -3391,6 +3391,7 @@ const channelResource = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$/u),
 	Schema.isMaxLength(256),
 )
+const channelPhone = Schema.String.check(Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u))
 const inboundChannelTarget = {
 	type: Schema.String.check(
 		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
@@ -3403,7 +3404,10 @@ const inboundChannelTarget = {
 	identity_id: Schema.optionalKey(channelResource).annotate({
 		description: "The credential identity or organization that owns the conversation.",
 	}),
-	space: channelResource,
+	space: Schema.Union([channelResource, channelPhone]),
+	recipient: Schema.optionalKey(channelPhone).annotate({
+		description: "Receiving number for a catalog channel using a credentialed message lookup.",
+	}),
 }
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
@@ -3429,6 +3433,7 @@ export const InboundChannel = Schema.Struct({
 	...inboundChannelTarget,
 	bot_user_id: channelResource,
 	path: Schema.String,
+	receiver_url: Schema.optionalKey(Schema.String),
 })
 export type InboundChannel = typeof InboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })

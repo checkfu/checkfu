@@ -6186,6 +6186,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "recipient",
+			flagName: "recipient",
+			wireName: "recipient",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -6253,6 +6261,12 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),
+		recipient: FlagString("recipient").pipe(
+			FlagWithDescription(
+				"Receiving number for a catalog channel using a credentialed message lookup.",
+			),
+			FlagOptional,
+		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),

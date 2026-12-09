@@ -166,6 +166,8 @@ export const DashboardRoute = Route.union({
 	Integrations: Route.make("/integrations", {
 		search: {
 			view: optionalTextKey,
+			channel: optionalTextKey,
+			channel_id: optionalTextKey,
 			source: optionalTextKey,
 			automation: optionalTextKey,
 			...IntegrationCatalogFilters.fields,

@@ -103,6 +103,9 @@ it(
 								}),
 								Layer.succeed(InboundChannelVault, {
 									checkShared: () => Effect.die("Unexpected shared conversation check."),
+									checkForm: () => Effect.die("Unexpected form channel check."),
+									readForm: () => Effect.die("Unexpected form message read."),
+									replyForm: () => Effect.die("Unexpected form message reply."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
 									checkPrivate: (_, __, { identity, space }) =>
@@ -1576,6 +1579,9 @@ it(
 						}),
 						Layer.succeed(InboundChannelVault, {
 							checkShared: () => Effect.die("Unexpected shared conversation check."),
+							checkForm: () => Effect.die("Unexpected form channel check."),
+							readForm: () => Effect.die("Unexpected form message read."),
+							replyForm: () => Effect.die("Unexpected form message reply."),
 							check: () =>
 								Effect.sync(() => {
 									credentialChecks += 1

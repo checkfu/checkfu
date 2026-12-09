@@ -256,6 +256,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"This catalog channel does not support direct-message binding.",
 							)
 						}
+						if (created === "invalid_form_coordinates") {
+							return yield* reject(
+								400,
+								"Choose a catalog channel with a message lookup, an account, a receiving number, and a separate sender number. The server also needs a public callback origin.",
+							)
+						}
 						if (created === "invalid_coordinates") {
 							return yield* reject(
 								400,

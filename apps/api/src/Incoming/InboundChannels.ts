@@ -16,13 +16,18 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
-import { receiveChannelDeliveries } from "@checkfu/integrations/channel-messages"
+import {
+	formMessageTransport,
+	prepareFormMessageLookup,
+	receiveChannelDeliveries,
+} from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
 	ChannelDelivery,
 	ChannelMessage,
 } from "@checkfu/integrations/channel-messages"
 import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_IMAGES, truncateText } from "@checkfu/sdk/Schemas"
@@ -30,6 +35,7 @@ import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
@@ -54,13 +60,14 @@ import {
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
-import { MAX_INBOUND_BYTES } from "./Inbound.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 
 type ChannelInput = Omit<CreateInboundChannel, "signing_secret" | "verification_token">
 type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
 	| "invalid_coordinates"
+	| "invalid_form_coordinates"
 	| "invalid_custom_options"
 	| "invalid_verification_token"
 	| "unsupported_channel"
@@ -141,6 +148,7 @@ interface ThreadQueue {
 	readonly tail: number
 }
 const queueKey = (thread: string) => `queue:${thread}`
+const FORM_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const REPLY_MS = 10 * 60 * 1000
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
@@ -150,6 +158,12 @@ const missing: ChannelReply = { status: 404, body: { error: "Incoming channel no
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
 const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
 const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
+
+function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
+	return channel.identity_id === undefined || channel.recipient === undefined
+		? null
+		: { account: channel.identity_id, recipient: channel.recipient }
+}
 
 const channelSource = (binding: Binding) =>
 	binding.customOptions === undefined
@@ -339,10 +353,14 @@ const channelObject = Effect.gen(function* () {
 				const shared =
 					owned.channel.identity_id !== undefined &&
 					catalog?.surface.shared_conversation !== undefined
+				const form = formAddress(owned.channel)
+				const transport =
+					form === null || source === undefined ? null : formMessageTransport(source)
 				const maxReplyCharacters =
-					typeof source === "string"
+					transport?.maxReplyCharacters ??
+					(typeof source === "string"
 						? catalog?.channel.maxReplyCharacters
-						: source?.surfaces?.channel?.maxReplyCharacters
+						: source?.surfaces?.channel?.maxReplyCharacters)
 				if (source === undefined || maxReplyCharacters === undefined) {
 					yield* storage.delete(key)
 					return
@@ -364,21 +382,30 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
-				const sent = yield* vault.reply(
-					owned,
-					source,
-					{
-						space: owned.channel.space,
-						thread: owned.channel.identity_id === undefined ? job.thread : null,
-						...(owned.channel.identity_id === undefined ||
-						(!shared && catalog?.surface.signed_conversation === undefined)
-							? {}
-							: { route: owned.channel.identity_id }),
-					},
-					truncateText(text, maxReplyCharacters),
-					key,
-					shared ? owned.channel.bot_user_id : undefined,
-				)
+				const sent = yield* form !== null
+					? vault.replyForm(
+							owned,
+							source,
+							form,
+							owned.channel.space,
+							truncateText(text, maxReplyCharacters),
+							key,
+						)
+					: vault.reply(
+							owned,
+							source,
+							{
+								space: owned.channel.space,
+								thread: owned.channel.identity_id === undefined ? job.thread : null,
+								...(owned.channel.identity_id === undefined ||
+								(!shared && catalog?.surface.signed_conversation === undefined)
+									? {}
+									: { route: owned.channel.identity_id }),
+							},
+							truncateText(text, maxReplyCharacters),
+							key,
+							shared ? owned.channel.bot_user_id : undefined,
+						)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
@@ -549,7 +576,8 @@ const channelObject = Effect.gen(function* () {
 				input: ChannelInput,
 				secret: string,
 				workspaceId: WorkspaceId,
-				verificationToken?: string,
+				verificationToken: string | undefined,
+				formOrigin: string | undefined,
 			) {
 				const { application_id, team_id, identity_id } = input
 				const coordinates =
@@ -565,6 +593,16 @@ const channelObject = Effect.gen(function* () {
 				const custom = options === undefined ? undefined : customChannel(options)
 				const surface = catalogChannel(input.type)?.surface
 				const shared = surface?.shared_conversation !== undefined
+				const form = formAddress(input)
+				const formTransport = formMessageTransport(input.type)
+				if (
+					(input.recipient !== undefined ||
+						formTransport !== null ||
+						input.space.startsWith("+")) &&
+					(form === null || formTransport === null || formOrigin === undefined)
+				) {
+					return "invalid_form_coordinates" as const
+				}
 				if (input.type === "custom") {
 					if (custom === undefined) {
 						return "invalid_custom_options" as const
@@ -577,11 +615,12 @@ const channelObject = Effect.gen(function* () {
 						return "invalid_custom_options" as const
 					}
 					const supported =
-						identity_id === undefined
+						formTransport !== null ||
+						(identity_id === undefined
 							? signedDirectChannel(input.type)
 							: shared ||
 								surface?.private_conversation_check !== undefined ||
-								surface?.signed_conversation !== undefined
+								surface?.signed_conversation !== undefined)
 					if (!supported) {
 						return "unsupported_channel" as const
 					}
@@ -598,20 +637,22 @@ const channelObject = Effect.gen(function* () {
 				const scope = { workspaceId, credential: input.credential }
 				const checkId = `channel:${id}:check`
 				const checkConversation = shared ? vault.checkShared : vault.checkPrivate
-				const proof = yield* identity_id === undefined
-					? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
-							receipt !== null && receipt.installation.team === team_id
-								? { identity: receipt.installation.botUser, authorization: receipt.authorization }
-								: null,
-						)
-					: custom !== undefined
-						? vault.checkCustom(scope, identity_id, custom.replyUrl)
-						: checkConversation(
-								scope,
-								input.type,
-								{ identity: identity_id, space: input.space },
-								checkId,
+				const proof = yield* form !== null
+					? vault.checkForm(scope, input.type, form, input.space, checkId)
+					: identity_id === undefined
+						? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
+								receipt !== null && receipt.installation.team === team_id
+									? { identity: receipt.installation.botUser, authorization: receipt.authorization }
+									: null,
 							)
+						: custom !== undefined
+							? vault.checkCustom(scope, identity_id, custom.replyUrl)
+							: checkConversation(
+									scope,
+									input.type,
+									{ identity: identity_id, space: input.space },
+									checkId,
+								)
 				if (proof === null) {
 					return "invalid_credential" as const
 				}
@@ -627,6 +668,12 @@ const channelObject = Effect.gen(function* () {
 					environment_id: input.environment_id,
 					...coordinates,
 					space: input.space,
+					...(form === null
+						? {}
+						: {
+								recipient: form.recipient,
+								receiver_url: new URL(`/v1/incoming/${id}`, formOrigin).href,
+							}),
 					bot_user_id: proof.identity,
 					path: `/v1/incoming/${id}`,
 				}
@@ -730,6 +777,9 @@ const channelObject = Effect.gen(function* () {
 			})
 
 			const customVerificationHeaders = Effect.map(binding, (owned) => {
+				if (owned !== undefined && formAddress(owned.channel) !== null) {
+					return webhookHeaders(owned.channel.type)
+				}
 				if (owned?.customOptions === undefined) {
 					return []
 				}
@@ -756,6 +806,58 @@ const channelObject = Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const request = { body: decoded.success, headers: new Headers(headers) }
 				const secret = yield* secrets.open(owned.channel.id, owned.sealed)
+				const address = formAddress(owned.channel)
+				if (address !== null && owned.channel.receiver_url !== undefined) {
+					const transport = formMessageTransport(source)
+					if (transport === null) {
+						return missing
+					}
+					const receiverUrl = owned.channel.receiver_url
+					const prepared = yield* Effect.promise(() =>
+						prepareFormMessageLookup(source, request, secret, { ...address, receiverUrl }),
+					)
+					if (prepared === null) {
+						return unauthorized
+					}
+					const deliveryId = yield* idempotentId(digest, "event", [
+						owned.channel.id,
+						prepared.resourceId,
+					])
+					if ((yield* storage.get(seenKey(deliveryId))) !== undefined) {
+						return transport.acknowledgement
+					}
+					const result = yield* vault.readForm(
+						owned,
+						source,
+						prepared,
+						{ ...address, nowMs: now, maxAgeMs: FORM_MESSAGE_MAX_AGE_MS },
+						`channel:${owned.channel.id}:message:${deliveryId}`,
+					)
+					if (result.status === "ended" || (yield* binding) === undefined) {
+						return missing
+					}
+					if (result.status !== "ok") {
+						return {
+							status: 503,
+							body: { error: "Message lookup is temporarily unavailable." },
+						} satisfies ChannelReply
+					}
+					const { message } = result
+					if (
+						message === null ||
+						message.sender !== owned.channel.space ||
+						message.text.length > MAX_MESSAGE_TEXT_LENGTH
+					) {
+						return transport.acknowledgement
+					}
+					const admitted = yield* enqueue({
+						deliveryId,
+						thread: message.sender,
+						text: message.text,
+						receivedAt: now,
+					})
+					return admitted.status === 200 ? transport.acknowledgement : admitted
+				}
 				const challenge = yield* Effect.promise(() =>
 					webhookHandshake(source, { ...request, method: "POST" }, secret, {
 						nowMs: now,
@@ -821,8 +923,12 @@ const channelObject = Effect.gen(function* () {
 					input: ChannelInput,
 					secret: string,
 					workspace: WorkspaceId,
-					verificationToken?: string,
-				) => reportDefects(Effect.orDie(create(id, input, secret, workspace, verificationToken))),
+					verificationToken: string | undefined,
+					formOrigin: string | undefined,
+				) =>
+					reportDefects(
+						Effect.orDie(create(id, input, secret, workspace, verificationToken, formOrigin)),
+					),
 				get: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -865,6 +971,11 @@ export const InboundChannelsLive = Layer.effect(
 	InboundChannels,
 	Effect.gen(function* () {
 		const host = yield* ObjectHost
+		const configured = Option.getOrUndefined(
+			yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV)),
+		)
+		const formOrigin =
+			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		return {
 			create: (id, input, secret, workspace, verificationToken) =>
@@ -877,6 +988,7 @@ export const InboundChannelsLive = Layer.effect(
 					secret,
 					workspace,
 					verificationToken,
+					formOrigin,
 				),
 			get: (id, workspace) =>
 				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),

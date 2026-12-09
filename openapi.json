@@ -33399,9 +33399,22 @@
 											"description": "The credential identity or organization that owns the conversation."
 										},
 										"space": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+													"maxLength": 256
+												},
+												{
+													"type": "string",
+													"pattern": "^\\+[1-9][0-9]{1,14}$"
+												}
+											]
+										},
+										"recipient": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-											"maxLength": 256
+											"pattern": "^\\+[1-9][0-9]{1,14}$",
+											"description": "Receiving number for a catalog channel using a credentialed message lookup."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -33409,6 +33422,9 @@
 											"maxLength": 256
 										},
 										"path": {
+											"type": "string"
+										},
+										"receiver_url": {
 											"type": "string"
 										}
 									},
@@ -33943,9 +33959,22 @@
 										"description": "The credential identity or organization that owns the conversation."
 									},
 									"space": {
+										"anyOf": [
+											{
+												"type": "string",
+												"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+												"maxLength": 256
+											},
+											{
+												"type": "string",
+												"pattern": "^\\+[1-9][0-9]{1,14}$"
+											}
+										]
+									},
+									"recipient": {
 										"type": "string",
-										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-										"maxLength": 256
+										"pattern": "^\\+[1-9][0-9]{1,14}$",
+										"description": "Receiving number for a catalog channel using a credentialed message lookup."
 									},
 									"credential": {
 										"type": "object",
@@ -34103,9 +34132,22 @@
 											"description": "The credential identity or organization that owns the conversation."
 										},
 										"space": {
+											"anyOf": [
+												{
+													"type": "string",
+													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+													"maxLength": 256
+												},
+												{
+													"type": "string",
+													"pattern": "^\\+[1-9][0-9]{1,14}$"
+												}
+											]
+										},
+										"recipient": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-											"maxLength": 256
+											"pattern": "^\\+[1-9][0-9]{1,14}$",
+											"description": "Receiving number for a catalog channel using a credentialed message lookup."
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -34113,6 +34155,9 @@
 											"maxLength": 256
 										},
 										"path": {
+											"type": "string"
+										},
+										"receiver_url": {
 											"type": "string"
 										}
 									},
