@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 	WorkflowModel,
 	WorkflowModelRefused,
 } from "@checkfu/domain/Automation/WorkflowModel.external"
@@ -87,7 +88,10 @@ export const AutomationModelLive = WorkflowModel.toLayer(
 				})
 				const response = yield* custody
 					.dispatchWorkflowModel(workspace_id, provider_credential_id, body)
-					.pipe(Effect.mapError(() => unavailable))
+					.pipe(Effect.mapError(() => WORKFLOW_MODEL_OUTCOME_UNCONFIRMED))
+				if (response.outcome_unconfirmed === true) {
+					return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
+				}
 				if (response.status !== 200) {
 					return yield* Effect.fail(unavailable)
 				}

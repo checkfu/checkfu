@@ -28,13 +28,18 @@ import type {
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
-import { makeMachineFetch } from "./MachineFetch.ts"
+import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
 
 type InferenceRoute = {
 	readonly base_url: string
 	readonly send: { readonly header: string; readonly value: string }
+}
+
+interface ProviderDispatch {
+	readonly response: Response
+	readonly outcome_unconfirmed?: true
 }
 
 const inferenceRoute = ({ base_url, send }: InferenceRoute, path: string) => ({
@@ -178,21 +183,23 @@ export const makeProviderCredentials = (
 					),
 		)
 
-	const forwardWithCredential = async (
+	const dispatchWithCredential = async (
 		id: ProviderCredentialId,
 		provider: ProviderCredentialProvider,
 		request: Request,
 		send: ReturnType<typeof inferenceRoute>["send"],
-	): Promise<Response> => {
+	): Promise<ProviderDispatch> => {
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
 		)
 		if (row === null || row.provider !== provider || request.signal.aborted) {
-			return new Response("The agent's provider credential is unavailable.", { status: 403 })
+			return {
+				response: new Response("The agent's provider credential is unavailable.", { status: 403 }),
+			}
 		}
 		const opened = cipher.open(row.secret, aad(id))
 		if (!opened.ok) {
-			return new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 })
+			return { response: new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 }) }
 		}
 		const held: HeldSecret = {
 			token: opened.value,
@@ -209,14 +216,23 @@ export const makeProviderCredentials = (
 				headers.set(name, value)
 			}
 		}
-		const call = makeMachineFetch({ read: () => held, ended: () => false }, network)
-		const response = await call(new Request(request, { headers }))
+		const call = makeCredentialedFetch({ read: () => held, ended: () => false }, network)
+		const result = await call(new Request(request, { headers }), "binary")
+		if ("refused" in result) {
+			return {
+				response: new Response(result.refused, { status: result.status }),
+				...(result.outcome_unconfirmed === true ? { outcome_unconfirmed: true } : {}),
+			}
+		}
+		const { response } = result
 		if (response.status >= 300 && response.status < 400) {
 			void response.body?.cancel().catch(() => undefined)
-			return new Response("Provider redirects are refused.", { status: 502 })
+			return { response: new Response("Provider redirects are refused.", { status: 502 }) }
 		}
-		return response
+		return { response }
 	}
+	const forwardWithCredential = async (...args: Parameters<typeof dispatchWithCredential>) =>
+		(await dispatchWithCredential(...args)).response
 
 	return {
 		get,
@@ -398,9 +414,13 @@ export const makeProviderCredentials = (
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
 		},
-		dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) => {
+		dispatchWorkflowModel: (
+			workspaceId: WorkspaceId,
+			id: ProviderCredentialId,
+			body: string,
+		): Promise<ProviderDispatch> => {
 			if (get(id, workspaceId)?.provider !== "openrouter") {
-				return Promise.resolve(new Response(null, { status: 403 }))
+				return Promise.resolve({ response: new Response(null, { status: 403 }) })
 			}
 			const request = new Request(openRouterChat.url, {
 				method: "POST",
@@ -409,7 +429,7 @@ export const makeProviderCredentials = (
 				body,
 				signal: AbortSignal.timeout(90_000),
 			})
-			return forwardWithCredential(id, "openrouter", request, openRouterChat.send)
+			return dispatchWithCredential(id, "openrouter", request, openRouterChat.send)
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

@@ -168,7 +168,11 @@ import {
 	ClaimWorkflowActionDispatch,
 	WorkflowActionDispatch,
 } from "./WorkflowActionDispatch.aggregate.ts"
-import { WorkflowModel, WorkflowModelRefused } from "./WorkflowModel.external.ts"
+import {
+	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
+	WorkflowModel,
+	WorkflowModelRefused,
+} from "./WorkflowModel.external.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import type { WorkflowHttpRequest } from "./WorkflowHttp.external.ts"
 import {
@@ -1418,12 +1422,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							const guarded = dispatchOnce(
 								`${key}/${step}`,
 								complete,
-								WorkflowModelRefused.make({
-									error_type: "workflow_model_outcome_unconfirmed",
-									message:
-										"The model request was already sent and its result could not be confirmed.",
-									unrecoverable: false,
-								}),
+								WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 							)
 							const { value, ...usage } = yield* completeWorkflowModel(
 								step,

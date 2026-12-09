@@ -32,7 +32,11 @@ export const SessionHostCalls = {
 	...CloudflareDecisionCalls,
 	dispatchWorkflowModel: {
 		args: Schema.Tuple([WorkspaceId, ProviderCredentialId, Schema.String]),
-		result: Schema.Struct({ status: Schema.Int, text: Schema.String }),
+		result: Schema.Struct({
+			status: Schema.Int,
+			text: Schema.String,
+			outcome_unconfirmed: Schema.optionalKey(Schema.Literal(true)),
+		}),
 	},
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
