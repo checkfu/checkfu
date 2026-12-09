@@ -55,6 +55,7 @@ export type SessionHostShape = {
 			credentialId: string,
 			input: VaultCatalogPollInput,
 			callId: string,
+			expectedAuthorization?: string,
 		) => Effect.Effect<VaultCatalogPollAnswer>
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>

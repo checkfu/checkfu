@@ -35402,6 +35402,9 @@
 							}
 						}
 					},
+					"204": {
+						"description": "A verified notification queued a read from its registered payload stream."
+					},
 					"400": {
 						"description": "Invalid request or endpoint ID.",
 						"content": {

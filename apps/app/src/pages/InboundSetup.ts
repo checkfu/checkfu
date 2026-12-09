@@ -1,9 +1,10 @@
+import { webhookSetup } from "@checkfu/integrations/webhook-setup"
 import { EndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
@@ -76,6 +77,7 @@ export const InboundSetup = Html.component({
 		id: Schema.String,
 		provider: Schema.Literals(["webhook", "linear", "notion", ...EndpointWebhookSource.literals]),
 		catalogName: Schema.optionalKey(Schema.String),
+		catalogSource: Schema.optionalKey(Schema.String),
 		verification: Schema.optionalKey(Schema.Literal("hmac_header")),
 		needsSecret: Schema.Boolean,
 	}),
@@ -116,6 +118,12 @@ export const InboundSetup = Html.component({
 			Failed: ($, { message }) => $.evolve({ pending: false, error: message }),
 		},
 		view: (h, { pending, setup, form, error }) => {
+			if (
+				h.props.catalogSource !== undefined &&
+				webhookSetup(h.props.catalogSource)?.managedOnly === true
+			) {
+				return View.text("")
+			}
 			const failure = error === null ? null : Callout(h, "error", [error])
 			if (h.props.provider !== "notion") {
 				const source = h.props.catalogName ?? sources[h.props.provider]

@@ -226,10 +226,14 @@ const accountSource = defineService({
 					account_check: true,
 					account_input: "tenant",
 					response_account: "tenant",
+					response_callback_url: "url",
+					response_events: "events",
 					inputs: [{ id: "tenant", label: "Tenant" }],
 					body: { url: "{events_url}", events: "{types}" },
 					id: "{id}",
 					secret: { from_response: "{secret}" },
+					expires_at: "{expiry}",
+					renew: { request: "PATCH /hooks/{subscription_id}", response_id: "id" },
 					unsubscribe: "DELETE /hooks/{subscription_id}",
 				},
 			},
@@ -244,7 +248,9 @@ type Fault =
 	| "replace before delete"
 	| "revoke before write"
 	| "wrong create receipt"
-const withAccount = Effect.fnUntraced(function* (fault?: Fault) {
+	| "wrong callback receipt"
+	| "wrong event receipt"
+const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Response) {
 	const db = yield* Effect.acquireRelease(Effect.sync(makeCustodyDatabase), (db) =>
 		Effect.sync(db.close),
 	)
@@ -271,11 +277,16 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault) {
 		if (request.method === "DELETE") {
 			return new Response(null, { status: 204 })
 		}
+		if (request.method === "PATCH" && renew !== undefined) {
+			return renew()
+		}
 		return Response.json(
 			{
 				id: "hook-1",
 				secret: "fixture-signing-secret",
 				tenant: fault === "wrong create receipt" ? "tenant-b" : "tenant-a",
+				url: fault === "wrong callback receipt" ? "https://wrong.example.com/incoming" : callback,
+				events: fault === "wrong event receipt" ? ["extra"] : accountInput.events,
 			},
 			{ status: 201 },
 		)
@@ -311,6 +322,46 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault) {
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect("extends only the owned subscription with the original Vault revision", () =>
+		Effect.gen(function* () {
+			const previous = "2026-12-14T10:00:00.000Z"
+			const expiresAt = "2026-12-18T10:00:00.000Z"
+			let receipt = { id: "hook-1", expiry: expiresAt }
+			const { operations, sent, rotate } = yield* withAccount(undefined, () =>
+				Response.json(receipt),
+			)
+			const initial = yield* operations.register(scope, accountSource, accountInput, "create")
+			if (initial.status !== "registered" || initial.id === null) {
+				throw new Error("Expected a registered subscription")
+			}
+			const binding = {
+				id: initial.id,
+				authorization: initial.authorization,
+				inputs: accountInput.inputs,
+				expiresAt: previous,
+				nowMs: Date.parse("2026-12-13T10:00:00.000Z"),
+			}
+			const renew = (callId: string, current = true) =>
+				operations.renew(scope, accountSource, binding, callId, Effect.succeed(current))
+			expect(yield* renew("stale", false)).toEqual({ status: "refused" })
+			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST"])
+			expect(yield* renew("advance")).toEqual({ status: "renewed", expiresAt })
+			expect(sent.at(-1)).toMatchObject({
+				url: `${accountOrigin}/hooks/${initial.id}`,
+				method: "PATCH",
+				redirect: "manual",
+			})
+			expect(sent.at(-1)?.headers.get("authorization")).toBe("Bearer fixture-first")
+			receipt = { id: "different-hook", expiry: expiresAt }
+			expect(yield* renew("wrong-receipt")).toEqual({ status: "uncertain" })
+			receipt = { id: initial.id, expiry: previous }
+			expect(yield* renew("stalled-expiry")).toEqual({ status: "uncertain" })
+			rotate()
+			expect(yield* renew("superseded-credential")).toEqual({ status: "refused" })
+			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST", "PATCH", "PATCH", "PATCH"])
+		}).pipe(Effect.scoped),
+	)
+
 	it.effect("refuses cleanup with a new credential revision even for the same account", () =>
 		Effect.gen(function* () {
 			const { operations, sent, rotate } = yield* withAccount()
@@ -359,6 +410,8 @@ describe("credential-selected subscription accounts", () => {
 		{ fault: "rotate before write", status: "uncertain", methods: ["GET"] },
 		{ fault: "revoke before write", status: "uncertain", methods: ["GET"] },
 		{ fault: "wrong create receipt", status: "uncertain", methods: ["GET", "POST"] },
+		{ fault: "wrong callback receipt", status: "uncertain", methods: ["GET", "POST"] },
+		{ fault: "wrong event receipt", status: "uncertain", methods: ["GET", "POST"] },
 	] as const) {
 		it.effect(fault, () =>
 			Effect.gen(function* () {
@@ -371,3 +424,41 @@ describe("credential-selected subscription accounts", () => {
 		)
 	}
 })
+
+it.effect("keeps managed poll authorization retryable when Vault is temporarily unavailable", () =>
+	Effect.gen(function* () {
+		let checks = 0
+		let calls = 0
+		const expected = "fixture-authorization-revision"
+		const operations = makeInboundSubscription({
+			hasCredential: () => Effect.succeed(true),
+			authorization: () =>
+				Effect.suspend(() => {
+					checks++
+					if (checks === 1) {
+						return Effect.die(new Error("Vault is starting"))
+					}
+					return Effect.succeed(checks < 4 ? expected : "replacement-revision")
+				}),
+			send: () => Effect.die("Unexpected subscription request"),
+			poll: () =>
+				Effect.sync(() => {
+					calls++
+					return { ok: true, items: [], cursor: "next" } as const
+				}),
+		})
+		const read = operations.readPoll(
+			scope,
+			{ source: "fixture", poll: "changes", settings: {}, inputs: {}, cursor: "saved", nowMs: 0 },
+			"fixture-job",
+			expected,
+			Effect.succeed(true),
+		)
+		expect(yield* read).toBe("unavailable")
+		expect(calls).toBe(0)
+		expect(yield* read).toMatchObject({ ok: true, cursor: "next" })
+		expect(yield* operations.pollAuthorization(scope, expected)).toBe("allowed")
+		expect(yield* read).toBeNull()
+		expect(calls).toBe(1)
+	}),
+)

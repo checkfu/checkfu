@@ -660,6 +660,9 @@ export const Integrations = Html.component({
 												id: reveal.id,
 												provider: "webhook",
 												catalogName: nameFor(reveal),
+												...(reveal.catalog_source === undefined
+													? {}
+													: { catalogSource: reveal.catalog_source }),
 												...(reveal.verification_kind === undefined
 													? {}
 													: { verification: reveal.verification_kind }),
@@ -790,6 +793,9 @@ export const Integrations = Html.component({
 												binding.verification_kind === undefined
 													? {}
 													: { catalogName: nameFor(binding) }),
+												...(binding.catalog_source === undefined
+													? {}
+													: { catalogSource: binding.catalog_source }),
 												needsSecret: binding.needs_signing_secret === true,
 												...(binding.verification_kind === undefined
 													? {}

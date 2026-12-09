@@ -270,8 +270,8 @@
     "@alchemy.run/docker": "2.0.0-beta.88",
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/sql": "2.0.0-beta.88",
-    "@checkfu/harnesses": "0.0.44",
-    "@checkfu/integrations": "github:checkfu/integrations#c26f7ca498b3ccc7f0113887b8d45a00509949b2",
+    "@checkfu/harnesses": "0.0.45",
+    "@checkfu/integrations": "github:checkfu/integrations#c53361293adf964515bb3b197e5ab0e075009b38",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "1.0.0-rc.23",
@@ -484,9 +484,9 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.44", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-5vlDCsSRvI2xwLzSavsiPeNdOYLeY9cw/yJ9FM5jCEz0ByNUHDjZLjwMN/d0bdCeSeCEQ6IbJGUDoG5c5FGWMg=="],
+    "@checkfu/harnesses": ["@checkfu/harnesses@0.0.45", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-sAOtOytatBWwegwRm5HE9Fz0ZM/jmDJ5ta6WIGtL+YhHToZuNP72E71smC3XBoLSKC4Vc75UNz9UK+Ds8WOJvQ=="],
 
-    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#c26f7ca", {}, "checkfu-integrations-c26f7ca", "sha512-sK/iCIliZVYi7KkcCZfCU8avrT+e+kRigOtxH13POFD5XYVgqRDlJz+mcMGQw0i0hJ01IL9bIkU6KO0p3+jyBw=="],
+    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#c533612", {}, "checkfu-integrations-c533612", "sha512-DcuG+7Gydl/J330aA9NmVxc6vWx9WWpCx+EtjIi6+eylXVN2rF2lBlR7C0cmAAle+5cOUs95hjfmjCT0x3KlGw=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 

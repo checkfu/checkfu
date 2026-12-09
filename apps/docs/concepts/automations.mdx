@@ -5,6 +5,8 @@ description: "Build workflows that run on demand, on a schedule, or in response 
 
 An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
+Use the CLI and SDK that match your deployed server revision. CLI 0.0.3 supports the legacy single-Agent definition in `checkfu apply` and recognizes the `started` and `failed` run statuses. SDK 0.0.3 requires an Agent, Environment and starting message in the Automation response. Update both clients to author workflows and read Automations with unset defaults. See [Update Checkfu](/self-hosting/deploy#update).
+
 Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. This example checks a report's delivery for a title and returns it. It runs on demand without an Agent or a model call.
 
 To start with an app, select **Choose an app trigger** on the new Automation page. For a polling integration, select its setup action in the catalog and create the workflow. Then choose a polling recipe and a matching Vault credential in Trigger settings. The polling trigger starts after you save those settings.

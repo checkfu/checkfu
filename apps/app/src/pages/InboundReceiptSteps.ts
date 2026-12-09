@@ -1,4 +1,4 @@
-import { setupSteps } from "@checkfu/integrations/webhooks"
+import { setupSteps, webhookPollEvent } from "@checkfu/integrations/webhooks"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Html } from "effect/ui/html"
@@ -14,7 +14,9 @@ const finishSetup = (
 	verification?: "hmac_header",
 ): ReadonlyArray<string> => {
 	if (catalogSource !== undefined) {
-		return setupSteps(catalogSource, { url })
+		return webhookPollEvent(catalogSource) === null
+			? setupSteps(catalogSource, { url })
+			: ["Choose Set up with Vault to register this change feed."]
 	}
 	if (source === "webhook") {
 		if (verification === "hmac_header") {

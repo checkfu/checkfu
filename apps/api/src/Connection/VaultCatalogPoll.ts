@@ -26,7 +26,7 @@ const decodePage = Schema.decodeUnknownOption(CatalogPollPage)
 const refused = { ok: false, message: "The catalog poll could not read a valid page." } as const
 export type VaultCatalogPollAnswer =
 	| typeof refused
-	| (typeof CatalogPollPage.Type & { readonly ok: true })
+	| (typeof CatalogPollPage.Type & { readonly ok: true; readonly hasMore?: boolean })
 
 export const makeVaultCatalogPoll = (
 	custody: Pick<SecretCustody, "read" | "ended"> & Partial<Pick<SecretCustody, "locked">>,
@@ -38,6 +38,7 @@ export const makeVaultCatalogPoll = (
 		credentialId: string,
 		input: VaultCatalogPollInput,
 		signal?: AbortSignal,
+		expectedAuthorization?: string,
 	): Promise<VaultCatalogPollAnswer> => {
 		if (signal?.aborted === true) {
 			return refused
@@ -54,7 +55,11 @@ export const makeVaultCatalogPoll = (
 			}
 			const headers = new Headers(prepared.headers)
 			headers.set(CREDENTIAL_HEADER, credentialId)
-			const received = await send(new Request(prepared, { headers, signal: deadline }), "text")
+			const received = await send(
+				new Request(prepared, { headers, signal: deadline }),
+				"text",
+				expectedAuthorization,
+			)
 			if ("refused" in received) {
 				return refused
 			}
@@ -73,16 +78,26 @@ export const makeVaultCatalogPoll = (
 			if (Option.isNone(data)) {
 				return refused
 			}
-			const page = decodePage(
-				readPollPage(source, poll, received.redact(data.value), response.headers, options),
+			const decoded = readPollPage(
+				source,
+				poll,
+				received.redact(data.value),
+				response.headers,
+				options,
 			)
-			if (
-				Option.isNone(page) ||
-				utf8.encode(JSON.stringify(page.value)).byteLength > MAX_PAGE_BYTES
-			) {
+			const page = decodePage(decoded)
+			if (Option.isNone(page)) {
 				return refused
 			}
-			return { ok: true as const, ...page.value }
+			const result = {
+				...page.value,
+				...("hasMore" in decoded && typeof decoded.hasMore === "boolean"
+					? { hasMore: decoded.hasMore }
+					: {}),
+			}
+			return utf8.encode(JSON.stringify(result)).byteLength > MAX_PAGE_BYTES
+				? refused
+				: { ok: true as const, ...result }
 		} catch {
 			return refused
 		}

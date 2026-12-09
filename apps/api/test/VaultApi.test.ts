@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
+import { credentialRefused } from "../src/Connection/CredentialResolver.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
@@ -359,6 +360,43 @@ describe("an API operation called with a vault credential", () => {
 })
 
 describe("a catalog poll called with a vault credential", () => {
+	it("checks the saved authorization at dispatch and refuses to fall back to an unbound read", async () => {
+		const repo = {
+			auth: {
+				...auth,
+				scope: { match: "prefix", targets: ["https://api.github.com/repos/fixture/sample/"] },
+			} satisfies CredentialAuth,
+			token: TOKEN,
+		}
+		const holding = custodyOf({ vcrd_1: repo })
+		const { sent, fetch } = recording(() => Response.json([]))
+		const options = {
+			source: "github",
+			poll: "updated_issues",
+			inputs: { owner: "fixture", repo: "sample" },
+			settings: {},
+			cursor: null,
+			nowMs: Date.parse("2026-12-07T12:00:00Z"),
+		}
+		const revision = "fixture-revision"
+		let active: string | null = revision
+		const poll = makeVaultCatalogPoll(holding, fetch, async (_, __, ___, expected) =>
+			expected === active
+				? { held: repo, valid: () => active === expected }
+				: credentialRefused("Changed"),
+		)
+		expect(await poll("vcrd_1", options, undefined, revision)).toMatchObject({ ok: true })
+		expect(sent).toHaveLength(1)
+		active = "replacement-revision"
+		expect(await poll("vcrd_1", options, undefined, revision)).toMatchObject({ ok: false })
+		active = null
+		expect(await poll("vcrd_1", options, undefined, revision)).toMatchObject({ ok: false })
+		expect(
+			await makeVaultCatalogPoll(holding, fetch)("vcrd_1", options, undefined, revision),
+		).toMatchObject({ ok: false })
+		expect(sent).toHaveLength(1)
+	})
+
 	it("builds a bounded page through the vault, redacts the payload, and keeps pagination on the catalog URL", async () => {
 		const repoHolding = custodyOf({
 			vcrd_1: {
