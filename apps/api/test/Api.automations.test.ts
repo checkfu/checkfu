@@ -1,4 +1,4 @@
-import { openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
+import { openApiEachPreviewGraph, openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
 import {
 	AutomationCapacity,
@@ -1276,6 +1276,30 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 						action: { node: "update", arguments: { path: { id: 42 } } },
 						error: null,
 					},
+				})
+				const iteration = openApiEachPreviewGraph(url, vault.body.id, credential.body.id)
+				const previewItems = (items: ReadonlyArray<Schema.Json>) =>
+					call(apiFetch, "POST", "/v1/automations/test", {
+						...iteration,
+						automation_id: saved.body.id,
+						trigger: { body: { items } },
+						step: { node: "update" },
+					})
+				const itemError = {
+					type: "tool_arguments_invalid",
+					message: "Item 2: The arguments do not fit this OpenAPI operation.",
+				}
+				expect(yield* previewItems([{ id: 42 }, { id: invalidId }])).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						error: itemError,
+						steps: [{ node: "update", type: "each", exit: "error", error: itemError }],
+					},
+				})
+				expect(yield* previewItems([{ id: 42 }, { id: 43 }])).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
 				})
 				expect(requests).toEqual([])
 				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)

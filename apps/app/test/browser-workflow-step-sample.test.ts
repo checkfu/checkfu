@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
+import { openApiEachPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import {
 	makeTestServer,
 	TEST_API_KEY,
@@ -25,6 +26,61 @@ const previewOpenApi = (input: JsonObject) =>
 			Effect.provideService(CustomToolFaults, (tools) => Effect.succeed(tools.map(() => null))),
 		),
 	)
+
+it.skipIf(!required && !chrome)(
+	"shows which For each item has invalid OpenAPI arguments without starting a run",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const base = "https://orders.example.com"
+						const vault = await client.vaults.create({ display_name: "Order accounts" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								scope: { match: "prefix", targets: [base] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: Redacted.make("order-fixture-key"),
+							},
+						})
+						const { id } = await client.automations.create({
+							name: "Update matching orders",
+							...openApiEachPreviewGraph(base, vault.id, credential.id),
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill("#workflow-sample", JSON.stringify({ items: [{ id: 42 }, { id: {} }] }))
+								await click("Preview selected step")
+								await text("Item 2: The arguments do not fit this OpenAPI operation.")
+								await fill("#workflow-sample", JSON.stringify({ items: [{ id: 42 }, { id: 43 }] }))
+								await click("Preview selected step")
+								await text("Would run an action for each item")
+							}),
+						)
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"maps and previews typed output from a pinned run",

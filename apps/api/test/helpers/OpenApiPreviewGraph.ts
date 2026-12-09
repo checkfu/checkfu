@@ -28,3 +28,19 @@ export const openApiPreviewGraph = (url: string, vaultId: string, credentialId: 
 			},
 		},
 	}) satisfies AutomationGraph
+
+export const openApiEachPreviewGraph = (url: string, vaultId: string, credentialId: string) => {
+	const graph = openApiPreviewGraph(url, vaultId, credentialId)
+	const { then, ...operation } = graph.nodes.update
+	return {
+		...graph,
+		nodes: {
+			update: {
+				type: "each",
+				items: "{{trigger.body.items}}",
+				do: { ...operation, arguments: { path: { id: "{{trigger.item.id}}" } } },
+				then,
+			},
+		},
+	} satisfies AutomationGraph
+}

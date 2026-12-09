@@ -1670,6 +1670,7 @@ const unavailableAction = {
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
 	readonly preview?: Omit<AutomationToolPreview, "node">
+	readonly toolRequest?: WorkflowToolRequest
 	readonly execute: Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 }
 
@@ -1722,8 +1723,17 @@ const renderAction = <R>(
 		}
 		const target = { ...node.target, url }
 		const name = target.type === "mcp" ? target.name : target.operation.name
+		const toolRequest: WorkflowToolRequest = {
+			target,
+			vault_id: node.vault_id,
+			credential_id: node.credential_id,
+			arguments: args,
+			...(node.idempotent === undefined ? {} : { idempotent: node.idempotent }),
+			...(node.retry === undefined ? {} : { retry: node.retry }),
+		}
 		return {
 			summary: { url, name, arguments: args },
+			toolRequest,
 			...(effects === undefined
 				? {
 						preview: {
@@ -1736,14 +1746,7 @@ const renderAction = <R>(
 						},
 					}
 				: {}),
-			execute: effects?.tool(id, {
-				target,
-				vault_id: node.vault_id,
-				credential_id: node.credential_id,
-				arguments: args,
-				...(node.idempotent === undefined ? {} : { idempotent: node.idempotent }),
-				...(node.retry === undefined ? {} : { retry: node.retry }),
-			}),
+			execute: effects?.tool(id, toolRequest),
 		}
 	}
 	const tools: Record<string, NonNullable<WorkflowCodeRequest["tools"]>[string]> = {}
@@ -2107,10 +2110,15 @@ export const walkGraph = <R>(
 	liveEffects?: AutomationEffects<R>,
 	waitForTerminalAgent = false,
 	previewCode?: WorkflowCodePreview<R>,
-	inherited?: { readonly node?: string; readonly inputs: ReadonlyArray<AutomationRunStep> },
+	inherited?: {
+		readonly node?: string
+		readonly inputs: ReadonlyArray<AutomationRunStep>
+		readonly checkTool?: (request: WorkflowToolRequest) => Effect.Effect<void, JudgmentFailure>
+	},
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
 		const previewNode = inherited?.node
+		const checkTool = previewNode === undefined ? undefined : inherited?.checkTool
 		const effects = previewNode === undefined ? liveEffects : undefined
 		const sharedStepBudget =
 			inherited !== undefined ||
@@ -2163,6 +2171,26 @@ export const walkGraph = <R>(
 			stored_output === undefined
 				? append({ ...step, ...trace, output })
 				: append({ ...step, ...trace, stored_output }, output)
+		const failPreview = (
+			id: string,
+			type: "each" | "tool",
+			failure: JudgmentFailure,
+			preview?: Omit<AutomationToolPreview, "node">,
+		) =>
+			Effect.gen(function* () {
+				yield* append({
+					node: id,
+					type,
+					exit: "error",
+					error: { type: failure.error_type, message: failure.message },
+				})
+				return {
+					kind: "failed",
+					steps,
+					...failure,
+					...(preview === undefined ? {} : { action: { node: id, ...preview } }),
+				} satisfies GraphOutcome
+			})
 		while (
 			at !== null &&
 			spent < MAX_AUTOMATION_RUN_STEPS &&
@@ -2477,6 +2505,42 @@ export const walkGraph = <R>(
 				) {
 					failure = stepLimit
 				} else if (effects === undefined && items.length > 0) {
+					const action = node.do
+					if (
+						checkTool !== undefined &&
+						action.type === "tool" &&
+						action.target.type === "openapi"
+					) {
+						const checked = yield* Effect.result(
+							Effect.forEach(
+								items,
+								(item, index) => {
+									const rendered = renderAction(
+										`${activity}/${index}`,
+										action,
+										{ ...context(), item, index },
+										inputs,
+										undefined,
+										graph.connections,
+									)
+									return (
+										rendered.toolRequest === undefined
+											? Effect.void
+											: checkTool(rendered.toolRequest)
+									).pipe(
+										Effect.mapError((failure) => ({
+											...failure,
+											message: `Item ${index + 1}: ${failure.message}`,
+										})),
+									)
+								},
+								{ discard: true },
+							),
+						)
+						if (Result.isFailure(checked)) {
+							return yield* failPreview(id, "each", checked.failure)
+						}
+					}
 					yield* append({ node: id, type: "each", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				} else {
@@ -2610,6 +2674,12 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
+				if (checkTool !== undefined && action.toolRequest?.target.type === "openapi") {
+					const checked = yield* Effect.result(checkTool(action.toolRequest))
+					if (Result.isFailure(checked)) {
+						return yield* failPreview(id, "tool", checked.failure, action.preview)
+					}
+				}
 				if (previewNode !== undefined && node.guard !== undefined) {
 					yield* append({ node: id, type: node.type, exit: null })
 					return {

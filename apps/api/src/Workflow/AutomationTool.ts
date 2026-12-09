@@ -36,7 +36,11 @@ const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 const refusal = (error_type: string, message: string) =>
 	WorkflowToolRefused.make({ error_type, message, unrecoverable: false })
 
-export const buildAutomationOpenApiRequest = (
+const oversizedInput = refusal("tool_input_too_large", "The tool arguments exceed 64 KiB.")
+const toolInputFits = (args: Schema.JsonObject) =>
+	utf8.encode(JSON.stringify(args)).length <= MAX_AUTOMATION_DECISION_INPUT_BYTES
+
+const buildAutomationOpenApiRequest = (
 	operation: OpenApiOperation,
 	args: Schema.JsonObject,
 	url: string,
@@ -46,6 +50,19 @@ export const buildAutomationOpenApiRequest = (
 			refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
 		),
 	)
+
+export const checkAutomationOpenApiArguments = ({
+	target,
+	arguments: args,
+}: WorkflowToolRequest) => {
+	if (target.type !== "openapi") {
+		return Effect.void
+	}
+	if (!toolInputFits(args)) {
+		return Effect.fail(oversizedInput)
+	}
+	return buildAutomationOpenApiRequest(target.operation, args, target.url).pipe(Effect.asVoid)
+}
 
 const failed = refusal(
 	"tool_failed",
@@ -262,12 +279,8 @@ export const makeAutomationTool = (
 					refusal("tool_url_refused", "Use a public HTTPS URL for the tool."),
 				)
 			}
-			if (
-				utf8.encode(JSON.stringify(request.arguments)).length > MAX_AUTOMATION_DECISION_INPUT_BYTES
-			) {
-				return yield* Effect.fail(
-					refusal("tool_input_too_large", "The tool arguments exceed 64 KiB."),
-				)
+			if (!toolInputFits(request.arguments)) {
+				return yield* Effect.fail(oversizedInput)
 			}
 			if (!(yield* hasCredential(workspace_id, request))) {
 				return yield* Effect.fail(
