@@ -157,7 +157,7 @@ it.skipIf(!required && !chrome)(
 									await click("Sign in")
 									await text("Workflow recipes")
 									await text("No model calls")
-									for (const id of creationRecipeIds) {
+									for (const [index, id] of creationRecipeIds.entries()) {
 										const recipe = creationRecipes[id]
 										const name = recipe.document.name
 										const document = expected.find((candidate) => candidate.name === name)
@@ -189,8 +189,20 @@ it.skipIf(!required && !chrome)(
 										expect(automation.agent?.id ?? null, name).toEqual(document.agent ?? null)
 										expect(automation.environment_id, name).toEqual(document.environment_id ?? null)
 										expect(automation.initial_events, name).toEqual(document.initial_events ?? null)
+										const detail = `/automations/${automation.id}`
+										await until(
+											() =>
+												browser.evaluate<boolean>(
+													`location.pathname === ${JSON.stringify(detail)}`,
+												),
+											`the published ${name} detail`,
+										)
+										if (index + 1 < creationRecipeIds.length) {
+											await click("Automations", 'main nav[aria-label="Breadcrumb"] a')
+											await click("New automation", "a")
+											await click("Start with a recipe", "a")
+										}
 										await sdk.automations.archive(automation.id)
-										await browser.send("Page.navigate", { url: gallery })
 									}
 								}),
 							)
