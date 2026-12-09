@@ -3,6 +3,8 @@ import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
+	activateRequest,
+	readActivation,
 	readSubscription,
 	readUnsubscribe,
 	renewRequest,
@@ -281,6 +283,51 @@ export const makeInboundSubscription = ({
 			: uncertain
 	})
 
+	const activate = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		source: SubscriptionSource,
+		binding: SubscriptionBinding & {
+			readonly id: string
+			readonly receiverUrl: string
+			readonly authorization: string
+		},
+		callId: string,
+		stillCurrent?: Effect.Effect<boolean>,
+	) {
+		const prepared = yield* Effect.try({
+			try: () => activateRequest(source, binding),
+			catch: () => refused,
+		}).pipe(Effect.option)
+		if (
+			Option.isNone(prepared) ||
+			prepared.value === null ||
+			(yield* activeAuthorization(scope)) !== binding.authorization
+		) {
+			return refused
+		}
+		const answer = yield* dispatch(
+			scope,
+			prepared.value,
+			callId,
+			binding.authorization,
+			stillCurrent,
+		)
+		if (!("ok" in answer)) {
+			return answer
+		}
+		const confirmed = yield* Effect.promise(() =>
+			readActivation(
+				source,
+				new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
+				{
+					expectedSubscriptionId: binding.id,
+					expectedCallbackUrl: binding.receiverUrl,
+				},
+			).catch(() => false),
+		)
+		return confirmed ? { status: "activated" as const } : uncertain
+	})
+
 	const remove = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
 		source: SubscriptionSource,
@@ -361,7 +408,7 @@ export const makeInboundSubscription = ({
 		).pipe(Effect.orElseSucceed(() => "unavailable" as const))
 	})
 
-	return { register, renew, remove, readPoll, pollAuthorization }
+	return { register, renew, activate, remove, readPoll, pollAuthorization }
 }
 
 export const InboundSubscription = Context.Reference<{

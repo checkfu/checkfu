@@ -26,7 +26,12 @@ import {
 	receiveDiscordInteraction,
 } from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
-import { subscriptionEvent, subscriptionSetup } from "@checkfu/integrations/subscriptions"
+import {
+	activationChallengeHeaders,
+	answerActivationChallenge,
+	subscriptionEvent,
+	subscriptionSetup,
+} from "@checkfu/integrations/subscriptions"
 import {
 	isWebhookEndpointSecret,
 	verifyWebhook,
@@ -94,6 +99,7 @@ const MAX_RENEWAL_LEAD_MS = 24 * 60 * 60 * 1000
 const NOTIFICATION_RETRY_MS = 30_000
 const NOTIFICATION_PAGE_INTERVAL_MS = 1000
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
+const retiredActivationKey = (id: string) => `subscription-activation-revoked:${id}`
 const notificationKey = (id: string) => `subscription-poll:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
@@ -173,21 +179,34 @@ type EventRoute = StoredTarget & {
 	readonly event: string
 }
 
+type RegistrationReceipt = {
+	readonly id: string
+	readonly expiresAt: string | null
+	readonly receiverUrl: string
+}
+
+type StagedActivation = RegistrationReceipt & { readonly authorization: string }
+
 type Registration = {
 	readonly config: RegisterInboundSubscriptionBody
 	readonly attempt: string
 	readonly startedAt: number
 } & (
-	| { readonly status: "registering" | "uncertain" }
-	| {
+	| { readonly status: "registering" | "uncertain"; readonly activation?: StagedActivation }
+	| (RegistrationReceipt & {
 			readonly status: "registered"
-			readonly id: string
-			readonly expiresAt: string | null
-			readonly receiverUrl: string
 			readonly authorization?: string
 			readonly renewal?: "started" | "uncertain"
-	  }
+	  })
 )
+
+type RetiredActivation = {
+	readonly source: string
+	readonly owner: WorkspaceId
+	readonly config: RegisterInboundSubscriptionBody
+	readonly activation: StagedActivation
+	readonly notBefore: number
+}
 
 type SubscriptionRenewalJob = {
 	readonly id: string
@@ -1323,6 +1342,40 @@ const inboundObject = Effect.gen(function* () {
 					}),
 				)
 
+			const discardRetiredActivation = Effect.fnUntraced(function* (
+				id: string,
+				activationFinished: boolean,
+			) {
+				if (subscription === null) {
+					return
+				}
+				const retired = yield* storage.transaction(
+					Effect.gen(function* () {
+						const saved = yield* storage.get<RetiredActivation>(retiredActivationKey(id))
+						if (
+							saved === undefined ||
+							(!activationFinished && saved.notBefore > (yield* Clock.currentTimeMillis))
+						) {
+							return null
+						}
+						yield* storage.delete(retiredActivationKey(id))
+						return saved
+					}),
+				)
+				if (retired === null) {
+					return
+				}
+				const result = yield* subscription.operations.remove(
+					{ workspaceId: retired.owner, credential: retired.config.credential },
+					retired.source,
+					{ ...retired.config, id: retired.activation.id },
+					`inbound:${id}:discard-activation`,
+					retired.activation.authorization,
+				)
+				if (result.status === "removed") {
+					yield* storage.put(cleanupKey(id), "removed")
+				}
+			})
 			const registerSubscription = Effect.fnUntraced(function* (
 				id: string,
 				input: RegisterInboundSubscriptionBody,
@@ -1472,6 +1525,31 @@ const inboundObject = Effect.gen(function* () {
 									}
 								: { status: "uncertain", config, attempt, startedAt }
 						const now = yield* Clock.currentTimeMillis
+						if (
+							setup?.canActivate === true &&
+							registration.status === "registered" &&
+							registration.authorization !== undefined
+						) {
+							const activation: StagedActivation = {
+								id: registration.id,
+								expiresAt: registration.expiresAt,
+								receiverUrl: registration.receiverUrl,
+								authorization: registration.authorization,
+							}
+							yield* storage.put(bindingKey(id), {
+								...base,
+								sealed,
+								registration: {
+									status: "registering",
+									activation,
+									config,
+									attempt,
+									startedAt: now,
+								},
+								updated_at: now,
+							} satisfies Binding)
+							return { activation, startedAt: now }
+						}
 						const saved = {
 							...base,
 							sealed,
@@ -1489,6 +1567,56 @@ const inboundObject = Effect.gen(function* () {
 						return yield* summarize(id, saved)
 					}),
 				)
+				if (typeof settled === "object" && settled !== null && "activation" in settled) {
+					const { activation, startedAt } = settled
+					const active = yield* subscription.operations.activate(
+						scope,
+						source,
+						{ ...config, ...activation },
+						`inbound:${id}:${attempt}:activate`,
+						Effect.gen(function* () {
+							const current = yield* loadBinding(id)
+							return (
+								current?.type === "catalog_webhook" &&
+								current.registration?.attempt === attempt &&
+								current.registration.status === "registering" &&
+								current.registration.activation !== undefined
+							)
+						}),
+					)
+					const finished = yield* storage.transaction(
+						Effect.gen(function* () {
+							const current = yield* loadBinding(id)
+							if (
+								current?.type !== "catalog_webhook" ||
+								current.registration?.attempt !== attempt ||
+								current.registration.status !== "registering" ||
+								current.registration.activation === undefined
+							) {
+								return null
+							}
+							const now = yield* Clock.currentTimeMillis
+							const registration: Registration =
+								active.status === "activated"
+									? { ...activation, status: "registered", config, attempt, startedAt }
+									: { status: "uncertain", activation, config, attempt, startedAt }
+							const saved = { ...current, registration, updated_at: now }
+							yield* storage.put(bindingKey(id), saved)
+							if (
+								setup?.canRenew === true &&
+								registration.status === "registered" &&
+								activation.expiresAt !== null
+							) {
+								yield* scheduleRenewal({ id, attempt, expiresAt: activation.expiresAt }, now)
+							}
+							return yield* summarize(id, saved)
+						}),
+					)
+					if (finished === null) {
+						yield* discardRetiredActivation(id, active.status !== "uncertain")
+					}
+					return finished
+				}
 				if (settled === null && result.status === "registered" && registeredId !== null) {
 					const cleanup = yield* subscription.operations.remove(
 						scope,
@@ -1521,11 +1649,22 @@ const inboundObject = Effect.gen(function* () {
 						}
 						const owner = bindingWorkspaceOf(current)
 						const registration = "registration" in current ? current.registration : undefined
+						const source =
+							current.type === "catalog_webhook" ? current.catalog_source : current.type
 						yield* storage.put(revokedKey(id), owner)
 						yield* storage.delete(bindingKey(id))
 						yield* storage.delete(routeKey(id))
 						if (registration !== undefined) {
 							yield* storage.put(cleanupKey(id), "uncertain")
+							if (registration.status !== "registered" && registration.activation !== undefined) {
+								yield* storage.put(retiredActivationKey(id), {
+									source,
+									owner,
+									config: registration.config,
+									activation: registration.activation,
+									notBefore: registration.startedAt + REGISTRATION_WINDOW_MS,
+								} satisfies RetiredActivation)
+							}
 							yield* renewal
 								.cancel(id)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
@@ -1538,13 +1677,14 @@ const inboundObject = Effect.gen(function* () {
 							type: "disabled" as const,
 							registration,
 							owner,
-							source: current.type === "catalog_webhook" ? current.catalog_source : current.type,
+							source,
 						}
 					}),
 				)
 				if (disabled === null) {
 					return null
 				}
+				yield* discardRetiredActivation(id, false)
 				if (
 					disabled.type === "disabled" &&
 					disabled.registration?.status === "registered" &&
@@ -1570,6 +1710,9 @@ const inboundObject = Effect.gen(function* () {
 			const customVerificationHeaders = (id: string) =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
+					if (binding?.type === "catalog_webhook") {
+						return activationChallengeHeaders(binding.catalog_source)
+					}
 					const definition =
 						binding?.type === "custom_webhook"
 							? customWebhook(binding.options, binding.event)
@@ -1679,11 +1822,36 @@ const inboundObject = Effect.gen(function* () {
 								}),
 							)
 						}
+						const source = webhookSource(binding)
+						const { registration } = binding
+						if (binding.type === "catalog_webhook" && registration !== undefined) {
+							const active = registration.status === "registered"
+							const pending =
+								registration.status === "registering" &&
+								now < registration.startedAt + REGISTRATION_WINDOW_MS
+							const receipt = active ? registration : pending ? registration.activation : undefined
+							if (receipt !== undefined) {
+								const challenge = answerActivationChallenge(
+									source,
+									{ headers: signedHeaders, body: bytes },
+									receipt.id,
+								)
+								if (challenge !== null) {
+									const latest = yield* loadBinding(id)
+									return latest?.type === "catalog_webhook" &&
+										latest.registration?.attempt === registration.attempt &&
+										latest.registration.status !== "uncertain"
+										? response(200, challenge)
+										: missing
+								}
+							}
+							if (!active && subscriptionSetup(source)?.canActivate === true) {
+								return pending ? response(503, { error: "Registration is pending." }) : unauthorized
+							}
+						}
 						if (binding.sealed === null) {
 							return unauthorized
 						}
-						const source = webhookSource(binding)
-						const { registration } = binding
 						const secret = yield* secrets.open(id, binding.sealed)
 						if (binding.type === "catalog_webhook" && webhookPollEvent(source) !== null) {
 							if (registration?.status !== "registered") {

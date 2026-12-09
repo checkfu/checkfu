@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { catalogByKind } from "@checkfu/integrations/catalog"
+import { catalog, catalogByKind } from "@checkfu/integrations/catalog"
 import { channels } from "@checkfu/integrations/channels"
 import { connectors } from "@checkfu/integrations/connectors"
 import type { ConnectorDefinition } from "@checkfu/integrations/connectors"
 import { providers } from "@checkfu/integrations/providers"
 import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import { activationChallengeHeaders } from "@checkfu/integrations/subscriptions"
 import * as Schema from "effect/Schema"
 import { allWebhookHeaders, webhookHeaders } from "@checkfu/integrations/webhooks"
 import { parseSync, Visitor } from "oxc-parser"
@@ -71,7 +72,10 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 	return hosts
 }
 
-const webhookNames = new Set(allWebhookHeaders.map((header) => header.toLowerCase()))
+const webhookNames = new Set([
+	...allWebhookHeaders.map((header) => header.toLowerCase()),
+	...catalog.flatMap(({ id }) => activationChallengeHeaders(id)),
+])
 const standardHeaders = webhookHeaders("webhook")
 
 // Judgment transport and Checkfu distribution or environment setup own these endpoints.

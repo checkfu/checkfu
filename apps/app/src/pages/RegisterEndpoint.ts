@@ -1,4 +1,5 @@
 import {
+	activateRequest,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
@@ -121,13 +122,17 @@ const preparedFor = (
 		const binding = { ...values, id: "setup-preview" }
 		const removal = unsubscribeRequest(source, binding)
 		const renewal = setup.expires ? renewRequest(source, binding) : null
-		return removal === null || (setup.expires && renewal === null)
+		const activation = setup.canActivate === true ? activateRequest(source, binding) : null
+		return removal === null ||
+			(setup.expires && renewal === null) ||
+			(setup.canActivate === true && activation === null)
 			? null
 			: [
 					request.url,
 					removal.url,
 					...(preflight === null ? [] : [preflight.request.url]),
 					...(renewal === null ? [] : [renewal.url]),
+					...(activation === null ? [] : [activation.url]),
 				]
 	} catch {
 		return null
