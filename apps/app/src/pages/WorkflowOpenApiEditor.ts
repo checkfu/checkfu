@@ -135,14 +135,30 @@ const WorkflowOpenApiPicker = Html.component({
 				$.evolve({
 					fields: {
 						...$.model.fields,
-						...(field === "base" ? {} : { name: documentFields.name, operationIds: "" }),
+						...(field === "base"
+							? {}
+							: {
+									name: documentFields.name,
+									operationIds: "",
+									responseSchemas: true,
+									pathItem: undefined,
+									omitQueryParameters: undefined,
+								}),
 						[field]: value,
 					},
 					requested: false,
 				}),
 			Source: ($, { source }) =>
 				$.evolve({
-					fields: { ...$.model.fields, name: documentFields.name, source, operationIds: "" },
+					fields: {
+						...$.model.fields,
+						name: documentFields.name,
+						source,
+						operationIds: "",
+						responseSchemas: true,
+						pathItem: undefined,
+						omitQueryParameters: undefined,
+					},
 					requested: false,
 				}),
 			Read: ($) => $.evolve({ requested: true, attempt: $.model.attempt + 1 }),

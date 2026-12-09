@@ -60,5 +60,10 @@ export function catalogApiPreset(
 		json: "",
 		base,
 		operationIds: setup.documentOperations?.join(", ") ?? "",
+		...(setup.documentResponseSchemas === false ? { responseSchemas: false } : {}),
+		...(setup.documentPathItem === undefined ? {} : { pathItem: setup.documentPathItem }),
+		...(setup.documentOmitQueryParameters === undefined
+			? {}
+			: { omitQueryParameters: setup.documentOmitQueryParameters }),
 	}
 }

@@ -53,6 +53,9 @@ export const CustomTool = Schema.Struct({
 	input_schema: Schema.JsonObject,
 })
 export const OpenApiSelection = Schema.Struct({
+	response_schemas: Schema.optionalKey(Schema.Boolean),
+	path_item: Schema.optionalKey(Schema.Struct({ path: Schema.String, openapi: Schema.String })),
+	omit_query_parameters: Schema.optionalKey(Schema.Array(Schema.String)),
 	operations: Schema.optionalKey(Schema.Array(Schema.String)),
 	tags: Schema.optionalKey(Schema.Array(Schema.String)),
 })

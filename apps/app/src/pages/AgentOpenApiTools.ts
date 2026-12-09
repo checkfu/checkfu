@@ -146,14 +146,26 @@ export const AgentOpenApiTools = Html.component({
 			New: ($) => $.evolve(idle),
 			Field: ($, { key, value }) =>
 				$.evolve({
-					fields: { ...$.model.fields, [key]: value },
+					fields: {
+						...$.model.fields,
+						...(key === "address" || key === "json"
+							? { responseSchemas: true, pathItem: undefined, omitQueryParameters: undefined }
+							: {}),
+						[key]: value,
+					},
 					saved: null,
 					requested: false,
 					selections: [],
 				}),
 			Source: ($, { source }) =>
 				$.evolve({
-					fields: { ...$.model.fields, source },
+					fields: {
+						...$.model.fields,
+						source,
+						responseSchemas: true,
+						pathItem: undefined,
+						omitQueryParameters: undefined,
+					},
 					saved: null,
 					requested: false,
 					selections: [],
