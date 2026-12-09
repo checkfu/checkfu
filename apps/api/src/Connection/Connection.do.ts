@@ -399,9 +399,16 @@ const makeConnection = connectionInit.pipe(
 						api()(credentialId, request, signal, expectedAuthorization, responseLimit),
 					),
 				),
-			catalogPoll: (credentialId: string, input: VaultCatalogPollInput, callId: string) =>
+			catalogPoll: (
+				credentialId: string,
+				input: VaultCatalogPollInput,
+				callId: string,
+				expectedAuthorization?: string,
+			) =>
 				Effect.promise(() =>
-					mcp().withCall(callId, (signal) => poll()(credentialId, input, signal)),
+					mcp().withCall(callId, (signal) =>
+						poll()(credentialId, input, signal, expectedAuthorization),
+					),
 				),
 			downloadChannelFile: (
 				callId: string,

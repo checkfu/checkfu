@@ -1,6 +1,6 @@
 import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
-import { allWebhookHeaders } from "@checkfu/integrations/webhooks"
+import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
@@ -92,14 +92,14 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 								}
 							} else {
 								const setup = manualWebhookSetup(payload.catalog_source, catalogWebhookTiming)
+								const pollEvent = webhookPollEvent(payload.catalog_source)
 								if (
-									setup === null ||
 									payload.event === undefined ||
-									!setup.events.includes(payload.event)
+									(payload.event !== pollEvent && setup?.events.includes(payload.event) !== true)
 								) {
 									return yield* reject(400, "Choose a supported catalog source and an event.")
 								}
-								if (setup.requiresAccount !== (payload.source_account !== undefined)) {
+								if ((setup?.requiresAccount === true) !== (payload.source_account !== undefined)) {
 									return yield* reject(
 										400,
 										"Check the account field for the selected webhook source.",
@@ -359,7 +359,9 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						const hint = yield* RetryHint
 						hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
 					}
-					return HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
+					return reply.status === 204
+						? HttpServerResponse.empty({ status: 204 })
+						: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 				}),
 			),
 )

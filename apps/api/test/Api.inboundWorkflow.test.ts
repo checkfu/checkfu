@@ -1,6 +1,7 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
+import * as Callback from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
@@ -18,6 +19,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
+import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
@@ -55,6 +57,7 @@ const callbackHost = Effect.gen(function* () {
 	return {
 		storage,
 		fire: callbacks.fire,
+		callbacks: callbacks.callbacks,
 		layer: Layer.succeed(ObjectHost, {
 			declare: (_name, implementation) =>
 				Effect.map(
@@ -935,6 +938,441 @@ it(
 		}
 	},
 )
+
+it("renews a persisted subscription at most once per expiry through its original Vault revision", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("Subscription renewal should not call a model.")),
+	)
+	const hour = 60 * 60 * 1000
+	const due = Date.parse("2026-12-09T09:00:00.000Z")
+	const expiresAt = new Date(due + hour).toISOString()
+	const advanced = new Date(due + 7 * 24 * hour).toISOString()
+	const id = "inb_000000000000000000000001"
+	const attempt = "hook_first_attempt"
+	const credential = { vault_id: "fixture-vault", credential_id: "fixture-credential" }
+	let now = due - 1
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const sent: Array<{ method: string; url: string; revision: string | undefined }> = []
+		let revision = "original-vault-revision"
+		const checking = yield* Deferred.make<void>()
+		const resumeCheck = yield* Deferred.make<void>()
+		let holdAuthorization = false
+		const operations = makeInboundSubscription({
+			hasCredential: (_, selected) =>
+				Effect.succeed(selected.credential_id === credential.credential_id),
+			authorization: () =>
+				Effect.gen(function* () {
+					if (holdAuthorization) {
+						holdAuthorization = false
+						yield* Deferred.succeed(checking, undefined)
+						yield* Deferred.await(resumeCheck)
+					}
+					return revision
+				}),
+			send: (_, __, request, ___, _limit, expected) =>
+				Effect.sync(() => {
+					sent.push({ method: request.method, url: request.url, revision: expected })
+					return {
+						ok: true,
+						status: 200,
+						body: JSON.stringify({ expirationTime: advanced }),
+						content_type: "application/json",
+						location: null,
+					}
+				}),
+		})
+		const persistedTimer = yield* Callback.makeCallback(
+			"renewInboundSubscription",
+			(_job: { id: string; attempt: string; expiresAt: string }) => Effect.void,
+		).pipe(Effect.provide(host.callbacks))
+		const binding = {
+			type: "catalog_webhook",
+			catalog_source: "airtable",
+			account: null,
+			sealed: "stored-signing-key",
+			registration: {
+				status: "registered",
+				id: "achFixture",
+				config: { credential, inputs: { baseId: "appFixture" }, events: ["ping"] },
+				startedAt: due - 3 * hour,
+				receiverUrl: "https://hooks.example.com/v1/incoming/" + id,
+				attempt,
+				expiresAt,
+				authorization: revision,
+			},
+		}
+		yield* host.storage.put(`binding:${id}`, binding)
+		yield* host.storage.put(`route:${id}`, {
+			automation_id: "aut_000000000000000000000001",
+			event: "ping",
+		})
+		yield* persistedTimer.schedule(id, { at: due, payload: { id, attempt, expiresAt } })
+		const context = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) => Effect.succeed(value),
+					}),
+				]),
+			),
+		)
+		const inbound = Context.get(context, Inbound)!
+		yield* host.fire
+		expect(sent).toHaveLength(0)
+		now = due
+		yield* host.fire
+		expect(sent).toEqual([
+			{
+				method: "POST",
+				url: "https://api.airtable.com/v0/bases/appFixture/webhooks/achFixture/refresh",
+				revision,
+			},
+		])
+		expect(host.storage.peek(`binding:${id}`)).toMatchObject({
+			registration: { expiresAt: advanced },
+		})
+
+		yield* persistedTimer.schedule("redelivered", { at: now, payload: { id, attempt, expiresAt } })
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+
+		revision = "replacement-vault-revision"
+		now = Date.parse(advanced) - hour
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect((yield* inbound.get(id))?.subscription).toBe("uncertain")
+		// Replay can arrive after the earlier credential revision appears again.
+		revision = "original-vault-revision"
+		yield* persistedTimer.schedule("redelivered", {
+			at: now,
+			payload: { id, attempt, expiresAt: advanced },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect(yield* inbound.revoke(id)).toEqual({ subscription_cleanup: "removed" })
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE"])
+
+		const interrupted = "inb_000000000000000000000002"
+		const interruptedExpiry = DateTime.formatIso(DateTime.makeUnsafe(now + hour))
+		yield* host.storage.put(`binding:${interrupted}`, {
+			...binding,
+			registration: {
+				...binding.registration,
+				expiresAt: interruptedExpiry,
+				renewal: "started",
+			},
+		})
+		yield* persistedTimer.schedule(interrupted, {
+			at: now,
+			payload: { id: interrupted, attempt, expiresAt: interruptedExpiry },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(2)
+
+		const removed = "inb_000000000000000000000003"
+		yield* host.storage.put(`binding:${removed}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(removed, {
+			at: now + 1,
+			payload: { id: removed, attempt, expiresAt: interruptedExpiry },
+		})
+		expect(yield* inbound.revoke(removed)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* persistedTimer.getStatus(removed)).toBeUndefined()
+		now += 1
+		yield* host.fire
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE"])
+
+		const revoking = "inb_000000000000000000000004"
+		yield* host.storage.put(`binding:${revoking}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(revoking, {
+			at: now,
+			payload: { id: revoking, attempt, expiresAt: interruptedExpiry },
+		})
+		holdAuthorization = true
+		const firing = yield* Effect.forkChild(host.fire)
+		yield* Deferred.await(checking)
+		expect(yield* inbound.revoke(revoking)).toEqual({ subscription_cleanup: "removed" })
+		yield* Deferred.succeed(resumeCheck, undefined)
+		yield* Fiber.join(firing)
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE", "DELETE"])
+	})
+	try {
+		await Effect.runPromise(
+			Effect.clockWith((clock) =>
+				test.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => now,
+						currentTimeMillis: Effect.sync(() => now),
+						currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				),
+			).pipe(Effect.provide(layer), Effect.scoped),
+		)
+	} finally {
+		await closeAll()
+	}
+})
+
+it("drains a managed signed notification through its saved poll without replaying or dispatching after revoke", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("An end-only notification workflow should not call a model.")),
+	)
+	const start = Date.parse("2026-12-09T09:00:00.000Z")
+	let now = start
+	const baseId = "app00000000000000"
+	const webhookId = "ach00000000000000"
+	const secret = Buffer.from("fixture-signing-secret").toString("base64")
+	const revision = "fixture-notification-revision"
+	const token = "fixture-notification-token"
+	const credential = {
+		vault_id: "vlt_111111111111111111111111",
+		credential_id: "vcrd_111111111111111111111111",
+	}
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const calls: Array<string> = []
+		const pollAttempts: Array<{ readonly revision: string; readonly now: number }> = []
+		const resolved: Array<string> = []
+		const outboundRequests: Array<{ readonly path: string; readonly matchedToken: boolean }> = []
+		const activation = DateTime.formatIso(DateTime.makeUnsafe(start + 1))
+		const rows = [1, 2].map((position) => ({
+			timestamp: activation,
+			baseTransactionNumber: 7,
+			position,
+		}))
+		const held = {
+			auth: {
+				type: "static_secret" as const,
+				scope: {
+					match: "prefix" as const,
+					targets: [`https://api.airtable.com/v0/bases/${baseId}/webhooks`],
+				},
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+			token,
+		}
+		const draining = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		let delayed = false
+		const upstream: typeof globalThis.fetch = async (input) => {
+			const request = new Request(input)
+			const url = new URL(request.url)
+			outboundRequests.push({
+				path: url.pathname,
+				matchedToken: request.headers.get("Authorization") === `Bearer ${token}`,
+			})
+			const cursor = url.searchParams.get("cursor")
+			calls.push(`GET:${cursor}`)
+			if (cursor === "1") {
+				return Response.json({ cursor: 3, mightHaveMore: true, payloads: rows })
+			}
+			if (delayed) {
+				draining.resolve()
+				await release.promise
+				return Response.json({ cursor: 4, mightHaveMore: false, payloads: [rows[0]] })
+			}
+			return Response.json({ cursor: 3, mightHaveMore: false, payloads: [] })
+		}
+		const outbound = makeVaultCatalogPoll(
+			{ read: () => held, ended: () => false },
+			upstream,
+			async (_, url, __, expected) => {
+				resolved.push(url)
+				return { held, valid: () => expected === revision }
+			},
+		)
+		const operations = makeInboundSubscription({
+			authorization: () => Effect.succeed(revision),
+			hasCredential: (_, candidate) =>
+				Effect.succeed(candidate.credential_id === credential.credential_id),
+			poll: (_, id, input, __, expected) =>
+				Effect.promise(() => {
+					pollAttempts.push({ revision: expected, now: input.nowMs })
+					return outbound(id, input, undefined, expected)
+				}),
+			send: (_, __, request) =>
+				Effect.sync(() => {
+					calls.push(request.method)
+					if (request.method === "DELETE") {
+						expect(new URL(request.url).pathname).toBe(`/v0/bases/${baseId}/webhooks/${webhookId}`)
+						return { ok: true, status: 204, body: "", content_type: null, location: null }
+					}
+					return {
+						ok: true,
+						status: 201,
+						content_type: "application/json",
+						location: null,
+						body: JSON.stringify({
+							id: webhookId,
+							macSecretBase64: secret,
+							expirationTime: "2026-12-09T11:00:00.000Z",
+						}),
+					}
+				}),
+		})
+		const context = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) => Effect.succeed(value),
+					}),
+				]),
+			),
+		)
+		const { fetch } = yield* makeApiHandler.pipe(
+			Effect.provideService(Inbound, Context.get(context, Inbound)),
+		)
+		const request = (
+			method: string,
+			path: string,
+			body?: unknown,
+			headers?: Record<string, string>,
+		) =>
+			sendRequest(fetch, {
+				method,
+				path,
+				headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+				...(body === undefined ? {} : { body }),
+			})
+		const create = (path: string, body: unknown) =>
+			Effect.gen(function* () {
+				const response = yield* request("POST", path, body, {
+					"idempotency-key": `notification-${path}`,
+				})
+				const result = (yield* Effect.promise(() => response.json())) as {
+					readonly id: string
+					readonly path: string
+				}
+				expect(response.status, JSON.stringify(result)).toBe(201)
+				return result
+			})
+		const agent = yield* create("/v1/agents", {
+			name: "Notification listener",
+			model: "gpt-4o-mini",
+		})
+		const environment = yield* create("/v1/environments", { name: "Change feed" })
+		const automation = yield* create("/v1/automations", {
+			name: "Record changes",
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Record change." }] },
+			],
+			start: "done",
+			nodes: { done: { type: "end", result: "Recorded." } },
+		})
+		const binding = yield* create("/v1/inbound_bindings", {
+			type: "webhook",
+			automation_id: automation.id,
+			catalog_source: "airtable",
+			event: "changes",
+		})
+		const endpoint = `/v1/inbound_bindings/${binding.id}`
+		const registered = yield* request("POST", endpoint + "/subscription", {
+			credential,
+			events: ["changes"],
+			inputs: { baseId },
+		})
+		expect(registered.status).toBe(200)
+		expect(yield* Effect.promise(() => registered.json())).toMatchObject({
+			subscription: "registered",
+		})
+		const signed = (id = baseId) => {
+			const payload = { base: { id }, webhook: { id: webhookId }, timestamp: activation }
+			const signature = createHmac("sha256", Buffer.from(secret, "base64"))
+				.update(JSON.stringify(payload))
+				.digest("hex")
+			return request("POST", binding.path, payload, {
+				"x-airtable-content-mac": `hmac-sha256=${signature}`,
+			})
+		}
+		const runIds = Effect.gen(function* () {
+			const response = yield* request("GET", `/v1/automations/${automation.id}/runs`)
+			expect(response.status).toBe(200)
+			const { data } = (yield* Effect.promise(() => response.json())) as {
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}
+			return data.map(({ id }) => id)
+		})
+		expect((yield* signed("app11111111111111")).status).toBe(401)
+		yield* host.fire
+		expect(calls).toEqual(["POST"])
+		const accepted = yield* signed()
+		expect(accepted.status).toBe(204)
+		expect(yield* Effect.promise(() => accepted.text())).toBe("")
+		expect((yield* signed()).status).toBe(204)
+		expect(yield* runIds).toEqual([])
+		const jobKey = `cb:drainInboundNotification:${binding.id}`
+		expect(host.storage.peek(jobKey)).toMatchObject({ scheduledAt: now })
+		yield* host.fire
+		expect(pollAttempts).toEqual([{ revision, now: start }])
+		expect(resolved).toEqual([
+			`https://api.airtable.com/v0/bases/${baseId}/webhooks/${webhookId}/payloads?limit=10&cursor=1`,
+		])
+		expect(outboundRequests).toEqual([
+			{ path: `/v0/bases/${baseId}/webhooks/${webhookId}/payloads`, matchedToken: true },
+		])
+		expect(calls).toEqual(["POST", "GET:1"])
+		now += 1000
+		yield* host.fire
+		const delivered = yield* runIds
+		expect(delivered).toHaveLength(2)
+		now += 1000
+		yield* host.fire
+		expect(calls).toEqual(["POST", "GET:1", "GET:1", "GET:3"])
+		expect(yield* runIds).toEqual(delivered)
+		now += 1000
+		delayed = true
+		expect((yield* signed()).status).toBe(204)
+		const firing = yield* Effect.forkChild(host.fire)
+		try {
+			yield* Effect.promise(() => draining.promise)
+			expect((yield* request("DELETE", endpoint)).status).toBe(200)
+		} finally {
+			release.resolve()
+		}
+		yield* Fiber.join(firing)
+		expect(yield* runIds).toEqual(delivered)
+		expect((yield* signed()).status).toBe(404)
+		yield* host.fire
+		expect(calls).toEqual(["POST", "GET:1", "GET:1", "GET:3", "GET:3", "DELETE"])
+	})
+	try {
+		await Effect.runPromise(
+			Effect.clockWith((clock) =>
+				test.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => now,
+						currentTimeMillis: Effect.sync(() => now),
+						currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				),
+			).pipe(Effect.provide(layer), Effect.scoped),
+		)
+	} finally {
+		await closeAll()
+	}
+})
 
 it(
 	"routes signed batches by authenticated item and deduplicates a redelivery",

@@ -30,8 +30,11 @@ import { subscriptionEvent, subscriptionSetup } from "@checkfu/integrations/subs
 import {
 	isWebhookEndpointSecret,
 	verifyWebhook,
+	verifyWebhookPoll,
 	webhookHandshake,
 	webhookHeaders,
+	webhookPoll,
+	webhookPollEvent,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
@@ -49,6 +52,7 @@ import type {
 import { DEFAULT_WORKSPACE_ID, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
@@ -86,8 +90,12 @@ const bindingKey = (id: string) => bindingPrefix + id
 const routeKey = (id: string) => `route:${id}`
 const revokedKey = (id: string) => `revoked:${id}`
 const REGISTRATION_WINDOW_MS = 70_000
+const MAX_RENEWAL_LEAD_MS = 24 * 60 * 60 * 1000
+const NOTIFICATION_RETRY_MS = 30_000
+const NOTIFICATION_PAGE_INTERVAL_MS = 1000
 const newWebhookSecret = () => "whsec_" + Base64.encode(crypto.getRandomValues(new Uint8Array(32)))
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
+const notificationKey = (id: string) => `subscription-poll:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
@@ -178,8 +186,22 @@ type Registration = {
 			readonly expiresAt: string | null
 			readonly receiverUrl: string
 			readonly authorization?: string
+			readonly renewal?: "started" | "uncertain"
 	  }
 )
+
+type SubscriptionRenewalJob = {
+	readonly id: string
+	readonly attempt: string
+	readonly expiresAt: string
+}
+type NotificationJob = { readonly id: string; readonly attempt: string }
+type NotificationState = {
+	readonly attempt: string
+	readonly wake: number
+	readonly cursor: string | null
+	readonly notBefore: number
+}
 
 interface NativeBinding {
 	readonly type: NativeWebhookSource
@@ -454,6 +476,7 @@ const inboundObject = Effect.gen(function* () {
 				random,
 			} = dependencies
 			const { storage } = yield* ObjectState
+			const runtime = yield* RuntimeContext
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
 			const loadRoute = (
@@ -539,11 +562,21 @@ const inboundObject = Effect.gen(function* () {
 					return null
 				}
 				const registration = binding.registration
-				const subscriptionStatus =
+				let subscriptionStatus = registration?.status
+				if (
 					registration?.status === "registering" &&
 					(yield* Clock.currentTimeMillis) >= registration.startedAt + REGISTRATION_WINDOW_MS
-						? "uncertain"
-						: registration?.status
+				) {
+					subscriptionStatus = "uncertain"
+				}
+				if (
+					registration?.status === "registered" &&
+					(registration.renewal === "uncertain" ||
+						(registration.expiresAt !== null &&
+							!(Date.parse(registration.expiresAt) > (yield* Clock.currentTimeMillis))))
+				) {
+					subscriptionStatus = "uncertain"
+				}
 				if (binding.type === "catalog_webhook") {
 					return {
 						...base,
@@ -551,7 +584,8 @@ const inboundObject = Effect.gen(function* () {
 						catalog_source: binding.catalog_source,
 						...(binding.account === null ? {} : { source_account: binding.account }),
 						...(subscriptionStatus === undefined ? {} : { subscription: subscriptionStatus }),
-						needs_signing_secret: binding.sealed === null,
+						needs_signing_secret:
+							binding.sealed === null && webhookPollEvent(binding.catalog_source) === null,
 						automation_id: targetAutomationId(route),
 						event: route.event,
 					} satisfies InboundBindingRecord
@@ -732,6 +766,286 @@ const inboundObject = Effect.gen(function* () {
 					),
 			)
 
+			const scheduleRenewal = ({ id, attempt, expiresAt }: SubscriptionRenewalJob, now: number) => {
+				const expiry = Date.parse(expiresAt)
+				if (!(expiry > now)) {
+					return Effect.void
+				}
+				const lead = Math.max(1, Math.min(MAX_RENEWAL_LEAD_MS, Math.floor((expiry - now) / 4)))
+				return renewal
+					.schedule(id, {
+						at: Math.max(now, expiry - lead),
+						payload: { id, attempt, expiresAt },
+						progress: expiry,
+					})
+					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+			}
+
+			const readRenewal = Effect.fnUntraced(function* ({
+				id,
+				attempt,
+				expiresAt,
+			}: SubscriptionRenewalJob) {
+				const binding = yield* loadBinding(id)
+				if (binding === null || binding === undefined || !("registration" in binding)) {
+					return null
+				}
+				const registration = binding.registration
+				if (
+					registration?.status !== "registered" ||
+					registration.attempt !== attempt ||
+					registration.expiresAt !== expiresAt ||
+					registration.authorization === undefined
+				) {
+					return null
+				}
+				return { binding, registration, authorization: registration.authorization }
+			})
+
+			const renewal: Callback.Callback<SubscriptionRenewalJob> = yield* Callback.makeCallback(
+				"renewInboundSubscription",
+				(job: SubscriptionRenewalJob) =>
+					Effect.gen(function* () {
+						const { id, attempt, expiresAt } = job
+						const held = yield* storage.transaction(
+							Effect.gen(function* () {
+								const current = yield* readRenewal(job)
+								if (
+									current === null ||
+									current.registration.renewal !== undefined ||
+									!(Date.parse(expiresAt) > (yield* Clock.currentTimeMillis))
+								) {
+									return null
+								}
+								if (subscription === null) {
+									return yield* Effect.die(
+										new Error("Inbound subscription renewal is unavailable."),
+									)
+								}
+								// Leave a durable claim before sending a renewal whose receipt could be lost.
+								yield* storage.put(bindingKey(id), {
+									...current.binding,
+									registration: { ...current.registration, renewal: "started" as const },
+								})
+								return current
+							}),
+						)
+						if (held === null || subscription === null) {
+							return
+						}
+						const { binding, registration, authorization } = held
+						const result = yield* subscription.operations.renew(
+							{
+								workspaceId: bindingWorkspaceOf(binding),
+								credential: registration.config.credential,
+							},
+							webhookSource(binding),
+							{
+								...registration.config,
+								id: registration.id,
+								expiresAt,
+								authorization,
+								nowMs: yield* Clock.currentTimeMillis,
+							},
+							`inbound:${id}:${attempt}:renew:${Date.parse(expiresAt)}`,
+							Effect.gen(function* () {
+								const latest = yield* readRenewal(job)
+								return (
+									latest?.registration.renewal === "started" &&
+									Date.parse(expiresAt) > (yield* Clock.currentTimeMillis)
+								)
+							}),
+						)
+						yield* storage.transaction(
+							Effect.gen(function* () {
+								const current = yield* readRenewal(job)
+								if (current === null || current.registration.renewal !== "started") {
+									return
+								}
+								const { renewal: _claim, ...previous } = current.registration
+								if (result.status !== "renewed") {
+									yield* storage.put(bindingKey(id), {
+										...current.binding,
+										registration: { ...previous, renewal: "uncertain" as const },
+									})
+									return
+								}
+								const now = yield* Clock.currentTimeMillis
+								yield* storage.put(bindingKey(id), {
+									...current.binding,
+									registration: { ...previous, expiresAt: result.expiresAt },
+									updated_at: now,
+								})
+								yield* scheduleRenewal({ id, attempt, expiresAt: result.expiresAt }, now)
+							}),
+						)
+					}),
+			)
+
+			const loadNotification = Effect.fnUntraced(function* ({ id, attempt }: NotificationJob) {
+				const binding = yield* loadBinding(id)
+				if (binding?.type !== "catalog_webhook" || binding.sealed === null) {
+					return null
+				}
+				const registration = binding.registration
+				if (
+					registration?.status !== "registered" ||
+					registration.attempt !== attempt ||
+					registration.authorization === undefined ||
+					(registration.expiresAt !== null &&
+						!(Date.parse(registration.expiresAt) > (yield* Clock.currentTimeMillis)))
+				) {
+					return null
+				}
+				const route = yield* loadRoute(id, binding)
+				if (route === undefined || route.event !== webhookPollEvent(binding.catalog_source)) {
+					return null
+				}
+				const target = { id: registration.id, inputs: registration.config.inputs ?? {} }
+				const bound = webhookPoll(binding.catalog_source, target)
+				return bound === null
+					? null
+					: {
+							binding,
+							registration,
+							route,
+							target,
+							bound,
+							authorization: registration.authorization,
+						}
+			})
+
+			const scheduleNotification = (job: NotificationJob, state: NotificationState) =>
+				notificationPoll
+					.schedule(job.id, { at: state.notBefore, payload: job, progress: state.wake })
+					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+
+			const notificationPoll: Callback.Callback<NotificationJob> = yield* Callback.makeCallback(
+				"drainInboundNotification",
+				(job: NotificationJob) =>
+					Effect.gen(function* () {
+						if (subscription === null) {
+							return
+						}
+						const observed = yield* loadNotification(job)
+						const state = yield* storage.get<NotificationState>(notificationKey(job.id))
+						if (observed === null || state?.attempt !== job.attempt) {
+							return
+						}
+						const { binding, registration, route, bound, authorization } = observed
+						const scope = {
+							workspaceId: bindingWorkspaceOf(binding),
+							credential: registration.config.credential,
+						}
+						const stillCurrent = Effect.gen(function* () {
+							const latest = yield* loadNotification(job)
+							const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
+							return (
+								latest?.authorization === authorization &&
+								saved?.attempt === job.attempt &&
+								saved.cursor === state.cursor
+							)
+						})
+						const retry = (at: number) =>
+							storage.transaction(
+								Effect.gen(function* () {
+									if (!(yield* stillCurrent)) {
+										return
+									}
+									const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
+									if (saved !== undefined) {
+										const next = { ...saved, notBefore: Math.max(saved.notBefore, at) }
+										yield* storage.put(notificationKey(job.id), next)
+										yield* scheduleNotification(job, next)
+									}
+								}),
+							)
+						const page = yield* subscription.operations.readPoll(
+							scope,
+							{
+								source: binding.catalog_source,
+								...bound,
+								settings: registration.config.settings ?? {},
+								cursor: state.cursor,
+								nowMs: registration.startedAt,
+							},
+							`inbound-notification:${job.id}`,
+							authorization,
+							stillCurrent,
+						)
+						const retryLater = Effect.gen(function* () {
+							yield* retry((yield* Clock.currentTimeMillis) + NOTIFICATION_RETRY_MS)
+						})
+						if (page === "unavailable" || (page !== null && !page.ok)) {
+							yield* retryLater
+							return
+						}
+						if (page === null) {
+							return
+						}
+						for (const item of page.items) {
+							const access = yield* subscription.operations.pollAuthorization(scope, authorization)
+							if (access === "unavailable") {
+								yield* retryLater
+								return
+							}
+							if (access === "denied" || !(yield* stillCurrent)) {
+								return
+							}
+							const received = {
+								source: binding.catalog_source,
+								event: route.event,
+								body: JSON.stringify(item.payload),
+							}
+							if (!isAutomationDelivery(received)) {
+								return
+							}
+							const reply = yield* dispatch(
+								targetAutomationId(route),
+								job.id,
+								`${job.attempt}:${item.id}`,
+								undefined,
+								received,
+							)
+							if (reply.status !== 200) {
+								if (reply.status === 429) {
+									yield* retry(
+										reply.retry_at ?? (yield* Clock.currentTimeMillis) + NOTIFICATION_RETRY_MS,
+									)
+								}
+								return
+							}
+						}
+						const access = yield* subscription.operations.pollAuthorization(scope, authorization)
+						if (access === "unavailable") {
+							yield* retryLater
+							return
+						}
+						if (access === "denied") {
+							return
+						}
+						yield* storage.transaction(
+							Effect.gen(function* () {
+								if (!(yield* stillCurrent)) {
+									return
+								}
+								const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
+								if (saved !== undefined) {
+									const next = {
+										...saved,
+										cursor: page.cursor,
+										notBefore: (yield* Clock.currentTimeMillis) + NOTIFICATION_PAGE_INTERVAL_MS,
+									}
+									yield* storage.put(notificationKey(job.id), next)
+									if (page.hasMore === true || saved.wake !== state.wake) {
+										yield* scheduleNotification(job, next)
+									}
+								}
+							}),
+						)
+					}),
+			)
+
 			const create = (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const targetWorkspace = workspaceId ?? DEFAULT_WORKSPACE_ID
@@ -792,9 +1106,13 @@ const inboundObject = Effect.gen(function* () {
 								break
 							}
 							if (input.catalog_source !== undefined) {
+								const pollEvent = webhookPollEvent(input.catalog_source)
 								if (
 									input.event === undefined ||
-									manualWebhookSetup(input.catalog_source, catalogWebhookTiming) === null
+									(manualWebhookSetup(input.catalog_source, catalogWebhookTiming) === null &&
+										(input.event !== pollEvent ||
+											input.source_account !== undefined ||
+											subscription === null))
 								) {
 									return null
 								}
@@ -930,7 +1248,10 @@ const inboundObject = Effect.gen(function* () {
 						return null
 					}
 					if (binding.type === "catalog_webhook") {
-						if (binding.registration !== undefined) {
+						if (
+							binding.registration !== undefined ||
+							webhookPollEvent(binding.catalog_source) !== null
+						) {
 							return "managed" as const
 						}
 						if (!catalogSecretAccepted(binding.catalog_source, secret)) {
@@ -1046,7 +1367,7 @@ const inboundObject = Effect.gen(function* () {
 							(setup === null ||
 								setup.send === null ||
 								!setup.canRemove ||
-								setup.expires ||
+								(setup.expires && !setup.canRenew) ||
 								setup.secret === "held" ||
 								setup.settings.some(({ secret }) => secret === true) ||
 								(setup.accountInput === undefined
@@ -1092,6 +1413,14 @@ const inboundObject = Effect.gen(function* () {
 						...(secret === undefined ? {} : { secret }),
 					},
 					`inbound:${id}:${attempt}`,
+					Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						return (
+							current?.type === binding.type &&
+							current.registration?.status === "registering" &&
+							current.registration.attempt === attempt
+						)
+					}),
 				)
 				const registeredId =
 					result.status === "registered" && (expectedId === null || result.id === expectedId)
@@ -1127,6 +1456,8 @@ const inboundObject = Effect.gen(function* () {
 							result.status === "registered" &&
 							registeredId !== null &&
 							sealed !== null &&
+							(webhookPollEvent(source) === null ||
+								webhookPoll(source, { id: registeredId, inputs: config.inputs ?? {} }) !== null) &&
 							(vendorSecret === null || usableSecret)
 								? {
 										status: "registered",
@@ -1139,13 +1470,21 @@ const inboundObject = Effect.gen(function* () {
 										receiverUrl,
 									}
 								: { status: "uncertain", config, attempt, startedAt }
+						const now = yield* Clock.currentTimeMillis
 						const saved = {
 							...base,
 							sealed,
 							registration,
-							updated_at: yield* Clock.currentTimeMillis,
+							updated_at: now,
 						}
 						yield* storage.put(bindingKey(id), saved)
+						if (
+							setup?.canRenew === true &&
+							registration.status === "registered" &&
+							registration.expiresAt !== null
+						) {
+							yield* scheduleRenewal({ id, attempt, expiresAt: registration.expiresAt }, now)
+						}
 						return yield* summarize(id, saved)
 					}),
 				)
@@ -1186,6 +1525,13 @@ const inboundObject = Effect.gen(function* () {
 						yield* storage.delete(routeKey(id))
 						if (registration !== undefined) {
 							yield* storage.put(cleanupKey(id), "uncertain")
+							yield* renewal
+								.cancel(id)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+							yield* storage.delete(notificationKey(id))
+							yield* notificationPoll
+								.cancel(id)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 						}
 						return {
 							type: "disabled" as const,
@@ -1338,6 +1684,43 @@ const inboundObject = Effect.gen(function* () {
 						const source = webhookSource(binding)
 						const { registration } = binding
 						const secret = yield* secrets.open(id, binding.sealed)
+						if (binding.type === "catalog_webhook" && webhookPollEvent(source) !== null) {
+							if (registration?.status !== "registered") {
+								return unauthorized
+							}
+							const job = { id, attempt: registration.attempt }
+							const active = yield* loadNotification(job)
+							if (
+								active === null ||
+								!(yield* Effect.promise(() =>
+									verifyWebhookPoll(
+										source,
+										{ body: bytes, headers: signedHeaders },
+										secret,
+										active.target,
+										{ nowMs: now, receiverUrl: registration.receiverUrl, ...catalogWebhookTiming },
+									),
+								))
+							) {
+								return unauthorized
+							}
+							return yield* storage.transaction(
+								Effect.gen(function* () {
+									const latest = yield* loadNotification(job)
+									if (latest === null || latest.binding.sealed !== binding.sealed) {
+										return missing
+									}
+									const saved = yield* storage.get<NotificationState>(notificationKey(id))
+									const next =
+										saved?.attempt === job.attempt
+											? { ...saved, wake: saved.wake + 1 }
+											: { attempt: job.attempt, wake: 1, cursor: null, notBefore: now }
+									yield* storage.put(notificationKey(id), next)
+									yield* scheduleNotification(job, next)
+									return response(204, {})
+								}),
+							)
+						}
 						const delivery = yield* Effect.promise(() =>
 							verifyWebhook(source, { body: bytes, headers: signedHeaders }, secret, {
 								nowMs: now,

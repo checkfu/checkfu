@@ -228,6 +228,14 @@ The API accepts `POST /v1/inbound_bindings/{binding_id}/subscription` with `cred
 
 If the receipt reports `subscription: "uncertain"`, check the vendor’s webhook settings before trying again.
 
+### Set up a managed change feed
+
+Select the feed from the Integration Catalog, then choose **Set up with Vault** on its endpoint receipt. Enter the resource that the credential can access. Checkfu saves the signing secret returned by the vendor and uses the same Vault credential for later reads, renewal, and cleanup.
+
+A valid notification returns an empty HTTP 204 response. Checkfu acknowledges it before retrieving the saved feed’s changes. The Automation receives the individual changes as deliveries, and the saved cursor preserves progress if a Worker restarts.
+
+Checkfu schedules renewal before a known expiration. If renewal cannot be confirmed or the credential changes, the endpoint receipt can report an uncertain subscription. Check the vendor’s settings before creating a replacement.
+
 ## List incoming endpoints
 
 Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
@@ -251,11 +259,11 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 | Model providers           |     12 |        12 |                                                      |
 | Curated MCP servers       |    160 |       160 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    122 |        65 | Vendor SDK and documentation-based checks            |
+| Vendor webhook sources    |    122 |        66 | Vendor SDK and documentation-based checks            |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
 | Webhook subscriptions     |     44 |        19 | Request and response fixtures                        |
-| Polling recipes           |     18 |        18 | Vendor response fixtures                             |
-| Polling services          |     10 |        10 | Distinct services with a recipe                      |
+| Polling recipes           |     19 |        19 | Vendor response fixtures                             |
+| Polling services          |     11 |        11 | Distinct services with a recipe                      |
 | Services with an API base |    425 |       425 |                                                      |
 | Credential checks         |    415 |       415 | Request and response fixtures                        |
 | API actions               |    384 |       384 | Request builders                                     |
@@ -264,7 +272,7 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Documentation-based checks cover bitbucket, box, calendly, canny, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, gocardless, goto-webinar, grafana, granola, heroku, heygen, hibob, hugging-face, incidentio, intercom, lemonsqueezy, line, linq, loops, mindee, mux, pagerduty, photon, pusher, quickbooks, razorpay, render, slack, smartlead, square, squarespace, tally, telegram, telnyx, toggl-track, twilio, typeform, vercel, webflow, whatsapp, zendesk.
+Documentation-based checks cover airtable, bitbucket, box, calendly, canny, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, gocardless, goto-webinar, grafana, granola, heroku, heygen, hibob, hugging-face, incidentio, intercom, lemonsqueezy, line, linq, loops, mindee, mux, pagerduty, photon, pusher, quickbooks, razorpay, render, slack, smartlead, square, squarespace, tally, telegram, telnyx, toggl-track, twilio, typeform, vercel, webflow, whatsapp, zendesk.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}
