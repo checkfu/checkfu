@@ -8,7 +8,7 @@ import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import * as Effect from "effect/Effect"
 import { SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import { AGENT_UNIX_USER, materializeG2Skills } from "./G2Bootstrap.ts"
+import { AGENT_UNIX_USER, HARNESS_UNIX_USER, materializeG2Skills } from "./G2Bootstrap.ts"
 import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
 
 const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
@@ -124,9 +124,50 @@ const ensureFileWritten = (
 		yield* sandbox.exec(["chmod", mode, "--", path])
 	})
 
+const collectDirectoriesUnder = (
+	root: string,
+	filePaths: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+	const dirs = new Set<string>([root])
+	for (const path of filePaths) {
+		let current = parentDirectoryOf(path)
+		while (current.length > root.length && current.startsWith(`${root}/`)) {
+			dirs.add(current)
+			current = parentDirectoryOf(current)
+		}
+	}
+	return [...dirs].sort((a, b) => b.length - a.length)
+}
+
+const lockReadOnlyTree = (
+	sandbox: Sandbox,
+	root: string,
+	filePaths: ReadonlyArray<string>,
+): Effect.Effect<void, SandboxError> =>
+	Effect.gen(function* () {
+		for (const dir of collectDirectoriesUnder(root, filePaths)) {
+			yield* sandbox.exec(["chmod", "0555", "--", dir])
+		}
+		yield* sandbox.exec(["chown", "-R", "root:root", "--", root])
+	})
+
+const setWritableDirectoryModes = (
+	sandbox: Sandbox,
+	root: string,
+	filePaths: ReadonlyArray<string>,
+): Effect.Effect<void, SandboxError> =>
+	Effect.gen(function* () {
+		for (const dir of collectDirectoriesUnder(root, filePaths)) {
+			yield* sandbox.exec(["chmod", "0775", "--", dir])
+		}
+		yield* sandbox.exec(["chown", "-R", `${HARNESS_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
+	})
+
 /**
  * Materializes skills, session uploads, artifacts, and memory stores as real files inside a
- * SandboxMachine container before a turn starts, owned by `agent:agent`.
+ * SandboxMachine container before a turn starts. Read-only mounts are owned by `root:root` with
+ * `0555`/`0444` modes so non-root harness processes receive kernel `EACCES` on mutation; writable
+ * memory stores are owned by `harness:agent` with `0775`/`0664` modes.
  */
 export const materializeSandboxMounts = (
 	sandbox: Sandbox,
@@ -139,29 +180,23 @@ export const materializeSandboxMounts = (
 		if (skills.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", SKILL_MOUNT_ROOT])
+			const skillFilePaths: Array<string> = []
 			for (const skill of skills) {
 				assertSafeMountName("skill", skill.name)
 				const skillRoot = `${SKILL_MOUNT_ROOT}/${skill.name}`
-				yield* ensureFileWritten(sandbox, `${skillRoot}/SKILL.md`, skill.content, "0444")
+				const skillMd = `${skillRoot}/SKILL.md`
+				yield* ensureFileWritten(sandbox, skillMd, skill.content, "0444")
+				skillFilePaths.push(skillMd)
 				writtenFiles += 1
 				for (const extra of skill.files ?? []) {
 					assertSafeRelativePath(`skill '${skill.name}'`, extra.relativePath)
-					yield* ensureFileWritten(
-						sandbox,
-						`${skillRoot}/${extra.relativePath}`,
-						extra.content,
-						"0444",
-					)
+					const extraPath = `${skillRoot}/${extra.relativePath}`
+					yield* ensureFileWritten(sandbox, extraPath, extra.content, "0444")
+					skillFilePaths.push(extraPath)
 					writtenFiles += 1
 				}
 			}
-			yield* sandbox.exec([
-				"chown",
-				"-R",
-				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
-				"--",
-				SKILL_MOUNT_ROOT,
-			])
+			yield* lockReadOnlyTree(sandbox, SKILL_MOUNT_ROOT, skillFilePaths)
 			if (input.harness !== undefined) {
 				yield* materializeG2Skills(sandbox, input.harness, skills)
 			}
@@ -171,51 +206,36 @@ export const materializeSandboxMounts = (
 		if (uploads.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", FILE_MOUNT_ROOT])
+			const uploadPaths: Array<string> = []
 			for (const upload of uploads) {
 				assertSafeRelativePath("session upload", upload.relativePath)
-				yield* ensureFileWritten(
-					sandbox,
-					`${FILE_MOUNT_ROOT}/${upload.relativePath}`,
-					upload.content,
-					"0444",
-				)
+				const uploadPath = `${FILE_MOUNT_ROOT}/${upload.relativePath}`
+				yield* ensureFileWritten(sandbox, uploadPath, upload.content, "0444")
+				uploadPaths.push(uploadPath)
 				writtenFiles += 1
 			}
-			yield* sandbox.exec([
-				"chown",
-				"-R",
-				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
-				"--",
-				FILE_MOUNT_ROOT,
-			])
+			yield* lockReadOnlyTree(sandbox, FILE_MOUNT_ROOT, uploadPaths)
 		}
 
 		const artifacts = input.artifacts ?? []
 		if (artifacts.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", ARTIFACT_MOUNT_ROOT])
+			const artifactPaths: Array<string> = []
 			for (const artifact of artifacts) {
 				assertSafeMountName("artifact", artifact.name)
 				const artifactRoot = `${ARTIFACT_MOUNT_ROOT}/${artifact.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", artifactRoot])
+				artifactPaths.push(`${artifactRoot}/.keep`)
 				for (const file of artifact.files) {
 					assertSafeRelativePath(`artifact '${artifact.name}'`, file.relativePath)
-					yield* ensureFileWritten(
-						sandbox,
-						`${artifactRoot}/${file.relativePath}`,
-						file.content,
-						"0444",
-					)
+					const artifactPath = `${artifactRoot}/${file.relativePath}`
+					yield* ensureFileWritten(sandbox, artifactPath, file.content, "0444")
+					artifactPaths.push(artifactPath)
 					writtenFiles += 1
 				}
 			}
-			yield* sandbox.exec([
-				"chown",
-				"-R",
-				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
-				"--",
-				ARTIFACT_MOUNT_ROOT,
-			])
+			yield* lockReadOnlyTree(sandbox, ARTIFACT_MOUNT_ROOT, artifactPaths)
 		}
 
 		const memoryStores = input.memoryStores ?? []
@@ -228,27 +248,25 @@ export const materializeSandboxMounts = (
 				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
 				const hashes = new Map<string, string>()
-				const mode = store.access === "read_only" ? "0444" : "0644"
+				const mode = store.access === "read_only" ? "0444" : "0664"
+				const storePaths: Array<string> = []
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
 					const bytes = toBytes(file.content)
 					const hash = yield* Effect.promise(() => sha256Hex(bytes))
 					hashes.set(file.relativePath, hash)
-					yield* ensureFileWritten(sandbox, `${storeRoot}/${file.relativePath}`, bytes, mode)
+					const filePath = `${storeRoot}/${file.relativePath}`
+					yield* ensureFileWritten(sandbox, filePath, bytes, mode)
+					storePaths.push(filePath)
 					writtenFiles += 1
 				}
 				if (store.access === "read_only") {
-					yield* sandbox.exec(["chmod", "0555", "--", storeRoot])
+					yield* lockReadOnlyTree(sandbox, storeRoot, storePaths)
+				} else {
+					yield* setWritableDirectoryModes(sandbox, storeRoot, storePaths)
 				}
 				baselines.push({ name: store.name, access: store.access, hashes })
 			}
-			yield* sandbox.exec([
-				"chown",
-				"-R",
-				`${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`,
-				"--",
-				MEMORY_MOUNT_ROOT,
-			])
 		}
 
 		return { memoryStores: baselines, writtenFiles }

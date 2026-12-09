@@ -77,6 +77,7 @@ export type SessionHostShape = {
 			step: NativeStepRequest,
 			token: TurnToken,
 			receiptToken?: string,
+			conversation?: string,
 		) => Effect.Effect<NativeStepResult | null>
 		readonly stopHarnessWorkspaceTask: (
 			session: string,

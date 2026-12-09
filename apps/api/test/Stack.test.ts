@@ -138,7 +138,8 @@ describe("Alchemy stack and worker entry", () => {
 					)
 				expect(yield* props({})).toEqual({
 					schedulingPolicy: "durable_object",
-					context: expect.stringMatching(/\/image$/),
+					context: expect.any(String),
+					dockerfile: "container/Sandbox.Dockerfile",
 				})
 				expect(
 					yield* props({ CHECKFU_SANDBOX_IMAGE: "registry.example/sandbox:published" }),

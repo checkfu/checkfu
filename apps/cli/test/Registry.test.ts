@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process"
-import { harnessContainerImage } from "@checkfu/harnesses/container-image"
+import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
 import { createHash } from "node:crypto"
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
 import { sandboxImageTag } from "../src/SelfHosted/SandboxImage.ts"
-import { colocatedImageTag, nativeImageTag } from "../scripts/Image.ts"
+import { unifiedSandboxImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
 import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
@@ -22,8 +23,8 @@ const target = {
 const directories: Array<string> = []
 const execute = promisify(execFile)
 
-it("keeps browser and CLI source changes out of the native image build context", async () => {
-	const root = await mkdtemp(join(tmpdir(), "checkfu-native-image-context-"))
+it("keeps browser and CLI source changes out of the unified sandbox image build context", async () => {
+	const root = await mkdtemp(join(tmpdir(), "checkfu-sandbox-image-context-"))
 	directories.push(root)
 	const write = async (path: string, content: string) => {
 		const file = join(root, path)
@@ -32,19 +33,19 @@ it("keeps browser and CLI source changes out of the native image build context",
 	}
 	await mkdir(join(root, "harness"), { recursive: true })
 	await copyFile(
-		join(harnessContainerImage().context, ".dockerignore"),
+		join(sandboxContainerImage().context, ".dockerignore"),
 		join(root, "harness/.dockerignore"),
 	)
 	await write("package.json", '{"private":true}')
 	await write("apps/app/package.json", '{"name":"dashboard"}')
 	await write("apps/app/src/index.ts", "export const current = true")
 	await write("apps/cli/src/index.ts", "export const current = true")
-	await write("harness/container/Dockerfile", "FROM scratch\nCOPY . /srv\n")
+	await write("harness/container/Sandbox.Dockerfile", "FROM scratch\nCOPY . /srv\n")
 	await write("harness/container/src/Serve.ts", "export const main = true")
 	await write("harness/src/Protocol/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 16_384")
 	await write("packages/sdk/src/index.ts", "export const current = true")
 	await write("tools/release/test.sh", "exit 0")
-	const installed = await nativeImageTag(join(root, "harness"))
+	const installed = await unifiedSandboxImageTag(join(root, "harness"))
 	await write("apps/app/src/index.ts", "export const current = false")
 	await write("apps/cli/src/index.ts", "export const current = false")
 	await write("packages/sdk/src/index.ts", "export const current = false")
@@ -53,23 +54,12 @@ it("keeps browser and CLI source changes out of the native image build context",
 	await write("harness/container/.turbo/turbo-typecheck.log", "typecheck")
 	await write("harness/src/Harness/Session.ts", "export const session = true")
 	await write("harness/src/Protocol/CustomHarness.ts", "export const version = 1")
-	expect(await nativeImageTag(join(root, "harness"))).toBe(installed)
+	expect(await unifiedSandboxImageTag(join(root, "harness"))).toBe(installed)
 	await write("harness/src/Protocol/Limits.ts", "export const MAX_MESSAGE_TEXT_LENGTH = 32_768")
-	const newLimit = await nativeImageTag(join(root, "harness"))
+	const newLimit = await unifiedSandboxImageTag(join(root, "harness"))
 	expect(newLimit).not.toBe(installed)
 	await write("harness/container/src/Serve.ts", "export const main = false")
-	expect(await nativeImageTag(join(root, "harness"))).not.toBe(newLimit)
-
-	await write("colocated/Dockerfile", "ARG NATIVE_BASE_IMAGE\nFROM ${NATIVE_BASE_IMAGE}\n")
-	const colocatedOriginal = await colocatedImageTag(join(root, "harness"), join(root, "colocated"))
-	expect(colocatedOriginal).toMatch(/^sha256-[0-9a-f]{64}$/u)
-	await write(
-		"colocated/Dockerfile",
-		"ARG NATIVE_BASE_IMAGE\nFROM ${NATIVE_BASE_IMAGE}\nRUN true\n",
-	)
-	expect(await colocatedImageTag(join(root, "harness"), join(root, "colocated"))).not.toBe(
-		colocatedOriginal,
-	)
+	expect(await unifiedSandboxImageTag(join(root, "harness"))).not.toBe(newLimit)
 })
 
 afterEach(async () => {
@@ -450,17 +440,17 @@ it("changes the image version when any build-context file changes, independently
 it("runs the image tag entry point from a checkout containing a space and percent sign", async () => {
 	const checkout = await mkdtemp(join(tmpdir(), "checkfu image %-"))
 	directories.push(checkout)
+	const repoRoot = fileURLToPath(new URL("../../..", import.meta.url))
 	const script = join(checkout, "apps", "cli", "scripts", "Image.ts")
-	const image = join(checkout, "apps", "api", "src", "Sandbox", "image")
 	await mkdir(dirname(script), { recursive: true })
-	await mkdir(image, { recursive: true })
+	await symlink(join(repoRoot, "node_modules"), join(checkout, "node_modules"))
+	await symlink(
+		join(repoRoot, "apps", "cli", "node_modules"),
+		join(checkout, "apps", "cli", "node_modules"),
+	)
 	await copyFile(new URL("../scripts/Image.ts", import.meta.url), script)
-	const sandboxImage = join(checkout, "apps", "cli", "src", "SelfHosted", "SandboxImage.ts")
-	await mkdir(dirname(sandboxImage), { recursive: true })
-	await copyFile(new URL("../src/SelfHosted/SandboxImage.ts", import.meta.url), sandboxImage)
-	await writeFile(join(image, "Dockerfile"), "FROM scratch\n")
 	const { stdout, stderr } = await execute("bun", [script], { cwd: checkout })
 	expect(stderr).toBe("")
-	expect(stdout).toBe(`${await sandboxImageTag(image)}\n`)
+	expect(stdout).toBe(`${await unifiedSandboxImageTag()}\n`)
 	expect(stdout.trim()).toMatch(/^sha256-[0-9a-f]{64}$/u)
 })

@@ -1,4 +1,4 @@
-import { nativeImageTag } from "../scripts/Image.ts"
+import { unifiedSandboxImageTag } from "../scripts/Image.ts"
 import { createHash } from "node:crypto"
 import {
 	chmod,
@@ -85,13 +85,13 @@ const archive = async (files: Record<string, string>) =>
 		),
 	)
 
-it("selects the published native image from a managed source archive", async () => {
+it("selects the published unified sandbox image from a managed source archive", async () => {
 	const checkout = await temporary()
 	const extracted = await temporary()
-	const dockerfile = "harness/container/Dockerfile"
+	const dockerfile = "harness/container/Sandbox.Dockerfile"
 	const runtime = "harness/container/src/Serve.ts"
 	const files = {
-		"harness/.dockerignore": "**\n!container/src/**\n",
+		"harness/.dockerignore": "**\n!container/Sandbox.Dockerfile\n!container/src/**\n",
 		[dockerfile]: "FROM scratch\nCOPY . .\n",
 		[runtime]: 'console.log("engine")\n',
 		"README.md": "Ignored documentation.\n",
@@ -104,13 +104,13 @@ it("selects the published native image from a managed source archive", async () 
 		await writeFile(join(checkout, path), body, { mode: 0o644 })
 	}
 	await extract(await archive(files), extracted)
-	const published = await nativeImageTag(join(checkout, "harness"))
+	const published = await unifiedSandboxImageTag(join(checkout, "harness"))
 	expect(published).toMatch(/^sha256-[0-9a-f]{64}$/u)
-	expect(await nativeImageTag(join(extracted, "harness"))).toBe(published)
+	expect(await unifiedSandboxImageTag(join(extracted, "harness"))).toBe(published)
 	await writeFile(join(extracted, "README.md"), "Different documentation.\n")
-	expect(await nativeImageTag(join(extracted, "harness"))).toBe(published)
+	expect(await unifiedSandboxImageTag(join(extracted, "harness"))).toBe(published)
 	await writeFile(join(extracted, runtime), 'console.log("next engine")\n')
-	expect(await nativeImageTag(join(extracted, "harness"))).not.toBe(published)
+	expect(await unifiedSandboxImageTag(join(extracted, "harness"))).not.toBe(published)
 })
 
 const fixture = async (protocol = 3, qualified = false) => {

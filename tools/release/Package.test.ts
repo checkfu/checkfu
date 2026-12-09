@@ -40,7 +40,7 @@ import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@che
 import { VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
-import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
+import { unifiedSandboxImageTag } from "../../apps/cli/scripts/Image.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -1212,7 +1212,7 @@ it(
 					expect(await request.json()).toMatchObject({ runner_id: "package-fixture", capacity: 16 })
 					runner.child.kill("SIGINT")
 					const { stderr } = await runner
-					expect(stderr).toContain(`ghcr.io/checkfu/sandbox:${await workspaceImageTag()}`)
+					expect(stderr).toContain(`ghcr.io/checkfu/sandbox:${await unifiedSandboxImageTag()}`)
 					expect(stderr).not.toContain(key)
 				} finally {
 					if (runner.child.exitCode === null && runner.child.signalCode === null) {

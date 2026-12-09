@@ -6,7 +6,6 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
 import { unpackTar } from "modern-tar"
-import { workspaceImageTag } from "../../apps/cli/src/SelfHosted/SandboxImage.ts"
 import { publishedSandboxDigest } from "../../apps/cli/scripts/Registry.ts"
 import { makeGithubDistribution } from "../../apps/cli/src/Deployment/Distribution.ts"
 import {
@@ -61,15 +60,13 @@ const prepareDeploymentTree = async (root: string, commit: string) => {
 				"Server releases require published Alchemy packages. Preview tarballs expire.",
 			)
 		}
-		const workspaceTag = await workspaceImageTag(source)
 		// Check that a fresh installation can still download the pinned packages.
 		await installReleaseDependencies(source, join(scratch, "bun-cache"))
-		const { stdout } = await run(
-			"bun",
-			["--no-env-file", "apps/cli/scripts/Image.ts", "--native"],
-			{ cwd: source, timeout: 60_000 },
-		)
-		return { archive, archivedLock, workspaceTag, nativeTag: stdout.trim() }
+		const { stdout } = await run("bun", ["--no-env-file", "apps/cli/scripts/Image.ts"], {
+			cwd: source,
+			timeout: 60_000,
+		})
+		return { archive, archivedLock, sandboxTag: stdout.trim() }
 	} finally {
 		await rm(scratch, { recursive: true, force: true })
 	}
@@ -98,14 +95,8 @@ export const writeDeploymentAssets = async (input: {
 		fetch,
 		process.env["CHECKFU_RELEASE_READ_TOKEN"],
 	).release(undefined, AbortSignal.timeout(60_000))
-	const { archive, archivedLock, workspaceTag, nativeTag } = await prepareDeploymentTree(
-		input.root,
-		commit,
-	)
-	const [workspace, native] = await Promise.all([
-		publishedSandboxDigest(workspaceTag),
-		publishedSandboxDigest(nativeTag),
-	])
+	const { archive, archivedLock, sandboxTag } = await prepareDeploymentTree(input.root, commit)
+	const sandboxDigest = await publishedSandboxDigest(sandboxTag)
 	assertSource()
 	const [cli, sdk] = input.packages
 	const release = Schema.decodeSync(DeploymentRelease)({
@@ -114,8 +105,8 @@ export const writeDeploymentAssets = async (input: {
 		revision: commit,
 		source_digest: digest(archive),
 		storage_lock_digest: digest(archivedLock),
-		workspace_image: workspace,
-		native_image: native,
+		workspace_image: sandboxDigest,
+		native_image: sandboxDigest,
 		cli: releaseMetadata(cli.metadata),
 		sdk: releaseMetadata(sdk.metadata),
 		upgrade_from: [previous.revision],

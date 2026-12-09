@@ -5,9 +5,10 @@ import type { Sandbox, SandboxError } from "../Sandbox/Sandboxes.ts"
 export type G2NativeHarness = "claude-code" | "codex" | "grok-build" | "antigravity"
 
 export const HARNESS_UNIX_USER = "harness"
+export const HARNESS_HOME_DIR = "/home/harness"
 export const AGENT_UNIX_USER = "agent"
-export const AGENT_HOME_DIR = "/home/agent"
 export const HARNESS_SOCKET_DIR = "/run/checkfu-harness"
+export const NATIVE_HARNESS_STATE_DIR = "/var/lib/checkfu-harness/state"
 export const G2_WORKSPACE_DIR = "/workspace"
 export const G2_TURN_TIMEOUT_MS = SANDBOX_TURN_TIMEOUT_MS
 
@@ -34,13 +35,13 @@ export interface G2PlannedSkillFile {
 export const g2SkillDirectory = (harness: G2NativeHarness): string => {
 	switch (harness) {
 		case "claude-code":
-			return `${AGENT_HOME_DIR}/.claude/skills`
+			return `${HARNESS_HOME_DIR}/.claude/skills`
 		case "codex":
-			return `${AGENT_HOME_DIR}/.codex/skills`
+			return `${HARNESS_HOME_DIR}/.codex/skills`
 		case "grok-build":
-			return `${AGENT_HOME_DIR}/.grok/skills`
+			return `${HARNESS_HOME_DIR}/.grok/skills`
 		case "antigravity":
-			return `${AGENT_HOME_DIR}/.antigravity/skills`
+			return `${HARNESS_HOME_DIR}/.antigravity/skills`
 	}
 }
 
@@ -90,7 +91,7 @@ export const planG2SkillFiles = (
 }
 
 /**
- * Materializes skills as real files (never symlinks) outside `/workspace` owned by `agent:agent`.
+ * Materializes skills as real files (never symlinks) outside `/workspace` owned by `harness:harness`.
  */
 export const materializeG2Skills = (
 	sandbox: Sandbox,
@@ -105,7 +106,7 @@ export const materializeG2Skills = (
 		for (const file of files) {
 			yield* sandbox.writeFile(file.path, file.content)
 		}
-		yield* sandbox.exec(["chown", "-R", `${AGENT_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
+		yield* sandbox.exec(["chown", "-R", `${HARNESS_UNIX_USER}:${HARNESS_UNIX_USER}`, "--", root])
 		return root
 	})
 

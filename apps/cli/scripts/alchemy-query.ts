@@ -12,8 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Containers from "@distilled.cloud/cloudflare/containers"
-import { workspaceImageTag } from "../src/SelfHosted/SandboxImage.ts"
-import { nativeImageTag } from "./Image.ts"
+import { unifiedSandboxImageTag } from "./Image.ts"
 import { copySandboxImage } from "./Registry.ts"
 import type { SandboxImage } from "../src/Deployment/SandboxImageProgress.ts"
 import { SANDBOX_IMAGE_PROGRESS_PREFIX } from "../src/Deployment/SandboxImageProgress.ts"
@@ -73,8 +72,12 @@ const image = Effect.gen(function* () {
 						`\n${SANDBOX_IMAGE_PROGRESS_PREFIX}${JSON.stringify({ image, ...progress })}\n`,
 					)
 				})
-			const image = await copy("workspace", statePath || (await workspaceImageTag()))
-			const nativeImage = await copy("native", nativeDigest ?? (await nativeImageTag()))
+			const workspaceRef = statePath || (await unifiedSandboxImageTag())
+			const image = await copy("workspace", workspaceRef)
+			const nativeImage =
+				nativeDigest !== undefined && nativeDigest !== "" && nativeDigest !== workspaceRef
+					? await copy("native", nativeDigest)
+					: image
 			return { image, nativeImage }
 		},
 		catch: (error) => configError(error instanceof Error ? error.message : String(error)),

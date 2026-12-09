@@ -4,23 +4,29 @@ import {
 	SKILL_MOUNT_ROOT,
 } from "@checkfu/domain/Session/SessionResource"
 import {
+	NATIVE_ANTIGRAVITY_LAZY_HEADER,
 	NATIVE_HARNESS_PORT,
 	NATIVE_STEP_PROTOCOL,
 	NATIVE_STEP_RECEIPT_HEADER,
 	NativeStepWireResult,
+	toolDeclarationsExceedBudget,
 } from "@checkfu/harnesses/native-protocol"
-import type {
-	NativeStepDispatch,
-	NativeStepRequest,
-	NativeStepResult,
-} from "@checkfu/harnesses/native-protocol"
+import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
-import { SandboxError } from "../Sandbox/Sandboxes.ts"
+import { SANDBOX_TURN_TIMEOUT_MS, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import { HARNESS_SOCKET_DIR, HARNESS_UNIX_USER } from "./G2Bootstrap.ts"
+import {
+	AGENT_UNIX_USER,
+	G2_WORKSPACE_DIR,
+	HARNESS_HOME_DIR,
+	HARNESS_SOCKET_DIR,
+	HARNESS_UNIX_USER,
+	NATIVE_HARNESS_STATE_DIR,
+} from "./G2Bootstrap.ts"
 import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
+import { SESSION_OUTPUTS_PATH } from "./SessionOutputs.ts"
 import { materializeSandboxMounts, syncMemoryMountsBack } from "./MountMaterializer.ts"
 import type {
 	MaterializedFile,
@@ -209,7 +215,7 @@ const DEFAULT_NATIVE_RUNNER_ENTRY = "/srv/container/src/Serve.ts"
 const STEP_BRIDGE_SCRIPT = [
 	'const fs = require("node:fs");',
 	'const { spawn } = require("node:child_process");',
-	"const [reqPath, port, runnerEntry, receiptHeader, receiptToken] = process.argv.slice(1);",
+	"const [reqPath, port, runnerEntry, extraHeadersJson] = process.argv.slice(1);",
 	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
 	"(async () => {",
 	"  if (!token) {",
@@ -235,6 +241,7 @@ const STEP_BRIDGE_SCRIPT = [
 	"      process.exit(127);",
 	"    }",
 	'    const child = spawn(process.execPath, ["--report-exclude-network", runnerEntry], {',
+	'      cwd: process.env.HOME && fs.existsSync(process.env.HOME) ? process.env.HOME : "/",',
 	'      stdio: "ignore",',
 	"      detached: true,",
 	"      env: process.env,",
@@ -244,7 +251,7 @@ const STEP_BRIDGE_SCRIPT = [
 	"    while (Date.now() < deadline) {",
 	"      await new Promise((resolve) => setTimeout(resolve, 100));",
 	"      status = await probe();",
-	"      if (status !== 0) break;",
+	"      if (status !== 0 || child.exitCode !== null) break;",
 	"    }",
 	"  }",
 	"  if (status !== 200) {",
@@ -253,7 +260,7 @@ const STEP_BRIDGE_SCRIPT = [
 	"  }",
 	'  const body = fs.readFileSync(reqPath, "utf8");',
 	'  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };',
-	"  if (receiptHeader && receiptToken) headers[receiptHeader] = receiptToken;",
+	"  if (extraHeadersJson) Object.assign(headers, JSON.parse(extraHeadersJson));",
 	"  const res = await fetch(`${baseUrl}/step`, {",
 	'    method: "POST",',
 	"    headers,",
@@ -261,12 +268,33 @@ const STEP_BRIDGE_SCRIPT = [
 	"  });",
 	"  const text = await res.text();",
 	"  if (!res.ok) {",
-	"    process.stderr.write(text || `status ${res.status}`);",
+	'    const reason = res.headers.get("x-checkfu-native-failure");',
+	"    process.stderr.write(text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`));",
 	"    process.exit(1);",
 	"  }",
 	"  process.stdout.write(text);",
 	"})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
 ].join("\n")
+
+const ABORT_BRIDGE_SCRIPT = [
+	"const [port] = process.argv.slice(1);",
+	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
+	"(async () => {",
+	"  if (!token) return;",
+	"  await fetch(`http://127.0.0.1:${port}/abort`, {",
+	'    method: "POST",',
+	"    headers: { authorization: `Bearer ${token}` },",
+	"    signal: AbortSignal.timeout(5000),",
+	"  }).catch(() => undefined);",
+	"})();",
+].join("\n")
+
+const DEFAULT_GIT_IDENTITY = {
+	GIT_AUTHOR_NAME: "Checkfu",
+	GIT_AUTHOR_EMAIL: "agent@checkfu.com",
+	GIT_COMMITTER_NAME: "Checkfu",
+	GIT_COMMITTER_EMAIL: "agent@checkfu.com",
+} as const
 
 const runStepInsideSandbox = (
 	sandbox: Sandbox,
@@ -277,16 +305,68 @@ const runStepInsideSandbox = (
 		readonly runnerPort?: number
 		readonly runnerEntry?: string
 		readonly requestDir?: string
+		readonly stateDir?: string
+		readonly env?: Readonly<Record<string, string>>
 	},
 ): Effect.Effect<NativeStepResult, SandboxError> =>
 	Effect.gen(function* () {
 		const requestDir = options?.requestDir ?? HARNESS_SOCKET_DIR
+		const stateDir = options?.stateDir ?? NATIVE_HARNESS_STATE_DIR
 		const requestFile = `${requestDir}/step-${step.turn}-${step.results.length + 1}.json`
 		const port = options?.runnerPort ?? NATIVE_HARNESS_PORT
 		const runnerEntry = options?.runnerEntry ?? DEFAULT_NATIVE_RUNNER_ENTRY
-		const payload = JSON.stringify({ ...step, protocol: NATIVE_STEP_PROTOCOL })
-		yield* sandbox.exec(["mkdir", "-p", "--", requestDir])
-		yield* sandbox.exec(["chmod", "0700", "--", requestDir])
+		const forwardedEnv =
+			step.nativeTools === true
+				? {
+						...DEFAULT_GIT_IDENTITY,
+						...options?.env,
+					}
+				: undefined
+		const payload = JSON.stringify({
+			...step,
+			...(forwardedEnv === undefined ? {} : { env: forwardedEnv }),
+			protocol: NATIVE_STEP_PROTOCOL,
+		})
+		const extraHeaders: Record<string, string> = {}
+		if (options?.receiptToken !== undefined) {
+			extraHeaders[NATIVE_STEP_RECEIPT_HEADER] = options.receiptToken
+		}
+		if (step.harness === "antigravity" && toolDeclarationsExceedBudget(step.tools)) {
+			extraHeaders[NATIVE_ANTIGRAVITY_LAZY_HEADER] = "1"
+		}
+		yield* sandbox.exec([
+			"mkdir",
+			"-p",
+			"--",
+			requestDir,
+			stateDir,
+			G2_WORKSPACE_DIR,
+			SESSION_OUTPUTS_PATH,
+		])
+		yield* sandbox.exec(["chmod", "0700", "--", requestDir, stateDir])
+		yield* sandbox.exec([
+			"chown",
+			"-R",
+			`${HARNESS_UNIX_USER}:${HARNESS_UNIX_USER}`,
+			"--",
+			stateDir,
+		])
+		yield* sandbox.exec([
+			"chown",
+			"-R",
+			`${HARNESS_UNIX_USER}:${AGENT_UNIX_USER}`,
+			"--",
+			G2_WORKSPACE_DIR,
+			SESSION_OUTPUTS_PATH,
+		])
+		yield* sandbox.exec([
+			"chmod",
+			"-R",
+			"u+rwX,g+rwX",
+			"--",
+			G2_WORKSPACE_DIR,
+			SESSION_OUTPUTS_PATH,
+		])
 		yield* sandbox.writeFile(requestFile, payload)
 		yield* sandbox.exec(["chmod", "0600", "--", requestFile])
 		yield* sandbox.exec([
@@ -297,28 +377,53 @@ const runStepInsideSandbox = (
 			requestFile,
 		])
 		const outcome = yield* Effect.ensuring(
-			sandbox.exec(
-				[
-					"node",
-					"-e",
-					STEP_BRIDGE_SCRIPT,
-					requestFile,
-					String(port),
-					runnerEntry,
-					...(options?.receiptToken === undefined
-						? []
-						: [NATIVE_STEP_RECEIPT_HEADER, options.receiptToken]),
-				],
-				{
-					user: HARNESS_UNIX_USER,
-					env: { CHECKFU_NATIVE_CONTROL_TOKEN: controlToken },
-				},
-			),
+			sandbox
+				.exec(
+					[
+						"node",
+						"-e",
+						STEP_BRIDGE_SCRIPT,
+						requestFile,
+						String(port),
+						runnerEntry,
+						JSON.stringify(extraHeaders),
+					],
+					{
+						user: HARNESS_UNIX_USER,
+						timeout: SANDBOX_TURN_TIMEOUT_MS,
+						env: {
+							HOME: HARNESS_HOME_DIR,
+							CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
+							CHECKFU_NATIVE_STATE_DIR: stateDir,
+						},
+					},
+				)
+				.pipe(
+					Effect.onInterrupt(() =>
+						Effect.ignore(
+							sandbox.exec(["node", "-e", ABORT_BRIDGE_SCRIPT, String(port)], {
+								user: HARNESS_UNIX_USER,
+								timeout: 5000,
+								env: {
+									HOME: HARNESS_HOME_DIR,
+									CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
+								},
+							}),
+						),
+					),
+				),
 			Effect.ignore(sandbox.exec(["rm", "-f", "--", requestFile])),
 		)
 		if (outcome.exitCode !== 0) {
+			const detail = outcome.stderr || `exit ${outcome.exitCode}`
+			yield* Effect.logWarning("Colocated native harness step failed", {
+				harness: step.harness,
+				turn: step.turn,
+				exitCode: outcome.exitCode,
+				detail: detail.slice(0, 500),
+			})
 			return yield* new SandboxError({
-				message: `Colocated native harness step failed: ${outcome.stderr || `exit ${outcome.exitCode}`}`,
+				message: `Colocated native harness step failed: ${detail}`,
 			})
 		}
 		return yield* Effect.try({
@@ -356,6 +461,8 @@ export const executeColocatedNativeStep = (options: {
 	readonly runnerPort?: number
 	readonly runnerEntry?: string
 	readonly requestDir?: string
+	readonly stateDir?: string
+	readonly env?: Readonly<Record<string, string>>
 	readonly runInSandbox?: (
 		sandbox: Sandbox,
 		step: NativeStepRequest,
@@ -364,8 +471,7 @@ export const executeColocatedNativeStep = (options: {
 	Effect.gen(function* () {
 		const enforcedStep: NativeStepRequest = {
 			...options.step,
-			nativeTools: true,
-			allowWebSearch: options.allowWebSearch,
+			...(options.step.nativeTools === true ? { allowWebSearch: options.allowWebSearch } : {}),
 		}
 		const mountPlan = yield* loadSessionMountPlan(
 			enforcedStep.harness,
@@ -381,6 +487,8 @@ export const executeColocatedNativeStep = (options: {
 					...(options.runnerPort === undefined ? {} : { runnerPort: options.runnerPort }),
 					...(options.runnerEntry === undefined ? {} : { runnerEntry: options.runnerEntry }),
 					...(options.requestDir === undefined ? {} : { requestDir: options.requestDir }),
+					...(options.stateDir === undefined ? {} : { stateDir: options.stateDir }),
+					...(options.env === undefined ? {} : { env: options.env }),
 				}))
 		const stepOutcome = yield* Effect.exit(runner(options.sandbox, enforcedStep))
 		if (Exit.isFailure(stepOutcome)) {
@@ -398,17 +506,3 @@ export const executeColocatedNativeStep = (options: {
 		)
 		return { result: stepOutcome.value, mounts, memorySync }
 	})
-
-/**
- * Selects between the colocated `SessionWorkspace` (`SandboxMachine`) dispatcher and the legacy
- * `NativeHarnessMachine` dispatcher for a native step.
- */
-export const dispatchNativeStep = (options: {
-	readonly g2NativeHarnesses: boolean
-	readonly step: NativeStepDispatch
-	readonly runColocated: (step: NativeStepDispatch) => Promise<NativeStepResult>
-	readonly runLegacy: (step: NativeStepDispatch) => Promise<NativeStepResult>
-}): Promise<NativeStepResult> =>
-	options.g2NativeHarnesses && options.step.nativeTools === true
-		? options.runColocated(options.step)
-		: options.runLegacy(options.step)

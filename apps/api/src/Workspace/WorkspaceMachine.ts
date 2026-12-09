@@ -133,7 +133,7 @@ export async function* packDirectories(
 	}
 }
 
-const PART_BYTES = 4 * 1024 * 1024
+const PART_BYTES = 2 * 1024 * 1024
 const UNPACK = `cat "$1"/* | if [ "$2" = zstd ]; then zstd -dc; else cat; fi | tar -x -C /
 for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
 shift 2
@@ -155,9 +155,12 @@ codes=("\${PIPESTATUS[@]}")
 [ "\${#codes[@]}" -eq 3 ] && [ "\${codes[0]}" -eq 0 ] && [ "\${codes[1]}" -eq 0 ] && [ "\${codes[2]}" -eq 0 ] || exit 1
 ls "$staging" | wc -l`
 const ARCHIVE_MS = 15 * 60 * 1000
+const CHECKPOINT_ARCHIVE_MS = 5000
 
-const unstaged = (sandbox: Sandbox, staging: string): Promise<void> =>
-	run(sandbox.exec(["rm", "-rf", "--", staging])).then(
+const unstaged = (sandbox: Sandbox, staging: string, timeout?: number): Promise<void> =>
+	run(
+		sandbox.exec(["rm", "-rf", "--", staging], timeout === undefined ? undefined : { timeout }),
+	).then(
 		() => undefined,
 		() => undefined,
 	)
@@ -205,6 +208,7 @@ export async function* archiveOf(
 	directory: string,
 	extraDirectories: ReadonlyArray<string> = [],
 	mode: "sleep" | "checkpoint" = "sleep",
+	signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
 	const staging = `/tmp/checkfu-save-${crypto.randomUUID()}`
 	const script =
@@ -213,23 +217,26 @@ export async function* archiveOf(
 ${SAVE}`
 			: SAVE
 	try {
+		signal?.throwIfAborted()
 		const saved = await run(
 			sandbox.exec(
 				["bash", "-c", script, "bash", directory, staging, String(PART_BYTES), ...extraDirectories],
 				{
-					timeout: ARCHIVE_MS,
+					timeout: mode === "checkpoint" ? CHECKPOINT_ARCHIVE_MS : ARCHIVE_MS,
 				},
 			),
+			signal,
 		)
 		const parts = Number.parseInt(saved.stdout, 10)
 		if (saved.exitCode !== 0 || Number.isNaN(parts)) {
 			throw new Error(`Could not pack ${directory} in the machine: ${saved.stderr.trim()}`)
 		}
 		for (let part = 0; part < parts; part += 1) {
-			yield await run(sandbox.readFile(`${staging}/${String(part).padStart(6, "0")}`))
+			signal?.throwIfAborted()
+			yield await run(sandbox.readFile(`${staging}/${String(part).padStart(6, "0")}`), signal)
 		}
 	} finally {
-		await unstaged(sandbox, staging)
+		await unstaged(sandbox, staging, signal?.aborted === true ? 2000 : undefined)
 	}
 }
 
@@ -469,9 +476,12 @@ export const makeWorkspaceMachine = (options: {
 			let bytes = 0
 			try {
 				await options.disk.replace({
-					chunks: counted(archiveOf(sandbox, options.directory, extraDirectories, mode), (n) => {
-						bytes += n
-					}),
+					chunks: counted(
+						archiveOf(sandbox, options.directory, extraDirectories, mode, signal),
+						(n) => {
+							bytes += n
+						},
+					),
 					compressed: true,
 				})
 				const finishedAt = clock()

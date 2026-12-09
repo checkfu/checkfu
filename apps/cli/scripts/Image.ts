@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
-import { sandboxImageTag, workspaceImageTag } from "../src/SelfHosted/SandboxImage.ts"
 
-const nativeImage = async () =>
-	(await import("@checkfu/harnesses/container-image")).harnessContainerImage()
+const unifiedSandboxImage = async () =>
+	(await import("@checkfu/harnesses/container-image")).sandboxContainerImage()
 
-export const nativeImageTag = async (context?: string) => {
+export const unifiedSandboxImageTag = async (context?: string) => {
 	const [
 		{ selectDockerBuildContext },
 		{ listFileSystemDirectory, walkIgnoring },
@@ -19,7 +17,7 @@ export const nativeImageTag = async (context?: string) => {
 		import("alchemy/Util/Ignore"),
 		import("@effect/platform-bun/BunServices"),
 		import("effect/Effect"),
-		nativeImage(),
+		unifiedSandboxImage(),
 	])
 	return Effect.gen(function* () {
 		const selection = yield* selectDockerBuildContext({
@@ -40,13 +38,13 @@ export const nativeImageTag = async (context?: string) => {
 		return yield* Effect.promise(async () => {
 			// Managed archives and Git checkouts use different modes for the same source.
 			// This image consumes regular source files by content.
-			const hash = createHash("sha256").update("checkfu-native/linux-amd64\0")
+			const hash = createHash("sha256").update("checkfu-sandbox/linux-amd64\0")
 			for (const entry of entries) {
 				if (entry.type === "Directory" || !selection.includes(entry.path)) {
 					continue
 				}
 				if (entry.type !== "File") {
-					throw new Error(`Unsupported native build context entry: ${entry.path}`)
+					throw new Error(`Unsupported sandbox build context entry: ${entry.path}`)
 				}
 				const bytes = await readFile(join(selection.context, entry.path))
 				hash.update(`${entry.path}\0${bytes.byteLength}\0`).update(bytes)
@@ -56,32 +54,11 @@ export const nativeImageTag = async (context?: string) => {
 	}).pipe(Effect.provide(BunServices.layer), Effect.runPromise)
 }
 
-const colocatedDirectory = fileURLToPath(
-	new URL("../../api/src/Sandbox/colocated", import.meta.url),
-)
-
-export const colocatedImageTag = async (nativeContext?: string, directory = colocatedDirectory) => {
-	const [nativeTag, layerTag] = await Promise.all([
-		nativeImageTag(nativeContext),
-		sandboxImageTag(directory),
-	])
-	const hash = createHash("sha256")
-		.update("checkfu-colocated/linux-amd64\0")
-		.update(`${nativeTag}\0`)
-		.update(`${layerTag}\0`)
-		.digest("hex")
-	return `sha256-${hash}`
-}
-
 if (import.meta.main) {
 	const mode = process.argv[2]
 	const value =
-		mode === "--native-context"
-			? JSON.stringify(await nativeImage())
-			: mode === "--native"
-				? await nativeImageTag()
-				: mode === "--colocated"
-					? await colocatedImageTag()
-					: await workspaceImageTag()
+		mode === "--context"
+			? JSON.stringify(await unifiedSandboxImage())
+			: await unifiedSandboxImageTag()
 	process.stdout.write(`${value}\n`)
 }

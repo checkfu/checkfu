@@ -89,14 +89,14 @@ const createNativeWorkspacePort = (
 	run: Run,
 ): HarnessWorkspaceNative => {
 	let nextTaskId = NATIVE_WORKSPACE_TASK_BASE
-	const invoke = async (
+	const invokeOptional = async (
 		op: NativeWorkspaceOperation,
 		signal?: AbortSignal,
-	): Promise<NativeWorkspaceOutcome> => {
+	): Promise<NativeWorkspaceOutcome | null> => {
 		const turn = activeTurn()
 		nextTaskId += 1
 		const taskId = nextTaskId
-		const outcome = await run(
+		return run(
 			host
 				.runNativeWorkspaceOperation(session, op, { turn }, taskId)
 				.pipe(
@@ -106,6 +106,12 @@ const createNativeWorkspacePort = (
 				),
 			{ signal },
 		)
+	}
+	const invoke = async (
+		op: NativeWorkspaceOperation,
+		signal?: AbortSignal,
+	): Promise<NativeWorkspaceOutcome> => {
+		const outcome = await invokeOptional(op, signal)
 		if (outcome === null) {
 			throw new Error("This turn has ended; the workspace no longer accepts its calls.")
 		}
@@ -165,11 +171,17 @@ const createNativeWorkspacePort = (
 		},
 		skills: {
 			list: async (signal) => {
-				const res = await invoke({ op: "listSkills" }, signal)
+				const res = await invokeOptional({ op: "listSkills" }, signal)
+				if (res === null) {
+					return []
+				}
 				return res.op === "listSkills" ? res.skills : unexpectedNativeWorkspaceOutcome()
 			},
 			get: async (name, signal) => {
-				const res = await invoke({ op: "getSkill", name }, signal)
+				const res = await invokeOptional({ op: "getSkill", name }, signal)
+				if (res === null) {
+					return undefined
+				}
 				return res.op === "getSkill" ? res.skill : unexpectedNativeWorkspaceOutcome()
 			},
 		},
@@ -193,7 +205,6 @@ export const workspaceOver =
 			| "saveToolResultFiles"
 		>,
 		run: Run,
-		options?: { readonly native?: boolean },
 	): ((session: string) => HarnessWorkspace) =>
 	(session) => {
 		let currentTurn = 1
@@ -216,9 +227,7 @@ export const workspaceOver =
 				),
 			saveToolResultFiles: (turn, files, taskId, signal) =>
 				run(host.saveToolResultFiles(session, files, { turn }, taskId), { signal }),
-			...(options?.native === true
-				? { native: createNativeWorkspacePort(session, () => currentTurn, host, run) }
-				: {}),
+			native: createNativeWorkspacePort(session, () => currentTurn, host, run),
 		}
 	}
 

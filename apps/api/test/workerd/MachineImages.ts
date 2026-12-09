@@ -2,7 +2,6 @@ import { spawn } from "node:child_process"
 import { createReadStream } from "node:fs"
 import { resolve } from "node:path"
 import * as Effect from "effect/Effect"
-import { nativeImageProps } from "../../src/Harness/Native/NativeContainer.ts"
 import { sandboxMachineProps } from "../../src/Sandbox/CloudflareSandboxes.do.ts"
 
 // The GitHub Actions cache keeps every layer between runs, so only a change to an image's inputs
@@ -129,11 +128,8 @@ const imageBuild = (
 	props.context === undefined ? [] : [build(name, props.context, props.dockerfile ?? "Dockerfile")]
 
 export const buildMachineImages = async () => {
-	const [native, sandbox] = await Promise.all([
-		Effect.runPromise(nativeImageProps),
-		Effect.runPromise(sandboxMachineProps),
-	])
-	await Promise.all([...imageBuild("native", native), ...imageBuild("sandbox", sandbox)])
+	const sandbox = await Effect.runPromise(sandboxMachineProps)
+	await Promise.all(imageBuild("sandbox", sandbox))
 }
 
 // CI runners start with an empty Docker cache. A local daemon usually holds the images already.

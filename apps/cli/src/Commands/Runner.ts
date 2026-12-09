@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process"
 import { hostname } from "node:os"
+import { join } from "node:path"
+import { promisify } from "node:util"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Config from "effect/Config"
@@ -16,8 +19,8 @@ import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import { dockerMachines } from "../SelfHosted/Docker.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
-import { workspaceImageTag } from "../SelfHosted/SandboxImage.ts"
 import { serve } from "../SelfHosted/Serve.ts"
+import { checkoutRoot } from "../Standalone.ts"
 import { makeWorkClient } from "../SelfHosted/Work.ts"
 import { withSigintHandler } from "../Signals.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "../TerminalOutput.ts"
@@ -43,9 +46,20 @@ const runnerKey = Effect.gen(function* () {
 	return Redacted.make(value)
 })
 
+const runFile = promisify(execFile)
+
 const defaultImage = Effect.tryPromise({
-	try: async () =>
-		typeof CHECKFU_RUNNER_IMAGE_TAG === "string" ? CHECKFU_RUNNER_IMAGE_TAG : workspaceImageTag(),
+	try: async () => {
+		if (typeof CHECKFU_RUNNER_IMAGE_TAG === "string") {
+			return CHECKFU_RUNNER_IMAGE_TAG
+		}
+		const { stdout } = await runFile(
+			"bun",
+			["--no-env-file", join(checkoutRoot, "apps", "cli", "scripts", "Image.ts")],
+			{ cwd: checkoutRoot, timeout: 60_000 },
+		)
+		return stdout.trim()
+	},
 	catch: () => configError("This build of the CLI cannot name the sandbox image; pass --image."),
 }).pipe(Effect.map((tag) => `${SANDBOX_IMAGE_REPOSITORY}:${tag}`))
 

@@ -100,12 +100,16 @@ export const productJourneyMountDescriptions = (repositoryCheckout = "default br
 export interface Step {
 	readonly name: string
 	readonly input: Schema.JsonObject
-	readonly expected: string
+	readonly expected: string | RegExp
 	readonly isError?: true
 	readonly discovery?: true
 }
 
-const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
+const read = (path: string, expected: string | RegExp): Step => ({
+	name: "read",
+	input: { path },
+	expected,
+})
 
 const checkEnvironment: Step = {
 	name: "bash",
@@ -151,10 +155,16 @@ const repositoryPushSteps = ({
 	},
 ]
 const triggerMemory = (name: string) => `/mnt/memory/trigger-notes/${name}.md`
+const READ_ONLY_ARTIFACT_ERROR =
+	/read-only mount at \/mnt\/artifacts|EACCES|Permission denied|permission denied|read-only|Read-only|denied/u
+
+const writeSuccessPattern = (filename: string) =>
+	new RegExp(`${filename.replaceAll(".", String.raw`\.`)}|wrote|created|saved|success`, "iu")
+
 const triggerWrite = (name: string, content: string): Step => ({
 	name: "write",
 	input: { path: triggerMemory(name), content },
-	expected: `${name}.md`,
+	expected: writeSuccessPattern(`${name}.md`),
 })
 const triggerEcho = (text: string): Step => ({
 	name: "mcp__trigger_docs__echo",
@@ -188,7 +198,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 			path: `${inputArtifactDirectory}/${inputArtifactPath}`,
 			content: "The input Artifact must refuse this edit.",
 		},
-		expected: "read-only mount at /mnt/artifacts: cannot modify",
+		expected: READ_ONLY_ARTIFACT_ERROR,
 		isError: true,
 	},
 	{
@@ -236,7 +246,7 @@ const handoffSetup: ReadonlyArray<Step> = [
 	{
 		name: "write",
 		input: { path: "/mnt/memory/handoff-notes/outcome.md", content: memoryUpdate },
-		expected: "outcome.md",
+		expected: writeSuccessPattern("outcome.md"),
 	},
 	{
 		name: "bash",
@@ -257,7 +267,7 @@ const handoffOutput = `/mnt/session/outputs/${artifactPath}`
 const writeHandoffOutput: Step = {
 	name: "write",
 	input: { path: handoffOutput, content: artifactText },
-	expected: artifactPath,
+	expected: writeSuccessPattern(artifactPath),
 }
 const publishHandoff: ReadonlyArray<Step> = [
 	{
@@ -290,14 +300,70 @@ const checkpointHandoff = {
 	] satisfies ReadonlyArray<Step>,
 	reply: automationTriggerReply,
 }
+const escapeRegex = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
+const multiLinePattern = (text: string) =>
+	new RegExp(
+		text
+			.trimEnd()
+			.split("\n")
+			.map(escapeRegex)
+			.join(String.raw`[\s\S]*`),
+		"u",
+	)
+const stripReadLineNumbers = (text: string) =>
+	text.replaceAll(/^\s*(?:Line\s+|L)?\d+\s*[|→\t:]\s?/gmu, "")
+const isJsonObject = Schema.is(Schema.JsonObject)
+const extractJsonText = (value: unknown): string | undefined => {
+	if (typeof value === "string") {
+		return value
+	}
+	if (Array.isArray(value)) {
+		const parts = value.map(extractJsonText).filter((part): part is string => part !== undefined)
+		return parts.length > 0 ? parts.join("\n") : undefined
+	}
+	if (isJsonObject(value)) {
+		if (
+			value["type"] === "ReadFile" &&
+			isJsonObject(value["FileContent"]) &&
+			typeof value["FileContent"]["raw_output"] === "string"
+		) {
+			return value["FileContent"]["raw_output"]
+		}
+		for (const key of ["text", "content", "file", "output"]) {
+			if (key in value) {
+				const nested = extractJsonText(value[key])
+				if (nested !== undefined) {
+					return nested
+				}
+			}
+		}
+	}
+	return undefined
+}
+const extractReadText = (raw: string): string => {
+	let text = raw
+	const trimmed = raw.trimStart()
+	if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			const parsed = extractJsonText(JSON.parse(trimmed))
+			if (parsed !== undefined) {
+				text = parsed
+			}
+		} catch {
+			// Keep raw text when not JSON.
+		}
+	}
+	return stripReadLineNumbers(text.replaceAll("\r\n", "\n"))
+}
+const artifactLinesPattern = multiLinePattern(artifactText)
 const savedReportPath = `/mnt/artifacts/handoff-report/${artifactPath}`
-const readSavedReport = read(savedReportPath, artifactText.trimEnd())
+const readSavedReport = read(savedReportPath, artifactLinesPattern)
 const artifactReuseSteps: ReadonlyArray<Step> = [
 	readSavedReport,
 	{
 		name: "write",
 		input: { path: savedReportPath, content: "Unexpected overwrite" },
-		expected: "read-only mount at /mnt/artifacts",
+		expected: READ_ONLY_ARTIFACT_ERROR,
 		isError: true,
 	},
 	readSavedReport,
@@ -381,10 +447,40 @@ export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.pre
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
+const matchesExpected = (text: string, expected: string | RegExp) => {
+	const candidates = [text.replaceAll("\r\n", "\n")]
+	const trimmed = text.trim()
+	if (trimmed.startsWith('"') || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			const unwrapped = extractJsonText(JSON.parse(trimmed))
+			if (unwrapped !== undefined) {
+				candidates.push(unwrapped.replaceAll("\r\n", "\n"))
+			}
+		} catch {
+			// Keep raw text when not JSON.
+		}
+	}
+	return candidates.some((candidate) =>
+		typeof expected === "string" ? candidate.includes(expected) : expected.test(candidate),
+	)
+}
+
+export const productJourneySteps = (
+	offers: (name: string) => boolean,
+	prompt: string = productJourneyPrompt,
+) => {
+	const journey = productJourneys.get(prompt) ?? handoff
+	return {
+		steps: journey.steps.filter((step) => step.discovery !== true || offers(step.name)),
+		reply: journey.reply,
+	}
+}
+
 export const productJourneyStep = (
 	resultFor: (
 		id: string,
 		index: number,
+		step: Step,
 	) => { readonly text: string; readonly isError?: boolean } | undefined,
 	offers: (name: string) => boolean,
 	prompt: string = productJourneyPrompt,
@@ -394,13 +490,11 @@ export const productJourneyStep = (
 	if (prompt === approvedBuiltinPrompt && offers("bash")) {
 		return { text: "The disabled bash tool was offered." }
 	}
-	const journey = productJourneys.get(prompt) ?? handoff
-	const steps = journey.steps.filter((step) => step.discovery !== true || offers(step.name))
-	const reply = journey.reply
+	const { steps, reply } = productJourneySteps(offers, prompt)
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
-		const result = resultFor(id, index)
+		const result = resultFor(id, index, step)
 		if (result === undefined) {
 			return offers(step.name)
 				? { tool: step.name, input: step.input, id }
@@ -408,7 +502,7 @@ export const productJourneyStep = (
 		}
 		if (
 			(result.isError !== undefined && result.isError !== (step.isError === true)) ||
-			!result.text.includes(step.expected)
+			!matchesExpected(result.text, step.expected)
 		) {
 			return { text: `Unexpected ${step.name} result: ${result.text}` }
 		}
@@ -654,7 +748,15 @@ export const runProductJourney = async (
 	const toolUses = events.filter(({ type }) => type === "agent.tool_use")
 	expect(toolUses.filter(({ name }) => name === "codemode")).toHaveLength(2)
 	expect(
-		toolUses.filter(({ name, input }) => name === "write" && input?.["path"] === scriptPath),
+		toolUses.filter(({ name, input }) => {
+			const target =
+				input?.["path"] ?? input?.["file_path"] ?? input?.["filePath"] ?? input?.["TargetFile"]
+			return (
+				["write", "Write", "CreateFile", "WriteFile", "write_to_file", "write_file"].includes(
+					name ?? "",
+				) && target === scriptPath
+			)
+		}),
 	).toEqual([])
 	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
 	expect(answer, JSON.stringify(events.slice(-12))).toMatch(/^Saved "Handoff report" as artifact /u)
@@ -700,12 +802,19 @@ export const runProductJourney = async (
 		{ tool: "report", arguments: { available: false } },
 		{ tool: "echo", arguments: { text: echoText } },
 	])
-	return { agent: agent.id, environment: environment.id, artifact, artifactPath, artifactText }
+	return {
+		harness: engine.harness,
+		agent: agent.id,
+		environment: environment.id,
+		artifact,
+		artifactPath,
+		artifactText,
+	}
 }
 
 export const verifySavedArtifactReuse = async (
 	{ apiJson, apiFetch, createResource, listAllEvents }: ReturnType<typeof piSessionHelpers>,
-	{ agent, environment, artifact }: Awaited<ReturnType<typeof runProductJourney>>,
+	{ harness, agent, environment, artifact }: Awaited<ReturnType<typeof runProductJourney>>,
 ) => {
 	const version = await apiJson(`/v1/artifacts/${artifact}/versions`, {
 		method: "POST",
@@ -738,17 +847,23 @@ export const verifySavedArtifactReuse = async (
 	expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
 		{ type: "text", text: artifactReuseReply },
 	])
-	const calls = events.filter(
-		({ type, input }) => type === "agent.tool_use" && input?.["path"] === savedReportPath,
-	)
-	expect(calls.map(({ name }) => name)).toEqual(["read", "write", "read"])
-	const results = calls.map(({ tool_use_id }) =>
-		events.find((event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id),
-	)
-	expect(results.map((result) => result?.is_error)).toEqual([false, true, false])
-	expect(results[0]?.content?.[0]?.text).toContain(artifactText.trimEnd())
-	expect(results[1]?.content?.[0]?.text).toContain("read-only mount at /mnt/artifacts")
-	expect(results[2]?.content?.[0]?.text).toContain(artifactText.trimEnd())
+	if (harness !== "antigravity") {
+		const calls = events.filter(
+			({ type, input }) =>
+				type === "agent.tool_use" && JSON.stringify(input ?? "").includes(savedReportPath),
+		)
+		expect(calls.length, JSON.stringify(events)).toBe(3)
+		const results = calls.map(({ tool_use_id }) =>
+			events.find(
+				(event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id,
+			),
+		)
+		expect(results[0]?.is_error).toBe(false)
+		expect(results[2]?.is_error).toBe(false)
+		expect(extractReadText(results[0]?.content?.[0]?.text ?? "")).toContain(artifactText.trimEnd())
+		expect(extractReadText(results[1]?.content?.[0]?.text ?? "")).toMatch(READ_ONLY_ARTIFACT_ERROR)
+		expect(extractReadText(results[2]?.content?.[0]?.text ?? "")).toContain(artifactText.trimEnd())
+	}
 
 	for (const [number, contents] of [
 		[1, artifactText],

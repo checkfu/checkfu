@@ -70,7 +70,9 @@ import type {
 import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
 import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
 import { executeColocatedNativeStep } from "./ColocatedNativeStep.ts"
+import { NATIVE_HARNESS_STATE_DIR } from "./G2Bootstrap.ts"
 import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
+import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	ARTIFACT_DATA_TOOL,
@@ -186,6 +188,7 @@ export interface SessionWorkspaceShape {
 		step: NativeStepRequest,
 		token: TurnToken,
 		receiptToken?: string,
+		conversation?: string,
 	) => Effect.Effect<NativeStepResult | null>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
@@ -449,7 +452,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						replace: (archive) => disk().replace(archive),
 					},
 					directory: WORKING_DIRECTORY,
-					extraDirectories: [SESSION_OUTPUTS_PATH],
+					extraDirectories: [SESSION_OUTPUTS_PATH, NATIVE_HARNESS_STATE_DIR],
 					stored: {
 						readdir: async (path) => (await workspace()).fs.readdir(path),
 						lstat: async (path) => (await workspace()).fs.lstat(path),
@@ -519,10 +522,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					}),
 				})
+				let activeRelayConversation: string = sessionId
 				const workspaceFetch = createWorkspaceFetch({
 					sessionId,
 					egress,
 					relay,
+					defaultConversation: () => activeRelayConversation,
 				})
 				const fence = makeTurnFence<WorkspaceToolResult>({
 					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
@@ -859,37 +864,50 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (storage.kv.get(DISCARDED) === true) {
 								return null
 							}
+							const execute = async (signal: AbortSignal) => {
+								await initializeWorkspace((await workspace()).fs)
+								return runNativeWorkspaceOperation(
+									op,
+									{
+										onActive: (work) => onActive((on) => work(on.fs)),
+										runCommand: (argv, settings, cmdSignal) =>
+											machine.command(argv, settings, cmdSignal),
+										egress,
+									},
+									signal,
+								)
+							}
 							let outcome: NativeWorkspaceOutcome | undefined
 							const ran = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
 								withCallSignal(
 									signal,
 									async () => {
-										await initializeWorkspace((await workspace()).fs)
-										outcome = await runNativeWorkspaceOperation(
-											op,
-											{
-												onActive: (work) => onActive((on) => work(on.fs)),
-												runCommand: (argv, settings, cmdSignal) =>
-													machine.command(argv, settings, cmdSignal),
-												egress,
-											},
-											signal,
-										)
+										outcome = await execute(signal)
 										return { content: [], isError: false }
 									},
 									turn,
 								),
 							)
-							return ran === undefined ? null : (outcome ?? null)
+							if (ran !== undefined) {
+								return outcome ?? null
+							}
+							if (!interrupted.aborted && (op.op === "listSkills" || op.op === "getSkill")) {
+								return withCallSignal(interrupted, () => execute(interrupted))
+							}
+							return null
 						}),
 					runColocatedNativeStep: (
 						step: NativeStepRequest,
 						token: TurnToken,
 						receiptToken?: string,
+						conversation?: string,
 					): Effect.Effect<NativeStepResult | null> =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {
 								return null
+							}
+							if (conversation !== undefined && canonicalSessionOf(conversation) === sessionId) {
+								activeRelayConversation = conversation
 							}
 							let stepResult: NativeStepResult | undefined
 							const taskId = COLOCATED_NATIVE_TASK_BASE + step.turn * 1000 + step.results.length + 1
@@ -911,9 +929,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 													artifacts,
 													memory,
 													controlToken: colocatedControlToken(),
+													env: machineEnvironment(machineCredentials()),
 													...(receiptToken === undefined ? {} : { receiptToken }),
 												}),
 											signal,
+											{ internal: true },
 										)
 										stepResult = execution.result
 										return { content: [], isError: false }

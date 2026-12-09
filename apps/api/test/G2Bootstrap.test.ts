@@ -1,6 +1,8 @@
+import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import {
 	handleRunnerRelayRequest,
 	isRunnerRelayPath,
@@ -15,9 +17,11 @@ import {
 	buildG2PromptAppend,
 	G2_TURN_TIMEOUT_MS,
 	g2SkillDirectory,
+	HARNESS_HOME_DIR,
 	HARNESS_SOCKET_DIR,
 	HARNESS_UNIX_USER,
 	materializeG2Skills,
+	NATIVE_HARNESS_STATE_DIR,
 	planG2SkillFiles,
 } from "../src/Workspace/G2Bootstrap.ts"
 import {
@@ -25,28 +29,29 @@ import {
 	NATIVE_RELAY_ORIGIN,
 } from "../src/Workspace/MachineEgress.ts"
 
-const dockerfileUrl = new URL("../src/Sandbox/image/Dockerfile", import.meta.url)
-
-describe("G2 SandboxMachine image and bootstrap helpers", () => {
-	it("provisions UID 1000 (harness) and UID 1001 (agent) and /run/checkfu-harness in Sandbox Dockerfile", () => {
-		const dockerfile = readFileSync(dockerfileUrl, "utf8")
+describe("Unified SandboxMachine image and bootstrap helpers", () => {
+	it("provisions UID 1000 (harness), UID 1001 (agent), /run/checkfu-harness, and state dir in Sandbox.Dockerfile", () => {
+		const { context, dockerfile: dockerfilePath } = sandboxContainerImage()
+		const dockerfile = readFileSync(join(context, dockerfilePath), "utf8")
 		expect(dockerfile).toContain("--login harness")
 		expect(dockerfile).toContain("--gid 1001 agent")
 		expect(dockerfile).toContain("--uid 1001")
 		expect(dockerfile).toContain(HARNESS_SOCKET_DIR)
-		expect(dockerfile).toContain("chmod 0700 /run/checkfu-harness")
-		expect(dockerfile).toContain("chown agent:agent /workspace")
+		expect(dockerfile).toContain(NATIVE_HARNESS_STATE_DIR)
+		expect(dockerfile).toContain("chmod 0700 /run/checkfu-harness /var/lib/checkfu-harness/state")
+		expect(dockerfile).toContain("chown harness:agent /workspace /mnt/session/outputs")
 		expect(HARNESS_UNIX_USER).toBe("harness")
+		expect(HARNESS_HOME_DIR).toBe("/home/harness")
 		expect(AGENT_UNIX_USER).toBe("agent")
 		expect(SANDBOX_TURN_TIMEOUT_MS).toBe(600_000)
 		expect(G2_TURN_TIMEOUT_MS).toBe(600_000)
 	})
 
-	it("places every G2 harness skill directory outside /workspace and materializes real files", async () => {
+	it("places every native harness skill directory under /home/harness outside /workspace and materializes real files", async () => {
 		const harnesses = ["claude-code", "codex", "grok-build", "antigravity"] as const
 		for (const harness of harnesses) {
 			const dir = g2SkillDirectory(harness)
-			expect(dir.startsWith("/home/agent/")).toBe(true)
+			expect(dir.startsWith("/home/harness/")).toBe(true)
 			expect(dir.startsWith("/workspace")).toBe(false)
 		}
 
@@ -75,18 +80,18 @@ describe("G2 SandboxMachine image and bootstrap helpers", () => {
 				},
 			]),
 		)
-		expect(root).toBe("/home/agent/.antigravity/skills")
+		expect(root).toBe("/home/harness/.antigravity/skills")
 		expect(written).toEqual([
 			{
-				path: "/home/agent/.antigravity/skills/release-check/SKILL.md",
+				path: "/home/harness/.antigravity/skills/release-check/SKILL.md",
 				content: "# Release Check\nRun tests.",
 			},
 			{
-				path: "/home/agent/.antigravity/skills/release-check/scripts/check.sh",
+				path: "/home/harness/.antigravity/skills/release-check/scripts/check.sh",
 				content: "echo ok\n",
 			},
 		])
-		expect(commands.some((argv) => argv[0] === "chown" && argv[2] === "agent:agent")).toBe(true)
+		expect(commands.some((argv) => argv[0] === "chown" && argv[2] === "harness:harness")).toBe(true)
 	})
 
 	it("rejects traversal skill names and file paths", () => {
