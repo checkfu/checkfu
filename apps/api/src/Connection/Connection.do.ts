@@ -243,17 +243,33 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => providers().remove(id, workspaceId)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {
-					const response = await providers().dispatchWorkflowModel(workspaceId, id, body)
+					const { response, outcome_unconfirmed } = await providers().dispatchWorkflowModel(
+						workspaceId,
+						id,
+						body,
+					)
 					if (!response.ok) {
 						await response.body?.cancel().catch(() => undefined)
-						return { status: response.status, text: "" }
+						return {
+							status: response.status,
+							text: "",
+							...(outcome_unconfirmed === true ? { outcome_unconfirmed } : {}),
+						}
 					}
 					const read = await readBoundedBodyResult({
 						body: response.body,
 						contentLength: response.headers.get("content-length"),
 						maximumBytes: 512 * 1024,
 					})
-					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
+					return read.ok
+						? { status: 200, text: read.body }
+						: {
+								status: 502,
+								text: "",
+								...(read.reason === "read_failed" || read.reason === "aborted"
+									? { outcome_unconfirmed: true as const }
+									: {}),
+							}
 				}),
 			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {

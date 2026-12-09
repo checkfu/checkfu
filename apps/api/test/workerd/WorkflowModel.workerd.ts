@@ -22,6 +22,10 @@ const proxy = createServer((request, response) => {
 		const body = modelInputOf(content)
 		const authorization = request.headers.authorization
 		modelRequests.push({ body, ...(authorization === undefined ? {} : { authorization }) })
+		if (content.includes("drop the model reply")) {
+			response.destroy()
+			return
+		}
 		if (content.includes("wait for restart")) {
 			await release.promise
 		}
@@ -198,6 +202,48 @@ it(
 			expect(modelRequests).toHaveLength(calls + 3)
 		} finally {
 			await Promise.all([sdk.close(), outside.close()])
+		}
+	},
+)
+
+it(
+	"records one unconfirmed request when the provider closes after receiving it",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Interrupted model response" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Interrupted model fixture",
+				key: Redacted.make("workflow-provider-fixture"),
+			})
+			const automation = await sdk.automations.create({
+				name: "Verify incomplete dispatch",
+				start: "read",
+				nodes: {
+					read: {
+						type: "model",
+						model: "openai/gpt-4o-mini",
+						provider_credential_id: credential.id,
+						prompt: "Please drop the model reply.",
+						then: { out: null, error: null },
+					},
+				},
+			})
+			const calls = modelRequests.length
+			const queued = await sdk.automations.run(automation.id)
+			const result = await outcome(sdk, queued.id)
+			expect(modelRequests).toHaveLength(calls + 1)
+			expect(result).toMatchObject({
+				status: "failed",
+				error: { type: "workflow_model_outcome_unconfirmed" },
+				steps: [
+					{ node: "read", exit: "error", error: { type: "workflow_model_outcome_unconfirmed" } },
+				],
+			})
+		} finally {
+			await sdk.close()
 		}
 	},
 )
