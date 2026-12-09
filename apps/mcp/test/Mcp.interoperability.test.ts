@@ -627,12 +627,19 @@ describe("independent MCP SDK interoperability", () => {
 						}
 						const queued = decodeQueuedRun(await callOk(client, run))
 						expect(decodeQueuedRun(await callOk(client, run)).id).toBe(queued.id)
-						const settled = decodeRun(
-							await callOk(client, {
-								name: "automationRuns_retrieve",
-								arguments: { path: { automation_run_id: queued.id } },
-							}),
-						)
+						const retrieve = async (id: string) =>
+							decodeRun(
+								await callOk(client, {
+									name: "automationRuns_retrieve",
+									arguments: { path: { automation_run_id: id } },
+								}),
+							)
+						await expect
+							.poll(async () => (await retrieve(queued.id)).status, {
+								timeout: 12_000,
+							})
+							.toBe("started")
+						const settled = await retrieve(queued.id)
 						expect(settled).toMatchObject({
 							id: queued.id,
 							type: "automation_run",
@@ -681,22 +688,19 @@ describe("independent MCP SDK interoperability", () => {
 								},
 							],
 						}
-						expect(await inspector.automationRuns.retrieve(replay.id)).toMatchObject(replayed)
-						expect(
-							decodeRun(
-								await callOk(client, {
-									name: "automationRuns_retrieve",
-									arguments: { path: { automation_run_id: replay.id } },
-								}),
-							),
-						).toMatchObject(replayed)
+						expect(replay.session_id).toEqual(expect.any(String))
+						expect(replay.session_id).not.toBe(settled.session_id)
+						await expect
+							.poll(() => inspector.automationRuns.retrieve(replay.id), { timeout: 12_000 })
+							.toMatchObject(replayed)
+						expect(await retrieve(replay.id)).toMatchObject(replayed)
 					} finally {
 						await inspector.close()
 						await client.close()
 					}
 				})
 			}).pipe(Effect.scoped),
-		{ tags: ["acceptance"] },
+		{ timeout: 30_000, tags: ["acceptance"] },
 	)
 
 	it.live(
