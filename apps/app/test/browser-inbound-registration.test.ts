@@ -17,6 +17,7 @@ it.skipIf(!required && !chrome).each([
 	{ label: "the GitHub repository", kind: "github" },
 	{ label: "the signed Typeform form", kind: "typeform" },
 	{ label: "a credential-selected account", kind: "credential-account" },
+	{ label: "a managed signed feed", kind: "managed-feed" },
 ] as const)(
 	"registers $label with a scoped Vault key and reports uncertain vendor cleanup",
 	{ timeout: 90_000, tags: ["acceptance"] },
@@ -29,53 +30,89 @@ it.skipIf(!required && !chrome).each([
 		const outsideId = "vcrd_000000000000000000000042"
 		const stamp = "2026-12-01T00:00:00.000Z"
 		const checkedAccount = kind === "credential-account"
+		const managed = kind === "managed-feed"
 		const isCatalog = kind !== "github"
-		const source = checkedAccount
-			? catalog.find(({ id }) => subscriptionSetup(id)?.requiresAccountCheck === true)?.id
-			: kind
+		const source = managed
+			? catalog.find(({ capabilities }) =>
+					capabilities.some(
+						(capability) => capability.surface === "webhook" && capability.managedSetup === true,
+					),
+				)?.id
+			: checkedAccount
+				? catalog.find(({ id }) => subscriptionSetup(id)?.requiresAccountCheck === true)?.id
+				: kind
 		assert.ok(source)
 		const setup = subscriptionSetup(source)
 		assert.ok(setup)
 		const { accountInput } = setup
+		const definition =
+			checkedAccount || managed
+				? ((await import(`@checkfu/integrations/services/${source}`)).default as ServiceDefinition)
+				: undefined
 		const example = checkedAccount
-			? (
-					(await import(`@checkfu/integrations/services/${source}`)).default as ServiceDefinition
-				).reference.surfaces.api?.check?.examples?.find(
+			? definition?.reference.surfaces.api?.check?.examples?.find(
 					({ credential }) => credential === setup.credential,
 				)
 			: undefined
-		const account = checkedAccount ? example?.response.account : "form-fixture"
-		const event = checkedAccount ? setup.events[0] : kind === "github" ? "issues" : "form_response"
+		const account = managed
+			? undefined
+			: checkedAccount
+				? example?.response.account
+				: "form-fixture"
+		const event =
+			managed || checkedAccount ? setup.events[0] : kind === "github" ? "issues" : "form_response"
 		assert.ok(event)
 		const settings = example?.settings ?? {}
-		const inputs = isCatalog
-			? { [accountInput ?? "form_id"]: account ?? "" }
-			: { owner: "fixture", repo: "event-routing" }
-		const [target, outside] = checkedAccount
-			? (() => {
-					const preflight = subscriptionAccountRequest(source, { inputs, settings })
-					assert.ok(preflight)
-					const { request } = subscribeRequest(
-						source,
-						{
-							url: "https://example.com/fixture",
-							events: [event],
-							inputs,
-							settings,
-						},
-						preflight.expectedAccount,
-					)
-					return [new URL(preflight.request.url).origin, request.url]
-				})()
+		const declared = definition?.reference.surfaces
+		const managedExample = declared?.poll?.find(
+			({ id }) => id === declared.events?.notification_poll?.poll,
+		)?.examples[0]?.inputs
+		const inputs = managed
+			? Object.fromEntries(
+					setup.inputs.map(({ id }) => {
+						const value = managedExample?.[id]
+						assert.ok(typeof value === "string" && value.length > 0, id)
+						return [id, value]
+					}),
+				)
 			: isCatalog
-				? [
-						"https://api.typeform.com/forms/form-fixture/webhooks/",
-						"https://api.typeform.com/forms/another/webhooks/",
-					]
-				: [
-						"https://api.github.com/repos/fixture/event-routing/hooks",
-						"https://api.github.com/repos/fixture/another/hooks",
-					]
+				? { [accountInput ?? "form_id"]: account ?? "" }
+				: { owner: "fixture", repo: "event-routing" }
+		const [target, outside] = managed
+			? (() => {
+					const { request } = subscribeRequest(source, {
+						url: "https://example.com/fixture",
+						events: [event],
+						inputs,
+						settings,
+					})
+					return [request.url, new URL("/unrelated", request.url).href]
+				})()
+			: checkedAccount
+				? (() => {
+						const preflight = subscriptionAccountRequest(source, { inputs, settings })
+						assert.ok(preflight)
+						const { request } = subscribeRequest(
+							source,
+							{
+								url: "https://example.com/fixture",
+								events: [event],
+								inputs,
+								settings,
+							},
+							preflight.expectedAccount,
+						)
+						return [new URL(preflight.request.url).origin, request.url]
+					})()
+				: isCatalog
+					? [
+							"https://api.typeform.com/forms/form-fixture/webhooks/",
+							"https://api.typeform.com/forms/another/webhooks/",
+						]
+					: [
+							"https://api.github.com/repos/fixture/event-routing/hooks",
+							"https://api.github.com/repos/fixture/another/hooks",
+						]
 		const endpoint = {
 			id,
 			path: `/v1/incoming/${id}`,
@@ -85,7 +122,7 @@ it.skipIf(!required && !chrome).each([
 						type: "webhook",
 						catalog_source: source,
 						event,
-						source_account: account,
+						...(account === undefined ? {} : { source_account: account }),
 						needs_signing_secret: true,
 					}
 				: { type: "github", event: "issues.opened", source_account: "42" }),
@@ -199,7 +236,15 @@ it.skipIf(!required && !chrome).each([
 							`document.getElementById(${JSON.stringify(id + "-register-event")}) === null`,
 						),
 					).toBe(true)
-					if (isCatalog) {
+					if (managed) {
+						expect(
+							await evaluate(`[...document.querySelectorAll("button")].some(button =>
+							button.textContent.trim() === "Set signing secret")`),
+						).toBe(false)
+						for (const [key, value] of Object.entries(inputs)) {
+							await set("inputs-" + key, value, "input")
+						}
+					} else if (isCatalog) {
 						expect(
 							await evaluate(
 								`(() => {
