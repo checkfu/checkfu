@@ -4,6 +4,11 @@ import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {
 	channelCredentialCheckRequest,
+	formMessageInstallationRequest,
+	formMessageReplyRequest,
+	readFormMessageInstallation,
+	readFormMessageLookup,
+	readFormMessageReply,
 	channelPrivateConversationChecks,
 	channelReplyRequest,
 	channelSharedConversationCheck,
@@ -15,7 +20,11 @@ import {
 	readChannelSharedConversation,
 	readChannelSignedConversationIdentity,
 } from "@checkfu/integrations/channel-messages"
-import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
+import type {
+	CatalogChannelSource,
+	ChannelAddress,
+	prepareFormMessageLookup,
+} from "@checkfu/integrations/channel-messages"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
@@ -69,8 +78,6 @@ interface ChannelTransport {
 }
 
 const decode = Schema.decodeUnknownOption(ApiAnswer)
-const authorized = (input: ApiAnswer) =>
-	input.ok && input.status === 200 ? new Response(input.body, { status: input.status }) : null
 
 export const makeInboundChannelVault = (transport: ChannelTransport) => {
 	const revision = Effect.fnUntraced(function* (
@@ -96,7 +103,12 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					? ("active" as const)
 					: ("ended" as const),
 		)
-	const send = Effect.fnUntraced(function* (scope: BoundScope, request: Request, callId: string) {
+	const send = Effect.fnUntraced(function* (
+		scope: BoundScope,
+		request: Request,
+		callId: string,
+		statuses: ReadonlyArray<number> = [200],
+	) {
 		if (parsePublicHttpsWebhookUrl(request.url) === null) {
 			return null
 		}
@@ -121,7 +133,9 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			return null
 		}
 		const parsed = Option.getOrNull(decode(wire.value))
-		return parsed === null ? null : authorized(parsed)
+		return parsed?.ok === true && statuses.includes(parsed.status)
+			? new Response(parsed.body, { status: parsed.status })
+			: null
 	})
 
 	const sharedReceipt = Effect.fnUntraced(function* (
@@ -144,7 +158,81 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			: yield* Effect.promise(() => readChannelSharedConversation(source, response, route, space))
 	})
 
+	type FormRecipient = { readonly account: string; readonly recipient: string }
+
 	return {
+		checkForm: Effect.fnUntraced(function* (
+			scope: Scope,
+			source: CatalogChannelSource,
+			address: FormRecipient,
+			sender: string,
+			callId: string,
+		) {
+			const read = formMessageInstallationRequest(source, address)
+			const reply = formMessageReplyRequest(source, address, sender, "Check credential scope")
+			if (read === null || reply === null) {
+				return null
+			}
+			const current = yield* revision(scope, read.url)
+			if (current.state !== "held") {
+				return null
+			}
+			const bound = { ...scope, authorization: current.authorization }
+			if ((yield* active(bound, reply.url)) !== "active") {
+				return null
+			}
+			const receipt = yield* send(bound, read, callId)
+			if (
+				receipt === null ||
+				!(yield* Effect.promise(() => readFormMessageInstallation(source, receipt, address)))
+			) {
+				return null
+			}
+			return (yield* active(bound, read.url)) === "active"
+				? { identity: address.account, authorization: current.authorization }
+				: null
+		}),
+		readForm: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: CatalogChannelSource,
+			prepared: NonNullable<Awaited<ReturnType<typeof prepareFormMessageLookup>>>,
+			options: FormRecipient & { readonly nowMs: number; readonly maxAgeMs: number },
+			callId: string,
+		) {
+			const access = yield* active(scope, prepared.request.url)
+			if (access !== "active") {
+				return { status: access } as const
+			}
+			const response = yield* send(scope, prepared.request, callId, [200, 404])
+			if (response === null) {
+				return { status: "unavailable" } as const
+			}
+			const message = yield* Effect.promise(() =>
+				readFormMessageLookup(source, response, prepared, options),
+			)
+			const after = yield* active(scope, prepared.request.url)
+			return after === "active"
+				? ({ status: "ok", message } as const)
+				: ({ status: after } as const)
+		}),
+		replyForm: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: CatalogChannelSource,
+			address: FormRecipient,
+			sender: string,
+			text: string,
+			callId: string,
+		) {
+			const prepared = formMessageReplyRequest(source, address, sender, text)
+			if (prepared === null || (yield* active(scope, prepared.url)) !== "active") {
+				return false
+			}
+			const receipt = yield* send(scope, prepared, callId, [200, 201])
+			return (
+				receipt !== null &&
+				(yield* Effect.promise(() => readFormMessageReply(source, receipt, address, sender)))
+			)
+		}),
 		checkShared: Effect.fnUntraced(function* (
 			scope: Scope,
 			source: CatalogChannelSource,

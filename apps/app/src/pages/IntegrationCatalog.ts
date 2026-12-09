@@ -20,6 +20,10 @@ const CatalogMcpSetup = Component.lazy("CatalogMcpSetup", () =>
 	import("./CatalogMcpSetup.ts").then(({ CatalogMcpSetup }) => CatalogMcpSetup),
 )
 
+const CatalogChannelSetup = Component.lazy("CatalogChannelSetup", () =>
+	import("./CatalogChannelSetup.ts").then(({ CatalogChannelSetup }) => CatalogChannelSetup),
+)
+
 const IndexedMcpCatalog =
 	import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
 		? Component.lazy("IndexedMcpCatalog", () =>
@@ -107,6 +111,19 @@ function setupAction(
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
 	const { surface } = capability
+	if (surface === "channel" && capability.formMessageSetup === true) {
+		return {
+			href: hrefWith("/integrations", {
+				view: "catalog",
+				category: filters.category,
+				q: filters.q,
+				setup: filters.setup,
+				channel: id,
+			}),
+			label: "Set up channel",
+			accessibleName: `Set up ${name} channel`,
+		}
+	}
 	if (surface === "poll" && capability.supported) {
 		return {
 			href: hrefWith("/automations/new", { poll_source: id }),
@@ -190,6 +207,8 @@ export const IntegrationCatalog = Html.component({
 	props: Schema.Struct({
 		...IntegrationCatalogFilters.fields,
 		source: Schema.optionalKey(Schema.String),
+		channel: Schema.optionalKey(Schema.String),
+		channel_id: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -207,6 +226,28 @@ export const IntegrationCatalog = Html.component({
 		},
 		view: (h) => {
 			const { category, q: query = "", setup, source: mcp } = h.props
+			if (h.props.channel !== undefined) {
+				const { channel, channel_id } = h.props
+				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
+				return h.div.attrs(sx(styles.root)).children(
+					CatalogChannelSetup(h, {
+						key: JSON.stringify([channel, channel_id]),
+						props: {
+							source: channel,
+							back,
+							...(channel_id === undefined ? {} : { binding: channel_id }),
+						},
+						fallback: (result) =>
+							h.p
+								.attr("role", result._tag === "Failure" ? "alert" : "status")
+								.children(
+									result._tag === "Failure"
+										? "Could not load channel setup."
+										: "Loading channel setup…",
+								),
+					}),
+				)
+			}
 			if (mcp !== undefined) {
 				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
 				return h.div.attrs(sx(styles.root)).children(

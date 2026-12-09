@@ -162,6 +162,25 @@ For WhatsApp, use the business phone number ID as `identity_id` and the sender�
 
 Checkfu verifies the business number with the Vault credential when you create the binding. A signed individual text message must match both the configured business number and recipient before it enters the Session. The reply uses the same signed conversation and the scoped Vault credential. WhatsApp accepts free-form replies in the customer-service window after an opted-in recipient messages the business. [Webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) · [Business-scoped IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) · [Customer-service window](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows)
 
+### Bind a checked SMS conversation
+
+For a catalog channel that uses a credentialed message lookup, set `identity_id`
+to the provider account, `recipient` to the receiving number, and `space` to the
+one sender's number. Use international E.164 format for both numbers. Omit the
+application and team fields.
+
+Use `POST /v1/inbound_channels` or send the same JSON on standard input to
+`checkfu inbound-channels create`. The Vault credential must be scoped to the
+account's phone-number and message APIs. Checkfu verifies that the account owns
+the receiving number and that it supports SMS. The signing secret is the
+provider's callback verification key.
+
+Configure the provider to send form POSTs to the exact returned `receiver_url`.
+The callback locates a message. Checkfu reads the message through the Vault
+before sending its content to the agent. A retry of the same message can reuse
+the existing delivery. Checkfu replies from the checked receiving number to the
+selected sender.
+
 ### Bind a shared comment thread
 
 Choose a catalog channel with a shared conversation check. Save a credential in a Checkfu Vault that can read the conversation and create comments there. Its destination scope must cover the catalog’s check and reply endpoints.
