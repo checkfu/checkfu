@@ -204,6 +204,107 @@ describe("Retained SQLite webhook deliveries", () => {
 		}).pipe(Effect.provide(CryptoLive)),
 	)
 
+	it.effect("verifies the original import even after the completed delivery is pruned", () =>
+		Effect.gen(function* () {
+			const { db, read, add } = retainedQueue()
+			yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
+			const webhookId = WebhookId.make("whe_import_receipt")
+			const deliveryId = WebhookDeliveryId.make("wdel_import_receipt")
+			const storage = makeMemoryObjectStorage()
+			const engine = makeWebhookDeliveryEngine(webhookId, storage)
+			add(deliveryId, "receipt-key", null)
+			const deliveries = [...read().deliveries]
+			const [row] = deliveries
+			if (typeof row !== "object" || row === null) {
+				throw new Error("Expected a retained row")
+			}
+			expect((yield* Effect.exit(engine.verifyRetainedImport(deliveries)))._tag).toBe("Failure")
+			expect(yield* engine.importRetained(deliveries, () => Effect.void)).toBe(1)
+			const receipt = yield* engine.verifyRetainedImport(deliveries)
+			expect(receipt).toEqual([{ deliveryId, digest: expect.stringMatching(/^[a-f0-9]{64}$/u) }])
+			const reopened = makeWebhookDeliveryEngine(webhookId, storage)
+			yield* reopened.prune(T0 + WEBHOOK_RETENTION_MS + 1)
+			expect(yield* reopened.getDelivery(deliveryId)).toBeNull()
+			expect(yield* reopened.verifyRetainedImport(deliveries)).toEqual(receipt)
+			expect(
+				(yield* Effect.exit(reopened.verifyRetainedImport([{ ...row, payload_json: "{}" }])))._tag,
+			).toBe("Failure")
+			expect(yield* reopened.importRetained(deliveries, () => Effect.void)).toBe(0)
+			expect(yield* reopened.getDelivery(deliveryId)).toBeNull()
+		}),
+	)
+
+	it.effect(
+		"keeps retained deliveries held across restart and refuses a changed endpoint definition",
+		() =>
+			Effect.gen(function* () {
+				const { db, read, add } = retainedQueue()
+				yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
+				yield* TestClock.setTime(T0)
+				const webhookId = WebhookId.make("whe_retained_hold")
+				const retainedId = WebhookDeliveryId.make("wdel_retained_hold")
+				const precedingId = WebhookDeliveryId.make("wdel_preceding_format")
+				const storage = makeMemoryObjectStorage()
+				add(retainedId, "guarded", T0)
+				add(precedingId, "without-revision", T0)
+				const rows = Array.from(read().deliveries, (row) =>
+					typeof row === "object" &&
+					row !== null &&
+					"delivery_id" in row &&
+					row.delivery_id === retainedId
+						? { ...row, retained_definition_revision: 1 }
+						: row,
+				)
+				const queue = makeWebhookDeliveryEngine(webhookId, storage)
+				const alarms: Array<number | null> = []
+				const arm = (at: number | null) => Effect.sync(() => void alarms.push(at))
+				expect(yield* queue.importRetained(rows, arm, true)).toBe(2)
+				expect(alarms).toEqual([null])
+				const reopened = makeWebhookDeliveryEngine(webhookId, storage)
+				const endpoint = activeEndpoint({
+					definition_revision: 2,
+					url: "https://new.example.com/events",
+				})
+				const requests: Array<WebhookHttpRequest> = []
+				const deps = {
+					readEndpoint: Effect.succeed(endpoint),
+					recordOutcome: () => Effect.succeed(endpoint),
+					mac: yield* Mac.Mac,
+					masterKey: makeWebhookMasterKey("retained-hold-fixture"),
+					sender: {
+						send: (request: WebhookHttpRequest) =>
+							Effect.sync(() => {
+								requests.push(request)
+								return { kind: "response", status: 204 } as const
+							}),
+					},
+				}
+				expect(yield* reopened.drainDue(deps)).toMatchObject({ processed: 0, nextAlarmAt: null })
+				expect(requests).toEqual([])
+				expect((yield* reopened.getDelivery(retainedId))?.next_attempt_at).toBe(T0)
+				expect(
+					(yield* Effect.exit(reopened.activateRetained(() => Effect.die("lost arm"))))._tag,
+				).toBe("Failure")
+				expect(yield* reopened.nextAlarmAt).toBeNull()
+				yield* reopened.activateRetained(arm)
+				yield* reopened.activateRetained(arm)
+				expect(alarms).toEqual([null, T0, T0])
+				expect(yield* reopened.importRetained(rows, arm, true)).toBe(0)
+				expect(yield* reopened.nextAlarmAt).toBe(T0)
+				yield* reopened.drainDue(deps)
+				expect(requests).toHaveLength(1)
+				expect(yield* reopened.getDelivery(retainedId)).toMatchObject({
+					status: "skipped",
+					attempt_count: 2,
+					last_error: "Webhook endpoint definition changed since the delivery was retained.",
+				})
+				expect(yield* reopened.getDelivery(precedingId)).toMatchObject({
+					status: "succeeded",
+					attempt_count: 3,
+				})
+			}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it("rejects conflicting current history without committing any imported rows", () => {
 		const { db, read, add } = retainedQueue()
 		try {
@@ -262,6 +363,111 @@ describe("Retained SQLite webhook deliveries", () => {
 })
 
 describe("WebhookDeliveryEngine (object storage)", () => {
+	it.effect("preserves an existing signing secret alongside a native rotation", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const webhookId = WebhookId.make("whe_existing")
+			const { engine } = engineOver(webhookId)
+			const endpoint = activeEndpoint({
+				secret_revision: 2,
+				previous_secret_revision: 1,
+				previous_secret_salt: "existing-reference",
+				previous_secret_expires_at: T0 + 1000,
+			})
+			const legacySecret = `whsec_${btoa("fixture-recipient-key-0123456789")}`
+			const mac = yield* Mac.Mac
+			const masterKey = yield* makeWebhookMasterKey("native-test-key")
+			const nativeSecret = yield* deriveWebhookSigningSecret(mac, masterKey, {
+				webhookId,
+				secretRevision: 2,
+				secretSalt: endpoint.secret_salt,
+			})
+			const sent: Array<WebhookHttpRequest> = []
+			const queried: Array<{ workspace: string; id: string; revision: number; reference: string }> =
+				[]
+			const drain = engine.drainDue({
+				readEndpoint: Effect.succeed(endpoint),
+				recordOutcome: () => Effect.succeed(endpoint),
+				mac,
+				masterKey: Effect.succeed(masterKey),
+				resolveSecret: (input) =>
+					Effect.sync(() => {
+						queried.push({
+							workspace: input.workspaceId,
+							id: input.webhookId,
+							revision: input.secretRevision,
+							reference: input.secretSalt,
+						})
+						return input.secretSalt === "existing-reference" ? legacySecret : undefined
+					}),
+				sender: {
+					send: (request) =>
+						Effect.sync(() => {
+							sent.push(request)
+							return { kind: "response", status: 204 }
+						}),
+				},
+			})
+			const enqueue = (id: string, time: number) =>
+				engine.enqueue(
+					{
+						delivery_id: WebhookDeliveryId.make(`wdel_${id}`),
+						event_id: WebhookEventId.make(`evt_${id}`),
+						event_type: "session.status_idle",
+						dedupe_key: `evt_${id}`,
+						payload_json: JSON.stringify({
+							id: `evt_${id}`,
+							type: "session.status_idle",
+							data: {},
+						}),
+					},
+					time,
+				)
+			enqueue("during", T0)
+			yield* drain
+			yield* TestClock.setTime(T0 + 1000)
+			enqueue("after", T0 + 1000)
+			yield* drain
+
+			expect(sent).toHaveLength(2)
+			const verify = (request: WebhookHttpRequest, secret: string, time: number) =>
+				Effect.promise(() =>
+					verifyWebhookSignature(request.body, request.headers, {
+						secret,
+						nowSeconds: time / 1000,
+					}),
+				)
+			const [during, after] = sent
+			if (during === undefined || after === undefined) {
+				return yield* Effect.die("Expected two signed deliveries.")
+			}
+			expect(yield* verify(during, legacySecret, T0)).toBe(true)
+			expect(yield* verify(during, nativeSecret, T0)).toBe(true)
+			expect(yield* verify(after, legacySecret, T0 + 1000)).toBe(false)
+			expect(yield* verify(after, nativeSecret, T0 + 1000)).toBe(true)
+			expect(queried).toEqual([
+				{
+					workspace: endpoint.workspace_id,
+					id: webhookId,
+					revision: 2,
+					reference: endpoint.secret_salt,
+				},
+				{
+					workspace: endpoint.workspace_id,
+					id: webhookId,
+					revision: 1,
+					reference: endpoint.previous_secret_salt,
+				},
+				{
+					workspace: endpoint.workspace_id,
+					id: webhookId,
+					revision: 2,
+					reference: endpoint.secret_salt,
+				},
+			])
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.effect("does not restore a purged delivery when its receiver returns", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(T0)

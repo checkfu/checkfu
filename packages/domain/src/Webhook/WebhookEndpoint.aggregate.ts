@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -79,6 +79,28 @@ const CLEAR_HEALTH = {
 	consecutive_failures: 0,
 } as const
 
+function satisfiesEndpointInvariants(state: WebhookEndpointState): boolean {
+	return Object.values(WebhookEndpoint.definition.invariants ?? {}).every((check) => check(state))
+}
+
+const RetainedWebhookEndpointState = Schema.Struct({
+	...WebhookEndpointState.fields,
+	workspace_id: WorkspaceId,
+}).check(
+	Schema.makeFilter(
+		(state) =>
+			state.status !== "" &&
+			state.created_at <= state.updated_at &&
+			satisfiesEndpointInvariants(state),
+		{ message: "Invalid retained webhook endpoint state" },
+	),
+)
+
+/** An import-only snapshot of an endpoint retained from another webhook store. */
+export class WebhookEndpointRetained extends Domain.Event("webhook.retained", {
+	endpoint: RetainedWebhookEndpointState,
+}) {}
+
 export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 	id: WebhookId,
 	state: WebhookEndpointStateSnapshot,
@@ -111,6 +133,7 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 		DeleteWebhookEndpoint,
 		ClaimWebhookIdempotencyKey,
 	],
+	events: [WebhookEndpointRetained],
 	keyOf: (cmd) => cmd.webhook_id,
 	invariants: {
 		StatusIsKnown: (s) =>
@@ -603,6 +626,8 @@ export class WebhookEndpoint extends Domain.Aggregate("WebhookEndpoint", {
 		},
 	},
 	evolve: {
+		"webhook.retained": (state, event, envelope) =>
+			envelope.seq === 1 && state.status === "" ? event.endpoint : state,
 		"webhook.created": (state, e, envelope) =>
 			state.status === ""
 				? {

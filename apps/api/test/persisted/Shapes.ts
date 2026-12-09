@@ -29,7 +29,9 @@ import { Vaults } from "@checkfu/domain/Vaults.model"
 import { SessionHostCalls } from "../../src/Harness/SessionHostCalls.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
 import {
+	RetainedWebhookDeliveryReceipt,
 	RetainedWebhookQueueRestored,
+	RetainedWebhookQueuePhase,
 	StoredDelivery,
 	StoredHealthOutcome,
 } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
@@ -239,9 +241,19 @@ const HARNESS_CALLS: ReadonlyArray<PersistedShape> = Object.entries(SessionHostC
 
 const WEBHOOK_RECORDS: ReadonlyArray<PersistedShape> = [
 	{
+		id: "webhook-record:retained-delivery-receipt",
+		kind: "webhook-record",
+		schema: RetainedWebhookDeliveryReceipt,
+	},
+	{
 		id: "webhook-record:retained-sql-restored",
 		kind: "webhook-record",
 		schema: RetainedWebhookQueueRestored,
+	},
+	{
+		id: "webhook-record:retained-phase",
+		kind: "webhook-record",
+		schema: RetainedWebhookQueuePhase,
 	},
 	{
 		id: "webhook-record:delivery",

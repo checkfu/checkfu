@@ -13,7 +13,11 @@ import type {
 	WebhookHttpResult,
 	WebhookHttpSender,
 } from "./WebhookDeliveryEngine.ts"
-import { WebhookDeliveryStore, WebhookDispatchGuard } from "./WebhookDeliveryStore.ts"
+import {
+	WebhookAttemptSend,
+	WebhookDeliveryStore,
+	WebhookDispatchGuard,
+} from "./WebhookDeliveryStore.ts"
 import type {
 	EnqueueWebhookDeliveryInput,
 	WebhookDeliveryRecord,
@@ -74,6 +78,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 				return 0
 			}
 			const dispatchGuard = yield* WebhookDispatchGuard
+			const sendAttempt = yield* WebhookAttemptSend
 			const result = yield* entry.engine
 				.drainDue({
 					readEndpoint: webhooks.get(webhookId),
@@ -94,6 +99,8 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 						),
 					mac,
 					masterKey: masterKeyService.key,
+					resolveSecret: masterKeyService.resolveSecret,
+					sendAttempt,
 					sender: recordingSender,
 					canDispatch: (endpoint) => dispatchGuard(WorkspaceId.make(endpoint.workspace_id)),
 				})
