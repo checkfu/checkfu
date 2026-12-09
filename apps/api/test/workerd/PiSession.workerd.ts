@@ -564,9 +564,11 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(automaticEvents.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
 		const refused = automaticEvents.find((event) => event.type === "agent.tool_result")
 		expect(refused?.is_error).toBe(true)
-		expect(refused?.content?.some((part) => part.text?.includes("started by an automation"))).toBe(
-			true,
-		)
+		expect(
+			refused?.content?.some((part) =>
+				part.text?.includes("needs a result from the owner and the Session is unattended"),
+			),
+		).toBe(true)
 
 		const attended = await createResource<SessionResource>("/v1/sessions", {
 			agent: agent.id,

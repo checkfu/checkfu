@@ -369,7 +369,7 @@ it.skipIf(!required && !chrome)(
 										content: expect.arrayContaining([
 											expect.objectContaining({
 												text: expect.stringContaining(
-													"create_issue needs a person's approval. This session was started by an automation.",
+													"This tool needs a person's approval and the Session is unattended.",
 												),
 											}),
 										]),
