@@ -226,6 +226,8 @@ const accountSource = defineService({
 					account_check: true,
 					account_input: "tenant",
 					response_account: "tenant",
+					response_callback_url: "url",
+					response_events: "events",
 					inputs: [{ id: "tenant", label: "Tenant" }],
 					body: { url: "{events_url}", events: "{types}" },
 					id: "{id}",
@@ -246,6 +248,8 @@ type Fault =
 	| "replace before delete"
 	| "revoke before write"
 	| "wrong create receipt"
+	| "wrong callback receipt"
+	| "wrong event receipt"
 const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Response) {
 	const db = yield* Effect.acquireRelease(Effect.sync(makeCustodyDatabase), (db) =>
 		Effect.sync(db.close),
@@ -281,6 +285,8 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 				id: "hook-1",
 				secret: "fixture-signing-secret",
 				tenant: fault === "wrong create receipt" ? "tenant-b" : "tenant-a",
+				url: fault === "wrong callback receipt" ? "https://wrong.example.com/incoming" : callback,
+				events: fault === "wrong event receipt" ? ["extra"] : accountInput.events,
 			},
 			{ status: 201 },
 		)
@@ -404,6 +410,8 @@ describe("credential-selected subscription accounts", () => {
 		{ fault: "rotate before write", status: "uncertain", methods: ["GET"] },
 		{ fault: "revoke before write", status: "uncertain", methods: ["GET"] },
 		{ fault: "wrong create receipt", status: "uncertain", methods: ["GET", "POST"] },
+		{ fault: "wrong callback receipt", status: "uncertain", methods: ["GET", "POST"] },
+		{ fault: "wrong event receipt", status: "uncertain", methods: ["GET", "POST"] },
 	] as const) {
 		it.effect(fault, () =>
 			Effect.gen(function* () {
