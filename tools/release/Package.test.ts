@@ -13,6 +13,10 @@ import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
+import {
+	AutomationHttpNetwork,
+	makeAutomationHttp,
+} from "../../apps/api/src/Workflow/AutomationHttp.ts"
 import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
 import {
 	alternateRuntime,
@@ -25,6 +29,7 @@ import {
 	makeRuntimeSelectionTestServer,
 	makeTestServer,
 	TEST_API_KEY,
+	WorkflowHttpInTest,
 } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
@@ -1729,6 +1734,7 @@ it(
 			'checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2',
 		)
 		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
+		const workflowRequests: Array<string> = []
 		let trackDashboard = false
 		let directStreamsOpened = 0
 		let directStreamsClosed = 0
@@ -1997,8 +2003,23 @@ it(
 					Effect.sync(makeProviderCredentialTestStore),
 					({ close }) => Effect.sync(close),
 				)
+				const workflowHttp = yield* makeAutomationHttp().pipe(
+					Effect.provideService(AutomationHttpNetwork, async (input, init) => {
+						const request = new Request(input, init)
+						const url = new URL(request.url)
+						expect(url.origin).toBe("https://publisher.example.com")
+						workflowRequests.push(`${request.method} ${url.pathname}`)
+						if (request.method === "POST") {
+							return Response.json({ id: "article-42" })
+						}
+						return workflowRequests.length === 2
+							? new Response(null, { status: 503 })
+							: Response.json({ state: "Published" })
+					}),
+				)
 				return yield* makeTestServer.pipe(
 					Effect.provideService(ProviderCredentialRegistry, registry),
+					Effect.provideService(WorkflowHttpInTest, workflowHttp),
 				)
 			}).pipe(
 				Effect.provideService(JudgmentNetworkInTest, async () =>
@@ -2011,5 +2032,10 @@ it(
 		)
 		expect(directStreamsOpened).toBe(1)
 		expect(directStreamsClosed).toBe(1)
+		expect(workflowRequests).toEqual([
+			"POST /articles",
+			"GET /articles/article-42",
+			"GET /articles/article-42",
+		])
 	},
 )
