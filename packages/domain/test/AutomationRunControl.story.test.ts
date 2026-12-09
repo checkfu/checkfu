@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
-import { Workflow, WorkflowEngine } from "effect/workflow"
+import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import {
 	finishRunStep,
@@ -574,6 +574,42 @@ it.effect("retries the inherited step read before starting an inline branch", ()
 		yield* TestClock.adjust("1 minute")
 		expect(yield* Fiber.join(result)).toBe("parent output")
 		expect(reads).toBe(2)
+	}).pipe(Effect.scoped),
+)
+
+it.effect("cancels an inline branch before its next progress read", () =>
+	Effect.gen(function* () {
+		const firstRead = yield* Deferred.make<void>()
+		const cancelled = DurableDeferred.make("cancel-inline-branch", { success: Schema.Void })
+		const workflow = Workflow.make("CancelInlineWorkflowHistoryRead", {
+			payload: {},
+			success: Schema.String,
+			idempotencyKey: () => run.id,
+		})
+		const branch = DurableDeferred.raceAll({
+			name: "inline-branch-outcome",
+			success: Schema.String,
+			error: Schema.Never,
+			effects: [
+				readInlineWorkflowPrefix(
+					Deferred.succeed(firstRead, undefined).pipe(
+						Effect.andThen(new Domain.WaitTimeout({ view: "AutomationRunProgress", key: run.id })),
+					),
+				),
+				DurableDeferred.await(cancelled).pipe(Effect.as("cancelled")),
+			],
+		})
+		yield* Effect.gen(function* () {
+			const executionId = yield* workflow.execute({}, { discard: true })
+			yield* Deferred.await(firstRead)
+			const token = DurableDeferred.tokenFromExecutionId(cancelled, { workflow, executionId })
+			yield* DurableDeferred.succeed(cancelled, { token, value: undefined })
+			expect(yield* workflow.execute({})).toBe("cancelled")
+		}).pipe(
+			Effect.provide(
+				workflow.toLayer(() => branch).pipe(Layer.provideMerge(WorkflowEngine.layerMemory)),
+			),
+		)
 	}).pipe(Effect.scoped),
 )
 

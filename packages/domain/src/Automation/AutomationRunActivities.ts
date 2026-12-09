@@ -1,9 +1,10 @@
 import type { SessionId } from "@checkfu/sdk/Schemas"
 import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import { Activity, DurableDeferred } from "effect/workflow"
+import { Activity, DurableClock, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
@@ -54,6 +55,8 @@ export const readInlineWorkflowPrefix = <A, R>(
 ) =>
 	read.pipe(
 		Activity.retry({ name: "read-inline-workflow-prefix", schedule: runProgressRetrySchedule }),
+		// Parking the read lets cancellation wake it before the next retry.
+		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
 		Effect.orDie,
 	)
 
