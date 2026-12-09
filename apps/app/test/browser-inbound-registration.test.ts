@@ -1,4 +1,11 @@
 import assert from "node:assert/strict"
+import { catalog } from "@checkfu/integrations/catalog"
+import {
+	subscribeRequest,
+	subscriptionAccountRequest,
+	subscriptionSetup,
+} from "@checkfu/integrations/subscriptions"
+import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { expect, it } from "vitest"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -9,6 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 it.skipIf(!required && !chrome).each([
 	{ label: "the GitHub repository", kind: "github" },
 	{ label: "the signed Typeform form", kind: "typeform" },
+	{ label: "a credential-selected account", kind: "credential-account" },
 ] as const)(
 	"registers $label with a scoped Vault key and reports uncertain vendor cleanup",
 	{ timeout: 90_000, tags: ["acceptance"] },
@@ -20,19 +28,54 @@ it.skipIf(!required && !chrome).each([
 		const credentialId = "vcrd_000000000000000000000041"
 		const outsideId = "vcrd_000000000000000000000042"
 		const stamp = "2026-12-01T00:00:00.000Z"
-		const isCatalog = kind === "typeform"
+		const checkedAccount = kind === "credential-account"
+		const isCatalog = kind !== "github"
+		const source = checkedAccount
+			? catalog.find(({ id }) => subscriptionSetup(id)?.requiresAccountCheck === true)?.id
+			: kind
+		assert.ok(source)
+		const setup = subscriptionSetup(source)
+		assert.ok(setup)
+		const { accountInput } = setup
+		const example = checkedAccount
+			? (
+					(await import(`@checkfu/integrations/services/${source}`)).default as ServiceDefinition
+				).reference.surfaces.api?.check?.examples?.find(
+					({ credential }) => credential === setup.credential,
+				)
+			: undefined
+		const account = checkedAccount ? example?.response.account : "form-fixture"
+		const event = checkedAccount ? setup.events[0] : kind === "github" ? "issues" : "form_response"
+		assert.ok(event)
+		const settings = example?.settings ?? {}
 		const inputs = isCatalog
-			? { form_id: "form-fixture" }
+			? { [accountInput ?? "form_id"]: account ?? "" }
 			: { owner: "fixture", repo: "event-routing" }
-		const [target, outside] = isCatalog
-			? [
-					"https://api.typeform.com/forms/form-fixture/webhooks/",
-					"https://api.typeform.com/forms/another/webhooks/",
-				]
-			: [
-					"https://api.github.com/repos/fixture/event-routing/hooks",
-					"https://api.github.com/repos/fixture/another/hooks",
-				]
+		const [target, outside] = checkedAccount
+			? (() => {
+					const preflight = subscriptionAccountRequest(source, { inputs, settings })
+					assert.ok(preflight)
+					const { request } = subscribeRequest(
+						source,
+						{
+							url: "https://example.com/fixture",
+							events: [event],
+							inputs,
+							settings,
+						},
+						preflight.expectedAccount,
+					)
+					return [new URL(preflight.request.url).origin, request.url]
+				})()
+			: isCatalog
+				? [
+						"https://api.typeform.com/forms/form-fixture/webhooks/",
+						"https://api.typeform.com/forms/another/webhooks/",
+					]
+				: [
+						"https://api.github.com/repos/fixture/event-routing/hooks",
+						"https://api.github.com/repos/fixture/another/hooks",
+					]
 		const endpoint = {
 			id,
 			path: `/v1/incoming/${id}`,
@@ -40,9 +83,9 @@ it.skipIf(!required && !chrome).each([
 			...(isCatalog
 				? {
 						type: "webhook",
-						catalog_source: "typeform",
-						event: "form_response",
-						source_account: "form-fixture",
+						catalog_source: source,
+						event,
+						source_account: account,
 						needs_signing_secret: true,
 					}
 				: { type: "github", event: "issues.opened", source_account: "42" }),
@@ -74,9 +117,9 @@ it.skipIf(!required && !chrome).each([
 				expect(path).toBe(bindingPath + "/subscription")
 				expect(await request.json()).toEqual({
 					credential: { vault_id: vaultId, credential_id: credentialId },
-					events: [isCatalog ? "form_response" : "issues"],
+					events: [event],
 					inputs,
-					settings: {},
+					settings,
 				})
 				registered = true
 				calls++
@@ -160,15 +203,18 @@ it.skipIf(!required && !chrome).each([
 						expect(
 							await evaluate(
 								`(() => {
-									const field = document.getElementById(${JSON.stringify(id + "-inputs-form_id")})
+									const field = document.getElementById(${JSON.stringify(id + "-inputs-" + accountInput)})
 									const tag = document.getElementById(${JSON.stringify(id + "-inputs-tag")})
 									return [field?.value, field?.readOnly, tag === null]
 								})()`,
 							),
-						).toEqual(["form-fixture", true, true])
+						).toEqual([account, true, true])
 					} else {
 						await set("inputs-owner", "fixture", "input")
 						await set("inputs-repo", "event-routing", "input")
+					}
+					for (const [key, value] of Object.entries(settings)) {
+						await set("settings-" + key, value, "input")
 					}
 					await set("register-vault", vaultId)
 					await set("register-credential", credentialId)

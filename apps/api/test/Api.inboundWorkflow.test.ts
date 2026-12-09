@@ -465,6 +465,7 @@ it(
 			const operations = makeInboundSubscription({
 				hasCredential: (_, credential) =>
 					Effect.succeed(credential.credential_id === "vcrd_111111111111111111111111"),
+				authorization: () => Effect.die("An unscoped subscription should use one request."),
 				send: (_, _id, request) =>
 					Effect.gen(function* () {
 						sent.push(request)
