@@ -4,12 +4,28 @@ import { expect, it } from "vitest"
 import { parse } from "yaml"
 import { groupNames, groups } from "./Journeys.ts"
 
+const TimeoutMinutes = Schema.Int.check(Schema.isGreaterThan(0))
+
 const Ci = Schema.Struct({
 	jobs: Schema.Struct({
 		"workerd-tests": Schema.Struct({
 			strategy: Schema.Struct({
-				matrix: Schema.Struct({ leg: Schema.Array(Schema.Struct({ group: Schema.String })) }),
+				matrix: Schema.Struct({
+					leg: Schema.Array(
+						Schema.Struct({
+							group: Schema.String,
+							timeout: Schema.optionalKey(TimeoutMinutes),
+							jobTimeout: Schema.optionalKey(TimeoutMinutes),
+						}),
+					),
+				}),
 			}),
+			steps: Schema.Array(
+				Schema.Struct({
+					run: Schema.optionalKey(Schema.String),
+					"timeout-minutes": Schema.optionalKey(Schema.String),
+				}),
+			),
 		}),
 		journeys: Schema.Struct({
 			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
@@ -21,6 +37,23 @@ const Candidate = Schema.Struct({
 	on: Schema.Struct({
 		workflow_dispatch: Schema.Struct({
 			inputs: Schema.Struct({ group: Schema.Struct({ options: Schema.Array(Schema.String) }) }),
+		}),
+	}),
+	jobs: Schema.Struct({
+		packages: Schema.Struct({
+			env: Schema.Struct({
+				WORKERD_JOURNEY_BUDGETS: Schema.optionalKey(
+					Schema.fromJsonString(
+						Schema.Record(
+							Schema.String,
+							Schema.Struct({
+								journeyTimeout: TimeoutMinutes,
+								jobTimeout: Schema.optionalKey(TimeoutMinutes),
+							}),
+						),
+					),
+				),
+			}),
 		}),
 	}),
 })
@@ -46,6 +79,25 @@ it("offers every group when verifying a candidate by hand", () => {
 	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
 		.options
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
+})
+
+it("gives candidate Automation journeys at least the time they get on main", () => {
+	const main = workflow("ci.yml", Ci).jobs["workerd-tests"]
+	const budgets = workflow("verify-candidate.yml", Candidate).jobs.packages.env
+		.WORKERD_JOURNEY_BUDGETS
+	const defaultStep = main.steps.find(({ run }) => run?.includes("bun run verify"))
+	const defaultTimeout = Number(defaultStep?.["timeout-minutes"]?.match(/\|\| (\d+)/u)?.[1])
+	for (const group of ["project", "workflow-workerd", "workflow-restarts"]) {
+		const mainLeg = main.strategy.matrix.leg.find((leg) => leg.group === group)
+		const candidateLeg = budgets?.[group]
+		expect(mainLeg, group).toBeDefined()
+		expect(candidateLeg?.journeyTimeout ?? 0, group).toBeGreaterThanOrEqual(
+			mainLeg?.timeout ?? defaultTimeout,
+		)
+		if (mainLeg?.jobTimeout !== undefined) {
+			expect(candidateLeg?.jobTimeout ?? 0, group).toBeGreaterThanOrEqual(mainLeg.jobTimeout)
+		}
+	}
 })
 
 // The coding groups share files and select different tests from them by tag.
