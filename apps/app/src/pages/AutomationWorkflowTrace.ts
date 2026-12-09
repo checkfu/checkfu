@@ -231,7 +231,11 @@ export function automationTrace<M>(
 								h.summary.children("Branch outcomes"),
 								h.ul.children(
 									Object.entries(step.branch_exits).map(([branch, exit]) =>
-										h.li.key(branch).children(`${branch} · ${exit}`),
+										h.li
+											.key(branch)
+											.children(
+												`${branch} · ${exit}${step.reused_branches?.includes(branch) === true ? " (reused)" : ""}`,
+											),
 									),
 								),
 							),

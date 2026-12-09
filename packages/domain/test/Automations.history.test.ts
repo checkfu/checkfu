@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import { Automation, AutomationStateSnapshot } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
+import { decodeRecordedSteps } from "../src/Automation/AutomationRunLifecycle.command.ts"
 import {
 	AUTOMATION_FIRING_WINDOW_MS,
 	automationFiringLimit,
@@ -15,6 +16,7 @@ import {
 import { AutomationCreated } from "../src/Automation/CreateAutomation.command.ts"
 import { AutomationRunFailed } from "../src/Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationRunStarted } from "../src/Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationFired } from "../src/Automation/RunAutomation.command.ts"
 import { AutomationUpdated } from "../src/Automation/UpdateAutomation.command.ts"
 
 const createdBeforeDescriptions = {
@@ -31,6 +33,27 @@ const createdBeforeDescriptions = {
 }
 
 describe("automation event decoding", () => {
+	it("reads root-only recovery firings and join steps written before branch recovery", () => {
+		const firing = {
+			_tag: "automation.fired",
+			run: 8,
+			trigger: "manual",
+			scheduled_at: null,
+			session_id: "sess_legacy_recovery",
+			recovery: { from: 6, position: 2, node: "fetch", revision: 1 },
+		}
+		expect(Schema.decodeUnknownSync(AutomationFired)(firing).recovery).toEqual(firing.recovery)
+
+		const step = {
+			node: "join",
+			type: "parallel",
+			exit: "out",
+			branch_exits: { first: "out", second: "out" },
+			output: { first: { status: "succeeded", result: "ready" }, second: { status: "skipped" } },
+		}
+		expect(decodeRecordedSteps([JSON.stringify(step)])).toEqual([step])
+	})
+
 	it("reads both older pins and explicitly absent defaults in a creation", () => {
 		const decode = Schema.decodeUnknownSync(AutomationCreated)
 		expect(() => decode(createdBeforeDescriptions)).toThrow()

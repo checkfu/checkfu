@@ -2381,7 +2381,7 @@ const automationRunsRecoverCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsRecoverCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+		"Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
 	),
 )
 

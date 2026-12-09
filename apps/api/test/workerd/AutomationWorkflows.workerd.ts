@@ -221,6 +221,85 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"retains and erases the completed sibling result of a failed join",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const report = "inventory".repeat(400)
+			const id = await createWorkflow(
+				{
+					name: "Retain the available inventory when a check fails",
+					start: "checks",
+					nodes: {
+						checks: {
+							type: "parallel",
+							branches: {
+								availability: { type: "inline", start: "available" },
+								freshness: { type: "inline", start: "refresh" },
+							},
+							then: { out: "done", error: null },
+						},
+						available: { type: "end", result: report },
+						refresh: {
+							type: "code",
+							script: "throw new Error('Could not refresh the inventory')",
+							then: { out: null, error: null },
+						},
+						done: { type: "end", result: "Checks completed" },
+					},
+				},
+				signal,
+			)
+			const firing = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(firing.status).toBe(201)
+			const path = `/v1/automation_runs/${firing.body.id}`
+			const joined = { availability: { status: "succeeded", result: report } }
+			const serialized = JSON.stringify(joined)
+			const sha256 = sha256Hex(serialized)
+			await expect
+				.poll(() => apiJson<typeof AutomationRunResource.Encoded>(path, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "failed",
+						steps: [
+							{
+								node: "checks",
+								exit: "error",
+								error: { type: "code_failed" },
+								branch_exits: { availability: "out", freshness: "error" },
+								stored_output: { size_bytes: serialized.length, sha256 },
+							},
+						],
+					},
+				})
+			const output = `${path}/steps/1/output`
+			const physical = () =>
+				localR2(
+					worker().baseUrl,
+					"GET",
+					artifactBucketName(worker().stage, "AutomationWorkflowFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${id}/${firing.body.id}/${sha256}`,
+				)
+			expect(await apiJson(output, { signal })).toMatchObject({
+				status: 200,
+				body: { output: joined },
+			})
+			expect((await physical()).status).toBe(200)
+			expect(await apiJson(`${path}/delivery`, { method: "DELETE", signal })).toMatchObject({
+				status: 200,
+				body: { deleted: true },
+			})
+			expect((await apiJson(output, { signal })).status).toBe(404)
+			expect((await physical()).status).toBe(404)
+		},
+	)
+
+	it(
 		"keeps an open run on its published revision while the next run uses the newly published draft",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {

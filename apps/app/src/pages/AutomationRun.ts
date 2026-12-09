@@ -611,7 +611,7 @@ export const AutomationRun = Html.component({
 														key: run.id,
 														props: {
 															runId: run.id,
-															node: run.recoverable_step.node,
+															node: run.recoverable_step.branch?.node ?? run.recoverable_step.node,
 															available: !h.queries.run.waiting && problem === undefined,
 														},
 														onEmit: { Queued: ({ run }) => go(runHref(run)) },
@@ -723,7 +723,9 @@ export const AutomationRun = Html.component({
 										? []
 										: Description(h, "Recovered from", [
 												link(runHref(run.recovered_from.run), `Run ${run.recovered_from.run}`),
-												`, step ${run.recovered_from.position} (${run.recovered_from.node})`,
+												run.recovered_from.branch === undefined
+													? `, step ${run.recovered_from.position} (${run.recovered_from.node})`
+													: `, branch step ${run.recovered_from.branch.position} (${run.recovered_from.branch.node})`,
 											])),
 									...(run.automation_revision === undefined
 										? []

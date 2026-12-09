@@ -34,12 +34,16 @@ import {
 const WORKER_RESTART_TIMEOUT = 540_000
 const runPath = (runId: string) => `/v1/automation_runs/${runId}`
 
-it(
-	"recovers from a failed read into parallel paths without repeating its earlier write",
+it.for([
+	{ scope: "before a fork", inline: false },
+	{ scope: "inside a fork", inline: true },
+])(
+	"recovers a failed read $scope across restart without repeating settled writes",
 	{ timeout: WORKER_RESTART_TIMEOUT, tags: ["acceptance"] },
-	async ({ signal }) => {
+	async ({ inline }, { signal }) => {
 		const origin = "https://workflows.example.com"
 		const token = crypto.randomUUID()
+		const markedArticle = { id: "published-article", notes: "verified".repeat(512) }
 		const sent: Array<string> = []
 		let reads = 0
 		const upstream = createServer((request, response) => {
@@ -69,6 +73,8 @@ it(
 					return json(200, { status: "ready" })
 				case "POST /receipt":
 					return json(201, { accepted: true })
+				case "POST /mark":
+					return json(201, markedArticle)
 				default:
 					return json(404, { message: "Unexpected request." })
 			}
@@ -120,7 +126,7 @@ it(
 						method: "POST",
 						url: origin + "/publish",
 						credential: auth,
-						then: { out: "check", error: null },
+						then: { out: inline ? "verify" : "check", error: null },
 					},
 					check: {
 						type: "http",
@@ -128,17 +134,33 @@ it(
 						url: origin + "/check/{{nodes.publish.output.body.id}}",
 						credential: auth,
 						retry: { max_attempts: 3, backoff_seconds: 5 },
-						then: { out: "verify", error: null },
+						then: { out: inline ? "approval" : "verify", error: null },
 					},
 					verify: {
 						type: "parallel",
 						branches: {
-							original: { type: "inline", start: "article" },
-							fresh: { type: "inline", start: "approval" },
+							original: { type: "inline", start: inline ? "mark" : "article" },
+							fresh: { type: "inline", start: inline ? "check" : "approval" },
 						},
 						then: { out: "receipt", error: null },
 					},
-					article: { type: "end", result: "{{nodes.publish.output.body.id}}" },
+					article: {
+						type: "end",
+						result: inline
+							? "{{nodes.mark.output.body.notes}}"
+							: "{{nodes.publish.output.body.id}}",
+					},
+					...(inline
+						? {
+								mark: {
+									type: "http",
+									method: "POST",
+									url: origin + "/mark",
+									credential: auth,
+									then: { out: "article", error: null },
+								},
+							}
+						: {}),
 					approval: { type: "end", result: "{{nodes.check.output.body.status}}" },
 					receipt: {
 						type: "http",
@@ -173,11 +195,32 @@ it(
 					signal,
 				)
 			const failed = await ready(initial.body.id, "failed")
+			const point = inline
+				? { node: "verify", position: 2, branch: { node: "check", position: 1 } }
+				: { node: "check", position: 2 }
 			expect(failed).toMatchObject({
-				recoverable_step: { node: "check", position: 2 },
-				steps: [{ node: "publish" }, { node: "check", exit: "error" }],
+				recoverable_step: point,
+				steps: [{ node: "publish" }, { node: point.node, exit: "error" }],
 			})
 			expect(failed.steps?.[0]?.stored_output?.sha256).toMatch(/^[a-f0-9]{64}$/u)
+			const siblingReceipt = { original: { status: "succeeded", result: markedArticle.notes } }
+			const siblingHash = sha256Hex(JSON.stringify(siblingReceipt))
+			const siblingOutput = `${source}/steps/2/output`
+			const readSiblingObject = (stage: string) =>
+				localR2(
+					worker?.baseUrl ?? "",
+					"GET",
+					artifactBucketName(stage, "CatalogPollingFixture"),
+					`workflow-output/default/${DEFAULT_WORKSPACE_ID}/${automation.id}/${initial.body.id}/${siblingHash}`,
+				)
+			if (inline) {
+				expect(failed.steps?.[1]?.stored_output?.sha256).toBe(siblingHash)
+				expect(await api.apiJson(siblingOutput, { signal })).toMatchObject({
+					status: 200,
+					body: { output: siblingReceipt },
+				})
+				expect((await readSiblingObject(worker.stage)).status).toBe(200)
+			}
 			expect(
 				(
 					await api.apiJson(path, {
@@ -206,30 +249,38 @@ it(
 			worker = await start(stage)
 			expect(await ready(recovery.body.id, "succeeded")).toMatchObject({
 				automation_revision: 1,
-				recovered_from: { run_id: initial.body.id, node: "check", position: 2 },
-				result: "Original story is ready (published-article)",
+				recovered_from: { run_id: initial.body.id, ...point },
+				result: `Original story is ready (${inline ? markedArticle.notes : "published-article"})`,
 				steps: [
-					{ node: "check", exit: "out" },
+					...(inline ? [] : [{ node: "check", exit: "out" }]),
 					{
 						node: "verify",
 						exit: "out",
 						branch_exits: { original: "out", fresh: "out" },
+						...(inline ? { reused_branches: ["original"] } : {}),
 					},
 					{ node: "receipt", exit: "out" },
 					{ node: "done" },
 				],
 			})
-			expect(sent).toEqual([
+			expect(sent.filter((call) => call.startsWith("POST"))).toEqual([
 				"POST /publish",
-				"GET /check/published-article",
-				"GET /check/published-article",
-				"GET /check/published-article",
+				...(inline ? ["POST /mark"] : []),
 				"POST /receipt",
 			])
+			expect(sent.filter((call) => call.startsWith("GET"))).toEqual(
+				Array.from({ length: 3 }, () => "GET /check/published-article"),
+			)
+			expect(sent[0]).toBe("POST /publish")
+			expect(sent.at(-1)).toBe("POST /receipt")
 			expect(await api.apiJson(source + "/delivery", { method: "DELETE", signal })).toMatchObject({
 				status: 200,
 				body: { deleted: true },
 			})
+			if (inline) {
+				expect((await api.apiJson(siblingOutput, { signal })).status).toBe(404)
+				expect((await readSiblingObject(stage)).status).toBe(404)
+			}
 		} finally {
 			await worker?.stop()
 			upstream.closeAllConnections()

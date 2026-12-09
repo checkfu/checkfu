@@ -22,7 +22,7 @@ import {
 	AutomationFired,
 	AutomationFiringLimitReached,
 	AutomationReplayDeliveryChanged,
-	AutomationRunRecovery,
+	AutomationRootRecovery,
 } from "./RunAutomation.command.ts"
 
 export class AutomationRecoveryUnavailable extends Domain.Rejection(
@@ -41,7 +41,7 @@ export class RecoverFailedAutomationRun extends Domain.Command("RecoverFailedAut
 	input: {
 		automation_id: AutomationId,
 		workspace_id: WorkspaceId,
-		recovery: AutomationRunRecovery,
+		recovery: AutomationRootRecovery,
 		expected_delivery_erasure_revision: NonNegativeInt,
 	},
 	events: [AutomationFired, AutomationRunRecoveryQueued],
@@ -65,7 +65,11 @@ export class RecoverFailedAutomationRunDecision extends Domain.Decision(
 		},
 		keyOf: ({ automation_id, recovery }) => {
 			const source = automationRunId(automation_id, recovery.from)
-			return { automation: automation_id, source, delivery: source }
+			return {
+				automation: automation_id,
+				source,
+				delivery: source,
+			}
 		},
 		decide: ({ automation, source, delivery }, command, context) => {
 			const { automation_id, workspace_id, recovery, expected_delivery_erasure_revision } = command

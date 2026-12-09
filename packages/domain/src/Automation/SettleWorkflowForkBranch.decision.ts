@@ -10,6 +10,8 @@ import {
 
 export const workflowForkBranchId = (forkId: string, branch: number) => `${forkId}/${branch}`
 
+export const workflowForkId = (runId: string, position: number) => `${runId}/parallel/${position}`
+
 export class SettleWorkflowForkBranch extends Domain.Command("SettleWorkflowForkBranch", {
 	input: {
 		fork_id: Schema.String,
