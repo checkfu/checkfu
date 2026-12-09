@@ -1761,3 +1761,183 @@ it(
 		}
 	},
 )
+
+it("acknowledges a signed provisioning probe without accepting deliveries before the receipt", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("The end-only fixture must not call a model.")),
+	)
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const creating = yield* Deferred.make<string>()
+		const settle = yield* Deferred.make<void>()
+		const opening = yield* Deferred.make<void>()
+		const resume = yield* Deferred.make<void>()
+		let pauseKeyRead = false
+		const credential = {
+			vault_id: "vlt_111111111111111111111111",
+			credential_id: "vcrd_111111111111111111111111",
+		}
+		const providerId = "e9ed20fd-d45f-4aad-8a00-a19bfba0083e"
+		const calls: Array<string> = []
+		const operations = makeInboundSubscription({
+			authorization: () => Effect.succeed("fixture-provisioning-revision"),
+			hasCredential: (_, candidate) =>
+				Effect.succeed(candidate.credential_id === credential.credential_id),
+			send: (_, __, request) =>
+				Effect.gen(function* () {
+					calls.push(new URL(request.url).pathname)
+					const body = JSON.parse(request.body ?? "{}")
+					if (calls.length === 1) {
+						expect(body.webhookType).toBe("candidateStageChange")
+						expect(body.secretToken).toEqual(expect.any(String))
+						yield* Deferred.succeed(creating, body.secretToken)
+						yield* Deferred.await(settle)
+					} else {
+						expect(body).toEqual({ webhookId: providerId })
+					}
+					return {
+						ok: true,
+						status: 200,
+						content_type: "application/json",
+						location: null,
+						body: JSON.stringify({
+							success: true,
+							results:
+								calls.length === 1
+									? {
+											id: providerId,
+											enabled: true,
+											requestUrl: body.requestUrl,
+											webhookType: body.webhookType,
+										}
+									: { webhookId: providerId },
+						}),
+					}
+				}),
+		})
+		const inboundContext = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) =>
+							Effect.gen(function* () {
+								if (pauseKeyRead) {
+									yield* Deferred.succeed(opening, undefined)
+									yield* Deferred.await(resume)
+								}
+								return value
+							}),
+					}),
+				]),
+			),
+		)
+		const { fetch } = yield* makeApiHandler.pipe(
+			Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
+		)
+		const request = (
+			method: string,
+			path: string,
+			body?: unknown,
+			headers: Record<string, string> = {},
+		) =>
+			sendRequest(fetch, {
+				method,
+				path,
+				headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+				...(body === undefined ? {} : { body }),
+			})
+		const create = (path: string, body: unknown) =>
+			Effect.gen(function* () {
+				const response = yield* request("POST", path, body, {
+					"idempotency-key": "provisioning-" + path,
+				})
+				const result = (yield* Effect.promise(() => response.json())) as {
+					id: string
+					path: string
+				}
+				expect(response.status, JSON.stringify(result)).toBe(201)
+				return result
+			})
+		const environment = yield* create("/v1/environments", { name: "Webhook fixture" })
+		const agent = yield* create("/v1/agents", { name: "Webhook fixture", model: "gpt-4o-mini" })
+		const automation = yield* create("/v1/automations", {
+			name: "Record event",
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Record event." }] },
+			],
+			start: "done",
+			nodes: { done: { type: "end", result: "Recorded." } },
+		})
+		const binding = yield* create("/v1/inbound_bindings", {
+			type: "webhook",
+			automation_id: automation.id,
+			catalog_source: "ashby",
+			event: "candidateStageChange",
+		})
+		const endpoint = `/v1/inbound_bindings/${binding.id}`
+		const pending = yield* Effect.forkScoped(
+			request("POST", endpoint + "/subscription", {
+				credential,
+				events: ["candidateStageChange"],
+			}),
+		)
+		const key = yield* Deferred.await(creating)
+		const pendingStatus = yield* request("GET", endpoint)
+		expect(pendingStatus.status).toBe(200)
+		const pendingJson = yield* Effect.promise(() => pendingStatus.text())
+		expect(JSON.parse(pendingJson)).toMatchObject({ subscription: "registering" })
+		expect(pendingJson).not.toContain(key)
+		const ping = { action: "ping", data: {} }
+		const event = {
+			webhookActionId: "75395d87-4044-4dc4-bc29-0cec185e5f06",
+			action: "candidateStageChange",
+			data: {},
+		}
+		const signed = (payload: JsonObject, secret = key) =>
+			request("POST", binding.path, payload, {
+				"ashby-signature":
+					"sha256=" + createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex"),
+			})
+		const runs = Effect.gen(function* () {
+			const response = yield* request("GET", `/v1/automations/${automation.id}/runs`)
+			expect(response.status).toBe(200)
+			const result = (yield* Effect.promise(() => response.json())) as {
+				data: ReadonlyArray<unknown>
+			}
+			return result.data
+		})
+		expect((yield* signed(ping, "wrong-fixture-key")).status).toBe(401)
+		expect((yield* request("POST", binding.path, ping)).status).toBe(401)
+		const acknowledged = yield* signed(ping)
+		expect(acknowledged.status).toBe(200)
+		expect(yield* Effect.promise(() => acknowledged.text())).toBe("")
+		expect((yield* signed(ping)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(503)
+		expect(yield* runs).toEqual([])
+		yield* Deferred.succeed(settle, undefined)
+		expect((yield* Fiber.join(pending)).status).toBe(200)
+		expect((yield* signed(ping)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(200)
+		expect(yield* runs).toHaveLength(1)
+		pauseKeyRead = true
+		const duringRevoke = yield* Effect.forkScoped(signed(ping))
+		yield* Deferred.await(opening)
+		expect((yield* request("DELETE", endpoint)).status).toBe(200)
+		yield* Deferred.succeed(resume, undefined)
+		expect((yield* Fiber.join(duringRevoke)).status).toBe(404)
+		expect((yield* signed(ping)).status).toBe(404)
+		expect((yield* signed(event)).status).toBe(404)
+		expect(calls).toEqual(["/webhook.create", "/webhook.delete"])
+	})
+	try {
+		await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+	} finally {
+		await closeAll()
+	}
+})

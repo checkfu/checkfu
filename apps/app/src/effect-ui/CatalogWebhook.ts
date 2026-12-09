@@ -1,4 +1,4 @@
-import { catalogWebhookTiming } from "@checkfu/api/Incoming/CatalogWebhookPolicy"
+import { catalogWebhookSetupOptions } from "@checkfu/api/Incoming/CatalogWebhookPolicy"
 import { Effect, Schema } from "effect"
 import { Query } from "effect/ui"
 import { collectionError, CollectionError } from "./Collection.ts"
@@ -28,7 +28,7 @@ export class ReadCatalogWebhook extends Query.Service<ReadCatalogWebhook>()(
 			try: async () =>
 				(await import("@checkfu/integrations/webhook-setup")).webhookSetup(
 					source,
-					catalogWebhookTiming,
+					catalogWebhookSetupOptions,
 				),
 			catch: collectionError,
 		}),

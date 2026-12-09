@@ -15,6 +15,7 @@ export interface InboundReply {
 	readonly status: number
 	readonly body: Schema.JsonObject
 	readonly retry_at?: number
+	readonly empty?: true
 }
 
 export type InboundBindingRecord = Omit<InboundBinding, "created_at" | "updated_at"> & {
