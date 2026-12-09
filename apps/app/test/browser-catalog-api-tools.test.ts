@@ -218,6 +218,27 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
+const linkedGitHubDocument = () =>
+	Response.json({
+		openapi: "3.1.0",
+		info: { title: "Repository issues", version: "1" },
+		"x-padding": "a".repeat(MAX_OPENAPI_DOCUMENT_BYTES),
+		paths: {
+			"/unselected": { get: { operationId: "unselected" } },
+			"/repos/{owner}/{repo}/issues": {
+				get: {
+					operationId: "issues/list-for-repo",
+					parameters: ["owner", "repo"].map((name) => ({
+						name,
+						in: "path",
+						required: true,
+						schema: { type: "string" },
+					})),
+				},
+			},
+		},
+	})
+
 it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 	"adds a %s catalog app operation to a workflow using a matching Vault credential",
 	{ timeout: 75_000, tags: ["acceptance"] },
@@ -239,25 +260,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 		}
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 			expect(String(url)).toBe(catalog.documentUrl)
-			return Response.json({
-				openapi: "3.1.0",
-				info: { title: "Repository issues", version: "1" },
-				"x-padding": "a".repeat(MAX_OPENAPI_DOCUMENT_BYTES),
-				paths: {
-					"/unselected": { get: { operationId: "unselected" } },
-					"/repos/{owner}/{repo}/issues": {
-						get: {
-							operationId: "issues/list-for-repo",
-							parameters: fields.map((name) => ({
-								name,
-								in: "path",
-								required: true,
-								schema: { type: "string" },
-							})),
-						},
-					},
-				},
-			})
+			return linkedGitHubDocument()
 		})
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -376,11 +379,19 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"authors a GitHub catalog action and creates exactly one issue with the selected Vault account",
+it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
+	"runs a %s GitHub catalog operation once through the selected Vault account",
 	{ timeout: 420_000, tags: ["acceptance"] },
-	async ({ signal }) => {
+	async (source, { signal }) => {
 		assert.ok(chrome)
+		const linked = source === "linked"
+		const method = linked ? "get" : "post"
+		const operation = linked ? "issues_list_for_repo" : "create_issue"
+		const result = linked ? "Read issues" : "Filed issue"
+		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
+			expect(String(url)).toBe(openApi("github")?.documentUrl)
+			return linkedGitHubDocument()
+		})
 		const requests: Array<{ method: string; target: string | null; auth: string | null }> = []
 		const github = await startGitHubEmulator((request) => {
 			requests.push({
@@ -411,7 +422,7 @@ it.skipIf(!required && !chrome)(
 			try {
 				const vault = await client.vaults.create({ display_name: "Repository accounts" })
 				const account = await client.vaults.credentials.create(vault.id, {
-					display_name: "Issue writer",
+					display_name: "Issue account",
 					auth: {
 						type: "static_secret",
 						scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
@@ -420,9 +431,9 @@ it.skipIf(!required && !chrome)(
 					},
 				})
 				const automation = await client.automations.create({
-					name: "File a reported issue",
+					name: "Process repository issues",
 					start: "result",
-					nodes: { result: { type: "end", result: "Filed issue" } },
+					nodes: { result: { type: "end", result } },
 				})
 				const input = { owner: github.owner, repo: github.name, summary: "Catalog issue" }
 				await withDashboard(
@@ -442,14 +453,21 @@ it.skipIf(!required && !chrome)(
 							await choose("workflow-step-position", "entry")
 							await click("Browse apps")
 							await choose("workflow-openapi-add-app", "github")
-							await choose("workflow-openapi-add-app-action", "create_issue")
-							await click("Use catalog action")
+							if (linked) {
+								await click("Use linked OpenAPI document")
+								await choose("workflow-openapi-add-operation", operation)
+							} else {
+								await choose("workflow-openapi-add-app-action", operation)
+								await click("Use catalog action")
+							}
 							await click("Choose Vault credential")
 							await choose("workflow-openapi-add-vault", vault.id)
 							await choose("workflow-openapi-add-credential", account.id)
 							await choose("workflow-openapi-add-map-path-owner", "trigger.body.owner")
 							await choose("workflow-openapi-add-map-path-repo", "trigger.body.repo")
-							await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+							if (!linked) {
+								await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+							}
 							await click("Insert step")
 							await click("Test workflow")
 							await text("Would call OpenAPI operation")
@@ -464,13 +482,13 @@ it.skipIf(!required && !chrome)(
 											type: "tool",
 											target: {
 												type: "openapi",
-												operation: { method: "post", name: "create_issue" },
+												operation: { method, name: operation },
 											},
 											vault_id: vault.id,
 											credential_id: account.id,
 											arguments: {
 												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
-												body: { title: "{{trigger.body.summary}}" },
+												...(linked ? {} : { body: { title: "{{trigger.body.summary}}" } }),
 											},
 										},
 									},
@@ -479,10 +497,14 @@ it.skipIf(!required && !chrome)(
 					WORKER_API_KEY,
 					worker.baseUrl,
 					undefined,
-					{ previewOpenApi },
+					{ previewOpenApi: (request) => previewOpenApi(request, fetchDocument) },
 				)
+				expect(fetchDocument).toHaveBeenCalledTimes(linked ? 1 : 0)
 				expect(requests).toEqual([])
 				expect(await github.issues()).toEqual([])
+				if (linked) {
+					await github.openIssue(input.summary)
+				}
 				const fire = () =>
 					client.automations.runWithInput(
 						automation.id,
@@ -495,11 +517,11 @@ it.skipIf(!required && !chrome)(
 				await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
 					status: "succeeded",
 					session_id: null,
-					result: "Filed issue",
+					result,
 					steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
 				})
 				expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
-					output: { body: { title: input.summary } },
+					output: { body: linked ? [{ title: input.summary }] : { title: input.summary } },
 				})
 				const completed = await readRun()
 				expect(
@@ -521,7 +543,7 @@ it.skipIf(!required && !chrome)(
 					})
 				expect(requests).toEqual([
 					{
-						method: "POST",
+						method: method.toUpperCase(),
 						target: base + github.repositoryPath + "/issues",
 						auth: `Bearer ${github.token}`,
 					},
