@@ -15,8 +15,10 @@ import { DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import {
 	finishRunStep,
+	interruptWorkflowAgent,
 	readInlineWorkflowPrefix,
 	recordRunResult,
+	stopWorkflowDelegation,
 } from "../src/Automation/AutomationRunActivities.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import {
@@ -541,6 +543,49 @@ it.effect("reuses a committed step after its progress view catches up on replay"
 		expect(yield* Fiber.join(result)).toEqual(committed)
 		expect(reads).toBe(2)
 	}).pipe(Effect.scoped),
+)
+
+it.effect.each(["cancel", "agent timeout"] as const)(
+	"waits for the Session ownership record during a %s",
+	(reason) =>
+		Effect.gen(function* () {
+			const firstRead = yield* Deferred.make<void>()
+			let reads = 0
+			let interruptions = 0
+			const workflow = Workflow.make("StopWorkflowAgentWithDelayedOwnership", {
+				payload: {},
+				idempotencyKey: () => run.id,
+			})
+			const stop = Effect.gen(function* () {
+				reads++
+				if (reads === 1) {
+					yield* Deferred.succeed(firstRead, undefined)
+					return yield* new Domain.ConsistencyTimeout({
+						view: "SessionView",
+						key: "session",
+						stream: "Session/session",
+						version: 1,
+					})
+				}
+				interruptions++
+			})
+			const execute =
+				reason === "cancel" ? stopWorkflowDelegation(stop) : interruptWorkflowAgent("review", stop)
+			const result = yield* workflow
+				.execute({})
+				.pipe(
+					Effect.provide(
+						workflow.toLayer(() => execute).pipe(Layer.provideMerge(WorkflowEngine.layerMemory)),
+					),
+					Effect.forkScoped,
+				)
+			yield* Deferred.await(firstRead)
+			expect(interruptions).toBe(0)
+			yield* TestClock.adjust("1 minute")
+			yield* Fiber.join(result)
+			expect(reads).toBe(2)
+			expect(interruptions).toBe(1)
+		}).pipe(Effect.scoped),
 )
 
 it.effect("retries the inherited step read before starting an inline branch", () =>
