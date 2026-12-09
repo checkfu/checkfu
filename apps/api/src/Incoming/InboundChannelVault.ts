@@ -20,11 +20,7 @@ import {
 	readChannelSharedConversation,
 	readChannelSignedConversationIdentity,
 } from "@checkfu/integrations/channel-messages"
-import type {
-	CatalogChannelSource,
-	ChannelAddress,
-	prepareFormMessageLookup,
-} from "@checkfu/integrations/channel-messages"
+import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
@@ -75,6 +71,10 @@ interface ChannelTransport {
 		file: ChannelImageRequest,
 		callId: string,
 	) => Effect.Effect<ChannelImageDownload, HarnessCallFailed>
+}
+
+type FormReadRequest = Parameters<typeof readFormMessageLookup>[2] & {
+	readonly request: Request
 }
 
 const decode = Schema.decodeUnknownOption(ApiAnswer)
@@ -195,7 +195,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		readForm: Effect.fnUntraced(function* (
 			scope: BoundScope,
 			source: CatalogChannelSource,
-			prepared: NonNullable<Awaited<ReturnType<typeof prepareFormMessageLookup>>>,
+			prepared: FormReadRequest,
 			options: FormRecipient & { readonly nowMs: number; readonly maxAgeMs: number },
 			callId: string,
 		) {
