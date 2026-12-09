@@ -24,10 +24,21 @@ it(
 		const retries = new Map<string, number>()
 		const largeReport = "catalog".repeat(15 * 1024)
 		const releaseHttp = Promise.withResolvers<void>()
+		const concurrentReads = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+		let failureReads = 0
 		let oversizedScriptResponse = false
 		const upstream = await startFakeMcpServer([token], {
 			stateful: true,
-			readIssue: (id) => (id === "large-report" ? largeReport : undefined),
+			readIssue: async (id) => {
+				if (id === "large-report") {
+					return largeReport
+				}
+				if (id === "ci-failure") {
+					await concurrentReads[failureReads++]?.promise
+					return "42"
+				}
+				return undefined
+			},
 			get: async (url, token) => {
 				if (url.startsWith(`${origin}/retry-`)) {
 					const count = (retries.get(url) ?? 0) + 1
@@ -595,6 +606,100 @@ it(
 			})
 			expect(upstream.calls.filter(({ tool }) => tool === "get_issue")).toHaveLength(1)
 
+			const watch = await api.createResource("/v1/automations", {
+				name: "Wake a fixer once for each new CI failure",
+				start: "check",
+				nodes: {
+					check: {
+						type: "code",
+						timeout: 60,
+						tools: {
+							read: {
+								target: { type: "mcp", url: toolUrl, name: "get_issue" },
+								vault_id: vault.id,
+								credential_id: credential.id,
+								idempotent: true,
+							},
+						},
+						script: `
+							const last = load("last_failed_run");
+							const [item] = await tools.read({ id: "ci-failure" });
+							const failure = Number(item.text);
+							if (failure === last) return false;
+							store("last_failed_run", failure);
+							return true;
+						`,
+						then: { out: "new_failure", error: null },
+					},
+					new_failure: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{nodes.check.output}}", op: "equals", to: true }] },
+								then: "fix",
+							},
+						],
+						else: null,
+					},
+					fix: {
+						type: "agent",
+						agent: { type: "agent", id: reportAgent.id, version: 1 },
+						environment_id: reportEnvironment.id,
+						prompt: "Investigate the new CI failure.",
+					},
+				},
+			})
+			const startCheck = async () => {
+				const queued = await api.apiJson<typeof AutomationRunQueued.Encoded>(
+					`/v1/automations/${watch.id}/run`,
+					{ method: "POST", signal },
+				)
+				expect(queued.status).toBe(201)
+				return queued.body.id
+			}
+			const readCheck = (id: string) =>
+				api.pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${id}`,
+					({ status }) => !["queued", "running", "waiting"].includes(status),
+					20_000,
+					signal,
+				)
+			const readState = () => api.apiJson(`/v1/automations/${watch.id}/state`, { signal })
+			const firstCheck = await startCheck()
+			await expect.poll(() => failureReads, { timeout: 10_000 }).toBe(1)
+			const secondCheck = await startCheck()
+			await expect.poll(() => failureReads, { timeout: 10_000 }).toBe(2)
+			expect(await readState()).toMatchObject({ body: { revision: 0, values: {} } })
+			concurrentReads[0]?.resolve()
+			const winner = await readCheck(firstCheck)
+			expect(winner.status).toBe("started")
+			expect(winner.session_id).toBeTruthy()
+			concurrentReads[1]?.resolve()
+			const stale = await readCheck(secondCheck)
+			expect(stale).toMatchObject({
+				status: "failed",
+				session_id: null,
+				steps: [{ node: "check", exit: "error", error: { type: "code_state_conflict" } }],
+			})
+			const repeated = await readCheck(await startCheck())
+			expect(repeated).toMatchObject({
+				status: "skipped",
+				session_id: null,
+				steps: [
+					{ node: "check", output: false },
+					{ node: "new_failure", exit: "else" },
+				],
+			})
+			expect(await readState()).toMatchObject({
+				body: { revision: 1, values: { last_failed_run: 42 } },
+			})
+			expect(failureReads).toBe(3)
+			expect(
+				[...(stale.steps ?? []), ...(repeated.steps ?? [])].some(
+					({ input_tokens }) => input_tokens !== undefined,
+				),
+			).toBe(false)
+
 			const archived = await api.apiJson(
 				`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
 				{
@@ -622,6 +727,9 @@ it(
 			expect(upstream.lists).toHaveLength(listsBefore)
 		} finally {
 			releaseHttp.resolve()
+			for (const pending of concurrentReads) {
+				pending.resolve()
+			}
 			await worker?.stop()
 			await upstream.close()
 		}
