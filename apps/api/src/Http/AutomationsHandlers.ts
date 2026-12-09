@@ -58,6 +58,7 @@ import {
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
 import { WorkflowCode } from "@checkfu/domain/Automation/WorkflowCode.external"
 import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
+import { makeReadFailedInlineWorkflowPath } from "@checkfu/domain/Automation/WorkflowRecoveryInputs"
 import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
 import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
@@ -128,9 +129,21 @@ import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
 import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
 import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
 import {
+	PrepareFailedBranchRecovery,
+	PrepareFailedBranchRecoveryDecision,
+} from "@checkfu/domain/Automation/PrepareFailedBranchRecovery.decision"
+import {
+	RecoverFailedAutomationBranch,
+	RecoverFailedAutomationBranchDecision,
+} from "@checkfu/domain/Automation/RecoverFailedAutomationBranch.decision"
+import {
 	RecoverFailedAutomationRun,
 	RecoverFailedAutomationRunDecision,
 } from "@checkfu/domain/Automation/RecoverFailedAutomationRun.decision"
+import {
+	workflowForkBranchId,
+	workflowForkId,
+} from "@checkfu/domain/Automation/SettleWorkflowForkBranch.decision"
 import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
 import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
 import type {
@@ -139,6 +152,8 @@ import type {
 	AutomationRunSkipped,
 } from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import {
+	decodeAutomationBranchRecovery,
+	encodeAutomationBranchRecovery,
 	ReplayAutomationRun,
 	RunAutomation,
 } from "@checkfu/domain/Automation/RunAutomation.command"
@@ -400,6 +415,20 @@ type RunFiring = Pick<
 	AutomationRun,
 	"automation_name" | "automation_revision" | "incoming" | "created_at" | "recovered_from"
 >
+const summarizeRecovery = (
+	id: AutomationId,
+	recovery: NonNullable<AutomationFired["recovery"]>,
+) => {
+	const branch = decodeAutomationBranchRecovery(recovery.branch)
+	return {
+		run_id: automationRunId(id, recovery.from),
+		run: recovery.from,
+		node: recovery.node,
+		position: recovery.position,
+		...(branch === undefined ? {} : { branch }),
+	}
+}
+
 const summarizeFiring = (
 	id: AutomationId,
 	event: AutomationFired,
@@ -415,28 +444,9 @@ const summarizeFiring = (
 			}),
 	...(event.recovery === undefined
 		? {}
-		: {
-				recovered_from: {
-					run_id: automationRunId(id, event.recovery.from),
-					run: event.recovery.from,
-					node: event.recovery.node,
-					position: event.recovery.position,
-				},
-			}),
+		: { recovered_from: summarizeRecovery(id, event.recovery) }),
 	...incomingOf(event),
 })
-
-const recoveryPointOf = (
-	run: AutomationRun,
-	fired: AutomationFired,
-	snapshot: AutomationSnapshot,
-) => {
-	if (run.status !== "failed" || fired.recovery !== undefined || fired.delivery_erased === true) {
-		return undefined
-	}
-	const graph = Option.getOrUndefined(decodeGraph(snapshot.graph))
-	return graph === undefined ? undefined : workflowRecoveryPoint(graph, run.steps)
-}
 
 const queuedRun = (id: AutomationId, fired: AutomationFired) => ({
 	type: "automation_run" as const,
@@ -1220,6 +1230,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const sampleUpdates = yield* UpdateAutomationSamplePinDecision
 		const deliveries = yield* AutomationRunDelivery
 		const recoveries = yield* RecoverFailedAutomationRunDecision
+		const preparations = yield* PrepareFailedBranchRecoveryDecision
+		const branchRecoveries = yield* RecoverFailedAutomationBranchDecision
 		const pendingRun = (
 			id: AutomationId,
 			state: { readonly runs: number; readonly reported: number },
@@ -1232,6 +1244,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				: Effect.succeed(false)
 		const readProgress = yield* makeAutomationRunProgressReader
 		const readBranches = yield* makeAutomationRunBranchReader
+		const readFailedInlinePath = yield* makeReadFailedInlineWorkflowPath
 		const feedback = yield* AutomationDecisionFeedback
 		const sessions = yield* SessionView
 		const list = yield* makeLister
@@ -1964,6 +1977,43 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { ...run, steps }
 		})
 
+		const recoveryPointOf = Effect.fnUntraced(function* (
+			run: AutomationRun,
+			fired: AutomationFired,
+			snapshot: AutomationSnapshot,
+		) {
+			if (
+				run.status !== "failed" ||
+				fired.recovery !== undefined ||
+				fired.delivery_erased === true
+			) {
+				return undefined
+			}
+			const graph = Option.getOrUndefined(decodeGraph(snapshot.graph))
+			if (graph === undefined) {
+				return undefined
+			}
+			const step = workflowRecoveryPoint(graph, run.steps)
+			if (step !== undefined) {
+				return step
+			}
+			const path = yield* readFailedInlinePath(
+				{ workspace_id: snapshot.workspace_id, automation_id: snapshot.id, run_id: run.id },
+				graph,
+				run.steps,
+			)
+			const fork = path?.path[0]
+			if (fork === undefined || path === undefined) {
+				return undefined
+			}
+			const { branch_id, node, position } = path.leaf
+			return {
+				node: fork.node,
+				position: fork.position,
+				branch: { first_index: fork.index, branch_id, node, position },
+			}
+		})
+
 		const withRecoveryCandidate = Effect.fnUntraced(function* (run: AutomationRun) {
 			if (run.status !== "failed" || run.recovered_from !== undefined) {
 				return run
@@ -1973,21 +2023,41 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (original === undefined || original.state === null) {
 				return run
 			}
-			const point = recoveryPointOf(run, original.event, original.state)
+			const point = yield* recoveryPointOf(run, original.event, original.state)
 			if (point === undefined) {
 				return run
 			}
 			const source = yield* controls.get(run.id)
 			const delivery = yield* deliveries.get(run.id)
 			const automation = yield* automations.get(id)
-			return delivery.recovery_run === null &&
-				!delivery.sealed &&
-				source.report === "settled" &&
-				source.stop === "finished" &&
-				source.step_count === point.position &&
-				automation.status !== "archived"
-				? { ...run, recoverable_step: point }
-				: run
+			if (
+				delivery.recovery_run !== null ||
+				delivery.sealed ||
+				source.report !== "settled" ||
+				source.stop !== "finished" ||
+				source.step_count !== point.position ||
+				automation.status === "archived"
+			) {
+				return run
+			}
+			const { node, position } = point
+			const branch = "branch" in point ? point.branch : undefined
+			return {
+				...run,
+				recoverable_step: {
+					node,
+					position,
+					...(branch === undefined
+						? {}
+						: {
+								branch: {
+									branch_id: branch.branch_id,
+									node: branch.node,
+									position: branch.position,
+								},
+							}),
+				},
+			}
 		})
 
 		const readRecordedBranches = (run: AutomationRun, branch_id?: string) =>
@@ -3259,41 +3329,76 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "The original run’s delivery was deleted.")
 			}
 			const run = yield* findRunById(source)
-			const point = recoveryPointOf(run, fired, snapshot)
+			const point = yield* recoveryPointOf(run, fired, snapshot)
 			if (point === undefined) {
 				return yield* reject(409, "This run has no recoverable failed step.")
+			}
+			const { node, position: stepPosition } = point
+			const branch = "branch" in point ? point.branch : undefined
+			const rootRecovery = {
+				node,
+				position: stepPosition,
+				from: fired.run,
+				revision: snapshot.revision,
 			}
 			const commandId =
 				key === undefined
 					? undefined
 					: yield* idempotentCommandId(digest, "recover-automation-run", [source, key])
-			const receipt = yield* recoveries
-				.send(
-					new RecoverFailedAutomationRun({
-						automation_id: id,
-						workspace_id,
-						expected_delivery_erasure_revision: current.delivery_erasure_revision ?? 0,
-						recovery: { ...point, from: fired.run, revision: snapshot.revision },
-					}),
-					commandId === undefined ? undefined : { commandId },
-				)
-				.pipe(
-					Effect.catchTags({
-						AutomationRecoveryUnavailable: () =>
-							reject(409, "The original run is unavailable for recovery."),
-						AutomationRecoveryAlreadyQueued: () =>
-							reject(409, "A recovery was already queued for this run."),
-						AutomationReplayDeliveryChanged: () =>
-							reject(409, "Stored deliveries changed before recovery was queued."),
-						AutomationFiringLimitReached: ({ limit, retry_at }) =>
-							rateLimited(
-								limit === "in_flight"
-									? "This automation has too many unfinished runs."
-									: "This automation reached its firing limit for the last minute.",
-								retry_at,
-							),
-					}),
-				)
+			const expected_delivery_erasure_revision = current.delivery_erasure_revision ?? 0
+			const options = commandId === undefined ? undefined : { commandId }
+			const owner = { automation_id: id, workspace_id, expected_delivery_erasure_revision }
+			const queueRecovery =
+				branch === undefined
+					? recoveries.send(
+							new RecoverFailedAutomationRun({ ...owner, recovery: rootRecovery }),
+							options,
+						)
+					: preparations
+							.send(
+								new PrepareFailedBranchRecovery({
+									...owner,
+									run_id: source,
+									branch_id: workflowForkBranchId(
+										workflowForkId(source, stepPosition),
+										branch.first_index,
+									),
+									recovery: {
+										...rootRecovery,
+										fork_branch_index: branch.first_index,
+										branch: encodeAutomationBranchRecovery({
+											branch_id: branch.branch_id,
+											node: branch.node,
+											position: branch.position,
+										}),
+									},
+								}),
+							)
+							.pipe(
+								Effect.andThen(
+									branchRecoveries.send(
+										new RecoverFailedAutomationBranch({ ...owner, run_id: source }),
+										options,
+									),
+								),
+							)
+			const receipt = yield* queueRecovery.pipe(
+				Effect.catchTags({
+					AutomationRecoveryUnavailable: () =>
+						reject(409, "The original run is unavailable for recovery."),
+					AutomationRecoveryAlreadyQueued: () =>
+						reject(409, "A recovery was already queued for this run."),
+					AutomationReplayDeliveryChanged: () =>
+						reject(409, "Stored deliveries changed before recovery was queued."),
+					AutomationFiringLimitReached: ({ limit, retry_at }) =>
+						rateLimited(
+							limit === "in_flight"
+								? "This automation has too many unfinished runs."
+								: "This automation reached its firing limit for the last minute.",
+							retry_at,
+						),
+				}),
+			)
 			const recovery = receipt.events.find((event) => event._tag === "automation.fired")
 			return recovery === undefined
 				? yield* reject(500, "The recovery receipt is missing its run ID.")

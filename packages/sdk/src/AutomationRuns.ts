@@ -23,6 +23,12 @@ export const AutomationRunIncoming = Schema.Struct({
 	event: Schema.optionalKey(Schema.String),
 })
 
+export const AutomationRunRecoveryBranch = Schema.Struct({
+	branch_id: ResourceId,
+	node: AutomationNodeId,
+	position: PositiveInt,
+})
+
 export const AutomationScriptToolName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
 )
@@ -105,6 +111,10 @@ export const AutomationRunStep = Schema.Struct({
 	).annotate({ description: "Outcome by branch name after a parallel workflow step joins." }),
 	branch_runs: Schema.optionalKey(Schema.Record(AutomationNodeId, ResourceId)).annotate({
 		description: "Trace IDs for inline branches, indexed by branch name.",
+	}),
+	reused_branches: Schema.optionalKey(Schema.Array(AutomationNodeId)).annotate({
+		description:
+			"Branches whose settled results were reused from the original run during recovery.",
 	}),
 	tool_calls: Schema.optionalKey(PositiveInt).annotate({
 		description:

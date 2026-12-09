@@ -24,6 +24,7 @@ import {
 	renderTemplate,
 	triggerContext,
 	walkGraph,
+	workflowFailedInlineFork,
 	workflowInputsBefore,
 	workflowRecoveryPoint,
 } from "../src/Automation/Graph.ts"
@@ -179,6 +180,40 @@ describe("inline workflow branches", () => {
 		)
 	})
 
+	it("selects exactly one failed inline branch with a retained sibling result", () => {
+		const graph = Option.getOrThrow(decodeGraph(JSON.stringify(workflow)))
+		const branchId = `wfbranch_${"b".repeat(64)}`
+		const prepare = { node: "prepare", type: "code", exit: "out" } as const
+		const fork: AutomationRunStep = {
+			node: "fork",
+			type: "parallel",
+			exit: "error",
+			error: { type: "http_unavailable", message: "The request failed." },
+			branch_exits: { left: "error", right: "out" },
+			branch_runs: { left: branchId },
+			output: { right: { status: "succeeded", result: "right" } },
+		}
+		expect(workflowFailedInlineFork(graph, [prepare, fork])).toEqual({
+			node: "fork",
+			position: 2,
+			branch: "left",
+			index: 1,
+			branch_id: branchId,
+			completed: ["right"],
+		})
+		const { output: _erased, ...noResult } = fork
+		const unavailable: ReadonlyArray<AutomationRunStep> = [
+			noResult,
+			{ ...fork, visit: 2 },
+			{ ...fork, branch_exits: { left: "error", right: "error" } },
+			{ ...fork, branch_runs: { left: "run_unrelated" } },
+			{ ...fork, error: { type: "http_outcome_unconfirmed", message: "No reply." } },
+		]
+		for (const terminal of unavailable) {
+			expect(workflowFailedInlineFork(graph, [prepare, terminal])).toBeUndefined()
+		}
+	})
+
 	it.effect("starts each inline branch before joining and routes the named result", () =>
 		Effect.gen(function* () {
 			const graph = Option.getOrThrow(decodeGraph(JSON.stringify(workflow)))
@@ -243,6 +278,73 @@ describe("inline workflow branches", () => {
 					{ node: "joined", exit: null },
 				],
 			})
+		}),
+	)
+
+	it.effect("retains the completed sibling result when an inline branch fails", () =>
+		Effect.gen(function* () {
+			const graph = Option.getOrThrow(decodeGraph(JSON.stringify(workflow)))
+			const storageWrites: Array<unknown> = []
+			const reference = { size_bytes: 43, sha256: "a".repeat(64), preview: "right" }
+			const effects: AutomationEffects<never> = {
+				startStep: () => Effect.succeed({ at: 0, stop: null }),
+				finishStep: (_position, _startedAt, step) => Effect.succeed(step),
+				code: () => Effect.succeed({ output: "ready" }),
+				http: () => Effect.die("Unexpected HTTP step"),
+				tool: () => Effect.die("Unexpected tool step"),
+				agent: () => Effect.die("Unexpected Agent step"),
+				wait: () => Effect.die("Unexpected wait"),
+				child: () => Effect.die("Unexpected child Automation"),
+				inlineBranch: ({ name }) =>
+					Effect.succeed({
+						join:
+							name === "left"
+								? Effect.fail({
+										error_type: "workflow_http_error",
+										message: "The upstream service did not respond.",
+										unrecoverable: false,
+									})
+								: Effect.succeed({ status: "succeeded", result: "right" }),
+					}),
+				storeOutput: (node, output) =>
+					Effect.sync(() => {
+						storageWrites.push({ node, output })
+						return reference
+					}),
+			}
+			const run = yield* walkGraph(graph, () => issue, answering([]), effects)
+			expect(run).toMatchObject({
+				kind: "failed",
+				error_type: "workflow_http_error",
+				steps: [
+					{ node: "prepare", exit: "out" },
+					{
+						node: "fork",
+						exit: "error",
+						branch_exits: { left: "error", right: "out" },
+						stored_output: reference,
+					},
+				],
+			})
+			expect(storageWrites).toEqual([
+				{ node: "fork", output: { right: { status: "succeeded", result: "right" } } },
+			])
+
+			const unavailableStorage = yield* walkGraph(graph, () => issue, answering([]), {
+				...effects,
+				storeOutput: () =>
+					Effect.fail({
+						error_type: "workflow_output_unavailable",
+						message: "The output could not be stored.",
+						unrecoverable: false,
+					}),
+			})
+			expect(unavailableStorage).toMatchObject({
+				kind: "failed",
+				error_type: "workflow_http_error",
+			})
+			expect(unavailableStorage.steps.at(-1)?.stored_output).toBeUndefined()
+			expect(unavailableStorage.steps.at(-1)?.output).toBeUndefined()
 		}),
 	)
 })

@@ -160,6 +160,7 @@ import {
 	SettleWorkflowForkBranch,
 	SettleWorkflowForkBranchDecision,
 	workflowForkBranchId,
+	workflowForkId,
 } from "./SettleWorkflowForkBranch.decision.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import type { PlatformAutomationOrigin } from "./PlatformAutomationTrigger.ts"
@@ -201,6 +202,10 @@ const InlineWorkflowRun = Schema.Struct({
 	prefix: Schema.Array(Schema.Struct({ run_id: ResourceId, steps: NonNegativeInt })).check(
 		Schema.isMaxLength(MAX_AUTOMATION_NODES),
 	),
+	recovery_prefix: Schema.optionalKey(
+		NonNegativeInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_NODES)),
+	),
+	resuming: Schema.optionalKey(Schema.Literal(true)),
 })
 
 export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
@@ -1196,13 +1201,27 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					? undefined
 					: yield* readRecovery(automation_id, firingSnapshot, firing)
 			const snapshot = recovery?.snapshot ?? firingSnapshot
+			const path = recovery?.path
+			const scopes = path === undefined ? undefined : [...path.path, path.leaf]
+			const inheritedRecovery = inline?.recovery_prefix ?? 0
+			const resuming = inline === undefined || inline.resuming === true
+			const resumed = resuming ? scopes?.[inheritedRecovery] : undefined
+			const resumeFork = resuming ? path?.path[inheritedRecovery] : undefined
+			const recoveryPrefix = inheritedRecovery + (resumed === undefined ? 0 : 1)
+			const priorSteps =
+				scopes === undefined
+					? recovery?.priorSteps
+					: scopes.slice(0, recoveryPrefix).flatMap((scope) => scope.priorSteps)
 			const trigger = {
 				source: { id: automation_id },
 				state: snapshot,
 				event: firing,
 				...(recovery === undefined
 					? {}
-					: { inputEvent: recovery.inputEvent, priorSteps: recovery.priorSteps }),
+					: {
+							inputEvent: recovery.inputEvent,
+							...(priorSteps === undefined ? {} : { priorSteps }),
+						}),
 			}
 			if (
 				snapshot.graph === undefined &&
@@ -1270,8 +1289,17 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			const readyInputs = yield* Effect.result(inherited)
 			const prefixInputs = Result.isSuccess(readyInputs) ? readyInputs.success : []
 			const cursorOwner = inline?.root_run_id ?? key
-			const toForkId = (position: number) => `${key}/parallel/${position}`
+			const toForkId = (position: number) => workflowForkId(key, position)
 			const startInline = Effect.fnUntraced(function* (branch: InlineWorkflowBranch) {
+				const resumeBranch =
+					resumeFork?.node === branch.activity && branch.name === resumeFork.branch
+				const resumeAt = resumeBranch ? scopes?.[recoveryPrefix]?.node : undefined
+				if (resumeBranch && resumeAt === undefined) {
+					return yield* childFailure(
+						WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE.error_type,
+						WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE.message,
+					)
+				}
 				const fork_id = toForkId(branch.position)
 				const activity = parallelChildActivity(branch.position, branch.branch)
 				const child = yield* openWorkflowChild(
@@ -1308,8 +1336,10 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 								parent_run_id: key,
 								root_run_id: inline?.root_run_id ?? key,
 								activity,
-								start: branch.start,
+								start: resumeAt ?? branch.start,
 								prefix: [...(inline?.prefix ?? []), { run_id: key, steps: branch.position - 1 }],
+								...(scopes === undefined ? {} : { recovery_prefix: recoveryPrefix }),
+								...(resumeAt === undefined ? {} : { resuming: true as const }),
 							},
 						})
 						return branch_run_id
@@ -1341,7 +1371,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				trigger,
 				ask,
 				{
-					...(recovery === undefined ? {} : { priorSteps: recovery.priorSteps }),
+					...(priorSteps === undefined ? {} : { priorSteps }),
 					reserveSteps: (activity, count) =>
 						reserveRunSteps(
 							activity,
@@ -1576,10 +1606,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							node,
 							steps,
 							visit,
-							prefixInputs.length + (recovery?.priorSteps.length ?? 0),
+							prefixInputs.length + (priorSteps?.length ?? 0),
 							inline?.root_run_id,
 						),
 					inlineBranch: startInline,
+					settledParallelBranches: (node) =>
+						resumeFork?.node === node ? resumeFork.siblings : undefined,
 					finishInlineFork: (position, exits) =>
 						joinInlineWorkflowFork(
 							position,
@@ -1652,7 +1684,9 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 								(yield* Clock.currentTimeMillis),
 						)
 			const outcome =
-				mayRun && firing.recovery !== undefined && recovery === undefined
+				mayRun &&
+				((firing.recovery !== undefined && recovery === undefined) ||
+					(inline?.resuming === true && resumed?.node !== inline.start))
 					? WORKFLOW_RECOVERY_SOURCE_UNAVAILABLE
 					: mayRun
 						? yield* DurableDeferred.raceAll({

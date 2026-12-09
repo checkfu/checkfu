@@ -10,18 +10,23 @@ import { Automation } from "./Automation/Automation.aggregate.ts"
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
 import { AutomationRunDelivery } from "./Automation/AutomationRunDelivery.aggregate.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { PrepareFailedBranchRecoveryDecision } from "./Automation/PrepareFailedBranchRecovery.decision.ts"
+import { RecoverFailedAutomationBranchDecision } from "./Automation/RecoverFailedAutomationBranch.decision.ts"
 import { RecoverFailedAutomationRunDecision } from "./Automation/RecoverFailedAutomationRun.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
+import { WorkflowForkBranch } from "./Automation/WorkflowForkBranch.aggregate.ts"
 
 export class Automations extends Domain.Model("Automations", {
-	aggregates: [Automation, AutomationRunControl, AutomationRunDelivery],
+	aggregates: [Automation, AutomationRunControl, AutomationRunDelivery, WorkflowForkBranch],
 	decisions: [
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		PrepareFailedBranchRecoveryDecision,
+		RecoverFailedAutomationBranchDecision,
 		RecoverFailedAutomationRunDecision,
 	],
 	views: [AutomationView, AutomationRunView],

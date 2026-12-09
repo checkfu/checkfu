@@ -16,7 +16,11 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
-import { AutomationRunIncoming, AutomationStepPreview } from "./AutomationRuns.ts"
+import {
+	AutomationRunIncoming,
+	AutomationRunRecoveryBranch,
+	AutomationStepPreview,
+} from "./AutomationRuns.ts"
 import {
 	EndpointWebhookSource,
 	GitHubWebhookEvents,
@@ -2044,12 +2048,17 @@ export const AutomationRunResource = Schema.Struct({
 			run: PositiveInt,
 			node: AutomationNodeId,
 			position: PositiveInt,
+			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
 		}).annotate({
 			description: "The original run and one-based step position used to resume the workflow.",
 		}),
 	),
 	recoverable_step: Schema.optionalKey(
-		Schema.Struct({ node: AutomationNodeId, position: PositiveInt }).annotate({
+		Schema.Struct({
+			node: AutomationNodeId,
+			position: PositiveInt,
+			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
+		}).annotate({
 			description: "The failed step available for recovery when reading the run by ID or number.",
 		}),
 	),
@@ -5464,7 +5473,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Recover a failed workflow step")
 			.annotate(
 				OpenApi.Description,
-				"Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+				"Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

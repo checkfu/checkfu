@@ -56,6 +56,7 @@ import {
 	MAX_AUTOMATION_FIRINGS_PER_MINUTE,
 	MAX_AUTOMATION_INFLIGHT_RUNS,
 	MAX_AUTOMATION_NAME_LENGTH,
+	WORKSPACE_HEADER,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
@@ -1010,6 +1011,146 @@ it(
 						"GET /articles/created-article",
 					])
 				}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
+it(
+	"recovers the failed read in a nested branch without repeating the settled sibling write",
+	{ timeout: 45_000 },
+	() => {
+		const requests: Array<string> = []
+		let reads = 0
+		const network = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			const { pathname } = new URL(request.url)
+			requests.push(`${request.method} ${pathname}`)
+			if (request.method === "POST") {
+				return Response.json({ id: "receipt-42" })
+			}
+			reads += 1
+			return reads === 1
+				? new Response(null, { status: 503 })
+				: Response.json({ state: "published" })
+		}) as typeof fetch
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Publish and verify an article",
+						start: "checks",
+						nodes: {
+							checks: {
+								type: "parallel",
+								branches: {
+									review: { type: "inline", start: "verify" },
+									inventory: { type: "inline", start: "available" },
+								},
+								then: { out: "done", error: null },
+							},
+							verify: {
+								type: "parallel",
+								branches: {
+									receipt: { type: "inline", start: "write" },
+									publication: { type: "inline", start: "check" },
+								},
+								then: { out: "summarize", error: null },
+							},
+							write: {
+								type: "http",
+								method: "POST",
+								url: "https://publisher.example.com/receipts",
+								then: { out: "written", error: null },
+							},
+							written: { type: "end", result: "{{nodes.write.output.body.id}}" },
+							check: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/articles/{{trigger.body.slug}}",
+								then: { out: "checked", error: null },
+							},
+							checked: { type: "end", result: "{{nodes.check.output.body.state}}" },
+							summarize: {
+								type: "end",
+								result:
+									"{{nodes.verify.output.publication.result}} ({{nodes.verify.output.receipt.result}})",
+							},
+							available: { type: "end", result: "available" },
+							done: {
+								type: "end",
+								result:
+									"{{nodes.checks.output.review.result}} and {{nodes.checks.output.inventory.result}}",
+							},
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const automation = `/v1/automations/${created.body.id}`
+					const fired = yield* call<RunBody>(apiFetch, "POST", `${automation}/run_with_input`, {
+						input: { slug: "article-42" },
+					})
+					expect(fired.status).toBe(201)
+					const source = `/v1/automation_runs/${fired.body.id}`
+					expect(
+						(yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))).body,
+					).toMatchObject({
+						status: "failed",
+						recoverable_step: {
+							node: "checks",
+							position: 1,
+							branch: { node: "check", position: 1 },
+						},
+					})
+					const foreign = yield* call<{ id: string }>(apiFetch, "POST", "/v1/workspaces", {
+						name: "Another publisher",
+					})
+					expect(foreign.status).toBe(201)
+					expect(
+						(yield* callWithHeaders(apiFetch, "POST", `${source}/recover`, undefined, {
+							[WORKSPACE_HEADER]: foreign.body.id,
+						})).status,
+					).toBe(404)
+					expect(
+						(yield* call(apiFetch, "POST", automation, {
+							start: "updated",
+							nodes: { updated: { type: "end", result: "A new revision" } },
+						})).status,
+					).toBe(200)
+					const recover = callWithHeaders<RunBody>(
+						apiFetch,
+						"POST",
+						`${source}/recover`,
+						undefined,
+						{
+							"idempotency-key": "resume-publication",
+						},
+					)
+					const queued = yield* recover
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					expect((yield* recover).body.id).toBe(queued.body.id)
+					const recovered = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					expect(recovered.body).toMatchObject({
+						status: "succeeded",
+						automation_revision: 1,
+						recovered_from: { run_id: fired.body.id, branch: { node: "check", position: 1 } },
+						result: "published (receipt-42) and available",
+						steps: [
+							{ node: "checks", exit: "out", reused_branches: ["inventory"] },
+							{ node: "done" },
+						],
+					})
+					expect(requests.filter((request) => request.startsWith("POST"))).toEqual([
+						"POST /receipts",
+					])
+					expect(requests.filter((request) => request.startsWith("GET"))).toEqual([
+						"GET /articles/article-42",
+						"GET /articles/article-42",
+					])
+				}),
 			undefined,
 			undefined,
 			network,

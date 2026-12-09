@@ -348,7 +348,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationBranch\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
@@ -601,6 +601,38 @@
 			"AutomationRunDelivery.OnlyAnUnsealedDeliveryCanGainARecovery": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t!before.sealed || before.recovery_run === after.recovery_run"
+			},
+			"AutomationRunControl.ClosedRunsKeepTheirRecordedStepCount": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.stop === undefined || before.step_count === after.step_count"
+			},
+			"AutomationRunDelivery.APreparedBranchStaysPrepared": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.prepared_branch === undefined || after.prepared_branch === before.prepared_branch"
+			},
+			"WorkflowForkBranch.ASettledBranchKeepsItsExit": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.exit === \"pending\" || before.exit === after.exit"
+			},
+			"PrepareFailedBranchRecovery.OnlyAnUnsealedOwnedDeliveryCanPrepareItsFailedBranch": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\t\tevents.length === 0 ||\n\t\t\t\tBoolean.every([\n\t\t\t\t\tbefore.automation.workspace_id === command.workspace_id,\n\t\t\t\t\tcommand.run_id === automationRunId(command.automation_id, command.recovery.from),\n\t\t\t\t\tcommand.branch_id ===\n\t\t\t\t\t\tworkflowForkBranchId(\n\t\t\t\t\t\t\tworkflowForkId(command.run_id, command.recovery.position),\n\t\t\t\t\t\t\tcommand.recovery.fork_branch_index,\n\t\t\t\t\t\t),\n\t\t\t\t\t!before.delivery.sealed,\n\t\t\t\t\tcommand.expected_delivery_erasure_revision ===\n\t\t\t\t\t\t(before.automation.delivery_erasure_revision ?? 0),\n\t\t\t\t\tbefore.source.report === \"settled\",\n\t\t\t\t\tbefore.source.stop === \"finished\",\n\t\t\t\t\tbefore.source.step_count === command.recovery.position,\n\t\t\t\t\tbefore.branch.exit === \"error\",\n\t\t\t\t\tbefore.delivery.recovery_run === null,\n\t\t\t\t\tbefore.delivery.prepared_branch === undefined,\n\t\t\t\t])"
+			},
+			"PrepareFailedBranchRecovery.ThePreparationRecordsTheSelectedReceipt": {
+				"kind": "transition",
+				"source": "({ after, command, events }) => {\n\t\t\t\tconst prepared = after.delivery.prepared_branch\n\t\t\t\treturn (\n\t\t\t\t\tevents.length === 0 ||\n\t\t\t\t\t(prepared !== undefined && sameBranchRecovery(prepared, command.recovery))\n\t\t\t\t)\n\t\t\t}"
+			},
+			"RecoverFailedAutomationBranch.OnlyTheWorkspaceCanRecoverItsUnsealedPreparedBranch": {
+				"kind": "transition",
+				"source": "({ before, command, events }) => {\n\t\t\t\tconst recovery = before.delivery.prepared_branch\n\t\t\t\treturn (\n\t\t\t\t\tevents.length === 0 ||\n\t\t\t\t\t(recovery !== undefined &&\n\t\t\t\t\t\tBoolean.every([\n\t\t\t\t\t\t\tbefore.automation.workspace_id === command.workspace_id,\n\t\t\t\t\t\t\t!before.delivery.sealed,\n\t\t\t\t\t\t\tcommand.expected_delivery_erasure_revision ===\n\t\t\t\t\t\t\t\t(before.automation.delivery_erasure_revision ?? 0),\n\t\t\t\t\t\t\tcommand.run_id === automationRunId(command.automation_id, recovery.from),\n\t\t\t\t\t\t]))\n\t\t\t\t)\n\t\t\t}"
+			},
+			"RecoverFailedAutomationBranch.ARecoveryUsesExactlyThePreparedBranch": {
+				"kind": "transition",
+				"source": "({ before, events }) => {\n\t\t\t\tif (events.length === 0) {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\tconst [firing] = events\n\t\t\t\tconst recovery = before.delivery.prepared_branch\n\t\t\t\tif (firing?._tag !== \"automation.fired\" || recovery === undefined) {\n\t\t\t\t\treturn false\n\t\t\t\t}\n\t\t\t\treturn Boolean.every([\n\t\t\t\t\tfiring.recovery?.from === recovery.from,\n\t\t\t\t\tfiring.recovery?.revision === recovery.revision,\n\t\t\t\t\tfiring.recovery?.node === recovery.node,\n\t\t\t\t\tfiring.recovery?.position === recovery.position,\n\t\t\t\t\tfiring.recovery?.branch === recovery.branch,\n\t\t\t\t\tfiring.recovery?.fork_branch_index === recovery.fork_branch_index,\n\t\t\t\t])\n\t\t\t}"
+			},
+			"RecoverFailedAutomationBranch.TheBranchFiringAndItsSourceRecoveryClaimCommitTogether": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\t\tif (events.length === 0) {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\tconst [firing, claim] = events\n\t\t\t\treturn (\n\t\t\t\t\tfiring?._tag === \"automation.fired\" &&\n\t\t\t\t\tclaim?._tag === \"automation_run.recovery_queued\" &&\n\t\t\t\t\tBoolean.every([\n\t\t\t\t\t\tbefore.delivery.recovery_run === null,\n\t\t\t\t\t\tclaim.run === firing.run,\n\t\t\t\t\t\tafter.delivery.recovery_run === firing.run,\n\t\t\t\t\t\tafter.automation.runs === firing.run,\n\t\t\t\t\t])\n\t\t\t\t)\n\t\t\t}"
 			}
 		}
 	}

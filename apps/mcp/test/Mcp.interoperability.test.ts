@@ -6,6 +6,7 @@ import {
 	AutomationRunResource,
 	ListAgentsResponse,
 } from "@checkfu/sdk/Api"
+import { WorkflowHttpRefused } from "@checkfu/domain/Automation/WorkflowHttp.external"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
@@ -22,6 +23,7 @@ import {
 	JudgmentNetworkInTest,
 	MCP_URL,
 	TEST_API_KEY,
+	WorkflowHttpInTest,
 	makeRuntimeSelectionTestServer,
 	makeTestServer,
 } from "./helpers/McpHarness.ts"
@@ -990,5 +992,101 @@ it.live(
 				}
 			})
 		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance"] },
+)
+
+it.live(
+	"recovers a failed inline step through MCP and keeps the same recovery receipt in the SDK",
+	() => {
+		let calls = 0
+		return Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseURL: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const automation = await owner.automations.create({
+						name: "Verify a shipment",
+						start: "checks",
+						nodes: {
+							checks: {
+								type: "parallel",
+								branches: {
+									shipment: { type: "inline", start: "check_status" },
+									stock: { type: "inline", start: "in_stock" },
+								},
+								then: { out: "done", error: null },
+							},
+							check_status: {
+								type: "http",
+								method: "GET",
+								url: "https://shipping.example.com/status",
+								then: { out: "shipped", error: null },
+							},
+							shipped: { type: "end", result: "{{nodes.check_status.output.body}}" },
+							in_stock: { type: "end", result: "Ready" },
+							done: { type: "end", result: "{{nodes.checks.output.shipment.result}}" },
+						},
+					})
+					const original = await owner.automations.run(automation.id)
+					const branch = { node: "check_status", position: 1 }
+					await expect
+						.poll(() => owner.automationRuns.retrieve(original.id), { timeout: 10_000 })
+						.toMatchObject({
+							status: "failed",
+							recoverable_step: { node: "checks", position: 1, branch },
+						})
+					const resume = {
+						name: "automationRuns_recover",
+						arguments: {
+							path: { automation_run_id: original.id },
+							idempotency_key: "resume-shipment",
+						},
+					}
+					const queued = decodeQueuedRun(await callOk(client, resume))
+					expect(decodeQueuedRun(await callOk(client, resume)).id).toBe(queued.id)
+					const read = () => owner.automationRuns.retrieve(queued.id)
+					await expect.poll(read, { timeout: 10_000 }).toMatchObject({
+						status: "succeeded",
+						result: "Shipped",
+						recovered_from: { run_id: original.id, branch },
+						steps: [{ node: "checks", reused_branches: ["stock"] }, { node: "done" }],
+					})
+					const fromMcp = decodeRun(
+						await callOk(client, {
+							name: "automationRuns_retrieve",
+							arguments: { path: { automation_run_id: queued.id } },
+						}),
+					)
+					expect(decodeRun(await read())).toEqual(fromMcp)
+					expect(calls).toBe(2)
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(
+			Effect.scoped,
+			Effect.provideService(WorkflowHttpInTest, {
+				send: () =>
+					Effect.suspend(() => {
+						calls += 1
+						return calls === 1
+							? Effect.fail(
+									WorkflowHttpRefused.make({
+										error_type: "http_status_refused",
+										message: "Shipment status is not available.",
+										unrecoverable: false,
+									}),
+								)
+							: Effect.succeed({ output: { status: 200, body: "Shipped" } })
+					}),
+			}),
+		)
+	},
 	{ timeout: 30_000, tags: ["acceptance"] },
 )

@@ -19,9 +19,12 @@ import { OpenAutomationSessionDecision } from "./Automation/OpenAutomationSessio
 import { AutomationRunControl } from "./Automation/AutomationRunControl.aggregate.ts"
 import { AutomationRunDelivery } from "./Automation/AutomationRunDelivery.aggregate.ts"
 import { RecordAutomationRunFailedDecision } from "./Automation/RecordAutomationRunFailed.decision.ts"
+import { PrepareFailedBranchRecoveryDecision } from "./Automation/PrepareFailedBranchRecovery.decision.ts"
+import { RecoverFailedAutomationBranchDecision } from "./Automation/RecoverFailedAutomationBranch.decision.ts"
 import { RecoverFailedAutomationRunDecision } from "./Automation/RecoverFailedAutomationRun.decision.ts"
 import { RecordAutomationRunStartedDecision } from "./Automation/RecordAutomationRunStarted.decision.ts"
 import { RouteAutomationRunDecision } from "./Automation/RouteAutomationRun.decision.ts"
+import { WorkflowForkBranch } from "./Automation/WorkflowForkBranch.aggregate.ts"
 import { AutomationRunSetup } from "./AutomationRuns/AutomationRunSetup.aggregate.ts"
 import {
 	PrepareAutomationRunFixture,
@@ -45,6 +48,7 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		AutomationCapacity,
 		AutomationRunControl,
 		AutomationRunDelivery,
+		WorkflowForkBranch,
 	],
 	decisions: [
 		CreateAgentDecision,
@@ -53,6 +57,8 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 		RouteAutomationRunDecision,
 		RecordAutomationRunStartedDecision,
 		RecordAutomationRunFailedDecision,
+		PrepareFailedBranchRecoveryDecision,
+		RecoverFailedAutomationBranchDecision,
 		RecoverFailedAutomationRunDecision,
 	],
 	views: [AutomationView, AutomationRunView],

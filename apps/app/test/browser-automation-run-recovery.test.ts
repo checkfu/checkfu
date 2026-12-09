@@ -18,10 +18,13 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
-it.skipIf(!required && !chrome)(
-	"resumes a failed workflow from the Dashboard and shows its original run",
+it.skipIf(!required && !chrome).each([
+	{ scope: "in the workflow", inline: false },
+	{ scope: "in an inline branch", inline: true },
+])(
+	"resumes a failed step $scope from the Dashboard and shows its original run",
 	{ timeout: 120_000, tags: ["acceptance"] },
-	async () => {
+	async ({ inline }) => {
 		assert.ok(chrome)
 		let calls = 0
 		const network = (async () =>
@@ -61,15 +64,29 @@ it.skipIf(!required && !chrome)(
 						try {
 							const automation = await checkfu.automations.create({
 								name: "Check publishing status",
-								start: "check",
+								start: inline ? "checks" : "check",
 								nodes: {
 									check: {
 										type: "http",
 										method: "GET",
 										url: "https://publish.example.com/status",
-										then: { out: "done", error: null },
+										then: { out: "verified", error: null },
 									},
-									done: { type: "end", result: "Publication ready" },
+									verified: { type: "end", result: "Publication ready" },
+									...(inline
+										? {
+												checks: {
+													type: "parallel",
+													branches: {
+														publication: { type: "inline", start: "check" },
+														inventory: { type: "inline", start: "available" },
+													},
+													then: { out: "done", error: null },
+												},
+												available: { type: "end", result: "Available" },
+												done: { type: "end", result: "{{nodes.checks.output.publication.result}}" },
+											}
+										: {}),
 								},
 							})
 							const first = await checkfu.automations.run(automation.id)
@@ -77,7 +94,9 @@ it.skipIf(!required && !chrome)(
 								.poll(() => checkfu.automationRuns.retrieve(first.id), { timeout: 15_000 })
 								.toMatchObject({
 									status: "failed",
-									recoverable_step: { node: "check", position: 1 },
+									recoverable_step: inline
+										? { node: "checks", position: 1, branch: { node: "check", position: 1 } }
+										: { node: "check", position: 1 },
 								})
 							await checkfu.automations.update(automation.id, {
 								revision: automation.revision,
@@ -121,6 +140,11 @@ it.skipIf(!required && !chrome)(
 										await page.click("Resume from check")
 										await page.text("Publication ready")
 										await page.text("Recovered from")
+										if (inline) {
+											await page.text("branch step 1 (check)")
+											await page.click("Branch outcomes", "summary")
+											await page.text("inventory · out (reused)")
+										}
 										await page.click(`Run ${first.run}`, "a")
 										await page.text(`Run #${first.run}`)
 										await until(() => sourceRequested, "a fresh read of the original run")

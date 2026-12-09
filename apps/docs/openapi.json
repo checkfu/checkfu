@@ -83271,6 +83271,28 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991
+															},
+															"branch": {
+																"type": "object",
+																"properties": {
+																	"branch_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"node": {
+																		"type": "string",
+																		"pattern": "^[a-z][a-z0-9_]*$",
+																		"maxLength": 40
+																	},
+																	"position": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991
+																	}
+																},
+																"required": ["branch_id", "node", "position"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["run_id", "run", "node", "position"],
@@ -83289,6 +83311,28 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991
+															},
+															"branch": {
+																"type": "object",
+																"properties": {
+																	"branch_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"node": {
+																		"type": "string",
+																		"pattern": "^[a-z][a-z0-9_]*$",
+																		"maxLength": 40
+																	},
+																	"position": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991
+																	}
+																},
+																"required": ["branch_id", "node", "position"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["node", "position"],
@@ -84144,6 +84188,28 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991
+												},
+												"branch": {
+													"type": "object",
+													"properties": {
+														"branch_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"node": {
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]*$",
+															"maxLength": 40
+														},
+														"position": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														}
+													},
+													"required": ["branch_id", "node", "position"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["run_id", "run", "node", "position"],
@@ -84162,6 +84228,28 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991
+												},
+												"branch": {
+													"type": "object",
+													"properties": {
+														"branch_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"node": {
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]*$",
+															"maxLength": 40
+														},
+														"position": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														}
+													},
+													"required": ["branch_id", "node", "position"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["node", "position"],
@@ -84991,6 +85079,28 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991
+												},
+												"branch": {
+													"type": "object",
+													"properties": {
+														"branch_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"node": {
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]*$",
+															"maxLength": 40
+														},
+														"position": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														}
+													},
+													"required": ["branch_id", "node", "position"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["run_id", "run", "node", "position"],
@@ -85009,6 +85119,28 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991
+												},
+												"branch": {
+													"type": "object",
+													"properties": {
+														"branch_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"node": {
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]*$",
+															"maxLength": 40
+														},
+														"position": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														}
+													},
+													"required": ["branch_id", "node", "position"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["node", "position"],
@@ -88077,7 +88209,7 @@
 						}
 					}
 				},
-				"description": "Queue one recovery from the terminal failed step in the original revision. Recovery reuses the original delivery and prior outputs. The failed step must be an unguarded GET, HEAD or idempotent tool, and recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
+				"description": "Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
 				"summary": "Recover a failed workflow step",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "recover",
@@ -91831,6 +91963,28 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991
+															},
+															"branch": {
+																"type": "object",
+																"properties": {
+																	"branch_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"node": {
+																		"type": "string",
+																		"pattern": "^[a-z][a-z0-9_]*$",
+																		"maxLength": 40
+																	},
+																	"position": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991
+																	}
+																},
+																"required": ["branch_id", "node", "position"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["run_id", "run", "node", "position"],
@@ -91849,6 +92003,28 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991
+															},
+															"branch": {
+																"type": "object",
+																"properties": {
+																	"branch_id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"node": {
+																		"type": "string",
+																		"pattern": "^[a-z][a-z0-9_]*$",
+																		"maxLength": 40
+																	},
+																	"position": {
+																		"type": "integer",
+																		"minimum": 1,
+																		"maximum": 9007199254740991
+																	}
+																},
+																"required": ["branch_id", "node", "position"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["node", "position"],
@@ -129430,6 +129606,15 @@
 						},
 						"description": "Trace IDs for inline branches, indexed by branch name."
 					},
+					"reused_branches": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_]*$",
+							"maxLength": 40
+						},
+						"description": "Branches whose settled results were reused from the original run during recovery."
+					},
 					"tool_calls": {
 						"type": "integer",
 						"minimum": 1,
@@ -129812,6 +129997,15 @@
 							"maxLength": 256
 						},
 						"description": "Trace IDs for inline branches, indexed by branch name."
+					},
+					"reused_branches": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9_]*$",
+							"maxLength": 40
+						},
+						"description": "Branches whose settled results were reused from the original run during recovery."
 					},
 					"tool_calls": {
 						"type": "integer",

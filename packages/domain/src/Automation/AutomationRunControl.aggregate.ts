@@ -179,6 +179,8 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 		StepsOnlyAppend: ({ before, after }) =>
 			(after.step_count ?? 0) === (before.step_count ?? 0) ||
 			(after.step_count ?? 0) === (before.step_count ?? 0) + 1,
+		ClosedRunsKeepTheirRecordedStepCount: ({ before, after }) =>
+			before.stop === undefined || before.step_count === after.step_count,
 		ClosedRunsKeepTheirDelegation: ({ before, after }) =>
 			before.stop === undefined || before.delegation === after.delegation,
 		AChildReleaseMatchesTheActiveDelegation: ({ before, events }) =>

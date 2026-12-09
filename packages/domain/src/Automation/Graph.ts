@@ -13,6 +13,7 @@ import {
 	LEGACY_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_OUTPUT_BYTES,
 	MAX_AUTOMATION_EACH_SCRIPT_CALLS,
+	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_RUN_STEPS,
@@ -40,6 +41,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { isInlineWorkflowRunId } from "./Automation.id.ts"
 import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 import type { AutomationStepStart } from "./AutomationRunActivities.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
@@ -465,6 +467,38 @@ const repeatableRequest = (
 
 const isUnconfirmed = (type: string | undefined) => type?.endsWith("_outcome_unconfirmed") === true
 
+const hasUnconfirmedAction = (steps: ReadonlyArray<AutomationRunStep>) =>
+	steps.some(
+		(step) =>
+			isUnconfirmed(step.error?.type) ||
+			step.script_calls?.some(({ error_type }) => isUnconfirmed(error_type)),
+	)
+
+const recoveryCanContinue = (
+	graph: AutomationGraph,
+	previous: ReadonlyArray<AutomationRunStep>,
+	start: string | null,
+) => {
+	const completed = new Set(previous.map((step) => step.node))
+	const reached = new Set<string>()
+	const pending: Array<string | null> = [start]
+	while (pending.length > 0) {
+		const id = pending.pop()
+		if (id === undefined || id === null || reached.has(id)) {
+			continue
+		}
+		if (completed.has(id) || !Object.hasOwn(graph.nodes, id)) {
+			return false
+		}
+		reached.add(id)
+		const next = graph.nodes[id]
+		if (next !== undefined) {
+			pending.push(...targetsOf(next), ...inlineBranchesOf(next).map(({ start }) => start))
+		}
+	}
+	return true
+}
+
 export function workflowRecoveryPoint(
 	graph: AutomationGraph,
 	steps: ReadonlyArray<AutomationRunStep>,
@@ -483,33 +517,71 @@ export function workflowRecoveryPoint(
 	) {
 		return undefined
 	}
+	return hasUnconfirmedAction(steps) || !recoveryCanContinue(graph, steps.slice(0, -1), failed.node)
+		? undefined
+		: { node: failed.node, position: steps.length }
+}
+
+export function workflowFailedInlineFork(
+	graph: AutomationGraph,
+	steps: ReadonlyArray<AutomationRunStep>,
+) {
+	const failed = steps.at(-1)
 	if (
-		steps.some(
-			(step) =>
-				isUnconfirmed(step.error?.type) ||
-				step.script_calls?.some(({ error_type }) => isUnconfirmed(error_type)),
-		)
+		failed?.type !== "parallel" ||
+		failed.exit !== "error" ||
+		(failed.visit ?? 1) !== 1 ||
+		failed.branch_exits === undefined ||
+		(failed.output === undefined && failed.stored_output === undefined)
 	) {
 		return undefined
 	}
-	const completed = new Set(steps.slice(0, -1).map((step) => step.node))
-	const reached = new Set<string>()
-	const pending: Array<string | null> = [failed.node]
-	while (pending.length > 0) {
-		const id = pending.pop()
-		if (id === undefined || id === null || reached.has(id)) {
-			continue
-		}
-		if (completed.has(id) || !Object.hasOwn(graph.nodes, id)) {
-			return undefined
-		}
-		reached.add(id)
-		const next = graph.nodes[id]
-		if (next !== undefined) {
-			pending.push(...targetsOf(next), ...inlineBranchesOf(next).map(({ start }) => start))
-		}
+	const node = Object.hasOwn(graph.nodes, failed.node) ? graph.nodes[failed.node] : undefined
+	if (
+		node?.type !== "parallel" ||
+		node.then.error !== null ||
+		hasUnconfirmedAction(steps) ||
+		!recoveryCanContinue(graph, steps, node.then.out)
+	) {
+		return undefined
 	}
-	return { node: failed.node, position: steps.length }
+	const declared = Object.entries(node.branches)
+	const exits = failed.branch_exits
+	if (Object.keys(exits).length !== declared.length) {
+		return undefined
+	}
+	const index = declared.findIndex(([name, branch]) => "start" in branch && exits[name] === "error")
+	const entry = declared[index]
+	if (entry === undefined) {
+		return undefined
+	}
+	const [branch] = entry
+	const branch_id = failed.branch_runs?.[branch]
+	const completed = declared.filter(([name]) => name !== branch).map(([name]) => name)
+	if (
+		branch_id === undefined ||
+		!isInlineWorkflowRunId(branch_id) ||
+		!completed.every((name) => exits[name] === "out")
+	) {
+		return undefined
+	}
+	const output = failed.output
+	if (
+		output !== undefined &&
+		(!isRecord(output) ||
+			Object.keys(output).length !== completed.length ||
+			!completed.every((name) => Object.hasOwn(output, name)))
+	) {
+		return undefined
+	}
+	return {
+		node: failed.node,
+		position: steps.length,
+		branch,
+		index: index + 1,
+		branch_id,
+		completed,
+	}
 }
 
 const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> => {
@@ -1378,6 +1450,8 @@ type BranchExit = "out" | "error"
 type ParallelFailure = JudgmentFailure & {
 	readonly branch_exits: Readonly<Record<string, BranchExit>>
 	readonly branch_runs?: Readonly<Record<string, string>>
+	readonly reused_branches?: ReadonlyArray<string>
+	readonly completed?: Pick<WorkflowActionResult, "output" | "stored_output">
 }
 
 export interface AutomationEffects<R> {
@@ -1437,6 +1511,7 @@ export interface AutomationEffects<R> {
 		mode?: "iterate" | { readonly branch: number },
 	) => WorkflowBranchJoin<R>
 	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
+	readonly settledParallelBranches?: (node: string) => Readonly<Record<string, Json>> | undefined
 	readonly finishInlineFork?: (
 		position: number,
 		exits: ReadonlyArray<BranchExit>,
@@ -1875,22 +1950,26 @@ const runParallelBranches = <R>(
 	Effect.gen(function* () {
 		// Admit branches in declaration order before waiting for any of them.
 		const declared = Object.entries(node.branches)
-		const started = yield* Effect.forEach(declared, ([name, branch], index) =>
-			Effect.result(
-				"start" in branch
-					? (effects.inlineBranch?.({
-							activity: id,
-							name,
-							start: branch.start,
-							position,
-							branch: index + 1,
-							expected: declared.length,
-						}) ?? Effect.fail(unavailableAction))
-					: (startChildAction(id, branch, context, steps, effects, position, {
-							branch: index + 1,
-						}) ?? Effect.fail(unavailableAction)),
-			).pipe(Effect.map((result) => ({ name, result }))),
-		)
+		const settled = effects.settledParallelBranches?.(id) ?? {}
+		const started = yield* Effect.forEach(declared, ([name, branch], index) => {
+			const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
+			const start: WorkflowBranchJoin<R> =
+				reused !== undefined
+					? Effect.succeed({ join: Effect.succeed(reused) })
+					: "start" in branch
+						? (effects.inlineBranch?.({
+								activity: id,
+								name,
+								start: branch.start,
+								position,
+								branch: index + 1,
+								expected: declared.length,
+							}) ?? Effect.fail(unavailableAction))
+						: (startChildAction(id, branch, context, steps, effects, position, {
+								branch: index + 1,
+							}) ?? Effect.fail(unavailableAction))
+			return Effect.result(start).pipe(Effect.map((result) => ({ name, result })))
+		})
 		const branches = yield* Effect.forEach(
 			started,
 			({ name, result }) => {
@@ -1913,11 +1992,10 @@ const runParallelBranches = <R>(
 		const trace = {
 			branch_exits,
 			...(branchRuns.length === 0 ? {} : { branch_runs: Object.fromEntries(branchRuns) }),
+			...(Object.keys(settled).length === 0 ? {} : { reused_branches: Object.keys(settled) }),
 		}
-		if (
-			declared.some(([, branch]) => "start" in branch) &&
-			effects.finishInlineFork !== undefined
-		) {
+		const hasInlineBranch = declared.some(([, branch]) => "start" in branch)
+		if (hasInlineBranch && effects.finishInlineFork !== undefined) {
 			const exits = branches.map(({ result }): BranchExit =>
 				Result.isFailure(result) ? "error" : "out",
 			)
@@ -1929,27 +2007,42 @@ const runParallelBranches = <R>(
 			Result.isFailure(result) ? [] : [[name, result.success]],
 		)
 		const failed = branches.find(({ result }) => Result.isFailure(result))?.result
-		if (failed !== undefined && Result.isFailure(failed)) {
-			return yield* Effect.fail({ ...failed.failure, ...trace })
+		const failure =
+			failed !== undefined && Result.isFailure(failed) ? { ...failed.failure, ...trace } : undefined
+		if (failure !== undefined && (!hasInlineBranch || outputs.length === 0)) {
+			return yield* Effect.fail(failure)
 		}
 		const output = Object.fromEntries(outputs)
-		if (utf8.encode(JSON.stringify(output)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
-			return yield* Effect.fail({
-				error_type: "workflow_parallel_output_too_large",
-				message: `The combined branch results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
-				unrecoverable: false,
-				...trace,
-			})
+		const bytes = utf8.encode(JSON.stringify(output)).byteLength
+		if (bytes > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
+			return yield* Effect.fail(
+				failure ?? {
+					error_type: "workflow_parallel_output_too_large",
+					message: `The combined branch results exceed ${MAX_AUTOMATION_EACH_OUTPUT_BYTES} bytes.`,
+					unrecoverable: false,
+					...trace,
+				},
+			)
 		}
 		const storage = yield* Effect.result(effects.storeOutput?.(id, output) ?? Effect.undefined)
 		if (Result.isFailure(storage)) {
-			return yield* Effect.fail({ ...storage.failure, ...trace })
+			return yield* Effect.fail(failure ?? { ...storage.failure, ...trace })
 		}
-		return {
+		if (
+			failure !== undefined &&
+			storage.success === undefined &&
+			bytes > MAX_AUTOMATION_INLINE_OUTPUT_BYTES
+		) {
+			return yield* Effect.fail(failure)
+		}
+		const completed = {
 			output,
-			...trace,
 			...(storage.success === undefined ? {} : { stored_output: storage.success }),
 		}
+		if (failure !== undefined) {
+			return yield* Effect.fail({ ...failure, completed })
+		}
+		return { ...completed, ...trace }
 	})
 
 const guardAction = <R>(
@@ -2463,15 +2556,18 @@ export const walkGraph = <R>(
 					)
 					at = node.then.out
 				} else {
-					const { branch_exits, branch_runs, ...failure } = result.failure
-					yield* append({
+					const { branch_exits, branch_runs, reused_branches, completed, ...failure } =
+						result.failure
+					const step: AutomationRunStep = {
 						node: id,
 						type: "parallel",
 						exit: "error",
 						branch_exits,
 						...(branch_runs === undefined ? {} : { branch_runs }),
+						...(reused_branches === undefined ? {} : { reused_branches }),
 						error: { type: failure.error_type, message: failure.message },
-					})
+					}
+					yield* completed === undefined ? append(step) : appendOutput(step, completed)
 					if (node.then.error === null) {
 						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 					}

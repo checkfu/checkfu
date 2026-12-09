@@ -3,6 +3,12 @@ import { ResourceId } from "@checkfu/sdk/Schemas"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
 import { PositiveInt } from "./AutomationTypes.ts"
+import { AutomationBranchRecovery } from "./RunAutomation.command.ts"
+
+export class AutomationRunBranchRecoveryPrepared extends Domain.Event(
+	"automation_run.branch_recovery_prepared",
+	AutomationBranchRecovery.fields,
+) {}
 
 export class AutomationRunRecoveryQueued extends Domain.Event("automation_run.recovery_queued", {
 	run: PositiveInt,
@@ -27,15 +33,21 @@ export class AutomationRunDelivery extends Domain.Aggregate("AutomationRunDelive
 	id: ResourceId,
 	state: versionedSnapshot({
 		current: 1,
-		schema: Schema.Struct({ recovery_run: Schema.NullOr(PositiveInt), sealed: Schema.Boolean }),
+		schema: Schema.Struct({
+			recovery_run: Schema.NullOr(PositiveInt),
+			sealed: Schema.Boolean,
+			prepared_branch: Schema.optionalKey(AutomationBranchRecovery),
+		}),
 	}),
 	initial: { recovery_run: null, sealed: false },
 	commands: [SealAutomationRunDelivery],
-	events: [AutomationRunRecoveryQueued],
+	events: [AutomationRunRecoveryQueued, AutomationRunBranchRecoveryPrepared],
 	keyOf: (command) => command.run_id,
 	transitions: {
 		AQueuedRecoveryStaysLinked: ({ before, after }) =>
 			before.recovery_run === null || after.recovery_run === before.recovery_run,
+		APreparedBranchStaysPrepared: ({ before, after }) =>
+			before.prepared_branch === undefined || after.prepared_branch === before.prepared_branch,
 		SealedRunDeliveryStaysSealed: ({ before, after }) => !before.sealed || after.sealed,
 		OnlyAnUnchangedRecoveryAllowsDeliverySealing: ({ before, after, command }) =>
 			before.sealed === after.sealed ||
@@ -53,6 +65,13 @@ export class AutomationRunDelivery extends Domain.Aggregate("AutomationRunDelive
 		},
 	},
 	evolve: {
+		"automation_run.branch_recovery_prepared": (
+			state,
+			{ from, position, node, revision, branch, fork_branch_index },
+		) => ({
+			...state,
+			prepared_branch: { from, position, node, revision, branch, fork_branch_index },
+		}),
 		"automation_run.recovery_queued": (state, { run }) => ({ ...state, recovery_run: run }),
 		"automation_run.delivery_sealed": (state) => ({ ...state, sealed: true }),
 	},
