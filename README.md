@@ -145,15 +145,15 @@ Choose a harness when creating or updating an Agent. A Session starts with the h
 | `opencode` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Durable Object |
 | `custom` | Chosen by your harness | Custom harness bearer token | Operator-configured HTTPS service |
 | `deepseek` | `deepseek-flash` | `DEEPSEEK_API_KEY` | Durable Object |
-| `antigravity` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Native harness container |
-| `grok-build` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Native harness container |
-| Provider SDK harnesses | Two choices in the [Agent harness reference](apps/docs/concepts/agents.mdx#harnesses) | Model provider key | Native harness container |
+| `antigravity` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Session sandbox container |
+| `grok-build` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Session sandbox container |
+| Provider SDK harnesses | Two choices in the [Agent harness reference](apps/docs/concepts/agents.mdx#harnesses) | Model provider key | Session sandbox container |
 
 ```sh
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Every harness shares Checkfu's workspace mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Pi, DeepSeek, and OpenCode run their own native workspace tools from Durable Objects, while Claude Code, Codex, Grok Build, and Antigravity run in isolated containers with native workspace tools, persistent vendor sessions, and turn-scoped Checkfu relay metering. `checkfu deploy` pins the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
+Every harness shares Checkfu's workspace mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Pi, DeepSeek, and OpenCode run their own native workspace tools from Durable Objects, while Claude Code, Codex, Grok Build, and Antigravity run directly inside the Session's unified sandbox container alongside the workspace with native workspace tools, persistent vendor sessions, inline Checkfu tool execution, and turn-scoped Checkfu relay metering. `checkfu deploy` pins the unified sandbox container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
 
 To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` on the server and select `openrouter/deepseek/deepseek-v4.1-flash`.
 
@@ -178,7 +178,7 @@ Clients, Dashboard, and MCP ──► ApiWorker ──► D1 lists and R2 storag
                                                             └── DurableHarnessSession
                                                                 ├── DeepSeek
                                                                 ├── OpenCode
-                                                                ├── Native harness container
+                                                                ├── Session sandbox container
                                                                 └── Custom HTTPS endpoint
 
 Both runtime Workers ──► SessionWorkspace & Connection Durable Objects
@@ -227,14 +227,14 @@ bun run dev
 
 During development, Checkfu’s private workspaces pin `@checkfu/integrations` to a full commit SHA in the Bun workspace catalog. Integrations changes merge upstream before Checkfu moves the pin. Build and test tarballs during development. When external consumers need an integrations release, increment its patch version by one and publish it from the matching tag. For a planned Checkfu Server release, publish changed packages in dependency order, pin their exact npm versions, and qualify the resulting server revision.
 
-Run the **Candidate verification** workflow with the full commit SHA, group `all`, and a stable `deployment_tag` such as `v1.2.3`. The bundle also requires access to the latest release manifest and published workspace and native container images for the selected commit.
+Run the **Candidate verification** workflow with the full commit SHA, group `all`, and a stable `deployment_tag` such as `v1.2.3`. The bundle also requires access to the latest release manifest and published sandbox container image for the selected commit.
 
 Download the packages, report, and deployment bundle from these artifacts.
 
 - `candidate-packages-<run-id>-<attempt>` contains the `checkfu` and `@checkfu/sdk` npm tarballs and their `qualified.json` integrity record.
 - `verification-<group>-<run-id>` contains the evidence for one verification group.
 - `release-verification-<run-id>-<attempt>` contains the combined release gate matrix and summary.
-- `deployment-bundle-<tag>-<attempt>` contains `checkfu-source.tar.gz` and `checkfu-release.json`. The manifest records the source and storage-lock digests, the qualified package integrities, and the workspace and native container image digests.
+- `deployment-bundle-<tag>-<attempt>` contains `checkfu-source.tar.gz` and `checkfu-release.json`. The manifest records the source and storage-lock digests, the qualified package integrities, and the unified sandbox container image digest.
 
 Candidate verification exercises the selected source and packages. For a managed update, the installed CLI also checks that the release manifest allows the previously applied source revision.
 

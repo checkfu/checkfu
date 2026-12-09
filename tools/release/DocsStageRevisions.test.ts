@@ -44,9 +44,8 @@ it("reports only source revisions and phases written by the stage journal", asyn
 			stdout: "No deployment source is recorded for live.\n",
 		})
 		const image = `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"b".repeat(64)}`
-		const nativeImage = `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"c".repeat(64)}`
-		const first = { revision: "a".repeat(40), image, nativeImage }
-		const next = { revision: "b".repeat(40), image, nativeImage }
+		const first = { revision: "a".repeat(40), image }
+		const next = { revision: "b".repeat(40), image }
 		const assertSource = async (
 			applied: string | null,
 			candidate: string | null,
@@ -91,10 +90,9 @@ it("reports only source revisions and phases written by the stage journal", asyn
 				applied: { revision: first.revision, image: "checkfu-sandbox:latest" },
 				candidate: null,
 			}),
-			JSON.stringify({ applied: { revision: first.revision, image }, candidate: null }),
 			JSON.stringify({
 				applied: null,
-				candidate: { ...first, nativeImage: "checkfu-sandbox:latest" },
+				candidate: { revision: first.revision },
 			}),
 			'{"applied":null,"candidate":null,"destroy":{"phase":"confirmed"}}',
 		]) {

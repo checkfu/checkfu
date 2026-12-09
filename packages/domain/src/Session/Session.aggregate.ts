@@ -836,7 +836,13 @@ export class Session extends Domain.Aggregate("Session", {
 				...subagent,
 			}
 			return call.mcp_server_name === undefined
-				? [new AgentToolUse(use), new AgentToolResult(result)]
+				? [
+						new AgentToolUse({
+							...use,
+							...(call.tool_kind === undefined ? {} : { tool_kind: call.tool_kind }),
+						}),
+						new AgentToolResult(result),
+					]
 				: [
 						new AgentMcpToolUse({
 							...use,

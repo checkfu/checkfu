@@ -152,7 +152,8 @@ const messages = () =>
 				const move = answer(model, {
 					prompt: task,
 					dialogue: history,
-					toolResult: completed_tool_calls.at(-1)?.result ?? null,
+					toolResult:
+						completed_tool_calls.at(-1)?.result ?? [...request.liveById.values()].at(-1) ?? null,
 				})
 				if ("held" in move) {
 					return move

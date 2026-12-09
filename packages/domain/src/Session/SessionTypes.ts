@@ -14,7 +14,13 @@ export {
 	ToolEvent,
 	Unattended,
 } from "@checkfu/harnesses/session-protocol"
-import { McpServerName, ResourceId, ToolDisplay, ToolRejection } from "@checkfu/sdk/Schemas"
+import {
+	McpServerName,
+	ResourceId,
+	ToolDisplay,
+	ToolKind,
+	ToolRejection,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export { MAX_MESSAGE_TEXT_LENGTH, MAX_TOOL_CALLS_PER_TURN } from "@checkfu/sdk/Limits"
@@ -39,6 +45,7 @@ export {
 	ResourceId,
 	SessionEventFields,
 	SessionStatus,
+	ToolKind,
 	ToolRejection,
 	SessionTitle,
 	StopReason,
@@ -69,6 +76,7 @@ export const removeToolUseId = (text: string, id: string): string =>
 export const ToolCall = Schema.Struct({
 	tool_use_id: ResourceId,
 	name: ResourceId,
+	tool_kind: Schema.optionalKey(ToolKind),
 	input: ToolInput,
 	input_truncated: Schema.optionalKey(Schema.Literal(true)),
 	mcp_server_name: Schema.optionalKey(McpServerName),

@@ -15,7 +15,6 @@ export const SandboxImage = Schema.String.check(
 const Source = Schema.Struct({
 	revision,
 	image: SandboxImage,
-	nativeImage: SandboxImage,
 })
 type Source = typeof Source.Type
 const Destroy = Schema.Struct({
@@ -41,7 +40,6 @@ const decodeVerified = Schema.decodeUnknownSync(
 
 export const DEPLOY_SOURCE_REVISION = "CHECKFU_DEPLOY_SOURCE_REVISION"
 export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
-export const DEPLOY_NATIVE_IMAGE = "CHECKFU_NATIVE_HARNESS_IMAGE"
 export const MANAGED_DEPLOYMENT = "CHECKFU_MANAGED_DEPLOYMENT"
 
 export const writeJson = async (file: string, value: unknown): Promise<void> => {
@@ -96,8 +94,7 @@ export const checkDeploymentRevision = (
 	return selected
 }
 
-const sameImages = (left: Source, right: Source) =>
-	left.image === right.image && left.nativeImage === right.nativeImage
+const sameImages = (left: Source, right: Source) => left.image === right.image
 
 export const readVerified = async (stage: string) => {
 	const contents = await readJournal(verifiedPath(stage))

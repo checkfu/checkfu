@@ -113,7 +113,6 @@ const fakeAlchemy = (
 			return answer({
 				status: "found",
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
-				nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 			})
 		}
 		if (command[0] === "query") {
@@ -222,7 +221,7 @@ describe("checkfu deploy", () => {
 			const observed = yield* Deferred.make<void>()
 			const calls: Array<ReadonlyArray<string>> = []
 			const spawn = fakeAlchemy(calls)
-			const progress = "Uploading the native sandbox image (part 2 of 5, 1 MiB)."
+			const progress = "Uploading the sandbox image (part 2 of 5, 1 MiB)."
 			const encode = (line: string) => new TextEncoder().encode(line)
 			const result = yield* cli.run(["deploy", "--yes"], {
 				checkout: { managed: true },
@@ -244,7 +243,9 @@ describe("checkfu deploy", () => {
 								encode(
 									'@checkfu-image-progress {"image":"private_registry_value","action":"checking"}\n',
 								),
-								encode('@checkfu-image-progress {"image":"native","action":"uploading","index":2,'),
+								encode(
+									'@checkfu-image-progress {"image":"sandbox","action":"uploading","index":2,',
+								),
 								encode('"total":5,"bytes":1048576}\n'),
 							),
 							Stream.fromEffect(
@@ -304,7 +305,6 @@ describe("checkfu deploy", () => {
 				checkout: {
 					managed: true,
 					sandboxImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
-					nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 				},
 				env: deployEnv,
 				readyWithin: "5 seconds",
@@ -431,7 +431,6 @@ describe("checkfu deploy", () => {
 				expect(published.exitCode, published.errorMessage).toBe(0)
 				expect(deployEnvs[0]).toMatchObject({
 					CHECKFU_SANDBOX_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
-					CHECKFU_NATIVE_HARNESS_IMAGE: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 				})
 
 				const local = yield* cli.run(["deploy", "--yes"], {
@@ -442,10 +441,9 @@ describe("checkfu deploy", () => {
 				})
 				expect(local.exitCode, local.errorMessage).toBe(0)
 				expect(local.stderr).toContain(
-					"Building the sandbox images locally instead: The public registry is missing the sandbox image.",
+					"Building the sandbox image locally instead: The public registry is missing the sandbox image.",
 				)
 				expect(deployEnvs[1]).not.toHaveProperty("CHECKFU_SANDBOX_IMAGE")
-				expect(deployEnvs[1]).not.toHaveProperty("CHECKFU_NATIVE_HARNESS_IMAGE")
 			}),
 	)
 
@@ -1829,7 +1827,6 @@ describe("checkfu destroy", () => {
 			const source = {
 				revision,
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
-				nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 			}
 			const connection = createHash("sha256")
 				.update(JSON.stringify([DEPLOYED_URL, TEST_API_KEY]))

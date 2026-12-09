@@ -85,7 +85,8 @@ const modelProviders = async () => {
 			if (
 				request.prompt.completed_tool_calls.some(
 					({ result, is_error }) => !is_error && result.includes("auto_"),
-				)
+				) ||
+				[...request.liveById.values()].some((result) => result.includes("auto_"))
 			) {
 				return { text: confirmation }
 			}

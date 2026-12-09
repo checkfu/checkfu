@@ -39,7 +39,6 @@ import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
 import {
-	DEPLOY_NATIVE_IMAGE,
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	SandboxImage,
@@ -136,7 +135,6 @@ export interface Checkout {
 	readonly readyWithin: Duration.Input
 	readonly managed?: boolean
 	readonly sandboxImage?: string
-	readonly nativeImage?: string
 	readonly stage?: string
 	readonly environment?: Readonly<Record<string, string | undefined>>
 	readonly selectStage?: () => Effect.Effect<void, CliFailure>
@@ -376,7 +374,6 @@ interface Target {
 	readonly profile: string
 	readonly envFile: Option.Option<string>
 	readonly image?: string
-	readonly nativeImage?: string
 	readonly revision?: string
 }
 
@@ -387,7 +384,6 @@ const inCheckout = (target: Target) => ({
 		...(target.revision === undefined ? {} : { [DEPLOY_SOURCE_REVISION]: target.revision }),
 		...target.checkout.runtimeEnv,
 		...(target.image === undefined ? {} : { [DEPLOY_SANDBOX_IMAGE]: target.image }),
-		...(target.nativeImage === undefined ? {} : { [DEPLOY_NATIVE_IMAGE]: target.nativeImage }),
 	},
 	extendEnv: target.checkout.environment === undefined,
 })
@@ -528,7 +524,6 @@ const resolveTarget = (
 			profile: fromFile || fromShell || Option.getOrUndefined(record)?.profile || "default",
 			envFile: dotenv.length > 0 ? Option.some(envFile) : Option.none(),
 			...(checkout.sandboxImage === undefined ? {} : { image: checkout.sandboxImage }),
-			...(checkout.nativeImage === undefined ? {} : { nativeImage: checkout.nativeImage }),
 		} satisfies Target
 	})
 
@@ -850,7 +845,6 @@ const ImageAnswer = Schema.Union([
 	Schema.Struct({
 		status: Schema.Literal("found"),
 		image: SandboxImage,
-		nativeImage: SandboxImage,
 	}),
 	AnswerError,
 ])
@@ -1065,13 +1059,13 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 			yield* writePrivate(yield* selectedStagePath(checkout), `${stage}\n`)
 		}
 		if (!checkout.managed && target.image === undefined) {
-			yield* writeStderrLine("Looking for published sandbox images that match this checkout…")
+			yield* writeStderrLine("Looking for a published sandbox image that matches this checkout…")
 			const image = yield* ask(target, ImageAnswer, ["image"])
 			if (image.status === "found") {
-				target = { ...target, image: image.image, nativeImage: image.nativeImage }
+				target = { ...target, image: image.image }
 			} else {
 				yield* writeStderrLine(
-					`Building the sandbox images locally instead: ${image.message.replace(/\.+$/, "")}.`,
+					`Building the sandbox image locally instead: ${image.message.replace(/\.+$/, "")}.`,
 				)
 			}
 		}
@@ -1081,20 +1075,17 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 			const image = yield* ask(
 				target,
 				ImageAnswer,
-				release === undefined
-					? ["image"]
-					: ["image", release.workspace_image, release.native_image],
+				release === undefined ? ["image"] : ["image", release.workspace_image],
 			)
 			if (image.status === "error") {
 				return yield* configError(`Could not prepare the sandbox: ${image.message}`)
 			}
-			if (release !== undefined && !matchesReleaseImages(release, image.image, image.nativeImage)) {
-				return yield* configError("Sandbox images do not match the selected qualified release.")
+			if (release !== undefined && !matchesReleaseImages(release, image.image)) {
+				return yield* configError("Sandbox image does not match the selected qualified release.")
 			}
 			target = {
 				...target,
 				image: image.image,
-				nativeImage: image.nativeImage,
 			}
 		}
 

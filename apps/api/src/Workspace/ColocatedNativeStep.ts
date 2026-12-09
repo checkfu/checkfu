@@ -75,10 +75,16 @@ const readAllArtifactBytes = async (
 	return result.subarray(0, offset)
 }
 
-const loadSessionMountPlan = (
-	harness: G2NativeHarness,
+export const hasMaterializedMounts = (plan: SandboxMountPlanInput): boolean =>
+	(plan.skills?.length ?? 0) > 0 ||
+	(plan.uploads?.length ?? 0) > 0 ||
+	(plan.artifacts?.length ?? 0) > 0 ||
+	(plan.memoryStores?.length ?? 0) > 0
+
+export const loadSessionMountPlan = (
 	artifacts: SessionArtifacts,
 	memory: SessionMemory,
+	harness?: G2NativeHarness,
 ): Effect.Effect<SandboxMountPlanInput, SandboxError> =>
 	Effect.tryPromise({
 		try: async () => {
@@ -154,7 +160,7 @@ const loadSessionMountPlan = (
 			}
 
 			return {
-				harness,
+				...(harness === undefined ? {} : { harness }),
 				skills,
 				uploads,
 				artifacts: artifactEntries,
@@ -167,7 +173,7 @@ const loadSessionMountPlan = (
 			}),
 	})
 
-const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
+export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
 	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
@@ -474,9 +480,9 @@ export const executeColocatedNativeStep = (options: {
 			...(options.step.nativeTools === true ? { allowWebSearch: options.allowWebSearch } : {}),
 		}
 		const mountPlan = yield* loadSessionMountPlan(
-			enforcedStep.harness,
 			options.artifacts,
 			options.memory,
+			enforcedStep.harness,
 		)
 		const mounts = yield* materializeSandboxMounts(options.sandbox, mountPlan)
 		const runner =

@@ -187,22 +187,20 @@ it.live("checks both effective image pins captured by the Alchemy plan", () =>
 		const envFile = join(directory, ".env")
 		const image = `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"b".repeat(64)}`
 		const differentImage = image.replace(/b+$/, "c".repeat(64))
-		const nativeImage = image.replace(/b+$/, "d".repeat(64))
 		const stack = Alchemy.Stack(
 			"CheckfuConfigQualification",
 			{ state: Alchemy.inMemoryState(), providers: Layer.empty },
 			Effect.succeed({}),
 		)
-		for (const [managed, configuredImage, configuredNative] of [
-			["1", image, nativeImage],
-			["1", image, differentImage],
-			["1", differentImage, nativeImage],
-			["0", image, nativeImage],
+		for (const [managed, configuredImage] of [
+			["1", image],
+			["1", differentImage],
+			["0", image],
 		] as const) {
 			yield* Effect.promise(() =>
 				writeFile(
 					envFile,
-					`CHECKFU_MANAGED_DEPLOYMENT=${managed}\nCHECKFU_SANDBOX_IMAGE=${configuredImage}\nCHECKFU_NATIVE_HARNESS_IMAGE=${configuredNative}\n`,
+					`CHECKFU_MANAGED_DEPLOYMENT=${managed}\nCHECKFU_SANDBOX_IMAGE=${configuredImage}\n`,
 				),
 			)
 			const checked = yield* Alchemist.plan({
@@ -211,13 +209,11 @@ it.live("checks both effective image pins captured by the Alchemy plan", () =>
 				stage: "staging",
 				envFile,
 			}).pipe(
-				Effect.flatMap((plan) => Effect.result(requirePlannedSandbox(plan, image, nativeImage))),
+				Effect.flatMap((plan) => Effect.result(requirePlannedSandbox(plan, image))),
 				Effect.scoped,
 			)
 			expect(checked._tag).toBe(
-				managed === "1" && configuredImage === image && configuredNative === nativeImage
-					? "Success"
-					: "Failure",
+				managed === "1" && configuredImage === image ? "Success" : "Failure",
 			)
 		}
 	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
@@ -234,7 +230,6 @@ it.live(
 			const source = (key: string) => ({
 				revision: key.repeat(40),
 				image: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${key.repeat(64)}`,
-				nativeImage: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"d".repeat(64)}`,
 			})
 			const journal = (key: string) => deploymentJournal({ type: "deploy" }, dataRoot, source(key))
 			const readJournal = Effect.promise(() => readRevisions(dataRoot))

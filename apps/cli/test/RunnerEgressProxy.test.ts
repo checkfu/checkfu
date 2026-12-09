@@ -10,6 +10,7 @@ import type { Socket } from "node:net"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
 import {
 	checkEgressDestination,
+	NATIVE_RELAY_CONVERSATION_HEADER,
 	NATIVE_RELAY_ORIGIN,
 	RUNNER_ENVIRONMENT_HEADER,
 	RUNNER_KEY_HEADER,
@@ -324,7 +325,45 @@ describe("self-hosted runner egress and relay proxy", () => {
 				expect(runCall).toContain("checkfu-isolated")
 				expect(runCall).toContain("HTTP_PROXY=http://host.docker.internal:41234")
 				expect(runCall).toContain("HTTPS_PROXY=http://host.docker.internal:41234")
+				expect(runCall).toContain("NODE_USE_ENV_PROXY=1")
 				expect(runCall).toContain("NO_PROXY=localhost,127.0.0.1")
 			}),
 	)
+
+	it("authenticates proxyToken and injects x-checkfu-native-conversation from Proxy-Authorization", async () => {
+		let seenConversation: string | null = null
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => null,
+			proxyToken: "secret-proxy-token",
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				seenConversation = request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER)
+				return new Response("ok", { status: 200 })
+			},
+		})
+		try {
+			expect(proxy.sessionContainerUrl("ses_123")).toBe(
+				`http://ses_123:secret-proxy-token@host.docker.internal:${proxy.port}`,
+			)
+			const unauth = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/responses`, {
+				method: "POST",
+				body: "{}",
+			})
+			expect(unauth.status).toBe(407)
+			const authed = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/responses`, {
+				method: "POST",
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from("ses_123:secret-proxy-token").toString("base64")}`,
+				},
+				body: "{}",
+			})
+			expect(authed.status).toBe(200)
+			expect(seenConversation).toBe("ses_123")
+		} finally {
+			await proxy.close()
+		}
+	})
 })

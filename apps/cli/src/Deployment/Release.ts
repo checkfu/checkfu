@@ -21,7 +21,7 @@ export const DeploymentRelease = Schema.Struct({
 	source_digest: ImageDigest,
 	storage_lock_digest: ImageDigest,
 	workspace_image: ImageDigest,
-	native_image: ImageDigest,
+	native_image: Schema.optionalKey(ImageDigest),
 	cli: Package,
 	sdk: Package,
 	upgrade_from: Schema.Array(Revision),
@@ -37,5 +37,5 @@ export const releaseAsset = (tag: string, file: string) =>
 export const sha256Digest = (input: Uint8Array) =>
 	`sha256:${createHash("sha256").update(input).digest("hex")}`
 
-export const matchesReleaseImages = (release: DeploymentRelease, image: string, native: string) =>
-	image.endsWith(`@${release.workspace_image}`) && native.endsWith(`@${release.native_image}`)
+export const matchesReleaseImages = (release: DeploymentRelease, image: string) =>
+	image.endsWith(`@${release.workspace_image}`)

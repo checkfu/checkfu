@@ -6,7 +6,7 @@ const Image = Schema.Struct({ content: Schema.String, digest: Schema.String })
 const Fixture = Schema.fromJsonString(
 	Schema.Struct({
 		account: Schema.String,
-		manifests: Schema.Struct({ workspace: Image, native: Image }),
+		manifests: Schema.Struct({ sandbox: Image }),
 		trace: Schema.String,
 	}),
 )

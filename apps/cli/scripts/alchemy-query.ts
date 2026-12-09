@@ -20,8 +20,7 @@ import { configError } from "../src/Errors.ts"
 
 export const ANSWER_PREFIX = "@checkfu "
 
-const [question = "", profile = "default", envFile = "", statePath = "", nativeDigest] =
-	argv.slice(2)
+const [question = "", profile = "default", envFile = "", statePath = ""] = argv.slice(2)
 const target = { profile, ...(envFile === "" ? {} : { envFile }) }
 
 const account = Effect.gen(function* () {
@@ -73,12 +72,8 @@ const image = Effect.gen(function* () {
 					)
 				})
 			const workspaceRef = statePath || (await unifiedSandboxImageTag())
-			const image = await copy("workspace", workspaceRef)
-			const nativeImage =
-				nativeDigest !== undefined && nativeDigest !== "" && nativeDigest !== workspaceRef
-					? await copy("native", nativeDigest)
-					: image
-			return { image, nativeImage }
+			const image = await copy("sandbox", workspaceRef)
+			return { image }
 		},
 		catch: (error) => configError(error instanceof Error ? error.message : String(error)),
 	})

@@ -10,7 +10,6 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import {
-	DEPLOY_NATIVE_IMAGE,
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
@@ -134,22 +133,13 @@ const flags = {
 	yes: Flag.Boolean("yes").pipe(Flag.withDefault(false)),
 }
 
-export const requirePlannedSandbox = (
-	plan: Alchemist.StackPlan,
-	image: string,
-	nativeImage: string,
-) =>
+export const requirePlannedSandbox = (plan: Alchemist.StackPlan, image: string) =>
 	Effect.gen(function* () {
 		const managed = yield* Config.Boolean(MANAGED_DEPLOYMENT).pipe(Config.withDefault(false))
 		const plannedImage = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
-		const plannedNative = yield* Config.option(Config.String(DEPLOY_NATIVE_IMAGE))
-		if (
-			!managed ||
-			!Option.contains(plannedImage, image) ||
-			!Option.contains(plannedNative, nativeImage)
-		) {
+		if (!managed || !Option.contains(plannedImage, image)) {
 			return yield* configError(
-				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and the image overrides (${DEPLOY_SANDBOX_IMAGE}, ${DEPLOY_NATIVE_IMAGE}) from the stage .env and retry.`,
+				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and the image override (${DEPLOY_SANDBOX_IMAGE}) from the stage .env and retry.`,
 			)
 		}
 	}).pipe(Effect.provide(plan.context))
@@ -165,15 +155,9 @@ const operation = (name: "deploy" | "destroy") =>
 			}
 			const revision = yield* Config.option(Config.String(DEPLOY_SOURCE_REVISION))
 			const image = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
-			const nativeImage = yield* Config.option(Config.String(DEPLOY_NATIVE_IMAGE))
-			if (
-				Option.isNone(revision) ||
-				Option.isNone(image) ||
-				Option.isNone(nativeImage) ||
-				Option.isNone(input.envFile)
-			) {
+			if (Option.isNone(revision) || Option.isNone(image) || Option.isNone(input.envFile)) {
 				return yield* configError(
-					"The managed deployment requires a source revision, both sandbox images, and stage settings.",
+					"The managed deployment requires a source revision, a sandbox image, and stage settings.",
 				)
 			}
 			const envFile = input.envFile.value
@@ -183,7 +167,6 @@ const operation = (name: "deploy" | "destroy") =>
 				{
 					revision: revision.value,
 					image: image.value,
-					nativeImage: nativeImage.value,
 				},
 			)
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
@@ -196,7 +179,7 @@ const operation = (name: "deploy" | "destroy") =>
 				envFile,
 				updateStateStore: true,
 			})
-			yield* requirePlannedSandbox(plan, image.value, nativeImage.value)
+			yield* requirePlannedSandbox(plan, image.value)
 			return yield* applyManagedPlan(plan, name, input.yes, journal)
 		}),
 	)

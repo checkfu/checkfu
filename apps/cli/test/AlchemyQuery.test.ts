@@ -21,7 +21,6 @@ const Answer = Schema.fromJsonString(
 		account_id: Schema.optional(Schema.String),
 		message: Schema.optional(Schema.String),
 		image: Schema.optional(Schema.String),
-		nativeImage: Schema.optional(Schema.String),
 	}),
 )
 
@@ -71,7 +70,7 @@ describe("alchemy-query against the installed Alchemy", () => {
 		}
 	}, 240_000)
 
-	it("uses the installed Cloudflare SDK's registry credential for both pinned image checks", () => {
+	it("uses the installed Cloudflare SDK's registry credential for the pinned sandbox image check", () => {
 		const home = mkdtempSync(join(tmpdir(), "checkfu-alchemy-registry-"))
 		try {
 			const manifest = (kind: string) => {
@@ -86,9 +85,8 @@ describe("alchemy-query against the installed Alchemy", () => {
 				})
 				return { content, digest: "sha256:" + createHash("sha256").update(content).digest("hex") }
 			}
-			const workspace = manifest("workspace")
-			const native = manifest("native")
-			const manifests = { workspace, native }
+			const sandbox = manifest("sandbox")
+			const manifests = { sandbox }
 			const fixtures = join(home, "registry.json")
 			const trace = join(home, "registry-trace.txt")
 			writeFileSync(fixtures, JSON.stringify({ account: ACCOUNT, manifests, trace }))
@@ -99,20 +97,15 @@ describe("alchemy-query against the installed Alchemy", () => {
 					CLOUDFLARE_API_TOKEN: "fixture-cloudflare-token",
 					CHECKFU_TEST_REGISTRY: fixtures,
 				},
-				["image", "default", "", workspace.digest, native.digest],
+				["image", "default", "", sandbox.digest],
 				["--preload", join(import.meta.dirname, "helpers", "RegistryQueryFixture.ts")],
 			)
 			const registry = "registry.cloudflare.com/" + ACCOUNT + "/checkfu-sandbox@"
 			expect(report).toEqual({
 				status: "found",
-				image: registry + workspace.digest,
-				nativeImage: registry + native.digest,
+				image: registry + sandbox.digest,
 			})
-			expect(readFileSync(trace, "utf8").trim().split("\n")).toEqual([
-				"issued",
-				"workspace",
-				"native",
-			])
+			expect(readFileSync(trace, "utf8").trim().split("\n")).toEqual(["issued", "sandbox"])
 		} finally {
 			rmSync(home, { recursive: true, force: true })
 		}

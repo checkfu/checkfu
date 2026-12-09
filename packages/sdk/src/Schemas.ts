@@ -1045,6 +1045,17 @@ export type SessionStatus = typeof SessionStatus.Type
 export const ToolRejection = Schema.Literals(["unavailable", "invalid_arguments", "blocked"])
 export type ToolRejection = typeof ToolRejection.Type
 
+export const ToolKind = Schema.Literals([
+	"read",
+	"search",
+	"write",
+	"execute",
+	"web",
+	"checkfu",
+	"other",
+])
+export type ToolKind = typeof ToolKind.Type
+
 const SubagentId = Schema.optionalKey(
 	ResourceId.annotate({
 		description:
@@ -1080,6 +1091,12 @@ export const SessionEventFields = {
 			description:
 				"The tool the model called. A code mode script is one call named codemode: its code is the input and its output the result; the calls the script makes are not published separately.",
 		}),
+		tool_kind: Schema.optionalKey(
+			ToolKind.annotate({
+				description:
+					"Normalized category of the tool call (read, search, write, execute, web, checkfu, or other) when known.",
+			}),
+		),
 		input: Schema.JsonObject,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		subagent_id: SubagentId,

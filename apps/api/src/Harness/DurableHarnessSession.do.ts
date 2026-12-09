@@ -101,7 +101,7 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 					}
 					return result
 				},
-				g2Native: { enabled: true, workspaceDir: G2_WORKSPACE_DIR },
+				nativeWorkspaceDir: G2_WORKSPACE_DIR,
 				workspace: workspaceOver(host, run),
 				createMcp: mcpOver(
 					raw.storage,

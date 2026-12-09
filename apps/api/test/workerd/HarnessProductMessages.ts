@@ -506,6 +506,23 @@ const liveToolResultsById = (messages: ReadonlyArray<Schema.JsonObject>) =>
 		}),
 	)
 
+const cleanVendorText = (text: string, system: string): string => {
+	const withoutReminders = text
+		.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "")
+		.trim()
+	const queryMatch = /<user_query>\s*([\s\S]*?)\s*<\/user_query>/u.exec(withoutReminders)
+	let cleaned = (queryMatch?.[1] ?? withoutReminders).trim()
+	while (cleaned.includes("\n\n")) {
+		const splitAt = cleaned.indexOf("\n\n")
+		const head = cleaned.slice(0, splitAt).trim()
+		if (head === "" || !system.includes(head)) {
+			break
+		}
+		cleaned = cleaned.slice(splitAt + 2).trim()
+	}
+	return cleaned
+}
+
 export const readVendorRequest = (body: string) => {
 	const { messages, tools } = decodeChat(body)
 	const system = messages
@@ -515,8 +532,15 @@ export const readVendorRequest = (body: string) => {
 				: [],
 		)
 		.join("\n")
-	for (const message of messages.toReversed()) {
-		if (message["role"] !== "user") {
+	const declaredTools: ReadonlyArray<DeclaredTool> =
+		tools?.map((tool) => ({
+			name: tool.function.name,
+			properties: propertiesOf(tool.function.parameters),
+		})) ?? []
+	const toolNames = declaredTools.map((tool) => tool.name)
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		const message = messages[index]
+		if (message === undefined || message["role"] !== "user") {
 			continue
 		}
 		const content = message["content"]
@@ -530,29 +554,46 @@ export const readVendorRequest = (body: string) => {
 							.join("\n")
 					: ""
 		const raw = user.split("\n").find((line) => line.trimStart().startsWith('{"history":'))
-		if (raw === undefined) {
-			continue
-		}
-		const prompt = decodeVendorPrompt(raw)
-		if (Result.isSuccess(prompt)) {
-			const declaredTools: ReadonlyArray<DeclaredTool> =
-				tools?.map((tool) => ({
-					name: tool.function.name,
-					properties: propertiesOf(tool.function.parameters),
-				})) ?? []
-			const toolNames = declaredTools.map((tool) => tool.name)
-			return {
-				prompt: prompt.success,
-				system,
-				declaredTools,
-				toolNames,
-				liveResults: messages.flatMap((entry) =>
-					entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
-				),
-				liveById: liveToolResultsById(messages),
-				grok: toolNames.includes("CallMcpTool"),
-				discoveries: finderResults(messages),
+		if (raw !== undefined) {
+			const prompt = decodeVendorPrompt(raw)
+			if (Result.isSuccess(prompt)) {
+				return {
+					prompt: prompt.success,
+					system,
+					declaredTools,
+					toolNames,
+					liveResults: messages.flatMap((entry) =>
+						entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
+					),
+					liveById: liveToolResultsById(messages),
+					grok: toolNames.includes("CallMcpTool"),
+					discoveries: finderResults(messages),
+				}
 			}
+		}
+		const task = cleanVendorText(user, system)
+		const history: Array<{ readonly role: "user" | "assistant"; readonly text: string }> = []
+		for (const prior of messages.slice(0, index)) {
+			const role = prior["role"]
+			if (role !== "user" && role !== "assistant") {
+				continue
+			}
+			const text = cleanVendorText(modelResultText(prior["content"]), system)
+			if (text !== "") {
+				history.push({ role, text })
+			}
+		}
+		return {
+			prompt: { task, history, completed_tool_calls: [] },
+			system,
+			declaredTools,
+			toolNames,
+			liveResults: messages.flatMap((entry) =>
+				entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
+			),
+			liveById: liveToolResultsById(messages),
+			grok: toolNames.includes("CallMcpTool"),
+			discoveries: finderResults(messages),
 		}
 	}
 	return undefined
@@ -659,7 +700,11 @@ export const productVendorAnswer = (request: VendorRequest) => {
 		request.prompt.task === promptOf("long-script", "antigravity") ||
 		request.prompt.task === promptOf("long-script", "grok-build")
 	const results = request.prompt.completed_tool_calls
-	if (longScript && retriedLongScript(results.map(({ result }) => result))) {
+	if (
+		longScript &&
+		(retriedLongScript(results.map(({ result }) => result)) ||
+			request.liveResults.some((text) => text.includes("echo:after")))
+	) {
 		return { text: replyOf("long-script") }
 	}
 	const refusal = longScript
@@ -687,14 +732,14 @@ export const productVendorAnswer = (request: VendorRequest) => {
 			if (index === 0 && refusal !== undefined) {
 				return { text: refusal, isError: true }
 			}
+			const live = request.liveById.get(id)
+			if (live !== undefined) {
+				return { text: live }
+			}
 			const slot = checkfuSlots.get(index)
 			if (slot !== undefined) {
 				const result = results[slot]
 				return result === undefined ? undefined : { text: result.result, isError: result.is_error }
-			}
-			const live = request.liveById.get(id)
-			if (live !== undefined) {
-				return { text: live }
 			}
 			if (index < lastCompletedCheckfuStep) {
 				return completedSentinel(s)
