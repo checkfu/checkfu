@@ -912,4 +912,70 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			await rm(scratch, { recursive: true, force: true })
 		}
 	})
+
+	it("continues colocated native steps after container replacement without throwing a replacement notice", async () => {
+		const platform = makeMultiIncarnationPlatform()
+		const store = new Map<string, unknown>()
+		let savedArchive: Archive | undefined
+		const openMachine = () =>
+			makeWorkspaceMachine({
+				sandboxes: platform.sandboxes,
+				key: "sess_replace_native",
+				store: {
+					get: <A>(key: string) => store.get(key) as A | undefined,
+					put: (key, value) => {
+						store.set(key, structuredClone(value))
+					},
+					delete: (key) => {
+						store.delete(key)
+					},
+				},
+				disk: {
+					read: () => savedArchive,
+					replace: async (archive) => {
+						const chunks: Array<Uint8Array> = []
+						for await (const chunk of archive.chunks) {
+							chunks.push(chunk)
+						}
+						savedArchive = { chunks: chunksOf(chunks), compressed: archive.compressed }
+					},
+				},
+				directory: WORKING_DIRECTORY,
+				extraDirectories: [NATIVE_HARNESS_STATE_DIR],
+				stored: makeEmptyStoredFiles(),
+				settled: async () => {},
+				touched: () => {},
+			})
+
+		const firstMachine = openMachine()
+		const firstIncarnation = await firstMachine.inMachine(
+			(sandbox) => Effect.succeed(sandbox.incarnation),
+			undefined,
+			{ internal: true },
+		)
+		expect(firstIncarnation).toBe("inc-1")
+
+		// Simulate an ungraceful Worker restart + container replacement: container is gone while
+		// durable storage still records inc-1, so the next attach transitions with notice: true.
+		await Effect.runPromise(platform.sandboxes.remove("sess_replace_native"))
+		const restartedMachine = openMachine()
+
+		// A colocated native step enters with { internal: true }, runs setUp inside, and succeeds
+		// without tripping the user-facing REPLACEMENT_NOTICE error.
+		const secondIncarnation = await restartedMachine.inMachine(
+			(sandbox) =>
+				Effect.gen(function* () {
+					yield* Effect.promise(() => restartedMachine.setUp())
+					return sandbox.incarnation
+				}),
+			undefined,
+			{ internal: true },
+		)
+		expect(secondIncarnation).toBe("inc-2")
+
+		// Verify the replacement notice was genuinely armed (a non-internal call still surfaces it).
+		await expect(
+			restartedMachine.inMachine((sandbox) => Effect.succeed(sandbox.incarnation)),
+		).rejects.toThrow(/machine was replaced/)
+	})
 })

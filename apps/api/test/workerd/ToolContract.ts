@@ -43,7 +43,9 @@ export const harnessTable: Record<
 	},
 }
 
-export const MODEL_REQUEST_LIMIT = 64 * 1024
+// Native harnesses include their built-in workspace tools and preset prompt (~65-100 KiB),
+// while inlining the 500-tool catalog exceeds 250 KiB.
+export const MODEL_REQUEST_LIMIT = 128 * 1024
 export const HUGE_RESULT_BYTES = 4 * 1024 * 1024 + 1024
 export const LONG_SCRIPT_LENGTH = 17_000
 const longScript = `const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`

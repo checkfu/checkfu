@@ -83,6 +83,7 @@ const NATIVE_READ_NAMES = ["Read", "ReadFile", "view_file", "read_file", "read"]
 const NATIVE_WRITE_NAMES = [
 	"Write",
 	"CreateFile",
+	"create_file",
 	"WriteFile",
 	"write_to_file",
 	"write_file",
@@ -90,6 +91,7 @@ const NATIVE_WRITE_NAMES = [
 ] as const
 const NATIVE_SHELL_NAMES = [
 	"Bash",
+	"Shell",
 	"bash",
 	"shell",
 	"exec_command",
@@ -204,6 +206,12 @@ const adaptShellInput = (tool: DeclaredTool, command: string, cwd?: string): Sch
 				...("description" in props ? { description: "Run workspace command" } : {}),
 				command,
 				...(cwd === undefined ? {} : { workdir: cwd }),
+			}
+		}
+		if ("working_directory" in props) {
+			return {
+				command,
+				...(cwd === undefined ? {} : { working_directory: cwd }),
 			}
 		}
 		if ("cwd" in props) {

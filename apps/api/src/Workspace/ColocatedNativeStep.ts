@@ -275,6 +275,19 @@ const STEP_BRIDGE_SCRIPT = [
 	"})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
 ].join("\n")
 
+const ABORT_BRIDGE_SCRIPT = [
+	"const [port] = process.argv.slice(1);",
+	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
+	"(async () => {",
+	"  if (!token) return;",
+	"  await fetch(`http://127.0.0.1:${port}/abort`, {",
+	'    method: "POST",',
+	"    headers: { authorization: `Bearer ${token}` },",
+	"    signal: AbortSignal.timeout(5000),",
+	"  }).catch(() => undefined);",
+	"})();",
+].join("\n")
+
 const DEFAULT_GIT_IDENTITY = {
 	GIT_AUTHOR_NAME: "Checkfu",
 	GIT_AUTHOR_EMAIL: "agent@checkfu.com",
@@ -363,31 +376,53 @@ const runStepInsideSandbox = (
 			requestFile,
 		])
 		const outcome = yield* Effect.ensuring(
-			sandbox.exec(
-				[
-					"node",
-					"-e",
-					STEP_BRIDGE_SCRIPT,
-					requestFile,
-					String(port),
-					runnerEntry,
-					JSON.stringify(extraHeaders),
-				],
-				{
-					user: HARNESS_UNIX_USER,
-					timeout: SANDBOX_TURN_TIMEOUT_MS,
-					env: {
-						HOME: HARNESS_HOME_DIR,
-						CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
-						CHECKFU_NATIVE_STATE_DIR: stateDir,
+			sandbox
+				.exec(
+					[
+						"node",
+						"-e",
+						STEP_BRIDGE_SCRIPT,
+						requestFile,
+						String(port),
+						runnerEntry,
+						JSON.stringify(extraHeaders),
+					],
+					{
+						user: HARNESS_UNIX_USER,
+						timeout: SANDBOX_TURN_TIMEOUT_MS,
+						env: {
+							HOME: HARNESS_HOME_DIR,
+							CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
+							CHECKFU_NATIVE_STATE_DIR: stateDir,
+						},
 					},
-				},
-			),
+				)
+				.pipe(
+					Effect.onInterrupt(() =>
+						Effect.ignore(
+							sandbox.exec(["node", "-e", ABORT_BRIDGE_SCRIPT, String(port)], {
+								user: HARNESS_UNIX_USER,
+								timeout: 5000,
+								env: {
+									HOME: HARNESS_HOME_DIR,
+									CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
+								},
+							}),
+						),
+					),
+				),
 			Effect.ignore(sandbox.exec(["rm", "-f", "--", requestFile])),
 		)
 		if (outcome.exitCode !== 0) {
+			const detail = outcome.stderr || `exit ${outcome.exitCode}`
+			yield* Effect.logWarning("Colocated native harness step failed", {
+				harness: step.harness,
+				turn: step.turn,
+				exitCode: outcome.exitCode,
+				detail: detail.slice(0, 500),
+			})
 			return yield* new SandboxError({
-				message: `Colocated native harness step failed: ${outcome.stderr || `exit ${outcome.exitCode}`}`,
+				message: `Colocated native harness step failed: ${detail}`,
 			})
 		}
 		return yield* Effect.try({

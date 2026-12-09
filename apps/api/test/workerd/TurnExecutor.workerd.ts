@@ -140,41 +140,61 @@ const nativeResult = (content: unknown): string | null => {
 	return text._tag === "Some" ? text.value.map((part) => part.text).join("\n") : null
 }
 
+const stripReminders = (text: string) =>
+	text.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "").trim()
+
 const messages = () =>
 	startScriptedMessagesServer(({ body, model, path }) => {
 		if (path?.endsWith("/chat/completions")) {
 			const request = readVendorRequest(body)
-			if (request === undefined) {
-				return { text: "Fixture auxiliary reply." }
+			if (request !== undefined) {
+				const { task, history, completed_tool_calls } = request.prompt
+				const move = answer(model, {
+					prompt: task,
+					dialogue: history,
+					toolResult: completed_tool_calls.at(-1)?.result ?? null,
+				})
+				if ("held" in move) {
+					return move
+				}
+				if ("call" in move) {
+					return vendorToolAnswer(request, {
+						tool: move.call.name,
+						id: move.call.id,
+						input: move.call.input,
+					})
+				}
+				return { text: move.reply }
 			}
-			const { task, history, completed_tool_calls } = request.prompt
+			const { messages } = messagesFor(body)
+			const seen = seenInMessages(messages)
 			const move = answer(model, {
-				prompt: task,
-				dialogue: history,
-				toolResult: completed_tool_calls.at(-1)?.result ?? null,
+				prompt: stripReminders(seen.prompt),
+				dialogue: seen.dialogue
+					.map((entry) => ({ ...entry, text: stripReminders(entry.text) }))
+					.filter((entry) => entry.text !== ""),
+				toolResult: null,
 			})
 			if ("held" in move) {
 				return move
 			}
 			if ("call" in move) {
-				return vendorToolAnswer(request, {
-					tool: move.call.name,
-					id: move.call.id,
-					input: move.call.input,
-				})
+				return { tool: move.call.name, id: move.call.id, input: move.call.input }
 			}
 			return { text: move.reply }
 		}
 		const { messages } = messagesFor(body)
 		const seen = seenInMessages(messages)
 		const claude = model === claudeModel.modelId
-		// The Claude SDK inserts reminders before the user's text in the same message.
-		const prompt = claude
-			? seen.prompt.replace(/^(?:<system-reminder>[\s\S]*?<\/system-reminder>\n*)+/u, "")
-			: seen.prompt
+		// Native runtimes (Claude SDK and DeepSeek SDK) attach <system-reminder> blocks to user messages.
+		const prompt = stripReminders(seen.prompt)
+		const dialogue = seen.dialogue
+			.map((entry) => ({ ...entry, text: stripReminders(entry.text) }))
+			.filter((entry) => entry.text !== "")
 		const move = answer(model, {
 			...seen,
 			prompt,
+			dialogue,
 			toolResult: nativeResult(messages.at(-1)?.content),
 		})
 		if ("held" in move) {

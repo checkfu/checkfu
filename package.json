@@ -13,7 +13,7 @@
 			"@alchemy.run/docker": "2.0.0-beta.88",
 			"@alchemy.run/domain": "2.0.0-beta.88",
 			"@alchemy.run/sql": "2.0.0-beta.88",
-			"@checkfu/harnesses": "0.0.41",
+			"@checkfu/harnesses": "0.0.42",
 			"@checkfu/integrations": "github:checkfu/integrations#31d19da5e7fd7280e0b53b2077a0deda385bbe2d",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",

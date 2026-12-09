@@ -12,6 +12,9 @@ export default ApiWorker.make(
 		const accept = calledBy("harness")(Effect.succeed({ ok: true as const })).pipe(
 			Effect.provideService(RuntimeContext, runtime),
 		)
+		const emptyMounts = calledBy("harness")(Effect.succeed([])).pipe(
+			Effect.provideService(RuntimeContext, runtime),
+		)
 		return ApiWorker.of({
 			...api,
 			// These executor contracts call the harness directly with fixture conversations.
@@ -20,6 +23,10 @@ export default ApiWorker.make(
 				input.session_id.startsWith("sess_contract-") ? accept : api.beginModelUsage(input),
 			settleModelUsage: (input) =>
 				input.session_id.startsWith("sess_contract-") ? accept : api.settleModelUsage(input),
+			artifactMounts: (sessionId) =>
+				sessionId.startsWith("sess_contract-") ? emptyMounts : api.artifactMounts(sessionId),
+			memoryMounts: (sessionId) =>
+				sessionId.startsWith("sess_contract-") ? emptyMounts : api.memoryMounts(sessionId),
 		})
 	}),
 )
