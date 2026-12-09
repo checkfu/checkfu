@@ -343,6 +343,80 @@ const withAccount = Effect.fnUntraced(function* (
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect(
+		"reads a signing key only for the current registration and original Vault revision",
+		() =>
+			Effect.gen(function* () {
+				const { reference } = accountSource
+				const { events } = reference.surfaces
+				const source = defineService({
+					...accountSource,
+					reference: {
+						...reference,
+						surfaces: {
+							...reference.surfaces,
+							events: {
+								...events,
+								subscribe: {
+									...events.subscribe,
+									secret: {
+										retrieve: {
+											request: "GET /hooks/{subscription_id}/signing-key",
+											field: "signing.key",
+											expect: { "signing.algorithm": "hmac" },
+										},
+									},
+								},
+							},
+						},
+					},
+				})
+				let algorithm = "other"
+				const { operations, rotate, sent } = yield* withAccount(undefined, undefined, () =>
+					Response.json({ signing: { key: "fixture-signing-key", algorithm } }),
+				)
+				const registration = yield* operations.register(scope, source, accountInput, "create-key")
+				if (registration.status !== "registered" || registration.id === null) {
+					throw new Error("Expected a staged subscription receipt")
+				}
+				const binding = {
+					id: registration.id,
+					inputs: accountInput.inputs,
+					authorization: registration.authorization,
+				}
+				expect(
+					yield* operations.retrieveSecret(
+						scope,
+						source,
+						binding,
+						"retired",
+						Effect.succeed(false),
+					),
+				).toEqual({ status: "refused" })
+				expect(sent).toHaveLength(2)
+				expect(yield* operations.retrieveSecret(scope, source, binding, "wrong-algorithm")).toEqual(
+					{ status: "uncertain" },
+				)
+				algorithm = "hmac"
+				const result = yield* operations.retrieveSecret(scope, source, binding, "correct-key")
+				expect(result.status).toBe("retrieved")
+				if (result.status === "retrieved") {
+					expect(Redacted.value(result.secret)).toBe("fixture-signing-key")
+				}
+				expect(
+					sent.slice(2).map((request) => [request.method, new URL(request.url).pathname]),
+				).toEqual([
+					["GET", "/hooks/hook-1/signing-key"],
+					["GET", "/hooks/hook-1/signing-key"],
+				])
+				rotate()
+				expect(yield* operations.retrieveSecret(scope, source, binding, "rotated")).toEqual({
+					status: "refused",
+				})
+				expect(sent).toHaveLength(4)
+			}),
+	)
+
 	it.effect("activates only the staged registration through its original Vault revision", () =>
 		Effect.gen(function* () {
 			const { reference } = accountSource

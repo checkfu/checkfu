@@ -8,10 +8,12 @@ import {
 	readActivation,
 	readActivationAcknowledgement,
 	readSubscription,
+	readSubscriptionSecret,
 	readUnsubscribe,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
+	subscriptionSecretRequest,
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
 import type { SubscriptionBinding, SubscriptionInput } from "@checkfu/integrations/subscriptions"
@@ -285,6 +287,45 @@ export const makeInboundSubscription = ({
 			: uncertain
 	})
 
+	const retrieveSecret = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		source: SubscriptionSource,
+		binding: SubscriptionBinding & { readonly id: string; readonly authorization: string },
+		callId: string,
+		stillCurrent?: Effect.Effect<boolean>,
+	) {
+		const prepared = yield* Effect.try({
+			try: () => subscriptionSecretRequest(source, binding),
+			catch: () => refused,
+		}).pipe(Effect.option)
+		if (
+			Option.isNone(prepared) ||
+			prepared.value === null ||
+			(yield* activeAuthorization(scope)) !== binding.authorization
+		) {
+			return refused
+		}
+		const answer = yield* dispatch(
+			scope,
+			prepared.value,
+			callId,
+			binding.authorization,
+			stillCurrent,
+		)
+		if (!("ok" in answer)) {
+			return answer
+		}
+		const secret = yield* Effect.promise(() =>
+			readSubscriptionSecret(
+				source,
+				new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
+			).catch(() => null),
+		)
+		return secret === null
+			? uncertain
+			: { status: "retrieved" as const, secret: Redacted.make(secret) }
+	})
+
 	const activate = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
 		source: SubscriptionSource,
@@ -431,7 +472,7 @@ export const makeInboundSubscription = ({
 		).pipe(Effect.orElseSucceed(() => "unavailable" as const))
 	})
 
-	return { register, renew, activate, remove, readPoll, pollAuthorization }
+	return { register, renew, retrieveSecret, activate, remove, readPoll, pollAuthorization }
 }
 
 export const InboundSubscription = Context.Reference<{

@@ -88,7 +88,7 @@ import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscript
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
-const subscriptionCapabilities = { confirmActivation: true } as const
+const subscriptionCapabilities = { confirmActivation: true, retrieveSecret: true } as const
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
@@ -1429,6 +1429,7 @@ const inboundObject = Effect.gen(function* () {
 								!setup.canRemove ||
 								(setup.expires && !setup.canRenew) ||
 								setup.secret === "held" ||
+								(setup.secret === "retrieved" && setup.canActivate !== true) ||
 								setup.settings.some(({ secret }) => secret === true) ||
 								(setup.accountInput === undefined
 									? binding.account !== null
@@ -1464,7 +1465,11 @@ const inboundObject = Effect.gen(function* () {
 					binding.sealed === null && setup?.secret === "supplied"
 						? newInboundWebhookSecret(setup.generatedSecretMaxLength)
 						: undefined
-				const secret = binding.sealed === null ? generated : yield* secrets.open(id, binding.sealed)
+				const retrievesSecret = setup?.secret === "retrieved"
+				const secret =
+					retrievesSecret || binding.sealed === null
+						? generated
+						: yield* secrets.open(id, binding.sealed)
 				const result = yield* subscription.operations.register(
 					scope,
 					source,
@@ -1517,7 +1522,7 @@ const inboundObject = Effect.gen(function* () {
 						const registration: Registration =
 							result.status === "registered" &&
 							registeredId !== null &&
-							sealed !== null &&
+							(sealed !== null || retrievesSecret) &&
 							(webhookPollEvent(source) === null ||
 								webhookPoll(source, { id: registeredId, inputs: config.inputs ?? {} }) !== null) &&
 							(vendorSecret === null || usableSecret)
@@ -1577,30 +1582,57 @@ const inboundObject = Effect.gen(function* () {
 				)
 				if (typeof settled === "object" && settled !== null && "activation" in settled) {
 					const { activation, startedAt } = settled
-					const active = yield* subscription.operations.activate(
-						scope,
-						source,
-						{ ...config, ...activation },
-						`inbound:${id}:${attempt}:activate`,
-						Effect.gen(function* () {
-							const current = yield* loadBinding(id)
-							return (
-								current?.type === "catalog_webhook" &&
-								current.registration?.attempt === attempt &&
-								current.registration.status === "registering" &&
-								current.registration.activation !== undefined
+					const currentActivation = Effect.gen(function* () {
+						const current = yield* loadBinding(id)
+						return current?.type === "catalog_webhook" &&
+							current.registration?.attempt === attempt &&
+							current.registration.status === "registering" &&
+							current.registration.activation?.id === activation.id &&
+							current.registration.activation.authorization === activation.authorization
+							? current
+							: null
+					})
+					const stillCurrent = currentActivation.pipe(Effect.map((current) => current !== null))
+					const prepared = { ...config, ...activation }
+					let keyReady = !retrievesSecret
+					if (retrievesSecret) {
+						const receipt = yield* subscription.operations.retrieveSecret(
+							scope,
+							source,
+							prepared,
+							`inbound:${id}:${attempt}:secret`,
+							stillCurrent,
+						)
+						if (receipt.status === "retrieved") {
+							const secret = Redacted.value(receipt.secret)
+							if (catalogSecretAccepted(source, secret)) {
+								const sealed = yield* secrets.seal(id, secret)
+								keyReady = yield* storage.transaction(
+									Effect.gen(function* () {
+										const current = yield* currentActivation
+										if (current === null) {
+											return false
+										}
+										yield* storage.put(bindingKey(id), { ...current, sealed } satisfies Binding)
+										return true
+									}),
+								)
+							}
+						}
+					}
+					const active = keyReady
+						? yield* subscription.operations.activate(
+								scope,
+								source,
+								prepared,
+								`inbound:${id}:${attempt}:activate`,
+								stillCurrent,
 							)
-						}),
-					)
+						: { status: "uncertain" as const }
 					const finished = yield* storage.transaction(
 						Effect.gen(function* () {
-							const current = yield* loadBinding(id)
-							if (
-								current?.type !== "catalog_webhook" ||
-								current.registration?.attempt !== attempt ||
-								current.registration.status !== "registering" ||
-								current.registration.activation === undefined
-							) {
+							const current = yield* currentActivation
+							if (current === null) {
 								return null
 							}
 							const now = yield* Clock.currentTimeMillis

@@ -5,6 +5,7 @@ import {
 	subscribeRequest,
 	subscriptionAccountRequest,
 	subscriptionEvent,
+	subscriptionSecretRequest,
 	subscriptionSetup,
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
@@ -30,7 +31,7 @@ const styles = stylex.create({ stack: { display: "grid", gap: space.sm } })
 const Values = Schema.Record(Schema.String, Schema.String)
 const Groups = Schema.Literals(["settings", "inputs"])
 const Status = InboundSubscriptionStatus
-const subscriptionCapabilities = { confirmActivation: true } as const
+const subscriptionCapabilities = { confirmActivation: true, retrieveSecret: true } as const
 const Selection = Schema.Struct({
 	credential: Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
 	events: Schema.Array(Schema.String),
@@ -85,6 +86,7 @@ const setupFor = ({
 		(setup.expires && !setup.canRenew) ||
 		!setup.canRemove ||
 		setup.secret === "held" ||
+		(setup.secret === "retrieved" && setup.canActivate !== true) ||
 		setup.settings.some(({ secret }) => secret === true)
 		? null
 		: setup
@@ -129,13 +131,17 @@ const preparedFor = (
 			setup.requiresActivationConfirmation === true
 				? activationConfirmationRequest(source, binding)
 				: null
+		const secretLookup =
+			setup.secret === "retrieved" ? subscriptionSecretRequest(source, binding) : null
 		return removal === null ||
+			(setup.secret === "retrieved" && secretLookup === null) ||
 			(setup.expires && renewal === null) ||
 			(setup.canActivate === true && activation === null) ||
 			(setup.requiresActivationConfirmation === true && confirmation === null)
 			? null
 			: [
 					request.url,
+					...(secretLookup === null ? [] : [secretLookup.url]),
 					removal.url,
 					...(preflight === null ? [] : [preflight.request.url]),
 					...(renewal === null ? [] : [renewal.url]),
