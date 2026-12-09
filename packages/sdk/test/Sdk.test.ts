@@ -2690,6 +2690,7 @@ describe("@checkfu/sdk", () => {
 				"files.upload",
 				"inbound_deliveries.challenge",
 				"inbound_deliveries.receive",
+				"inbound_deliveries.receiveResource",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)
 				.filter(([group]) => !ungenerated.has(group))

@@ -483,6 +483,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"GET /health",
 			"GET /v1/incoming/{binding_id}",
 			"POST /v1/incoming/{binding_id}",
+			"POST /v1/incoming/{binding_id}/{kind}/{nonce}",
 		]
 		const spec = openApiDocument<{
 			readonly paths: Record<
@@ -866,6 +867,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_channels",
 						"/v1/inbound_channels/{channel_id}",
 						"/v1/incoming/{binding_id}",
+						"/v1/incoming/{binding_id}/{kind}/{nonce}",
 						"/v1/memory_stores",
 						"/v1/memory_stores/{memory_store_id}",
 						"/v1/memory_stores/{memory_store_id}/archive",
