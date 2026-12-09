@@ -570,7 +570,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											document: {
 												type: "object",
 												description:
-													"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+													"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 											},
 											type: {
 												type: "string",
@@ -1659,7 +1659,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											document: {
 												type: "object",
 												description:
-													"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+													"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 											},
 											type: {
 												type: "string",
@@ -24119,7 +24119,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	document: {
 																		type: "object",
 																		description:
-																			"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+																			"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 																	},
 																	type: {
 																		type: "string",
@@ -26361,7 +26361,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													document: {
 														type: "object",
 														description:
-															"The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+															"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 													},
 													type: {
 														type: "string",
