@@ -25,6 +25,7 @@ import {
 	userMessage,
 } from "./WorkerdStack.ts"
 import {
+	PI_WORKER_STARTUP_TIMEOUT_MS,
 	historyMessages,
 	piSessionHelpers,
 	savedPaths,
@@ -58,6 +59,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	let stage: string
 	let stopWorker: (() => Promise<void>) | undefined
 	let haltWorker: (() => Promise<void>) | undefined
+	let crashWorker: (() => Promise<void>) | undefined
 	let workerLogs: ReadonlyArray<string> = []
 	let workerStage: string
 	let agentId: string
@@ -89,6 +91,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		stage = started.worker.stage
 		stopWorker = started.worker.stop
 		haltWorker = started.worker.halt
+		crashWorker = started.worker.crash
 		workerLogs = started.worker.logs
 		workerStage = started.worker.stage
 		agentId = started.agentId
@@ -244,10 +247,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const seededRequestCount = fakeOpenAI.requests.length
 
 		await haltWorker?.()
-		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+			startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+		})
 		baseUrl = worker.baseUrl
 		stopWorker = worker.stop
 		haltWorker = worker.halt
+		crashWorker = worker.crash
 		workerLogs = worker.logs
 		for (const { create, id, history } of seededSessions) {
 			const replay = await create()
@@ -356,18 +362,22 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				body: { events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }] },
 			})
 			expect(sent.status).toBe(200)
-			await fakeOpenAI.waitForRequest(
+			const held = await fakeOpenAI.waitForRequest(
 				(req) => req.lastUserText === prompt && req.toolOutputs.length === 1,
 				30_000,
 			)
 			expect(matchingRequests(prompt)).toHaveLength(2)
 			expect(await storedMemories(store.id)).toEqual({ "/before.md": "Written before." })
 
-			await haltWorker?.()
-			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+			await crashWorker?.()
+			await expect.poll(held.aborted, { timeout: 15_000 }).toBe(true)
+			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+			})
 			baseUrl = worker.baseUrl
 			stopWorker = worker.stop
 			haltWorker = worker.halt
+			crashWorker = worker.crash
 			workerLogs = worker.logs
 
 			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 120_000)
