@@ -52,15 +52,15 @@ export async function writeAgent(
 			if (retain !== null) {
 				discardAgentCreateDraft(retain.ticket)
 			}
-			return { _tag: "Saved", id: agent.id, version: 1 }
+			return { _tag: "Saved", id: agent.id, version: agent.version, committed: agent }
 		}
 		const changes =
 			source === undefined ? changesFrom(base, draft) : changesFromSource(base, source)
 		if (Object.keys(changes).length === 0) {
 			return { _tag: "Saved", id: base.id, version: base.version }
 		}
-		await agentWrites.update(base.id, { version: base.version, ...changes })
-		return { _tag: "Saved", id: base.id, version: base.version + 1 }
+		const agent = await agentWrites.update(base.id, { version: base.version, ...changes })
+		return { _tag: "Saved", id: agent.id, version: agent.version, committed: agent }
 	} catch (error) {
 		const scopeChanged = dashboardScopeChanged(error)
 		const status = error instanceof ApiError ? error.status : 0
