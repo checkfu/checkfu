@@ -4,10 +4,15 @@ import { Story } from "@alchemy.run/domain/Story"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Result from "effect/Result"
+import * as TestClock from "effect/testing/TestClock"
+import { Workflow, WorkflowEngine } from "effect/workflow"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
+import { recordRunResult } from "../src/Automation/AutomationRunActivities.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import {
 	PrepareFailedBranchRecovery,
@@ -452,6 +457,44 @@ it.effect("reads only the steps visible at the captured run revision", () => {
 		Effect.provide(WorkflowRunControls.layer(Layer.empty).pipe(Layer.provide(platform.layer))),
 	)
 })
+
+it.effect("publishes the terminal result once after the run progress projection catches up", () =>
+	Effect.gen(function* () {
+		const firstRead = yield* Deferred.make<void>()
+		const progressReady = yield* Deferred.make<void>()
+		let reads = 0
+		let reports = 0
+		const workflow = Workflow.make("ReportCommittedAutomationRun", {
+			payload: {},
+			idempotencyKey: () => run.id,
+		})
+		const report = recordRunResult(
+			Effect.gen(function* () {
+				reads++
+				if (!(yield* Deferred.isDone(progressReady))) {
+					yield* Deferred.succeed(firstRead, undefined)
+					return yield* new Domain.WaitTimeout({ view: "AutomationRunProgress", key: run.id })
+				}
+				reports++
+			}),
+		)
+		const result = yield* workflow
+			.execute({})
+			.pipe(
+				Effect.provide(
+					workflow.toLayer(() => report).pipe(Layer.provideMerge(WorkflowEngine.layerMemory)),
+				),
+				Effect.forkScoped,
+			)
+		yield* Deferred.await(firstRead)
+		expect(reports).toBe(0)
+		yield* Deferred.succeed(progressReady, undefined)
+		yield* TestClock.adjust("1 minute")
+		yield* Fiber.join(result)
+		expect(reads).toBe(2)
+		expect(reports).toBe(1)
+	}).pipe(Effect.scoped),
+)
 
 it.effect(
 	"uses the committed workflow deadline when a wait reply or completion arrives late",

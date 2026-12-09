@@ -1,6 +1,7 @@
-import type * as Effect from "effect/Effect"
 import type { SessionId } from "@checkfu/sdk/Schemas"
 import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
@@ -39,6 +40,10 @@ const StatefulCodeOutput = Schema.Struct({
 export type StatefulCodeOutput = typeof StatefulCodeOutput.Type
 
 const ModelCheckpoint = Schema.Struct({ value: WorkflowOutputValue, ...WorkflowModelUsage.fields })
+const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
+	view: Schema.String,
+	key: Schema.String,
+})
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
@@ -130,7 +135,11 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	stopChild: { name: "stop-child", success: Schema.Void },
 	releaseChild: { name: "release-child", success: Schema.Void },
 	stopDelegation: { name: "stop-delegation", success: Schema.Void },
-	recordResult: { name: "record-run-result", success: Schema.Void },
+	recordResult: {
+		name: "record-run-result",
+		success: Schema.Void,
+		error: RunProgressWaitTimeout,
+	},
 } as const
 
 export const askDecision = <R>(
@@ -143,8 +152,14 @@ export const askDecision = <R>(
 		execute,
 	})
 
-export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
-	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute })
+export const recordRunResult = <R>(
+	execute: Effect.Effect<void, typeof RunProgressWaitTimeout.Type, R>,
+) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute }).pipe(
+		// A projection can still be catching up after the run's actions have committed.
+		Activity.retry({ schedule: Schedule.spaced("30 seconds") }),
+		Effect.orDie,
+	)
 
 export const reserveRunSteps = <R>(scope: string, execute: Effect.Effect<boolean, never, R>) =>
 	Activity.make({
