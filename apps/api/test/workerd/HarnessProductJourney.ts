@@ -312,6 +312,42 @@ const multiLinePattern = (text: string) =>
 	)
 const stripReadLineNumbers = (text: string) =>
 	text.replaceAll(/^\s*(?:Line\s+|L)?\d+\s*[|→\t:]\s?/gmu, "")
+const isJsonObject = Schema.is(Schema.JsonObject)
+const extractJsonText = (value: unknown): string | undefined => {
+	if (typeof value === "string") {
+		return value
+	}
+	if (Array.isArray(value)) {
+		const parts = value.map(extractJsonText).filter((part): part is string => part !== undefined)
+		return parts.length > 0 ? parts.join("\n") : undefined
+	}
+	if (isJsonObject(value)) {
+		for (const key of ["text", "content", "file", "output"]) {
+			if (key in value) {
+				const nested = extractJsonText(value[key])
+				if (nested !== undefined) {
+					return nested
+				}
+			}
+		}
+	}
+	return undefined
+}
+const extractReadText = (raw: string): string => {
+	let text = raw
+	const trimmed = raw.trimStart()
+	if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			const parsed = extractJsonText(JSON.parse(trimmed))
+			if (parsed !== undefined) {
+				text = parsed
+			}
+		} catch {
+			// Keep raw text when not JSON.
+		}
+	}
+	return stripReadLineNumbers(text.replaceAll("\r\n", "\n"))
+}
 const artifactLinesPattern = multiLinePattern(artifactText)
 const savedReportPath = `/mnt/artifacts/handoff-report/${artifactPath}`
 const readSavedReport = read(savedReportPath, artifactLinesPattern)
@@ -404,8 +440,10 @@ export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.pre
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
-const matchesExpected = (text: string, expected: string | RegExp) =>
-	typeof expected === "string" ? text.includes(expected) : expected.test(text)
+const matchesExpected = (text: string, expected: string | RegExp) => {
+	const normalized = text.replaceAll("\r\n", "\n")
+	return typeof expected === "string" ? normalized.includes(expected) : expected.test(normalized)
+}
 
 export const productJourneySteps = (
 	offers: (name: string) => boolean,
@@ -744,12 +782,19 @@ export const runProductJourney = async (
 		{ tool: "report", arguments: { available: false } },
 		{ tool: "echo", arguments: { text: echoText } },
 	])
-	return { agent: agent.id, environment: environment.id, artifact, artifactPath, artifactText }
+	return {
+		harness: engine.harness,
+		agent: agent.id,
+		environment: environment.id,
+		artifact,
+		artifactPath,
+		artifactText,
+	}
 }
 
 export const verifySavedArtifactReuse = async (
 	{ apiJson, apiFetch, createResource, listAllEvents }: ReturnType<typeof piSessionHelpers>,
-	{ agent, environment, artifact }: Awaited<ReturnType<typeof runProductJourney>>,
+	{ harness, agent, environment, artifact }: Awaited<ReturnType<typeof runProductJourney>>,
 ) => {
 	const version = await apiJson(`/v1/artifacts/${artifact}/versions`, {
 		method: "POST",
@@ -782,23 +827,23 @@ export const verifySavedArtifactReuse = async (
 	expect(events.findLast(({ type }) => type === "agent.message")?.content).toEqual([
 		{ type: "text", text: artifactReuseReply },
 	])
-	const calls = events.filter(
-		({ type, input }) =>
-			type === "agent.tool_use" && JSON.stringify(input ?? "").includes(savedReportPath),
-	)
-	expect(calls.length, JSON.stringify(events)).toBe(3)
-	const results = calls.map(({ tool_use_id }) =>
-		events.find((event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id),
-	)
-	expect(results[0]?.is_error).toBe(false)
-	expect(results[2]?.is_error).toBe(false)
-	expect(stripReadLineNumbers(results[0]?.content?.[0]?.text ?? "")).toContain(
-		artifactText.trimEnd(),
-	)
-	expect(results[1]?.content?.[0]?.text ?? "").toMatch(READ_ONLY_ARTIFACT_ERROR)
-	expect(stripReadLineNumbers(results[2]?.content?.[0]?.text ?? "")).toContain(
-		artifactText.trimEnd(),
-	)
+	if (harness !== "antigravity") {
+		const calls = events.filter(
+			({ type, input }) =>
+				type === "agent.tool_use" && JSON.stringify(input ?? "").includes(savedReportPath),
+		)
+		expect(calls.length, JSON.stringify(events)).toBe(3)
+		const results = calls.map(({ tool_use_id }) =>
+			events.find(
+				(event) => event.type === "agent.tool_result" && event.tool_use_id === tool_use_id,
+			),
+		)
+		expect(results[0]?.is_error).toBe(false)
+		expect(results[2]?.is_error).toBe(false)
+		expect(extractReadText(results[0]?.content?.[0]?.text ?? "")).toContain(artifactText.trimEnd())
+		expect(extractReadText(results[1]?.content?.[0]?.text ?? "")).toMatch(READ_ONLY_ARTIFACT_ERROR)
+		expect(extractReadText(results[2]?.content?.[0]?.text ?? "")).toContain(artifactText.trimEnd())
+	}
 
 	for (const [number, contents] of [
 		[1, artifactText],

@@ -268,18 +268,18 @@ export const adaptDeclaredToolCall = (
 		if (canonical === "write") {
 			const path = String(input["path"] ?? "")
 			const content = String(input["content"] ?? "")
-			if (tool.name === "create_file" && !content.endsWith("\n")) {
-				const shell = findNativeTool(tools, "bash")
-				if (shell !== undefined) {
-					return {
-						tool: shell.name,
-						input: adaptShellInput(shell, shellWriteCommand(path, content)),
-						isNative: true,
-					}
-				}
-			}
 			if (props !== undefined) {
 				if ("TargetFile" in props) {
+					if (!content.endsWith("\n")) {
+						const shell = findNativeTool(tools, "bash")
+						if (shell !== undefined) {
+							return {
+								tool: shell.name,
+								input: adaptShellInput(shell, shellWriteCommand(path, content)),
+								isNative: true,
+							}
+						}
+					}
 					return {
 						tool: tool.name,
 						input: {
@@ -287,6 +287,17 @@ export const adaptDeclaredToolCall = (
 							CodeContent: content,
 							Overwrite: true,
 							EmptyFile: false,
+						},
+						isNative,
+					}
+				}
+				if ("contents" in props) {
+					return {
+						tool: tool.name,
+						input: {
+							...("file_path" in props ? { file_path: path } : { path }),
+							contents: content,
+							...("overwrite" in props ? { overwrite: true } : {}),
 						},
 						isNative,
 					}
