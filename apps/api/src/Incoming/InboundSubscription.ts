@@ -223,6 +223,7 @@ export const makeInboundSubscription = ({
 				{
 					expectedCallbackUrl: url,
 					expectedEvents: input.events,
+					...(input.inputs === undefined ? {} : { expectedInputs: input.inputs }),
 					...(input.nowMs === undefined ? {} : { nowMs: input.nowMs }),
 					...(account === undefined ? {} : { verifiedAccount: account }),
 				},

@@ -113,6 +113,7 @@ const notificationKey = (id: string) => `subscription-poll:${id}`
 const jobKey = (id: string) => `discord:${id}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
+const registrationPending = response(503, { error: "Registration is pending." })
 const unauthorized = response(401, { error: "Invalid or expired signature." })
 const decodeBody = new TextDecoder("utf-8", { fatal: true })
 const encodeBody = new TextEncoder()
@@ -277,6 +278,18 @@ type CustomWebhookBinding = StoredTarget & {
 
 const webhookSource = (binding: CatalogBinding | NativeBinding): string =>
 	binding.type === "catalog_webhook" ? binding.catalog_source : binding.type
+
+const inactiveCatalogRegistration = (binding: CatalogBinding, now: number): InboundReply | null => {
+	const { registration } = binding
+	if (registration === undefined || registration.status === "registered") {
+		return null
+	}
+	const setup = subscriptionSetup(binding.catalog_source, subscriptionCapabilities)
+	if (setup?.canActivate !== true && setup?.secret !== "held") {
+		return null
+	}
+	return isPendingRegistration(registration, now) ? registrationPending : unauthorized
+}
 
 const catalogSecretAccepted = (source: string, secret: string): boolean => {
 	const definition = webhookDefinitions[source]
@@ -1456,7 +1469,8 @@ const inboundObject = Effect.gen(function* () {
 								setup.send === null ||
 								!setup.canRemove ||
 								(setup.expires && !setup.canRenew) ||
-								setup.secret === "held" ||
+								(setup.secret === "held" &&
+									(binding.sealed === null || setup.accountInput === undefined)) ||
 								(setup.secret === "retrieved" && setup.canActivate !== true) ||
 								setup.settings.some(({ secret }) => secret === true) ||
 								(setup.accountInput === undefined
@@ -1495,7 +1509,7 @@ const inboundObject = Effect.gen(function* () {
 						: undefined
 				const retrievesSecret = setup?.secret === "retrieved"
 				const secret =
-					retrievesSecret || binding.sealed === null
+					retrievesSecret || setup?.secret === "held" || binding.sealed === null
 						? generated
 						: yield* secrets.open(id, binding.sealed)
 				const provisioningSeal =
@@ -1989,8 +2003,11 @@ const inboundObject = Effect.gen(function* () {
 										: missing
 								}
 							}
-							if (!active && !provisioning && setup?.canActivate === true) {
-								return pending ? response(503, { error: "Registration is pending." }) : unauthorized
+							if (!provisioning) {
+								const inactive = inactiveCatalogRegistration(binding, now)
+								if (inactive !== null) {
+									return inactive
+								}
 							}
 						}
 						const sealed =
@@ -2116,6 +2133,12 @@ const inboundObject = Effect.gen(function* () {
 						}
 						if (current.sealed !== binding.sealed) {
 							return unauthorized
+						}
+						if (current.type === "catalog_webhook") {
+							const inactive = inactiveCatalogRegistration(current, now)
+							if (inactive !== null) {
+								return inactive
+							}
 						}
 						if (
 							binding.type === "catalog_webhook" &&
