@@ -322,6 +322,13 @@ const extractJsonText = (value: unknown): string | undefined => {
 		return parts.length > 0 ? parts.join("\n") : undefined
 	}
 	if (isJsonObject(value)) {
+		if (
+			value["type"] === "ReadFile" &&
+			isJsonObject(value["FileContent"]) &&
+			typeof value["FileContent"]["raw_output"] === "string"
+		) {
+			return value["FileContent"]["raw_output"]
+		}
 		for (const key of ["text", "content", "file", "output"]) {
 			if (key in value) {
 				const nested = extractJsonText(value[key])

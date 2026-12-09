@@ -140,7 +140,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
-          machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","sandboxes"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
@@ -173,13 +173,17 @@ jobs:
           restore-keys: z3-answers-checkfu-
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'harness-automations' && 36 || (matrix.group == 'tool-contract' || startsWith(matrix.group, 'tool-contract-native')) && 30 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
+        timeout-minutes: ${{ matrix.group == 'harnesses' && 42 || matrix.group == 'harness-automations' && 36 || (matrix.group == 'tool-contract' || startsWith(matrix.group, 'tool-contract-native')) && 30 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || matrix.group == 'workflow-workerd' && 14 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
           [[ "$actual" == "$VERIFY_COMMIT" ]]
           echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
-          bun run verify "$VERIFY_GROUP"
+          if [[ "$VERIFY_GROUP" == "sandboxes" ]]; then
+            bun run verify "$VERIFY_GROUP" --full
+          else
+            bun run verify "$VERIFY_GROUP"
+          fi
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
