@@ -4,6 +4,7 @@ import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
 	readSubscription,
+	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
 	unsubscribeRequest,
@@ -69,6 +70,7 @@ export const makeInboundSubscription = ({
 		prepared: Request | null,
 		callId: string,
 		revision?: string,
+		stillCurrent?: Effect.Effect<boolean>,
 	) {
 		if (
 			prepared === null ||
@@ -78,6 +80,9 @@ export const makeInboundSubscription = ({
 			return refused
 		}
 		const request = yield* Effect.promise(() => convert(prepared))
+		if (stillCurrent !== undefined && !(yield* stillCurrent)) {
+			return refused
+		}
 		const result = yield* harnessCall(
 			Effect.suspend(() =>
 				send(
@@ -198,6 +203,56 @@ export const makeInboundSubscription = ({
 				}
 	})
 
+	const renew = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		source: SubscriptionSource,
+		binding: SubscriptionBinding & {
+			readonly id: string
+			readonly expiresAt: string
+			readonly nowMs: number
+			readonly authorization: string
+		},
+		callId: string,
+		stillCurrent: Effect.Effect<boolean>,
+	) {
+		const previous = Date.parse(binding.expiresAt)
+		if (!Number.isFinite(binding.nowMs) || !(previous > binding.nowMs)) {
+			return refused
+		}
+		const prepared = yield* Effect.try({
+			try: () => renewRequest(source, binding),
+			catch: () => refused,
+		}).pipe(Effect.option)
+		if (
+			Option.isNone(prepared) ||
+			prepared.value === null ||
+			(yield* activeAuthorization(scope)) !== binding.authorization
+		) {
+			return refused
+		}
+		const answer = yield* dispatch(
+			scope,
+			prepared.value,
+			callId,
+			binding.authorization,
+			stillCurrent,
+		)
+		if (!("ok" in answer)) {
+			return answer
+		}
+		const receipt = yield* Effect.promise(() =>
+			readSubscription(
+				source,
+				new Response(answer.body, { headers: { "content-type": "application/json" } }),
+				{ phase: "renew", nowMs: binding.nowMs, expectedSubscriptionId: binding.id },
+			).catch(() => null),
+		)
+		const expiresAt = receipt?.expiresAt ?? null
+		return expiresAt !== null && Date.parse(expiresAt) > previous
+			? { status: "renewed" as const, expiresAt }
+			: uncertain
+	})
+
 	const remove = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
 		source: SubscriptionSource,
@@ -227,7 +282,7 @@ export const makeInboundSubscription = ({
 		return "ok" in answer ? ({ status: "removed" } as const) : answer
 	})
 
-	return { register, remove }
+	return { register, renew, remove }
 }
 
 export const InboundSubscription = Context.Reference<{
