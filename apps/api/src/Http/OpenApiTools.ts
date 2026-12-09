@@ -1,6 +1,11 @@
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
-import { AgentToolInput, MAX_OPENAPI_DOCUMENT_BYTES, statusOf } from "@checkfu/sdk/Api"
+import {
+	AgentToolInput,
+	MAX_OPENAPI_DOCUMENT_BYTES,
+	MAX_SELECTED_OPENAPI_DOCUMENT_BYTES,
+	statusOf,
+} from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import type { OpenApiOperation, OpenApiSource } from "@checkfu/sdk/Schemas"
@@ -53,7 +58,7 @@ const IMPORT_REASONS = {
 	compiled_too_large: "the compiled operations are too large. Choose fewer operations with include",
 } as const
 
-const documentText = (name: string, url: string) =>
+const documentText = (name: string, url: string, maxBytes: number) =>
 	Effect.gen(function* () {
 		if (!publicDocumentHost(url) || !isBaseUrl(url)) {
 			return yield* unreadable(
@@ -106,8 +111,12 @@ const documentText = (name: string, url: string) =>
 				break
 			}
 			size += chunk.value.byteLength
-			if (size > MAX_OPENAPI_DOCUMENT_BYTES) {
-				return yield* unreadable(name, `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`)
+			if (size > maxBytes) {
+				const hint =
+					maxBytes === MAX_OPENAPI_DOCUMENT_BYTES
+						? ". Select one or more operations or tags with include to import a larger document"
+						: ""
+				return yield* unreadable(name, `it is more than ${maxBytes} bytes${hint}`)
 			}
 			text += yield* decode(chunk.value)
 		}
@@ -131,7 +140,12 @@ const sha256 = (text: string) =>
 const imported = (tool: ImportInput) =>
 	Effect.gen(function* () {
 		const remote = "document_url" in tool
-		const document = remote ? yield* documentText(tool.name, tool.document_url) : tool.document
+		const selected =
+			(tool.include?.operations?.length ?? 0) > 0 || (tool.include?.tags?.length ?? 0) > 0
+		const maxBytes = selected ? MAX_SELECTED_OPENAPI_DOCUMENT_BYTES : MAX_OPENAPI_DOCUMENT_BYTES
+		const document = remote
+			? yield* documentText(tool.name, tool.document_url, maxBytes)
+			: tool.document
 		const inline = typeof document === "string" ? undefined : canonicalJson(document)
 		if (inline !== undefined && inline.length > MAX_OPENAPI_DOCUMENT_BYTES) {
 			return yield* reject(

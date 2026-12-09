@@ -12,6 +12,7 @@ import {
 	SESSION_AUTOMATION_MCP_NAME,
 	SESSION_AUTOMATION_MCP_URL,
 } from "../../src/Workflow/SessionAutomationConnector.ts"
+import { recordExpectedAutomationHarnessFailure } from "./AutomationHarnessEvidence.ts"
 import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { productModels } from "./HarnessProductJourney.ts"
@@ -383,15 +384,18 @@ const journeyOptions = { timeout: 700_000, tags: ["acceptance"] }
 it.for(AGENT_HARNESSES)(
 	"creates a scoped scheduled follow-up and delivers one message on %s",
 	journeyOptions,
-	async (harness, { annotate }) => {
+	async (harness, context) => {
 		try {
 			await followUpJourney(harness)
 		} catch (error) {
-			if (harness === "grok-build" && isNativeReplyFailure(error)) {
-				await annotate(
-					"Grok Build exhausted first-turn retries before calling the connector.",
-					"expected harness failure",
-				)
+			if (
+				harness === "grok-build" &&
+				isNativeReplyFailure(error) &&
+				(await recordExpectedAutomationHarnessFailure(
+					context,
+					"Grok Build exhausted first-turn retries before calling the connector (native_harness_unavailable).",
+				))
+			) {
 				return
 			}
 			throw error

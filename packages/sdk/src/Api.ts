@@ -712,6 +712,7 @@ const CustomToolInput = Schema.Struct({
 })
 
 export const MAX_OPENAPI_DOCUMENT_BYTES = 4 * 1024 * 1024
+export const MAX_SELECTED_OPENAPI_DOCUMENT_BYTES = 16 * 1024 * 1024
 
 const openApiConfigs = Schema.optionalKey(
 	McpToolset.fields.configs.schema.check(
@@ -818,7 +819,7 @@ const OpenApiToolsetInput = keyedUnion(
 		}),
 		Schema.Struct({
 			document_url: OpenApiDocumentUrl.annotate({
-				description: `An https URL serving the API's OpenAPI 3.0 or 3.1 document as JSON, at most ${MAX_OPENAPI_DOCUMENT_BYTES} bytes. It is read once when the version is created.`,
+				description: `A public HTTPS URL serving an OpenAPI 3.0 or 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
 			}),
 			...OpenApiImportFields,
 		}),
