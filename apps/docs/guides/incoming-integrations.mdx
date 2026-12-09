@@ -228,6 +228,14 @@ The API accepts `POST /v1/inbound_bindings/{binding_id}/subscription` with `cred
 
 If the receipt reports `subscription: "uncertain"`, check the vendor’s webhook settings before trying again.
 
+### Set up a managed change feed
+
+Select the feed from the Integration Catalog, then choose **Set up with Vault** on its endpoint receipt. Enter the resource that the credential can access. Checkfu saves the signing secret returned by the vendor and uses the same Vault credential for later reads, renewal, and cleanup.
+
+A valid notification returns an empty HTTP 204 response. Checkfu acknowledges it before retrieving the saved feed’s changes. The Automation receives the individual changes as deliveries, and the saved cursor preserves progress if a Worker restarts.
+
+Checkfu schedules renewal before a known expiration. If renewal cannot be confirmed or the credential changes, the endpoint receipt can report an uncertain subscription. Check the vendor’s settings before creating a replacement.
+
 ## List incoming endpoints
 
 Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
