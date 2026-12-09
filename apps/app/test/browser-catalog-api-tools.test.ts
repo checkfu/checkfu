@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
 import { Checkfu } from "@checkfu/sdk"
+import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
@@ -233,12 +234,17 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 		const linkedOperations = catalogApiPreset(service, { source: "linked" })?.operationIds.split(
 			", ",
 		)
+		if (source === "linked") {
+			expect(linkedOperations).toContain(operation)
+		}
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 			expect(String(url)).toBe(catalog.documentUrl)
 			return Response.json({
 				openapi: "3.1.0",
 				info: { title: "Repository issues", version: "1" },
+				"x-padding": "a".repeat(MAX_OPENAPI_DOCUMENT_BYTES),
 				paths: {
+					"/unselected": { get: { operationId: "unselected" } },
 					"/repos/{owner}/{repo}/issues": {
 						get: {
 							operationId: "issues/list-for-repo",
@@ -341,18 +347,23 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							undefined,
 							undefined,
 							{
-								previewOpenApi: (input) => {
+								previewOpenApi: async (input) => {
 									if (source === "linked") {
 										expect(input["document_url"]).toEqual(catalog.documentUrl)
-										expect(input["include"]).toEqual(
-											linkedOperations?.[0] ? { operations: linkedOperations } : undefined,
-										)
+										expect(input["include"]).toEqual({ operations: linkedOperations })
 									} else {
 										expect(input["document"]).toEqual(
 											actionDocument(service, {}, { action: operation }),
 										)
 									}
-									return previewOpenApi(input, fetchDocument)
+									const preview = await previewOpenApi(input, fetchDocument)
+									if (source === "linked") {
+										expect(preview).toMatchObject({
+											ok: true,
+											toolset: { operations: [{ name: operation }] },
+										})
+									}
+									return preview
 								},
 							},
 						)
