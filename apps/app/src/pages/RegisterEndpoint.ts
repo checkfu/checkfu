@@ -33,6 +33,7 @@ const Values = Schema.Record(Schema.String, Schema.String)
 const Groups = Schema.Literals(["settings", "inputs"])
 const Status = InboundSubscriptionStatus
 const subscriptionCapabilities = {
+	acknowledgeProvisioning: true,
 	confirmActivation: true,
 	retrieveSecret: true,
 	deactivateBeforeRemoval: true,
