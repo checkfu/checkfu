@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
 import { Checkfu } from "@checkfu/sdk"
+import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
@@ -15,6 +16,7 @@ import {
 	TEST_API_KEY as WORKER_API_KEY,
 } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
 import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -216,14 +218,50 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"adds a catalog app operation to a workflow using a matching Vault credential",
+const linkedGitHubDocument = () =>
+	Response.json({
+		openapi: "3.1.0",
+		info: { title: "Repository issues", version: "1" },
+		"x-padding": "a".repeat(MAX_OPENAPI_DOCUMENT_BYTES),
+		paths: {
+			"/unselected": { get: { operationId: "unselected" } },
+			"/repos/{owner}/{repo}/issues": {
+				get: {
+					operationId: "issues/list-for-repo",
+					parameters: ["owner", "repo"].map((name) => ({
+						name,
+						in: "path",
+						required: true,
+						schema: { type: "string" },
+					})),
+				},
+			},
+		},
+	})
+
+it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
+	"adds a %s catalog app operation to a workflow using a matching Vault credential",
 	{ timeout: 75_000, tags: ["acceptance"] },
-	async () => {
+	async (source) => {
 		assert.ok(chrome)
-		const stripe = openApi("stripe", {})
-		assert.ok(stripe?.baseUrl)
-		const target = stripe.baseUrl
+		const service = source === "curated" ? "stripe" : "github"
+		const operation = source === "curated" ? "get_customer" : "issues_list_for_repo"
+		const sample =
+			source === "curated" ? { customer: "cus_fixture" } : { owner: "octocat", repo: "example" }
+		const fields = Object.keys(sample)
+		const catalog = openApi(service, {})
+		assert.ok(catalog?.baseUrl)
+		const target = catalog.baseUrl
+		const linkedOperations = catalogApiPreset(service, { source: "linked" })?.operationIds.split(
+			", ",
+		)
+		if (source === "linked") {
+			expect(linkedOperations).toContain(operation)
+		}
+		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
+			expect(String(url)).toBe(catalog.documentUrl)
+			return linkedGitHubDocument()
+		})
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
@@ -260,18 +298,26 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
 									await click("Edit workflow")
-									await fill("#workflow-sample", '{"customer":"cus_fixture"}')
+									await fill("#workflow-sample", JSON.stringify(sample))
 									await click("Add step", "summary")
 									await choose("workflow-step-kind", "openapi")
 									await choose("workflow-step-position", "entry")
 									await click("Browse apps")
-									await choose("workflow-openapi-add-app", "stripe")
-									await choose("workflow-openapi-add-app-action", "get_customer")
-									await click("Use catalog action")
+									await choose("workflow-openapi-add-app", service)
+									expect(fetchDocument).not.toHaveBeenCalled()
+									if (source === "linked") {
+										await click("Use linked OpenAPI document")
+										await choose("workflow-openapi-add-operation", operation)
+									} else {
+										await choose("workflow-openapi-add-app-action", operation)
+										await click("Use catalog action")
+									}
 									await click("Choose Vault credential")
 									await choose("workflow-openapi-add-vault", vault.id)
 									await choose("workflow-openapi-add-credential", credential.id)
-									await choose("workflow-openapi-add-map-path-customer", "trigger.body.customer")
+									for (const field of fields) {
+										await choose(`workflow-openapi-add-map-path-${field}`, `trigger.body.${field}`)
+									}
 									await click("Insert step")
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
@@ -285,25 +331,42 @@ it.skipIf(!required && !chrome)(
 													type: "tool",
 													target: {
 														type: "openapi",
-														operation: { name: "get_customer", method: "get" },
+														operation: { name: operation, method: "get" },
 													},
 													vault_id: vault.id,
 													credential_id: credential.id,
-													arguments: { path: { customer: "{{trigger.body.customer}}" } },
+													arguments: {
+														path: Object.fromEntries(
+															fields.map((field) => [field, `{{trigger.body.${field}}}`]),
+														),
+													},
 												},
 											},
 										})
 									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+									expect(fetchDocument).toHaveBeenCalledTimes(source === "linked" ? 1 : 0)
 								}),
 							TEST_API_KEY,
 							undefined,
 							undefined,
 							{
-								previewOpenApi: (input) => {
-									expect(input["document"]).toEqual(
-										actionDocument("stripe", {}, { action: "get_customer" }),
-									)
-									return previewOpenApi(input)
+								previewOpenApi: async (input) => {
+									if (source === "linked") {
+										expect(input["document_url"]).toEqual(catalog.documentUrl)
+										expect(input["include"]).toEqual({ operations: linkedOperations })
+									} else {
+										expect(input["document"]).toEqual(
+											actionDocument(service, {}, { action: operation }),
+										)
+									}
+									const preview = await previewOpenApi(input, fetchDocument)
+									if (source === "linked") {
+										expect(preview).toMatchObject({
+											ok: true,
+											toolset: { operations: [{ name: operation }] },
+										})
+									}
+									return preview
 								},
 							},
 						)
@@ -316,11 +379,19 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"authors a GitHub catalog action and creates exactly one issue with the selected Vault account",
+it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
+	"runs a %s GitHub catalog operation once through the selected Vault account",
 	{ timeout: 420_000, tags: ["acceptance"] },
-	async ({ signal }) => {
+	async (source, { signal }) => {
 		assert.ok(chrome)
+		const linked = source === "linked"
+		const method = linked ? "get" : "post"
+		const operation = linked ? "issues_list_for_repo" : "create_issue"
+		const result = linked ? "Read issues" : "Filed issue"
+		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
+			expect(String(url)).toBe(openApi("github")?.documentUrl)
+			return linkedGitHubDocument()
+		})
 		const requests: Array<{ method: string; target: string | null; auth: string | null }> = []
 		const github = await startGitHubEmulator((request) => {
 			requests.push({
@@ -351,7 +422,7 @@ it.skipIf(!required && !chrome)(
 			try {
 				const vault = await client.vaults.create({ display_name: "Repository accounts" })
 				const account = await client.vaults.credentials.create(vault.id, {
-					display_name: "Issue writer",
+					display_name: "Issue account",
 					auth: {
 						type: "static_secret",
 						scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
@@ -360,9 +431,9 @@ it.skipIf(!required && !chrome)(
 					},
 				})
 				const automation = await client.automations.create({
-					name: "File a reported issue",
+					name: "Process repository issues",
 					start: "result",
-					nodes: { result: { type: "end", result: "Filed issue" } },
+					nodes: { result: { type: "end", result } },
 				})
 				const input = { owner: github.owner, repo: github.name, summary: "Catalog issue" }
 				await withDashboard(
@@ -382,14 +453,21 @@ it.skipIf(!required && !chrome)(
 							await choose("workflow-step-position", "entry")
 							await click("Browse apps")
 							await choose("workflow-openapi-add-app", "github")
-							await choose("workflow-openapi-add-app-action", "create_issue")
-							await click("Use catalog action")
+							if (linked) {
+								await click("Use linked OpenAPI document")
+								await choose("workflow-openapi-add-operation", operation)
+							} else {
+								await choose("workflow-openapi-add-app-action", operation)
+								await click("Use catalog action")
+							}
 							await click("Choose Vault credential")
 							await choose("workflow-openapi-add-vault", vault.id)
 							await choose("workflow-openapi-add-credential", account.id)
 							await choose("workflow-openapi-add-map-path-owner", "trigger.body.owner")
 							await choose("workflow-openapi-add-map-path-repo", "trigger.body.repo")
-							await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+							if (!linked) {
+								await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+							}
 							await click("Insert step")
 							await click("Test workflow")
 							await text("Would call OpenAPI operation")
@@ -404,13 +482,13 @@ it.skipIf(!required && !chrome)(
 											type: "tool",
 											target: {
 												type: "openapi",
-												operation: { method: "post", name: "create_issue" },
+												operation: { method, name: operation },
 											},
 											vault_id: vault.id,
 											credential_id: account.id,
 											arguments: {
 												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
-												body: { title: "{{trigger.body.summary}}" },
+												...(linked ? {} : { body: { title: "{{trigger.body.summary}}" } }),
 											},
 										},
 									},
@@ -419,10 +497,14 @@ it.skipIf(!required && !chrome)(
 					WORKER_API_KEY,
 					worker.baseUrl,
 					undefined,
-					{ previewOpenApi },
+					{ previewOpenApi: (request) => previewOpenApi(request, fetchDocument) },
 				)
+				expect(fetchDocument).toHaveBeenCalledTimes(linked ? 1 : 0)
 				expect(requests).toEqual([])
 				expect(await github.issues()).toEqual([])
+				if (linked) {
+					await github.openIssue(input.summary)
+				}
 				const fire = () =>
 					client.automations.runWithInput(
 						automation.id,
@@ -435,11 +517,11 @@ it.skipIf(!required && !chrome)(
 				await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
 					status: "succeeded",
 					session_id: null,
-					result: "Filed issue",
+					result,
 					steps: [{ node: "tool_1", exit: "out" }, { node: "result" }],
 				})
 				expect(await client.automationRuns.stepOutput(first.id, 1)).toMatchObject({
-					output: { body: { title: input.summary } },
+					output: { body: linked ? [{ title: input.summary }] : { title: input.summary } },
 				})
 				const completed = await readRun()
 				expect(
@@ -461,7 +543,7 @@ it.skipIf(!required && !chrome)(
 					})
 				expect(requests).toEqual([
 					{
-						method: "POST",
+						method: method.toUpperCase(),
 						target: base + github.repositoryPath + "/issues",
 						auth: `Bearer ${github.token}`,
 					},

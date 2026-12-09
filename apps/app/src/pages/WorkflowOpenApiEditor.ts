@@ -8,7 +8,11 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { OpenApiSourceKind, PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
+import {
+	OpenApiSourceFields,
+	OpenApiSourceKind,
+	PreviewOpenApi,
+} from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import { workflowOpenApiArguments } from "./WorkflowOpenApiArguments.ts"
@@ -78,16 +82,19 @@ const styles = stylex.create({
 	schema: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 	action: { justifySelf: "start" },
 })
-const Fields = Schema.Struct({
-	source: OpenApiSourceKind,
-	address: Schema.String,
-	json: Schema.String,
-	base: Schema.String,
-})
+const documentFields = {
+	name: "workflow",
+	source: "json",
+	address: "",
+	json: "",
+	base: "",
+	operationIds: "",
+} as const
 const Message = UiSchema.TaggedEnum({
 	Field: { field: Schema.Literals(["address", "json", "base"]), value: Schema.String },
 	Source: { source: OpenApiSourceKind },
 	Read: {},
+	Linked: { fields: OpenApiSourceFields },
 	ToggleApps: {},
 	Select: { target: Target },
 })
@@ -101,7 +108,7 @@ const WorkflowOpenApiPicker = Html.component({
 		busy: Schema.Boolean,
 	}),
 	model: Schema.Struct({
-		fields: Fields,
+		fields: OpenApiSourceFields,
 		requested: Schema.Boolean,
 		attempt: Schema.Int,
 		showApps: Schema.Boolean,
@@ -113,26 +120,36 @@ const WorkflowOpenApiPicker = Html.component({
 		preview: {
 			query: PreviewOpenApi,
 			args: ({ model }) =>
-				model.requested
-					? { ...model.fields, name: "workflow", operationIds: "", attempt: model.attempt }
-					: undefined,
+				model.requested ? { ...model.fields, attempt: model.attempt } : undefined,
 			dropPrevious: true,
 		},
 	},
 })
 	.make({
 		init: () => ({
-			fields: { source: "json", address: "", json: "", base: "" },
+			fields: documentFields,
 			requested: false,
 			attempt: 0,
 			showApps: false,
 		}),
 		update: {
 			Field: ($, { field, value }) =>
-				$.evolve({ fields: { ...$.model.fields, [field]: value }, requested: false }),
+				$.evolve({
+					fields: {
+						...$.model.fields,
+						...(field === "base" ? {} : { name: documentFields.name, operationIds: "" }),
+						[field]: value,
+					},
+					requested: false,
+				}),
 			Source: ($, { source }) =>
-				$.evolve({ fields: { ...$.model.fields, source }, requested: false }),
+				$.evolve({
+					fields: { ...$.model.fields, name: documentFields.name, source, operationIds: "" },
+					requested: false,
+				}),
 			Read: ($) => $.evolve({ requested: true, attempt: $.model.attempt + 1 }),
+			Linked: ($, { fields }) =>
+				$.evolve({ fields, requested: true, attempt: $.model.attempt + 1, showApps: false }),
 			ToggleApps: ($) => $.evolve({ showApps: !$.model.showApps }),
 			Select: ($, { target }) => $.emit(Events.Selected({ target })),
 		},
@@ -185,6 +202,7 @@ const WorkflowOpenApiPicker = Html.component({
 							onEmit: {
 								Selected: ({ url, operation }) =>
 									Message.Select({ target: { type: "openapi", url, operation } }),
+								Linked: ({ fields }) => Message.Linked({ fields }),
 							},
 							fallback: () => h.p.attr("role", "status").children("Loading apps…"),
 						})
