@@ -8,7 +8,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
+import { OpenApiSourceFields, PreviewOpenApi } from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { catalogApiPreset } from "./CatalogApiPreset.ts"
 
@@ -20,7 +20,8 @@ const apps = catalogByKind.connector.flatMap(({ id, name, apiTools }) => {
 		const source = catalogApiPreset(id, { source: "curated", action: name })
 		return source === undefined ? [] : [{ name, description, source }]
 	})
-	return available.length === 0 ? [] : [{ id, name, available }]
+	const linked = catalogApiPreset(id, { source: "linked" })
+	return available.length === 0 && linked === undefined ? [] : [{ id, name, available, linked }]
 })
 
 const Selection = { url: Schema.String, operation: Schema.toEncoded(OpenApiOperation) }
@@ -28,9 +29,13 @@ const Message = UiSchema.TaggedEnum({
 	App: { app: Schema.String },
 	Action: { action: Schema.String },
 	Use: Selection,
+	UseLinked: { fields: OpenApiSourceFields },
 })
-const Events = UiSchema.TaggedEnum({ Selected: Selection })
-const offeredBy = (app: string) => apps.find(({ id }) => id === app)?.available ?? []
+const Events = UiSchema.TaggedEnum({
+	Selected: Selection,
+	Linked: { fields: OpenApiSourceFields },
+})
+const appOf = (app: string) => apps.find(({ id }) => id === app)
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.sm },
 	action: { justifySelf: "start" },
@@ -47,7 +52,7 @@ export const WorkflowCatalogActionPicker = Html.component({
 		preview: {
 			query: PreviewOpenApi,
 			args: ({ model }) => {
-				const source = offeredBy(model.app).find(({ name }) => name === model.action)?.source
+				const source = appOf(model.app)?.available.find(({ name }) => name === model.action)?.source
 				return source === undefined ? undefined : { ...source, attempt: model.attempt }
 			},
 			dropPrevious: true,
@@ -60,10 +65,13 @@ export const WorkflowCatalogActionPicker = Html.component({
 			App: ($, { app }) => $.evolve({ app, action: "" }),
 			Action: ($, { action }) => $.evolve({ action, attempt: $.model.attempt + 1 }),
 			Use: ($, { url, operation }) => $.emit(Events.Selected({ url, operation })),
+			UseLinked: ($, { fields }) => $.emit(Events.Linked({ fields })),
 		},
 		view: (h, { app, action }) => {
 			const { field, busy } = h.props
-			const choices = offeredBy(app)
+			const selectedApp = appOf(app)
+			const choices = selectedApp?.available ?? []
+			const linked = selectedApp?.linked
 			const preview = h.queries.preview
 			const waiting = action !== "" && preview.waiting
 			const result = action !== "" && !waiting ? valueOf(preview) : undefined
@@ -110,6 +118,12 @@ export const WorkflowCatalogActionPicker = Html.component({
 								.disabled(busy)
 								.on("click", Message.Use({ url: toolset.base_url, operation }))
 								.children("Use catalog action"),
+				linked === undefined
+					? null
+					: Button(h, { size: "sm", variant: "ghost", style: styles.action })
+							.disabled(busy || waiting)
+							.on("click", Message.UseLinked({ fields: linked }))
+							.children("Use linked OpenAPI document"),
 			)
 		},
 	})

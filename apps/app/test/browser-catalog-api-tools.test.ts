@@ -15,6 +15,7 @@ import {
 	TEST_API_KEY as WORKER_API_KEY,
 } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
 import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -216,14 +217,42 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"adds a catalog app operation to a workflow using a matching Vault credential",
+it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
+	"adds a %s catalog app operation to a workflow using a matching Vault credential",
 	{ timeout: 75_000, tags: ["acceptance"] },
-	async () => {
+	async (source) => {
 		assert.ok(chrome)
-		const stripe = openApi("stripe", {})
-		assert.ok(stripe?.baseUrl)
-		const target = stripe.baseUrl
+		const service = source === "curated" ? "stripe" : "github"
+		const operation = source === "curated" ? "get_customer" : "issues_list_for_repo"
+		const sample =
+			source === "curated" ? { customer: "cus_fixture" } : { owner: "octocat", repo: "example" }
+		const fields = Object.keys(sample)
+		const catalog = openApi(service, {})
+		assert.ok(catalog?.baseUrl)
+		const target = catalog.baseUrl
+		const linkedOperations = catalogApiPreset(service, { source: "linked" })?.operationIds.split(
+			", ",
+		)
+		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
+			expect(String(url)).toBe(catalog.documentUrl)
+			return Response.json({
+				openapi: "3.1.0",
+				info: { title: "Repository issues", version: "1" },
+				paths: {
+					"/repos/{owner}/{repo}/issues": {
+						get: {
+							operationId: "issues/list-for-repo",
+							parameters: fields.map((name) => ({
+								name,
+								in: "path",
+								required: true,
+								schema: { type: "string" },
+							})),
+						},
+					},
+				},
+			})
+		})
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
@@ -260,18 +289,26 @@ it.skipIf(!required && !chrome)(
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
 									await click("Edit workflow")
-									await fill("#workflow-sample", '{"customer":"cus_fixture"}')
+									await fill("#workflow-sample", JSON.stringify(sample))
 									await click("Add step", "summary")
 									await choose("workflow-step-kind", "openapi")
 									await choose("workflow-step-position", "entry")
 									await click("Browse apps")
-									await choose("workflow-openapi-add-app", "stripe")
-									await choose("workflow-openapi-add-app-action", "get_customer")
-									await click("Use catalog action")
+									await choose("workflow-openapi-add-app", service)
+									expect(fetchDocument).not.toHaveBeenCalled()
+									if (source === "linked") {
+										await click("Use linked OpenAPI document")
+										await choose("workflow-openapi-add-operation", operation)
+									} else {
+										await choose("workflow-openapi-add-app-action", operation)
+										await click("Use catalog action")
+									}
 									await click("Choose Vault credential")
 									await choose("workflow-openapi-add-vault", vault.id)
 									await choose("workflow-openapi-add-credential", credential.id)
-									await choose("workflow-openapi-add-map-path-customer", "trigger.body.customer")
+									for (const field of fields) {
+										await choose(`workflow-openapi-add-map-path-${field}`, `trigger.body.${field}`)
+									}
 									await click("Insert step")
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
@@ -285,25 +322,37 @@ it.skipIf(!required && !chrome)(
 													type: "tool",
 													target: {
 														type: "openapi",
-														operation: { name: "get_customer", method: "get" },
+														operation: { name: operation, method: "get" },
 													},
 													vault_id: vault.id,
 													credential_id: credential.id,
-													arguments: { path: { customer: "{{trigger.body.customer}}" } },
+													arguments: {
+														path: Object.fromEntries(
+															fields.map((field) => [field, `{{trigger.body.${field}}}`]),
+														),
+													},
 												},
 											},
 										})
 									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+									expect(fetchDocument).toHaveBeenCalledTimes(source === "linked" ? 1 : 0)
 								}),
 							TEST_API_KEY,
 							undefined,
 							undefined,
 							{
 								previewOpenApi: (input) => {
-									expect(input["document"]).toEqual(
-										actionDocument("stripe", {}, { action: "get_customer" }),
-									)
-									return previewOpenApi(input)
+									if (source === "linked") {
+										expect(input["document_url"]).toEqual(catalog.documentUrl)
+										expect(input["include"]).toEqual(
+											linkedOperations?.[0] ? { operations: linkedOperations } : undefined,
+										)
+									} else {
+										expect(input["document"]).toEqual(
+											actionDocument(service, {}, { action: operation }),
+										)
+									}
+									return previewOpenApi(input, fetchDocument)
 								},
 							},
 						)
