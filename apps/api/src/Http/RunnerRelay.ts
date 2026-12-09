@@ -66,6 +66,7 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 		targetUrl.pathname = suffix
 		targetUrl.search = incomingUrl.search
 		const headers = new Headers(webRequest.headers)
+		headers.delete("host")
 		headers.delete(RUNNER_KEY_HEADER)
 		headers.delete(RUNNER_ENVIRONMENT_HEADER)
 		headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)

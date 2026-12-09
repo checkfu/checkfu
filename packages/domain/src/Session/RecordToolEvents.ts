@@ -73,7 +73,7 @@ export const toolRecordsOf = (events: ReadonlyArray<ToolEvent>): Array<ToolRecor
 			call: {
 				tool_use_id: event.tool_use_id,
 				name: event.name,
-				...(event.tool_kind === undefined ? {} : { tool_kind: event.tool_kind }),
+				kind: event.tool_kind === undefined ? {} : { tool_kind: event.tool_kind },
 				input: event.input,
 				...(event.truncated === true ? { input_truncated: true as const } : {}),
 				...(event.mcp_server_name === undefined ? {} : { mcp_server_name: event.mcp_server_name }),

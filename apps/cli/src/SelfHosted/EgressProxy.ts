@@ -10,7 +10,7 @@ import type { Socket } from "node:net"
 import { buffer } from "node:stream/consumers"
 
 export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
-export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-native-conversation"
+export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
 export const RUNNER_RELAY_PATH_PREFIX = "/v1/runner/relay"
 export const RUNNER_KEY_HEADER = "x-checkfu-runner-key"
 export const RUNNER_ENVIRONMENT_HEADER = "x-checkfu-environment-id"

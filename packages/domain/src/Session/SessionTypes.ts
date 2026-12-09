@@ -73,10 +73,15 @@ export const addToolUseId = (text: string, id: string): string => {
 export const removeToolUseId = (text: string, id: string): string =>
 	encodeToolUseIds(decodeToolUseIds(text).filter((kept) => kept !== id))
 
+export const ToolKindFields = Schema.Struct({
+	tool_kind: Schema.optionalKey(ToolKind),
+})
+export type ToolKindFields = typeof ToolKindFields.Type
+
 export const ToolCall = Schema.Struct({
 	tool_use_id: ResourceId,
 	name: ResourceId,
-	tool_kind: Schema.optionalKey(ToolKind),
+	kind: ToolKindFields,
 	input: ToolInput,
 	input_truncated: Schema.optionalKey(Schema.Literal(true)),
 	mcp_server_name: Schema.optionalKey(McpServerName),

@@ -793,14 +793,30 @@ beforeAll(async () => {
 		if (body.includes(webSearchLimitedPrompt) || body.includes(webSearchUnrestrictedPrompt)) {
 			const parsed = JSON.parse(body) as {
 				readonly tools?: ReadonlyArray<{ readonly name?: string; readonly type?: string }>
+				readonly messages?: ReadonlyArray<{ readonly content?: unknown }>
 			}
 			const hasWebSearch = (parsed.tools ?? []).some(
 				(tool) =>
 					tool.name === "WebSearch" ||
 					(typeof tool.type === "string" && tool.type.startsWith("web_search_")),
 			)
+			const hasToolSearch = (parsed.tools ?? []).some((tool) => tool.name === "ToolSearch")
+			const deferredWebSearch = (parsed.messages ?? []).some((message) => {
+				const serialized =
+					typeof message.content === "string"
+						? message.content
+						: JSON.stringify(message.content ?? "")
+				return /(?:^|\\n|\n)WebSearch(?:$|\\n|\n)/u.test(serialized)
+			})
 			if (body.includes(webSearchLimitedPrompt)) {
-				return { text: `limited:hasWebSearch=${String(hasWebSearch)}` }
+				return { text: `limited:hasWebSearch=${String(hasWebSearch || deferredWebSearch)}` }
+			}
+			if (!hasWebSearch && hasToolSearch && !body.includes("toolu_load_web_search")) {
+				return {
+					id: "toolu_load_web_search",
+					tool: "ToolSearch",
+					input: { query: "select:WebSearch" },
+				}
 			}
 			return {
 				text: `unrestricted:hasWebSearch=${String(hasWebSearch)}`,
@@ -5754,10 +5770,18 @@ it(
 				async () => {
 					const limitedReceipts = await modelReceipts(limitedSession.id)
 					const unrestrictedReceipts = await modelReceipts(unrestrictedSession.id)
-					const firstLimited = limitedReceipts.find((entry) => entry.status === "settled")
-					const firstUnrestricted = unrestrictedReceipts.find((entry) => entry.status === "settled")
-					limitedCost = firstLimited?.cost.micro_usd ?? null
-					unrestrictedCost = firstUnrestricted?.cost.micro_usd ?? null
+					if (
+						limitedReceipts.length === 0 ||
+						unrestrictedReceipts.length === 0 ||
+						!limitedReceipts.every((entry) => entry.status === "settled") ||
+						!unrestrictedReceipts.every((entry) => entry.status === "settled")
+					) {
+						return false
+					}
+					const lastLimited = limitedReceipts.at(-1)
+					const lastUnrestricted = unrestrictedReceipts.at(-1)
+					limitedCost = lastLimited?.cost.micro_usd ?? null
+					unrestrictedCost = lastUnrestricted?.cost.micro_usd ?? null
 					return limitedCost !== null && unrestrictedCost !== null
 				},
 				{ timeout: 30_000 },

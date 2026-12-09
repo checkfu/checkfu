@@ -81,14 +81,26 @@ describe("Bounding a turn's tool events", () => {
 			{ result: result("same", 9, "second") },
 		]).events()
 		expect(events).toEqual([
-			{ type: "tool_use", tool_use_id: "tu_1_7", name: "read", input: { round: 1 } },
+			{
+				type: "tool_use",
+				tool_use_id: "tu_1_7",
+				name: "read",
+				tool_kind: "read",
+				input: { round: 1 },
+			},
 			{
 				type: "tool_result",
 				tool_use_id: "tu_1_7",
 				content: [{ type: "text", text: "first" }],
 				is_error: false,
 			},
-			{ type: "tool_use", tool_use_id: "tu_1_9", name: "read", input: { round: 2 } },
+			{
+				type: "tool_use",
+				tool_use_id: "tu_1_9",
+				name: "read",
+				tool_kind: "read",
+				input: { round: 2 },
+			},
 			{
 				type: "tool_result",
 				tool_use_id: "tu_1_9",
@@ -239,7 +251,7 @@ describe("Bounding a turn's tool events", () => {
 		bounds.use(use("ran", "read", wide))
 		bounds.result(result("ran", 7, "done"))
 		expect(bounds.events()).toEqual([
-			{ type: "tool_use", tool_use_id: "tu_1_7", name: "read", input: wide },
+			{ type: "tool_use", tool_use_id: "tu_1_7", name: "read", tool_kind: "read", input: wide },
 			{
 				type: "tool_result",
 				tool_use_id: "tu_1_7",
@@ -369,6 +381,7 @@ describe("Bounding a turn's tool events", () => {
 			type: "tool_use",
 			tool_use_id: "tu_1_1",
 			name: "probe",
+			tool_kind: "other",
 			input: {},
 			truncated: true,
 		})

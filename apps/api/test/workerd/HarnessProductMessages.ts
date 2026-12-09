@@ -492,6 +492,22 @@ const finderResults = (messages: ReadonlyArray<Schema.JsonObject>) =>
 		}),
 	)
 
+const unwrapJsonString = (text: string): string => {
+	const trimmed = text.trim()
+	if (!trimmed.startsWith('"') || !trimmed.endsWith('"')) {
+		return text
+	}
+	try {
+		const parsed: unknown = JSON.parse(trimmed)
+		return typeof parsed === "string" ? parsed : text
+	} catch {
+		return text
+	}
+}
+
+const isSyntheticToolAttachment = (text: string): boolean =>
+	text.trimStart().startsWith("Results from completed Checkfu tool call ")
+
 const liveToolResultsById = (messages: ReadonlyArray<Schema.JsonObject>) =>
 	new Map(
 		messages.flatMap((message) => {
@@ -502,16 +518,24 @@ const liveToolResultsById = (messages: ReadonlyArray<Schema.JsonObject>) =>
 			if (typeof id !== "string" || id.startsWith(discoveryPrefix) || id.startsWith("schema-")) {
 				return []
 			}
-			return [[id, modelResultText(message["content"])] as const]
+			return [[id, unwrapJsonString(modelResultText(message["content"]))] as const]
 		}),
 	)
 
 const cleanVendorText = (text: string, system: string): string => {
-	const withoutReminders = text
+	const withoutMetadata = text
 		.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "")
+		.replaceAll(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>\s*/gu, "")
+		.replaceAll(/<user_info>[\s\S]*?<\/user_info>\s*/gu, "")
+		.replaceAll(/<agent_transcripts>[\s\S]*?<\/agent_transcripts>\s*/gu, "")
+		.replaceAll(/<rules>[\s\S]*?<\/rules>\s*/gu, "")
+		.replaceAll(/<agent_skills>[\s\S]*?<\/agent_skills>\s*/gu, "")
+		.replaceAll(/<mcp_server_catalog>[\s\S]*?<\/mcp_server_catalog>\s*/gu, "")
 		.trim()
-	const queryMatch = /<user_query>\s*([\s\S]*?)\s*<\/user_query>/u.exec(withoutReminders)
-	let cleaned = (queryMatch?.[1] ?? withoutReminders).trim()
+	const queryMatch =
+		/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/u.exec(withoutMetadata) ??
+		/<user_query>\s*([\s\S]*?)\s*<\/user_query>/u.exec(withoutMetadata)
+	let cleaned = (queryMatch?.[1] ?? withoutMetadata).trim()
 	while (cleaned.includes("\n\n")) {
 		const splitAt = cleaned.indexOf("\n\n")
 		const head = cleaned.slice(0, splitAt).trim()
@@ -553,6 +577,9 @@ export const readVendorRequest = (body: string) => {
 							.map(({ text }) => text)
 							.join("\n")
 					: ""
+		if (isSyntheticToolAttachment(user)) {
+			continue
+		}
 		const raw = user.split("\n").find((line) => line.trimStart().startsWith('{"history":'))
 		if (raw !== undefined) {
 			const prompt = decodeVendorPrompt(raw)
@@ -563,7 +590,7 @@ export const readVendorRequest = (body: string) => {
 					declaredTools,
 					toolNames,
 					liveResults: messages.flatMap((entry) =>
-						entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
+						entry["role"] === "tool" ? [unwrapJsonString(modelResultText(entry["content"]))] : [],
 					),
 					liveById: liveToolResultsById(messages),
 					grok: toolNames.includes("CallMcpTool"),
@@ -578,7 +605,11 @@ export const readVendorRequest = (body: string) => {
 			if (role !== "user" && role !== "assistant") {
 				continue
 			}
-			const text = cleanVendorText(modelResultText(prior["content"]), system)
+			const rawPrior = modelResultText(prior["content"])
+			if (role === "user" && isSyntheticToolAttachment(rawPrior)) {
+				continue
+			}
+			const text = cleanVendorText(rawPrior, system)
 			if (text !== "") {
 				history.push({ role, text })
 			}
@@ -589,7 +620,7 @@ export const readVendorRequest = (body: string) => {
 			declaredTools,
 			toolNames,
 			liveResults: messages.flatMap((entry) =>
-				entry["role"] === "tool" ? [modelResultText(entry["content"])] : [],
+				entry["role"] === "tool" ? [unwrapJsonString(modelResultText(entry["content"]))] : [],
 			),
 			liveById: liveToolResultsById(messages),
 			grok: toolNames.includes("CallMcpTool"),

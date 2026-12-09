@@ -4091,6 +4091,7 @@ describe("Sessions", () => {
 			const call: ToolCall = {
 				tool_use_id: toolUseId(1, 1),
 				name: "read",
+				kind: { tool_kind: "read" },
 				input: { path: "/workspace/a.md" },
 				display: {},
 				content: [{ type: "text", text: "# A" }],
@@ -4125,6 +4126,7 @@ describe("Sessions", () => {
 					new AgentToolUse({
 						tool_use_id: toolUseId(1, 1),
 						name: "read",
+						tool_kind: "read",
 						input: { path: "/workspace/a.md" },
 					}),
 					new AgentToolResult({

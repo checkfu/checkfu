@@ -330,7 +330,8 @@ describe("self-hosted runner egress and relay proxy", () => {
 			}),
 	)
 
-	it("authenticates proxyToken and injects x-checkfu-native-conversation from Proxy-Authorization", async () => {
+	it("authenticates proxyToken and injects x-checkfu-conversation from Proxy-Authorization", async () => {
+		expect(NATIVE_RELAY_CONVERSATION_HEADER).toBe("x-checkfu-conversation")
 		let seenConversation: string | null = null
 		const proxy = await startRunnerEgressProxy({
 			baseUrl: "https://api.checkfu.example",
