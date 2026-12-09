@@ -492,7 +492,9 @@ A workflow is `queued` after admission and `running` while it evaluates steps. R
 
 If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
 
-For a skipped delivery that should have run, select **Run anyway**. The new run uses the saved delivery with the current automation configuration and records the original ID in `rerun_of`. By default it goes directly to the agent. You can choose a starting node with `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID" --start worth`. References to steps before that node render empty.
+To run a saved delivery again, select **Rerun**. The new run uses the current published workflow and records the original run ID in `rerun_of`. For a skipped delivery with a default Agent step, select **Run anyway** to start directly at that step.
+
+When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start worth` to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
 
 For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
 

@@ -3289,7 +3289,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "The run’s delivery was deleted and can no longer be replayed.")
 			}
 			const graph = graphOfSnapshot(current.graph)
-			const start = requested ?? defaultAutomationReplayNode(graph.nodes)
+			const start =
+				requested ??
+				defaultAutomationReplayNode(graph.nodes) ??
+				(Object.values(graph.nodes).some(({ type }) => type === "agent") ? undefined : graph.start)
 			const commandId =
 				key === undefined
 					? undefined

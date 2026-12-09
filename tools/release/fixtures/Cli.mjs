@@ -758,6 +758,16 @@ const rolledBack = await run(["automations", "run", ...childId])
 const rollbackRun = await waitForRun(rolledBack.id, "succeeded")
 assert.equal(rollbackRun.automation_revision, rollback.revision)
 assert.equal(rollbackRun.result, "Ready")
+const repeatedRollback = await run([
+	"automation-runs",
+	"rerun",
+	"--automation-run-id",
+	rolledBack.id,
+])
+const repeatedRollbackRun = await waitForRun(repeatedRollback.id, "succeeded")
+assert.equal(repeatedRollbackRun.rerun_of, rolledBack.id)
+assert.equal(repeatedRollbackRun.result, "Ready")
+assert.equal(repeatedRollbackRun.session_id, null)
 
 const articleWorkflow = await run(["automations", "create"], {
 	name: "CLI workflow recovery",
