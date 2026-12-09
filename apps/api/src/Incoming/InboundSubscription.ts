@@ -201,6 +201,8 @@ export const makeInboundSubscription = ({
 				source,
 				new Response(answer.body, { headers: { "content-type": "application/json" } }),
 				{
+					expectedCallbackUrl: url,
+					expectedEvents: input.events,
 					...(input.nowMs === undefined ? {} : { nowMs: input.nowMs }),
 					...(account === undefined ? {} : { verifiedAccount: account }),
 				},
