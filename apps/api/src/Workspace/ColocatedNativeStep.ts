@@ -75,10 +75,16 @@ const readAllArtifactBytes = async (
 	return result.subarray(0, offset)
 }
 
-const loadSessionMountPlan = (
-	harness: G2NativeHarness,
+export const hasMaterializedMounts = (plan: SandboxMountPlanInput): boolean =>
+	(plan.skills?.length ?? 0) > 0 ||
+	(plan.uploads?.length ?? 0) > 0 ||
+	(plan.artifacts?.length ?? 0) > 0 ||
+	(plan.memoryStores?.length ?? 0) > 0
+
+export const loadSessionMountPlan = (
 	artifacts: SessionArtifacts,
 	memory: SessionMemory,
+	harness?: G2NativeHarness,
 ): Effect.Effect<SandboxMountPlanInput, SandboxError> =>
 	Effect.tryPromise({
 		try: async () => {
@@ -154,7 +160,7 @@ const loadSessionMountPlan = (
 			}
 
 			return {
-				harness,
+				...(harness === undefined ? {} : { harness }),
 				skills,
 				uploads,
 				artifacts: artifactEntries,
@@ -167,7 +173,7 @@ const loadSessionMountPlan = (
 			}),
 	})
 
-const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
+export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
 	write: (storeName, relativePath, content, expectedSha256) =>
 		Effect.tryPromise({
 			try: async () => {
@@ -214,6 +220,7 @@ const DEFAULT_NATIVE_RUNNER_ENTRY = "/srv/container/src/Serve.ts"
 
 const STEP_BRIDGE_SCRIPT = [
 	'const fs = require("node:fs");',
+	'const http = require("node:http");',
 	'const { spawn } = require("node:child_process");',
 	"const [reqPath, port, runnerEntry, extraHeadersJson] = process.argv.slice(1);",
 	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
@@ -259,20 +266,35 @@ const STEP_BRIDGE_SCRIPT = [
 	"    process.exit(1);",
 	"  }",
 	'  const body = fs.readFileSync(reqPath, "utf8");',
-	'  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };',
+	'  const bodyBytes = Buffer.from(body, "utf8");',
+	'  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", "content-length": bodyBytes.byteLength };',
 	"  if (extraHeadersJson) Object.assign(headers, JSON.parse(extraHeadersJson));",
-	"  const res = await fetch(`${baseUrl}/step`, {",
-	'    method: "POST",',
-	"    headers,",
-	"    body,",
+	"  const res = await new Promise((resolve, reject) => {",
+	"    const req = http.request({",
+	'      hostname: "127.0.0.1",',
+	"      port: Number(port),",
+	'      path: "/step",',
+	'      method: "POST",',
+	"      headers,",
+	"      timeout: 0,",
+	"      agent: false,",
+	"    }, (incoming) => {",
+	"      const chunks = [];",
+	'      incoming.on("data", (chunk) => chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk));',
+	'      incoming.on("end", () => resolve({ status: incoming.statusCode || 0, headers: incoming.headers, text: Buffer.concat(chunks).toString("utf8") }));',
+	'      incoming.on("error", reject);',
+	"    });",
+	"    req.setTimeout(0);",
+	'    req.on("error", reject);',
+	"    req.end(bodyBytes);",
 	"  });",
-	"  const text = await res.text();",
-	"  if (!res.ok) {",
-	'    const reason = res.headers.get("x-checkfu-native-failure");',
-	"    process.stderr.write(text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`));",
+	"  if (res.status < 200 || res.status >= 300) {",
+	'    const rawReason = res.headers["x-checkfu-native-failure"];',
+	"    const reason = Array.isArray(rawReason) ? rawReason[0] : rawReason;",
+	"    process.stderr.write(res.text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`));",
 	"    process.exit(1);",
 	"  }",
-	"  process.stdout.write(text);",
+	"  process.stdout.write(res.text);",
 	"})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
 ].join("\n")
 
@@ -474,9 +496,9 @@ export const executeColocatedNativeStep = (options: {
 			...(options.step.nativeTools === true ? { allowWebSearch: options.allowWebSearch } : {}),
 		}
 		const mountPlan = yield* loadSessionMountPlan(
-			enforcedStep.harness,
 			options.artifacts,
 			options.memory,
+			enforcedStep.harness,
 		)
 		const mounts = yield* materializeSandboxMounts(options.sandbox, mountPlan)
 		const runner =

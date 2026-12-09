@@ -12,8 +12,14 @@ import { AGENT_UNIX_USER, HARNESS_UNIX_USER, materializeG2Skills } from "./G2Boo
 import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
 
 const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
+const MAX_POSIX_SEGMENT_BYTES = 255
 const textEncoder = new TextEncoder()
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+const fitsPosixPathSegments = (relativePath: string): boolean =>
+	relativePath
+		.split("/")
+		.every((segment) => textEncoder.encode(segment).byteLength <= MAX_POSIX_SEGMENT_BYTES)
 
 export interface MaterializedFile {
 	readonly relativePath: string
@@ -40,6 +46,7 @@ export interface SandboxMountPlanInput {
 	readonly uploads?: ReadonlyArray<MaterializedFile>
 	readonly artifacts?: ReadonlyArray<MaterializedMountEntry>
 	readonly memoryStores?: ReadonlyArray<MaterializedMemoryStore>
+	readonly cleanMissing?: boolean
 }
 
 interface MemoryStoreBaseline {
@@ -72,6 +79,7 @@ export interface MemorySyncReport {
 	readonly deleted: ReadonlyArray<string>
 	readonly unchanged: number
 	readonly skippedReadOnly: ReadonlyArray<string>
+	readonly nextSnapshot: SandboxMountSnapshot
 }
 
 const isSafeMountName = (name: string): boolean => MOUNT_NAME_PATTERN.test(name)
@@ -155,12 +163,25 @@ const setWritableDirectoryModes = (
 	sandbox: Sandbox,
 	root: string,
 	filePaths: ReadonlyArray<string>,
+	requireHarnessUser: boolean,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
 		for (const dir of collectDirectoriesUnder(root, filePaths)) {
 			yield* sandbox.exec(["chmod", "0775", "--", dir])
 		}
-		yield* sandbox.exec(["chown", "-R", `${HARNESS_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
+		if (requireHarnessUser) {
+			yield* sandbox.exec(["chown", "-R", `${HARNESS_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
+		} else {
+			yield* sandbox.exec([
+				"sh",
+				"-c",
+				'if id -u "$1" >/dev/null 2>&1; then chown -R "$1:$2" -- "$3"; fi',
+				"sh",
+				HARNESS_UNIX_USER,
+				AGENT_UNIX_USER,
+				root,
+			])
+		}
 	})
 
 /**
@@ -190,6 +211,9 @@ export const materializeSandboxMounts = (
 				writtenFiles += 1
 				for (const extra of skill.files ?? []) {
 					assertSafeRelativePath(`skill '${skill.name}'`, extra.relativePath)
+					if (!fitsPosixPathSegments(extra.relativePath)) {
+						continue
+					}
 					const extraPath = `${skillRoot}/${extra.relativePath}`
 					yield* ensureFileWritten(sandbox, extraPath, extra.content, "0444")
 					skillFilePaths.push(extraPath)
@@ -200,6 +224,8 @@ export const materializeSandboxMounts = (
 			if (input.harness !== undefined) {
 				yield* materializeG2Skills(sandbox, input.harness, skills)
 			}
+		} else if (input.cleanMissing === true) {
+			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
 		}
 
 		const uploads = input.uploads ?? []
@@ -209,12 +235,17 @@ export const materializeSandboxMounts = (
 			const uploadPaths: Array<string> = []
 			for (const upload of uploads) {
 				assertSafeRelativePath("session upload", upload.relativePath)
+				if (!fitsPosixPathSegments(upload.relativePath)) {
+					continue
+				}
 				const uploadPath = `${FILE_MOUNT_ROOT}/${upload.relativePath}`
 				yield* ensureFileWritten(sandbox, uploadPath, upload.content, "0444")
 				uploadPaths.push(uploadPath)
 				writtenFiles += 1
 			}
 			yield* lockReadOnlyTree(sandbox, FILE_MOUNT_ROOT, uploadPaths)
+		} else if (input.cleanMissing === true) {
+			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
 		}
 
 		const artifacts = input.artifacts ?? []
@@ -229,6 +260,9 @@ export const materializeSandboxMounts = (
 				artifactPaths.push(`${artifactRoot}/.keep`)
 				for (const file of artifact.files) {
 					assertSafeRelativePath(`artifact '${artifact.name}'`, file.relativePath)
+					if (!fitsPosixPathSegments(file.relativePath)) {
+						continue
+					}
 					const artifactPath = `${artifactRoot}/${file.relativePath}`
 					yield* ensureFileWritten(sandbox, artifactPath, file.content, "0444")
 					artifactPaths.push(artifactPath)
@@ -236,6 +270,8 @@ export const materializeSandboxMounts = (
 				}
 			}
 			yield* lockReadOnlyTree(sandbox, ARTIFACT_MOUNT_ROOT, artifactPaths)
+		} else if (input.cleanMissing === true) {
+			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
 		}
 
 		const memoryStores = input.memoryStores ?? []
@@ -263,10 +299,17 @@ export const materializeSandboxMounts = (
 				if (store.access === "read_only") {
 					yield* lockReadOnlyTree(sandbox, storeRoot, storePaths)
 				} else {
-					yield* setWritableDirectoryModes(sandbox, storeRoot, storePaths)
+					yield* setWritableDirectoryModes(
+						sandbox,
+						storeRoot,
+						storePaths,
+						input.harness !== undefined,
+					)
 				}
 				baselines.push({ name: store.name, access: store.access, hashes })
 			}
+		} else if (input.cleanMissing === true) {
+			yield* sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT])
 		}
 
 		return { memoryStores: baselines, writtenFiles }
@@ -346,8 +389,15 @@ export const syncMemoryMountsBack = (
 			scannedStores.push({ store, storeRoot, entries })
 		}
 
+		const nextBaselines: Array<MemoryStoreBaseline> = []
+		for (const store of snapshot.memoryStores) {
+			if (store.access === "read_only") {
+				nextBaselines.push(store)
+			}
+		}
 		for (const { store, storeRoot, entries } of scannedStores) {
 			const currentPaths = new Set<string>()
+			const nextHashes = new Map<string, string>()
 			const prefix = `${storeRoot}/`
 			for (const entry of entries) {
 				if (entry === "" || !entry.startsWith(prefix)) {
@@ -363,10 +413,12 @@ export const syncMemoryMountsBack = (
 				const baselineHash = store.hashes.get(relativePath) ?? null
 				if (baselineHash === nextHash) {
 					unchanged += 1
+					nextHashes.set(relativePath, nextHash)
 					continue
 				}
 				const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
 				yield* writer.write(store.name, relativePath, text, baselineHash)
+				nextHashes.set(relativePath, nextHash)
 				written.push(`${store.name}/${relativePath}`)
 			}
 
@@ -376,7 +428,14 @@ export const syncMemoryMountsBack = (
 					deleted.push(`${store.name}/${previousPath}`)
 				}
 			}
+			nextBaselines.push({ name: store.name, access: store.access, hashes: nextHashes })
 		}
 
-		return { written, deleted, unchanged, skippedReadOnly }
+		return {
+			written,
+			deleted,
+			unchanged,
+			skippedReadOnly,
+			nextSnapshot: { memoryStores: nextBaselines, writtenFiles: snapshot.writtenFiles },
+		}
 	})

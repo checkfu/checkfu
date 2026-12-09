@@ -114,7 +114,7 @@ if [ -e "$journal" ]; then
       and test("^registry[.]cloudflare[.]com/[a-f0-9]{32}/checkfu-sandbox@sha256:[a-f0-9]{64}$");
     def pin: . == null or (type == "object"
       and (.revision | type == "string" and test("^[a-f0-9]{40}$"))
-      and (.image | image_pin) and (.nativeImage | image_pin));
+      and (.image | image_pin));
     def destroy: type == "object" and (.stage | type == "string") and (.owner | type == "string")
       and ((has("connection") | not) or (.connection | type == "string"))
       and (.phase | IN("prepared", "applying", "confirmed"));

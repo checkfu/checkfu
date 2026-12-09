@@ -261,7 +261,7 @@ export const describeMounts = (
 					[
 						repliesOnly
 							? "Files the user attached to this Session, read-only:"
-							: "Files the user gave you, read-only. Read them with the read tool; commands run in the shell cannot see them:",
+							: "Files the user gave you, read-only:",
 						...files.map((file) => `- ${file.mount_path} (${file.size} bytes)`),
 					].join("\n"),
 				]),
@@ -809,16 +809,20 @@ export const SessionHarnessLive = boundedHarness(
 					const toolServers = repliesOnly
 						? []
 						: [...configured.mcp_servers, ...openApiServers(configured.tools)]
+					const environmentNetworking =
+						(prepared.environment_config === undefined
+							? environmentConfig
+							: prepared.environment_config
+						)?.networking ?? null
+					const allowWebSearch =
+						!repliesOnly &&
+						(environmentNetworking === null || environmentNetworking.type === "unrestricted")
 					const mcp =
 						toolServers.length === 0 || sessionView === null
 							? undefined
 							: {
 									servers: bindMcpServers(toolServers, sessionView.mcp_server_credentials),
-									networking:
-										(prepared.environment_config === undefined
-											? environmentConfig
-											: prepared.environment_config
-										)?.networking ?? null,
+									networking: environmentNetworking,
 								}
 
 					const declaredTools = harnessTools(configured.tools)
@@ -852,6 +856,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(tools === undefined ? {} : { tools }),
 						...(builtins === undefined ? {} : { builtins }),
 						...(subagents === undefined ? {} : { subagents }),
+						...(!repliesOnly ? { allowWebSearch } : {}),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

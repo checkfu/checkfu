@@ -46,6 +46,7 @@ export interface SessionEventItem {
 	readonly mcp_server_name?: string
 	readonly permission_source?: string
 	readonly name?: string
+	readonly tool_kind?: string
 	readonly input?: Schema.JsonObject
 	readonly model_usage?: { readonly input_tokens: number; readonly output_tokens: number }
 	readonly start_event_id?: string

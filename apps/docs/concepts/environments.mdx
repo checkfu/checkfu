@@ -44,9 +44,9 @@ A blocked request fails with `403` inside the machine, and the error names the b
 
 ## The Linux machine
 
-Each Session gets its own Linux container. It boots on the first `bash` call, or during first-turn preparation if the Session mounts a GitHub repository, and sleeps when idle. Across sleeps it preserves `/workspace` and `/mnt/session/outputs`. Packages and other files outside those directories are cleared when the machine is replaced.
+Each Session gets its own Linux container from the unified Checkfu sandbox image. It boots on the first `bash` call, during first-turn preparation if the Session mounts a GitHub repository, or on the first turn of a container harness (`claude-code`, `codex`, `grok-build`, `antigravity`), and sleeps when idle. Across sleeps it preserves `/workspace`, `/mnt/session/outputs`, and container harness session state. Packages and other files outside those directories are cleared when the machine is replaced.
 
-Inside the sandbox container, the Checkfu harness control process runs as a dedicated `harness` user (UID 1000) with private runtime state under `/run/checkfu-harness`, while agent shell commands and workspace files run as `agent` (UID 1001). Mounted skills, uploads, artifacts, and memory stores are materialized as real files owned by `agent` under `/mnt/skills`, `/mnt/session/uploads`, `/mnt/artifacts`, and `/mnt/memory`, with SHA-256 change detection syncing writable memory edits back to Checkfu at turn end.
+Inside the sandbox container, the Checkfu harness control process runs as a dedicated `harness` user (UID 1000) with private runtime state under `/run/checkfu-harness`, while agent shell commands and workspace files run as `agent` (UID 1001). For every harness, mounted skills, uploads, artifacts, and read-only memory stores are materialized as real read-only files owned by `root:root` (`0555`/`0444`) under `/mnt/skills`, `/mnt/session/uploads`, `/mnt/artifacts`, and `/mnt/memory`, and read-write memory stores are owned by `harness:agent` (`0775`/`0664`), with SHA-256 compare-and-swap sync writing changes back to Checkfu on command exit, checkpoint, pause, and idle sleep.
 
 Preinstalled tools include `git`, `node`, `npm`, `python3`, `pip`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. Only HTTP and HTTPS leave the container, so clone repositories over `https`.
 
@@ -77,7 +77,7 @@ A `self_hosted` environment runs its Sessions' machines in Docker on a host you 
 
 The runner long-polls for work, starts one container per Session from the Checkfu sandbox image (`--image` picks another; it needs `bash`, GNU coreutils and findutils, `tar`, `zstd`, `python3`, `node` and `timeout`), and runs every command, file tool and workspace save in it. `--capacity` caps how many commands run at once (default 16). A Session's work stays with the runner that started its machine. Ctrl-C stops leasing, fails work still running, and removes the runner's containers; the next command then starts a fresh machine restored from the last save, as when a cloud machine is replaced. If no runner is polling, a command fails after 30 seconds and a machine start after 60.
 
-`/workspace` and `/mnt/session/outputs` are saved to Checkfu as on `cloud`, and memory stores, skills, artifacts and files mount the same way. These are not available on a `self_hosted` environment yet, and creating a Session that uses them returns `400`:
+`/workspace`, `/mnt/session/outputs`, and container harness session state are saved to Checkfu as on `cloud`, memory stores, skills, artifacts, and files mount the same way, and container harnesses (`claude-code`, `codex`, `grok-build`, `antigravity`) route model and Checkfu tool traffic back through the runner's egress proxy and `/v1/runner/relay`. These are not available on a `self_hosted` environment yet, and creating a Session that uses them returns `400`:
 
 - Machine credentials, including those a vault adds to the machine. Their secret values stay inside Checkfu.
 - GitHub repository resources with an `authorization_token`. Public repositories clone from the runner's network.

@@ -33,7 +33,8 @@ export const hasInlineImageCaption = (value: unknown): boolean => {
 					(block) =>
 						isJsonObject(block) &&
 						(block["type"] === "text" || block["type"] === "input_text") &&
-						block["text"] === mcpSampleCaption,
+						typeof block["text"] === "string" &&
+						block["text"].trim() === mcpSampleCaption,
 				)
 			}) || value.some(hasInlineImageCaption)
 		)

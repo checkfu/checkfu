@@ -1,5 +1,6 @@
 import type { ExecOptions, ExecResult, SandboxExec } from "alchemy/Sandbox"
 import { spawn } from "node:child_process"
+import { resolve } from "node:path"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -107,7 +108,13 @@ export const dockerSandboxPlatform = (image: string, owner: string, run: Docker 
 	} satisfies SandboxPlatform<DockerFailed>
 }
 
-export const buildImage = (context: string) => checked(["build", "-q", context])
+export const buildImage = (context: string, dockerfile?: string) =>
+	checked([
+		"build",
+		"-q",
+		...(dockerfile === undefined ? [] : ["-f", resolve(context, dockerfile)]),
+		context,
+	])
 
 export const removeContainers = (owner: string, run: Docker = docker) =>
 	checked(

@@ -163,10 +163,10 @@ describe("Files in a session", () => {
 					expect(systems[0]).toContain(`${UPLOADS}/prompt-notes.txt`)
 					expect(systems[0]).toContain("/mnt/skills/prompt-skill/SKILL.md")
 					if (replies_only) {
-						expect(systems[0]).not.toContain("Read them with the read tool")
+						expect(systems[0]).toContain("Files the user attached to this Session, read-only:")
 						expect(systems[0]).not.toContain("read its SKILL.md")
 					} else {
-						expect(systems[0]).toContain("Read them with the read tool")
+						expect(systems[0]).toContain("Files the user gave you, read-only:")
 						expect(systems[0]).toContain("read its SKILL.md")
 					}
 				}),
@@ -235,7 +235,7 @@ describe("Files in a session", () => {
 					},
 				])
 				expect(systems[0]).toContain(
-					`Files the user gave you, read-only. Read them with the read tool; commands run in the shell cannot see them:\n- ${UPLOADS}/data/q3.csv (${sales.length} bytes)\n- ${UPLOADS}/notes.md (24 bytes)\n- ${UPLOADS}/empty.txt (0 bytes)`,
+					`Files the user gave you, read-only:\n- ${UPLOADS}/data/q3.csv (${sales.length} bytes)\n- ${UPLOADS}/notes.md (24 bytes)\n- ${UPLOADS}/empty.txt (0 bytes)`,
 				)
 
 				const listed = yield* json<{ data: ReadonlyArray<ResourceBody> }>(

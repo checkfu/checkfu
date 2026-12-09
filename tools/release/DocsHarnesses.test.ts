@@ -19,5 +19,5 @@ it("makes every supported Agent harness discoverable from the repository overvie
 	for (const harness of AGENT_HARNESSES) {
 		expect(reference).toContain(`\`${harness}\``)
 	}
-	expect(overview).toContain("Native harness container")
+	expect(overview).toContain("Session sandbox container")
 })

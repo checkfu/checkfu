@@ -10,9 +10,32 @@ import type { Socket } from "node:net"
 import { buffer } from "node:stream/consumers"
 
 export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
+export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
 export const RUNNER_RELAY_PATH_PREFIX = "/v1/runner/relay"
 export const RUNNER_KEY_HEADER = "x-checkfu-runner-key"
 export const RUNNER_ENVIRONMENT_HEADER = "x-checkfu-environment-id"
+
+const parseProxyAuth = (
+	header: string | ReadonlyArray<string> | undefined,
+): { readonly username: string; readonly password: string } | null => {
+	const raw = typeof header === "string" ? header : header?.[0]
+	if (raw === undefined || !raw.startsWith("Basic ")) {
+		return null
+	}
+	const decoded = Buffer.from(raw.slice(6).trim(), "base64").toString("utf8")
+	const colon = decoded.indexOf(":")
+	if (colon < 0) {
+		return null
+	}
+	try {
+		return {
+			username: decodeURIComponent(decoded.slice(0, colon)),
+			password: decodeURIComponent(decoded.slice(colon + 1)),
+		}
+	} catch {
+		return null
+	}
+}
 
 const HOP_BY_HOP_HEADERS = new Set([
 	"connection",
@@ -166,6 +189,7 @@ export interface RunnerEgressProxyOptions {
 	readonly host?: string
 	readonly port?: number
 	readonly containerHost?: string
+	readonly proxyToken?: string
 	readonly fetch?: typeof fetch
 	readonly connect?: (port: number, host: string) => Socket
 }
@@ -175,6 +199,7 @@ export interface RunnerEgressProxy {
 	readonly port: number
 	readonly url: string
 	readonly containerUrl: string
+	readonly sessionContainerUrl: (sessionId: string) => string
 	readonly close: () => Promise<void>
 }
 
@@ -189,6 +214,16 @@ export const startRunnerEgressProxy = async (
 	const relayBase = options.baseUrl.replace(/\/+$/u, "")
 
 	const handleHttp = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+		const auth = parseProxyAuth(request.headers["proxy-authorization"])
+		if (options.proxyToken !== undefined && auth?.password !== options.proxyToken) {
+			response
+				.writeHead(407, {
+					"content-type": "text/plain",
+					"proxy-authenticate": 'Basic realm="checkfu-runner"',
+				})
+				.end("Proxy authentication required.")
+			return
+		}
 		const target = parseTargetUrl(request.url, request.headers.host)
 		if (target === null) {
 			response.writeHead(400, { "content-type": "text/plain" }).end("Invalid proxy request URL.")
@@ -203,6 +238,9 @@ export const startRunnerEgressProxy = async (
 			const relayUrl = `${relayBase}${RUNNER_RELAY_PATH_PREFIX}${target.pathname}${target.search}`
 			headers.set(RUNNER_KEY_HEADER, Redacted.value(options.runnerKey))
 			headers.set(RUNNER_ENVIRONMENT_HEADER, options.environmentId)
+			if (!headers.has(NATIVE_RELAY_CONVERSATION_HEADER) && auth !== null && auth.username !== "") {
+				headers.set(NATIVE_RELAY_CONVERSATION_HEADER, auth.username)
+			}
 			const upstream = await upstreamFetch(relayUrl, {
 				method,
 				headers,
@@ -242,6 +280,13 @@ export const startRunnerEgressProxy = async (
 	})
 
 	server.on("connect", (request: IncomingMessage, clientSocket: Socket, head: Buffer) => {
+		const auth = parseProxyAuth(request.headers["proxy-authorization"])
+		if (options.proxyToken !== undefined && auth?.password !== options.proxyToken) {
+			clientSocket.end(
+				'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="checkfu-runner"\r\nConnection: close\r\n\r\n',
+			)
+			return
+		}
 		const target = parseConnectAuthority(request.url)
 		if (target === null) {
 			clientSocket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
@@ -300,6 +345,10 @@ export const startRunnerEgressProxy = async (
 		port: address.port,
 		url: `http://${bindHost}:${address.port}`,
 		containerUrl: `http://${containerHost}:${address.port}`,
+		sessionContainerUrl: (sessionId: string) =>
+			options.proxyToken === undefined
+				? `http://${encodeURIComponent(sessionId)}:checkfu@${containerHost}:${address.port}`
+				: `http://${encodeURIComponent(sessionId)}:${encodeURIComponent(options.proxyToken)}@${containerHost}:${address.port}`,
 		close,
 	}
 }

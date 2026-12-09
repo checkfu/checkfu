@@ -140,8 +140,21 @@ const nativeResult = (content: unknown): string | null => {
 	return text._tag === "Some" ? text.value.map((part) => part.text).join("\n") : null
 }
 
-const stripReminders = (text: string) =>
-	text.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "").trim()
+const stripReminders = (text: string) => {
+	const cleaned = text
+		.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "")
+		.replaceAll(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>\s*/gu, "")
+		.replaceAll(/<user_info>[\s\S]*?<\/user_info>\s*/gu, "")
+		.replaceAll(/<agent_transcripts>[\s\S]*?<\/agent_transcripts>\s*/gu, "")
+		.replaceAll(/<rules>[\s\S]*?<\/rules>\s*/gu, "")
+		.replaceAll(/<agent_skills>[\s\S]*?<\/agent_skills>\s*/gu, "")
+		.replaceAll(/<mcp_server_catalog>[\s\S]*?<\/mcp_server_catalog>\s*/gu, "")
+		.trim()
+	const extracted =
+		/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/u.exec(cleaned) ??
+		/<user_query>\s*([\s\S]*?)\s*<\/user_query>/u.exec(cleaned)
+	return (extracted?.[1] ?? cleaned).trim()
+}
 
 const messages = () =>
 	startScriptedMessagesServer(({ body, model, path }) => {
@@ -152,7 +165,8 @@ const messages = () =>
 				const move = answer(model, {
 					prompt: task,
 					dialogue: history,
-					toolResult: completed_tool_calls.at(-1)?.result ?? null,
+					toolResult:
+						completed_tool_calls.at(-1)?.result ?? [...request.liveById.values()].at(-1) ?? null,
 				})
 				if ("held" in move) {
 					return move

@@ -114,6 +114,8 @@ const interruptedWireNext = "Start a fresh turn after the invalid provider frame
 const interruptedWireReply = "The Session accepted the next turn."
 const repliesOnlyPrompt = "Verify the replies-only Session"
 const repliesOnlyReply = "Replies-only Session verified."
+const webSearchLimitedPrompt = "Check WebSearch availability under limited networking."
+const webSearchUnrestrictedPrompt = "Check WebSearch availability under unrestricted networking."
 const connectorSearchPrompt = "Read the connector catalog without invoking its tools."
 const connectorSearchReply = "Read the connector catalog."
 const connectorEcho = "mcp__reading__echo"
@@ -788,6 +790,51 @@ beforeAll(async () => {
 		if (body.includes(repliesOnlyPrompt)) {
 			return { text: repliesOnlyReply }
 		}
+		if (body.includes(webSearchLimitedPrompt) || body.includes(webSearchUnrestrictedPrompt)) {
+			const parsed = JSON.parse(body) as {
+				readonly tools?: ReadonlyArray<{ readonly name?: string; readonly type?: string }>
+				readonly messages?: ReadonlyArray<{ readonly content?: unknown }>
+			}
+			const hasWebSearch = (parsed.tools ?? []).some(
+				(tool) =>
+					tool.name === "WebSearch" ||
+					(typeof tool.type === "string" && tool.type.startsWith("web_search_")),
+			)
+			const hasToolSearch = (parsed.tools ?? []).some((tool) => tool.name === "ToolSearch")
+			const deferredWebSearch = (parsed.messages ?? []).some((message) => {
+				const serialized =
+					typeof message.content === "string"
+						? message.content
+						: JSON.stringify(message.content ?? "")
+				return /(?:^|\\n|\n)WebSearch(?:$|\\n|\n)/u.test(serialized)
+			})
+			if (body.includes(webSearchLimitedPrompt)) {
+				return { text: `limited:hasWebSearch=${String(hasWebSearch || deferredWebSearch)}` }
+			}
+			if (!hasWebSearch && hasToolSearch && !body.includes("toolu_load_web_search")) {
+				return {
+					id: "toolu_load_web_search",
+					tool: "ToolSearch",
+					input: { query: "select:WebSearch" },
+				}
+			}
+			return {
+				text: `unrestricted:hasWebSearch=${String(hasWebSearch)}`,
+				usageFrames: {
+					start: {
+						input_tokens: 19,
+						output_tokens: 0,
+						cache_read_input_tokens: 0,
+						cache_creation_input_tokens: 0,
+					},
+					delta: {
+						input_tokens: 19,
+						output_tokens: 7,
+						server_tool_use: { web_search_requests: 2 },
+					},
+				},
+			}
+		}
 		if (path?.endsWith("/chat/completions")) {
 			const request = readVendorRequest(body)
 			if (request === undefined) {
@@ -816,7 +863,10 @@ beforeAll(async () => {
 					}
 			}
 			if (task === interruptedWirePrompt) {
-				if (results.some(({ result }) => result === interruptedWireReceipt)) {
+				if (
+					results.some(({ result }) => result === interruptedWireReceipt) ||
+					[...request.liveById.values()].some((result) => result === interruptedWireReceipt)
+				) {
 					return {
 						tool: "CallMcpTool",
 						id: "fixture-invalid-chat-tool-index",
@@ -4530,7 +4580,7 @@ it(
 					new Set(
 						vendorDispatches
 							.filter((request) => request.grok === grok)
-							.map(({ prompt }) => prompt.completed_tool_calls.length),
+							.map(({ prompt, liveById }) => prompt.completed_tool_calls.length + liveById.size),
 					),
 					`${grok ? "Grok Build" : "Antigravity"}: ${prompt}`,
 				).toEqual(new Set([0, 1]))
@@ -5662,5 +5712,82 @@ it(
 		} finally {
 			await mcp.close()
 		}
+	},
+)
+
+it(
+	"gates WebSearch by Environment networking and meters web search requests under unrestricted networking",
+	{ tags: ["acceptance"], timeout: 180_000 },
+	async () => {
+		const { createResource, replyAfterTurn } = helpers()
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Web search policy check",
+			harness: "claude-code",
+			model: productModels["claude-code"],
+		})
+		const limitedEnv = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Web search limited",
+			config: {
+				type: "cloud",
+				networking: {
+					type: "limited",
+					allowed_hosts: ["example.com"],
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+				},
+			},
+		})
+		const unrestrictedEnv = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Web search unrestricted",
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+			},
+		})
+
+		const limitedSession = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: limitedEnv.id,
+		})
+		const limitedReply = await replyAfterTurn(limitedSession.id, webSearchLimitedPrompt, 1)
+		expect(limitedReply).toBe("limited:hasWebSearch=false")
+
+		const unrestrictedSession = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: unrestrictedEnv.id,
+		})
+		const unrestrictedReply = await replyAfterTurn(
+			unrestrictedSession.id,
+			webSearchUnrestrictedPrompt,
+			1,
+		)
+		expect(unrestrictedReply).toBe("unrestricted:hasWebSearch=true")
+
+		let limitedCost: number | null = null
+		let unrestrictedCost: number | null = null
+		await expect
+			.poll(
+				async () => {
+					const limitedReceipts = await modelReceipts(limitedSession.id)
+					const unrestrictedReceipts = await modelReceipts(unrestrictedSession.id)
+					if (
+						limitedReceipts.length === 0 ||
+						unrestrictedReceipts.length === 0 ||
+						!limitedReceipts.every((entry) => entry.status === "settled") ||
+						!unrestrictedReceipts.every((entry) => entry.status === "settled")
+					) {
+						return false
+					}
+					const lastLimited = limitedReceipts.at(-1)
+					const lastUnrestricted = unrestrictedReceipts.at(-1)
+					limitedCost = lastLimited?.cost.micro_usd ?? null
+					unrestrictedCost = lastUnrestricted?.cost.micro_usd ?? null
+					return limitedCost !== null && unrestrictedCost !== null
+				},
+				{ timeout: 30_000 },
+			)
+			.toBe(true)
+		assert(unrestrictedCost !== null && limitedCost !== null)
+		expect(unrestrictedCost - limitedCost).toBe(20_000)
 	},
 )

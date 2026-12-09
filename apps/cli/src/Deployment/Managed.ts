@@ -258,7 +258,7 @@ const prepareSource = async (
 	const from =
 		applied !== null &&
 		appliedRelease !== undefined &&
-		matchesReleaseImages(appliedRelease, applied.image, applied.nativeImage)
+		matchesReleaseImages(appliedRelease, applied.image)
 			? appliedRelease
 			: undefined
 	const awaitingReadiness =
@@ -291,9 +291,9 @@ const prepareSource = async (
 	if (
 		release !== undefined &&
 		retained !== null &&
-		!matchesReleaseImages(release, retained.image, retained.nativeImage)
+		!matchesReleaseImages(release, retained.image)
 	) {
-		throw new Error("The recorded apply uses images different from its qualified release.")
+		throw new Error("The recorded apply uses an image different from its qualified release.")
 	}
 	if (release !== undefined && retained === null && recorded.applied !== null) {
 		const previous = recorded.applied.revision
@@ -414,7 +414,6 @@ const prepareSource = async (
 		stage,
 		revision,
 		image: retained?.image,
-		nativeImage: retained?.nativeImage,
 		verifyOnly: awaitingReadiness !== null,
 		verify: () => confirmReadiness(dataRoot, revision),
 		release,
@@ -497,7 +496,6 @@ export const makeManagedResolver =
 					[DEPLOY_SOURCE_REVISION]: installed.revision,
 				},
 				...(installed.image === undefined ? {} : { sandboxImage: installed.image }),
-				...(installed.nativeImage === undefined ? {} : { nativeImage: installed.nativeImage }),
 				environment: installed.environment,
 				readyWithin: "3 minutes",
 				managed: true,

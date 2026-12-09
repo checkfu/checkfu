@@ -122,7 +122,7 @@ checkfu sessions select-runtime --session-id "$SESSION_ID" --harness codex --mod
 | `/mnt/session/uploads/<path>` | [Files](/concepts/files)                 |
 | `/mnt/skills/<name>`          | Skills (`SKILL.md` and supporting files) |
 
-The agent's file tools can read every mount path. `bash` sees only `/workspace` and `/mnt/session/outputs`.
+Both the agent's file tools and `bash` see every mount path directly. Read-only mounts (`/mnt/skills`, `/mnt/artifacts`, `/mnt/session/uploads`, and read-only memory stores) reject writes, while edits to read-write `/mnt/memory/<store>` files sync back to Checkfu.
 
 ## List Sessions
 

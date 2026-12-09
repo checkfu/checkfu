@@ -3637,4 +3637,117 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			await open.close()
 		}
 	}, 120_000)
+
+	it(
+		"materializes skills, uploads, artifacts, and writable memory stores directly for bash and emits tool_kind",
+		{ timeout: 240_000, tags: ["acceptance"] },
+		async () => {
+			const skillArtifact = await createResource<{ readonly id: string }>("/v1/artifacts", {
+				name: "Bash skill",
+				files: [
+					{
+						path: "SKILL.md",
+						content:
+							"---\nname: bash-skill\ndescription: Skill readable from bash.\n---\nSKILL-TOKEN-77\n",
+					},
+				],
+			})
+			const dataArtifact = await createResource<{ readonly id: string }>("/v1/artifacts", {
+				name: "Bash Data",
+				files: [{ path: "info.txt", content: "ARTIFACT-TOKEN-88\n" }],
+			})
+			const uploadRes = await uploadFile(
+				"filename=input.txt",
+				new TextEncoder().encode("UPLOAD-TOKEN-99\n"),
+			)
+			expect(uploadRes.status).toBe(201)
+			const uploaded = (await uploadRes.json()) as { readonly id: string }
+			const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
+				name: "Bash Notes",
+				description: "Writable memory verified from bash.",
+			})
+			const seeded = await apiJson(`/v1/memory_stores/${store.id}/memories`, {
+				method: "POST",
+				body: { path: "/seed.md", content: "MEMORY-SEED-11\n" },
+			})
+			expect(seeded.status).toBe(201)
+
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [
+					{ type: "skill", artifact_id: skillArtifact.id },
+					{ type: "artifact", artifact_id: dataArtifact.id },
+					{ type: "file", file_id: uploaded.id },
+					{ type: "memory_store", memory_store_id: store.id, access: "read_write" },
+				],
+			})
+			const turnSteps: ReadonlyArray<FakeOpenAIAction> = [
+				{
+					kind: "tool_call",
+					name: "bash",
+					arguments: {
+						command: [
+							"cat /mnt/skills/bash-skill/SKILL.md",
+							"cat /mnt/artifacts/bash-data/info.txt",
+							"cat /mnt/session/uploads/input.txt",
+							"cat /mnt/memory/bash-notes/seed.md",
+							String.raw`printf 'MEMORY-FROM-BASH-22\n' > /mnt/memory/bash-notes/from-bash.md`,
+						].join(" && "),
+					},
+				},
+				{
+					kind: "tool_call",
+					name: "read",
+					arguments: { path: "/mnt/memory/bash-notes/from-bash.md" },
+				},
+			]
+			fakeOpenAI.setHandler(
+				(req) =>
+					turnSteps[req.toolOutputs.length] ?? {
+						kind: "reply",
+						text: `Mounted: ${req.toolOutputs.join(" | ")}`,
+					},
+			)
+			const reply = await replyAfterTurn(session.id, "Inspect all mounts from bash.", 1)
+			expect(reply).toContain("SKILL-TOKEN-77")
+			expect(reply).toContain("ARTIFACT-TOKEN-88")
+			expect(reply).toContain("UPLOAD-TOKEN-99")
+			expect(reply).toContain("MEMORY-SEED-11")
+			expect(reply).toContain("MEMORY-FROM-BASH-22")
+
+			const toolUses = (await listAllEvents(session.id)).filter(
+				(event) => event.type === "agent.tool_use",
+			)
+			expect(toolUses.map(({ name, tool_kind }) => ({ name, tool_kind }))).toEqual([
+				{ name: "bash", tool_kind: "execute" },
+				{ name: "read", tool_kind: "read" },
+			])
+			expect(await storedMemories(store.id)).toEqual({
+				"/seed.md": "MEMORY-SEED-11\n",
+				"/from-bash.md": "MEMORY-FROM-BASH-22\n",
+			})
+
+			const secondSession = await createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [{ type: "memory_store", memory_store_id: store.id, access: "read_only" }],
+			})
+			fakeOpenAI.setHandler((req) =>
+				req.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: { command: "cat /mnt/memory/bash-notes/from-bash.md" },
+						}
+					: { kind: "reply", text: `Cross-session: ${req.toolOutputs[0] ?? ""}` },
+			)
+			const crossSessionReply = await replyAfterTurn(
+				secondSession.id,
+				"Read persisted memory from bash.",
+				1,
+			)
+			expect(crossSessionReply).toContain("MEMORY-FROM-BASH-22")
+		},
+	)
 })

@@ -25,6 +25,7 @@ export interface RunnerRelayDependencies {
 		presented: string,
 	) => Effect.Effect<boolean>
 	readonly sessionEnvironmentId: (sessionId: string) => Effect.Effect<string | null>
+	readonly resolveConversation?: (sessionId: string) => Effect.Effect<string>
 	readonly forwardRelay: (conversation: string, request: Request) => Promise<Response>
 }
 
@@ -65,6 +66,7 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 		targetUrl.pathname = suffix
 		targetUrl.search = incomingUrl.search
 		const headers = new Headers(webRequest.headers)
+		headers.delete("host")
 		headers.delete(RUNNER_KEY_HEADER)
 		headers.delete(RUNNER_ENVIRONMENT_HEADER)
 		headers.delete(NATIVE_RELAY_CONVERSATION_HEADER)
@@ -78,7 +80,11 @@ export const handleRunnerRelayRequest = (deps: RunnerRelayDependencies, webReque
 			...(hasBody ? { body: webRequest.body, duplex: "half" } : {}),
 		}
 		const forwarded = new Request(targetUrl.href, requestInit)
-		return yield* Effect.promise(() => deps.forwardRelay(conversation, forwarded))
+		const targetConversation =
+			conversation === sessionId && deps.resolveConversation !== undefined
+				? yield* deps.resolveConversation(sessionId)
+				: conversation
+		return yield* Effect.promise(() => deps.forwardRelay(targetConversation, forwarded))
 	})
 
 export const makeRunnerRelayHttpHandler = (deps: RunnerRelayDependencies) =>

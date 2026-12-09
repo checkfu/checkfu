@@ -53,7 +53,7 @@ const first = "a".repeat(40)
 const second = "b".repeat(40)
 const image = (revision: string) =>
 	`registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${revision.slice(0, 1).repeat(64)}`
-const source = (revision: string) => ({ revision, image: image(revision), nativeImage: image("d") })
+const source = (revision: string) => ({ revision, image: image(revision) })
 const applyRevision = async (installed: Awaited<ReturnType<typeof prepareManaged>>) => {
 	await installed.select()
 	await beginApply(installed.dataRoot, source(installed.revision))
@@ -656,8 +656,8 @@ describe("managed deployment lifecycle", () => {
 	})
 
 	it.each([
-		{ stage: "qa", candidate: { ...source(second), nativeImage: image("e") } },
-		{ stage: "QA", candidate: { ...source(first), image: image("c"), nativeImage: image("e") } },
+		{ stage: "qa", candidate: source(second) },
+		{ stage: "QA", candidate: { ...source(first), image: image("c") } },
 	])("prints a recovery command for $stage while live is active", async ({ stage, candidate }) => {
 		const directory = await temporary()
 		const f = await fixture()
@@ -750,9 +750,6 @@ describe("managed deployment lifecycle", () => {
 		expect(retry).toMatchObject(source(first))
 		await expect(
 			beginApply(retry.dataRoot, { ...source(first), image: image(second) }),
-		).rejects.toThrow("Retry the pending apply with its recorded sandbox image")
-		await expect(
-			beginApply(retry.dataRoot, { ...source(first), nativeImage: image("e") }),
 		).rejects.toThrow("Retry the pending apply with its recorded sandbox image")
 		f.next()
 		const recovered = await prepareManaged(

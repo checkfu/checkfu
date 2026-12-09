@@ -69,7 +69,14 @@ import type {
 } from "./WorkspaceShapes.ts"
 import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
 import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
-import { executeColocatedNativeStep } from "./ColocatedNativeStep.ts"
+import {
+	executeColocatedNativeStep,
+	hasMaterializedMounts,
+	loadSessionMountPlan,
+	makeSessionMemoryWriteBack,
+} from "./ColocatedNativeStep.ts"
+import { materializeSandboxMounts, syncMemoryMountsBack } from "./MountMaterializer.ts"
+import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { NATIVE_HARNESS_STATE_DIR } from "./G2Bootstrap.ts"
 import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
 import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
@@ -105,6 +112,8 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
+const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean =>
+	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const COLOCATED_CONTROL_TOKEN = "colocated-native-control-token"
@@ -605,6 +614,53 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
+				let activeMountSnapshot: SandboxMountSnapshot | undefined
+				let materializedAnyMounts = false
+				const prepareMachineMounts = async (
+					signal?: AbortSignal,
+				): Promise<SandboxMountSnapshot | undefined> => {
+					const plan = await runPromise(
+						loadSessionMountPlan(artifacts, memory),
+						signal === undefined ? undefined : { signal },
+					)
+					const hasAny = hasMaterializedMounts(plan)
+					if (!hasAny && !materializedAnyMounts) {
+						return undefined
+					}
+					await machine.setUp(signal)
+					if (signal?.aborted === true) {
+						return undefined
+					}
+					const snapshot = await machine.inMachine(
+						(sandbox) =>
+							materializeSandboxMounts(sandbox, {
+								...plan,
+								...(materializedAnyMounts ? { cleanMissing: true } : {}),
+							}),
+						signal,
+						{ internal: true },
+					)
+					materializedAnyMounts = hasAny
+					activeMountSnapshot = hasWritableMemory(snapshot) ? snapshot : undefined
+					return snapshot
+				}
+				const syncActiveMemoryMounts = async (
+					snapshot: SandboxMountSnapshot | undefined,
+					signal?: AbortSignal,
+				): Promise<void> => {
+					if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
+						return
+					}
+					const report = await machine.inMachine(
+						(sandbox) =>
+							syncMemoryMountsBack(sandbox, snapshot, makeSessionMemoryWriteBack(memory)),
+						signal,
+						{ internal: true },
+					)
+					activeMountSnapshot = hasWritableMemory(report.nextSnapshot)
+						? report.nextSnapshot
+						: undefined
+				}
 
 				const runBash = async (
 					input: unknown,
@@ -616,8 +672,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
 						)
 					}
+					let snapshot: SandboxMountSnapshot | undefined
 					try {
-						return await machine.command(
+						snapshot = await prepareMachineMounts(signal)
+						const result = await machine.command(
 							["bash", "-c", decoded.value.command],
 							{
 								cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
@@ -625,7 +683,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							},
 							signal,
 						)
+						await syncActiveMemoryMounts(snapshot, signal)
+						return result
 					} catch (error) {
+						if (snapshot !== undefined && !signal.aborted) {
+							await syncActiveMemoryMounts(snapshot).catch(() => undefined)
+						}
 						return failed(messageOf(error))
 					}
 				}
@@ -768,7 +831,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					Effect.suspend(() =>
 						machine.busy()
 							? stayAwake
-							: Effect.promise(() => machine.sleep()).pipe(
+							: Effect.promise(async () => {
+									await syncActiveMemoryMounts(activeMountSnapshot).catch((error: unknown) => {
+										void runPromise(
+											Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
+										)
+									})
+									const slept = await machine.sleep()
+									if (slept) {
+										activeMountSnapshot = undefined
+										materializedAnyMounts = false
+									}
+									return slept
+								}).pipe(
 									Effect.flatMap((slept) =>
 										slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
 									),
@@ -822,6 +897,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											5000,
 										)
 										try {
+											await syncActiveMemoryMounts(activeMountSnapshot, bounded.signal).catch(
+												(error: unknown) => {
+													if (!bounded.signal.aborted) {
+														void runPromise(
+															Effect.logWarning(
+																"Memory mount sync failed at checkpoint",
+																sessionId,
+																error,
+															),
+														)
+													}
+												},
+											)
 											await machine.checkpoint(bounded.signal)
 										} catch (error: unknown) {
 											if (!bounded.signal.aborted) {
@@ -870,8 +958,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									op,
 									{
 										onActive: (work) => onActive((on) => work(on.fs)),
-										runCommand: (argv, settings, cmdSignal) =>
-											machine.command(argv, settings, cmdSignal),
+										runCommand: async (argv, settings, cmdSignal) => {
+											let snapshot: SandboxMountSnapshot | undefined
+											try {
+												snapshot = await prepareMachineMounts(cmdSignal)
+												const result = await machine.command(argv, settings, cmdSignal)
+												await syncActiveMemoryMounts(snapshot, cmdSignal)
+												return result
+											} catch (error) {
+												if (snapshot !== undefined && !cmdSignal.aborted) {
+													await syncActiveMemoryMounts(snapshot).catch(() => undefined)
+												}
+												throw error
+											}
+										},
 										egress,
 									},
 									signal,
@@ -936,6 +1036,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											{ internal: true },
 										)
 										stepResult = execution.result
+										materializedAnyMounts = true
+										activeMountSnapshot = hasWritableMemory(execution.memorySync.nextSnapshot)
+											? execution.memorySync.nextSnapshot
+											: undefined
 										return { content: [], isError: false }
 									},
 									turn,
@@ -1070,6 +1174,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								)
 							}
 							storage.kv.put(DISCARDED, true)
+							activeMountSnapshot = undefined
+							materializedAnyMounts = false
 							fence.stop()
 							yield* idle
 								.cancel(SLEEP)

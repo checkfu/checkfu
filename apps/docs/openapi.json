@@ -138097,6 +138097,11 @@
 								"maxLength": 256,
 								"description": "The tool the model called. A code mode script is one call named codemode: its code is the input and its output the result; the calls the script makes are not published separately."
 							},
+							"tool_kind": {
+								"type": "string",
+								"enum": ["read", "search", "write", "execute", "web", "checkfu", "other"],
+								"description": "Normalized category of the tool call (read, search, write, execute, web, checkfu, or other) when known."
+							},
 							"input": {
 								"type": "object"
 							},

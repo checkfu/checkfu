@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { execFile } from "node:child_process"
 import { hostname } from "node:os"
 import { join } from "node:path"
@@ -87,7 +88,7 @@ export const runnerCommand = Command.make(
 			Flag.optional,
 		),
 		proxyHost: Flag.String("proxy-host").pipe(
-			Flag.withDefault("127.0.0.1"),
+			Flag.withDefault("0.0.0.0"),
 			Flag.withDescription("Bind host for the local egress and Checkfu relay proxy"),
 		),
 		proxyPort: Flag.Int("proxy-port").pipe(
@@ -142,6 +143,7 @@ export const runnerCommand = Command.make(
 								.map((host) => host.trim())
 								.filter((host) => host !== "")
 						: []
+				const proxyToken = randomBytes(16).toString("hex")
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
@@ -150,6 +152,7 @@ export const runnerCommand = Command.make(
 					host: flags.proxyHost,
 					port: flags.proxyPort,
 					containerHost: flags.containerProxyHost,
+					proxyToken,
 				}).pipe(Effect.mapError((error) => configError(error.message)))
 				const work = yield* makeWorkClient({
 					baseUrl,
@@ -163,6 +166,7 @@ export const runnerCommand = Command.make(
 					runnerId,
 					proxy: {
 						url: proxy.containerUrl,
+						urlForSession: proxy.sessionContainerUrl,
 						noProxy: "localhost,127.0.0.1",
 						...(Option.isSome(flags.network) ? { network: flags.network.value } : {}),
 					},

@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema"
 
 export const SANDBOX_IMAGE_PROGRESS_PREFIX = "@checkfu-image-progress "
 
-const Image = Schema.Literals(["workspace", "native"])
+const Image = Schema.Literal("sandbox")
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 const Bytes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Transfer = Schema.Struct({
@@ -25,7 +25,7 @@ export const decodeSandboxImageProgress = Schema.decodeUnknownOption(
 )
 
 export const formatSandboxImageProgress = (progress: typeof SandboxImageProgress.Type): string => {
-	const description = `the ${progress.image} sandbox image`
+	const description = "the sandbox image"
 	if ("index" in progress) {
 		const { action, index, total, bytes } = progress
 		const size =
@@ -37,5 +37,5 @@ export const formatSandboxImageProgress = (progress: typeof SandboxImageProgress
 	}
 	return progress.action === "checking"
 		? `Checking ${description}.`
-		: `The ${progress.image} sandbox image is already available.`
+		: "The sandbox image is already available."
 }

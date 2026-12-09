@@ -214,7 +214,12 @@ describe("workspace tool output", () => {
 		expect(bash?.description).toMatch(
 			/deliverables[^.]*\/mnt\/session\/outputs\b[^.]*save them for the user/u,
 		)
-		expect(bash?.description).toContain("Use copy_file to bring a mounted File")
+		expect(bash?.description).toContain(
+			"mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths",
+		)
+		expect(bash?.description).toContain(
+			"Use copy_file when you want a writable copy of a read-only mounted File",
+		)
 		const copy = tools?.find(({ name }) => name === "copy_file")
 		expect(copy?.parameters).toMatchObject({ required: ["source", "path"] })
 		expect(copy?.description).toContain("leaves the original unchanged")

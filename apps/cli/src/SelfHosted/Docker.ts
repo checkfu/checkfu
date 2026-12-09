@@ -60,6 +60,7 @@ const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
 export interface DockerProxyConfig {
 	readonly url: string
+	readonly urlForSession?: (session: string) => string
 	readonly noProxy?: string
 	readonly addHost?: string
 	readonly network?: string
@@ -119,8 +120,12 @@ export const dockerMachines = (options: {
 						return removed
 					}
 				}
-				const proxyArgs =
+				const proxyUrl =
 					options.proxy === undefined
+						? undefined
+						: (options.proxy.urlForSession?.(session) ?? options.proxy.url)
+				const proxyArgs =
+					options.proxy === undefined || proxyUrl === undefined
 						? []
 						: [
 								"--add-host",
@@ -129,13 +134,15 @@ export const dockerMachines = (options: {
 									? []
 									: ["--network", options.proxy.network]),
 								"-e",
-								`HTTP_PROXY=${options.proxy.url}`,
+								`HTTP_PROXY=${proxyUrl}`,
 								"-e",
-								`HTTPS_PROXY=${options.proxy.url}`,
+								`HTTPS_PROXY=${proxyUrl}`,
 								"-e",
-								`http_proxy=${options.proxy.url}`,
+								`http_proxy=${proxyUrl}`,
 								"-e",
-								`https_proxy=${options.proxy.url}`,
+								`https_proxy=${proxyUrl}`,
+								"-e",
+								"NODE_USE_ENV_PROXY=1",
 								...(options.proxy.noProxy === undefined
 									? []
 									: [

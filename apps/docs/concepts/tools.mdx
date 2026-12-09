@@ -52,7 +52,7 @@ Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses t
 
 ### Native harness tools and Checkfu tools
 
-Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions in the Session event stream without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
+Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions as `agent.tool_use` / `agent.tool_result` events with an optional normalized `tool_kind` (`read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`) without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits; on container harnesses, auto-approved Checkfu tools run inline over the turn-scoped relay without restarting the vendor engine, while approval pauses and custom tools park durably until answered. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
 
 ## MCP tools
 

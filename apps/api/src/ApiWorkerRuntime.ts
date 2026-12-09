@@ -105,6 +105,7 @@ import {
 } from "./Usage/UsageStore.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { requestPath } from "./Http/HttpHelpers.ts"
+import { conversationName } from "@checkfu/harnesses/session-protocol"
 import { isRunnerRelayPath, makeRunnerRelayHttpHandler } from "./Http/RunnerRelay.ts"
 import { RunnerKeyVerifier } from "./RunnerKey.ts"
 import { bindAlternateRelay } from "./Harness/AlternateHarness.ts"
@@ -406,6 +407,19 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 				Effect.provide(services),
 				Effect.provideService(RuntimeContext, runtime),
 				Effect.orElseSucceed(() => null),
+			),
+		resolveConversation: (sessionId) =>
+			Effect.flatMap(SessionView, (views) =>
+				views.get(Session.ref(SessionId.make(sessionId))),
+			).pipe(
+				Effect.map((view) =>
+					Option.isSome(view) && view.value !== null
+						? conversationName(sessionId, view.value.runtime?.generation)
+						: sessionId,
+				),
+				Effect.provide(services),
+				Effect.provideService(RuntimeContext, runtime),
+				Effect.orElseSucceed(() => sessionId),
 			),
 		forwardRelay,
 	})
