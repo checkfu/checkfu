@@ -1747,9 +1747,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				)
 			}
 			const record = Effect.gen(function* () {
-				const steps = yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0).pipe(
-					Effect.orDie,
-				)
+				const steps = yield* readProgress(key, (yield* controls.get(key)).step_count ?? 0)
 				const final =
 					stop === "cancelled" ? cancelledRun : stop === "timed_out" ? expiredRun : outcome
 				if (inline !== undefined) {
@@ -1761,12 +1759,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				const metered =
 					firing.workflow_metering !== true
 						? undefined
-						: [
-								...steps,
-								...(yield* readBranches(key, steps).pipe(Effect.orDie)).flatMap(
-									(branch) => branch.steps,
-								),
-							]
+						: [...steps, ...(yield* readBranches(key, steps)).flatMap((branch) => branch.steps)]
 				yield* execution.execute(trigger, { ...final, steps }, metered)
 			})
 			yield* recordRunResult(record)
