@@ -38,13 +38,16 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | Tool policies per `mcp_toolset`         | 128 (tool name 128)                                   |
 | OpenAPI toolsets per Agent              | 20                                                    |
 | Operations per OpenAPI toolset          | 256                                                   |
-| OpenAPI document fetched by URL         | 4 MiB (16 MiB with operations or tags)                |
+| OpenAPI document fetched by URL         | 4,194,304 bytes (4 MiB)                               |
+| Selected OpenAPI document by URL        | 16,777,216 bytes (16 MiB)                             |
 | Compiled tools per Agent                | 200,000 UTF-16 code units of JSON                     |
 | Custom tools per Agent                  | 64 (description 4,096, `input_schema` 16,384 as JSON) |
 | Skills per Agent                        | 16                                                    |
 | Subagents                               | 8 at once, 8 listed Agents, 32 tool rounds each       |
 | Approval deny message                   | 4,096                                                 |
 | Environment `name` / `description`      | 256 / 1,024                                           |
+
+Select operations or tags to use the larger remote OpenAPI document limit.
 
 Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `artifact_data`, `codemode`, `tool_search`) or start with `mcp__`.
 
