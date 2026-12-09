@@ -1,3 +1,4 @@
+import { openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
 import {
 	AutomationCapacity,
@@ -1245,33 +1246,7 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 						},
 					},
 				)
-				const graph = {
-					start: "update",
-					connections: { tracker: url },
-					nodes: {
-						update: {
-							type: "tool",
-							target: {
-								type: "openapi",
-								url: "connection:tracker",
-								operation: {
-									name: "update_issue",
-									description: "Update an issue.",
-									method: "post",
-									path: "/issues/{id}",
-									parameters: [
-										{ name: "id", in: "path", required: true, style: "simple", explode: false },
-									],
-									input_schema: {},
-								},
-							},
-							vault_id: vault.body.id,
-							credential_id: credential.body.id,
-							arguments: { path: { id: "{{trigger.body.id}}" } },
-							then: { out: null, error: null },
-						},
-					},
-				} satisfies AutomationGraph
+				const graph = openApiPreviewGraph(url, vault.body.id, credential.body.id)
 				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 					name: "Update an issue",
 					...graph,

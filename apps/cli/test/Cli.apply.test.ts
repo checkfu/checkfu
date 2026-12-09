@@ -1,3 +1,4 @@
+import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
@@ -625,6 +626,48 @@ describe("YAML projects", () => {
 					expect(created).toMatchObject(graph)
 					variables.set("$AUTOMATION_ID", created.id)
 					expect(json(yield* runExample(commands[2]!))).toMatchObject({ data: [] })
+				}),
+			),
+		)
+	})
+
+	it("reports an invalid OpenAPI mapping from a YAML step Preview", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const url = "https://tools.example.com"
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Issue tracker"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								auth: {
+									type: "static_secret",
+									token: "openapi-preview-fixture",
+									scope: { match: "prefix", targets: [url] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							...openApiPreviewGraph(url, vaultId, credentialId),
+							trigger: { body: { id: { number: 42 } } },
+							step: { node: "update" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: { number: 42 } } } },
+						error: { type: "tool_arguments_invalid" },
+					})
 				}),
 			),
 		)

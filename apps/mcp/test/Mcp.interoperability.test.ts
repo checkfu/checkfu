@@ -1,3 +1,4 @@
+import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import { Checkfu, secret } from "@checkfu/sdk"
@@ -912,6 +913,34 @@ it.live(
 							arguments: { body },
 						}),
 					).toEqual(result)
+
+					const url = "https://tools.example.com"
+					const vault = await owner.vaults.create({ display_name: "Issue tracker" })
+					const credential = await owner.vaults.credentials.create(vault.id, {
+						auth: {
+							type: "static_secret",
+							token: secret("openapi-preview-fixture"),
+							scope: { match: "prefix", targets: [url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					})
+					const openApiPreview = {
+						...openApiPreviewGraph(url, vault.id, credential.id),
+						trigger: { body: { id: { number: 42 } } },
+						step: { node: "update" },
+					} as const
+					const invalid = await owner.automations.test(openApiPreview)
+					expect(invalid).toMatchObject({
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: { number: 42 } } } },
+						error: { type: "tool_arguments_invalid" },
+					})
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: openApiPreview },
+						}),
+					).toEqual(invalid)
 				} finally {
 					await client.close()
 					await owner.close()
