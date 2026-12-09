@@ -1,5 +1,6 @@
 import {
 	activateRequest,
+	activationConfirmationRequest,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
@@ -29,6 +30,7 @@ const styles = stylex.create({ stack: { display: "grid", gap: space.sm } })
 const Values = Schema.Record(Schema.String, Schema.String)
 const Groups = Schema.Literals(["settings", "inputs"])
 const Status = InboundSubscriptionStatus
+const subscriptionCapabilities = { confirmActivation: true } as const
 const Selection = Schema.Struct({
 	credential: Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
 	events: Schema.Array(Schema.String),
@@ -75,10 +77,10 @@ const setupFor = ({
 	readonly event?: string
 	readonly account?: string
 }) => {
-	const setup = subscriptionSetup(source)
+	const setup = subscriptionSetup(source, subscriptionCapabilities)
 	return setup === null ||
 		setup.send === null ||
-		(event !== undefined && subscriptionEvent(source, event) === null) ||
+		(event !== undefined && subscriptionEvent(source, event, subscriptionCapabilities) === null) ||
 		(account !== undefined && setup.accountInput === undefined) ||
 		(setup.expires && !setup.canRenew) ||
 		!setup.canRemove ||
@@ -123,9 +125,14 @@ const preparedFor = (
 		const removal = unsubscribeRequest(source, binding)
 		const renewal = setup.expires ? renewRequest(source, binding) : null
 		const activation = setup.canActivate === true ? activateRequest(source, binding) : null
+		const confirmation =
+			setup.requiresActivationConfirmation === true
+				? activationConfirmationRequest(source, binding)
+				: null
 		return removal === null ||
 			(setup.expires && renewal === null) ||
-			(setup.canActivate === true && activation === null)
+			(setup.canActivate === true && activation === null) ||
+			(setup.requiresActivationConfirmation === true && confirmation === null)
 			? null
 			: [
 					request.url,
@@ -133,6 +140,7 @@ const preparedFor = (
 					...(preflight === null ? [] : [preflight.request.url]),
 					...(renewal === null ? [] : [renewal.url]),
 					...(activation === null ? [] : [activation.url]),
+					...(confirmation === null ? [] : [confirmation.url]),
 				]
 	} catch {
 		return null
@@ -230,7 +238,9 @@ export const RegisterEndpoint = Html.component({
 				vault: "",
 				credential: "",
 				event:
-					props.event === undefined ? "" : (subscriptionEvent(props.source, props.event) ?? ""),
+					props.event === undefined
+						? ""
+						: (subscriptionEvent(props.source, props.event, subscriptionCapabilities) ?? ""),
 				settings: Object.fromEntries(
 					(setup?.settings ?? []).flatMap(({ id, default: value }) =>
 						value === undefined ? [] : [[id, value]],

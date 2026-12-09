@@ -4,7 +4,9 @@ import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
 	activateRequest,
+	activationConfirmationRequest,
 	readActivation,
+	readActivationAcknowledgement,
 	readSubscription,
 	readUnsubscribe,
 	renewRequest,
@@ -295,19 +297,22 @@ export const makeInboundSubscription = ({
 		stillCurrent?: Effect.Effect<boolean>,
 	) {
 		const prepared = yield* Effect.try({
-			try: () => activateRequest(source, binding),
+			try: () => ({
+				activation: activateRequest(source, binding),
+				confirmation: activationConfirmationRequest(source, binding),
+			}),
 			catch: () => refused,
 		}).pipe(Effect.option)
 		if (
 			Option.isNone(prepared) ||
-			prepared.value === null ||
+			prepared.value.activation === null ||
 			(yield* activeAuthorization(scope)) !== binding.authorization
 		) {
 			return refused
 		}
 		const answer = yield* dispatch(
 			scope,
-			prepared.value,
+			prepared.value.activation,
 			callId,
 			binding.authorization,
 			stillCurrent,
@@ -315,15 +320,33 @@ export const makeInboundSubscription = ({
 		if (!("ok" in answer)) {
 			return answer
 		}
+		let receipt = new Response(answer.body === "" ? null : answer.body, { status: answer.status })
+		if (prepared.value.confirmation !== null) {
+			const acknowledged = yield* Effect.promise(() =>
+				readActivationAcknowledgement(source, receipt).catch(() => false),
+			)
+			if (!acknowledged) {
+				return uncertain
+			}
+			const readback = yield* dispatch(
+				scope,
+				prepared.value.confirmation,
+				`${callId}:confirm`,
+				binding.authorization,
+				stillCurrent,
+			)
+			if (!("ok" in readback)) {
+				return uncertain
+			}
+			receipt = new Response(readback.body === "" ? null : readback.body, {
+				status: readback.status,
+			})
+		}
 		const confirmed = yield* Effect.promise(() =>
-			readActivation(
-				source,
-				new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
-				{
-					expectedSubscriptionId: binding.id,
-					expectedCallbackUrl: binding.receiverUrl,
-				},
-			).catch(() => false),
+			readActivation(source, receipt, {
+				expectedSubscriptionId: binding.id,
+				expectedCallbackUrl: binding.receiverUrl,
+			}).catch(() => false),
 		)
 		return confirmed ? { status: "activated" as const } : uncertain
 	})

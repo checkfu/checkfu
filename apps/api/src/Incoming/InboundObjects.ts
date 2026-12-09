@@ -88,6 +88,7 @@ import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscript
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
+const subscriptionCapabilities = { confirmActivation: true } as const
 
 const objectId = "bindings"
 const bindingPrefix = "binding:"
@@ -1413,11 +1414,14 @@ const inboundObject = Effect.gen(function* () {
 							return { type: "result", result: null } as const
 						}
 						const source = webhookSource(binding)
-						const event = subscriptionEvent(source, route.event)
+						const event = subscriptionEvent(source, route.event, subscriptionCapabilities)
 						if (event === null || input.events.length !== 1 || input.events[0] !== event) {
 							return { type: "result", result: "refused" } as const
 						}
-						const setup = binding.type === "catalog_webhook" ? subscriptionSetup(source) : null
+						const setup =
+							binding.type === "catalog_webhook"
+								? subscriptionSetup(source, subscriptionCapabilities)
+								: null
 						if (
 							binding.type === "catalog_webhook" &&
 							(setup === null ||
@@ -1853,7 +1857,10 @@ const inboundObject = Effect.gen(function* () {
 										: missing
 								}
 							}
-							if (!active && subscriptionSetup(source)?.canActivate === true) {
+							if (
+								!active &&
+								subscriptionSetup(source, subscriptionCapabilities)?.canActivate === true
+							) {
 								return pending ? response(503, { error: "Registration is pending." }) : unauthorized
 							}
 						}
