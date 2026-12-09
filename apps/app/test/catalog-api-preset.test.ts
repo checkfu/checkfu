@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 
 import { apiSetup } from "@checkfu/integrations/api"
+import { catalogByKind } from "@checkfu/integrations/catalog"
 import { expect, it } from "vitest"
 import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
 
@@ -25,4 +26,22 @@ it("projects the selected catalog action without importing a vendor's entire Ope
 		operationIds: "send_message",
 	})
 	expect(catalogApiPreset("github", { source: "curated", action: "unavailable" })).toBeUndefined()
+})
+
+it("can use every linked catalog document even where curated actions are available", () => {
+	const linked = catalogByKind.connector.flatMap(({ id }) => {
+		const documentUrl = apiSetup(id)?.documentUrl
+		return documentUrl === null || documentUrl === undefined ? [] : [{ id, documentUrl }]
+	})
+	expect(linked.length).toBeGreaterThan(0)
+	expect(linked.some(({ id }) => catalogApiPreset(id)?.source === "json")).toBe(true)
+	for (const { id, documentUrl } of linked) {
+		expect(catalogApiPreset(id, { source: "linked" }), id).toMatchObject({
+			name: id,
+			source: "url",
+			address: documentUrl,
+			json: "",
+			operationIds: "",
+		})
+	}
 })

@@ -41,6 +41,7 @@ const Message = UiSchema.TaggedEnum({
 		value: Schema.String,
 	},
 	Source: { source: Source },
+	CatalogDocument: { fields: SourceFields },
 	Preview: {},
 	Choose: { selection: Selection },
 	Apply: { toolset: OpenApiToolset },
@@ -152,6 +153,14 @@ export const AgentOpenApiTools = Html.component({
 					requested: false,
 					selections: [],
 				}),
+			CatalogDocument: ($, { fields }) =>
+				$.evolve({
+					fields,
+					requested: true,
+					attempt: $.model.attempt + 1,
+					saved: null,
+					selections: [],
+				}),
 			Preview: ($) =>
 				$.evolve({ requested: true, attempt: $.model.attempt + 1, saved: null, selections: [] }),
 			Choose: ($, { selection }) =>
@@ -193,6 +202,14 @@ export const AgentOpenApiTools = Html.component({
 					? "Use up to 32 letters, digits, hyphens and single underscores."
 					: undefined
 			const room = current !== null || apis.length < MAX_OPENAPI_TOOLSETS
+			const service = h.props.service
+			const linked =
+				current === null &&
+				service !== undefined &&
+				fields.name === service &&
+				fields.source === "json"
+					? catalogApiPreset(service, { source: "linked" })
+					: undefined
 			const canPreview =
 				room &&
 				validName(name) &&
@@ -262,6 +279,11 @@ export const AgentOpenApiTools = Html.component({
 								textField("operationIds", "Operation IDs (optional, comma-separated)"),
 							),
 							h.div.attrs(sx(styles.row)).children(
+								linked === undefined || nameTaken || !validName(name)
+									? null
+									: Button(h, { type: "button", size: "sm", variant: "ghost" })
+											.on("click", Message.CatalogDocument({ fields: linked }))
+											.children("Use linked OpenAPI document"),
 								Button(h, { type: "button", size: "sm", variant: "outline" })
 									.disabled(waiting || !canPreview)
 									.on("click", Message.Preview())
