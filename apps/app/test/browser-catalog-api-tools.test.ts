@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { actionDocument, openApi } from "@checkfu/integrations/api"
+import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -118,12 +118,23 @@ it.skipIf(!required && !chrome)(
 							const accepted = "catalog-stripe-fixture"
 							const linked = openApi("stripe")
 							assert.ok(linked)
+							const documentOperations = apiSetup("stripe")?.documentOperations
+							assert.ok(documentOperations?.[0])
+							const selectedOperation = documentOperations[0]
 							const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 								expect(String(url)).toBe(linked.documentUrl)
 								return Response.json({
 									openapi: "3.1.0",
 									info: { title: "Linked document", version: "1" },
-									paths: { "/linked_inventory": { get: { operationId: "linkedInventory" } } },
+									paths: {
+										...Object.fromEntries(
+											documentOperations.map((operationId, index) => [
+												"/linked_" + index,
+												{ get: { operationId } },
+											]),
+										),
+										"/linked_inventory": { get: { operationId: "linkedInventory" } },
+									},
 								})
 							})
 							const network = vi.fn<typeof fetch>(async (input) => {
@@ -176,8 +187,8 @@ it.skipIf(!required && !chrome)(
 										expect(fetchDocument).not.toHaveBeenCalled()
 										await browser.send("Page.navigate", { url: origin + "/agents/new?api=stripe" })
 										await page.click("Use linked OpenAPI document")
-										await page.text("GET /linked_inventory")
-										await page.choose("openapi-policy-linkedInventory", "always_ask")
+										await page.text("GET /linked_0")
+										await page.choose("openapi-policy-" + selectedOperation, "always_ask")
 										await page.click("Use selected operations")
 										await page.text("Review stripe")
 										expect(fetchDocument).toHaveBeenCalledTimes(1)
@@ -187,7 +198,12 @@ it.skipIf(!required && !chrome)(
 								undefined,
 								{
 									checkCatalogCredential: (request) => checkCatalogCredential(request, network),
-									previewOpenApi: (request) => previewOpenApi(request, fetchDocument),
+									previewOpenApi: (request) => {
+										if (request["document_url"] !== undefined) {
+											expect(request["include"]).toEqual({ operations: documentOperations })
+										}
+										return previewOpenApi(request, fetchDocument)
+									},
 								},
 							)
 						} finally {
