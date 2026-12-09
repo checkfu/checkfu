@@ -640,6 +640,7 @@ export const Integrations = Html.component({
 												id: reveal.id,
 												source: reveal.catalog_source ?? reveal.type,
 												receiver: endpointHref(reveal, url),
+												signingSecretReady: revealedEndpoint?.needs_signing_secret === false,
 												...(reveal.catalog_source === undefined ||
 												reveal.source_account === undefined
 													? {}
@@ -769,6 +770,7 @@ export const Integrations = Html.component({
 												id: binding.id,
 												source: binding.catalog_source ?? binding.type,
 												receiver: endpointHref(binding, url),
+												signingSecretReady: binding.needs_signing_secret === false,
 												...(binding.catalog_source === undefined ||
 												binding.source_account === undefined
 													? {}

@@ -146,7 +146,7 @@ export const InboundSetup = Html.component({
 									description:
 										h.props.verification === "hmac_header"
 											? "Use the signing secret configured in the sender."
-											: `Create the webhook with this URL in ${source}, then copy its endpoint signing secret.`,
+											: `Enter the secret ${source} uses to sign deliveries to this endpoint.`,
 								},
 								(attrs) => [
 									Input(h)

@@ -94,7 +94,7 @@ const setupFor = ({
 		(account !== undefined && setup.accountInput === undefined) ||
 		(setup.expires && !setup.canRenew) ||
 		!setup.canRemove ||
-		setup.secret === "held" ||
+		(setup.secret === "held" && (account === undefined || setup.accountInput === undefined)) ||
 		(setup.secret === "retrieved" && setup.canActivate !== true) ||
 		setup.settings.some(({ secret }) => secret === true)
 		? null
@@ -231,6 +231,7 @@ export const RegisterEndpoint = Html.component({
 		receiver: Schema.String,
 		event: Schema.optionalKey(Schema.String),
 		account: Schema.optionalKey(Schema.String),
+		signingSecretReady: Schema.optionalKey(Schema.Boolean),
 		subscription: Schema.optionalKey(Status),
 	}),
 	model: Schema.Struct({
@@ -303,6 +304,7 @@ export const RegisterEndpoint = Html.component({
 					props.subscription !== undefined ||
 					model.vault === "" ||
 					setup === null ||
+					(setup.secret === "held" && props.signingSecretReady !== true) ||
 					prepared === null ||
 					!matchingCredentials(credentials, prepared, setup.send).some(
 						({ id }) => id === model.credential,
@@ -333,7 +335,7 @@ export const RegisterEndpoint = Html.component({
 			if (status !== null) {
 				return h.p.attrs(sx(ui.hint)).attr("role", "status").children(labelFor[status])
 			}
-			if (setup === null) {
+			if (setup === null || (setup.secret === "held" && props.signingSecretReady !== true)) {
 				return h.span.attr("hidden", "").children()
 			}
 			if (!model.open) {
