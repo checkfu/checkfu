@@ -334,6 +334,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				"RunAutomation",
 				"ReplayAutomationRun",
 				"RecoverFailedAutomationRun",
+				"RecoverFailedAutomationBranch",
 				"FireAutomation",
 				"FirePlatformAutomation",
 				"SettleAutomationPoll",

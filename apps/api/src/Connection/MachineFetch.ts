@@ -34,6 +34,7 @@ const COMPRESSED =
 export interface Refused {
 	readonly refused: string
 	readonly status: 403 | 502
+	readonly outcome_unconfirmed?: true
 }
 
 interface CredentialedResponse {
@@ -109,6 +110,7 @@ export const makeCredentialedFetch =
 			return {
 				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
 				status: 502,
+				outcome_unconfirmed: true,
 			}
 		}
 		if (response.status === 401) {

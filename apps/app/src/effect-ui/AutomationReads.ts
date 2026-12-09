@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect"
 import {
 	AutomationRunIncoming,
 	AutomationRunFirstTurnStatus,
+	AutomationRunRecoveryBranch,
 	AutomationRunStatus,
 	AutomationRunStep,
 	DEFAULT_AUTOMATION_GRAPH,
@@ -75,10 +76,15 @@ const Run = Schema.Struct({
 			run: Schema.Finite,
 			node: Schema.String,
 			position: Schema.Finite,
+			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
 		}),
 	),
 	recoverable_step: Schema.optionalKey(
-		Schema.Struct({ node: Schema.String, position: Schema.Finite }),
+		Schema.Struct({
+			node: Schema.String,
+			position: Schema.Finite,
+			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
+		}),
 	),
 	run: Schema.Finite,
 	status: AutomationRunStatus,

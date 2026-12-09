@@ -10,7 +10,8 @@
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test": "vitest run --pool=threads --no-allowOnly"
+		"test": "vitest run --pool=threads --no-allowOnly",
+		"mutation": "stryker run"
 	},
 	"dependencies": {
 		"@alchemy.run/domain": "catalog:",
@@ -24,6 +25,8 @@
 	"devDependencies": {
 		"@effect/platform-node": "catalog:",
 		"@effect/vitest": "catalog:",
+		"@stryker-mutator/core": "10.1.1",
+		"@stryker-mutator/vitest-runner": "10.1.1",
 		"fast-check": "catalog:",
 		"vitest": "catalog:"
 	}

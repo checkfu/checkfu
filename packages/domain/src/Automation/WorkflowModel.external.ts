@@ -23,6 +23,12 @@ export const WorkflowModelRefused = Schema.TaggedStruct("WorkflowModelRefused", 
 })
 export type WorkflowModelRefused = typeof WorkflowModelRefused.Type
 
+export const WORKFLOW_MODEL_OUTCOME_UNCONFIRMED = WorkflowModelRefused.make({
+	error_type: "workflow_model_outcome_unconfirmed",
+	message: "The model request's outcome could not be confirmed.",
+	unrecoverable: false,
+})
+
 export const WorkflowModelUsage = Schema.Struct({
 	input_tokens: Schema.optionalKey(NonNegativeInt),
 	output_tokens: Schema.optionalKey(NonNegativeInt),

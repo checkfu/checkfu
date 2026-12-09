@@ -1,9 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { AutomationNodeId } from "@checkfu/sdk/Schemas"
+import { AutomationNodeId, ResourceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "../Session/Session.id.ts"
 import { AutomationId } from "./Automation.id.ts"
-import { AutomationStepPosition } from "./AutomationRunLifecycle.command.ts"
+import { AutomationStepPosition, ParallelBranchIndex } from "./AutomationRunLifecycle.command.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
 import { AutomationTrigger, NonNegativeInt, PositiveInt } from "./AutomationTypes.ts"
@@ -40,11 +41,34 @@ export const AutomationRunReplay = Schema.Struct({
 })
 export type AutomationRunReplay = typeof AutomationRunReplay.Type
 
-export const AutomationRunRecovery = Schema.Struct({
+const AutomationBranchRecoverySource = Schema.Struct({
+	branch_id: ResourceId,
+	node: AutomationNodeId,
+	position: AutomationStepPosition,
+})
+const branchRecoveryJson = Schema.fromJsonString(AutomationBranchRecoverySource)
+export const encodeAutomationBranchRecovery = Schema.encodeSync(branchRecoveryJson)
+const decodeBranchRecovery = Schema.decodeOption(branchRecoveryJson)
+export const decodeAutomationBranchRecovery = (value: string | undefined) =>
+	value === undefined ? undefined : Option.getOrUndefined(decodeBranchRecovery(value))
+
+export const AutomationRootRecovery = Schema.Struct({
 	from: PositiveInt,
 	position: AutomationStepPosition,
 	node: AutomationNodeId,
 	revision: PositiveInt,
+})
+
+export const AutomationBranchRecovery = Schema.Struct({
+	...AutomationRootRecovery.fields,
+	branch: Schema.String.check(Schema.isMaxLength(256)),
+	fork_branch_index: ParallelBranchIndex,
+})
+
+export const AutomationRunRecovery = Schema.Struct({
+	...AutomationRootRecovery.fields,
+	branch: Schema.optionalKey(AutomationBranchRecovery.fields.branch),
+	fork_branch_index: Schema.optionalKey(ParallelBranchIndex),
 })
 
 const triggerInput = {

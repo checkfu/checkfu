@@ -13,3 +13,6 @@ dist/
 packages/sdk/dist/
 packages/domain/.z3-answers/
 .scorecard/
+
+packages/domain/.stryker-tmp
+packages/domain/reports

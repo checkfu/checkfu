@@ -151,7 +151,7 @@ The `resolve_follow_up_tool` Session tool returns the declaration for an eligibl
 
 Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
 
-The native test for Claude Code records an expected first-turn failure. The process is killed before it can call the follow-up tools. Grok Build can also exhaust native retries before it calls the connector. The test records that specific failure when it occurs.
+The native verification with Harnesses 0.0.37 created a follow-up and delivered one message on each of the eight harnesses. The suite records Grok Build first-turn retry exhaustion when it occurs before the harness calls the connector.
 
 ## Conditions and decisions
 
@@ -248,6 +248,8 @@ A `tool` node uses a vault credential for a public HTTPS target. Give an MCP tar
 ### Generate text or JSON with a model
 
 A `model` step sends one prompt to an OpenRouter model using a provider credential from the Automation's workspace. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+
+If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
 
 Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
 
@@ -491,6 +493,8 @@ If a Worker loses the response to an HTTP write or a tool call, the workflow tak
 For a skipped delivery that should have run, select **Run anyway**. The new run uses the saved delivery with the current automation configuration and records the original ID in `rerun_of`. By default it goes directly to the agent. You can choose a starting node with `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID" --start worth`. References to steps before that node render empty.
 
 For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
+
+If that step failed inside an inline branch, recovery is available when it was the sole failing branch at each enclosing join and the completed sibling results are still available. The new run resumes the failed step and shows **reused** beside each sibling whose result it carried forward. A fork that could revisit a completed branch cannot be resumed this way.
 
 When a recovery is queued or running, wait for it to settle before erasing its source delivery.
 

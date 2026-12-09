@@ -1,0 +1,61 @@
+name: Mutation score
+
+# Mutates the domain's decision and policy files and runs the example and property tests against
+# each mutant. The Z3 proofs are left out: each takes minutes. Runs nightly on main and on demand.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
+jobs:
+  mutation:
+    name: domain (mutation)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: domain-mutation
+      - run: bun run --cwd packages/domain mutation
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-report
+          path: packages/domain/reports/mutation/mutation.json
+          if-no-files-found: ignore
+      - if: ${{ !cancelled() }}
+        name: Fail if the run changed any tracked file
+        run: git diff --exit-code
+
+  report:
+    name: report main
+    needs: [mutation]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: bash .github/scripts/report-main.sh "$TITLE" "$NEEDS"
+        env:
+          TITLE: "main is red: Mutation score"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_FILE: mutation.yml
+          NEEDS: ${{ toJSON(needs) }}
