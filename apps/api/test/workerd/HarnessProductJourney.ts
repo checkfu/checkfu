@@ -441,8 +441,21 @@ export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
 const matchesExpected = (text: string, expected: string | RegExp) => {
-	const normalized = text.replaceAll("\r\n", "\n")
-	return typeof expected === "string" ? normalized.includes(expected) : expected.test(normalized)
+	const candidates = [text.replaceAll("\r\n", "\n")]
+	const trimmed = text.trim()
+	if (trimmed.startsWith('"') || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+		try {
+			const unwrapped = extractJsonText(JSON.parse(trimmed))
+			if (unwrapped !== undefined) {
+				candidates.push(unwrapped.replaceAll("\r\n", "\n"))
+			}
+		} catch {
+			// Keep raw text when not JSON.
+		}
+	}
+	return candidates.some((candidate) =>
+		typeof expected === "string" ? candidate.includes(expected) : expected.test(candidate),
+	)
 }
 
 export const productJourneySteps = (
