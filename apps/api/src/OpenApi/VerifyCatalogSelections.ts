@@ -6,9 +6,10 @@ import { previewOpenApiToolset } from "../Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { importOpenApi } from "./OpenApiImport.ts"
 
+const auditAll = process.argv.includes("--all")
 const entries = catalog.flatMap(({ id }) => {
 	const setup = apiSetup(id)
-	if (!setup?.documentUrl || !setup.documentOperations) {
+	if (!setup?.documentUrl || (!auditAll && !setup.documentOperations)) {
 		return []
 	}
 	return [{ id, setup, documentUrl: setup.documentUrl, operations: setup.documentOperations }]
@@ -24,9 +25,11 @@ const results = await Effect.runPromise(
 		({ id, setup, documentUrl, operations }) =>
 			Effect.gen(function* () {
 				const settings = Object.fromEntries(
-					setup.settings.flatMap(({ id, default: value }) =>
-						value === undefined ? [] : [[id, value]],
-					),
+					setup.settings.flatMap(({ id, secret, default: fallback, placeholder, choices }) => {
+						const choice = choices?.find(({ surfaces }) => !surfaces || surfaces.includes("api"))
+						const value = fallback ?? placeholder ?? choice?.value
+						return secret === true || value === undefined ? [] : [[id, value]]
+					}),
 				)
 				// Preview can read the server from the document when settings are incomplete.
 				const base = yield* Effect.try({
@@ -38,15 +41,17 @@ const results = await Effect.runPromise(
 					name: id,
 					document_url: documentUrl,
 					...(base ? { base_url: base } : {}),
-					include: { operations: [...operations] },
+					...(operations === undefined ? {} : { include: { operations: [...operations] } }),
 				})
 				const imported = preview.ok
 					? preview.toolset.operations.map((operation) => operation.name)
 					: []
 				const passed =
 					preview.ok &&
-					imported.length === operations.length &&
-					operations.every((name) => imported.includes(name))
+					(operations === undefined
+						? imported.length > 0
+						: imported.length === operations.length &&
+							operations.every((name) => imported.includes(name)))
 				return {
 					id,
 					documentUrl,
