@@ -99,6 +99,7 @@ it(
 									open: (_, value) => Effect.succeed(value),
 								}),
 								Layer.succeed(InboundChannelVault, {
+									checkShared: () => Effect.die("Unexpected shared conversation check."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
 									checkPrivate: (_, __, { identity, space }) =>
@@ -1077,6 +1078,7 @@ it(
 							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
 						}),
 						Layer.succeed(InboundChannelVault, {
+							checkShared: () => Effect.die("Unexpected shared conversation check."),
 							check: () =>
 								Effect.sync(() => {
 									credentialChecks += 1

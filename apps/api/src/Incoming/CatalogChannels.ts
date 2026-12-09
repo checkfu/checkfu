@@ -1,3 +1,5 @@
+import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
+import type { InboundChannel } from "@checkfu/sdk/Api"
 import { channels } from "@checkfu/integrations/channels"
 import type { ChannelDefinition } from "@checkfu/integrations/channels"
 import { forms, fromForm } from "@checkfu/integrations/validate"
@@ -27,6 +29,24 @@ export function signedDirectChannel(source: string): boolean {
 		surface?.credential_check !== undefined &&
 		surface.messages.some(({ kind, admission }) => kind === "direct" && admission !== undefined)
 	)
+}
+
+export function sharedChannelDelivery(
+	channel: Pick<InboundChannel, "identity_id" | "space" | "bot_user_id">,
+	event: ChannelDelivery,
+	message: ChannelMessage,
+) {
+	return channel.identity_id === undefined ||
+		event.proof !== "signature" ||
+		event.account !== channel.identity_id ||
+		message.kind !== "shared" ||
+		message.space !== channel.space ||
+		message.thread !== null ||
+		message.sender === channel.bot_user_id ||
+		message.id.length === 0 ||
+		message.id.length > 512
+		? null
+		: { deliveryId: message.id, thread: channel.space }
 }
 
 export function customChannel(

@@ -49,6 +49,7 @@ import {
 	channelRequiresVerificationToken,
 	customChannel,
 	signedDirectChannel,
+	sharedChannelDelivery,
 } from "./CatalogChannels.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
@@ -161,8 +162,11 @@ function deliveryRoute(
 	event: ChannelDelivery,
 	message: ChannelMessage,
 ): { readonly deliveryId: string; readonly thread: string; readonly retrySeconds?: number } | null {
+	const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
+	if (surface?.shared_conversation !== undefined && channel.identity_id !== undefined) {
+		return sharedChannelDelivery(channel, event, message)
+	}
 	if (channel.identity_id !== undefined) {
-		const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
 		const signed = surface?.signed_conversation
 		const resource = signed?.request !== undefined
 		const proof =
@@ -332,6 +336,9 @@ const channelObject = Effect.gen(function* () {
 				}
 				const source = channelSource(owned)
 				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
+				const shared =
+					owned.channel.identity_id !== undefined &&
+					catalog?.surface.shared_conversation !== undefined
 				const maxReplyCharacters =
 					typeof source === "string"
 						? catalog?.channel.maxReplyCharacters
@@ -364,12 +371,13 @@ const channelObject = Effect.gen(function* () {
 						space: owned.channel.space,
 						thread: owned.channel.identity_id === undefined ? job.thread : null,
 						...(owned.channel.identity_id === undefined ||
-						catalog?.surface.signed_conversation === undefined
+						(!shared && catalog?.surface.signed_conversation === undefined)
 							? {}
 							: { route: owned.channel.identity_id }),
 					},
 					truncateText(text, maxReplyCharacters),
 					key,
+					shared ? owned.channel.bot_user_id : undefined,
 				)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
@@ -555,6 +563,8 @@ const channelObject = Effect.gen(function* () {
 				}
 				const { options } = input
 				const custom = options === undefined ? undefined : customChannel(options)
+				const surface = catalogChannel(input.type)?.surface
+				const shared = surface?.shared_conversation !== undefined
 				if (input.type === "custom") {
 					if (custom === undefined) {
 						return "invalid_custom_options" as const
@@ -566,11 +576,11 @@ const channelObject = Effect.gen(function* () {
 					if (options !== undefined) {
 						return "invalid_custom_options" as const
 					}
-					const surface = catalogChannel(input.type)?.surface
 					const supported =
 						identity_id === undefined
 							? signedDirectChannel(input.type)
-							: surface?.private_conversation_check !== undefined ||
+							: shared ||
+								surface?.private_conversation_check !== undefined ||
 								surface?.signed_conversation !== undefined
 					if (!supported) {
 						return "unsupported_channel" as const
@@ -587,6 +597,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const scope = { workspaceId, credential: input.credential }
 				const checkId = `channel:${id}:check`
+				const checkConversation = shared ? vault.checkShared : vault.checkPrivate
 				const proof = yield* identity_id === undefined
 					? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
 							receipt !== null && receipt.installation.team === team_id
@@ -595,7 +606,7 @@ const channelObject = Effect.gen(function* () {
 						)
 					: custom !== undefined
 						? vault.checkCustom(scope, identity_id, custom.replyUrl)
-						: vault.checkPrivate(
+						: checkConversation(
 								scope,
 								input.type,
 								{ identity: identity_id, space: input.space },

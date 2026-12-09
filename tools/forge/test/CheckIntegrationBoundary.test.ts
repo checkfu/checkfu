@@ -64,3 +64,18 @@ it("allows the shared signature proof tag and still catches the literal header",
 		"apps/api/src/Example.ts:4: import the integration fact from @checkfu/integrations (Signature)",
 	])
 })
+
+it("keeps legacy webhook wire tags when a catalog source also supports channels", () => {
+	const source = [
+		'const InboundBindingInput = Schema.Union([Schema.Struct({ type: Schema.Literal("slack") })])',
+		'const selectedChannel = "slack"',
+	].join("\n")
+	expect(integrationLiteralViolations("packages/sdk/src/Api.ts", source, new Set())).toHaveLength(1)
+	expect(
+		integrationLiteralViolations(
+			"apps/api/src/Incoming/InboundObjects.ts",
+			'const type = "slack"; const signatureHeader = "Webhook-Signature"',
+			new Set(),
+		),
+	).toHaveLength(1)
+})
