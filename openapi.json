@@ -34973,8 +34973,16 @@
 						"name": "binding_id",
 						"in": "path",
 						"schema": {
-							"type": "string",
-							"pattern": "^inc_[0-9a-f]{24}$"
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^inb_[0-9a-f]{24}$"
+								},
+								{
+									"type": "string",
+									"pattern": "^inc_[0-9a-f]{24}$"
+								}
+							]
 						},
 						"required": true
 					}
@@ -34987,6 +34995,11 @@
 							"text/plain": {
 								"schema": {
 									"type": "string"
+								}
+							},
+							"application/json": {
+								"schema": {
+									"type": "object"
 								}
 							}
 						}
@@ -35280,7 +35293,7 @@
 						}
 					}
 				},
-				"summary": "Verify a catalog channel callback",
+				"summary": "Verify an incoming registration callback",
 				"x-forge-skip": true
 			},
 			"post": {

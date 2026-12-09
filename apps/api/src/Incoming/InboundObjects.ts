@@ -29,6 +29,7 @@ import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import {
 	activationChallengeHeaders,
 	answerActivationChallenge,
+	answerActivationGetChallenge,
 	subscriptionEvent,
 	subscriptionSetup,
 } from "@checkfu/integrations/subscriptions"
@@ -92,6 +93,7 @@ const subscriptionCapabilities = {
 	confirmActivation: true,
 	retrieveSecret: true,
 	deactivateBeforeRemoval: true,
+	verifyActivationGet: true,
 } as const
 
 const objectId = "bindings"
@@ -1555,7 +1557,7 @@ const inboundObject = Effect.gen(function* () {
 							}
 							yield* storage.put(bindingKey(id), {
 								...base,
-								sealed,
+								sealed: retrievesSecret ? null : sealed,
 								registration: {
 									status: "registering",
 									activation,
@@ -1755,17 +1757,56 @@ const inboundObject = Effect.gen(function* () {
 				return cleanup === undefined ? {} : { subscription_cleanup: cleanup }
 			})
 
-			const customVerificationHeaders = (id: string) =>
+			const customVerificationHeaders = (id: string, method: "GET" | "POST") =>
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
 					if (binding?.type === "catalog_webhook") {
-						return activationChallengeHeaders(binding.catalog_source)
+						return activationChallengeHeaders(binding.catalog_source, method)
 					}
 					const definition =
-						binding?.type === "custom_webhook"
+						method === "POST" && binding?.type === "custom_webhook"
 							? customWebhook(binding.options, binding.event)
 							: null
 					return definition === null ? [] : webhookHeaders(definition)
+				})
+
+			const challengeActivation = (id: string, headers: Readonly<Record<string, string>>) =>
+				Effect.gen(function* () {
+					const pending = Effect.gen(function* () {
+						const binding = yield* loadBinding(id)
+						const now = yield* Clock.currentTimeMillis
+						return binding?.type === "catalog_webhook" &&
+							binding.sealed !== null &&
+							binding.registration?.status === "registering" &&
+							binding.registration.activation !== undefined &&
+							now < binding.registration.startedAt + REGISTRATION_WINDOW_MS
+							? {
+									source: binding.catalog_source,
+									sealed: binding.sealed,
+									registration: binding.registration,
+								}
+							: null
+					})
+					const current = yield* pending
+					if (current === null) {
+						return missing
+					}
+					const secret = yield* secrets.open(id, current.sealed)
+					const challenge = yield* Effect.promise(() =>
+						answerActivationGetChallenge(
+							current.source,
+							{ method: "GET", headers: new Headers(headers), body: new Uint8Array() },
+							secret,
+						),
+					)
+					if (challenge === null) {
+						return missing
+					}
+					const latest = yield* pending
+					return latest?.registration.attempt === current.registration.attempt &&
+						latest.sealed === current.sealed
+						? response(200, challenge)
+						: missing
 				})
 
 			const receive = (id: string, headers: Readonly<Record<string, string>>, bytes: Uint8Array) =>
@@ -2071,8 +2112,10 @@ const inboundObject = Effect.gen(function* () {
 				) => reportDefects(Effect.orDie(registerSubscription(id, input, workspaceId))),
 				revoke: (id: string, workspaceId?: WorkspaceId) =>
 					reportDefects(Effect.orDie(revoke(id, workspaceId))),
-				customVerificationHeaders: (id: string) =>
-					reportDefects(Effect.orDie(customVerificationHeaders(id))),
+				customVerificationHeaders: (id: string, method: "GET" | "POST" = "POST") =>
+					reportDefects(Effect.orDie(customVerificationHeaders(id, method))),
+				challengeActivation: (id: string, headers: Readonly<Record<string, string>>) =>
+					reportDefects(Effect.orDie(challengeActivation(id, headers))),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
 					const body = Base64.decode(encoded)
 					return Result.isFailure(body)
@@ -2143,8 +2186,16 @@ export const InboundObjectsLive = Layer.effect(
 				),
 			revoke: (id, workspaceId) =>
 				callPlacedObject<InboundRevocation | null>(objects, objectId, "revoke", id, workspaceId),
-			customVerificationHeaders: (id) =>
-				callPlacedObject<ReadonlyArray<string>>(objects, objectId, "customVerificationHeaders", id),
+			customVerificationHeaders: (id, method = "POST") =>
+				callPlacedObject<ReadonlyArray<string>>(
+					objects,
+					objectId,
+					"customVerificationHeaders",
+					id,
+					method,
+				),
+			challengeActivation: (id, headers) =>
+				callPlacedObject<InboundReply>(objects, objectId, "challengeActivation", id, headers),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<InboundReply>(
 					objects,

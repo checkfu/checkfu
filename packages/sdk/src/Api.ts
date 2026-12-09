@@ -3765,11 +3765,11 @@ const discordReplyFlags = { const: 64 }
 
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 	HttpApiEndpoint.get("challenge", "/v1/incoming/:binding_id", {
-		params: Schema.Struct({ binding_id: InboundChannelId }),
-		success: Schema.String.pipe(HttpApiSchema.asText()),
+		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
+		success: [Schema.String.pipe(HttpApiSchema.asText()), Schema.JsonObject],
 		error: HandlerErrors,
 	})
-		.annotate(OpenApi.Summary, "Verify a catalog channel callback")
+		.annotate(OpenApi.Summary, "Verify an incoming registration callback")
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
 		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),

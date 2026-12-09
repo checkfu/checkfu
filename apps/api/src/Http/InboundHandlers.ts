@@ -302,6 +302,19 @@ const channelResponse = (reply: ChannelReply) =>
 		? HttpServerResponse.text(reply.text, { status: reply.status, headers: reply.headers })
 		: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 
+const selectHeaders = (
+	request: HttpServerRequest.HttpServerRequest,
+	names: ReadonlyArray<string>,
+) =>
+	Object.fromEntries(
+		names.flatMap((name) => {
+			const value = request.headers[name]
+			return typeof value === "string" && Object.hasOwn(request.headers, name)
+				? [[name, value]]
+				: []
+		}),
+	)
+
 export const InboundDeliveriesLive = HttpApiBuilder.group(
 	CheckfuApi,
 	"inbound_deliveries",
@@ -309,6 +322,30 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 		handlers
 			.handleRaw("challenge", ({ params, request }) =>
 				Effect.gen(function* () {
+					if (!isChannelId(params.binding_id)) {
+						const inbound = yield* service
+						const names = yield* (
+							inbound.customVerificationHeaders?.(params.binding_id, "GET") ?? Effect.succeed([])
+						)
+						if (names.length === 0 || inbound.challengeActivation === undefined) {
+							return yield* reject(404, "Inbound endpoint not found.")
+						}
+						const body = yield* request.arrayBuffer.pipe(
+							Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1)),
+							Effect.option,
+						)
+						if (Option.isNone(body) || body.value.byteLength !== 0) {
+							return yield* reject(400, "Invalid verification request.")
+						}
+						const reply = yield* inbound.challengeActivation(
+							params.binding_id,
+							selectHeaders(request, names),
+						)
+						return HttpServerResponse.jsonUnsafe(reply.body, {
+							status: reply.status,
+							headers: { "cache-control": "no-store" },
+						})
+					}
 					const url = HttpServerRequest.toURL(request)
 					if (Option.isNone(url)) {
 						return yield* reject(400, "Invalid verification request.")
@@ -326,22 +363,13 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						),
 						Effect.orDie,
 					)
-					const selectHeaders = (names: ReadonlyArray<string>) =>
-						Object.fromEntries(
-							names.flatMap((name) => {
-								const value = request.headers[name]
-								return typeof value === "string" && Object.hasOwn(request.headers, name)
-									? [[name, value]]
-									: []
-							}),
-						)
 					const bytes = new Uint8Array(buffer)
 					if (isChannelId(params.binding_id)) {
 						const channels = yield* channelService
 						const extraHeaders = yield* channels.customVerificationHeaders(params.binding_id)
 						const reply = yield* channels.receive(
 							params.binding_id,
-							selectHeaders([...deliveryHeaders, ...extraHeaders]),
+							selectHeaders(request, [...deliveryHeaders, ...extraHeaders]),
 							bytes,
 						)
 						return channelResponse(reply)
@@ -352,7 +380,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 					)
 					const reply = yield* inbound.receive(
 						params.binding_id,
-						selectHeaders([...deliveryHeaders, ...extraHeaders]),
+						selectHeaders(request, [...deliveryHeaders, ...extraHeaders]),
 						bytes,
 					)
 					if (reply.retry_at !== undefined) {

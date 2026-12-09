@@ -36,6 +36,7 @@ const subscriptionCapabilities = {
 	confirmActivation: true,
 	retrieveSecret: true,
 	deactivateBeforeRemoval: true,
+	verifyActivationGet: true,
 } as const
 const Selection = Schema.Struct({
 	credential: Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
