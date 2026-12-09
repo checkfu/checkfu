@@ -105,7 +105,11 @@ export interface Step {
 	readonly discovery?: true
 }
 
-const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
+const read = (path: string, expected: string | RegExp): Step => ({
+	name: "read",
+	input: { path },
+	expected,
+})
 
 const checkEnvironment: Step = {
 	name: "bash",
@@ -296,8 +300,21 @@ const checkpointHandoff = {
 	] satisfies ReadonlyArray<Step>,
 	reply: automationTriggerReply,
 }
+const escapeRegex = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
+const multiLinePattern = (text: string) =>
+	new RegExp(
+		text
+			.trimEnd()
+			.split("\n")
+			.map(escapeRegex)
+			.join(String.raw`[\s\S]*`),
+		"u",
+	)
+const stripReadLineNumbers = (text: string) =>
+	text.replaceAll(/^\s*(?:Line\s+|L)?\d+\s*[|→\t:]\s?/gmu, "")
+const artifactLinesPattern = multiLinePattern(artifactText)
 const savedReportPath = `/mnt/artifacts/handoff-report/${artifactPath}`
-const readSavedReport = read(savedReportPath, artifactText.trimEnd())
+const readSavedReport = read(savedReportPath, artifactLinesPattern)
 const artifactReuseSteps: ReadonlyArray<Step> = [
 	readSavedReport,
 	{
@@ -775,9 +792,13 @@ export const verifySavedArtifactReuse = async (
 	)
 	expect(results[0]?.is_error).toBe(false)
 	expect(results[2]?.is_error).toBe(false)
-	expect(results[0]?.content?.[0]?.text).toContain(artifactText.trimEnd())
+	expect(stripReadLineNumbers(results[0]?.content?.[0]?.text ?? "")).toContain(
+		artifactText.trimEnd(),
+	)
 	expect(results[1]?.content?.[0]?.text ?? "").toMatch(READ_ONLY_ARTIFACT_ERROR)
-	expect(results[2]?.content?.[0]?.text).toContain(artifactText.trimEnd())
+	expect(stripReadLineNumbers(results[2]?.content?.[0]?.text ?? "")).toContain(
+		artifactText.trimEnd(),
+	)
 
 	for (const [number, contents] of [
 		[1, artifactText],

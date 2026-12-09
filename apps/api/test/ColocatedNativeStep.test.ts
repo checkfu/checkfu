@@ -960,18 +960,43 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		await Effect.runPromise(platform.sandboxes.remove("sess_replace_native"))
 		const restartedMachine = openMachine()
 
-		// A colocated native step enters with { internal: true }, runs setUp inside, and succeeds
-		// without tripping the user-facing REPLACEMENT_NOTICE error.
+		// A colocated native step runs setUp before entering inMachine with { internal: true }
+		// so neither trips the user-facing REPLACEMENT_NOTICE error nor deadlocks with checkpoint().
+		await restartedMachine.setUp()
 		const secondIncarnation = await restartedMachine.inMachine(
-			(sandbox) =>
-				Effect.gen(function* () {
-					yield* Effect.promise(() => restartedMachine.setUp())
-					return sandbox.incarnation
-				}),
+			(sandbox) => Effect.succeed(sandbox.incarnation),
 			undefined,
 			{ internal: true },
 		)
 		expect(secondIncarnation).toBe("inc-2")
+
+		// Concurrent checkpoint() while a colocated step runs must settle cleanly without deadlocking.
+		let releaseStep!: () => void
+		let enteredStep!: () => void
+		const stepEntered = new Promise<void>((resolve) => {
+			enteredStep = resolve
+		})
+		const stepGate = new Promise<void>((resolve) => {
+			releaseStep = resolve
+		})
+		const stepPromise = (async () => {
+			await restartedMachine.setUp()
+			return restartedMachine.inMachine(
+				(sandbox) =>
+					Effect.promise(async () => {
+						enteredStep()
+						await stepGate
+						return sandbox.incarnation
+					}),
+				undefined,
+				{ internal: true },
+			)
+		})()
+		await stepEntered
+		const checkpointPromise = restartedMachine.checkpoint()
+		releaseStep()
+		expect(await stepPromise).toBe("inc-2")
+		await checkpointPromise
 
 		// Verify the replacement notice was genuinely armed (a non-internal call still surfaces it).
 		await expect(

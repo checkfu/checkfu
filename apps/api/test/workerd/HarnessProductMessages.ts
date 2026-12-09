@@ -7,6 +7,7 @@ import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import { harnessTable, promptOf, replyOf } from "./ToolContract.ts"
 import {
+	artifactText,
 	productJourneyInstructions,
 	productJourneyMountDescriptions,
 	productJourneyPrompt,
@@ -234,7 +235,7 @@ const adaptShellInput = (tool: DeclaredTool, command: string, cwd?: string): Sch
 const shellReadCommand = (path: string) => `cat -- ${JSON.stringify(path)}`
 
 const shellWriteCommand = (path: string, content: string) =>
-	`node -e 'const fs=require("node:fs"),p=require("node:path");fs.mkdirSync(p.dirname(process.argv[1]),{recursive:true});fs.writeFileSync(process.argv[1],process.argv[2]);console.log("wrote "+process.argv[1])' -- ${JSON.stringify(path)} ${JSON.stringify(content)}`
+	`node -e 'const fs=require("node:fs"),p=require("node:path");fs.mkdirSync(p.dirname(process.argv[1]),{recursive:true});fs.writeFileSync(process.argv[1],Buffer.from(process.argv[2],"base64"));console.log("wrote "+process.argv[1])' -- ${JSON.stringify(path)} ${Buffer.from(content, "utf8").toString("base64")}`
 
 export const adaptDeclaredToolCall = (
 	tools: ReadonlyArray<DeclaredTool>,
@@ -267,6 +268,16 @@ export const adaptDeclaredToolCall = (
 		if (canonical === "write") {
 			const path = String(input["path"] ?? "")
 			const content = String(input["content"] ?? "")
+			if (tool.name === "create_file" && !content.endsWith("\n")) {
+				const shell = findNativeTool(tools, "bash")
+				if (shell !== undefined) {
+					return {
+						tool: shell.name,
+						input: adaptShellInput(shell, shellWriteCommand(path, content)),
+						isNative: true,
+					}
+				}
+			}
 			if (props !== undefined) {
 				if ("TargetFile" in props) {
 					return {
@@ -615,7 +626,14 @@ export const vendorToolAnswer = (
 }
 
 const completedSentinel = (step: Step) => ({
-	text: typeof step.expected === "string" ? step.expected : "read-only mount at /mnt/artifacts",
+	text:
+		typeof step.expected === "string"
+			? step.expected
+			: step.isError === true
+				? "read-only mount at /mnt/artifacts"
+				: step.name === "read"
+					? artifactText
+					: "wrote file success",
 	...(step.isError === true ? { isError: true } : {}),
 })
 

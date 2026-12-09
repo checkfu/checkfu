@@ -10,7 +10,11 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
-import { HarnessActionAnswer, HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+import {
+	HarnessActionAnswer,
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "@checkfu/harnesses/session-protocol"
 
 const operationFields = {
 	conversation: Schema.String,
@@ -53,6 +57,20 @@ const TurnProbe = Schema.Union([
 export type TurnProbe = typeof TurnProbe.Type
 
 const decodeProbe = Schema.decodeUnknownOption(TurnProbe, { onExcessProperty: "error" })
+const [ReplyOutcome, FailureOutcome, PauseOutcome] = HarnessTurnOutcome.members
+const encodeOutcome = Schema.encodeSync(HarnessTurnOutcome)
+const encodeRecovery = Schema.encodeSync(
+	Schema.NullOr(
+		Schema.Union([
+			ReplyOutcome,
+			FailureOutcome,
+			PauseOutcome.mapFields((fields) => ({
+				...fields,
+				runtime: Schema.optionalKey(Schema.Literals(["pi", "alternate"])),
+			})),
+		]),
+	),
+)
 
 export class TurnExecutorTestWorker extends Cloudflare.Worker<
 	TurnExecutorTestWorker,
@@ -89,15 +107,17 @@ export default TurnExecutorTestWorker.make(
 				switch (input.kind) {
 					case "run":
 						return HttpServerResponse.jsonUnsafe(
-							yield* turns.runTurn(input.conversation, input.request),
+							encodeOutcome(yield* turns.runTurn(input.conversation, input.request)),
 						)
 					case "recover":
 						return HttpServerResponse.jsonUnsafe(
-							yield* turns.recoverTurn(
-								input.conversation,
-								input.operation,
-								input.harness,
-								input.segment,
+							encodeRecovery(
+								yield* turns.recoverTurn(
+									input.conversation,
+									input.operation,
+									input.harness,
+									input.segment,
+								),
 							),
 						)
 					case "abort":

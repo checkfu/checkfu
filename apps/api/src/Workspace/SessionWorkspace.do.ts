@@ -864,28 +864,37 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (storage.kv.get(DISCARDED) === true) {
 								return null
 							}
+							const execute = async (signal: AbortSignal) => {
+								await initializeWorkspace((await workspace()).fs)
+								return runNativeWorkspaceOperation(
+									op,
+									{
+										onActive: (work) => onActive((on) => work(on.fs)),
+										runCommand: (argv, settings, cmdSignal) =>
+											machine.command(argv, settings, cmdSignal),
+										egress,
+									},
+									signal,
+								)
+							}
 							let outcome: NativeWorkspaceOutcome | undefined
 							const ran = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
 								withCallSignal(
 									signal,
 									async () => {
-										await initializeWorkspace((await workspace()).fs)
-										outcome = await runNativeWorkspaceOperation(
-											op,
-											{
-												onActive: (work) => onActive((on) => work(on.fs)),
-												runCommand: (argv, settings, cmdSignal) =>
-													machine.command(argv, settings, cmdSignal),
-												egress,
-											},
-											signal,
-										)
+										outcome = await execute(signal)
 										return { content: [], isError: false }
 									},
 									turn,
 								),
 							)
-							return ran === undefined ? null : (outcome ?? null)
+							if (ran !== undefined) {
+								return outcome ?? null
+							}
+							if (!interrupted.aborted && (op.op === "listSkills" || op.op === "getSkill")) {
+								return withCallSignal(interrupted, () => execute(interrupted))
+							}
+							return null
 						}),
 					runColocatedNativeStep: (
 						step: NativeStepRequest,
@@ -907,36 +916,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									signal,
 									async () => {
 										await initializeWorkspace((await workspace()).fs)
+										await machine.setUp(signal)
+										if (signal.aborted) {
+											return { content: [], isError: true }
+										}
 										const execution = await machine.inMachine(
 											(sandbox) =>
-												Effect.gen(function* () {
-													yield* Effect.tryPromise({
-														try: () => machine.setUp(signal),
-														catch: (cause) =>
-															new SandboxError({
-																message: `Workspace setup failed: ${String(cause)}`,
-															}),
-													})
-													if (signal.aborted) {
-														return null
-													}
-													return yield* executeColocatedNativeStep({
-														sandbox,
-														step,
-														allowWebSearch: allowedHosts() === null,
-														artifacts,
-														memory,
-														controlToken: colocatedControlToken(),
-														env: machineEnvironment(machineCredentials()),
-														...(receiptToken === undefined ? {} : { receiptToken }),
-													})
+												executeColocatedNativeStep({
+													sandbox,
+													step,
+													allowWebSearch: allowedHosts() === null,
+													artifacts,
+													memory,
+													controlToken: colocatedControlToken(),
+													env: machineEnvironment(machineCredentials()),
+													...(receiptToken === undefined ? {} : { receiptToken }),
 												}),
 											signal,
 											{ internal: true },
 										)
-										if (execution === null) {
-											return { content: [], isError: true }
-										}
 										stepResult = execution.result
 										return { content: [], isError: false }
 									},
