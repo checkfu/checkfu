@@ -272,7 +272,7 @@
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/sql": "2.0.0-beta.88",
     "@checkfu/harnesses": "0.0.52",
-    "@checkfu/integrations": "github:checkfu/integrations#40f20c5feb8233f8074c168a93e495238cc76c2e",
+    "@checkfu/integrations": "github:checkfu/integrations#758e29ba24baae9e1dda002a0313c1b469d9ded1",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "1.0.0-rc.23",
@@ -487,7 +487,7 @@
 
     "@checkfu/harnesses": ["@checkfu/harnesses@0.0.52", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-HkjHvQCnPdtn/b7fd/IncaAmIbPq9dYwm0+G9AjJF7KawO2oAiR9z1ekrhY7SCJU8ofvvk+Nr+rh2Sn8Hwofjg=="],
 
-    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#40f20c5", {}, "checkfu-integrations-40f20c5", "sha512-srji6sNM6nF++5URQA1jlujpMrZMwJNwZXHmhUD6gjvngZa9RDC+S/hS4WQyZpEu3YhS7aVshW1TTTb6hTnMFg=="],
+    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#758e29b", {}, "checkfu-integrations-758e29b", "sha512-5dvK/BEP355chBLIgk+TiWAda2V4Er0kKwI/ZWTHEjKtMEBGzh1Vob7mkwi/RnIwS+UDPCT4/mf1U50SFs+JJQ=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
