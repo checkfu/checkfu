@@ -130,6 +130,7 @@
       "devDependencies": {
         "@alchemy.run/domain": "catalog:",
         "@checkfu/api": "workspace:*",
+        "@checkfu/authoring": "workspace:*",
         "@checkfu/domain": "workspace:*",
         "@checkfu/harnesses": "catalog:",
         "@effect/vitest": "catalog:",
@@ -271,7 +272,7 @@
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/sql": "2.0.0-beta.88",
     "@checkfu/harnesses": "0.0.51",
-    "@checkfu/integrations": "github:checkfu/integrations#ac35f7fd16c8604311d83854f8d2ef96517dc01d",
+    "@checkfu/integrations": "github:checkfu/integrations#211bc682f82f56abd843de31da36606bfbfd794f",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "1.0.0-rc.23",
@@ -486,7 +487,7 @@
 
     "@checkfu/harnesses": ["@checkfu/harnesses@0.0.51", "", { "dependencies": { "@checkfu/deepseek-durable-objects": "https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", "@checkfu/integrations": "0.0.7", "@checkfu/sdk": "0.0.3", "@cloudflare/computer": "0.11.4", "@earendil-works/chord": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-codemode": "1.8.0", "@earendil-works/pi-durable": "1.8.0", "@earendil-works/pi-schema": "1.8.0", "@modelcontextprotocol/server": "2.4.0", "@opencode/plugin": "2.4.2", "@opencode/sdk": "2.4.2", "agents": "0.35.0" }, "peerDependencies": { "@alchemy.run/cloudflare": "*", "@cloudflare/workers-types": "^5.20261118.1", "effect": "^4.1.7", "rolldown": "^1.2.16" }, "optionalPeers": ["@alchemy.run/cloudflare", "rolldown"] }, "sha512-yu7UrVmyryipbqZ+5Y4BqBzWPIsQ67AjhMx2YnHdKuhLi1YH79RUHhjMhMmXYNUPYdY9rcORs4eb8Msb75D7qg=="],
 
-    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#ac35f7f", {}, "checkfu-integrations-ac35f7f", "sha512-pDMBzWGW3baioI5HS7uj1KUFRmdm1B+9aNNkadm6Ogs6secPLUmjd862b7cmkgm7Gk3DmXLPi1zPrNd4mQejCg=="],
+    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#211bc68", {}, "checkfu-integrations-211bc68", "sha512-btcSgAdQMqNFbejI+xSPAhhg+K1AlKlh0cML4JU3xriMTfWiY+6neTLkYcch9Wiyo6Qj6W2xzt+hec48nfIa2g=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 

@@ -3765,11 +3765,11 @@ const discordReplyFlags = { const: 64 }
 
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 	HttpApiEndpoint.get("challenge", "/v1/incoming/:binding_id", {
-		params: Schema.Struct({ binding_id: InboundChannelId }),
-		success: Schema.String.pipe(HttpApiSchema.asText()),
+		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
+		success: [Schema.String.pipe(HttpApiSchema.asText()), Schema.JsonObject],
 		error: HandlerErrors,
 	})
-		.annotate(OpenApi.Summary, "Verify a catalog channel callback")
+		.annotate(OpenApi.Summary, "Verify an incoming registration callback")
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
 		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
@@ -5462,7 +5462,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
 			.annotate(
 				OpenApi.Description,
-				"Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+				"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

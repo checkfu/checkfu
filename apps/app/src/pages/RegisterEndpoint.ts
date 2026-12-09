@@ -1,9 +1,12 @@
 import {
 	activateRequest,
+	activationConfirmationRequest,
+	deactivateRequest,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
 	subscriptionEvent,
+	subscriptionSecretRequest,
 	subscriptionSetup,
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
@@ -29,6 +32,12 @@ const styles = stylex.create({ stack: { display: "grid", gap: space.sm } })
 const Values = Schema.Record(Schema.String, Schema.String)
 const Groups = Schema.Literals(["settings", "inputs"])
 const Status = InboundSubscriptionStatus
+const subscriptionCapabilities = {
+	confirmActivation: true,
+	retrieveSecret: true,
+	deactivateBeforeRemoval: true,
+	verifyActivationGet: true,
+} as const
 const Selection = Schema.Struct({
 	credential: Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
 	events: Schema.Array(Schema.String),
@@ -75,14 +84,15 @@ const setupFor = ({
 	readonly event?: string
 	readonly account?: string
 }) => {
-	const setup = subscriptionSetup(source)
+	const setup = subscriptionSetup(source, subscriptionCapabilities)
 	return setup === null ||
 		setup.send === null ||
-		(event !== undefined && subscriptionEvent(source, event) === null) ||
+		(event !== undefined && subscriptionEvent(source, event, subscriptionCapabilities) === null) ||
 		(account !== undefined && setup.accountInput === undefined) ||
 		(setup.expires && !setup.canRenew) ||
 		!setup.canRemove ||
 		setup.secret === "held" ||
+		(setup.secret === "retrieved" && setup.canActivate !== true) ||
 		setup.settings.some(({ secret }) => secret === true)
 		? null
 		: setup
@@ -120,19 +130,34 @@ const preparedFor = (
 			preflight?.expectedAccount,
 		)
 		const binding = { ...values, id: "setup-preview" }
-		const removal = unsubscribeRequest(source, binding)
+		const deactivation =
+			setup.requiresDeactivation === true ? deactivateRequest(source, binding) : null
+		// The placeholder ID is used only to preview both cleanup destinations.
+		const removal = unsubscribeRequest(source, binding, deactivation === null ? undefined : binding)
 		const renewal = setup.expires ? renewRequest(source, binding) : null
 		const activation = setup.canActivate === true ? activateRequest(source, binding) : null
+		const confirmation =
+			setup.requiresActivationConfirmation === true
+				? activationConfirmationRequest(source, binding)
+				: null
+		const secretLookup =
+			setup.secret === "retrieved" ? subscriptionSecretRequest(source, binding) : null
 		return removal === null ||
+			(setup.requiresDeactivation === true && deactivation === null) ||
+			(setup.secret === "retrieved" && secretLookup === null) ||
 			(setup.expires && renewal === null) ||
-			(setup.canActivate === true && activation === null)
+			(setup.canActivate === true && activation === null) ||
+			(setup.requiresActivationConfirmation === true && confirmation === null)
 			? null
 			: [
 					request.url,
+					...(secretLookup === null ? [] : [secretLookup.url]),
+					...(deactivation === null ? [] : [deactivation.url]),
 					removal.url,
 					...(preflight === null ? [] : [preflight.request.url]),
 					...(renewal === null ? [] : [renewal.url]),
 					...(activation === null ? [] : [activation.url]),
+					...(confirmation === null ? [] : [confirmation.url]),
 				]
 	} catch {
 		return null
@@ -230,7 +255,9 @@ export const RegisterEndpoint = Html.component({
 				vault: "",
 				credential: "",
 				event:
-					props.event === undefined ? "" : (subscriptionEvent(props.source, props.event) ?? ""),
+					props.event === undefined
+						? ""
+						: (subscriptionEvent(props.source, props.event, subscriptionCapabilities) ?? ""),
 				settings: Object.fromEntries(
 					(setup?.settings ?? []).flatMap(({ id, default: value }) =>
 						value === undefined ? [] : [[id, value]],

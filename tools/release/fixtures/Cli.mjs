@@ -721,7 +721,6 @@ const restored = await run(["automations", "restore-draft", ...childId], {
 })
 assert.equal(restored.draft.source_revision, child.revision)
 assert.equal(restored.draft.definition.nodes.done.result, "Ready")
-await run(["automations", "discard-draft", ...childId], { revision: restored.revision })
 const parent = await run(["automations", "create"], {
 	name: "CLI workflow output",
 	start: "check",
@@ -743,6 +742,86 @@ const { output: childOutput } = await run([
 assert.equal(childOutput.status, "succeeded")
 assert.equal(childOutput.result, "Ready to publish")
 assert.deepEqual(childOutput, checked.steps[0].output)
+const rollback = await run(["automations", "publish-draft", ...childId], {
+	revision: restored.revision,
+})
+assert.equal(rollback.revision, publication.revision + 1)
+const publishedVersion = await run([
+	"automations",
+	"retrieve-version",
+	...childId,
+	"--revision",
+	String(publication.revision),
+])
+assert.equal(publishedVersion.nodes.done.result, "Ready to publish")
+const rolledBack = await run(["automations", "run", ...childId])
+const rollbackRun = await waitForRun(rolledBack.id, "succeeded")
+assert.equal(rollbackRun.automation_revision, rollback.revision)
+assert.equal(rollbackRun.result, "Ready")
+const repeatedRollback = await run([
+	"automation-runs",
+	"rerun",
+	"--automation-run-id",
+	rolledBack.id,
+])
+const repeatedRollbackRun = await waitForRun(repeatedRollback.id, "succeeded")
+assert.equal(repeatedRollbackRun.rerun_of, rolledBack.id)
+assert.equal(repeatedRollbackRun.result, "Ready")
+assert.equal(repeatedRollbackRun.session_id, null)
+
+const articleWorkflow = await run(["automations", "create"], {
+	name: "CLI workflow recovery",
+	start: "send",
+	nodes: {
+		send: {
+			type: "http",
+			method: "POST",
+			url: "https://publisher.example.com/articles",
+			then: { out: "check", error: null },
+		},
+		check: {
+			type: "http",
+			method: "GET",
+			url: "https://publisher.example.com/articles/{{nodes.send.output.body.id}}",
+			then: { out: "done", error: null },
+		},
+		done: { type: "end", result: "{{nodes.check.output.body.state}}" },
+	},
+})
+const articleWorkflowId = ["--automation-id", articleWorkflow.id]
+const failed = await run(["automations", "run", ...articleWorkflowId])
+const failedRun = await waitForRun(failed.id, "failed")
+assert.deepEqual(failedRun.recoverable_step, { node: "check", position: 2 })
+const replacement = await run(["automations", "update", ...articleWorkflowId], {
+	start: "done",
+	nodes: { done: { type: "end", result: "A new publication" } },
+})
+assert.equal(replacement.revision, articleWorkflow.revision + 1)
+const recover = () =>
+	run([
+		"automation-runs",
+		"recover",
+		"--automation-run-id",
+		failed.id,
+		"--idempotency-key",
+		"check-publication",
+	])
+const resumed = await recover()
+assert.equal((await recover()).id, resumed.id)
+await waitForRun(resumed.id, "succeeded")
+const recovered = await run(["automation-runs", "retrieve", "--automation-run-id", resumed.id])
+assert.equal(recovered.automation_revision, articleWorkflow.revision)
+assert.deepEqual(recovered.recovered_from, {
+	run_id: failed.id,
+	run: failedRun.run,
+	node: "check",
+	position: 2,
+})
+assert.equal(recovered.result, "Published")
+assert.deepEqual(
+	recovered.steps.map(({ node }) => node),
+	["check", "done"],
+)
 
 const graph = {
 	start: "gate",

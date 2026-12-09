@@ -322,10 +322,23 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - run: bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
+      - shell: bash
+        run: |
+          if [[ "${{ matrix.leg.name }}" == harness-automations ]]; then
+            export CHECKFU_JOURNEY_REPORT_DIR="$RUNNER_TEMP/verification"
+          fi
+          bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
+      - if: ${{ !cancelled() && matrix.leg.name == 'harness-automations' }}
+        name: Preserve Automation harness results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stock-automation-harness-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verification/harness-automations.json
+          if-no-files-found: error
+          retention-days: 7
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
