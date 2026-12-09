@@ -13,5 +13,10 @@
 	"ignoreStatic": true,
 	"jsonReporter": {
 		"fileName": "reports/mutation/mutation.json"
+	},
+	"thresholds": {
+		"high": 90,
+		"low": 75,
+		"break": 35
 	}
 }
