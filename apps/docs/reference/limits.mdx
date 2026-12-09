@@ -38,7 +38,7 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | Tool policies per `mcp_toolset`         | 128 (tool name 128)                                   |
 | OpenAPI toolsets per Agent              | 20                                                    |
 | Operations per OpenAPI toolset          | 256                                                   |
-| OpenAPI document fetched by URL         | 4,194,304 bytes (4 MiB)                               |
+| OpenAPI document fetched by URL         | 4 MiB (16 MiB with operations or tags)                |
 | Compiled tools per Agent                | 200,000 UTF-16 code units of JSON                     |
 | Custom tools per Agent                  | 64 (description 4,096, `input_schema` 16,384 as JSON) |
 | Skills per Agent                        | 16                                                    |
