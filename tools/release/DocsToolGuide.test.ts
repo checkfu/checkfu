@@ -1,4 +1,8 @@
-import { CreateAgentBody, MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
+import {
+	CreateAgentBody,
+	MAX_OPENAPI_DOCUMENT_BYTES,
+	MAX_SELECTED_OPENAPI_DOCUMENT_BYTES,
+} from "@checkfu/sdk/Api"
 import {
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_OPENAPI_OPERATIONS,
@@ -558,6 +562,7 @@ it("documents the enforced Agent OpenAPI toolset limits", () => {
 	expect(declared("OpenAPI toolsets per Agent")).toBe(MAX_OPENAPI_TOOLSETS)
 	expect(declared("Operations per OpenAPI toolset")).toBe(MAX_OPENAPI_OPERATIONS)
 	expect(declared("OpenAPI document fetched by URL")).toBe(MAX_OPENAPI_DOCUMENT_BYTES)
+	expect(declared("Selected OpenAPI document by URL")).toBe(MAX_SELECTED_OPENAPI_DOCUMENT_BYTES)
 	expect(declared("Compiled tools per Agent")).toBe(MAX_AGENT_TOOLS_TEXT_LENGTH)
 	const agentRequestBytes = requestSection?.match(
 		/^\| `POST \/v1\/agents`, `POST \/v1\/agents\/\{agent_id\}`\s*\| ([\d,]+)/mu,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
+import { MAX_OPENAPI_DOCUMENT_BYTES, MAX_SELECTED_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
@@ -65,10 +65,8 @@ const refusal = async (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch
 	return JSON.stringify(exit.cause)
 }
 
-const fromUrl = (
-	document_url = "https://billing.example.com/openapi.json",
-	name = "billing",
-): AgentToolInput => ({ type: "openapi_toolset", name, document_url })
+const fromUrl = (document_url = "https://billing.example.com/openapi.json", name = "billing") =>
+	({ type: "openapi_toolset", name, document_url }) satisfies AgentToolInput
 
 const remoteQuery = JSON.stringify({
 	openapi: "3.1.0",
@@ -502,6 +500,50 @@ paths:
 		expect(importer).toHaveBeenCalledOnce()
 	})
 
+	it("imports an explicitly selected operation from a larger remote document", async () => {
+		const url = "https://billing.example.com/v2/openapi.json"
+		const source = Object.assign({ "x-padding": "a".repeat(MAX_OPENAPI_DOCUMENT_BYTES) }, billing())
+		const load = async () => Response.json(source)
+		const tool = fromUrl(url)
+		expect(await refusal([tool], load)).toContain(
+			`it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`,
+		)
+		const include = { operations: ["getInvoice"] }
+		const selected = await run([{ ...tool, include }], load)
+		expect(selected).toMatchObject({
+			_tag: "Success",
+			value: [
+				{
+					source: { document_url: url, include },
+					operations: [{ name: "getInvoice" }],
+				},
+			],
+		})
+		expect(await refusal([{ ...tool, include: { operations: [], tags: [] } }], load)).toContain(
+			`it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`,
+		)
+		const oversized = streamedDocument([new Uint8Array(MAX_SELECTED_OPENAPI_DOCUMENT_BYTES + 1)])
+		const importer = vi.fn(importOpenApi)
+		expect(await run([{ ...tool, include }], async () => oversized, { importer })).toMatchObject({
+			_tag: "Failure",
+			cause: expect.objectContaining({
+				reasons: [
+					expect.objectContaining({
+						error: expect.objectContaining({
+							error: expect.objectContaining({
+								message: expect.stringContaining(
+									`it is more than ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes`,
+								),
+							}),
+						}),
+					}),
+				],
+			}),
+		})
+		expect(importer).not.toHaveBeenCalled()
+		expect(oversized.body?.locked).toBe(false)
+	})
+
 	it.each(["illegal byte in a parameter", "incomplete final character", "oversized first chunk"])(
 		"refuses a remote document with an %s before importing it",
 		async (kind) => {
@@ -522,7 +564,7 @@ paths:
 			)
 			const reason =
 				kind === "oversized first chunk"
-					? `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`
+					? `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes. Select one or more operations or tags with include to import a larger document`
 					: "it is not valid UTF-8"
 			expect(Option.getOrUndefined(Exit.findErrorOption(exit))).toMatchObject({
 				error: {
