@@ -336,6 +336,66 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault, renew?: () => Re
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect("uses the registered receipt ID and waits for explicit cleanup confirmation", () =>
+		Effect.gen(function* () {
+			const { reference } = accountSource
+			const { events } = reference.surfaces
+			const source = defineService({
+				...accountSource,
+				id: "tenant-hooks-confirmed-cleanup",
+				reference: {
+					...reference,
+					surfaces: {
+						...reference.surfaces,
+						events: {
+							...events,
+							subscribe: {
+								...events.subscribe,
+								unsubscribe: "POST /hook-cleanup",
+								unsubscribe_body: { hook_id: "{subscription_id}" },
+								unsubscribe_expect: { success: true },
+								unsubscribe_response_id: "result.hook_id",
+							},
+						},
+					},
+				},
+			})
+			let success = false
+			let returnedId = "another-hook"
+			const { operations, sent } = outlet({
+				targets: [accountOrigin],
+				create: () =>
+					Response.json({ tenant: "tenant-a", success, result: { hook_id: returnedId } }),
+			})
+			const cleanup = (callId: string) =>
+				operations.remove(
+					scope,
+					source,
+					{ id: "hook-1", inputs: accountInput.inputs },
+					callId,
+					"fixture-authorization-revision",
+				)
+			expect(yield* cleanup("first")).toEqual({ status: "uncertain" })
+			success = true
+			expect(yield* cleanup("mismatched")).toEqual({ status: "uncertain" })
+			returnedId = "hook-1"
+			expect(yield* cleanup("confirmed")).toEqual({ status: "removed" })
+			expect(sent.map(({ method }) => method)).toEqual([
+				"GET",
+				"POST",
+				"GET",
+				"POST",
+				"GET",
+				"POST",
+			])
+			for (const request of sent.filter(({ method }) => method === "POST")) {
+				expect(request.url).toBe(accountOrigin + "/hook-cleanup")
+				expect(request.headers.get("authorization")).toBe("Bearer fixture-api-token")
+				expect(yield* Effect.promise(() => request.json())).toEqual({ hook_id: "hook-1" })
+			}
+		}),
+	)
+
 	it.effect("extends only the owned subscription with the original Vault revision", () =>
 		Effect.gen(function* () {
 			const previous = "2026-12-14T10:00:00.000Z"
