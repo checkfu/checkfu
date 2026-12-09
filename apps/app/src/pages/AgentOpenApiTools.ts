@@ -17,6 +17,10 @@ import {
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { catalogApiPreset } from "./CatalogApiPreset.ts"
 
+const CatalogActionPicker = Component.lazy("CatalogActionPicker", () =>
+	import("./CatalogActionPicker.ts").then(({ CatalogActionPicker }) => CatalogActionPicker),
+)
+
 const Permission = Schema.Literals(["excluded", "always_ask", "always_allow"])
 const Selection = Schema.Struct({ name: Schema.String, policy: Permission })
 const Selections = Schema.Array(Selection)
@@ -42,6 +46,7 @@ const Message = UiSchema.TaggedEnum({
 	},
 	Source: { source: Source },
 	CatalogDocument: { fields: SourceFields },
+	CatalogAction: { toolset: OpenApiToolset },
 	Preview: {},
 	Choose: { selection: Selection },
 	Apply: { toolset: OpenApiToolset },
@@ -161,6 +166,12 @@ export const AgentOpenApiTools = Html.component({
 					saved: null,
 					selections: [],
 				}),
+			CatalogAction: ($, { toolset }) =>
+				$.evolve({
+					...idle,
+					fields: { ...initialSource, name: toolset.name, base: toolset.base_url },
+					saved: toolset,
+				}),
 			Preview: ($) =>
 				$.evolve({ requested: true, attempt: $.model.attempt + 1, saved: null, selections: [] }),
 			Choose: ($, { selection }) =>
@@ -252,6 +263,14 @@ export const AgentOpenApiTools = Html.component({
 							.attrs(sx(ui.controlHint))
 							.children(`This Agent already has ${MAX_OPENAPI_TOOLSETS} OpenAPI toolsets.`)
 					: h.div.attrs(sx(styles.toolCard)).children(
+							service === undefined || current !== null
+								? null
+								: h.div.key(service).children(
+										CatalogActionPicker(h, {
+											props: { field: "agent-catalog", busy: waiting, service },
+											onEmit: { Selected: Message.CatalogAction, Linked: () => undefined },
+										}),
+									),
 							textField("name", "Toolset name", nameProblem),
 							Field(h, { id: "openapi-source", label: "Document source" }, (attrs) => [
 								Select(h)

@@ -23,10 +23,8 @@ import {
 	workflowToolRetryFields,
 } from "./WorkflowRetryFields.ts"
 
-const CatalogActionPicker = Component.lazy("WorkflowCatalogActionPicker", () =>
-	import("./WorkflowCatalogActionPicker.ts").then(
-		({ WorkflowCatalogActionPicker }) => WorkflowCatalogActionPicker,
-	),
+const CatalogActionPicker = Component.lazy("CatalogActionPicker", () =>
+	import("./CatalogActionPicker.ts").then(({ CatalogActionPicker }) => CatalogActionPicker),
 )
 
 const Target = Schema.Struct({
@@ -200,8 +198,14 @@ const WorkflowOpenApiPicker = Html.component({
 					? CatalogActionPicker(h, {
 							props: { field, busy: busy || waiting },
 							onEmit: {
-								Selected: ({ url, operation }) =>
-									Message.Select({ target: { type: "openapi", url, operation } }),
+								Selected: ({ toolset }) => {
+									const operation = toolset.operations[0]
+									return operation === undefined
+										? undefined
+										: Message.Select({
+												target: { type: "openapi", url: toolset.base_url, operation },
+											})
+								},
 								Linked: ({ fields }) => Message.Linked({ fields }),
 							},
 							fallback: () => h.p.attr("role", "status").children("Loading apps…"),

@@ -218,6 +218,59 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
+it.skipIf(!required && !chrome)(
+	"adds an Agent catalog operation after entering its declared settings",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					const preview = vi.fn(previewOpenApi)
+					yield* Effect.promise(() =>
+						withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const page = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: origin + "/integrations?view=catalog&q=typesense",
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await page.click("Sign in")
+									await page.click("Add Typesense as tools", "a")
+									await page.choose("agent-catalog-app-action", "get_collection")
+									await page.fill("#agent-catalog-setting-host", "cluster.a1.typesense.net")
+									expect(preview).not.toHaveBeenCalled()
+									await page.fill("#agent-catalog-setting-collection", "products")
+									await page.click("Use catalog action")
+									await page.text("GET /collections/products")
+									await page.choose("openapi-policy-get_collection", "always_ask")
+									await page.click("Use selected operations")
+									await page.text("Review typesense")
+									expect(preview).toHaveBeenCalledExactlyOnceWith(
+										expect.objectContaining({
+											document: expect.objectContaining({
+												paths: expect.objectContaining({
+													"/collections/products": expect.any(Object),
+												}),
+											}),
+										}),
+									)
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{ previewOpenApi: preview },
+						),
+					)
+				}),
+			),
+		)
+	},
+)
+
 const linkedGitHubDocument = () =>
 	Response.json({
 		openapi: "3.1.0",
