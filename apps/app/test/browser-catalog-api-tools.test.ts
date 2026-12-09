@@ -6,7 +6,7 @@ import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { checkCatalogCredential } from "../../api/src/Connection/CatalogCredential.ts"
-import { previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
+import { OpenApiDocumentFetch, previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
 import { startGitHubEmulator } from "../../api/test/workerd/GitHubEmulator.ts"
@@ -21,10 +21,11 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
-const previewOpenApi = (input: JsonObject) =>
+const previewOpenApi = (input: JsonObject, fetchDocument: typeof fetch = fetch) =>
 	Effect.runPromise(
 		previewOpenApiToolset(input).pipe(
 			Effect.provideService(OpenApiImporter, importOpenApi),
+			Effect.provideService(OpenApiDocumentFetch, fetchDocument),
 			Effect.provideService(CustomToolFaults, (tools) => Effect.succeed(tools.map(() => null))),
 		),
 	)
@@ -115,6 +116,16 @@ it.skipIf(!required && !chrome)(
 						try {
 							const vault = await owner.vaults.create({ display_name: "Payment API keys" })
 							const accepted = "catalog-stripe-fixture"
+							const linked = openApi("stripe")
+							assert.ok(linked)
+							const fetchDocument = vi.fn<typeof fetch>(async (url) => {
+								expect(String(url)).toBe(linked.documentUrl)
+								return Response.json({
+									openapi: "3.1.0",
+									info: { title: "Linked document", version: "1" },
+									paths: { "/linked_inventory": { get: { operationId: "linkedInventory" } } },
+								})
+							})
 							const network = vi.fn<typeof fetch>(async (input) => {
 								const request = new Request(input)
 								expect(request.url).toBe("https://api.stripe.com/v1/account")
@@ -162,13 +173,21 @@ it.skipIf(!required && !chrome)(
 										await page.choose("openapi-policy-list_customers", "always_ask")
 										await page.click("Use selected operations")
 										await page.text("Review stripe")
+										expect(fetchDocument).not.toHaveBeenCalled()
+										await browser.send("Page.navigate", { url: origin + "/agents/new?api=stripe" })
+										await page.click("Use linked OpenAPI document")
+										await page.text("GET /linked_inventory")
+										await page.choose("openapi-policy-linkedInventory", "always_ask")
+										await page.click("Use selected operations")
+										await page.text("Review stripe")
+										expect(fetchDocument).toHaveBeenCalledTimes(1)
 									}),
 								TEST_API_KEY,
 								undefined,
 								undefined,
 								{
 									checkCatalogCredential: (request) => checkCatalogCredential(request, network),
-									previewOpenApi,
+									previewOpenApi: (request) => previewOpenApi(request, fetchDocument),
 								},
 							)
 						} finally {
