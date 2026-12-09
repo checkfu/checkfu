@@ -414,9 +414,12 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			if (events.length > 0) {
 				return
 			}
-			const view = yield* sessionViews
-				.get(Session.ref(session_id), { atLeast: { stream, version } })
-				.pipe(Effect.orDie)
+			const ref = Session.ref(session_id)
+			// The workflow ownership link is set at admission. Later turns cannot change it.
+			const projected = yield* sessionViews.get(ref)
+			const view = Option.isSome(projected)
+				? projected
+				: yield* sessionViews.get(ref, { atLeast: { stream, version } })
 			const link = Option.getOrUndefined(view)?.automation_run
 			if ((link?.branch_id ?? link?.run_id) !== key) {
 				return
