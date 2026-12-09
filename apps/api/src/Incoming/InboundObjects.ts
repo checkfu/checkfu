@@ -72,7 +72,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
-import { catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
+import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -90,6 +90,7 @@ import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscript
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
 const subscriptionCapabilities = {
+	acknowledgeProvisioning: true,
 	confirmActivation: true,
 	retrieveSecret: true,
 	deactivateBeforeRemoval: true,
@@ -198,6 +199,7 @@ type Registration = {
 	readonly config: RegisterInboundSubscriptionBody
 	readonly attempt: string
 	readonly startedAt: number
+	readonly provisioningSeal?: string
 } & (
 	| { readonly status: "registering" | "uncertain"; readonly activation?: StagedActivation }
 	| (RegistrationReceipt & {
@@ -206,6 +208,9 @@ type Registration = {
 			readonly renewal?: "started" | "uncertain"
 	  })
 )
+
+const isPendingRegistration = (registration: Registration | undefined, now: number): boolean =>
+	registration?.status === "registering" && now < registration.startedAt + REGISTRATION_WINDOW_MS
 
 type RetiredActivation = {
 	readonly source: string
@@ -1134,7 +1139,7 @@ const inboundObject = Effect.gen(function* () {
 								const pollEvent = webhookPollEvent(input.catalog_source)
 								if (
 									input.event === undefined ||
-									(manualWebhookSetup(input.catalog_source, catalogWebhookTiming) === null &&
+									(manualWebhookSetup(input.catalog_source, catalogWebhookSetupOptions) === null &&
 										(input.event !== pollEvent ||
 											input.source_account !== undefined ||
 											subscription === null))
@@ -1476,6 +1481,32 @@ const inboundObject = Effect.gen(function* () {
 					retrievesSecret || binding.sealed === null
 						? generated
 						: yield* secrets.open(id, binding.sealed)
+				const provisioningSeal =
+					setup?.requiresProvisioningAcknowledgement === true && secret !== undefined
+						? (binding.sealed ?? (yield* secrets.seal(id, secret)))
+						: undefined
+				if (provisioningSeal !== undefined) {
+					const prepared = yield* storage.transaction(
+						Effect.gen(function* () {
+							const current = yield* loadBinding(id)
+							if (
+								current?.type !== "catalog_webhook" ||
+								current.registration?.status !== "registering" ||
+								current.registration.attempt !== attempt
+							) {
+								return false
+							}
+							yield* storage.put(bindingKey(id), {
+								...current,
+								registration: { ...current.registration, provisioningSeal },
+							} satisfies Binding)
+							return true
+						}),
+					)
+					if (!prepared) {
+						return null
+					}
+				}
 				const result = yield* subscription.operations.register(
 					scope,
 					source,
@@ -1513,7 +1544,7 @@ const inboundObject = Effect.gen(function* () {
 				const sealed =
 					installed === undefined || (setup !== null && registeredId === null)
 						? binding.sealed
-						: yield* secrets.seal(id, installed)
+						: (provisioningSeal ?? (yield* secrets.seal(id, installed)))
 				const settled = yield* storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* loadBinding(id)
@@ -1913,11 +1944,14 @@ const inboundObject = Effect.gen(function* () {
 						}
 						const source = webhookSource(binding)
 						const { registration } = binding
+						const setup =
+							binding.type === "catalog_webhook"
+								? subscriptionSetup(source, subscriptionCapabilities)
+								: null
+						const provisioning = setup?.requiresProvisioningAcknowledgement === true
 						if (binding.type === "catalog_webhook" && registration !== undefined) {
 							const active = registration.status === "registered"
-							const pending =
-								registration.status === "registering" &&
-								now < registration.startedAt + REGISTRATION_WINDOW_MS
+							const pending = isPendingRegistration(registration, now)
 							const receipt = active ? registration : pending ? registration.activation : undefined
 							if (receipt !== undefined) {
 								const challenge = answerActivationChallenge(
@@ -1934,17 +1968,57 @@ const inboundObject = Effect.gen(function* () {
 										: missing
 								}
 							}
-							if (
-								!active &&
-								subscriptionSetup(source, subscriptionCapabilities)?.canActivate === true
-							) {
+							if (!active && !provisioning && setup?.canActivate === true) {
 								return pending ? response(503, { error: "Registration is pending." }) : unauthorized
 							}
 						}
-						if (binding.sealed === null) {
+						const sealed =
+							provisioning && registration?.status === "registering"
+								? (registration.provisioningSeal ?? null)
+								: binding.sealed
+						if (sealed === null) {
 							return unauthorized
 						}
-						const secret = yield* secrets.open(id, binding.sealed)
+						const secret = yield* secrets.open(id, sealed)
+						if (provisioning) {
+							if (
+								registration !== undefined &&
+								registration.status !== "registered" &&
+								!isPendingRegistration(registration, now)
+							) {
+								return unauthorized
+							}
+							const handshake = yield* Effect.promise(() =>
+								webhookHandshake(
+									source,
+									{ method: "POST", headers: signedHeaders, body: bytes },
+									secret,
+									{
+										nowMs: now,
+										...catalogWebhookTiming,
+									},
+								),
+							)
+							if (handshake !== null && "respond" in handshake && handshake.respond.body === "") {
+								const current = yield* loadBinding(id)
+								const checkedAt = yield* Clock.currentTimeMillis
+								const currentRegistration =
+									current?.type === "catalog_webhook" ? current.registration : undefined
+								if (
+									current?.type !== "catalog_webhook" ||
+									(currentRegistration?.status === "registering"
+										? currentRegistration.provisioningSeal
+										: current.sealed) !== sealed ||
+									currentRegistration?.attempt !== registration?.attempt ||
+									(currentRegistration !== undefined &&
+										currentRegistration.status !== "registered" &&
+										!isPendingRegistration(currentRegistration, checkedAt))
+								) {
+									return missing
+								}
+								return { ...response(handshake.respond.status, {}), empty: true as const }
+							}
+						}
 						if (binding.type === "catalog_webhook" && webhookPollEvent(source) !== null) {
 							if (registration?.status !== "registered") {
 								return unauthorized
@@ -1997,8 +2071,17 @@ const inboundObject = Effect.gen(function* () {
 						) {
 							return unauthorized
 						}
+						if (provisioning && registration?.status === "registering") {
+							return response(503, { error: "Registration is pending." })
+						}
 						const current = yield* loadBinding(id)
-						if (current?.type !== binding.type) {
+						if (
+							current?.type !== binding.type ||
+							(provisioning &&
+								(current.registration?.attempt !== registration?.attempt ||
+									(current.registration !== undefined &&
+										current.registration.status !== "registered")))
+						) {
 							return missing
 						}
 						const route = yield* loadRoute(id, current)

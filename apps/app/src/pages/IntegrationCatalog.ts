@@ -154,6 +154,7 @@ function setupAction(
 			(isSource(id) ||
 				capability.managedSetup === true ||
 				capability.manualSetup === true ||
+				capability.manualSetupWithProvisioning === true ||
 				capability.manualSetupWithHostTimestamp === true)) ||
 		(surface === "channel" && id === "discord")
 	) {

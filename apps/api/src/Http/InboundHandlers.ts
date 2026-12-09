@@ -16,7 +16,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { catalogWebhookTiming } from "../Incoming/CatalogWebhookPolicy.ts"
+import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
@@ -91,7 +91,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 									return yield* reject(400, "Choose a catalog source to pin an event or account.")
 								}
 							} else {
-								const setup = manualWebhookSetup(payload.catalog_source, catalogWebhookTiming)
+								const setup = manualWebhookSetup(payload.catalog_source, catalogWebhookSetupOptions)
 								const pollEvent = webhookPollEvent(payload.catalog_source)
 								if (
 									payload.event === undefined ||
@@ -387,8 +387,8 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						const hint = yield* RetryHint
 						hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
 					}
-					return reply.status === 204
-						? HttpServerResponse.empty({ status: 204 })
+					return reply.status === 204 || reply.empty === true
+						? HttpServerResponse.empty({ status: reply.status })
 						: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 				}),
 			),
