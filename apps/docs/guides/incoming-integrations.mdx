@@ -162,6 +162,30 @@ For WhatsApp, use the business phone number ID as `identity_id` and the sender�
 
 Checkfu verifies the business number with the Vault credential when you create the binding. A signed individual text message must match both the configured business number and recipient before it enters the Session. The reply uses the same signed conversation and the scoped Vault credential. WhatsApp accepts free-form replies in the customer-service window after an opted-in recipient messages the business. [Webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) · [Business-scoped IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) · [Customer-service window](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows)
 
+### Bind a shared comment thread
+
+Choose a catalog channel with a shared conversation check. Save a credential in a Checkfu Vault that can read the conversation and create comments there. Its destination scope must cover the catalog’s check and reply endpoints.
+
+Send the following JSON to `checkfu inbound-channels create` on standard input or to an authenticated `POST /v1/inbound_channels`. Keep the signing secret in the request body.
+
+```json
+{
+	"type": "github",
+	"agent_id": "YOUR_AGENT_ID",
+	"environment_id": "YOUR_ENVIRONMENT_ID",
+	"identity_id": "YOUR_REPOSITORY_NODE_ID",
+	"space": "YOUR_ISSUE_NODE_ID",
+	"credential": { "vault_id": "YOUR_VAULT_ID", "credential_id": "YOUR_CREDENTIAL_ID" },
+	"signing_secret": "YOUR_WEBHOOK_SIGNING_SECRET"
+}
+```
+
+For GitHub, use the repository’s global node ID as `identity_id` and the issue or pull request’s global node ID as `space`. Use a Vault credential scoped to `https://api.github.com/graphql` that can read the thread and add comments. Subscribe to issue comments on the repository webhook. [Global node IDs](https://docs.github.com/en/graphql/guides/using-global-node-ids) · [Issue comment events](https://docs.github.com/en/webhooks/webhook-events-and-payloads#issue_comment)
+
+For Linear, set `type` to `linear`, use the workspace organization ID as `identity_id`, and use the issue UUID as `space`. Use a personal API key scoped to `https://api.linear.app/graphql` with access to read the issue and create comments. Enable issue comment events on the workspace webhook. [API keys and permissions](https://linear.app/docs/api-and-webhooks) · [Webhook payloads and setup](https://linear.app/developers/webhooks)
+
+Set the vendor’s callback URL to your Checkfu API URL plus the returned `path`, and use the same signing secret in the vendor’s webhook settings. Checkfu checks the account and thread using the Vault credential. A retry of a signed comment joins the existing delivery, and comments from the checked reply author are ignored. Revoke the binding with `checkfu inbound-channels revoke --channel-id <id>`.
+
 ### Bind a custom signed conversation
 
 Create an inbound channel with `type: "custom"`. Set `identity_id` to the account your sender includes in the signed payload, and set `space` to the one private conversation the agent should receive. Use a Vault credential scoped to the HTTPS reply endpoint. The incoming signing secret is separate from the reply credential.
@@ -222,25 +246,25 @@ These counts reflect the Integrations package pinned by this Checkfu revision. T
 
 | Surface                   | Listed | Supported | Evidence                                             |
 | ------------------------- | -----: | --------: | ---------------------------------------------------- |
-| Ranked definitions        |    500 |       367 | 133 remaining                                        |
-| Curated services          |    360 |         — | Vendor sources in definitions                        |
+| Ranked definitions        |    500 |       500 | 0 remaining                                          |
+| Curated services          |    500 |         — | Vendor sources in definitions                        |
 | Model providers           |     12 |        12 |                                                      |
-| Curated MCP servers       |    138 |       138 |                                                      |
+| Curated MCP servers       |    160 |       160 |                                                      |
 | Indexed MCP servers       |   1494 |      1474 | Credential-free probes                               |
-| Vendor webhook sources    |    118 |        62 | Vendor SDK and documentation-based checks            |
+| Vendor webhook sources    |    122 |        65 | Vendor SDK and documentation-based checks            |
 | Standard Webhooks         |      1 |         1 | Reference implementation check                       |
-| Webhook subscriptions     |     43 |        18 | Request and response fixtures                        |
+| Webhook subscriptions     |     44 |        19 | Request and response fixtures                        |
 | Polling recipes           |     18 |        18 | Vendor response fixtures                             |
 | Polling services          |     10 |        10 | Distinct services with a recipe                      |
-| Services with an API base |    310 |       310 |                                                      |
-| Credential checks         |    298 |       298 | Request and response fixtures                        |
-| API actions               |    295 |       295 | Request builders                                     |
-| Linked OpenAPI documents  |     68 |        68 | Import metadata                                      |
-| Channels                  |      9 |         7 | Vendor SDK and message examples                      |
+| Services with an API base |    425 |       425 |                                                      |
+| Credential checks         |    415 |       415 | Request and response fixtures                        |
+| API actions               |    384 |       384 | Request builders                                     |
+| Linked OpenAPI documents  |     69 |        69 | Import metadata                                      |
+| Channels                  |     11 |         9 | Vendor SDK and message examples                      |
 | Guided custom surfaces    |      4 |         4 | Package forms for MCP, polls, channels, and webhooks |
 
 SDK checks cover agentmail, beehiiv, bigcommerce, brandfetch, clerk, github, linear, paddle, polar, resend, shopify, stripe.
-Documentation-based checks cover bitbucket, box, calendly, canny, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, gocardless, goto-webinar, grafana, granola, heroku, heygen, hibob, hugging-face, incidentio, intercom, lemonsqueezy, line, linq, loops, mindee, mux, pagerduty, photon, quickbooks, razorpay, render, slack, smartlead, square, tally, telegram, toggl-track, twilio, typeform, vercel, webflow, whatsapp, zendesk.
+Documentation-based checks cover bitbucket, box, calendly, canny, checkr, circleci, clickfunnels, customer-io, discourse, docusign, elevenlabs, exa, facebook-messenger, fathom, firecrawl, ghost, gitlab, gocardless, goto-webinar, grafana, granola, heroku, heygen, hibob, hugging-face, incidentio, intercom, lemonsqueezy, line, linq, loops, mindee, mux, pagerduty, photon, pusher, quickbooks, razorpay, render, slack, smartlead, square, squarespace, tally, telegram, telnyx, toggl-track, twilio, typeform, vercel, webflow, whatsapp, zendesk.
 Sources awaiting vendor evidence include notion.
 
 {/* catalog-coverage:end */}

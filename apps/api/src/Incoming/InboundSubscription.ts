@@ -1,9 +1,11 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import { readCheck } from "@checkfu/integrations/api"
 import {
 	readSubscription,
 	subscribeRequest,
+	subscriptionAccountRequest,
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
 import type { SubscriptionBinding, SubscriptionInput } from "@checkfu/integrations/subscriptions"
@@ -32,14 +34,18 @@ interface SubscriptionScope {
 	readonly credential: WorkspaceCredential
 }
 
+type SubscriptionSource = Parameters<typeof subscribeRequest>[0]
+
 interface SubscriptionVault {
 	readonly hasCredential: WorkspaceCredentialCheck
+	readonly authorization: (vault: string, credential: string) => Effect.Effect<string | null>
 	readonly send: (
 		vault: string,
 		credential: string,
 		request: ApiRequest,
 		callId: string,
 		limit: number,
+		authorization?: string,
 	) => Effect.Effect<Schema.Json>
 }
 
@@ -53,11 +59,16 @@ const convert = async (request: Request): Promise<ApiRequest> => ({
 	...(request.body === null ? {} : { body: await request.text() }),
 })
 
-export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVault) => {
+export const makeInboundSubscription = ({
+	hasCredential,
+	authorization,
+	send,
+}: SubscriptionVault) => {
 	const dispatch = Effect.fnUntraced(function* (
 		{ workspaceId, credential }: SubscriptionScope,
 		prepared: Request | null,
 		callId: string,
+		revision?: string,
 	) {
 		if (
 			prepared === null ||
@@ -69,7 +80,14 @@ export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVau
 		const request = yield* Effect.promise(() => convert(prepared))
 		const result = yield* harnessCall(
 			Effect.suspend(() =>
-				send(credential.vault_id, credential.credential_id, request, callId, MAX_RECEIPT_BYTES),
+				send(
+					credential.vault_id,
+					credential.credential_id,
+					request,
+					callId,
+					MAX_RECEIPT_BYTES,
+					revision,
+				),
 			),
 		).pipe(Effect.option)
 		if (Option.isNone(result)) {
@@ -79,9 +97,58 @@ export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVau
 		return answer?.ok === true && answer.status >= 200 && answer.status < 300 ? answer : uncertain
 	})
 
+	const activeAuthorization = Effect.fnUntraced(function* ({
+		workspaceId,
+		credential,
+	}: SubscriptionScope) {
+		if (!(yield* hasCredential(workspaceId, credential))) {
+			return null
+		}
+		return yield* harnessCall(
+			Effect.suspend(() => authorization(credential.vault_id, credential.credential_id)),
+		).pipe(Effect.orElseSucceed(() => null))
+	})
+
+	const checkAccount = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		source: SubscriptionSource,
+		input: Pick<SubscriptionInput, "inputs" | "settings">,
+		callId: string,
+		expectedRevision?: string,
+	) {
+		const preflight = yield* Effect.try({
+			try: () => subscriptionAccountRequest(source, input),
+			catch: () => refused,
+		}).pipe(Effect.option)
+		if (Option.isNone(preflight)) {
+			return refused
+		}
+		if (preflight.value === null) {
+			return { status: "unscoped" } as const
+		}
+		const revision = expectedRevision ?? (yield* activeAuthorization(scope))
+		if (revision === null) {
+			return refused
+		}
+		const { request, expectedAccount } = preflight.value
+		const answer = yield* dispatch(scope, request, `${callId}:account`, revision)
+		if (!("ok" in answer)) {
+			return refused
+		}
+		const receipt = yield* Effect.promise(() =>
+			readCheck(
+				source,
+				new Response(answer.body === "" ? null : answer.body, { status: answer.status }),
+			).catch(() => null),
+		)
+		return receipt?.ok === true && receipt.account === expectedAccount
+			? ({ status: "verified", account: expectedAccount, revision } as const)
+			: refused
+	})
+
 	const register = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
-		source: string,
+		source: SubscriptionSource,
 		input: SubscriptionInput,
 		callId: string,
 	) {
@@ -89,14 +156,24 @@ export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVau
 		if (url === null) {
 			return refused
 		}
+		const checked = yield* checkAccount(scope, source, input, callId)
+		if (checked.status === "refused") {
+			return refused
+		}
+		const account = checked.status === "verified" ? checked.account : undefined
 		const prepared = yield* Effect.try({
-			try: () => subscribeRequest(source, { ...input, url }),
+			try: () => subscribeRequest(source, { ...input, url }, account),
 			catch: () => refused,
 		}).pipe(Effect.option)
 		if (Option.isNone(prepared)) {
 			return refused
 		}
-		const answer = yield* dispatch(scope, prepared.value.request, callId)
+		const revision =
+			checked.status === "verified" ? checked.revision : yield* activeAuthorization(scope)
+		if (revision === null) {
+			return refused
+		}
+		const answer = yield* dispatch(scope, prepared.value.request, callId, revision)
 		if (!("ok" in answer)) {
 			return answer
 		}
@@ -104,13 +181,17 @@ export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVau
 			readSubscription(
 				source,
 				new Response(answer.body, { headers: { "content-type": "application/json" } }),
-				input.nowMs === undefined ? undefined : { nowMs: input.nowMs },
+				{
+					...(input.nowMs === undefined ? {} : { nowMs: input.nowMs }),
+					...(account === undefined ? {} : { verifiedAccount: account }),
+				},
 			).catch(() => null),
 		)
 		return receipt === null
 			? uncertain
 			: {
 					status: "registered" as const,
+					authorization: revision,
 					id: receipt.id,
 					secret: receipt.secret === null ? null : Redacted.make(receipt.secret),
 					expiresAt: receipt.expiresAt,
@@ -119,15 +200,30 @@ export const makeInboundSubscription = ({ hasCredential, send }: SubscriptionVau
 
 	const remove = Effect.fnUntraced(function* (
 		scope: SubscriptionScope,
-		source: string,
+		source: SubscriptionSource,
 		binding: SubscriptionBinding,
 		callId: string,
+		expectedRevision?: string,
 	) {
 		const prepared = yield* Effect.try({
 			try: () => unsubscribeRequest(source, binding),
 			catch: () => refused,
 		}).pipe(Effect.option)
-		const answer = yield* dispatch(scope, Option.getOrNull(prepared), callId)
+		if (Option.isNone(prepared)) {
+			return refused
+		}
+		if (
+			expectedRevision !== undefined &&
+			(yield* activeAuthorization(scope)) !== expectedRevision
+		) {
+			return refused
+		}
+		const checked = yield* checkAccount(scope, source, binding, callId, expectedRevision)
+		if (checked.status === "refused") {
+			return refused
+		}
+		const revision = checked.status === "verified" ? checked.revision : expectedRevision
+		const answer = yield* dispatch(scope, prepared.value, callId, revision)
 		return "ok" in answer ? ({ status: "removed" } as const) : answer
 	})
 
@@ -158,8 +254,9 @@ export const InboundSubscriptionLive = Layer.effect(
 			origin: url.origin,
 			operations: makeInboundSubscription({
 				hasCredential: yield* makeWorkspaceCredentialCheck,
-				send: (vault, id, request, callId, limit) =>
-					harness.apiCall(vault, id, request, callId, undefined, limit),
+				authorization: (vault, id) => harness.toolAuthorization(vault, id),
+				send: (vault, id, request, callId, limit, revision) =>
+					harness.apiCall(vault, id, request, callId, revision, limit),
 			}),
 		}
 	}),

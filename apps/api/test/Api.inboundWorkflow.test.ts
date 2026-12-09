@@ -99,6 +99,7 @@ it(
 									open: (_, value) => Effect.succeed(value),
 								}),
 								Layer.succeed(InboundChannelVault, {
+									checkShared: () => Effect.die("Unexpected shared conversation check."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
 									checkPrivate: (_, __, { identity, space }) =>
@@ -462,11 +463,14 @@ it(
 			const startedBeforeRevoke = yield* Deferred.make<void>()
 			const sent: Array<{ readonly method: string; readonly url: string; readonly body?: string }> =
 				[]
+			let authorization = "fixture-registration-v1"
 			const operations = makeInboundSubscription({
 				hasCredential: (_, credential) =>
 					Effect.succeed(credential.credential_id === "vcrd_111111111111111111111111"),
-				send: (_, _id, request) =>
+				authorization: () => Effect.sync(() => authorization),
+				send: (_, _id, request, __, ___, revision) =>
 					Effect.gen(function* () {
+						expect(revision).toBe(authorization)
 						sent.push(request)
 						if (request.method === "DELETE") {
 							return { ok: true, status: 204, body: "", content_type: null, location: null }
@@ -834,6 +838,28 @@ it(
 			})
 			expect(sent).toHaveLength(7)
 
+			const rotated = yield* create<{ readonly id: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"rotated-registration",
+			)
+			const rotatedPath = `/v1/inbound_bindings/${rotated.id}`
+			const beforeRotation = yield* request(
+				"POST",
+				rotatedPath + "/subscription",
+				typeformRegistration,
+			)
+			expect(beforeRotation).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			expect(JSON.stringify(beforeRotation.body)).not.toContain(authorization)
+			expect(sent).toHaveLength(8)
+			authorization = "fixture-registration-v2"
+			expect(yield* request("DELETE", rotatedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			expect(yield* request("GET", rotatedPath)).toMatchObject({ status: 404 })
+			expect(sent).toHaveLength(8)
+
 			const options = {
 				signature_header: "X-Fixture-HMAC",
 				signature_prefix: "sha256=",
@@ -1076,6 +1102,7 @@ it(
 							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
 						}),
 						Layer.succeed(InboundChannelVault, {
+							checkShared: () => Effect.die("Unexpected shared conversation check."),
 							check: () =>
 								Effect.sync(() => {
 									credentialChecks += 1

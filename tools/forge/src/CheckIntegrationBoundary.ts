@@ -14,8 +14,9 @@ import { listSourceFilesUnder, REPO_ROOT } from "./CheckDirectives.ts"
 
 const sourceTree = /^(?:apps|packages)\/[^/]+\/src\//u
 const standaloneHost = /^[\da-z-]+(?:\.[\da-z-]+)+$/iu
+const sdkApi = "packages/sdk/src/Api.ts"
 const catalogChannelHosts =
-	/^(?:apps\/api\/src\/(?:Incoming\/[^/]+|Connection\/VaultChannelFile|Http\/InboundHandlers)|packages\/sdk\/src\/Api)\.ts$/u
+	/^(?:apps\/api\/src\/(?:Incoming\/(?:CatalogChannels|InboundChannel[^/]*)|Connection\/VaultChannelFile|Http\/InboundHandlers)|packages\/sdk\/src\/Api)\.ts$/u
 const catalogChannelIds = new Set(
 	Object.entries(channels).flatMap(([id, entry]) =>
 		entry.channel.protocol === "catalog" ? [id] : [],
@@ -73,7 +74,7 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 const webhookNames = new Set(allWebhookHeaders.map((header) => header.toLowerCase()))
 const standardHeaders = webhookHeaders("webhook")
 
-// Judgments uses its own model transport and the CLI reads Checkfu's own release metadata.
+// Judgment transport and Checkfu distribution or environment setup own these endpoints.
 const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
 	[
 		"apps/api/src/Judgment/CloudflareDecision.ts",
@@ -85,8 +86,10 @@ const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
 		[
 			"https://api.github.com/repos/checkfu/checkfu/releases/",
 			"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main?request=",
+			"https://registry.npmjs.org/@oven/",
 		],
 	],
+	["packages/authoring/src/EnvironmentSetup.ts", ["registry.npmjs.org"]],
 ])
 const firstPartyProtocolFiles = new Set([
 	"apps/api/src/Webhooks/WebhookSigning.ts",
@@ -110,6 +113,9 @@ export function integrationLiteralViolations(
 	const cliFlags = new Set<number>()
 	// The parsed proof tag can share a word with a raw catalog header.
 	const proofTags = new Set<number>()
+	// These wire tags select retained webhook schemas, even when their IDs also name channels.
+	const webhookTags = new Set<number>()
+	let webhookSchema: Node | null = null
 	const markSignatureProof = (reference: Node, literal: Node) => {
 		const property =
 			reference.type === "MemberExpression" && !reference.computed ? reference.property : reference
@@ -127,7 +133,9 @@ export function integrationLiteralViolations(
 		const forbidden =
 			hosts.has(host) ||
 			(webhookNames.has(value.toLowerCase()) && !proofTags.has(start)) ||
-			(catalogChannelHosts.test(file) && catalogChannelIds.has(value.toLowerCase()))
+			(catalogChannelHosts.test(file) &&
+				catalogChannelIds.has(value.toLowerCase()) &&
+				!webhookTags.has(start))
 		if (forbidden && !cliFlags.has(start) && !allowed.delete(value)) {
 			const line = source.slice(0, start).split("\n").length
 			violations.push(
@@ -143,11 +151,43 @@ export function integrationLiteralViolations(
 			}
 		},
 		VariableDeclarator(node) {
+			if (
+				file === sdkApi &&
+				node.id.type === "Identifier" &&
+				node.id.name === "InboundBindingInput"
+			) {
+				webhookSchema = node.init ?? null
+			}
 			if (node.init?.type === "ConditionalExpression") {
 				markSignatureProof(node.id, node.init.alternate)
 			}
 		},
 		Property(node) {
+			if (
+				webhookSchema !== null &&
+				node.start >= webhookSchema.start &&
+				node.end <= webhookSchema.end &&
+				node.key.type === "Identifier" &&
+				node.key.name === "type" &&
+				node.value.type === "CallExpression"
+			) {
+				const {
+					callee,
+					arguments: [tag],
+				} = node.value
+				if (
+					callee.type === "MemberExpression" &&
+					!callee.computed &&
+					callee.object.type === "Identifier" &&
+					callee.object.name === "Schema" &&
+					callee.property.type === "Identifier" &&
+					callee.property.name === "Literal" &&
+					tag?.type === "Literal" &&
+					typeof tag.value === "string"
+				) {
+					webhookTags.add(tag.start)
+				}
+			}
 			if (
 				file === cliCommands &&
 				node.key.type === "Identifier" &&

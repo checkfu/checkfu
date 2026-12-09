@@ -4272,10 +4272,34 @@ it.each(["parent cancellation", "node timeout"] as const)(
 	},
 )
 
-it("interrupts the active agent turn when its workflow is cancelled", { timeout: 25_000 }, () => {
+it("cancels the delegated turn despite a stale Session checkpoint", { timeout: 25_000 }, () => {
 	const entered = Promise.withResolvers<void>()
 	const interrupted = Promise.withResolvers<void>()
 	const prompts: Array<string> = []
+	const platform = InMemory.make({ now: () => Date.parse(NOW) })
+	let staleSession: string | undefined
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (runtime) => ({
+			...runtime,
+			model: (model) =>
+				Effect.map(runtime.model(model), (host) => ({
+					...host,
+					view: (view, kit) =>
+						Effect.map(host.view(view, kit), (store) =>
+							view === SessionView
+								? {
+										...store,
+										read: (key) =>
+											Effect.map(store.read(key), (snapshot) =>
+												key === staleSession ? { ...snapshot, checkpoints: {} } : snapshot,
+											),
+									}
+								: store,
+						),
+				})),
+		})),
+	).pipe(Layer.provideMerge(platform.layer))
 	return run(
 		(apiFetch) =>
 			Effect.gen(function* () {
@@ -4305,15 +4329,15 @@ it("interrupts the active agent turn when its workflow is cancelled", { timeout:
 					})).status,
 				).toBe(200)
 				const path = `/v1/automation_runs/${queued.body.id}`
+				staleSession = sessionId
 				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(200)
-				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
-					status: "cancelled",
-					steps: [],
-				})
 				const stopped = yield* Effect.promise(() => interrupted.promise).pipe(
 					Effect.timeoutOption("2 seconds"),
 				)
 				expect(Option.isSome(stopped)).toBe(true)
+				staleSession = undefined
+				const settled = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
+				expect(settled.body).toMatchObject({ status: "cancelled", steps: [] })
 				const session = yield* waitForSession(
 					apiFetch,
 					sessionId,
@@ -4322,7 +4346,7 @@ it("interrupts the active agent turn when its workflow is cancelled", { timeout:
 				expect(session).toMatchObject({ automation_run: { run_id: queued.body.id }, turn: 2 })
 				expect(prompts).toEqual(["Hold this workflow turn.", "Independent follow-up."])
 			}),
-		undefined,
+		{ ...platform, layer },
 		undefined,
 		undefined,
 		undefined,

@@ -1,7 +1,9 @@
 import type { EnvironmentNetworking, EnvironmentPackages } from "@checkfu/sdk/Schemas"
 
+const npmRegistryHost = "registry.npmjs.org"
+
 export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
-	"registry.npmjs.org",
+	npmRegistryHost,
 	"registry.yarnpkg.com",
 	"pypi.org",
 	"files.pythonhosted.org",
@@ -20,7 +22,7 @@ export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
 export const SETUP_REGISTRY_HOSTS: Readonly<Record<"apt" | "npm" | "pip", ReadonlyArray<string>>> =
 	{
 		apt: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "deb.debian.org"),
-		npm: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "registry.npmjs.org"),
+		npm: [npmRegistryHost],
 		pip: PACKAGE_REGISTRY_HOSTS.filter(
 			(host) => host === "pypi.org" || host === "files.pythonhosted.org",
 		),

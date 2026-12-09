@@ -1,5 +1,6 @@
 import {
 	subscribeRequest,
+	subscriptionAccountRequest,
 	subscriptionEvent,
 	subscriptionSetup,
 	unsubscribeRequest,
@@ -104,14 +105,22 @@ const preparedFor = (
 		settings,
 	}
 	try {
-		const { request } = subscribeRequest(source, {
-			...values,
-			url: receiver,
-			events: event === "" ? [] : [event],
-			...(setup.secret === "supplied" ? { secret: "setup-preview" } : {}),
-		})
+		const preflight = subscriptionAccountRequest(source, values)
+		// This preview only derives destinations. The Vault verifies the account before dispatch.
+		const { request } = subscribeRequest(
+			source,
+			{
+				...values,
+				url: receiver,
+				events: event === "" ? [] : [event],
+				...(setup.secret === "supplied" ? { secret: "setup-preview" } : {}),
+			},
+			preflight?.expectedAccount,
+		)
 		const removal = unsubscribeRequest(source, { ...values, id: "setup-preview" })
-		return removal === null ? null : { create: request.url, remove: removal.url }
+		return removal === null
+			? null
+			: [request.url, removal.url, ...(preflight === null ? [] : [preflight.request.url])]
 	} catch {
 		return null
 	}
@@ -132,8 +141,7 @@ const matchingCredentials = (
 				custody !== "held" ||
 				oauth ||
 				environmentVariable !== undefined ||
-				!matchesBinding(scope, prepared.create) ||
-				!matchesBinding(scope, prepared.remove)
+				!prepared.every((destination) => matchesBinding(scope, destination))
 			) {
 				return false
 			}

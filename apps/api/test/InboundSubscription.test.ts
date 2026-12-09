@@ -2,6 +2,11 @@ import { describe, expect, it } from "@effect/vitest"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import { defineService } from "@checkfu/integrations/validate"
+import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
+import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
+import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { makeInboundSubscription } from "../src/Incoming/InboundSubscription.ts"
 
@@ -47,6 +52,7 @@ const outlet = ({
 					credential.vault_id === scope.credential.vault_id &&
 					credential.credential_id === scope.credential.credential_id,
 			),
+		authorization: () => Effect.succeed("fixture-authorization-revision"),
 		send: (_, credential, request, __, limit) =>
 			Effect.promise(() => vault(credential, request, undefined, undefined, limit)),
 	})
@@ -60,6 +66,7 @@ describe("catalog webhook subscription dispatch", () => {
 			const installed = yield* operations.register(scope, "github", input, "create-hook")
 			expect(installed).toEqual({
 				status: "registered",
+				authorization: "fixture-authorization-revision",
 				id: "9842",
 				expiresAt: null,
 				secret: null,
@@ -174,4 +181,193 @@ describe("catalog webhook subscription dispatch", () => {
 			expect(oversized.sent).toHaveLength(1)
 		}),
 	)
+})
+
+const accountOrigin = "https://events.example.test"
+const accountSource = defineService({
+	format: 1,
+	id: "tenant-hooks",
+	name: "Tenant Hooks",
+	surfaces: { webhook: { setup: "import" } },
+	reference: {
+		domain: "events.example.test",
+		categories: ["communications"],
+		sources: {},
+		credentials: {
+			api_key: {
+				type: "secret",
+				label: "API key",
+				fields: [{ id: "token", label: "Token", secret: true }],
+			},
+		},
+		surfaces: {
+			api: {
+				type: "actions",
+				base_url: accountOrigin,
+				accepts: [
+					{ credential: "api_key", send: { header: "Authorization", value: "Bearer {token}" } },
+				],
+				check: { request: "GET /identity", account: "{tenant}" },
+			},
+			events: {
+				verify: {
+					type: "hmac_sha256",
+					encoding: "hex",
+					header: "X-Test-Signature",
+					header_format: "{signature}",
+					signed_content: "{body}",
+				},
+				event_account: "{body.tenant}",
+				event_type: "{body.event}",
+				types: [{ type: "change" }],
+				subscribe: {
+					credential: "api_key",
+					request: "POST /hooks",
+					account_check: true,
+					account_input: "tenant",
+					response_account: "tenant",
+					inputs: [{ id: "tenant", label: "Tenant" }],
+					body: { url: "{events_url}", events: "{types}" },
+					id: "{id}",
+					secret: { from_response: "{secret}" },
+					unsubscribe: "DELETE /hooks/{subscription_id}",
+				},
+			},
+		},
+	},
+})
+const accountInput = { url: callback, inputs: { tenant: "tenant-a" }, events: ["change"] }
+
+type Fault =
+	| "wrong account"
+	| "rotate before write"
+	| "replace before delete"
+	| "revoke before write"
+	| "wrong create receipt"
+const withAccount = Effect.fnUntraced(function* (fault?: Fault) {
+	const db = yield* Effect.acquireRelease(Effect.sync(makeCustodyDatabase), (db) =>
+		Effect.sync(db.close),
+	)
+	const custody = makeSecretCustody(db.sql, {
+		replaced: (id) => grants.replaced(id),
+		erased: (id) => grants.erased(id),
+		sealed: () => grants.sealed(),
+	})
+	const grants = makeOAuthGrantStore(db.sql, custody)
+	const credential = scope.credential.credential_id
+	const auth = {
+		type: "static_secret",
+		scope: { match: "prefix", targets: [accountOrigin] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	} satisfies CredentialAuth
+	custody.put(credential, { auth, token: "fixture-first" }, "create")
+	const sent: Array<Request> = []
+	const upstream: typeof fetch = async (input) => {
+		const request = new Request(input)
+		sent.push(request)
+		if (request.method === "GET") {
+			return Response.json({ tenant: fault === "wrong account" ? "tenant-b" : "tenant-a" })
+		}
+		if (request.method === "DELETE") {
+			return new Response(null, { status: 204 })
+		}
+		return Response.json(
+			{
+				id: "hook-1",
+				secret: "fixture-signing-secret",
+				tenant: fault === "wrong create receipt" ? "tenant-b" : "tenant-a",
+			},
+			{ status: 201 },
+		)
+	}
+	const resolver = makeOAuthCredentials(custody, grants, {
+		fetch: upstream,
+		now: Date.now,
+		live: async () => !custody.ended(credential),
+		retain: () => {},
+	})
+	const vault = makeVaultApi(custody, upstream, resolver.resolve)
+	const operations = makeInboundSubscription({
+		hasCredential: () => Effect.succeed(!custody.ended(credential)),
+		authorization: (_, id) => Effect.sync(() => resolver.authorization(id)),
+		send: (_, id, request, __, limit, revision) =>
+			Effect.promise(() => {
+				if (
+					(fault === "rotate before write" && request.method === "POST") ||
+					(fault === "replace before delete" && request.method === "DELETE")
+				) {
+					custody.put(credential, { auth, token: "fixture-replacement" }, "replace")
+				} else if (fault === "revoke before write" && request.method === "POST") {
+					custody.erase(credential)
+				}
+				return vault(id, request, undefined, revision, limit)
+			}),
+	})
+	return {
+		operations,
+		sent,
+		rotate: () => custody.put(credential, { auth, token: "fixture-replacement" }, "replace"),
+	}
+})
+
+describe("credential-selected subscription accounts", () => {
+	it.effect("refuses cleanup with a new credential revision even for the same account", () =>
+		Effect.gen(function* () {
+			const { operations, sent, rotate } = yield* withAccount()
+			const installed = yield* operations.register(scope, accountSource, accountInput, "create")
+			if (installed.status !== "registered") {
+				throw new Error("Expected a registered subscription")
+			}
+			rotate()
+			const cleanup = yield* operations.remove(
+				scope,
+				accountSource,
+				{ id: installed.id, inputs: accountInput.inputs },
+				"remove",
+				installed.authorization,
+			)
+			expect(cleanup).toEqual({ status: "refused" })
+			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST"])
+		}).pipe(Effect.scoped),
+	)
+
+	for (const fault of [undefined, "replace before delete"] as const) {
+		it.effect(fault === undefined ? "creates and deletes with the checked account" : fault, () =>
+			Effect.gen(function* () {
+				const { operations, sent } = yield* withAccount(fault)
+				const installed = yield* operations.register(scope, accountSource, accountInput, "create")
+				expect(installed).toMatchObject({ status: "registered", id: "hook-1" })
+				const cleanup = yield* operations.remove(
+					scope,
+					accountSource,
+					{ id: "hook-1", inputs: accountInput.inputs },
+					"remove",
+				)
+				expect(cleanup).toEqual({ status: fault === undefined ? "removed" : "uncertain" })
+				expect(sent.map(({ method }) => method)).toEqual(
+					fault === undefined ? ["GET", "POST", "GET", "DELETE"] : ["GET", "POST", "GET"],
+				)
+				for (const request of sent) {
+					expect(request.headers.get("authorization")).toBe("Bearer fixture-first")
+					expect(request.redirect).toBe("manual")
+				}
+			}).pipe(Effect.scoped),
+		)
+	}
+	for (const { fault, status, methods } of [
+		{ fault: "wrong account", status: "refused", methods: ["GET"] },
+		{ fault: "rotate before write", status: "uncertain", methods: ["GET"] },
+		{ fault: "revoke before write", status: "uncertain", methods: ["GET"] },
+		{ fault: "wrong create receipt", status: "uncertain", methods: ["GET", "POST"] },
+	] as const) {
+		it.effect(fault, () =>
+			Effect.gen(function* () {
+				const { operations, sent } = yield* withAccount(fault)
+				expect(yield* operations.register(scope, accountSource, accountInput, "create")).toEqual({
+					status,
+				})
+				expect(sent.map(({ method }) => method)).toEqual(methods)
+			}).pipe(Effect.scoped),
+		)
+	}
 })
