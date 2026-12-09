@@ -1,3 +1,4 @@
+import { ConsistencyTimeout } from "@alchemy.run/domain"
 import type { SessionId } from "@checkfu/sdk/Schemas"
 import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Duration from "effect/Duration"
@@ -47,14 +48,14 @@ const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
 })
 
 // A projection can still be catching up after the run's actions have committed.
-const runProgressRetrySchedule = Schedule.spaced("30 seconds")
-const retryRunProgress = Activity.retry({ schedule: runProgressRetrySchedule })
+const projectionRetrySchedule = Schedule.spaced("30 seconds")
+const retryProjectionLag = Activity.retry({ schedule: projectionRetrySchedule })
 
 export const readInlineWorkflowPrefix = <A, R>(
 	read: Effect.Effect<A, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	read.pipe(
-		Activity.retry({ name: "read-inline-workflow-prefix", schedule: runProgressRetrySchedule }),
+		Activity.retry({ name: "read-inline-workflow-prefix", schedule: projectionRetrySchedule }),
 		// Parking the read lets cancellation wake it before the next retry.
 		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
 		Effect.orDie,
@@ -146,10 +147,10 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	startStep: { name: "start-step", success: AutomationStepStart },
 	reserveSteps: { name: "reserve-steps", success: Schema.Boolean },
 	finishStep: { name: "finish-step", success: AutomationRunStep, error: RunProgressWaitTimeout },
-	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
+	interruptAgent: { name: "interrupt-agent", success: Schema.Void, error: ConsistencyTimeout },
 	stopChild: { name: "stop-child", success: Schema.Void },
 	releaseChild: { name: "release-child", success: Schema.Void },
-	stopDelegation: { name: "stop-delegation", success: Schema.Void },
+	stopDelegation: { name: "stop-delegation", success: Schema.Void, error: ConsistencyTimeout },
 	recordResult: {
 		name: "record-run-result",
 		success: Schema.Void,
@@ -171,7 +172,7 @@ export const recordRunResult = <R>(
 	execute: Effect.Effect<void, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute }).pipe(
-		retryRunProgress,
+		retryProjectionLag,
 		Effect.orDie,
 	)
 
@@ -238,7 +239,7 @@ export const finishRunStep = <R>(
 		...AUTOMATION_RUN_ACTIVITIES.finishStep,
 		name: `finish-step/${position}`,
 		execute,
-	}).pipe(retryRunProgress, Effect.orDie)
+	}).pipe(retryProjectionLag, Effect.orDie)
 
 export const automationChildSignal = (node: string) =>
 	DurableDeferred.make(`child-completion/${node}`, { success: AutomationChildOutcome })
@@ -268,8 +269,12 @@ export const releaseWorkflowChild = <R>(node: string, execute: Effect.Effect<voi
 		execute,
 	})
 
-export const stopWorkflowDelegation = <R>(execute: Effect.Effect<void, never, R>) =>
-	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopDelegation, execute })
+export const stopWorkflowDelegation = <R>(execute: Effect.Effect<void, ConsistencyTimeout, R>) =>
+	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.stopDelegation, execute }).pipe(
+		retryProjectionLag,
+		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
+		Effect.orDie,
+	)
 
 export const executeWorkflowCode = <R>(
 	node: string,
@@ -394,12 +399,19 @@ export const startWorkflowAgent = <R>(
 	execute: Effect.Effect<typeof AgentOpening.Type, never, R>,
 ) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openAgent, name: `open-agent/${node}`, execute })
 
-export const interruptWorkflowAgent = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
+export const interruptWorkflowAgent = <R>(
+	node: string,
+	execute: Effect.Effect<void, ConsistencyTimeout, R>,
+) =>
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.interruptAgent,
 		name: `interrupt-agent/${node}`,
 		execute,
-	})
+	}).pipe(
+		retryProjectionLag,
+		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
+		Effect.orDie,
+	)
 
 export const openRunWait = <R>(node: string, execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.openWait, name: `open-wait/${node}`, execute })

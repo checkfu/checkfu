@@ -177,6 +177,7 @@ type Registration = {
 			readonly id: string
 			readonly expiresAt: string | null
 			readonly receiverUrl: string
+			readonly authorization?: string
 	  }
 )
 
@@ -1133,6 +1134,7 @@ const inboundObject = Effect.gen(function* () {
 										attempt,
 										startedAt,
 										id: registeredId,
+										authorization: result.authorization,
 										expiresAt: result.expiresAt,
 										receiverUrl,
 									}
@@ -1147,12 +1149,13 @@ const inboundObject = Effect.gen(function* () {
 						return yield* summarize(id, saved)
 					}),
 				)
-				if (settled === null && registeredId !== null) {
+				if (settled === null && result.status === "registered" && registeredId !== null) {
 					const cleanup = yield* subscription.operations.remove(
 						scope,
 						source,
 						{ ...config, id: registeredId },
 						`inbound:${id}:discard`,
+						result.authorization,
 					)
 					yield* storage.put(cleanupKey(id), cleanup.status === "removed" ? "removed" : "uncertain")
 				}
@@ -1207,6 +1210,7 @@ const inboundObject = Effect.gen(function* () {
 						disabled.source,
 						{ ...config, id: registration.id },
 						`inbound:${id}:remove`,
+						registration.authorization,
 					)
 					if (removed.status === "removed") {
 						yield* storage.put(cleanupKey(id), "removed")
