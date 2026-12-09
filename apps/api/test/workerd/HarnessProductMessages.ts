@@ -505,6 +505,9 @@ const unwrapJsonString = (text: string): string => {
 	}
 }
 
+const normalizeLiveToolResult = (text: string): string =>
+	unwrapJsonString(text).replace(/^Created At: [^\n]*\nCompleted At: [^\n]*\n/u, "")
+
 const isSyntheticToolAttachment = (text: string): boolean =>
 	text.trimStart().startsWith("Results from completed Checkfu tool call ")
 
@@ -518,7 +521,7 @@ const liveToolResultsById = (messages: ReadonlyArray<Schema.JsonObject>) =>
 			if (typeof id !== "string" || id.startsWith(discoveryPrefix) || id.startsWith("schema-")) {
 				return []
 			}
-			return [[id, unwrapJsonString(modelResultText(message["content"]))] as const]
+			return [[id, normalizeLiveToolResult(modelResultText(message["content"]))] as const]
 		}),
 	)
 
@@ -590,7 +593,9 @@ export const readVendorRequest = (body: string) => {
 					declaredTools,
 					toolNames,
 					liveResults: messages.flatMap((entry) =>
-						entry["role"] === "tool" ? [unwrapJsonString(modelResultText(entry["content"]))] : [],
+						entry["role"] === "tool"
+							? [normalizeLiveToolResult(modelResultText(entry["content"]))]
+							: [],
 					),
 					liveById: liveToolResultsById(messages),
 					grok: toolNames.includes("CallMcpTool"),
@@ -620,7 +625,9 @@ export const readVendorRequest = (body: string) => {
 			declaredTools,
 			toolNames,
 			liveResults: messages.flatMap((entry) =>
-				entry["role"] === "tool" ? [unwrapJsonString(modelResultText(entry["content"]))] : [],
+				entry["role"] === "tool"
+					? [normalizeLiveToolResult(modelResultText(entry["content"]))]
+					: [],
 			),
 			liveById: liveToolResultsById(messages),
 			grok: toolNames.includes("CallMcpTool"),
