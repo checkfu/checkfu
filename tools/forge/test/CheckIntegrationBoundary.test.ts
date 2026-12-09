@@ -1,3 +1,5 @@
+import { catalog } from "@checkfu/integrations/catalog"
+import { activationChallengeHeaders } from "@checkfu/integrations/subscriptions"
 import { expect, it } from "vitest"
 import {
 	checkIntegrationBoundary,
@@ -42,6 +44,13 @@ it("allows only the existing first-party endpoint occurrences", () => {
 			new Set(["openrouter.ai"]),
 		),
 	).toHaveLength(2)
+})
+
+it("keeps declared activation challenge headers out of application source", () => {
+	const header = catalog.flatMap(({ id }) => activationChallengeHeaders(id)).at(0)
+	expect(header).toBeDefined()
+	const source = `const challengeHeader = ${JSON.stringify(header)}`
+	expect(integrationLiteralViolations("apps/api/src/Example.ts", source, new Set())).toHaveLength(1)
 })
 
 it("keeps catalog channel IDs out of generic channel admission", () => {
