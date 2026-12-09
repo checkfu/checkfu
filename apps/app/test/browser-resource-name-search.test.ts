@@ -98,7 +98,8 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(
 									`Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`,
 								)
-							const resourceLink = (kind: string, id: string) => `main a[href="/${kind}/${id}"]`
+							const resourceLink = (kind: string, id: string) =>
+								`main a[href="/${kind}/${id}"], main a[href^="/${kind}/${id}?"]`
 							const activeLink = resourceLink("environments", active.id)
 							const archivedLink = resourceLink("environments", archived.id)
 							const form = 'main form[role="search"]'
