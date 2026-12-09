@@ -46,7 +46,16 @@ const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
 })
 
 // A projection can still be catching up after the run's actions have committed.
-const retryRunProgress = Activity.retry({ schedule: Schedule.spaced("30 seconds") })
+const runProgressRetrySchedule = Schedule.spaced("30 seconds")
+const retryRunProgress = Activity.retry({ schedule: runProgressRetrySchedule })
+
+export const readInlineWorkflowPrefix = <A, R>(
+	read: Effect.Effect<A, typeof RunProgressWaitTimeout.Type, R>,
+) =>
+	read.pipe(
+		Activity.retry({ name: "read-inline-workflow-prefix", schedule: runProgressRetrySchedule }),
+		Effect.orDie,
+	)
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
