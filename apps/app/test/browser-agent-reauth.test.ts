@@ -44,7 +44,22 @@ it.skipIf(!required && !chrome)(
 						})
 						const path = `/agents/${agent.id}`
 						const draft = "Include the closing time in the first sentence."
-						await withDashboard(apiFetch, (origin) =>
+						const refresh = Promise.withResolvers<void>()
+						let holdRefresh = false
+						let refreshStarted = false
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							if (
+								holdRefresh &&
+								request.method === "GET" &&
+								new URL(request.url).pathname === `/v1${path}`
+							) {
+								refreshStarted = true
+								await refresh.promise
+							}
+							return apiFetch(request)
+						}
+						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
 								const { click, fill } = connectionControls(browser)
@@ -140,13 +155,23 @@ it.skipIf(!required && !chrome)(
 								expect(await until(instructions, "the Agent editor after discarding")).toBe(system)
 								const saved = "List opening hours first."
 								await fill("#agent-system", saved)
-								await click("Save new version")
-								await editFocused()
-								expect(await owner.agents.retrieve(agent.id)).toMatchObject({
-									version: agent.version + 1,
-									system: saved,
-								})
-								await edit()
+								holdRefresh = true
+								try {
+									await click("Save new version")
+									await editFocused()
+									await until(async () => refreshStarted, "the held post-save Agent read")
+									expect(await owner.agents.retrieve(agent.id)).toMatchObject({
+										version: agent.version + 1,
+										system: saved,
+									})
+									await edit()
+									expect(
+										await until(instructions, "the saved Agent revision in the reopened editor"),
+									).toBe(saved)
+								} finally {
+									holdRefresh = false
+									refresh.resolve()
+								}
 								await fill("#agent-system", draft)
 								await click("Save and test")
 								await at("/sessions/new")

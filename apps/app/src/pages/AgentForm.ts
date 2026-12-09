@@ -119,7 +119,7 @@ const Message = UiSchema.TaggedEnum({
 	Cancel: {},
 	Rebase: {},
 	CheckLatest: {},
-	Saved: { id: Schema.String, version: Schema.Finite },
+	Saved: { id: Schema.String, version: Schema.Finite, committed: Schema.optionalKey(Agent) },
 	Failed: {
 		error: Schema.String,
 		stale: Schema.Boolean,
@@ -226,6 +226,10 @@ class WriteAgent extends Command.Service<WriteAgent>()("dashboard/WriteAgent", {
 		scope: Schema.NullOr(Schema.String),
 	},
 	success: Message,
+	writes: (result) =>
+		result._tag === "Saved" && result.committed !== undefined
+			? [GetAgent.set({ id: result.id }, result.committed)]
+			: [],
 }) {
 	static readonly layer = this.toLayer((args) =>
 		Effect.promise(async (signal) => {
