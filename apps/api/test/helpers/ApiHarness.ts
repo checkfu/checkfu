@@ -33,7 +33,6 @@ import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/Syst
 import { WorkflowHttp } from "@checkfu/domain/Automation/WorkflowHttp.external"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import * as Digest from "effect/crypto/Digest"
-import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
 import type * as Duration from "effect/Duration"
@@ -48,7 +47,6 @@ import * as Layer from "effect/Layer"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Schedule from "effect/Schedule"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { Audit, AuditHandlersLive } from "@checkfu/domain/Audit.model"
 import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
@@ -83,7 +81,7 @@ import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../../src/Content/ArtifactLinks.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
-import { makeWebhookDeliveryStoreMemory } from "../../src/Webhooks/WebhookDeliveryStoreMemory.ts"
+import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
 import {
 	makeInlineWebhookFanoutContinuation,
 	makeWebhookEventsLive,
@@ -93,11 +91,9 @@ import {
 	ApiKeyListingQueryLive,
 	BudgetListingQueryLive,
 	ErasureJobListingQueryLive,
-	WebhookListingQueryLive,
 	WorkspaceListingQueryLive,
 } from "../../src/Http/Listing.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
-import { WebhookSigningMasterKeyTest } from "../../src/Webhooks/WebhookSigning.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
@@ -892,25 +888,18 @@ export const makePiDurableTestLayer = (
 	const AuditModelLive = Audit.layer(AuditHandlersLive)
 	const ErasureModelLive = Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(listingStore)))
 	const ErasureJobListingLive = ErasureJobListingQueryLive.pipe(Layer.provide(ErasureModelLive))
-	const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingStore)))
-	const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLive))
-	const webhookDeliveries = makeWebhookDeliveryStoreMemory({
+	const webhookSupport = makeWebhooksTestSupport(listingStore, {
 		...(webhookSender === undefined ? {} : { sender: webhookSender }),
 		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
 	})
-	const WebhookDeliveriesLive = webhookDeliveries.layer.pipe(
-		Layer.provide(WebhooksLive),
-		Layer.provide(WebhookSigningMasterKeyTest),
-		Layer.provide(Mac.layerWebCrypto),
-	)
 	const WebhookFanoutRuntimeLive = makeInlineWebhookFanoutContinuation(listingMemory.page).pipe(
-		Layer.provide(WebhooksLive),
-		Layer.provide(WebhookDeliveriesLive),
+		Layer.provide(webhookSupport.webhooksLayer),
+		Layer.provide(webhookSupport.deliveriesLayer),
 		Layer.provide(Digest.layerWebCrypto),
 	)
 	const webhookEvents = makeWebhookEventsLive(listingMemory.page).pipe(
-		Layer.provide(WebhooksLive),
-		Layer.provide(WebhookDeliveriesLive),
+		Layer.provide(webhookSupport.webhooksLayer),
+		Layer.provide(webhookSupport.deliveriesLayer),
 		Layer.provide(WebhookFanoutRuntimeLive),
 		Layer.provide(Digest.layerWebCrypto),
 	)
@@ -1011,12 +1000,8 @@ export const makePiDurableTestLayer = (
 		AuditModelLive,
 		ErasureModelLive,
 		ErasureJobListingLive,
-		WebhooksLive,
-		WebhookListingLive,
-		WebhookDeliveriesLive,
+		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
-		WebhookSigningMasterKeyTest,
-		Mac.layerWebCrypto,
 		CheckfuLive,
 		PiProviderLive,
 		CustomToolFaultsLive,
@@ -1080,7 +1065,7 @@ export const makePiDurableTestLayer = (
 		fileStore,
 		artifactDatabase,
 		dataThrottle,
-		webhookDeliveries,
+		webhookDeliveries: webhookSupport.deliveries,
 		usageStore,
 		auditStore,
 		recordListing: listingMemory.record,

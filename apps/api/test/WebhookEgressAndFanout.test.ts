@@ -61,7 +61,7 @@ import type {
 import { WEBHOOK_FANOUT_SHARD_COUNT, webhookFanoutShardId } from "../src/Webhooks/WebhookFanout.ts"
 import { WebhookListingQuery, WebhookListingQueryLive } from "../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
-import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
+import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
 
 const sampleEvent: WebhookEventPublication = {
 	event_id: "evt_agent_agt_1_1",
