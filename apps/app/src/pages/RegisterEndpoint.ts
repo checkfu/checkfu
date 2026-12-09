@@ -1,4 +1,5 @@
 import {
+	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
 	subscriptionEvent,
@@ -78,7 +79,7 @@ const setupFor = ({
 		setup.send === null ||
 		(event !== undefined && subscriptionEvent(source, event) === null) ||
 		(account !== undefined && setup.accountInput === undefined) ||
-		setup.expires ||
+		(setup.expires && !setup.canRenew) ||
 		!setup.canRemove ||
 		setup.secret === "held" ||
 		setup.settings.some(({ secret }) => secret === true)
@@ -117,10 +118,17 @@ const preparedFor = (
 			},
 			preflight?.expectedAccount,
 		)
-		const removal = unsubscribeRequest(source, { ...values, id: "setup-preview" })
-		return removal === null
+		const binding = { ...values, id: "setup-preview" }
+		const removal = unsubscribeRequest(source, binding)
+		const renewal = setup.expires ? renewRequest(source, binding) : null
+		return removal === null || (setup.expires && renewal === null)
 			? null
-			: [request.url, removal.url, ...(preflight === null ? [] : [preflight.request.url])]
+			: [
+					request.url,
+					removal.url,
+					...(preflight === null ? [] : [preflight.request.url]),
+					...(renewal === null ? [] : [renewal.url]),
+				]
 	} catch {
 		return null
 	}

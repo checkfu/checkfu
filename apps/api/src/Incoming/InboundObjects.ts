@@ -49,6 +49,7 @@ import type {
 import { DEFAULT_WORKSPACE_ID, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
@@ -86,6 +87,7 @@ const bindingKey = (id: string) => bindingPrefix + id
 const routeKey = (id: string) => `route:${id}`
 const revokedKey = (id: string) => `revoked:${id}`
 const REGISTRATION_WINDOW_MS = 70_000
+const MAX_RENEWAL_LEAD_MS = 24 * 60 * 60 * 1000
 const newWebhookSecret = () => "whsec_" + Base64.encode(crypto.getRandomValues(new Uint8Array(32)))
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const jobKey = (id: string) => `discord:${id}`
@@ -178,8 +180,15 @@ type Registration = {
 			readonly expiresAt: string | null
 			readonly receiverUrl: string
 			readonly authorization?: string
+			readonly renewal?: "started" | "uncertain"
 	  }
 )
+
+type SubscriptionRenewalJob = {
+	readonly id: string
+	readonly attempt: string
+	readonly expiresAt: string
+}
 
 interface NativeBinding {
 	readonly type: NativeWebhookSource
@@ -454,6 +463,7 @@ const inboundObject = Effect.gen(function* () {
 				random,
 			} = dependencies
 			const { storage } = yield* ObjectState
+			const runtime = yield* RuntimeContext
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
 			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
 			const loadRoute = (
@@ -539,11 +549,21 @@ const inboundObject = Effect.gen(function* () {
 					return null
 				}
 				const registration = binding.registration
-				const subscriptionStatus =
+				let subscriptionStatus = registration?.status
+				if (
 					registration?.status === "registering" &&
 					(yield* Clock.currentTimeMillis) >= registration.startedAt + REGISTRATION_WINDOW_MS
-						? "uncertain"
-						: registration?.status
+				) {
+					subscriptionStatus = "uncertain"
+				}
+				if (
+					registration?.status === "registered" &&
+					(registration.renewal === "uncertain" ||
+						(registration.expiresAt !== null &&
+							!(Date.parse(registration.expiresAt) > (yield* Clock.currentTimeMillis))))
+				) {
+					subscriptionStatus = "uncertain"
+				}
 				if (binding.type === "catalog_webhook") {
 					return {
 						...base,
@@ -730,6 +750,122 @@ const inboundObject = Effect.gen(function* () {
 							}),
 						),
 					),
+			)
+
+			const scheduleRenewal = ({ id, attempt, expiresAt }: SubscriptionRenewalJob, now: number) => {
+				const expiry = Date.parse(expiresAt)
+				if (!(expiry > now)) {
+					return Effect.void
+				}
+				const lead = Math.max(1, Math.min(MAX_RENEWAL_LEAD_MS, Math.floor((expiry - now) / 4)))
+				return renewal
+					.schedule(id, {
+						at: Math.max(now, expiry - lead),
+						payload: { id, attempt, expiresAt },
+						progress: expiry,
+					})
+					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+			}
+
+			const readRenewal = Effect.fnUntraced(function* ({
+				id,
+				attempt,
+				expiresAt,
+			}: SubscriptionRenewalJob) {
+				const binding = yield* loadBinding(id)
+				if (binding === null || binding === undefined || !("registration" in binding)) {
+					return null
+				}
+				const registration = binding.registration
+				if (
+					registration?.status !== "registered" ||
+					registration.attempt !== attempt ||
+					registration.expiresAt !== expiresAt ||
+					registration.authorization === undefined
+				) {
+					return null
+				}
+				return { binding, registration, authorization: registration.authorization }
+			})
+
+			const renewal: Callback.Callback<SubscriptionRenewalJob> = yield* Callback.makeCallback(
+				"renewInboundSubscription",
+				(job: SubscriptionRenewalJob) =>
+					Effect.gen(function* () {
+						const { id, attempt, expiresAt } = job
+						const held = yield* storage.transaction(
+							Effect.gen(function* () {
+								const current = yield* readRenewal(job)
+								if (
+									current === null ||
+									current.registration.renewal !== undefined ||
+									!(Date.parse(expiresAt) > (yield* Clock.currentTimeMillis))
+								) {
+									return null
+								}
+								if (subscription === null) {
+									return yield* Effect.die(
+										new Error("Inbound subscription renewal is unavailable."),
+									)
+								}
+								// Leave a durable claim before sending a renewal whose receipt could be lost.
+								yield* storage.put(bindingKey(id), {
+									...current.binding,
+									registration: { ...current.registration, renewal: "started" as const },
+								})
+								return current
+							}),
+						)
+						if (held === null || subscription === null) {
+							return
+						}
+						const { binding, registration, authorization } = held
+						const result = yield* subscription.operations.renew(
+							{
+								workspaceId: bindingWorkspaceOf(binding),
+								credential: registration.config.credential,
+							},
+							webhookSource(binding),
+							{
+								...registration.config,
+								id: registration.id,
+								expiresAt,
+								authorization,
+								nowMs: yield* Clock.currentTimeMillis,
+							},
+							`inbound:${id}:${attempt}:renew:${Date.parse(expiresAt)}`,
+							Effect.gen(function* () {
+								const latest = yield* readRenewal(job)
+								return (
+									latest?.registration.renewal === "started" &&
+									Date.parse(expiresAt) > (yield* Clock.currentTimeMillis)
+								)
+							}),
+						)
+						yield* storage.transaction(
+							Effect.gen(function* () {
+								const current = yield* readRenewal(job)
+								if (current === null || current.registration.renewal !== "started") {
+									return
+								}
+								const { renewal: _claim, ...previous } = current.registration
+								if (result.status !== "renewed") {
+									yield* storage.put(bindingKey(id), {
+										...current.binding,
+										registration: { ...previous, renewal: "uncertain" as const },
+									})
+									return
+								}
+								const now = yield* Clock.currentTimeMillis
+								yield* storage.put(bindingKey(id), {
+									...current.binding,
+									registration: { ...previous, expiresAt: result.expiresAt },
+									updated_at: now,
+								})
+								yield* scheduleRenewal({ id, attempt, expiresAt: result.expiresAt }, now)
+							}),
+						)
+					}),
 			)
 
 			const create = (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
@@ -1046,7 +1182,7 @@ const inboundObject = Effect.gen(function* () {
 							(setup === null ||
 								setup.send === null ||
 								!setup.canRemove ||
-								setup.expires ||
+								(setup.expires && !setup.canRenew) ||
 								setup.secret === "held" ||
 								setup.settings.some(({ secret }) => secret === true) ||
 								(setup.accountInput === undefined
@@ -1139,13 +1275,21 @@ const inboundObject = Effect.gen(function* () {
 										receiverUrl,
 									}
 								: { status: "uncertain", config, attempt, startedAt }
+						const now = yield* Clock.currentTimeMillis
 						const saved = {
 							...base,
 							sealed,
 							registration,
-							updated_at: yield* Clock.currentTimeMillis,
+							updated_at: now,
 						}
 						yield* storage.put(bindingKey(id), saved)
+						if (
+							setup?.canRenew === true &&
+							registration.status === "registered" &&
+							registration.expiresAt !== null
+						) {
+							yield* scheduleRenewal({ id, attempt, expiresAt: registration.expiresAt }, now)
+						}
 						return yield* summarize(id, saved)
 					}),
 				)
@@ -1186,6 +1330,9 @@ const inboundObject = Effect.gen(function* () {
 						yield* storage.delete(routeKey(id))
 						if (registration !== undefined) {
 							yield* storage.put(cleanupKey(id), "uncertain")
+							yield* renewal
+								.cancel(id)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 						}
 						return {
 							type: "disabled" as const,

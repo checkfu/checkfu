@@ -1,6 +1,7 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
+import * as Callback from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
@@ -55,6 +56,7 @@ const callbackHost = Effect.gen(function* () {
 	return {
 		storage,
 		fire: callbacks.fire,
+		callbacks: callbacks.callbacks,
 		layer: Layer.succeed(ObjectHost, {
 			declare: (_name, implementation) =>
 				Effect.map(
@@ -935,6 +937,193 @@ it(
 		}
 	},
 )
+
+it("renews a persisted subscription at most once per expiry through its original Vault revision", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("Subscription renewal should not call a model.")),
+	)
+	const hour = 60 * 60 * 1000
+	const due = Date.parse("2026-12-09T09:00:00.000Z")
+	const expiresAt = new Date(due + hour).toISOString()
+	const advanced = new Date(due + 7 * 24 * hour).toISOString()
+	const id = "inb_000000000000000000000001"
+	const attempt = "hook_first_attempt"
+	const credential = { vault_id: "fixture-vault", credential_id: "fixture-credential" }
+	let now = due - 1
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const sent: Array<{ method: string; url: string; revision: string | undefined }> = []
+		let revision = "original-vault-revision"
+		const checking = yield* Deferred.make<void>()
+		const resumeCheck = yield* Deferred.make<void>()
+		let holdAuthorization = false
+		const operations = makeInboundSubscription({
+			hasCredential: (_, selected) =>
+				Effect.succeed(selected.credential_id === credential.credential_id),
+			authorization: () =>
+				Effect.gen(function* () {
+					if (holdAuthorization) {
+						holdAuthorization = false
+						yield* Deferred.succeed(checking, undefined)
+						yield* Deferred.await(resumeCheck)
+					}
+					return revision
+				}),
+			send: (_, __, request, ___, _limit, expected) =>
+				Effect.sync(() => {
+					sent.push({ method: request.method, url: request.url, revision: expected })
+					return {
+						ok: true,
+						status: 200,
+						body: JSON.stringify({ expirationTime: advanced }),
+						content_type: "application/json",
+						location: null,
+					}
+				}),
+		})
+		const persistedTimer = yield* Callback.makeCallback(
+			"renewInboundSubscription",
+			(_job: { id: string; attempt: string; expiresAt: string }) => Effect.void,
+		).pipe(Effect.provide(host.callbacks))
+		const binding = {
+			type: "catalog_webhook",
+			catalog_source: "airtable",
+			account: null,
+			sealed: "stored-signing-key",
+			registration: {
+				status: "registered",
+				id: "achFixture",
+				config: { credential, inputs: { baseId: "appFixture" }, events: ["ping"] },
+				startedAt: due - 3 * hour,
+				receiverUrl: "https://hooks.example.com/v1/incoming/" + id,
+				attempt,
+				expiresAt,
+				authorization: revision,
+			},
+		}
+		yield* host.storage.put(`binding:${id}`, binding)
+		yield* host.storage.put(`route:${id}`, {
+			automation_id: "aut_000000000000000000000001",
+			event: "ping",
+		})
+		yield* persistedTimer.schedule(id, { at: due, payload: { id, attempt, expiresAt } })
+		const context = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) => Effect.succeed(value),
+					}),
+				]),
+			),
+		)
+		const inbound = Context.get(context, Inbound)!
+		yield* host.fire
+		expect(sent).toHaveLength(0)
+		now = due
+		yield* host.fire
+		expect(sent).toEqual([
+			{
+				method: "POST",
+				url: "https://api.airtable.com/v0/bases/appFixture/webhooks/achFixture/refresh",
+				revision,
+			},
+		])
+		expect(host.storage.peek(`binding:${id}`)).toMatchObject({
+			registration: { expiresAt: advanced },
+		})
+
+		yield* persistedTimer.schedule("redelivered", { at: now, payload: { id, attempt, expiresAt } })
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+
+		revision = "replacement-vault-revision"
+		now = Date.parse(advanced) - hour
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect((yield* inbound.get(id))?.subscription).toBe("uncertain")
+		// Replay can arrive after the earlier credential revision appears again.
+		revision = "original-vault-revision"
+		yield* persistedTimer.schedule("redelivered", {
+			at: now,
+			payload: { id, attempt, expiresAt: advanced },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect(yield* inbound.revoke(id)).toEqual({ subscription_cleanup: "removed" })
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE"])
+
+		const interrupted = "inb_000000000000000000000002"
+		const interruptedExpiry = DateTime.formatIso(DateTime.makeUnsafe(now + hour))
+		yield* host.storage.put(`binding:${interrupted}`, {
+			...binding,
+			registration: {
+				...binding.registration,
+				expiresAt: interruptedExpiry,
+				renewal: "started",
+			},
+		})
+		yield* persistedTimer.schedule(interrupted, {
+			at: now,
+			payload: { id: interrupted, attempt, expiresAt: interruptedExpiry },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(2)
+
+		const removed = "inb_000000000000000000000003"
+		yield* host.storage.put(`binding:${removed}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(removed, {
+			at: now + 1,
+			payload: { id: removed, attempt, expiresAt: interruptedExpiry },
+		})
+		expect(yield* inbound.revoke(removed)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* persistedTimer.getStatus(removed)).toBeUndefined()
+		now += 1
+		yield* host.fire
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE"])
+
+		const revoking = "inb_000000000000000000000004"
+		yield* host.storage.put(`binding:${revoking}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(revoking, {
+			at: now,
+			payload: { id: revoking, attempt, expiresAt: interruptedExpiry },
+		})
+		holdAuthorization = true
+		const firing = yield* Effect.forkChild(host.fire)
+		yield* Deferred.await(checking)
+		expect(yield* inbound.revoke(revoking)).toEqual({ subscription_cleanup: "removed" })
+		yield* Deferred.succeed(resumeCheck, undefined)
+		yield* Fiber.join(firing)
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE", "DELETE"])
+	})
+	try {
+		await Effect.runPromise(
+			Effect.clockWith((clock) =>
+				test.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => now,
+						currentTimeMillis: Effect.sync(() => now),
+						currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				),
+			).pipe(Effect.provide(layer), Effect.scoped),
+		)
+	} finally {
+		await closeAll()
+	}
+})
 
 it(
 	"routes signed batches by authenticated item and deduplicates a redelivery",
