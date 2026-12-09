@@ -30,18 +30,19 @@ it("projects the selected catalog action without importing a vendor's entire Ope
 
 it("can use every linked catalog document even where curated actions are available", () => {
 	const linked = catalogByKind.connector.flatMap(({ id }) => {
-		const documentUrl = apiSetup(id)?.documentUrl
-		return documentUrl === null || documentUrl === undefined ? [] : [{ id, documentUrl }]
+		const setup = apiSetup(id)
+		return setup === null || setup.documentUrl === null ? [] : [{ id, ...setup }]
 	})
-	expect(linked.length).toBeGreaterThan(0)
+	expect(linked.some(({ documentOperations }) => documentOperations !== undefined)).toBe(true)
+	expect(linked.some(({ documentOperations }) => documentOperations === undefined)).toBe(true)
 	expect(linked.some(({ id }) => catalogApiPreset(id)?.source === "json")).toBe(true)
-	for (const { id, documentUrl } of linked) {
+	for (const { id, documentUrl, documentOperations } of linked) {
 		expect(catalogApiPreset(id, { source: "linked" }), id).toMatchObject({
 			name: id,
 			source: "url",
 			address: documentUrl,
 			json: "",
-			operationIds: "",
+			operationIds: documentOperations?.join(", ") ?? "",
 		})
 	}
 })

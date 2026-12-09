@@ -42,5 +42,12 @@ export function catalogApiPreset(
 	} catch {
 		// An account-specific API base can be supplied in the editor.
 	}
-	return { ...common, source: "url", address: setup.documentUrl, json: "", base }
+	return {
+		...common,
+		source: "url",
+		address: setup.documentUrl,
+		json: "",
+		base,
+		operationIds: setup.documentOperations?.join(", ") ?? "",
+	}
 }
