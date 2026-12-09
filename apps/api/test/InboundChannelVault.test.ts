@@ -398,6 +398,7 @@ it.effect(
 								credential: "bot",
 								request: "POST /reply",
 								body: { thread: "{address.space}", body: "{text}" },
+								id: "{body.id}",
 							},
 						},
 					},
@@ -407,6 +408,8 @@ it.effect(
 			let route = team
 			let author = viewer
 			let rotateAfterLookup = false
+			let replyStatus = 200
+			let replyHasReceipt = true
 			const sent: Array<string> = []
 			const channel = makeInboundChannelVault({
 				hasCredential: (workspace, _, target) =>
@@ -423,11 +426,15 @@ it.effect(
 						}
 						return {
 							ok: true,
-							status: 200,
+							status: request.url === read ? 200 : replyStatus,
 							content_type: "application/json",
 							location: null,
 							body: JSON.stringify(
-								request.url === read ? { organization: route, author, space } : {},
+								request.url === read
+									? { organization: route, author, space }
+									: replyHasReceipt
+										? { id: "accepted-reply" }
+										: {},
 							),
 						} satisfies ApiAnswer
 					}),
@@ -451,6 +458,22 @@ it.effect(
 			expect(sent.splice(0)).toEqual([read])
 			author = viewer
 			expect(yield* channel.reply(bound, source, address, "Hello", "own", viewer)).toBe(true)
+			expect(sent.splice(0)).toEqual([read, reply])
+			for (const status of [201, 202]) {
+				replyStatus = status
+				expect(yield* channel.reply(bound, source, address, "Hello", String(status), viewer)).toBe(
+					true,
+				)
+				expect(sent.splice(0)).toEqual([read, reply])
+			}
+			replyHasReceipt = false
+			expect(yield* channel.reply(bound, source, address, "Hello", "no-receipt", viewer)).toBe(
+				false,
+			)
+			expect(sent.splice(0)).toEqual([read, reply])
+			replyStatus = 403
+			replyHasReceipt = true
+			expect(yield* channel.reply(bound, source, address, "Hello", "denied", viewer)).toBe(false)
 			expect(sent.splice(0)).toEqual([read, reply])
 			rotateAfterLookup = true
 			expect(yield* channel.reply(bound, source, address, "Hello", "rotated", viewer)).toBe(false)
