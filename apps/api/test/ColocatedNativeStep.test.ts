@@ -14,6 +14,7 @@ import type { NativeStepRequest } from "@checkfu/harnesses/native-protocol"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Logger from "effect/Logger"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
@@ -1002,5 +1003,158 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		await expect(
 			restartedMachine.inMachine((sandbox) => Effect.succeed(sandbox.incarnation)),
 		).rejects.toThrow(/machine was replaced/)
+	})
+
+	it("keeps arbitrary runner stderr secrets out of logs and SandboxError on startup and step failure", async () => {
+		const scratch = await mkdtemp(join(tmpdir(), "checkfu-colocated-redaction-"))
+		const crashingEntry = join(scratch, "crashing-runner.cjs")
+		const failingEntry = join(scratch, "failing-runner.cjs")
+		const pidFile = join(scratch, "failing.pid")
+		const controlToken = "colocated-control-sentinel"
+		const sentinels = [
+			"Basic c2VjcmV0OnBhc3M=",
+			"x-api-key: sk-nonbearer-sentinel-999",
+			"private-user-workspace-content-777",
+		]
+		await writeFile(
+			crashingEntry,
+			`process.stderr.write(${JSON.stringify(sentinels.join(" | "))}); process.exit(1);\n`,
+			"utf8",
+		)
+		const failingPort = await allocateLoopbackPort()
+		await writeFile(
+			failingEntry,
+			[
+				'const fs = require("node:fs");',
+				'const http = require("node:http");',
+				`const port = ${failingPort};`,
+				`const pidFile = ${JSON.stringify(pidFile)};`,
+				`const secret = ${JSON.stringify(sentinels.join(" | "))};`,
+				`const protocol = ${NATIVE_STEP_PROTOCOL};`,
+				'fs.writeFileSync(pidFile, String(process.pid), "utf8");',
+				"const server = http.createServer((req, res) => {",
+				'  if (req.method === "GET" && req.url === "/capabilities") {',
+				'    res.writeHead(200, { "content-type": "application/json" });',
+				"    res.end(JSON.stringify({ protocol: [protocol, protocol], features: [] }));",
+				"    return;",
+				"  }",
+				'  if (req.method === "POST" && req.url === "/step") {',
+				String.raw`    process.stderr.write(secret + '\n');`,
+				'    res.writeHead(500, { "x-checkfu-native-failure": "engine_failure" });',
+				"    res.end();",
+				"    return;",
+				"  }",
+				"  res.writeHead(404); res.end();",
+				"});",
+				'server.listen(port, "127.0.0.1");',
+			].join("\n"),
+			"utf8",
+		)
+
+		const sandboxFiles = new Map<string, Uint8Array>()
+		const bridgeSandbox: Sandbox = {
+			incarnation: "inc-redaction",
+			exec: (command, execOptions) =>
+				Effect.tryPromise({
+					try: async () => {
+						const argv = typeof command === "string" ? ["sh", "-c", command] : [...command]
+						if (argv[0] === "node") {
+							return await runNodeProcess(argv.slice(1), execOptions?.env ?? {})
+						}
+						if (argv[0] === "rm") {
+							const target = argv.at(-1) ?? ""
+							sandboxFiles.delete(target)
+							await rm(target, { force: true }).catch(() => undefined)
+							return { exitCode: 0, stdout: "", stderr: "" }
+						}
+						return { exitCode: 0, stdout: "", stderr: "" }
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			readFile: (path) =>
+				Effect.tryPromise({
+					try: async () => sandboxFiles.get(path) ?? new Uint8Array(await readFile(path)),
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			readTextFile: (path) =>
+				Effect.tryPromise({
+					try: async () => {
+						const buffered = sandboxFiles.get(path)
+						return buffered === undefined ? await readFile(path, "utf8") : decoder.decode(buffered)
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+			writeFile: (path, content) =>
+				Effect.tryPromise({
+					try: async () => {
+						sandboxFiles.set(path, toBytes(content))
+						if (path.startsWith(scratch)) {
+							await writeFile(path, content)
+						}
+					},
+					catch: (cause) => new SandboxError({ message: String(cause) }),
+				}),
+		}
+
+		const logged: Array<string> = []
+		const captureLogger = Logger.make(({ message }) => {
+			logged.push(JSON.stringify(message))
+		})
+		const emptyArtifacts = makeInMemoryArtifacts({})
+		const { memory } = makeInMemorySessionMemory([])
+
+		try {
+			const crashPort = await allocateLoopbackPort()
+			const crashExit = await Effect.runPromiseExit(
+				executeColocatedNativeStep({
+					sandbox: bridgeSandbox,
+					step: makeStepRequest(1),
+					allowWebSearch: false,
+					artifacts: emptyArtifacts,
+					memory,
+					controlToken,
+					runnerPort: crashPort,
+					runnerEntry: crashingEntry,
+					requestDir: scratch,
+				}).pipe(Effect.provide(Logger.layer([captureLogger]))),
+			)
+			expect(Exit.isFailure(crashExit)).toBe(true)
+			const crashText = `${String(crashExit)} ${logged.join(" ")}`
+			expect(crashText).toContain("capabilities status 0")
+			for (const sentinel of sentinels) {
+				expect(crashText).not.toContain(sentinel)
+			}
+
+			const stepExit = await Effect.runPromiseExit(
+				executeColocatedNativeStep({
+					sandbox: bridgeSandbox,
+					step: makeStepRequest(2),
+					allowWebSearch: false,
+					artifacts: emptyArtifacts,
+					memory,
+					controlToken,
+					runnerPort: failingPort,
+					runnerEntry: failingEntry,
+					requestDir: scratch,
+				}).pipe(Effect.provide(Logger.layer([captureLogger]))),
+			)
+			expect(Exit.isFailure(stepExit)).toBe(true)
+			const stepText = `${String(stepExit)} ${logged.join(" ")}`
+			expect(stepText).toContain("status 500 (engine_failure)")
+			for (const sentinel of sentinels) {
+				expect(stepText).not.toContain(sentinel)
+			}
+		} finally {
+			const pidText = await readFile(pidFile, "utf8").catch(() => "")
+			const pid = Number.parseInt(pidText.trim(), 10)
+			if (!Number.isNaN(pid) && pid > 0) {
+				try {
+					process.kill(pid, "SIGTERM")
+				} catch {
+					// Already exited
+				}
+			}
+			await rm(scratch, { recursive: true, force: true })
+		}
 	})
 })
