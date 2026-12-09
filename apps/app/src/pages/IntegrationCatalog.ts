@@ -102,7 +102,7 @@ const Message = UiSchema.TaggedEnum({
 })
 
 function setupAction(
-	{ id, name, apiTools }: CatalogRow,
+	{ id, name, apiTools, configuredApiActions }: CatalogRow,
 	capability: CatalogRow["capabilities"][number],
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
@@ -114,7 +114,7 @@ function setupAction(
 			accessibleName: `Set up ${name} polling`,
 		}
 	}
-	if (surface === "api" && apiTools === true) {
+	if (surface === "api" && (apiTools === true || configuredApiActions !== undefined)) {
 		return {
 			href: hrefWith("/agents/new", { api: id }),
 			label: "Add as tools",

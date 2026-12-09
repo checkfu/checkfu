@@ -1,6 +1,6 @@
 import { actions, apiSetup } from "@checkfu/integrations/api"
 import { catalogByKind } from "@checkfu/integrations/catalog"
-import { OpenApiOperation } from "@checkfu/sdk/Schemas"
+import { OpenApiToolset } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -29,7 +29,7 @@ const apps = catalogByKind.connector.flatMap(({ id, name, apiTools, configuredAp
 	return available.length === 0 && linked === undefined ? [] : [{ id, name, available, linked }]
 })
 
-const Selection = { url: Schema.String, operation: Schema.toEncoded(OpenApiOperation) }
+const Selection = { toolset: Schema.toEncoded(OpenApiToolset) }
 const Message = UiSchema.TaggedEnum({
 	App: { app: Schema.String },
 	Action: { action: Schema.String },
@@ -63,9 +63,13 @@ const styles = stylex.create({
 	action: { justifySelf: "start" },
 })
 
-export const WorkflowCatalogActionPicker = Html.component({
-	name: "WorkflowCatalogActionPicker",
-	props: Schema.Struct({ field: Schema.String, busy: Schema.Boolean }),
+export const CatalogActionPicker = Html.component({
+	name: "CatalogActionPicker",
+	props: Schema.Struct({
+		field: Schema.String,
+		busy: Schema.Boolean,
+		service: Schema.optional(Schema.String),
+	}),
 	model: Schema.Struct({
 		app: Schema.String,
 		action: Schema.String,
@@ -78,8 +82,8 @@ export const WorkflowCatalogActionPicker = Html.component({
 	queries: {
 		preview: {
 			query: PreviewOpenApi,
-			args: ({ model }) => {
-				const source = previewSource(model.app, model.action, model.settings)
+			args: ({ props, model }) => {
+				const source = previewSource(props.service ?? model.app, model.action, model.settings)
 				return source === undefined ? undefined : { ...source, attempt: model.attempt }
 			},
 			dropPrevious: true,
@@ -94,23 +98,28 @@ export const WorkflowCatalogActionPicker = Html.component({
 				$.evolve({
 					action,
 					settings: Object.fromEntries(
-						(actionOf($.model.app, action)?.settings ?? []).map(({ id, default: value }) => [
-							id,
-							value ?? "",
-						]),
+						(actionOf($.props.service ?? $.model.app, action)?.settings ?? []).map(
+							({ id, default: value }) => [id, value ?? ""],
+						),
 					),
 					attempt: $.model.attempt + 1,
 				}),
 			Setting: ($, { id, value }) =>
 				$.evolve({ settings: { ...$.model.settings, [id]: value }, attempt: $.model.attempt + 1 }),
-			Use: ($, { url, operation }) => $.emit(Events.Selected({ url, operation })),
+			Use: ($, { toolset }) => $.emit(Events.Selected({ toolset })),
 			UseLinked: ($, { fields }) => $.emit(Events.Linked({ fields })),
 		},
-		view: (h, { app, action, settings }) => {
-			const { field, busy } = h.props
+		view: (h, { app: selected, action, settings }) => {
+			const { field, busy, service } = h.props
+			const app = service ?? selected
 			const selectedApp = appOf(app)
-			const choices = selectedApp?.available ?? []
-			const linked = selectedApp?.linked
+			const available = selectedApp?.available ?? []
+			const choices =
+				service === undefined ? available : available.filter(({ settings }) => settings.length > 0)
+			const linked = service === undefined ? selectedApp?.linked : undefined
+			if (service !== undefined && choices.length === 0) {
+				return h.span.attr("hidden", "").children()
+			}
 			const selection = actionOf(app, action)
 			const source = previewSource(app, action, settings)
 			const preview = h.queries.preview
@@ -127,17 +136,19 @@ export const WorkflowCatalogActionPicker = Html.component({
 						? undefined
 						: (errorOf(preview) ?? (result?.ok === false ? result.message : undefined))
 			return h.div.attrs(sx(styles.stack)).children(
-				Field(h, { id: `${field}-app`, label: "App" }, (attrs) => [
-					Select(h)
-						.attrs(attrs)
-						.value(app)
-						.disabled(busy)
-						.on("change", ({ value }) => Message.App({ app: value }))
-						.children(
-							h.option.attr("value", "").attr("disabled", "").children("Choose an app"),
-							...apps.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
-						),
-				]),
+				service !== undefined
+					? null
+					: Field(h, { id: `${field}-app`, label: "App" }, (attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(app)
+								.disabled(busy)
+								.on("change", ({ value }) => Message.App({ app: value }))
+								.children(
+									h.option.attr("value", "").attr("disabled", "").children("Choose an app"),
+									...apps.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
+								),
+						]),
 				choices.length === 0
 					? null
 					: Field(h, { id: `${field}-app-action`, label: "Action" }, (attrs) => [
@@ -186,7 +197,7 @@ export const WorkflowCatalogActionPicker = Html.component({
 						? Callout(h, "error", ["The catalog action did not resolve to its expected operation."])
 						: Button(h, { size: "sm", variant: "outline", style: styles.action })
 								.disabled(busy)
-								.on("click", Message.Use({ url: toolset.base_url, operation }))
+								.on("click", Message.Use({ toolset }))
 								.children("Use catalog action"),
 				linked === undefined
 					? null
