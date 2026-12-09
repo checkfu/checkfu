@@ -12,6 +12,7 @@ import {
 import type { SubscriptionBinding, SubscriptionInput } from "@checkfu/integrations/subscriptions"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Config from "effect/Config"
+import * as Base64 from "effect/encoding/Base64"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -33,6 +34,16 @@ import { harnessCall } from "../HarnessCall.ts"
 
 const MAX_RECEIPT_BYTES = 64 * 1024
 const decodeAnswer = Schema.decodeUnknownOption(ApiAnswer)
+
+const WEBHOOK_SECRET_PREFIX = "whsec_"
+
+export function newInboundWebhookSecret(maxLength?: number): string {
+	const bytes =
+		maxLength === undefined
+			? 32
+			: Math.min(32, Math.floor((maxLength - WEBHOOK_SECRET_PREFIX.length) / 4) * 3)
+	return WEBHOOK_SECRET_PREFIX + Base64.encode(crypto.getRandomValues(new Uint8Array(bytes)))
+}
 
 interface SubscriptionScope {
 	readonly workspaceId: string
