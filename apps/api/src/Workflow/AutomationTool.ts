@@ -5,7 +5,7 @@ import {
 	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
-import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
+import type { AutomationToolNode, AutomationGraph, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
@@ -35,6 +35,18 @@ const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
 const refusal = (error_type: string, message: string) =>
 	WorkflowToolRefused.make({ error_type, message, unrecoverable: false })
+
+export const buildAutomationOpenApiRequest = (
+	operation: OpenApiOperation,
+	args: Schema.JsonObject,
+	url: string,
+) =>
+	buildRequest(operation, args, url).pipe(
+		Effect.mapError(() =>
+			refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
+		),
+	)
+
 const failed = refusal(
 	"tool_failed",
 	"The tool call did not complete. Check the tool before retrying.",
@@ -206,10 +218,10 @@ export const makeAutomationTool = (
 		if (request.target.type !== "openapi") {
 			return yield* Effect.fail(failed)
 		}
-		const built = yield* buildRequest(request.target.operation, request.arguments, url).pipe(
-			Effect.mapError(() =>
-				refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
-			),
+		const built = yield* buildAutomationOpenApiRequest(
+			request.target.operation,
+			request.arguments,
+			url,
 		)
 		const response = yield* harnessCall(
 			harness.apiCall(

@@ -1219,6 +1219,99 @@ it("returns resolved tool arguments from Preview without admitting a run", () =>
 		}),
 	))
 
+it("validates resolved OpenAPI arguments in a selected step without dispatching", () => {
+	const requests: Array<string> = []
+	const network = (async (input) => {
+		requests.push(String(input))
+		throw new Error("Preview dispatched an OpenAPI operation.")
+	}) as typeof fetch
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const url = "https://tools.example.com"
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Issue tracker",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "openapi-preview-fixture",
+							scope: { match: "prefix", targets: [url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
+				)
+				const graph = {
+					start: "update",
+					connections: { tracker: url },
+					nodes: {
+						update: {
+							type: "tool",
+							target: {
+								type: "openapi",
+								url: "connection:tracker",
+								operation: {
+									name: "update_issue",
+									description: "Update an issue.",
+									method: "post",
+									path: "/issues/{id}",
+									parameters: [
+										{ name: "id", in: "path", required: true, style: "simple", explode: false },
+									],
+									input_schema: {},
+								},
+							},
+							vault_id: vault.body.id,
+							credential_id: credential.body.id,
+							arguments: { path: { id: "{{trigger.body.id}}" } },
+							then: { out: null, error: null },
+						},
+					},
+				} satisfies AutomationGraph
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Update an issue",
+					...graph,
+				})
+				expect(saved.status).toBe(201)
+				const preview = (id: Schema.Json) =>
+					call(apiFetch, "POST", "/v1/automations/test", {
+						...graph,
+						automation_id: saved.body.id,
+						trigger: { body: { id } },
+						step: { node: "update" },
+					})
+				const invalidId = { number: 42 }
+				expect(yield* preview(invalidId)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: invalidId } } },
+						error: { type: "tool_arguments_invalid" },
+						steps: [{ node: "update", exit: "error", error: { type: "tool_arguments_invalid" } }],
+					},
+				})
+				expect(yield* preview(42)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "waiting",
+						action: { node: "update", arguments: { path: { id: 42 } } },
+						error: null,
+					},
+				})
+				expect(requests).toEqual([])
+				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
+				expect(runs.body).toMatchObject({ data: [] })
+			}),
+		undefined,
+		undefined,
+		network,
+	)
+})
+
 it("retrieves immutable workflow definitions by revision after a live edit", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

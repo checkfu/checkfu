@@ -387,6 +387,15 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 										await choose(`workflow-openapi-add-map-path-${field}`, `trigger.body.${field}`)
 									}
 									await click("Insert step")
+									if (source === "linked") {
+										await fill(
+											"#workflow-sample",
+											JSON.stringify({ ...sample, owner: { name: "octocat" } }),
+										)
+										await click("Preview selected step")
+										await text("The arguments do not fit this OpenAPI operation.")
+										await fill("#workflow-sample", JSON.stringify(sample))
+									}
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
 									await click("Save workflow")

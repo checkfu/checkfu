@@ -338,7 +338,7 @@ The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `
 
 ### Preview one step
 
-Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send.
+Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send. When the arguments fit the Preview limit, an OpenAPI tool step also reports inputs it cannot encode into the request.
 
 For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
 

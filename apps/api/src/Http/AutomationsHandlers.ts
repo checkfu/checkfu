@@ -119,6 +119,7 @@ import {
 	isDefaultGraph,
 	renderStartingMessage,
 	renderTemplate,
+	resolveWorkflowToolUrl,
 	questionExits,
 	automationTriggerType,
 	triggerContext,
@@ -220,6 +221,7 @@ import { WaitTimeout } from "@alchemy.run/domain"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
@@ -260,6 +262,7 @@ import { optionalSecret } from "../Secrets.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
+	buildAutomationOpenApiRequest,
 	checkAutomationMcpTools,
 } from "../Workflow/AutomationTool.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
@@ -1012,6 +1015,35 @@ const testAutomation = Effect.fnUntraced(function* (
 				type: outcome.error_type,
 				message: outcome.message,
 			},
+		}
+	}
+	const action = outcome.action
+	const selected = step === undefined ? undefined : graph.nodes[step.node]
+	if (
+		action !== undefined &&
+		action.arguments !== null &&
+		selected?.type === "tool" &&
+		selected.target.type === "openapi"
+	) {
+		const url = resolveWorkflowToolUrl(selected.target.url, connections)
+		if (url !== undefined) {
+			const encoded = yield* buildAutomationOpenApiRequest(
+				selected.target.operation,
+				action.arguments,
+				url,
+			).pipe(Effect.result)
+			if (Result.isFailure(encoded)) {
+				const error = { type: encoded.failure.error_type, message: encoded.failure.message }
+				return {
+					verdict: "failed" as const,
+					steps: outcome.steps.map((item) =>
+						item.node === action.node ? { ...item, exit: "error", error } : item,
+					),
+					action,
+					text: null,
+					error,
+				}
+			}
 		}
 	}
 	const agentNodeId = outcome.steps.at(-1)?.node
