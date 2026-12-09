@@ -239,19 +239,30 @@ const linkedGitHubDocument = () =>
 		},
 	})
 
-it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
+it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const)(
 	"adds a %s catalog app operation to a workflow using a matching Vault credential",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async (source) => {
 		assert.ok(chrome)
-		const service = source === "curated" ? "stripe" : "github"
-		const operation = source === "curated" ? "get_customer" : "issues_list_for_repo"
-		const sample =
-			source === "curated" ? { customer: "cus_fixture" } : { owner: "octocat", repo: "example" }
+		const configured = source === "configured"
+		const service = configured ? "typesense" : source === "curated" ? "stripe" : "github"
+		const operation = configured
+			? "get_collection"
+			: source === "curated"
+				? "get_customer"
+				: "issues_list_for_repo"
+		const settings: Record<string, string> = configured
+			? { host: "cluster.a1.typesense.net", collection: "products" }
+			: {}
+		const sample = configured
+			? {}
+			: source === "curated"
+				? { customer: "cus_fixture" }
+				: { owner: "octocat", repo: "example" }
 		const fields = Object.keys(sample)
 		const catalog = openApi(service, {})
-		assert.ok(catalog?.baseUrl)
-		const target = catalog.baseUrl
+		const target = configured ? "https://cluster.a1.typesense.net/" : catalog?.baseUrl
+		assert.ok(target)
 		const linkedOperations = catalogApiPreset(service, { source: "linked" })?.operationIds.split(
 			", ",
 		)
@@ -259,7 +270,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 			expect(linkedOperations).toContain(operation)
 		}
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
-			expect(String(url)).toBe(catalog.documentUrl)
+			expect(String(url)).toBe(catalog?.documentUrl)
 			return linkedGitHubDocument()
 		})
 		await Effect.runPromise(
@@ -310,6 +321,10 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 										await choose("workflow-openapi-add-operation", operation)
 									} else {
 										await choose("workflow-openapi-add-app-action", operation)
+										if (configured) {
+											await fill("#workflow-openapi-add-setting-host", "cluster.a1.typesense.net")
+											await fill("#workflow-openapi-add-setting-collection", "products")
+										}
 										await click("Use catalog action")
 									}
 									await click("Choose Vault credential")
@@ -331,15 +346,25 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 													type: "tool",
 													target: {
 														type: "openapi",
-														operation: { name: operation, method: "get" },
+														operation: {
+															name: operation,
+															method: "get",
+															...(configured
+																? { path: "/collections/products", parameters: [] }
+																: {}),
+														},
 													},
 													vault_id: vault.id,
 													credential_id: credential.id,
-													arguments: {
-														path: Object.fromEntries(
-															fields.map((field) => [field, `{{trigger.body.${field}}}`]),
-														),
-													},
+													...(configured
+														? {}
+														: {
+																arguments: {
+																	path: Object.fromEntries(
+																		fields.map((field) => [field, `{{trigger.body.${field}}}`]),
+																	),
+																},
+															}),
 												},
 											},
 										})
@@ -352,11 +377,11 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							{
 								previewOpenApi: async (input) => {
 									if (source === "linked") {
-										expect(input["document_url"]).toEqual(catalog.documentUrl)
+										expect(input["document_url"]).toEqual(catalog?.documentUrl)
 										expect(input["include"]).toEqual({ operations: linkedOperations })
 									} else {
 										expect(input["document"]).toEqual(
-											actionDocument(service, {}, { action: operation }),
+											actionDocument(service, settings, { action: operation }),
 										)
 									}
 									const preview = await previewOpenApi(input, fetchDocument)
