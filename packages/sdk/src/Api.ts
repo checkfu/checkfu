@@ -3834,6 +3834,9 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 						},
 					},
 				},
+				204: {
+					description: "A verified notification queued a read from its registered payload stream.",
+				},
 				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
 				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
 				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),

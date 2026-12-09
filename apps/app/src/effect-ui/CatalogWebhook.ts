@@ -26,7 +26,7 @@ export class ReadCatalogWebhook extends Query.Service<ReadCatalogWebhook>()(
 	static readonly layer = this.toLayer(({ source }) =>
 		Effect.tryPromise({
 			try: async () =>
-				(await import("@checkfu/integrations/webhook-setup")).manualWebhookSetup(
+				(await import("@checkfu/integrations/webhook-setup")).webhookSetup(
 					source,
 					catalogWebhookTiming,
 				),

@@ -22,6 +22,10 @@ import type {
 	WorkspaceCredential,
 	WorkspaceCredentialCheck,
 } from "../Connection/WorkspaceCredentials.ts"
+import type {
+	VaultCatalogPollAnswer,
+	VaultCatalogPollInput,
+} from "../Connection/VaultCatalogPoll.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Inbound.ts"
@@ -39,6 +43,13 @@ type SubscriptionSource = Parameters<typeof subscribeRequest>[0]
 
 interface SubscriptionVault {
 	readonly hasCredential: WorkspaceCredentialCheck
+	readonly poll?: (
+		vault: string,
+		credential: string,
+		input: VaultCatalogPollInput,
+		callId: string,
+		authorization: string,
+	) => Effect.Effect<VaultCatalogPollAnswer>
 	readonly authorization: (vault: string, credential: string) => Effect.Effect<string | null>
 	readonly send: (
 		vault: string,
@@ -64,6 +75,7 @@ export const makeInboundSubscription = ({
 	hasCredential,
 	authorization,
 	send,
+	poll,
 }: SubscriptionVault) => {
 	const dispatch = Effect.fnUntraced(function* (
 		{ workspaceId, credential }: SubscriptionScope,
@@ -120,6 +132,7 @@ export const makeInboundSubscription = ({
 		input: Pick<SubscriptionInput, "inputs" | "settings">,
 		callId: string,
 		expectedRevision?: string,
+		stillCurrent?: Effect.Effect<boolean>,
 	) {
 		const preflight = yield* Effect.try({
 			try: () => subscriptionAccountRequest(source, input),
@@ -136,7 +149,7 @@ export const makeInboundSubscription = ({
 			return refused
 		}
 		const { request, expectedAccount } = preflight.value
-		const answer = yield* dispatch(scope, request, `${callId}:account`, revision)
+		const answer = yield* dispatch(scope, request, `${callId}:account`, revision, stillCurrent)
 		if (!("ok" in answer)) {
 			return refused
 		}
@@ -156,12 +169,13 @@ export const makeInboundSubscription = ({
 		source: SubscriptionSource,
 		input: SubscriptionInput,
 		callId: string,
+		stillCurrent?: Effect.Effect<boolean>,
 	) {
 		const url = parsePublicHttpsWebhookUrl(input.url)
 		if (url === null) {
 			return refused
 		}
-		const checked = yield* checkAccount(scope, source, input, callId)
+		const checked = yield* checkAccount(scope, source, input, callId, undefined, stillCurrent)
 		if (checked.status === "refused") {
 			return refused
 		}
@@ -178,7 +192,7 @@ export const makeInboundSubscription = ({
 		if (revision === null) {
 			return refused
 		}
-		const answer = yield* dispatch(scope, prepared.value.request, callId, revision)
+		const answer = yield* dispatch(scope, prepared.value.request, callId, revision, stillCurrent)
 		if (!("ok" in answer)) {
 			return answer
 		}
@@ -282,7 +296,27 @@ export const makeInboundSubscription = ({
 		return "ok" in answer ? ({ status: "removed" } as const) : answer
 	})
 
-	return { register, renew, remove }
+	const canReadPoll = Effect.fnUntraced(function* (scope: SubscriptionScope, expected: string) {
+		return poll !== undefined && (yield* activeAuthorization(scope)) === expected
+	})
+
+	const readPoll = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		input: VaultCatalogPollInput,
+		callId: string,
+		expected: string,
+		stillCurrent: Effect.Effect<boolean>,
+	) {
+		if (poll === undefined || !(yield* canReadPoll(scope, expected)) || !(yield* stillCurrent)) {
+			return null
+		}
+		const { vault_id, credential_id } = scope.credential
+		return yield* harnessCall(
+			Effect.suspend(() => poll(vault_id, credential_id, input, callId, expected)),
+		).pipe(Effect.orElseSucceed(() => null))
+	})
+
+	return { register, renew, remove, readPoll, canReadPoll }
 }
 
 export const InboundSubscription = Context.Reference<{
@@ -310,6 +344,8 @@ export const InboundSubscriptionLive = Layer.effect(
 			operations: makeInboundSubscription({
 				hasCredential: yield* makeWorkspaceCredentialCheck,
 				authorization: (vault, id) => harness.toolAuthorization(vault, id),
+				poll: (vault, id, input, callId, revision) =>
+					harness.catalogPoll(vault, id, input, callId, revision),
 				send: (vault, id, request, callId, limit, revision) =>
 					harness.apiCall(vault, id, request, callId, revision, limit),
 			}),
