@@ -214,9 +214,22 @@ const DEFAULT_NATIVE_RUNNER_ENTRY = "/srv/container/src/Serve.ts"
 
 const STEP_BRIDGE_SCRIPT = [
 	'const fs = require("node:fs");',
+	'const path = require("node:path");',
 	'const { spawn } = require("node:child_process");',
 	"const [reqPath, port, runnerEntry, extraHeadersJson] = process.argv.slice(1);",
 	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
+	'const logPath = path.join(path.dirname(reqPath), "runner.log");',
+	"const readLogTail = () => {",
+	"  try {",
+	'    const raw = fs.readFileSync(logPath, "utf8").trim();',
+	'    if (raw === "") return "";',
+	String.raw`    let scrubbed = raw.slice(-1000).replace(/\s+/g, " ").replace(/Bearer\s+\S+/gi, "Bearer [redacted]");`,
+	'    if (token) scrubbed = scrubbed.split(token).join("[redacted]");',
+	"    return scrubbed;",
+	"  } catch {",
+	'    return "";',
+	"  }",
+	"};",
 	"(async () => {",
 	"  if (!token) {",
 	'    process.stderr.write("Missing CHECKFU_NATIVE_CONTROL_TOKEN for colocated native harness.");',
@@ -240,12 +253,14 @@ const STEP_BRIDGE_SCRIPT = [
 	"      process.stderr.write(`Colocated native harness runtime (${runnerEntry}) is not installed in this sandbox image.`);",
 	"      process.exit(127);",
 	"    }",
+	'    const logFd = fs.openSync(logPath, "a", 0o600);',
 	'    const child = spawn(process.execPath, ["--report-exclude-network", runnerEntry], {',
 	'      cwd: process.env.HOME && fs.existsSync(process.env.HOME) ? process.env.HOME : "/",',
-	'      stdio: "ignore",',
+	'      stdio: ["ignore", "ignore", logFd],',
 	"      detached: true,",
 	"      env: process.env,",
 	"    });",
+	"    fs.closeSync(logFd);",
 	"    child.unref();",
 	"    const deadline = Date.now() + 30000;",
 	"    while (Date.now() < deadline) {",
@@ -255,7 +270,8 @@ const STEP_BRIDGE_SCRIPT = [
 	"    }",
 	"  }",
 	"  if (status !== 200) {",
-	"    process.stderr.write(`Colocated native harness server unavailable (capabilities status ${status}).`);",
+	"    const tail = readLogTail();",
+	'    process.stderr.write(`Colocated native harness server unavailable (capabilities status ${status}).${tail ? ` log=${tail}` : ""}`);',
 	"    process.exit(1);",
 	"  }",
 	'  const body = fs.readFileSync(reqPath, "utf8");',
@@ -269,7 +285,9 @@ const STEP_BRIDGE_SCRIPT = [
 	"  const text = await res.text();",
 	"  if (!res.ok) {",
 	'    const reason = res.headers.get("x-checkfu-native-failure");',
-	"    process.stderr.write(text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`));",
+	"    const summary = text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`);",
+	"    const tail = readLogTail();",
+	"    process.stderr.write(tail ? `${summary} | ${tail}` : summary);",
 	"    process.exit(1);",
 	"  }",
 	"  process.stdout.write(text);",
@@ -415,15 +433,19 @@ const runStepInsideSandbox = (
 			Effect.ignore(sandbox.exec(["rm", "-f", "--", requestFile])),
 		)
 		if (outcome.exitCode !== 0) {
-			const detail = outcome.stderr || `exit ${outcome.exitCode}`
+			const rawDetail = outcome.stderr || `exit ${outcome.exitCode}`
+			const separator = rawDetail.indexOf(" | ")
+			const summary = separator === -1 ? rawDetail : rawDetail.slice(0, separator)
+			const runnerLog = separator === -1 ? undefined : rawDetail.slice(separator + 3)
 			yield* Effect.logWarning("Colocated native harness step failed", {
 				harness: step.harness,
 				turn: step.turn,
 				exitCode: outcome.exitCode,
-				detail: detail.slice(0, 500),
+				detail: summary.slice(0, 500),
+				...(runnerLog === undefined ? {} : { runnerLog: runnerLog.slice(0, 500) }),
 			})
 			return yield* new SandboxError({
-				message: `Colocated native harness step failed: ${detail}`,
+				message: `Colocated native harness step failed: ${summary}`,
 			})
 		}
 		return yield* Effect.try({
