@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { catalog } from "@checkfu/integrations/catalog"
 import { activationChallengeHeaders } from "@checkfu/integrations/subscriptions"
 import { expect, it } from "vitest"
@@ -29,6 +33,29 @@ it("catches exact authorities, URL templates and header names while leaving ordi
 			new Set(["api.cloudflare.com"]),
 		),
 	).toHaveLength(4)
+})
+
+it("reads API header ownership from the installed catalog", async () => {
+	const root = mkdtempSync(join(tmpdir(), "checkfu-integrations-boundary-"))
+	try {
+		execFileSync("git", ["init", "-q"], { cwd: root })
+		const file = "apps/api/src/Example.ts"
+		mkdirSync(join(root, "apps/api/src"), { recursive: true })
+		writeFileSync(
+			join(root, file),
+			[
+				'headers.set("sQuArE-vErSiOn", version)',
+				'headers.set("Content-Type", "application/json")',
+				'headers.set("User-Agent", label)',
+				'const revision = document["revision"]',
+			].join("\n"),
+		)
+		expect(await checkIntegrationBoundary(root)).toEqual([
+			`${file}:1: import the integration fact from @checkfu/integrations (sQuArE-vErSiOn)`,
+		])
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
 })
 
 it("allows only the existing first-party endpoint occurrences", () => {

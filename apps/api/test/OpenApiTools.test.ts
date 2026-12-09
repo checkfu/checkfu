@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto"
+import { actionDocument, actions } from "@checkfu/integrations/api"
+import { catalog } from "@checkfu/integrations/catalog"
+import { validateDefinition } from "@checkfu/integrations/validate"
 import { MAX_OPENAPI_DOCUMENT_BYTES, MAX_SELECTED_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -64,6 +67,75 @@ const refusal = async (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch
 	}
 	return JSON.stringify(exit.cause)
 }
+
+it("imports catalog action projections without contacting their vendors", async () => {
+	const send = vi.fn<typeof fetch>(async () => {
+		throw new Error("Catalog actions must project inline.")
+	})
+	const project = (id: string, name: string, settings?: Readonly<Record<string, string>>) => {
+		try {
+			return actionDocument(id, settings, { action: name })
+		} catch {
+			return null
+		}
+	}
+	let imported = 0
+	for (const { id, apiTools, configuredApiActions } of catalog) {
+		if (apiTools !== true && configuredApiActions === undefined) {
+			continue
+		}
+		const documents = new Map<string, Schema.JsonObject>()
+		if (apiTools === true) {
+			for (const { name } of actions(id)) {
+				const document = project(id, name)
+				if (document !== null) {
+					documents.set(name, document)
+				}
+			}
+		}
+		if (configuredApiActions !== undefined) {
+			const module: unknown = await import(`@checkfu/integrations/services/${id}`)
+			if (typeof module !== "object" || module === null || !("default" in module)) {
+				throw new Error(`Missing catalog definition for ${id}.`)
+			}
+			const service = validateDefinition(module.default, { issues: true })
+			if (!service.ok || !("surfaces" in service.definition.reference)) {
+				throw new Error(`Invalid catalog definition for ${id}.`)
+			}
+			const api = service.definition.reference.surfaces.api
+			for (const { name } of configuredApiActions) {
+				const examples = [
+					...(api?.actions?.find((action) => action.name === name)?.examples ?? []),
+					...(api?.check?.examples?.filter((example) => example.action === name) ?? []),
+				]
+				let document = null
+				for (const { settings } of examples) {
+					if (settings !== undefined) {
+						document = project(id, name, settings)
+						if (document !== null) {
+							break
+						}
+					}
+				}
+				if (document === null) {
+					throw new Error(`${id}.${name} has no working catalog settings example.`)
+				}
+				documents.set(name, document)
+			}
+		}
+		for (const [name, document] of documents) {
+			const result = await run([{ type: "openapi_toolset", name: id, document }], send)
+			const tool = Exit.isSuccess(result) ? result.value[0] : undefined
+			expect(
+				tool?.type === "openapi_toolset" ? tool.operations.map((item) => item.name) : undefined,
+				`${id}.${name}`,
+			).toEqual([name])
+			imported += 1
+		}
+	}
+	expect(imported).toBeGreaterThan(0)
+	expect(send).not.toHaveBeenCalled()
+})
 
 const fromUrl = (document_url = "https://billing.example.com/openapi.json", name = "billing") =>
 	({ type: "openapi_toolset", name, document_url }) satisfies AgentToolInput
