@@ -498,6 +498,62 @@ const answering = (probabilities: ReadonlyArray<number>) => () =>
 	Effect.succeed({ probabilities, input_tokens: 14 })
 
 describe("automation graph", () => {
+	it.effect("resolves JSON Pointer fields without changing dotted template paths", () =>
+		Effect.gen(function* () {
+			const graph: AutomationGraph = {
+				start: "notify",
+				nodes: {
+					notify: {
+						type: "tool",
+						target: { type: "mcp", url: "https://tools.example.com/mcp", name: "notify" },
+						vault_id: "vlt_notifications",
+						credential_id: "vcrd_notifications",
+						arguments: {
+							selected: "{{trigger#/body/vendor.name/0/m~1~0/}}",
+							braces: "Value {{trigger#/body/%7D%7D}}",
+							invalidIndex: "{{trigger#/body/labels/01}}",
+							legacyIndex: "{{trigger.body.labels.01}}",
+							legacyKey: "{{trigger.body.vendor#/name}}",
+						},
+						then: { out: null, error: null },
+					},
+				},
+			}
+			expect(graphProblems(graph)).toEqual([])
+			const context = {
+				...issue,
+				body: {
+					"vendor.name": [{ "m/~": { "": false } }],
+					"}}": "closed",
+					labels: ["first", "second"],
+					"vendor#/name": 42,
+				},
+			}
+			const preview = yield* walkGraph(graph, () => context, answering([]))
+			expect(preview.action?.arguments).toEqual({
+				selected: false,
+				braces: "Value closed",
+				invalidIndex: null,
+				legacyIndex: "second",
+				legacyKey: 42,
+			})
+		}),
+	)
+
+	it("validates upstream nodes and URI escapes in JSON Pointer references", () => {
+		const graph = (result: string): AutomationGraph => ({
+			start: "first",
+			nodes: {
+				first: { type: "end", result },
+			},
+		})
+		expect(graphProblems(graph("{{nodes#/first/output/a.b}}"))).toContain(
+			'first: "first" must run before this reference on every path.',
+		)
+		expect(graphProblems(graph("{{trigger#/body/%ZZ}}"))).toHaveLength(1)
+		expect(graphProblems(graph("{{trigger#/body/~3}}"))).toHaveLength(1)
+	})
+
 	it("recovers only a terminal repeatable failure without revisiting the completed workflow prefix", () => {
 		const check = {
 			type: "http",

@@ -102,6 +102,8 @@ const CLOSE = "}}"
 const TRIGGER_ROOT = "trigger"
 const NODES_ROOT = "nodes"
 const WORKFLOW_REFERENCE = /^\s*(?:trigger|nodes)\b/u
+const POINTER_ROOT = /^(?:trigger|nodes)#\//u
+const DOTTED_FIELD = /^[a-zA-Z0-9_-]+$/u
 const RUN_FIELDS: ReadonlySet<string> = new Set(["answer", "probability"])
 
 type Json = Schema.Json
@@ -118,7 +120,38 @@ export interface AutomationTriggerContext {
 
 type TemplatePart =
 	| { readonly kind: "text"; readonly text: string }
-	| { readonly kind: "reference"; readonly path: ReadonlyArray<string> }
+	| { readonly kind: "reference"; readonly path: ReadonlyArray<string>; readonly pointer: boolean }
+
+export function workflowFieldPath(
+	root: typeof TRIGGER_ROOT | typeof NODES_ROOT,
+	fields: ReadonlyArray<string>,
+): string | undefined {
+	if (fields.every((field) => DOTTED_FIELD.test(field))) {
+		return [root, ...fields].join(".")
+	}
+	if (!fields.every((field) => field.isWellFormed())) {
+		return undefined
+	}
+	const tokens = fields.map((field) =>
+		encodeURIComponent(field.replaceAll("~", "~0").replaceAll("/", "~1")),
+	)
+	return `${root}#/${tokens.join("/")}`
+}
+
+function pointerPath(reference: string, prefix: string): ReadonlyArray<string> | null {
+	try {
+		const pointer = decodeURIComponent(reference.slice(prefix.length))
+		if (/~(?:[^01]|$)/u.test(pointer) || /[{}]/u.test(reference)) {
+			return null
+		}
+		return [
+			prefix.slice(0, -2),
+			...pointer.split("/").map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~")),
+		]
+	} catch {
+		return null
+	}
+}
 
 const parseTemplate = (
 	template: string,
@@ -145,12 +178,12 @@ const parseTemplate = (
 		if (close === -1) {
 			return null
 		}
-		const path = rest
-			.slice(open + OPEN.length, close)
-			.trim()
-			.split(".")
+		const reference = rest.slice(open + OPEN.length, close).trim()
+		const prefix = POINTER_ROOT.exec(reference)?.[0]
+		const path = prefix === undefined ? reference.split(".") : pointerPath(reference, prefix)
 		if (
-			path.some((part) => part === "" || /[{}]/u.test(part)) ||
+			path === null ||
+			(prefix === undefined && path.some((part) => part === "" || /[{}]/u.test(part))) ||
 			!(
 				path[0] === TRIGGER_ROOT ||
 				(path[0] === NODES_ROOT &&
@@ -159,7 +192,7 @@ const parseTemplate = (
 		) {
 			return null
 		}
-		parts.push({ kind: "reference", path })
+		parts.push({ kind: "reference", path, pointer: prefix !== undefined })
 		rest = rest.slice(close + CLOSE.length)
 	}
 	return parts
@@ -173,7 +206,7 @@ const isRecord = (value: Json): value is { readonly [key: string]: Json } =>
 const lookup = (
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
-	path: ReadonlyArray<string>,
+	{ path, pointer }: Extract<TemplatePart, { kind: "reference" }>,
 ): Json => {
 	if (path[0] !== NODES_ROOT) {
 		return lookupPath(
@@ -187,19 +220,23 @@ const lookup = (
 				index: context.index ?? null,
 			},
 			path.slice(1),
+			pointer,
 		)
 	}
 	const step = steps.findLast(({ node }) => node === path[1])
 	if (path[2] === "output") {
-		return lookupPath(step?.output ?? null, path.slice(3))
+		return lookupPath(step?.output ?? null, path.slice(3), pointer)
 	}
 	return (path[2] === "answer" ? step?.exit : step?.probability) ?? null
 }
 
-function lookupPath(value: Json, path: ReadonlyArray<string>): Json {
+function lookupPath(value: Json, path: ReadonlyArray<string>, pointer: boolean): Json {
 	let current = value
 	for (const part of path) {
 		if (isList(current)) {
+			if (pointer && !/^(?:0|[1-9][0-9]*)$/u.test(part)) {
+				return null
+			}
 			const index = Number(part)
 			current = Number.isInteger(index) && index >= 0 ? (current[index] ?? null) : null
 		} else if (isRecord(current) && Object.hasOwn(current, part)) {
@@ -230,10 +267,10 @@ const resolveTemplate = (
 	}
 	const only = parts.length === 1 ? parts[0] : undefined
 	if (only?.kind === "reference") {
-		return lookup(context, steps, only.path)
+		return lookup(context, steps, only)
 	}
 	return parts
-		.map((part) => (part.kind === "text" ? part.text : textOf(lookup(context, steps, part.path))))
+		.map((part) => (part.kind === "text" ? part.text : textOf(lookup(context, steps, part))))
 		.join("")
 }
 

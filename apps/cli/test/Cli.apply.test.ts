@@ -33,6 +33,56 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("applies and previews a workflow that reads a literal dotted field", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const graph = {
+						start: "report",
+						nodes: { report: { type: "end", result: "{{trigger#/body/report.title}}" } },
+					} as const
+					yield* fs.writeFileString(
+						path.join(root, "report.yaml"),
+						stringify({ type: "automation", name: "Format a report", ...graph }),
+					)
+					const [created] = plan(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+							{
+								fileSystem: NodeFileSystem.layer,
+							},
+						),
+					)
+					expect(created).toMatchObject({ file: "./report.yaml", action: "create" })
+					const saved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created?.id ?? "",
+					])
+					expect(saved.exitCode, saved.stderr).toBe(0)
+					const { start, nodes } = JSON.parse(saved.stdout) as JsonAutomation
+					expect({ start, nodes }).toMatchObject(graph)
+					const preview = yield* cli.run(["automations", "test"], {
+						stdin: JSON.stringify({
+							start,
+							nodes,
+							trigger: { body: { "report.title": "Quarterly review" } },
+						}),
+					})
+					expect(preview.exitCode, preview.stderr).toBe(0)
+					expect(JSON.parse(preview.stdout)).toMatchObject({
+						verdict: "completed",
+						result: "Quarterly review",
+					})
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it.for([
 		{
 			name: "workflow script",

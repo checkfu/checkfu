@@ -895,15 +895,18 @@ it.live(
 								question: { type: "yes_no", ask: "Is it ready?" },
 								then: { yes: "finish", no: null, unsure: null },
 							},
-							finish: { type: "end", result: "Screened {{nodes.screen.answer}}" },
+							finish: {
+								type: "end",
+								result: "Screened {{nodes.screen.answer}} for {{trigger#/body/report.title}}",
+							},
 						},
-						trigger: { body: {} },
+						trigger: { body: { "report.title": "Quarterly review" } },
 						step: { node: "finish", samples: { screen: { answer: "yes" } } },
 					} as const
 					const result = await owner.automations.test(body)
 					expect(result).toMatchObject({
 						verdict: "completed",
-						result: "Screened yes",
+						result: "Screened yes for Quarterly review",
 						steps: [{ node: "finish", type: "end", exit: null }],
 					})
 					expect(
