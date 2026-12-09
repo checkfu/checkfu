@@ -8,7 +8,10 @@ import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
-import { makeInboundSubscription } from "../src/Incoming/InboundSubscription.ts"
+import {
+	makeInboundSubscription,
+	newInboundWebhookSecret,
+} from "../src/Incoming/InboundSubscription.ts"
 
 const scope = {
 	workspaceId: "workspace-a",
@@ -60,6 +63,17 @@ const outlet = ({
 }
 
 describe("catalog webhook subscription dispatch", () => {
+	it("sizes generated signing secrets for the declared registration bound", () => {
+		const standard = newInboundWebhookSecret()
+		expect(standard).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/u)
+		for (const limit of [30, 40, 49, 50, 128]) {
+			const secret = newInboundWebhookSecret(limit)
+			expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]+={0,2}$/u)
+			expect(secret.length).toBeLessThanOrEqual(limit)
+			expect(Buffer.from(secret.slice("whsec_".length), "base64").length).toBeGreaterThanOrEqual(16)
+		}
+	})
+
 	it.effect("creates and removes a library-built repository hook through Vault", () =>
 		Effect.gen(function* () {
 			const { sent, operations } = outlet()

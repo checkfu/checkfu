@@ -79,7 +79,7 @@ import type {
 	InboundRevocation,
 } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
-import { InboundSubscription } from "./InboundSubscription.ts"
+import { InboundSubscription, newInboundWebhookSecret } from "./InboundSubscription.ts"
 
 type NativeWebhookSource = Extract<InboundBinding["type"], NativeWebhookId>
 const webhookDefinitions: Readonly<Record<string, WebhookDefinition>> = webhooks
@@ -93,7 +93,6 @@ const REGISTRATION_WINDOW_MS = 70_000
 const MAX_RENEWAL_LEAD_MS = 24 * 60 * 60 * 1000
 const NOTIFICATION_RETRY_MS = 30_000
 const NOTIFICATION_PAGE_INTERVAL_MS = 1000
-const newWebhookSecret = () => "whsec_" + Base64.encode(crypto.getRandomValues(new Uint8Array(32)))
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const notificationKey = (id: string) => `subscription-poll:${id}`
 const jobKey = (id: string) => `discord:${id}`
@@ -1060,7 +1059,7 @@ const inboundObject = Effect.gen(function* () {
 							input.catalog_source === undefined &&
 							input.verification === undefined) ||
 						input.type === "github"
-							? newWebhookSecret()
+							? newInboundWebhookSecret()
 							: null
 					const sealed = random === null ? null : yield* secrets.seal(id, random)
 					const now = yield* Clock.currentTimeMillis
@@ -1401,7 +1400,9 @@ const inboundObject = Effect.gen(function* () {
 				const scope = { workspaceId, credential: config.credential }
 				const receiverUrl = new URL(`/v1/incoming/${id}`, subscription.origin).href
 				const generated =
-					binding.sealed === null && setup?.secret === "supplied" ? newWebhookSecret() : undefined
+					binding.sealed === null && setup?.secret === "supplied"
+						? newInboundWebhookSecret(setup.generatedSecretMaxLength)
+						: undefined
 				const secret = binding.sealed === null ? generated : yield* secrets.open(id, binding.sealed)
 				const result = yield* subscription.operations.register(
 					scope,
