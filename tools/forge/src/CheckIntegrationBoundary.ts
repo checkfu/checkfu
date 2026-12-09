@@ -72,10 +72,17 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 	return hosts
 }
 
-const webhookNames = new Set([
-	...allWebhookHeaders.map((header) => header.toLowerCase()),
-	...catalog.flatMap(({ id }) => activationChallengeHeaders(id)),
-])
+const webhookNames = new Set(
+	[
+		...allWebhookHeaders,
+		...catalog.flatMap(({ id }) => [
+			...activationChallengeHeaders(id),
+			...activationChallengeHeaders(id, "GET"),
+		]),
+	].map((header) => header.toLowerCase()),
+)
+// Authorization is an HTTP credential header, including outside inbound webhook handling.
+webhookNames.delete("authorization")
 const standardHeaders = webhookHeaders("webhook")
 
 // Judgment transport and Checkfu distribution or environment setup own these endpoints.

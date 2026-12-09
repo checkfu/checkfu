@@ -40,6 +40,7 @@ import {
 	webhookHandshake,
 	webhookHeaders,
 	webhookPoll,
+	webhookPollCatchUpSeconds,
 	webhookPollEvent,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
@@ -231,6 +232,7 @@ type NotificationState = {
 	readonly wake: number
 	readonly cursor: string | null
 	readonly notBefore: number
+	readonly catchUpUntil?: number
 }
 
 interface NativeBinding {
@@ -945,9 +947,13 @@ const inboundObject = Effect.gen(function* () {
 						}
 			})
 
-			const scheduleNotification = (job: NotificationJob, state: NotificationState) =>
+			const scheduleNotification = (
+				job: NotificationJob,
+				state: NotificationState,
+				at = state.notBefore,
+			) =>
 				notificationPoll
-					.schedule(job.id, { at: state.notBefore, payload: job, progress: state.wake })
+					.schedule(job.id, { at, payload: job, progress: state.wake })
 					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 
 			const notificationPoll: Callback.Callback<NotificationJob> = yield* Callback.makeCallback(
@@ -1061,14 +1067,25 @@ const inboundObject = Effect.gen(function* () {
 								}
 								const saved = yield* storage.get<NotificationState>(notificationKey(job.id))
 								if (saved !== undefined) {
+									const now = yield* Clock.currentTimeMillis
 									const next = {
 										...saved,
 										cursor: page.cursor,
-										notBefore: (yield* Clock.currentTimeMillis) + NOTIFICATION_PAGE_INTERVAL_MS,
+										notBefore: now + NOTIFICATION_PAGE_INTERVAL_MS,
 									}
 									yield* storage.put(notificationKey(job.id), next)
 									if (page.hasMore === true || saved.wake !== state.wake) {
 										yield* scheduleNotification(job, next)
+									} else if (
+										saved.catchUpUntil !== undefined &&
+										saved.catchUpUntil >= next.notBefore
+									) {
+										// Keep normal wake throttling separate from the idle catch-up alarm.
+										yield* scheduleNotification(
+											job,
+											next,
+											Math.min(now + NOTIFICATION_RETRY_MS, saved.catchUpUntil),
+										)
 									}
 								}
 							}),
@@ -1792,7 +1809,11 @@ const inboundObject = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const binding = yield* loadBinding(id)
 					if (binding?.type === "catalog_webhook") {
-						return activationChallengeHeaders(binding.catalog_source, method)
+						const source = binding.catalog_source
+						const challengeHeaders = activationChallengeHeaders(source, method)
+						return method === "GET"
+							? challengeHeaders
+							: [...challengeHeaders, ...webhookHeaders(source)]
 					}
 					const definition =
 						method === "POST" && binding?.type === "custom_webhook"
@@ -2046,10 +2067,15 @@ const inboundObject = Effect.gen(function* () {
 										return missing
 									}
 									const saved = yield* storage.get<NotificationState>(notificationKey(id))
-									const next =
+									const catchUp = webhookPollCatchUpSeconds(source)
+									const previous =
 										saved?.attempt === job.attempt
 											? { ...saved, wake: saved.wake + 1 }
 											: { attempt: job.attempt, wake: 1, cursor: null, notBefore: now }
+									const next =
+										catchUp === null
+											? previous
+											: { ...previous, catchUpUntil: now + catchUp * 1000 }
 									yield* storage.put(notificationKey(id), next)
 									yield* scheduleNotification(job, next)
 									return response(204, {})

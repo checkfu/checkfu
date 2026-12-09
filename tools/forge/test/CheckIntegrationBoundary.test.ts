@@ -20,7 +20,7 @@ it("catches exact authorities, URL templates and header names while leaving ordi
 		'const authority = "api.cloudflare.com";',
 		"const request = `https://api.cloudflare.com/client/v4/${id}`;",
 		'const signature = "Webhook-Signature";',
-		'const allowed = ["Content-Type", "See the api.cloudflare.com docs", "https://api.cloudflare.com.evil.example/path"];',
+		'const allowed = ["Content-Type", "Authorization", "See the api.cloudflare.com docs", "https://api.cloudflare.com.evil.example/path"];',
 	].join("\n")
 	expect(
 		integrationLiteralViolations(
@@ -48,6 +48,13 @@ it("allows only the existing first-party endpoint occurrences", () => {
 
 it("keeps declared activation challenge headers out of application source", () => {
 	const header = catalog.flatMap(({ id }) => activationChallengeHeaders(id)).at(0)
+	expect(header).toBeDefined()
+	const source = `const challengeHeader = ${JSON.stringify(header)}`
+	expect(integrationLiteralViolations("apps/api/src/Example.ts", source, new Set())).toHaveLength(1)
+})
+
+it("keeps GET activation challenge headers out of application source", () => {
+	const header = catalog.flatMap(({ id }) => activationChallengeHeaders(id, "GET")).at(0)
 	expect(header).toBeDefined()
 	const source = `const challengeHeader = ${JSON.stringify(header)}`
 	expect(integrationLiteralViolations("apps/api/src/Example.ts", source, new Set())).toHaveLength(1)

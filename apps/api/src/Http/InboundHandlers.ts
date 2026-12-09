@@ -211,7 +211,10 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 		}),
 )
 
-const deliveryHeaders = [...allWebhookHeaders, ...interactionVerificationHeaders]
+const deliveryHeaders = [
+	...allWebhookHeaders.filter((name) => name !== "authorization"),
+	...interactionVerificationHeaders,
+]
 
 const channelService = Effect.gen(function* () {
 	const channels = yield* InboundChannels

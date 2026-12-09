@@ -1,0 +1,55 @@
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import { TURN_WORKER_PROPS } from "../../src/Compatibility.ts"
+import {
+	Connection,
+	ConnectionLive,
+	ConnectionNetwork,
+} from "../../src/Connection/Connection.do.ts"
+import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
+import { placedStub, placement } from "../../src/Placement.ts"
+import { unusedPiHarnessRoutes } from "./UnusedPiHarness.ts"
+
+const proxyUrl = Config.String("OAUTH_PROVIDER_URL")
+const providerOrigin = Config.String("OAUTH_PROVIDER_ORIGIN")
+
+export default SessionHostWorker.make(
+	Effect.gen(function* () {
+		const proxy = yield* proxyUrl
+		const origin = yield* providerOrigin
+		return {
+			...TURN_WORKER_PROPS,
+			main: import.meta.url,
+			workersDev: false,
+			env: { OAUTH_PROVIDER_URL: proxy, OAUTH_PROVIDER_ORIGIN: origin },
+		}
+	}),
+	Effect.gen(function* () {
+		const proxy = yield* proxyUrl
+		const origin = yield* providerOrigin
+		const network: typeof fetch = (input, init) => {
+			const request = new Request(input, init)
+			if (new URL(request.url).origin !== origin) {
+				return Promise.reject(new Error("Unexpected catalog credential test recipient."))
+			}
+			const headers = new Headers(request.headers)
+			headers.set("x-fixture-provider-url", request.url)
+			return fetch(new Request(new Request(proxy, request), { headers }))
+		}
+		return yield* Effect.gen(function* () {
+			const where = yield* placement
+			const connection = placedStub(yield* Connection, where)
+			return SessionHostWorker.of({
+				...unusedPiHarnessRoutes,
+				putSecret: (vaultId, credentialId, secret, mode) =>
+					Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+				apiCall: (vaultId, ...args) => Effect.orDie(connection(vaultId).apiCall(...args)),
+				catalogPoll: (vaultId, ...args) => Effect.orDie(connection(vaultId).catalogPoll(...args)),
+				toolAuthorization: (vaultId, credentialId) =>
+					Effect.orDie(connection(vaultId).toolAuthorization(credentialId)),
+				eraseSecret: (vaultId, credentialId) =>
+					Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
+			})
+		}).pipe(Effect.provide(ConnectionLive), Effect.provideService(ConnectionNetwork, network))
+	}),
+)
