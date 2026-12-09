@@ -33394,16 +33394,19 @@
 										},
 										"identity_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
-											"description": "The credential identity used to bind a private conversation."
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256,
+											"description": "The credential identity or organization that owns the conversation."
 										},
 										"space": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256
 										},
 										"bot_user_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256
 										},
 										"path": {
 											"type": "string"
@@ -33904,7 +33907,7 @@
 						}
 					}
 				},
-				"summary": "Bind an agent to a direct-message conversation",
+				"summary": "Bind an agent to a conversation",
 				"requestBody": {
 					"content": {
 						"application/json": {
@@ -33935,12 +33938,14 @@
 									},
 									"identity_id": {
 										"type": "string",
-										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
-										"description": "The credential identity used to bind a private conversation."
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+										"maxLength": 256,
+										"description": "The credential identity or organization that owns the conversation."
 									},
 									"space": {
 										"type": "string",
-										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+										"maxLength": 256
 									},
 									"credential": {
 										"type": "object",
@@ -34093,16 +34098,19 @@
 										},
 										"identity_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
-											"description": "The credential identity used to bind a private conversation."
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256,
+											"description": "The credential identity or organization that owns the conversation."
 										},
 										"space": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256
 										},
 										"bot_user_id": {
 											"type": "string",
-											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256
 										},
 										"path": {
 											"type": "string"
