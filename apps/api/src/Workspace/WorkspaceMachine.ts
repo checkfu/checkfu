@@ -133,7 +133,7 @@ export async function* packDirectories(
 	}
 }
 
-const PART_BYTES = 4 * 1024 * 1024
+const PART_BYTES = 2 * 1024 * 1024
 const UNPACK = `cat "$1"/* | if [ "$2" = zstd ]; then zstd -dc; else cat; fi | tar -x -C /
 for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
 shift 2
@@ -155,6 +155,7 @@ codes=("\${PIPESTATUS[@]}")
 [ "\${#codes[@]}" -eq 3 ] && [ "\${codes[0]}" -eq 0 ] && [ "\${codes[1]}" -eq 0 ] && [ "\${codes[2]}" -eq 0 ] || exit 1
 ls "$staging" | wc -l`
 const ARCHIVE_MS = 15 * 60 * 1000
+const CHECKPOINT_ARCHIVE_MS = 5000
 
 const unstaged = (sandbox: Sandbox, staging: string, timeout?: number): Promise<void> =>
 	run(
@@ -221,7 +222,7 @@ ${SAVE}`
 			sandbox.exec(
 				["bash", "-c", script, "bash", directory, staging, String(PART_BYTES), ...extraDirectories],
 				{
-					timeout: ARCHIVE_MS,
+					timeout: mode === "checkpoint" ? CHECKPOINT_ARCHIVE_MS : ARCHIVE_MS,
 				},
 			),
 			signal,
