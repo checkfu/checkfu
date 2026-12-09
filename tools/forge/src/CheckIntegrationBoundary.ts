@@ -73,7 +73,7 @@ async function executionHosts(): Promise<ReadonlySet<string>> {
 const webhookNames = new Set(allWebhookHeaders.map((header) => header.toLowerCase()))
 const standardHeaders = webhookHeaders("webhook")
 
-// Judgments uses its own model transport and the CLI reads Checkfu's own release metadata.
+// Judgment transport and Checkfu distribution or environment setup own these endpoints.
 const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
 	[
 		"apps/api/src/Judgment/CloudflareDecision.ts",
@@ -85,8 +85,10 @@ const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
 		[
 			"https://api.github.com/repos/checkfu/checkfu/releases/",
 			"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main?request=",
+			"https://registry.npmjs.org/@oven/",
 		],
 	],
+	["packages/authoring/src/EnvironmentSetup.ts", ["registry.npmjs.org"]],
 ])
 const firstPartyProtocolFiles = new Set([
 	"apps/api/src/Webhooks/WebhookSigning.ts",
