@@ -424,6 +424,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															include: {
 																type: "object",
 																properties: {
+																	path_item: {
+																		type: "object",
+																		properties: {
+																			path: {
+																				type: "string",
+																				maxLength: 2048,
+																				pattern: "^\\/[^?#]*$",
+																			},
+																			openapi: {
+																				type: "string",
+																				pattern: "^3\\.[01]\\.\\d+$",
+																			},
+																		},
+																		required: ["path", "openapi"],
+																		additionalProperties: false,
+																		description:
+																			"The root path and OpenAPI version when the source is a standalone Path Item.",
+																	},
+																	omit_query_parameters: {
+																		type: "array",
+																		items: {
+																			type: "string",
+																			minLength: 1,
+																			maxLength: 256,
+																		},
+																		maxItems: 64,
+																		description:
+																			"Optional query parameters to omit from the selected request schema.",
+																	},
+																	response_schemas: {
+																		type: "boolean",
+																		description:
+																			"Set to false to omit response schema annotations while keeping request validation.",
+																	},
 																	operations: {
 																		type: "array",
 																		items: {
@@ -465,6 +499,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															include: {
 																type: "object",
 																properties: {
+																	path_item: {
+																		type: "object",
+																		properties: {
+																			path: {
+																				type: "string",
+																				maxLength: 2048,
+																				pattern: "^\\/[^?#]*$",
+																			},
+																			openapi: {
+																				type: "string",
+																				pattern: "^3\\.[01]\\.\\d+$",
+																			},
+																		},
+																		required: ["path", "openapi"],
+																		additionalProperties: false,
+																		description:
+																			"The root path and OpenAPI version when the source is a standalone Path Item.",
+																	},
+																	omit_query_parameters: {
+																		type: "array",
+																		items: {
+																			type: "string",
+																			minLength: 1,
+																			maxLength: 256,
+																		},
+																		maxItems: 64,
+																		description:
+																			"Optional query parameters to omit from the selected request schema.",
+																	},
+																	response_schemas: {
+																		type: "boolean",
+																		description:
+																			"Set to false to omit response schema annotations while keeping request validation.",
+																	},
 																	operations: {
 																		type: "array",
 																		items: {
@@ -589,6 +657,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											include: {
 												type: "object",
 												properties: {
+													path_item: {
+														type: "object",
+														properties: {
+															path: {
+																type: "string",
+																maxLength: 2048,
+																pattern: "^\\/[^?#]*$",
+															},
+															openapi: {
+																type: "string",
+																pattern: "^3\\.[01]\\.\\d+$",
+															},
+														},
+														required: ["path", "openapi"],
+														additionalProperties: false,
+														description:
+															"The root path and OpenAPI version when the source is a standalone Path Item.",
+													},
+													omit_query_parameters: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 256,
+														},
+														maxItems: 64,
+														description:
+															"Optional query parameters to omit from the selected request schema.",
+													},
+													response_schemas: {
+														type: "boolean",
+														description:
+															"Set to false to omit response schema annotations while keeping request validation.",
+													},
 													operations: {
 														type: "array",
 														items: {
@@ -700,6 +802,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											include: {
 												type: "object",
 												properties: {
+													path_item: {
+														type: "object",
+														properties: {
+															path: {
+																type: "string",
+																maxLength: 2048,
+																pattern: "^\\/[^?#]*$",
+															},
+															openapi: {
+																type: "string",
+																pattern: "^3\\.[01]\\.\\d+$",
+															},
+														},
+														required: ["path", "openapi"],
+														additionalProperties: false,
+														description:
+															"The root path and OpenAPI version when the source is a standalone Path Item.",
+													},
+													omit_query_parameters: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 256,
+														},
+														maxItems: 64,
+														description:
+															"Optional query parameters to omit from the selected request schema.",
+													},
+													response_schemas: {
+														type: "boolean",
+														description:
+															"Set to false to omit response schema annotations while keeping request validation.",
+													},
 													operations: {
 														type: "array",
 														items: {
@@ -1513,6 +1649,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															include: {
 																type: "object",
 																properties: {
+																	path_item: {
+																		type: "object",
+																		properties: {
+																			path: {
+																				type: "string",
+																				maxLength: 2048,
+																				pattern: "^\\/[^?#]*$",
+																			},
+																			openapi: {
+																				type: "string",
+																				pattern: "^3\\.[01]\\.\\d+$",
+																			},
+																		},
+																		required: ["path", "openapi"],
+																		additionalProperties: false,
+																		description:
+																			"The root path and OpenAPI version when the source is a standalone Path Item.",
+																	},
+																	omit_query_parameters: {
+																		type: "array",
+																		items: {
+																			type: "string",
+																			minLength: 1,
+																			maxLength: 256,
+																		},
+																		maxItems: 64,
+																		description:
+																			"Optional query parameters to omit from the selected request schema.",
+																	},
+																	response_schemas: {
+																		type: "boolean",
+																		description:
+																			"Set to false to omit response schema annotations while keeping request validation.",
+																	},
 																	operations: {
 																		type: "array",
 																		items: {
@@ -1554,6 +1724,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															include: {
 																type: "object",
 																properties: {
+																	path_item: {
+																		type: "object",
+																		properties: {
+																			path: {
+																				type: "string",
+																				maxLength: 2048,
+																				pattern: "^\\/[^?#]*$",
+																			},
+																			openapi: {
+																				type: "string",
+																				pattern: "^3\\.[01]\\.\\d+$",
+																			},
+																		},
+																		required: ["path", "openapi"],
+																		additionalProperties: false,
+																		description:
+																			"The root path and OpenAPI version when the source is a standalone Path Item.",
+																	},
+																	omit_query_parameters: {
+																		type: "array",
+																		items: {
+																			type: "string",
+																			minLength: 1,
+																			maxLength: 256,
+																		},
+																		maxItems: 64,
+																		description:
+																			"Optional query parameters to omit from the selected request schema.",
+																	},
+																	response_schemas: {
+																		type: "boolean",
+																		description:
+																			"Set to false to omit response schema annotations while keeping request validation.",
+																	},
 																	operations: {
 																		type: "array",
 																		items: {
@@ -1678,6 +1882,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											include: {
 												type: "object",
 												properties: {
+													path_item: {
+														type: "object",
+														properties: {
+															path: {
+																type: "string",
+																maxLength: 2048,
+																pattern: "^\\/[^?#]*$",
+															},
+															openapi: {
+																type: "string",
+																pattern: "^3\\.[01]\\.\\d+$",
+															},
+														},
+														required: ["path", "openapi"],
+														additionalProperties: false,
+														description:
+															"The root path and OpenAPI version when the source is a standalone Path Item.",
+													},
+													omit_query_parameters: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 256,
+														},
+														maxItems: 64,
+														description:
+															"Optional query parameters to omit from the selected request schema.",
+													},
+													response_schemas: {
+														type: "boolean",
+														description:
+															"Set to false to omit response schema annotations while keeping request validation.",
+													},
 													operations: {
 														type: "array",
 														items: {
@@ -1789,6 +2027,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											include: {
 												type: "object",
 												properties: {
+													path_item: {
+														type: "object",
+														properties: {
+															path: {
+																type: "string",
+																maxLength: 2048,
+																pattern: "^\\/[^?#]*$",
+															},
+															openapi: {
+																type: "string",
+																pattern: "^3\\.[01]\\.\\d+$",
+															},
+														},
+														required: ["path", "openapi"],
+														additionalProperties: false,
+														description:
+															"The root path and OpenAPI version when the source is a standalone Path Item.",
+													},
+													omit_query_parameters: {
+														type: "array",
+														items: {
+															type: "string",
+															minLength: 1,
+															maxLength: 256,
+														},
+														maxItems: 64,
+														description:
+															"Optional query parameters to omit from the selected request schema.",
+													},
+													response_schemas: {
+														type: "boolean",
+														description:
+															"Set to false to omit response schema annotations while keeping request validation.",
+													},
 													operations: {
 														type: "array",
 														items: {
@@ -23969,6 +24241,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					include: {
 																						type: "object",
 																						properties: {
+																							path_item: {
+																								type: "object",
+																								properties: {
+																									path: {
+																										type: "string",
+																										maxLength: 2048,
+																										pattern: "^\\/[^?#]*$",
+																									},
+																									openapi: {
+																										type: "string",
+																										pattern: "^3\\.[01]\\.\\d+$",
+																									},
+																								},
+																								required: ["path", "openapi"],
+																								additionalProperties: false,
+																								description:
+																									"The root path and OpenAPI version when the source is a standalone Path Item.",
+																							},
+																							omit_query_parameters: {
+																								type: "array",
+																								items: {
+																									type: "string",
+																									minLength: 1,
+																									maxLength: 256,
+																								},
+																								maxItems: 64,
+																								description:
+																									"Optional query parameters to omit from the selected request schema.",
+																							},
+																							response_schemas: {
+																								type: "boolean",
+																								description:
+																									"Set to false to omit response schema annotations while keeping request validation.",
+																							},
 																							operations: {
 																								type: "array",
 																								items: {
@@ -24010,6 +24316,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																					include: {
 																						type: "object",
 																						properties: {
+																							path_item: {
+																								type: "object",
+																								properties: {
+																									path: {
+																										type: "string",
+																										maxLength: 2048,
+																										pattern: "^\\/[^?#]*$",
+																									},
+																									openapi: {
+																										type: "string",
+																										pattern: "^3\\.[01]\\.\\d+$",
+																									},
+																								},
+																								required: ["path", "openapi"],
+																								additionalProperties: false,
+																								description:
+																									"The root path and OpenAPI version when the source is a standalone Path Item.",
+																							},
+																							omit_query_parameters: {
+																								type: "array",
+																								items: {
+																									type: "string",
+																									minLength: 1,
+																									maxLength: 256,
+																								},
+																								maxItems: 64,
+																								description:
+																									"Optional query parameters to omit from the selected request schema.",
+																							},
+																							response_schemas: {
+																								type: "boolean",
+																								description:
+																									"Set to false to omit response schema annotations while keeping request validation.",
+																							},
 																							operations: {
 																								type: "array",
 																								items: {
@@ -24138,6 +24478,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	include: {
 																		type: "object",
 																		properties: {
+																			path_item: {
+																				type: "object",
+																				properties: {
+																					path: {
+																						type: "string",
+																						maxLength: 2048,
+																						pattern: "^\\/[^?#]*$",
+																					},
+																					openapi: {
+																						type: "string",
+																						pattern: "^3\\.[01]\\.\\d+$",
+																					},
+																				},
+																				required: ["path", "openapi"],
+																				additionalProperties: false,
+																				description:
+																					"The root path and OpenAPI version when the source is a standalone Path Item.",
+																			},
+																			omit_query_parameters: {
+																				type: "array",
+																				items: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																				maxItems: 64,
+																				description:
+																					"Optional query parameters to omit from the selected request schema.",
+																			},
+																			response_schemas: {
+																				type: "boolean",
+																				description:
+																					"Set to false to omit response schema annotations while keeping request validation.",
+																			},
 																			operations: {
 																				type: "array",
 																				items: {
@@ -24253,6 +24627,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	include: {
 																		type: "object",
 																		properties: {
+																			path_item: {
+																				type: "object",
+																				properties: {
+																					path: {
+																						type: "string",
+																						maxLength: 2048,
+																						pattern: "^\\/[^?#]*$",
+																					},
+																					openapi: {
+																						type: "string",
+																						pattern: "^3\\.[01]\\.\\d+$",
+																					},
+																				},
+																				required: ["path", "openapi"],
+																				additionalProperties: false,
+																				description:
+																					"The root path and OpenAPI version when the source is a standalone Path Item.",
+																			},
+																			omit_query_parameters: {
+																				type: "array",
+																				items: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																				maxItems: 64,
+																				description:
+																					"Optional query parameters to omit from the selected request schema.",
+																			},
+																			response_schemas: {
+																				type: "boolean",
+																				description:
+																					"Set to false to omit response schema annotations while keeping request validation.",
+																			},
 																			operations: {
 																				type: "array",
 																				items: {
@@ -26215,6 +26623,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	include: {
 																		type: "object",
 																		properties: {
+																			path_item: {
+																				type: "object",
+																				properties: {
+																					path: {
+																						type: "string",
+																						maxLength: 2048,
+																						pattern: "^\\/[^?#]*$",
+																					},
+																					openapi: {
+																						type: "string",
+																						pattern: "^3\\.[01]\\.\\d+$",
+																					},
+																				},
+																				required: ["path", "openapi"],
+																				additionalProperties: false,
+																				description:
+																					"The root path and OpenAPI version when the source is a standalone Path Item.",
+																			},
+																			omit_query_parameters: {
+																				type: "array",
+																				items: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																				maxItems: 64,
+																				description:
+																					"Optional query parameters to omit from the selected request schema.",
+																			},
+																			response_schemas: {
+																				type: "boolean",
+																				description:
+																					"Set to false to omit response schema annotations while keeping request validation.",
+																			},
 																			operations: {
 																				type: "array",
 																				items: {
@@ -26256,6 +26698,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 																	include: {
 																		type: "object",
 																		properties: {
+																			path_item: {
+																				type: "object",
+																				properties: {
+																					path: {
+																						type: "string",
+																						maxLength: 2048,
+																						pattern: "^\\/[^?#]*$",
+																					},
+																					openapi: {
+																						type: "string",
+																						pattern: "^3\\.[01]\\.\\d+$",
+																					},
+																				},
+																				required: ["path", "openapi"],
+																				additionalProperties: false,
+																				description:
+																					"The root path and OpenAPI version when the source is a standalone Path Item.",
+																			},
+																			omit_query_parameters: {
+																				type: "array",
+																				items: {
+																					type: "string",
+																					minLength: 1,
+																					maxLength: 256,
+																				},
+																				maxItems: 64,
+																				description:
+																					"Optional query parameters to omit from the selected request schema.",
+																			},
+																			response_schemas: {
+																				type: "boolean",
+																				description:
+																					"Set to false to omit response schema annotations while keeping request validation.",
+																			},
 																			operations: {
 																				type: "array",
 																				items: {
@@ -26380,6 +26856,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													include: {
 														type: "object",
 														properties: {
+															path_item: {
+																type: "object",
+																properties: {
+																	path: {
+																		type: "string",
+																		maxLength: 2048,
+																		pattern: "^\\/[^?#]*$",
+																	},
+																	openapi: {
+																		type: "string",
+																		pattern: "^3\\.[01]\\.\\d+$",
+																	},
+																},
+																required: ["path", "openapi"],
+																additionalProperties: false,
+																description:
+																	"The root path and OpenAPI version when the source is a standalone Path Item.",
+															},
+															omit_query_parameters: {
+																type: "array",
+																items: {
+																	type: "string",
+																	minLength: 1,
+																	maxLength: 256,
+																},
+																maxItems: 64,
+																description:
+																	"Optional query parameters to omit from the selected request schema.",
+															},
+															response_schemas: {
+																type: "boolean",
+																description:
+																	"Set to false to omit response schema annotations while keeping request validation.",
+															},
 															operations: {
 																type: "array",
 																items: {
@@ -26491,6 +27001,40 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													include: {
 														type: "object",
 														properties: {
+															path_item: {
+																type: "object",
+																properties: {
+																	path: {
+																		type: "string",
+																		maxLength: 2048,
+																		pattern: "^\\/[^?#]*$",
+																	},
+																	openapi: {
+																		type: "string",
+																		pattern: "^3\\.[01]\\.\\d+$",
+																	},
+																},
+																required: ["path", "openapi"],
+																additionalProperties: false,
+																description:
+																	"The root path and OpenAPI version when the source is a standalone Path Item.",
+															},
+															omit_query_parameters: {
+																type: "array",
+																items: {
+																	type: "string",
+																	minLength: 1,
+																	maxLength: 256,
+																},
+																maxItems: 64,
+																description:
+																	"Optional query parameters to omit from the selected request schema.",
+															},
+															response_schemas: {
+																type: "boolean",
+																description:
+																	"Set to false to omit response schema annotations while keeping request validation.",
+															},
 															operations: {
 																type: "array",
 																items: {

@@ -11,6 +11,9 @@ export const OpenApiSourceFields = Schema.Struct({
 	json: Schema.String,
 	base: Schema.String,
 	operationIds: Schema.String,
+	responseSchemas: Schema.optionalKey(Schema.Boolean),
+	pathItem: Schema.optional(Schema.Struct({ path: Schema.String, openapi: Schema.String })),
+	omitQueryParameters: Schema.optional(Schema.Array(Schema.String)),
 })
 
 const systemError = "Operations could not be previewed. Try again."
@@ -31,7 +34,17 @@ const readDocument = async (text: string): Promise<Schema.JsonObject> => {
 }
 
 const loadPreview = async (
-	{ name, source, address, json, base, operationIds }: typeof OpenApiSourceFields.Type,
+	{
+		name,
+		source,
+		address,
+		json,
+		base,
+		operationIds,
+		responseSchemas,
+		pathItem,
+		omitQueryParameters,
+	}: typeof OpenApiSourceFields.Type,
 	signal: AbortSignal,
 ) => {
 	if (source === "json" && new TextEncoder().encode(json).byteLength > MAX_OPENAPI_DOCUMENT_BYTES) {
@@ -47,7 +60,18 @@ const loadPreview = async (
 		name: name.trim(),
 		...(document === undefined ? { document_url: address.trim() } : { document }),
 		...(base.trim() === "" ? {} : { base_url: base.trim() }),
-		...(operations.length === 0 ? {} : { include: { operations } }),
+		...(operations.length === 0
+			? {}
+			: {
+					include: {
+						operations,
+						...(pathItem === undefined ? {} : { path_item: pathItem }),
+						...(omitQueryParameters === undefined
+							? {}
+							: { omit_query_parameters: omitQueryParameters }),
+						...(responseSchemas === false ? { response_schemas: false } : {}),
+					},
+				}),
 	})
 	if (new TextEncoder().encode(body).byteLength > MAX_OPENAPI_DOCUMENT_BYTES + 16 * 1024) {
 		throw new Error("Use an OpenAPI document no larger than 4 MiB.")

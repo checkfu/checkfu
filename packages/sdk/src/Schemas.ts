@@ -450,7 +450,27 @@ export const OpenApiOperation = Schema.Struct({
 })
 export type OpenApiOperation = typeof OpenApiOperation.Type
 
+export const OpenApiPathItemSource = Schema.Struct({
+	path: OpenApiOperation.fields.path,
+	openapi: Schema.String.check(Schema.isPattern(/^3\.[01]\.\d+$/u)),
+})
+export type OpenApiPathItemSource = typeof OpenApiPathItemSource.Type
+
 export const OpenApiSelection = Schema.Struct({
+	path_item: Schema.optionalKey(OpenApiPathItemSource).annotate({
+		description: "The root path and OpenAPI version when the source is a standalone Path Item.",
+	}),
+	omit_query_parameters: Schema.optionalKey(
+		Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).check(
+			Schema.isMaxLength(64),
+		),
+	).annotate({
+		description: "Optional query parameters to omit from the selected request schema.",
+	}),
+	response_schemas: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Set to false to omit response schema annotations while keeping request validation.",
+	}),
 	operations: Schema.optionalKey(
 		Schema.Array(OpenApiOperationName).check(Schema.isMaxLength(MAX_OPENAPI_OPERATIONS)),
 	),

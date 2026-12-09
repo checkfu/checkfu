@@ -41,7 +41,20 @@ const results = await Effect.runPromise(
 					name: id,
 					document_url: documentUrl,
 					...(base ? { base_url: base } : {}),
-					...(operations === undefined ? {} : { include: { operations: [...operations] } }),
+					...(operations === undefined
+						? {}
+						: {
+								include: {
+									operations: [...operations],
+									...(setup.documentPathItem === undefined
+										? {}
+										: { path_item: setup.documentPathItem }),
+									...(setup.documentOmitQueryParameters === undefined
+										? {}
+										: { omit_query_parameters: setup.documentOmitQueryParameters }),
+									...(setup.documentResponseSchemas === false ? { response_schemas: false } : {}),
+								},
+							}),
 				})
 				const imported = preview.ok
 					? preview.toolset.operations.map((operation) => operation.name)

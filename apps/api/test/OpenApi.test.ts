@@ -49,6 +49,62 @@ const reasonOf = <A, E extends { readonly reason: string }>(effect: Effect.Effec
 const isOperation = Schema.is(OperationSchema)
 
 describe("importOpenApi", () => {
+	it.effect("imports a declared standalone Path Item and preserves its request constraints", () =>
+		Effect.gen(function* () {
+			const source = `get:
+  operationId: readStatus
+  parameters:
+    - name: status
+      in: query
+      required: true
+      schema: { type: string }
+  responses:
+    "200": { description: ok }
+`
+			const { operations, base_url } = yield* importOpenApi(
+				source,
+				{ operations: ["readStatus"], path_item: { path: "/status", openapi: "3.0.3" } },
+				{ base_url: BASE },
+			)
+			expect(base_url).toBe(BASE)
+			expect(operations).toMatchObject([
+				{
+					method: "get",
+					path: "/status",
+					input_schema: {
+						properties: { query: { required: ["status"] } },
+					},
+				},
+			])
+			expect(yield* reasonOf(importOpenApi(source))).toBe("not_json")
+		}),
+	)
+
+	it.effect("omits explicitly selected optional query inputs and refuses a required omission", () =>
+		Effect.gen(function* () {
+			const paths = (required: boolean) =>
+				document({
+					"/status": {
+						get: {
+							operationId: "readStatus",
+							parameters: [
+								{ ...parameter("legacy", "query", { required }), schema: { type: "string" } },
+							],
+							responses: OK,
+						},
+					},
+				})
+			const selection = { operations: ["readStatus"], omit_query_parameters: ["legacy"] }
+			const optional = yield* importOpenApi(paths(false), selection)
+			expect(optional.operations[0]?.parameters).toEqual([])
+			const untouched = yield* importOpenApi(paths(false), { operations: ["readStatus"] })
+			expect(untouched.operations[0]?.parameters.map(({ name }) => name)).toEqual(["legacy"])
+			const refused = yield* importOpenApi(paths(true), selection)
+			expect(refused.operations).toEqual([])
+			expect(refused.skipped[0]?.reason).toContain("required query parameter")
+		}),
+	)
+
 	it.effect("imports a selected local operation without following unrelated references", () =>
 		Effect.gen(function* () {
 			const external = { $ref: "https://records.example.com/schema.json" }
@@ -276,6 +332,15 @@ paths:
 					"/a": { get: { operationId: "a", responses: response("Shared") } },
 					"/b": { get: { operationId: "b", responses: response("Shared") } },
 					"/c": { get: { operationId: "c", responses: response("Pair") } },
+					"/write": {
+						post: {
+							operationId: "write",
+							responses: OK,
+							requestBody: {
+								content: { "application/json": { schema: { $ref: "#/components/schemas/Pair" } } },
+							},
+						},
+					},
 				},
 				{
 					schemas: {
@@ -303,6 +368,27 @@ paths:
 			).toBe("compiled_too_large")
 			expect(
 				yield* reasonOf(importOpenApi(source, { operations: ["c"] }, { maxDefinitionsPerTool: 2 })),
+			).toBe("too_many_definitions")
+			const omitted = yield* importOpenApi(
+				source,
+				{ operations: ["a", "c"], response_schemas: false },
+				{ maxDefinitionsPerTool: 2 },
+			)
+			expect(omitted.operations.map(({ name, output_schema }) => [name, output_schema])).toEqual([
+				["a", undefined],
+				["c", undefined],
+			])
+			expect(omitted.operations[0]?.input_schema).toEqual(one.operations[0]?.input_schema)
+			expect(
+				yield* reasonOf(
+					importOpenApi(
+						source,
+						{ operations: ["write"], response_schemas: false },
+						{
+							maxDefinitionsPerTool: 2,
+						},
+					),
+				),
 			).toBe("too_many_definitions")
 		}),
 	)

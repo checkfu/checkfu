@@ -1,10 +1,12 @@
 import { parseYamlMapping } from "@checkfu/authoring/yaml"
 import { truncateText } from "@checkfu/sdk/Schemas"
+import type { OpenApiPathItemSource } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as JsonPointer from "effect/JsonPointer"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
 import {
+	HTTP_METHODS,
 	OpenApiImportError,
 	isJsonArray,
 	isJsonObject,
@@ -101,12 +103,12 @@ export const walkKeywordObjects = (
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
-const documentValue = (input: string): Schema.Json => {
+const documentValue = (input: string, fragment: boolean): Schema.Json => {
 	try {
 		return decodeJson(input)
 	} catch {
 		const mapping = parseYamlMapping(input)
-		if (!Object.hasOwn(mapping, "openapi") && !Object.hasOwn(mapping, "swagger")) {
+		if (!fragment && !Object.hasOwn(mapping, "openapi") && !Object.hasOwn(mapping, "swagger")) {
 			throw new Error("A YAML API document needs a version field.")
 		}
 		return mapping
@@ -116,6 +118,7 @@ const documentValue = (input: string): Schema.Json => {
 const parse = (
 	input: string | Schema.JsonObject,
 	limits: OpenApiLimits,
+	fragment: boolean,
 ): Effect.Effect<Schema.Json, OpenApiImportError> => {
 	if (typeof input !== "string") {
 		return Effect.succeed(input)
@@ -129,7 +132,7 @@ const parse = (
 		)
 	}
 	return Effect.try({
-		try: () => documentValue(input),
+		try: () => documentValue(input, fragment),
 		catch: () =>
 			new OpenApiImportError({
 				reason: "not_json",
@@ -192,9 +195,10 @@ export const loadDocument = (
 	input: string | Schema.JsonObject,
 	limits: OpenApiLimits,
 	explicitSelection: boolean,
+	pathItem?: OpenApiPathItemSource,
 ): Effect.Effect<OpenApiDocument, OpenApiImportError> =>
 	Effect.gen(function* () {
-		const source = yield* parse(input, limits)
+		const source = yield* parse(input, limits, pathItem !== undefined)
 		if (!isJsonObject(source)) {
 			return yield* new OpenApiImportError({
 				reason: "invalid_document",
@@ -203,6 +207,19 @@ export const loadDocument = (
 		}
 		const swagger = source["openapi"] === undefined && source["swagger"] === "2.0"
 		let root = source
+		if (pathItem !== undefined) {
+			if (
+				Object.hasOwn(source, "openapi") ||
+				Object.hasOwn(source, "swagger") ||
+				!HTTP_METHODS.some((method) => isJsonObject(source[method]))
+			) {
+				return yield* new OpenApiImportError({
+					reason: "invalid_document",
+					message: "The document is not a standalone OpenAPI Path Item with an operation.",
+				})
+			}
+			root = { openapi: pathItem.openapi, paths: { [pathItem.path]: source } }
+		}
 		if (swagger) {
 			// Check the source before conversion and enforce the same bounds on its output.
 			yield* checkDocument(source, limits, true)

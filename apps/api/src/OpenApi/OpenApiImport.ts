@@ -239,7 +239,7 @@ export const importOpenApi = (
 		const limits = { ...DEFAULT_OPENAPI_LIMITS, ...overrides }
 		const explicitSelection =
 			(include?.operations?.length ?? 0) > 0 || (include?.tags?.length ?? 0) > 0
-		const document = yield* loadDocument(input, limits, explicitSelection)
+		const document = yield* loadDocument(input, limits, explicitSelection, include?.path_item)
 		const { root } = document
 		const bundler = makeSchemaBundler(document, limits)
 		const base_url = explicitBase ?? firstImplicitServer(root["servers"])
@@ -347,6 +347,12 @@ export const importOpenApi = (
 					continue
 				}
 				const required = location === "path" || parameter["required"] === true
+				if (location === "query" && include?.omit_query_parameters?.includes(name)) {
+					if (required) {
+						return { skip: `The required query parameter "${name}" cannot be omitted.` }
+					}
+					continue
+				}
 				const media = jsonMedia(parameter["content"])
 				const style =
 					parameter["schema"] === undefined && media !== undefined
@@ -620,7 +626,10 @@ export const importOpenApi = (
 							throw tooLarge()
 						}
 					}
-					const output = outputSchema(operation["responses"], accountFor)
+					const output =
+						include?.response_schemas === false
+							? undefined
+							: outputSchema(operation["responses"], accountFor)
 					const compiled: OpenApiOperation = {
 						name,
 						description: truncate(
