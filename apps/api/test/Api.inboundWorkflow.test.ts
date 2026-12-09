@@ -939,7 +939,7 @@ it(
 	},
 )
 
-it("renews a persisted subscription at most once per expiry through its original Vault revision", async () => {
+it("uses the original Vault revision for persisted subscription timers", async () => {
 	const { layer, closeAll } = makePiDurableTestLayer(() =>
 		Promise.reject(new Error("Subscription renewal should not call a model.")),
 	)
@@ -1104,6 +1104,41 @@ it("renews a persisted subscription at most once per expiry through its original
 		yield* Deferred.succeed(resumeCheck, undefined)
 		yield* Fiber.join(firing)
 		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE", "DELETE"])
+
+		const staged = "inb_000000000000000000000005"
+		yield* host.storage.put(`binding:${staged}`, {
+			...binding,
+			registration: {
+				status: "registering",
+				startedAt: now,
+				config: binding.registration.config,
+				attempt,
+				activation: {
+					id: "achStagedFixture",
+					authorization: revision,
+					receiverUrl: binding.registration.receiverUrl,
+					expiresAt: null,
+				},
+			},
+		})
+		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "uncertain" })
+		expect(yield* inbound.get(staged)).toBeNull()
+		now += 69_999
+		yield* host.fire
+		expect(sent).toHaveLength(4)
+		now += 1
+		yield* host.fire
+		expect(sent.slice(4)).toEqual([
+			{
+				method: "DELETE",
+				url: "https://api.airtable.com/v0/bases/appFixture/webhooks/achStagedFixture",
+				revision,
+			},
+		])
+		expect(host.storage.peek(`subscription-cleanup:${staged}`)).toBe("removed")
+		yield* host.fire
+		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "removed" })
+		expect(sent).toHaveLength(5)
 	})
 	try {
 		await Effect.runPromise(

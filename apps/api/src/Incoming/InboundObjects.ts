@@ -1376,6 +1376,10 @@ const inboundObject = Effect.gen(function* () {
 					yield* storage.put(cleanupKey(id), "removed")
 				}
 			})
+			const cleanupRetiredActivation = yield* Callback.makeCallback(
+				"cleanupRetiredInboundActivation",
+				(id: string) => discardRetiredActivation(id, false),
+			)
 			const registerSubscription = Effect.fnUntraced(function* (
 				id: string,
 				input: RegisterInboundSubscriptionBody,
@@ -1657,13 +1661,17 @@ const inboundObject = Effect.gen(function* () {
 						if (registration !== undefined) {
 							yield* storage.put(cleanupKey(id), "uncertain")
 							if (registration.status !== "registered" && registration.activation !== undefined) {
+								const notBefore = registration.startedAt + REGISTRATION_WINDOW_MS
 								yield* storage.put(retiredActivationKey(id), {
 									source,
 									owner,
 									config: registration.config,
 									activation: registration.activation,
-									notBefore: registration.startedAt + REGISTRATION_WINDOW_MS,
+									notBefore,
 								} satisfies RetiredActivation)
+								yield* cleanupRetiredActivation
+									.schedule(id, { at: notBefore, payload: id })
+									.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							}
 							yield* renewal
 								.cancel(id)
