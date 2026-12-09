@@ -38,10 +38,10 @@ export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
 	{
 		dir: "apps/api",
 		rootDir: ".",
-		include: ["src", "test/helpers", "test/persisted"],
+		include: ["src", "test/persisted"],
 		extraAssets: ["public"],
 		extraExports: {
-			"./test/*": "./test/*.ts",
+			"./test/persisted/*": "./test/persisted/*.ts",
 			"./public/*": "./public/*",
 		},
 	},
