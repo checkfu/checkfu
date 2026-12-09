@@ -1,3 +1,4 @@
+import { pollRequest } from "@checkfu/integrations/polling"
 import {
 	activateRequest,
 	activationConfirmationRequest,
@@ -11,6 +12,7 @@ import {
 	unsubscribeRequest,
 } from "@checkfu/integrations/subscriptions"
 import type { SubscriptionSetup } from "@checkfu/integrations/subscriptions"
+import { webhookPoll } from "@checkfu/integrations/webhooks"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -131,6 +133,16 @@ const preparedFor = (
 			preflight?.expectedAccount,
 		)
 		const binding = { ...values, id: "setup-preview" }
+		const wake = webhookPoll(source, binding)
+		const readEvents =
+			wake === null
+				? null
+				: pollRequest(source, wake.poll, {
+						inputs: wake.inputs,
+						settings,
+						cursor: null,
+						nowMs: 0,
+					})
 		const deactivation =
 			setup.requiresDeactivation === true ? deactivateRequest(source, binding) : null
 		// The placeholder ID is used only to preview both cleanup destinations.
@@ -152,6 +164,7 @@ const preparedFor = (
 			? null
 			: [
 					request.url,
+					...(readEvents === null ? [] : [readEvents.url]),
 					...(secretLookup === null ? [] : [secretLookup.url]),
 					...(deactivation === null ? [] : [deactivation.url]),
 					removal.url,
