@@ -463,12 +463,14 @@ it(
 			const startedBeforeRevoke = yield* Deferred.make<void>()
 			const sent: Array<{ readonly method: string; readonly url: string; readonly body?: string }> =
 				[]
+			let authorization = "fixture-registration-v1"
 			const operations = makeInboundSubscription({
 				hasCredential: (_, credential) =>
 					Effect.succeed(credential.credential_id === "vcrd_111111111111111111111111"),
-				authorization: () => Effect.die("An unscoped subscription should use one request."),
-				send: (_, _id, request) =>
+				authorization: () => Effect.sync(() => authorization),
+				send: (_, _id, request, __, ___, revision) =>
 					Effect.gen(function* () {
+						expect(revision).toBe(authorization)
 						sent.push(request)
 						if (request.method === "DELETE") {
 							return { ok: true, status: 204, body: "", content_type: null, location: null }
@@ -835,6 +837,28 @@ it(
 				body: { subscription_cleanup: "uncertain" },
 			})
 			expect(sent).toHaveLength(7)
+
+			const rotated = yield* create<{ readonly id: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"rotated-registration",
+			)
+			const rotatedPath = `/v1/inbound_bindings/${rotated.id}`
+			const beforeRotation = yield* request(
+				"POST",
+				rotatedPath + "/subscription",
+				typeformRegistration,
+			)
+			expect(beforeRotation).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			expect(JSON.stringify(beforeRotation.body)).not.toContain(authorization)
+			expect(sent).toHaveLength(8)
+			authorization = "fixture-registration-v2"
+			expect(yield* request("DELETE", rotatedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			expect(yield* request("GET", rotatedPath)).toMatchObject({ status: 404 })
+			expect(sent).toHaveLength(8)
 
 			const options = {
 				signature_header: "X-Fixture-HMAC",

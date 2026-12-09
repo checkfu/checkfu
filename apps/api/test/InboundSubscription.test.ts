@@ -52,7 +52,7 @@ const outlet = ({
 					credential.vault_id === scope.credential.vault_id &&
 					credential.credential_id === scope.credential.credential_id,
 			),
-		authorization: () => Effect.die("An unscoped subscription should use one request."),
+		authorization: () => Effect.succeed("fixture-authorization-revision"),
 		send: (_, credential, request, __, limit) =>
 			Effect.promise(() => vault(credential, request, undefined, undefined, limit)),
 	})
@@ -66,6 +66,7 @@ describe("catalog webhook subscription dispatch", () => {
 			const installed = yield* operations.register(scope, "github", input, "create-hook")
 			expect(installed).toEqual({
 				status: "registered",
+				authorization: "fixture-authorization-revision",
 				id: "9842",
 				expiresAt: null,
 				secret: null,
@@ -302,10 +303,34 @@ const withAccount = Effect.fnUntraced(function* (fault?: Fault) {
 				return vault(id, request, undefined, revision, limit)
 			}),
 	})
-	return { operations, sent }
+	return {
+		operations,
+		sent,
+		rotate: () => custody.put(credential, { auth, token: "fixture-replacement" }, "replace"),
+	}
 })
 
 describe("credential-selected subscription accounts", () => {
+	it.effect("refuses cleanup with a new credential revision even for the same account", () =>
+		Effect.gen(function* () {
+			const { operations, sent, rotate } = yield* withAccount()
+			const installed = yield* operations.register(scope, accountSource, accountInput, "create")
+			if (installed.status !== "registered") {
+				throw new Error("Expected a registered subscription")
+			}
+			rotate()
+			const cleanup = yield* operations.remove(
+				scope,
+				accountSource,
+				{ id: installed.id, inputs: accountInput.inputs },
+				"remove",
+				installed.authorization,
+			)
+			expect(cleanup).toEqual({ status: "refused" })
+			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST"])
+		}).pipe(Effect.scoped),
+	)
+
 	for (const fault of [undefined, "replace before delete"] as const) {
 		it.effect(fault === undefined ? "creates and deletes with the checked account" : fault, () =>
 			Effect.gen(function* () {
