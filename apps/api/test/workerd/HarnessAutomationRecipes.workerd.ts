@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, it } from "vitest"
 import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
 import { MCP_PATH } from "../../../mcp/src/Server.ts"
 import mcp from "../../../mcp/src/Worker.ts"
+import { recordExpectedAutomationHarnessFailure } from "./AutomationHarnessEvidence.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { productModels, workflowChildPrompt, workflowChildReply } from "./HarnessProductJourney.ts"
@@ -779,7 +780,7 @@ for (const recipe of agentRecipes) {
 	it.for(AGENT_HARNESSES)(
 		`runs ${recipe} with %s`,
 		{ ...options, retry: { count: 1, condition: (error) => error.name === "FirstReplyGap" } },
-		async (harness, { annotate }) => {
+		async (harness, context) => {
 			try {
 				await recipeTest(harness, recipe)
 			} catch (error) {
@@ -788,9 +789,9 @@ for (const recipe of agentRecipes) {
 					recipe === "Check CI" &&
 					isFirstReplyGap(error) &&
 					"message" in error &&
-					error.message === "Check CI: turn 1 exhausted its retries (native_harness_unavailable)"
+					error.message === "Check CI: turn 1 exhausted its retries (native_harness_unavailable)" &&
+					(await recordExpectedAutomationHarnessFailure(context, error.message))
 				) {
-					await annotate(error.message, "expected harness failure")
 					return
 				}
 				throw error
