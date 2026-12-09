@@ -1,9 +1,12 @@
+import { readFile } from "node:fs/promises"
+import { parseProjectDocument } from "@checkfu/authoring/document"
 import { Checkfu, secret } from "@checkfu/sdk"
 import {
 	AgentResource,
 	AutomationResource,
 	AutomationRunQueued,
 	AutomationRunResource,
+	CreateAutomationBody,
 	ListAgentsResponse,
 } from "@checkfu/sdk/Api"
 import { WorkflowHttpRefused } from "@checkfu/domain/Automation/WorkflowHttp.external"
@@ -331,6 +334,7 @@ const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 }
 
 const decodeAutomation = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationResource))
+const decodeAutomationRecipe = Schema.decodeUnknownSync(CreateAutomationBody)
 const decodeQueuedRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))
 const decodeRun = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunResource))
 const decodeRuns = Schema.decodeUnknownSync(
@@ -338,6 +342,94 @@ const decodeRuns = Schema.decodeUnknownSync(
 )
 
 describe("independent MCP SDK interoperability", () => {
+	it.live(
+		"creates every documented Automation recipe through MCP and reads it through the SDK",
+		() =>
+			Effect.gen(function* () {
+				const { fetchWeb, apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(JudgmentNetworkInTest, async () => Response.error()),
+				)
+				yield* Effect.promise(async () => {
+					const guide = await readFile(
+						new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),
+						"utf8",
+					)
+					const recipes = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].map(
+						([, yaml]) => yaml ?? "",
+					)
+					expect(recipes).toHaveLength(8)
+					const sdk = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const client = await connected(fetchWeb)
+					try {
+						const [agent, reader, environment, memory, vault] = await Promise.all([
+							sdk.agents.create({ name: "Curator", model: "gpt-6.2-sol" }),
+							sdk.agents.create({ name: "Session source", model: "gpt-6.2-sol" }),
+							sdk.environments.create({ name: "Recipe environment" }),
+							sdk.memoryStores.create({ name: "Lessons" }),
+							sdk.vaults.create({ display_name: "Recipe accounts" }),
+						])
+						const credential = await sdk.vaults.credentials.create(vault.id, {
+							display_name: "Recipe tools",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: secret("recipe-mcp-fixture"),
+							},
+						})
+						const inputs = {
+							agent_sessions_recipe: reader.id,
+							agent_recipe: agent.id,
+							env_recipe: environment.id,
+							mst_recipe: memory.id,
+							vlt_recipe: vault.id,
+							vcrd_recipe: credential.id,
+						}
+						for (const [index, yaml] of recipes.entries()) {
+							const source = Object.entries(inputs).reduce(
+								(document, [placeholder, value]) => document.replaceAll(placeholder, value),
+								yaml,
+							)
+							const body = decodeAutomationRecipe(parseProjectDocument(source, "mapping").body)
+							const created = decodeAutomation(
+								await callOk(client, {
+									name: "automations_createAutomation",
+									arguments: { idempotency_key: `documented-recipe-${index}`, body },
+								}),
+							)
+							const path = { automation_id: created.id, revision: created.revision }
+							const saved = await sdk.automations.retrieveVersion(created.id, created.revision)
+							expect(saved, body.name).toMatchObject({
+								name: body.name,
+								start: body.start,
+								environment_id: body.environment_id ?? null,
+								schedule: body.schedule ?? null,
+								...(body.polling === undefined ? {} : { polling: body.polling }),
+								...(body.platform_triggers === undefined
+									? {}
+									: { platform_triggers: body.platform_triggers }),
+							})
+							expect(saved.nodes, body.name).toEqual(body.nodes)
+							expect(
+								await callOk(client, {
+									name: "automations_getAutomationVersion",
+									arguments: { path },
+								}),
+							).toEqual(saved)
+						}
+					} finally {
+						await client.close()
+						await sdk.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		{ timeout: 30_000, tags: ["acceptance"] },
+	)
+
 	it.live(
 		"approves and calibrates a workflow through MCP and resumes its signal through the SDK",
 		() =>
