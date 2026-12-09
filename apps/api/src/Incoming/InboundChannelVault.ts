@@ -6,11 +6,13 @@ import {
 	channelCredentialCheckRequest,
 	channelPrivateConversationChecks,
 	channelReplyRequest,
+	channelSharedConversationCheck,
 	channelSignedConversationCheck,
 	readChannelCredentialCheck,
 	readChannelPrivateConversation,
 	readChannelPrivateIdentity,
 	readChannelReply,
+	readChannelSharedConversation,
 	readChannelSignedConversationIdentity,
 } from "@checkfu/integrations/channel-messages"
 import type { CatalogChannelSource, ChannelAddress } from "@checkfu/integrations/channel-messages"
@@ -122,7 +124,52 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		return parsed === null ? null : authorized(parsed)
 	})
 
+	const sharedReceipt = Effect.fnUntraced(function* (
+		scope: BoundScope,
+		source: CatalogChannelSource,
+		address: ChannelAddress,
+		callId: string,
+	) {
+		const { route, space, thread } = address
+		if (route === undefined || thread !== null) {
+			return null
+		}
+		const read = channelSharedConversationCheck(source, space)
+		if (read === null) {
+			return null
+		}
+		const response = yield* send(scope, read.request, callId)
+		return response === null
+			? null
+			: yield* Effect.promise(() => readChannelSharedConversation(source, response, route, space))
+	})
+
 	return {
+		checkShared: Effect.fnUntraced(function* (
+			scope: Scope,
+			source: CatalogChannelSource,
+			target: { readonly identity: string; readonly space: string },
+			callId: string,
+		) {
+			const current = yield* revision(scope)
+			if (current.state !== "held") {
+				return null
+			}
+			const bound = { ...scope, authorization: current.authorization }
+			const address = { route: target.identity, space: target.space, thread: null }
+			const receipt = yield* sharedReceipt(bound, source, address, `${callId}:conversation`)
+			if (receipt === null) {
+				return null
+			}
+			const destination = yield* Effect.try({
+				try: () =>
+					channelReplyRequest(source, address, "Check credential scope", receipt).request.url,
+				catch: () => "invalid_reply" as const,
+			}).pipe(Effect.option)
+			return Option.isSome(destination) && (yield* active(bound, destination.value)) === "active"
+				? { identity: receipt.botUser, authorization: bound.authorization }
+				: null
+		}),
 		check: Effect.fnUntraced(function* (scope: Scope, source: string, callId: string) {
 			const prepared = channelCredentialCheckRequest(source)
 			if (prepared === null) {
@@ -237,9 +284,17 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			address: ChannelAddress,
 			text: string,
 			callId: string,
+			expectedAuthor?: string,
 		) {
+			const shared =
+				expectedAuthor === undefined
+					? null
+					: yield* sharedReceipt(scope, source, address, `${callId}:conversation`)
+			if (expectedAuthor !== undefined && shared?.botUser !== expectedAuthor) {
+				return false
+			}
 			const prepared = yield* Effect.try({
-				try: () => channelReplyRequest(source, address, text),
+				try: () => channelReplyRequest(source, address, text, shared ?? undefined),
 				catch: () => "invalid_reply" as const,
 			}).pipe(Effect.option)
 			if (Option.isNone(prepared)) {
@@ -264,6 +319,9 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				) {
 					return false
 				}
+			}
+			if (shared !== null && (yield* active(scope, prepared.value.request.url)) !== "active") {
+				return false
 			}
 			const response = yield* send(scope, prepared.value.request, callId)
 			if (response === null) {

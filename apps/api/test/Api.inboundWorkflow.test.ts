@@ -99,6 +99,7 @@ it(
 									open: (_, value) => Effect.succeed(value),
 								}),
 								Layer.succeed(InboundChannelVault, {
+									checkShared: () => Effect.die("Unexpected shared conversation check."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
 									checkPrivate: (_, __, { identity, space }) =>
@@ -465,6 +466,7 @@ it(
 			const operations = makeInboundSubscription({
 				hasCredential: (_, credential) =>
 					Effect.succeed(credential.credential_id === "vcrd_111111111111111111111111"),
+				authorization: () => Effect.die("An unscoped subscription should use one request."),
 				send: (_, _id, request) =>
 					Effect.gen(function* () {
 						sent.push(request)
@@ -1076,6 +1078,7 @@ it(
 							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
 						}),
 						Layer.succeed(InboundChannelVault, {
+							checkShared: () => Effect.die("Unexpected shared conversation check."),
 							check: () =>
 								Effect.sync(() => {
 									credentialChecks += 1

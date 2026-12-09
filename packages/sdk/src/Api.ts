@@ -3386,6 +3386,10 @@ export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a
 const channelCoordinate = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
 )
+const channelResource = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$/u),
+	Schema.isMaxLength(256),
+)
 const inboundChannelTarget = {
 	type: Schema.String.check(
 		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
@@ -3395,10 +3399,10 @@ const inboundChannelTarget = {
 	environment_id: EnvironmentId,
 	application_id: Schema.optionalKey(channelCoordinate),
 	team_id: Schema.optionalKey(channelCoordinate),
-	identity_id: Schema.optionalKey(channelCoordinate).annotate({
-		description: "The credential identity used to bind a private conversation.",
+	identity_id: Schema.optionalKey(channelResource).annotate({
+		description: "The credential identity or organization that owns the conversation.",
 	}),
-	space: channelCoordinate,
+	space: channelResource,
 }
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
@@ -3422,7 +3426,7 @@ export type CreateInboundChannel = typeof CreateInboundChannel.Type
 export const InboundChannel = Schema.Struct({
 	id: InboundChannelId,
 	...inboundChannelTarget,
-	bot_user_id: channelCoordinate,
+	bot_user_id: channelResource,
 	path: Schema.String,
 })
 export type InboundChannel = typeof InboundChannel.Type
@@ -3435,7 +3439,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Bind an agent to a direct-message conversation")
+			.annotate(OpenApi.Summary, "Bind an agent to a conversation")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",

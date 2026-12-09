@@ -64,6 +64,7 @@ import {
 	openRunWait,
 	openRunExecution,
 	openWorkflowChild,
+	readInlineWorkflowPrefix,
 	releaseWorkflowChild,
 	recordRunResult,
 	reserveRunSteps,
@@ -131,6 +132,7 @@ import type { AutomationSnapshot } from "./AutomationView.view.ts"
 import { AutomationViewState } from "./AutomationView.view.ts"
 import type {
 	AutomationAgentResult,
+	AutomationEffects,
 	GraphOutcome,
 	InlineWorkflowBranch,
 	JudgmentFailure,
@@ -1279,8 +1281,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				inline === undefined
 					? Effect.succeed([])
 					: Effect.gen(function* () {
-							const prefixes = yield* Effect.forEach(inline.prefix, ({ run_id, steps }) =>
-								readProgress(run_id, steps).pipe(Effect.orDie),
+							const prefixes = yield* readInlineWorkflowPrefix(
+								Effect.forEach(inline.prefix, ({ run_id, steps }) => readProgress(run_id, steps)),
 							)
 							return yield* Effect.forEach(prefixes.flat(), (step) =>
 								step.stored_output === undefined || storage === undefined
@@ -1290,8 +1292,6 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 											.pipe(Effect.map(({ output }) => ({ ...step, output }))),
 							)
 						})
-			const readyInputs = yield* Effect.result(inherited)
-			const prefixInputs = Result.isSuccess(readyInputs) ? readyInputs.success : []
 			const cursorOwner = inline?.root_run_id ?? key
 			const toForkId = (position: number) => workflowForkId(key, position)
 			const startInline = Effect.fnUntraced(function* (branch: InlineWorkflowBranch) {
@@ -1371,10 +1371,8 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					activity,
 					interruptibleAction(key, judgment.ask(input), (failure) => JudgmentRefused.make(failure)),
 				)
-			const evaluate = evaluateAutomationRun<Effect.Services<ReturnType<typeof ask>>>(
-				trigger,
-				ask,
-				{
+			const workflowEffects = (prefixStepCount: number) =>
+				({
 					...(priorSteps === undefined ? {} : { priorSteps }),
 					reserveSteps: (activity, count) =>
 						reserveRunSteps(
@@ -1585,7 +1583,6 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 										),
 										Effect.catchTag("CommandIdReused", (error) =>
 											readProgress(key, position).pipe(
-												Effect.orDie,
 												Effect.flatMap((steps) => {
 													const recorded = steps[position - 1]
 													return recorded === undefined
@@ -1605,7 +1602,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							node,
 							steps,
 							visit,
-							prefixInputs.length + (priorSteps?.length ?? 0),
+							prefixStepCount + (priorSteps?.length ?? 0),
 							inline?.root_run_id,
 						),
 					inlineBranch: startInline,
@@ -1662,18 +1659,25 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 							? runStatefulCode(key, id, snapshot, request, storage)
 							: runCode(key, id, snapshot.workspace_id, request),
 					http: (id, request) => httpAction(key, id, snapshot.workspace_id, request, storage),
-				},
-				inline === undefined ? undefined : { start: inline.start, inputs: prefixInputs },
-			)
-			const evaluateReady = Result.isSuccess(readyInputs)
-				? evaluate
-				: Effect.succeed<GraphOutcome>({
-						kind: "failed",
-						steps: [],
-						error_type: readyInputs.failure.error_type,
-						message: readyInputs.failure.message,
-						unrecoverable: readyInputs.failure.unrecoverable,
-					})
+				}) satisfies AutomationEffects<Effect.Services<ReturnType<typeof ask>>>
+			const evaluateReady = Effect.gen(function* () {
+				const readyInputs = yield* Effect.result(inherited)
+				if (Result.isSuccess(readyInputs)) {
+					return yield* evaluateAutomationRun(
+						trigger,
+						ask,
+						workflowEffects(readyInputs.success.length),
+						inline === undefined ? undefined : { start: inline.start, inputs: readyInputs.success },
+					)
+				}
+				return {
+					kind: "failed",
+					steps: [],
+					error_type: readyInputs.failure.error_type,
+					message: readyInputs.failure.message,
+					unrecoverable: readyInputs.failure.unrecoverable,
+				} satisfies GraphOutcome
+			})
 			const duration =
 				inline === undefined
 					? deadline * 1000

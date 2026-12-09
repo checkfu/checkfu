@@ -6249,7 +6249,7 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The credential identity used to bind a private conversation."),
+			FlagWithDescription("The credential identity or organization that owns the conversation."),
 			FlagOptional,
 		),
 		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),
@@ -6277,7 +6277,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to a direct-message conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Bind an agent to a conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 )
 

@@ -1,9 +1,10 @@
 import type { SessionId } from "@checkfu/sdk/Schemas"
 import { AutomationCriterionArtifact, AutomationRunStep, ResourceId } from "@checkfu/sdk/Schemas"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import { Activity, DurableDeferred } from "effect/workflow"
+import { Activity, DurableClock, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
 import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
@@ -44,6 +45,20 @@ const RunProgressWaitTimeout = Schema.TaggedStruct("WaitTimeout", {
 	view: Schema.String,
 	key: Schema.String,
 })
+
+// A projection can still be catching up after the run's actions have committed.
+const runProgressRetrySchedule = Schedule.spaced("30 seconds")
+const retryRunProgress = Activity.retry({ schedule: runProgressRetrySchedule })
+
+export const readInlineWorkflowPrefix = <A, R>(
+	read: Effect.Effect<A, typeof RunProgressWaitTimeout.Type, R>,
+) =>
+	read.pipe(
+		Activity.retry({ name: "read-inline-workflow-prefix", schedule: runProgressRetrySchedule }),
+		// Parking the read lets cancellation wake it before the next retry.
+		Effect.provideService(DurableClock.InMemoryThreshold, Duration.zero),
+		Effect.orDie,
+	)
 
 const ResourceCheckpoint = Schema.Struct({
 	exit: WorkflowResourceResult.fields.exit,
@@ -130,7 +145,7 @@ export const AUTOMATION_RUN_ACTIVITIES = {
 	closeExecution: { name: "close-execution", success: AutomationExecutionStop },
 	startStep: { name: "start-step", success: AutomationStepStart },
 	reserveSteps: { name: "reserve-steps", success: Schema.Boolean },
-	finishStep: { name: "finish-step", success: AutomationRunStep },
+	finishStep: { name: "finish-step", success: AutomationRunStep, error: RunProgressWaitTimeout },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
 	stopChild: { name: "stop-child", success: Schema.Void },
 	releaseChild: { name: "release-child", success: Schema.Void },
@@ -156,8 +171,7 @@ export const recordRunResult = <R>(
 	execute: Effect.Effect<void, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute }).pipe(
-		// A projection can still be catching up after the run's actions have committed.
-		Activity.retry({ schedule: Schedule.spaced("30 seconds") }),
+		retryRunProgress,
 		Effect.orDie,
 	)
 
@@ -218,13 +232,13 @@ export const startRunStep = <R>(
 
 export const finishRunStep = <R>(
 	position: number,
-	execute: Effect.Effect<AutomationRunStep, never, R>,
+	execute: Effect.Effect<AutomationRunStep, typeof RunProgressWaitTimeout.Type, R>,
 ) =>
 	Activity.make({
 		...AUTOMATION_RUN_ACTIVITIES.finishStep,
 		name: `finish-step/${position}`,
 		execute,
-	})
+	}).pipe(retryRunProgress, Effect.orDie)
 
 export const automationChildSignal = (node: string) =>
 	DurableDeferred.make(`child-completion/${node}`, { success: AutomationChildOutcome })
