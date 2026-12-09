@@ -4,15 +4,26 @@ import type { OpenApiSourceFields } from "../effect-ui/OpenApiPreview.ts"
 export function catalogApiPreset(
 	service: string,
 	options?:
-		| { readonly source: "curated"; readonly action?: string }
+		| {
+				readonly source: "curated"
+				readonly action?: string
+				readonly settings?: Readonly<Record<string, string>>
+		  }
 		| { readonly source: "linked" },
 ): typeof OpenApiSourceFields.Type | undefined {
 	const setup = apiSetup(service)
 	if (setup === null) {
 		return undefined
 	}
+	const supplied = options?.source === "curated" ? options.settings : undefined
 	const settings = Object.fromEntries(
-		setup.settings.flatMap(({ id, default: value }) => (value === undefined ? [] : [[id, value]])),
+		setup.settings.flatMap(({ id, secret, default: fallback }) => {
+			const value =
+				secret === true || supplied === undefined || !Object.hasOwn(supplied, id)
+					? fallback
+					: supplied[id]
+			return value === undefined ? [] : [[id, value]]
+		}),
 	)
 	const action = options?.source === "curated" ? options.action : undefined
 	const common = { name: service, operationIds: action ?? "" }
