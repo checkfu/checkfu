@@ -4,6 +4,7 @@ import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
 	readSubscription,
+	readUnsubscribe,
 	renewRequest,
 	subscribeRequest,
 	subscriptionAccountRequest,
@@ -306,7 +307,17 @@ export const makeInboundSubscription = ({
 		}
 		const revision = checked.status === "verified" ? checked.revision : expectedRevision
 		const answer = yield* dispatch(scope, prepared.value, callId, revision)
-		return "ok" in answer ? ({ status: "removed" } as const) : answer
+		if (!("ok" in answer)) {
+			return answer
+		}
+		const confirmed = yield* Effect.promise(() =>
+			readUnsubscribe(
+				source,
+				new Response(answer.body === "" ? null : answer.body),
+				binding.id === null ? {} : { expectedSubscriptionId: binding.id },
+			).catch(() => false),
+		)
+		return confirmed ? ({ status: "removed" } as const) : uncertain
 	})
 
 	const pollAuthorization = Effect.fnUntraced(function* (
