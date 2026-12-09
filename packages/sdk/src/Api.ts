@@ -3418,7 +3418,16 @@ export const CreateInboundChannel = Schema.Struct({
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
-	signing_secret: InboundSigningSecret,
+	signing_secret: Schema.optionalKey(InboundSigningSecret),
+	resource_subscription: Schema.optionalKey(
+		Schema.Struct({
+			tenant: channelCoordinate,
+			inputs: Schema.Record(
+				Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
+				Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$/u)),
+			).check(Schema.makeFilter((inputs) => Object.keys(inputs).length <= 8)),
+		}),
+	),
 	options: Schema.optionalKey(InboundCustomChannelOptions).annotate({
 		description: "The non-secret guided channel definition when type is custom.",
 	}),
@@ -3434,6 +3443,7 @@ export const InboundChannel = Schema.Struct({
 	bot_user_id: channelResource,
 	path: Schema.String,
 	receiver_url: Schema.optionalKey(Schema.String),
+	resource_state: Schema.optionalKey(Schema.Literals(["pending", "registered", "uncertain"])),
 })
 export type InboundChannel = typeof InboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
@@ -3769,6 +3779,20 @@ const discordAck = (type: 1 | 4 | 5, data?: JsonSchema) => ({
 const discordReplyFlags = { const: 64 }
 
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
+	HttpApiEndpoint.post("receiveResource", "/v1/incoming/:binding_id/:kind/:nonce", {
+		params: Schema.Struct({
+			binding_id: InboundChannelId,
+			kind: Schema.Literals(["delivery", "lifecycle"]),
+			nonce: Schema.String.check(Schema.isPattern(/^[a-z0-9_-]{32,128}$/iu)),
+		}),
+		success: [
+			Schema.String.pipe(HttpApiSchema.asText()),
+			Schema.JsonObject.pipe(HttpApiSchema.status(202)),
+		],
+		error: BodyErrors,
+	})
+		.annotate(OpenApi.Summary, "Receive a managed resource subscription callback")
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	HttpApiEndpoint.get("challenge", "/v1/incoming/:binding_id", {
 		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
 		success: [Schema.String.pipe(HttpApiSchema.asText()), Schema.JsonObject],

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import type { ApiAnswer } from "@checkfu/harnesses/openapi"
+import { channelResourceRequests } from "@checkfu/integrations/channel-messages"
 import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
 import { defineService } from "@checkfu/integrations/validate"
 import { CreateInboundChannel } from "@checkfu/sdk/Api"
@@ -491,3 +492,313 @@ it("admits only signed human messages from the bound shared conversation", () =>
 	expect(isCoordinate("thread=extra")).toBe(false)
 	expect(isCoordinate("a".repeat(256) + "=")).toBe(false)
 })
+
+it.effect("governs resource subscription operations through the selected Vault revision", () =>
+	Effect.gen(function* () {
+		const source = "microsoft-teams"
+		const scope = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "delegated-user" },
+		}
+		const sender = "8c0a1a67-50ce-4114-bb6c-da9c5dbcf6ca"
+		const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
+		const space = "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2"
+		const id = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
+		const nonce = "fixture_validation_".padEnd(48, "x")
+		const input = {
+			inputs: { team, channel: space },
+			callback: `https://receiver.example.test/delivery/${nonce}`,
+			lifecycleCallback: `https://receiver.example.test/lifecycle/${nonce}`,
+			nonce,
+			token: "fixture-separate-client-state",
+			sender,
+			nowMs: Date.parse("2026-12-09T12:00:00Z"),
+			expiresAt: "2026-12-10T12:00:00.000Z",
+		}
+		const identityUrl = "https://graph.microsoft.com/v1.0/me"
+		const collection = "https://graph.microsoft.com/v1.0/subscriptions"
+		const item = `${collection}/${id}`
+		const tenant = "2432b57b-0abd-43db-aa7b-16eadd115d34"
+		const author = "28855b34-27af-4c9d-912e-40af8fd192a6"
+		const messageId = "1765285500000"
+		const messageUrl = `https://graph.microsoft.com/v1.0/teams/${team}/channels/${encodeURIComponent(space)}/messages/${messageId}`
+		const replyUrl = `${messageUrl}/replies`
+		const targets = {
+			exact: [identityUrl],
+			prefixes: [collection, messageUrl.slice(0, messageUrl.lastIndexOf("/"))],
+		}
+		let revision = "revision-a"
+		let wrongReceipt = false
+		let rotateOnSend = false
+		let rotateDuringIdentityCheck = false
+		let allowed = new Set([identityUrl])
+		const calls: Array<string> = []
+		const channel = makeInboundChannelVault({
+			hasCredential: (workspaceId, _, destination) =>
+				Effect.sync(() => {
+					if (destination === identityUrl && rotateDuringIdentityCheck) {
+						revision = "revision-c"
+					}
+					return (
+						workspaceId === scope.workspaceId &&
+						(destination === undefined || allowed.has(destination))
+					)
+				}),
+			authorization: () => Effect.succeed(revision),
+			send: (_, request, _callId, expected) =>
+				Effect.sync(() => {
+					expect(expected).toBe(revision)
+					const { method, url } = request
+					calls.push(`${method} ${url}`)
+					if (rotateOnSend) {
+						revision = "revision-b"
+					}
+					const body =
+						url === identityUrl
+							? { id: sender }
+							: url === messageUrl
+								? {
+										id: messageId,
+										channelIdentity: { teamId: team, channelId: space },
+										from: { user: { id: author } },
+										body: { content: "canonical text", contentType: "text" },
+										messageType: "message",
+										createdDateTime: "2026-12-09T12:00:00.000Z",
+										deletedDateTime: null,
+										replyToId: null,
+									}
+								: url === replyUrl
+									? {
+											id: "1765285500001",
+											replyToId: wrongReceipt ? "different" : messageId,
+											from: { user: { id: sender, tenantId: tenant } },
+										}
+									: {
+											id,
+											creatorId: sender,
+											resource: `/teams/${team}/channels/${space}/messages`,
+											notificationUrl: input.callback,
+											lifecycleNotificationUrl: wrongReceipt
+												? input.callback
+												: input.lifecycleCallback,
+											expirationDateTime: input.expiresAt,
+											changeType: "created",
+										}
+					return {
+						ok: true,
+						status: method === "DELETE" ? 204 : method === "POST" ? 201 : 200,
+						content_type: "application/json",
+						location: null,
+						body: method === "DELETE" ? "" : JSON.stringify(body),
+					} satisfies ApiAnswer
+				}),
+			file: () => Effect.die(new Error("Unexpected channel attachment lookup.")),
+		})
+		expect(yield* channel.resource.setup(scope, source, targets, "denied-setup")).toBeNull()
+		expect(calls).toEqual([])
+		for (const destination of targets.prefixes) {
+			allowed.add(destination)
+		}
+		const setup = yield* channel.resource.setup(scope, source, targets, "scoped-setup")
+		expect(setup).toEqual({ identity: sender, authorization: revision })
+		expect(calls.splice(0)).toEqual([`GET ${identityUrl}`])
+		allowed = new Set([identityUrl])
+		const identity = yield* channel.resource.identity(scope, source, "identity")
+		expect(identity).toEqual({ identity: sender, authorization: revision })
+		const bound = { ...scope, authorization: revision }
+		const operation = (action: "create" | "confirm" | "renew" | "remove") =>
+			channel.resource.subscription(
+				bound,
+				source,
+				input,
+				action === "create" ? { action } : { action, id },
+				action,
+			)
+
+		expect(yield* operation("create")).toEqual({ status: "ended" })
+		expect(calls.splice(0)).toEqual([`GET ${identityUrl}`])
+		allowed = new Set([identityUrl, collection, item])
+		wrongReceipt = true
+		expect(yield* operation("create")).toEqual({ status: "unavailable" })
+		wrongReceipt = false
+		for (const action of ["create", "confirm", "renew"] as const) {
+			expect(yield* operation(action)).toEqual({
+				status: "registered",
+				receipt: { id, expiresAt: input.expiresAt },
+			})
+		}
+		expect(yield* operation("remove")).toEqual({ status: "removed" })
+		rotateOnSend = true
+		expect(yield* operation("confirm")).toEqual({ status: "ended" })
+		expect(yield* operation("remove")).toEqual({ status: "ended" })
+		expect(calls.splice(0)).toEqual([
+			`POST ${collection}`,
+			`POST ${collection}`,
+			`GET ${item}`,
+			`PATCH ${item}`,
+			`DELETE ${item}`,
+			`GET ${item}`,
+		])
+		revision = bound.authorization
+		rotateOnSend = false
+		const notifications = new TextEncoder().encode(
+			JSON.stringify({
+				value: [
+					{
+						clientState: input.token,
+						subscriptionId: id,
+						tenantId: tenant,
+						changeType: "created",
+						resource: `teams('${team}')/channels('${space}')/messages('${messageId}')`,
+						resourceData: { id: messageId },
+					},
+				],
+			}),
+		)
+		const [message] =
+			(yield* Effect.promise(() =>
+				channelResourceRequests(source, notifications, {
+					inputs: input.inputs,
+					subscription: id,
+					tenant,
+					secret: input.token,
+				}),
+			)) ?? []
+		expect(message?.request.url).toBe(messageUrl)
+		if (message === undefined) {
+			return yield* Effect.die("Expected one authenticated locator.")
+		}
+		const boundChannel = { inputs: input.inputs, sender, tenant }
+		const options = { ...boundChannel, nowMs: input.nowMs, maxAgeMs: 60_000 }
+		expect(yield* channel.resource.read(bound, source, message.id, options, "denied")).toEqual({
+			status: "ended",
+		})
+		expect(yield* channel.resource.read(bound, source, "../wrong", options, "invalid")).toEqual({
+			status: "ok",
+			message: null,
+		})
+		expect(calls).toEqual([])
+		allowed.add(messageUrl)
+		expect(yield* channel.resource.read(bound, source, message.id, options, "read")).toEqual({
+			status: "ok",
+			message: {
+				id: messageId,
+				sender: author,
+				content: "canonical text",
+				format: "text",
+				occurredAt: input.nowMs,
+			},
+		})
+		expect(
+			yield* channel.resource.reply(bound, source, message.id, boundChannel, "reply", "denied"),
+		).toBe(false)
+		allowed.add(replyUrl)
+		wrongReceipt = true
+		expect(
+			yield* channel.resource.reply(
+				bound,
+				source,
+				message.id,
+				boundChannel,
+				"reply",
+				"wrong-parent",
+			),
+		).toBe(false)
+		wrongReceipt = false
+		expect(
+			yield* channel.resource.reply(
+				bound,
+				source,
+				message.id,
+				boundChannel,
+				"reply",
+				"correct-parent",
+			),
+		).toBe(true)
+		rotateDuringIdentityCheck = true
+		expect(
+			yield* channel.resource.reply(bound, source, message.id, boundChannel, "reply", "rotated"),
+		).toBe(false)
+		expect(calls).toEqual([
+			`GET ${messageUrl}`,
+			`GET ${identityUrl}`,
+			`POST ${replyUrl}`,
+			`GET ${identityUrl}`,
+			`POST ${replyUrl}`,
+		])
+	}),
+)
+
+it.effect("recovers a resource registration through bounded Vault-scoped pages", () =>
+	Effect.gen(function* () {
+		const source = "microsoft-teams"
+		const scope = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "delegated-user" },
+			authorization: "revision",
+		}
+		const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
+		const space = "19:fixture@thread.tacv2"
+		const nonce = "fixture_validation_".padEnd(48, "x")
+		const input = {
+			inputs: { team, channel: space },
+			callback: `https://receiver.example.test/delivery/${nonce}`,
+			lifecycleCallback: `https://receiver.example.test/lifecycle/${nonce}`,
+			nonce,
+			token: "fixture-separate-client-state",
+			sender: "8c0a1a67-50ce-4114-bb6c-da9c5dbcf6ca",
+			nowMs: Date.parse("2026-12-09T12:00:00Z"),
+			expiresAt: "2026-12-10T12:00:00.000Z",
+		}
+		const collection = "https://graph.microsoft.com/v1.0/subscriptions"
+		const next = collection + "?%24skiptoken=A%2B"
+		const id = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
+		const receipt = {
+			id,
+			creatorId: input.sender,
+			resource: `/teams/${team}/channels/${space}/messages`,
+			changeType: "created",
+			notificationUrl: input.callback,
+			lifecycleNotificationUrl: input.lifecycleCallback,
+			expirationDateTime: input.expiresAt,
+		}
+		let mode: "success" | "duplicate" | "loop" | "denied" = "success"
+		const urls: Array<string> = []
+		const channel = makeInboundChannelVault({
+			hasCredential: (_, __, url) => Effect.succeed(mode !== "denied" || url !== next),
+			authorization: () => Effect.succeed(scope.authorization),
+			send: (_, request) =>
+				Effect.sync(() => {
+					expect(request.method).toBe("GET")
+					urls.push(request.url)
+					const body =
+						request.url === collection
+							? { value: mode === "duplicate" ? [receipt] : [], "@odata.nextLink": next }
+							: { value: [receipt], ...(mode === "loop" ? { "@odata.nextLink": next } : {}) }
+					return {
+						ok: true,
+						status: 200,
+						content_type: "application/json",
+						body: JSON.stringify(body),
+						location: null,
+					} satisfies ApiAnswer
+				}),
+			file: () => Effect.die("Unexpected resource file request."),
+		})
+		const find = channel.resource.discover(scope, source, input, "find")
+		expect(yield* find).toEqual({
+			status: "registered",
+			receipt: { id, expiresAt: input.expiresAt },
+		})
+		expect(urls.splice(0)).toEqual([collection, next])
+		mode = "duplicate"
+		expect(yield* find).toEqual({ status: "unavailable" })
+		expect(urls.splice(0)).toEqual([collection, next])
+		mode = "loop"
+		expect(yield* find).toEqual({ status: "unavailable" })
+		expect(urls.splice(0)).toEqual([collection, next])
+		mode = "denied"
+		expect(yield* find).toEqual({ status: "ended" })
+		expect(urls).toEqual([collection])
+	}),
+)

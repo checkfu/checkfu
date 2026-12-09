@@ -181,6 +181,12 @@ before sending its content to the agent. A retry of the same message can reuse
 the existing delivery. Checkfu replies from the checked receiving number to the
 selected sender.
 
+### Connect a managed resource channel
+
+In the integration catalog, open **Set up channel** for a channel with managed subscriptions. Select the agent, environment, and Vault credential. Enter the tenant and resource coordinates shown in the form. The credential needs access to the signed-in identity, subscriptions, and messages in the selected resource.
+
+Checkfu creates and verifies the subscription. Once the channel shows **Channel registered**, Checkfu reads each message from the authorized resource before forwarding it to the agent. If the channel shows **Registration could not be confirmed**, check the provider's active subscriptions before creating another channel. **Revoke channel** blocks new deliveries and schedules removal of the managed subscription.
+
 ### Bind a shared comment thread
 
 Choose a catalog channel with a shared conversation check. Save a credential in a Checkfu Vault that can read the conversation and create comments there. Its destination scope must cover the catalog’s check and reply endpoints.

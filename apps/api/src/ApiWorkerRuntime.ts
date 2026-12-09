@@ -56,7 +56,7 @@ import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
-import { ApiWorker } from "./Api.ts"
+import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
@@ -430,7 +430,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		}
 		return yield* handler.fetch
 	})
-	return ApiWorker.of({
+	return {
 		startMcpAuthorization: (request) =>
 			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
 		stageMcpAuthorization: (...args) =>
@@ -593,5 +593,5 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
 		sessionArtifactData: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactData(...args))),
-	})
+	} satisfies Parameters<typeof ApiWorker.of>[0]
 })
