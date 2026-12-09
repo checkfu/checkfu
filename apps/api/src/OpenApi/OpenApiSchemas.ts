@@ -9,7 +9,7 @@ import {
 	isJsonObject,
 	isSchemaObject,
 } from "@checkfu/harnesses/openapi"
-import { resolvePointer, walkKeywordObjects } from "./OpenApiDocument.ts"
+import { assertLocalReferences, resolvePointer, walkKeywordObjects } from "./OpenApiDocument.ts"
 import type { OpenApiDocument } from "./OpenApiDocument.ts"
 import type { OpenApiLimits } from "@checkfu/harnesses/openapi"
 
@@ -690,6 +690,7 @@ export const makeSchemaBundler = (
 		if (!isJsonObject(raw)) {
 			return plain({})
 		}
+		assertLocalReferences(raw)
 		let parsed: JsonSchema.Document<"draft-2020-12">
 		try {
 			parsed =

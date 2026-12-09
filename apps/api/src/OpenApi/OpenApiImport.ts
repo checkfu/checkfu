@@ -5,7 +5,7 @@ import type { OpenApiOperation, OpenApiParameter, OpenApiSelection } from "@chec
 import * as Effect from "effect/Effect"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
-import { dereference, loadDocument } from "./OpenApiDocument.ts"
+import { assertLocalReferences, dereference, loadDocument } from "./OpenApiDocument.ts"
 import { operationProblem } from "./OpenApiEnvelope.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
 import type { ConvertedSchema, SchemaUse } from "./OpenApiSchemas.ts"
@@ -237,7 +237,9 @@ export const importOpenApi = (
 	Effect.gen(function* () {
 		const { base_url: explicitBase, ...overrides } = options
 		const limits = { ...DEFAULT_OPENAPI_LIMITS, ...overrides }
-		const document = yield* loadDocument(input, limits)
+		const explicitSelection =
+			(include?.operations?.length ?? 0) > 0 || (include?.tags?.length ?? 0) > 0
+		const document = yield* loadDocument(input, limits, explicitSelection)
 		const { root } = document
 		const bundler = makeSchemaBundler(document, limits)
 		const base_url = explicitBase ?? firstImplicitServer(root["servers"])
@@ -484,7 +486,7 @@ export const importOpenApi = (
 			const schemas = Object.entries(isJsonObject(responses) ? responses : {}).flatMap(
 				([status, raw]) => {
 					const media = /^2(?:\d\d|XX)$/iu.test(status)
-						? jsonMedia(dereference(root, raw)?.["content"])
+						? jsonMedia(dereference(root, raw, assertLocalReferences)?.["content"])
 						: undefined
 					return media?.schema === undefined ? [] : [media.schema]
 				},

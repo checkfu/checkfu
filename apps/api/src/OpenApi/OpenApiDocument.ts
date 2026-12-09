@@ -138,18 +138,38 @@ const parse = (
 	})
 }
 
+const externalReference = (node: JsonSchema.JsonSchema): string | undefined => {
+	const ref = node["$ref"]
+	return typeof ref === "string" && !ref.startsWith("#") ? ref : undefined
+}
+
+const remoteReferenceError = (reference: string) =>
+	new OpenApiImportError({
+		reason: "remote_reference",
+		message: `References to other documents are not followed: ${truncateText(reference, 200)}`,
+	})
+
+export const assertLocalReferences = (node: JsonSchema.JsonSchema): void => {
+	walkKeywordObjects(node, (child) => {
+		const reference = externalReference(child)
+		if (reference !== undefined) {
+			throw remoteReferenceError(reference)
+		}
+	})
+}
+
 const checkDocument = (
 	root: Schema.JsonObject,
 	limits: OpenApiLimits,
+	requireLocalReferences: boolean,
 ): Effect.Effect<void, OpenApiImportError> =>
 	Effect.gen(function* () {
 		let remote: string | undefined
 		const walked = walkKeywordObjects(
 			root,
 			(node) => {
-				const ref = node["$ref"]
-				if (typeof ref === "string" && !ref.startsWith("#")) {
-					remote ??= ref
+				if (requireLocalReferences) {
+					remote ??= externalReference(node)
 				}
 			},
 			limits,
@@ -164,16 +184,14 @@ const checkDocument = (
 			})
 		}
 		if (remote !== undefined) {
-			return yield* new OpenApiImportError({
-				reason: "remote_reference",
-				message: `References to other documents are not followed: ${truncateText(remote, 200)}`,
-			})
+			return yield* remoteReferenceError(remote)
 		}
 	})
 
 export const loadDocument = (
 	input: string | Schema.JsonObject,
 	limits: OpenApiLimits,
+	explicitSelection: boolean,
 ): Effect.Effect<OpenApiDocument, OpenApiImportError> =>
 	Effect.gen(function* () {
 		const source = yield* parse(input, limits)
@@ -187,7 +205,7 @@ export const loadDocument = (
 		let root = source
 		if (swagger) {
 			// Check the source before conversion and enforce the same bounds on its output.
-			yield* checkDocument(source, limits)
+			yield* checkDocument(source, limits, true)
 			root = yield* Effect.tryPromise({
 				try: async () => {
 					const { upgradeFromTwoToThree } = await import("@scalar/openapi-upgrader/2.0-to-3.0")
@@ -219,7 +237,7 @@ export const loadDocument = (
 				message: "Only Swagger 2.0 and OpenAPI 3.0 and 3.1 documents are supported.",
 			})
 		}
-		yield* checkDocument(root, limits)
+		yield* checkDocument(root, limits, swagger || !explicitSelection)
 		return { root, dialect }
 	})
 
