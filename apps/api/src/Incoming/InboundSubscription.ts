@@ -296,8 +296,22 @@ export const makeInboundSubscription = ({
 		return "ok" in answer ? ({ status: "removed" } as const) : answer
 	})
 
-	const canReadPoll = Effect.fnUntraced(function* (scope: SubscriptionScope, expected: string) {
-		return poll !== undefined && (yield* activeAuthorization(scope)) === expected
+	const pollAuthorization = Effect.fnUntraced(function* (
+		scope: SubscriptionScope,
+		expected: string,
+	) {
+		if (poll === undefined || !(yield* hasCredential(scope.workspaceId, scope.credential))) {
+			return "denied" as const
+		}
+		const { vault_id, credential_id } = scope.credential
+		const revision = yield* harnessCall(
+			Effect.suspend(() => authorization(vault_id, credential_id)),
+		).pipe(Effect.option)
+		return Option.isNone(revision)
+			? ("unavailable" as const)
+			: revision.value === expected
+				? ("allowed" as const)
+				: ("denied" as const)
 	})
 
 	const readPoll = Effect.fnUntraced(function* (
@@ -307,16 +321,23 @@ export const makeInboundSubscription = ({
 		expected: string,
 		stillCurrent: Effect.Effect<boolean>,
 	) {
-		if (poll === undefined || !(yield* canReadPoll(scope, expected)) || !(yield* stillCurrent)) {
+		if (poll === undefined) {
+			return null
+		}
+		const access = yield* pollAuthorization(scope, expected)
+		if (access !== "allowed") {
+			return access === "unavailable" ? access : null
+		}
+		if (!(yield* stillCurrent)) {
 			return null
 		}
 		const { vault_id, credential_id } = scope.credential
 		return yield* harnessCall(
 			Effect.suspend(() => poll(vault_id, credential_id, input, callId, expected)),
-		).pipe(Effect.orElseSucceed(() => null))
+		).pipe(Effect.orElseSucceed(() => "unavailable" as const))
 	})
 
-	return { register, renew, remove, readPoll, canReadPoll }
+	return { register, renew, remove, readPoll, pollAuthorization }
 }
 
 export const InboundSubscription = Context.Reference<{

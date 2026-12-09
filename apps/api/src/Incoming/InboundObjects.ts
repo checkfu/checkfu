@@ -973,20 +973,23 @@ const inboundObject = Effect.gen(function* () {
 							authorization,
 							stillCurrent,
 						)
-						if (page === null || !page.ok) {
-							if (yield* subscription.operations.canReadPoll(scope, authorization)) {
-								yield* retry((yield* Clock.currentTimeMillis) + NOTIFICATION_RETRY_MS)
-							}
+						const retryLater = Effect.gen(function* () {
+							yield* retry((yield* Clock.currentTimeMillis) + NOTIFICATION_RETRY_MS)
+						})
+						if (page === "unavailable" || (page !== null && !page.ok)) {
+							yield* retryLater
 							return
 						}
-						if (!(yield* subscription.operations.canReadPoll(scope, authorization))) {
+						if (page === null) {
 							return
 						}
 						for (const item of page.items) {
-							if (
-								!(yield* subscription.operations.canReadPoll(scope, authorization)) ||
-								!(yield* stillCurrent)
-							) {
+							const access = yield* subscription.operations.pollAuthorization(scope, authorization)
+							if (access === "unavailable") {
+								yield* retryLater
+								return
+							}
+							if (access === "denied" || !(yield* stillCurrent)) {
 								return
 							}
 							const received = {
@@ -1012,6 +1015,14 @@ const inboundObject = Effect.gen(function* () {
 								}
 								return
 							}
+						}
+						const access = yield* subscription.operations.pollAuthorization(scope, authorization)
+						if (access === "unavailable") {
+							yield* retryLater
+							return
+						}
+						if (access === "denied") {
+							return
 						}
 						yield* storage.transaction(
 							Effect.gen(function* () {

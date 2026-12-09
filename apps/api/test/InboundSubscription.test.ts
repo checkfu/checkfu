@@ -416,3 +416,41 @@ describe("credential-selected subscription accounts", () => {
 		)
 	}
 })
+
+it.effect("keeps managed poll authorization retryable when Vault is temporarily unavailable", () =>
+	Effect.gen(function* () {
+		let checks = 0
+		let calls = 0
+		const expected = "fixture-authorization-revision"
+		const operations = makeInboundSubscription({
+			hasCredential: () => Effect.succeed(true),
+			authorization: () =>
+				Effect.suspend(() => {
+					checks++
+					if (checks === 1) {
+						return Effect.die(new Error("Vault is starting"))
+					}
+					return Effect.succeed(checks < 4 ? expected : "replacement-revision")
+				}),
+			send: () => Effect.die("Unexpected subscription request"),
+			poll: () =>
+				Effect.sync(() => {
+					calls++
+					return { ok: true, items: [], cursor: "next" } as const
+				}),
+		})
+		const read = operations.readPoll(
+			scope,
+			{ source: "fixture", poll: "changes", settings: {}, inputs: {}, cursor: "saved", nowMs: 0 },
+			"fixture-job",
+			expected,
+			Effect.succeed(true),
+		)
+		expect(yield* read).toBe("unavailable")
+		expect(calls).toBe(0)
+		expect(yield* read).toMatchObject({ ok: true, cursor: "next" })
+		expect(yield* operations.pollAuthorization(scope, expected)).toBe("allowed")
+		expect(yield* read).toBeNull()
+		expect(calls).toBe(1)
+	}),
+)
