@@ -5462,7 +5462,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
 			.annotate(
 				OpenApi.Description,
-				"Queue a new run using the original delivery and current automation configuration. Start at the agent by default, or choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+				"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

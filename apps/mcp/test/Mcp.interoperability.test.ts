@@ -990,6 +990,25 @@ it.live(
 					).toMatchObject({
 						branch_steps: { branch_id: warehouseId, steps: [{ node: "warehouse_stock" }] },
 					})
+					const replayKey = "rerun-two-model-free-paths"
+					const replay = decodeQueuedRun(
+						await callOk(client, {
+							name: "automationRuns_rerun",
+							arguments: { path: { automation_run_id: queued.id }, idempotency_key: replayKey },
+						}),
+					)
+					expect(
+						await owner.automationRuns.rerun(queued.id, undefined, { idempotencyKey: replayKey }),
+					).toEqual(replay)
+					await expect
+						.poll(() => owner.automationRuns.retrieve(replay.id), { timeout: 10_000 })
+						.toMatchObject({
+							status: "succeeded",
+							rerun_of: queued.id,
+							result: "Stock ready",
+							session_id: null,
+							steps: [{ node: "check" }, { node: "report" }],
+						})
 				} finally {
 					await client.close()
 					await owner.close()

@@ -5592,6 +5592,48 @@ it(
 		),
 )
 
+it("reruns a model-free workflow from its published start with the original delivery", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Workflow with a retained report",
+				start: "old_end",
+				nodes: { old_end: { type: "end", result: "Original" } },
+			})
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			const original = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, {
+				input: { title: "Quarterly report" },
+			})
+			expect(original.status).toBe(201)
+			const changed = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				start: "new_end",
+				nodes: { new_end: { type: "end", result: "{{trigger.body.title}}" } },
+			})
+			expect(changed.status).toBe(200)
+			const replay = `/v1/automation_runs/${original.body.id}/rerun`
+			const send = call<RunBody>(apiFetch, "POST", replay, undefined, {
+				"idempotency-key": "rerun-retained-report",
+			})
+			const receipt = yield* send
+			expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+			expect(yield* send).toEqual(receipt)
+			const result = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${receipt.body.id}`),
+			)
+			expect(result.body).toMatchObject({
+				status: "succeeded",
+				automation_revision: changed.body.revision,
+				rerun_of: original.body.id,
+				result: "Quarterly report",
+				session_id: null,
+				steps: [{ node: "new_end" }],
+			})
+			expect((yield* call(apiFetch, "POST", `${replay}?start=old_end`)).status).toBe(400)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
+		}),
+	))
+
 it("returns the same rerun receipt after an edit removes the original start node", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
