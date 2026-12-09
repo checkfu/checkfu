@@ -8,6 +8,8 @@
 		"bun.lock",
 		"**/*.md",
 		"**/Persisted.lock.json",
-		"**/routeTree.gen.ts"
+		"**/routeTree.gen.ts",
+		"packages/domain/.stryker-tmp",
+		"packages/domain/reports"
 	]
 }
