@@ -1,5 +1,10 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
-import { AutomationToolNode, OpenApiBaseUrl, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
+import {
+	AutomationArgumentType,
+	AutomationToolNode,
+	OpenApiBaseUrl,
+	WorkflowToolUrl,
+} from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -32,7 +37,7 @@ export const McpDraft = Schema.Struct({
 	url: Schema.String,
 	name: Schema.String,
 	arguments: Schema.String,
-	inputSchema: Schema.optionalKey(Schema.JsonObject),
+	argumentFields: AutomationToolNode.fields.argument_fields,
 	credential: Schema.NullOr(
 		Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
 	),
@@ -44,6 +49,7 @@ export const mcpDraftOf = (node: McpNode): McpDraft => ({
 	url: node.target.url,
 	name: node.target.name,
 	arguments: JSON.stringify(node.arguments, null, 2),
+	...(node.argument_fields === undefined ? {} : { argumentFields: node.argument_fields }),
 	credential: { vault_id: node.vault_id, credential_id: node.credential_id },
 })
 
@@ -63,6 +69,7 @@ export function mcpNodeOf(draft: McpDraft): McpNode | undefined {
 		target: { type: "mcp", url: draft.url.trim(), name: draft.name.trim() },
 		...credential,
 		arguments: args.value,
+		...(draft.argumentFields === undefined ? {} : { argument_fields: draft.argumentFields }),
 		...workflowRetrySettings(draft),
 		then: { out: null, error: null },
 	} as const
@@ -71,13 +78,28 @@ export function mcpNodeOf(draft: McpDraft): McpNode | undefined {
 
 const styles = stylex.create({ source: { fontFamily: font.mono } })
 
-const matchesSampleType = (value: Schema.Json, type: Schema.Json | undefined): boolean => {
-	const valueType = sampleValueType(value)
-	const integer = typeof value === "number" && Number.isInteger(value)
-	const matches = (candidate: Schema.Json) =>
-		candidate === valueType || (candidate === "integer" && integer)
-	return Array.isArray(type) ? type.some(matches) : typeof type !== "string" || matches(type)
-}
+const isArgumentType = Schema.is(AutomationArgumentType)
+const argumentFieldsOf = (inputSchema: Schema.JsonObject | undefined) =>
+	Object.fromEntries(
+		mcpArgumentProperties(inputSchema)
+			.filter(([name]) => name.length > 0 && name.length <= 256)
+			.map(([name, property]) => {
+				const type = schemaChild(property, "type")
+				const candidates = Array.isArray(type) ? type : [type]
+				return [name, [...new Set(candidates.filter(isArgumentType))]]
+			}),
+	)
+
+const matchesSampleType = (
+	value: Schema.Json,
+	types: ReadonlyArray<typeof AutomationArgumentType.Type>,
+): boolean =>
+	types.length === 0 ||
+	types.some(
+		(type) =>
+			type === sampleValueType(value) ||
+			(type === "integer" && typeof value === "number" && Number.isInteger(value)),
+	)
 
 function mcpArgumentMappings<M>(
 	h: Html.H<M>,
@@ -88,7 +110,7 @@ function mcpArgumentMappings<M>(
 	busy: boolean,
 	update: (draft: McpDraft) => M,
 ) {
-	const properties = mcpArgumentProperties(draft.inputSchema)
+	const properties = Object.entries(draft.argumentFields ?? {})
 	if (properties.length === 0) {
 		return null
 	}
@@ -99,15 +121,14 @@ function mcpArgumentMappings<M>(
 	}
 	return workflowArgumentFields(
 		h,
-		properties.map(([name, property]) => {
+		properties.map(([name, types]) => {
 			const current = schemaChild(args, name)
-			const type = schemaChild(property, "type")
 			return workflowSampleArgument(h, {
 				id: `${field}-map-${encodeURIComponent(name.toWellFormed())}`,
 				label: `Map ${name}`,
 				current,
 				samples: samples.filter(
-					({ path, value }) => current === `{{${path}}}` || matchesSampleType(value, type),
+					({ path, value }) => current === `{{${path}}}` || matchesSampleType(value, types),
 				),
 				busy,
 				edit: (reference) =>
@@ -135,7 +156,7 @@ export function workflowMcpFields<M>(
 	const urlError = endpoint !== "" && !validUrl(endpoint)
 	const args = readArguments(draft.arguments)
 	const argsError = args._tag === "None"
-	const { inputSchema: _inputSchema, ...withoutSchema } = draft
+	const { argumentFields: _argumentFields, ...withoutFields } = draft
 	return [
 		WorkflowCredentialPicker(h, {
 			key: field,
@@ -155,7 +176,7 @@ export function workflowMcpFields<M>(
 					return update(
 						sameAccount
 							? { ...draft, url: savedUrl ?? draft.url, credential: next }
-							: { ...withoutSchema, url: savedUrl ?? draft.url, credential: next, name: "" },
+							: { ...withoutFields, url: savedUrl ?? draft.url, credential: next, name: "" },
 					)
 				},
 			},
@@ -177,7 +198,7 @@ export function workflowMcpFields<M>(
 						update(
 							value.trim() === endpoint
 								? { ...draft, url: value }
-								: { ...withoutSchema, url: value, name: "" },
+								: { ...withoutFields, url: value, name: "" },
 						),
 					),
 			],
@@ -196,9 +217,11 @@ export function workflowMcpFields<M>(
 				onEmit: {
 					Selected: ({ name, inputSchema }) =>
 						update({
-							...(name === draft.name ? draft : withoutSchema),
+							...(name === draft.name ? draft : withoutFields),
 							name,
-							...(inputSchema === undefined ? {} : { inputSchema }),
+							...(inputSchema === undefined
+								? {}
+								: { argumentFields: argumentFieldsOf(inputSchema) }),
 						}),
 				},
 			}),
@@ -208,7 +231,7 @@ export function workflowMcpFields<M>(
 				.value(draft.name)
 				.disabled(busy)
 				.on("input", ({ value }) =>
-					update({ ...(value.trim() === draft.name.trim() ? draft : withoutSchema), name: value }),
+					update({ ...(value.trim() === draft.name.trim() ? draft : withoutFields), name: value }),
 				),
 		]),
 		showArguments
