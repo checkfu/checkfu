@@ -1,10 +1,11 @@
+import { workflowOutputBranches } from "@checkfu/domain/Automation/Graph"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Effect, Schema } from "effect"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { apiRequest, errorMessage } from "../api.ts"
+import { ApiError, apiRequest, errorMessage } from "../api.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -32,33 +33,88 @@ class ReadSample extends Query.Service<ReadSample>()("dashboard/ReadWorkflowSamp
 	)
 }
 
-const RecordedOutput = Schema.Struct({
+const Branch = Schema.Struct({ fork: Schema.String, name: Schema.String })
+const OutputPosition = {
 	node: Schema.String,
 	step: Schema.Finite,
-	visit: Schema.Finite,
-})
-const OutputRequest = { run: Schema.String, node: Schema.String, step: Schema.Finite }
+	branch_id: Schema.optionalKey(Schema.String),
+}
+const RecordedOutput = Schema.Struct({ ...OutputPosition, visit: Schema.Finite })
+const OutputRequest = { run: Schema.String, ...OutputPosition }
+const outputKey = ({ branch_id, step }: typeof RecordedOutput.Type) =>
+	branch_id === undefined ? String(step) : `${branch_id}/${step}`
 const SampleOutput = { run: Schema.String, node: Schema.String, output: Schema.Json }
 
 class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSampleOutputs", {
-	args: Schema.Struct({ run: Schema.String }),
+	args: Schema.Struct({
+		run: Schema.String,
+		previous: Schema.Array(Schema.String),
+		branches: Schema.Array(Branch),
+	}),
 	success: Schema.Array(RecordedOutput),
 	error: Schema.String,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ run }) =>
+	static readonly layer = this.toLayer(({ run, previous, branches }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const scope = await readAutomationScope(signal)
-				const { steps } = await scopedAutomationClient(scope)("automationRuns.retrieve", {
-					path: { automation_run_id: run },
-					signal,
-				})
-				return (steps ?? []).flatMap(({ node, output, stored_output, visit }, index) =>
-					output === undefined && stored_output === undefined
-						? []
-						: [{ node, step: index + 1, visit: visit ?? 1 }],
-				)
+				const client = scopedAutomationClient(await readAutomationScope(signal))
+				const path = { automation_run_id: run }
+				const root = await client("automationRuns.retrieve", { path, signal })
+				const traces: Array<{ steps: typeof root.steps; branch_id?: string }> = [root]
+				const missing = new Set(previous)
+				for (const step of root.steps ?? []) {
+					missing.delete(step.node)
+				}
+				let sources = missing.size === 0 ? [] : branches
+				if (
+					missing.size > 0 &&
+					root.automation_revision !== undefined &&
+					root.steps?.some((step) => step.branch_runs !== undefined) === true
+				) {
+					const version = await client("automations.retrieveVersion", {
+						path: { automation_id: root.automation_id, revision: root.automation_revision },
+						signal,
+					}).catch((error: unknown) => {
+						if (error instanceof ApiError && error.status === 404) {
+							return undefined
+						}
+						throw error
+					})
+					const nodes = version?.nodes ?? undefined
+					if (typeof version?.start === "string" && nodes !== undefined) {
+						sources = workflowOutputBranches({ start: version.start, nodes }, [...missing])
+					}
+				}
+				const wanted = new Set(sources.map(({ fork, name }) => `${fork}/${name}`))
+				const seen = new Set<string>()
+				const outputs: Array<typeof RecordedOutput.Type> = []
+				for (const { steps, branch_id } of traces) {
+					for (const [index, step] of (steps ?? []).entries()) {
+						if (step.output !== undefined || step.stored_output !== undefined) {
+							outputs.push({
+								node: step.node,
+								step: index + 1,
+								visit: step.visit ?? 1,
+								...(branch_id === undefined ? {} : { branch_id }),
+							})
+						}
+						for (const [name, id] of Object.entries(step.branch_runs ?? {})) {
+							if (wanted.has(`${step.node}/${name}`) && !seen.has(id)) {
+								seen.add(id)
+								const { branch_steps } = await client("automationRuns.retrieve", {
+									path,
+									query: { branch_id: id },
+									signal,
+								})
+								if (branch_steps !== undefined) {
+									traces.push(branch_steps)
+								}
+							}
+						}
+					}
+				}
+				return outputs
 			},
 			catch: errorMessage,
 		}),
@@ -99,12 +155,13 @@ class LoadOutput extends Command.Service<LoadOutput>()("dashboard/LoadWorkflowSa
 	args: OutputRequest,
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ run, node, step }) =>
+	static readonly layer = this.toLayer(({ run, node, step, branch_id }) =>
 		Effect.promise(async (signal) => {
 			try {
 				const scope = await readAutomationScope(signal)
 				const { output } = await scopedAutomationClient(scope)("automationRuns.stepOutput", {
 					path: { automation_run_id: run, position: step },
+					...(branch_id === undefined ? {} : { query: { branch_id } }),
 					signal,
 				})
 				return Message.OutputRead({ run, node, output })
@@ -121,6 +178,7 @@ export const WorkflowSamplePin = Html.component({
 		...Target,
 		run: Schema.NullOr(Schema.String),
 		previous: Schema.Array(Schema.String),
+		branches: Schema.Array(Branch),
 		busy: Schema.Boolean,
 		archived: Schema.Boolean,
 	}),
@@ -132,7 +190,9 @@ export const WorkflowSamplePin = Html.component({
 		outputs: {
 			query: ReadOutputs,
 			args: ({ props }) =>
-				props.run === null || props.previous.length === 0 ? undefined : { run: props.run },
+				props.run === null || props.previous.length === 0
+					? undefined
+					: { run: props.run, previous: props.previous, branches: props.branches },
 			dropPrevious: true,
 		},
 	},
@@ -156,10 +216,13 @@ export const WorkflowSamplePin = Html.component({
 			},
 			Changed: ($, { error }) => $.evolve({ saving: false, error }),
 			Load: ($, { run }) => $.emit(Events.Load({ run })),
-			ReadOutput: ($, { run, node, step }) =>
-				$.model.saving || $.props.busy || $.props.run !== run || !$.props.previous.includes(node)
+			ReadOutput: ($, { _tag, ...output }) =>
+				$.model.saving ||
+				$.props.busy ||
+				$.props.run !== output.run ||
+				!$.props.previous.includes(output.node)
 					? $.model
-					: $.evolve({ saving: true, error: null }).run(LoadOutput.make({ run, node, step })),
+					: $.evolve({ saving: true, error: null }).run(LoadOutput.make(output)),
 			OutputRead: ($, { run, node, output }) => {
 				const update = $.evolve({ saving: false, error: null })
 				return $.props.run === run && $.props.previous.includes(node)
@@ -212,19 +275,23 @@ export const WorkflowSamplePin = Html.component({
 									.value("")
 									.disabled(busy)
 									.on("change", ({ value }) => {
-										const output = outputs.find(({ step }) => String(step) === value)
-										return output === undefined
-											? undefined
-											: Message.ReadOutput({ run, node: output.node, step: output.step })
+										const output = outputs.find((item) => outputKey(item) === value)
+										if (output === undefined) {
+											return undefined
+										}
+										const { visit: _visit, ...position } = output
+										return Message.ReadOutput({ run, ...position })
 									})
 									.children(
 										h.option.attr("value", "").children("Select a step"),
-										outputs.map(({ node, step, visit }) =>
-											h.option
-												.key(String(step))
-												.attr("value", String(step))
-												.children(visit === 1 ? node : `${node} · visit ${visit}`),
-										),
+										outputs.map((output) => {
+											const key = outputKey(output)
+											const { node, visit } = output
+											return h.option
+												.key(key)
+												.attr("value", key)
+												.children(visit === 1 ? node : `${node} · visit ${visit}`)
+										}),
 									),
 							],
 						),

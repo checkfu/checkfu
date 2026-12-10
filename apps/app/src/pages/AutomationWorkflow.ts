@@ -4,6 +4,7 @@ import {
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	workflowFieldPath,
 	workflowInputsBefore,
+	workflowOutputBranches,
 } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
 import {
@@ -3665,6 +3666,8 @@ const AutomationWorkflow = Html.component({
 								id: h.props.id,
 								run: model.sampleRun,
 								previous: knownInputs,
+								branches:
+									model.sampleRun === null ? [] : workflowOutputBranches(graph, knownInputs),
 								busy: model.busy,
 								archived: h.props.archived,
 							},
