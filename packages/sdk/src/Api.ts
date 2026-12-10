@@ -22,6 +22,7 @@ import {
 	AutomationStepPreview,
 } from "./AutomationRuns.ts"
 import {
+	CustomWebhookVerificationKind,
 	EndpointWebhookSource,
 	GitHubWebhookEvents,
 	LinearWebhookEvents,
@@ -3514,11 +3515,10 @@ export const InboundBindingInput = Schema.Union([
 		),
 		verification: Schema.optionalKey(
 			Schema.Struct({
-				kind: Schema.Literal("hmac_header"),
+				kind: CustomWebhookVerificationKind,
 				options: ResourceMetadata,
 			}).annotate({
-				description:
-					"HMAC header form options for a private webhook. Set its signing secret separately.",
+				description: "Verification form options for a private webhook. Set its secret separately.",
 			}),
 		),
 		event: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))),

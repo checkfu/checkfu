@@ -23,14 +23,16 @@ import {
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
-import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { CustomWebhookVerificationKind, isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
 import {
 	createBinding,
 	isUnconfirmedEndpointCreate,
+	isCustomWebhookVerification,
 	customWebhookOptions,
 	revealsSigningSecret,
 	revokeBinding,
+	verificationOf,
 } from "../inbound-endpoints.ts"
 import { distinctOptionLabels } from "../option-labels.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
@@ -84,10 +86,14 @@ const Reveal = Schema.Struct({
 	secret: Schema.NullOr(Schema.Redacted(Schema.String)),
 })
 const Fields = Schema.Record(Schema.String, Schema.String)
-const WebhookSample = Schema.Struct({ options: Fields, event: Schema.optionalKey(Schema.String) })
+const WebhookSample = Schema.Struct({
+	kind: CustomWebhookVerificationKind,
+	options: Fields,
+	event: Schema.optionalKey(Schema.String),
+})
 const Message = UiSchema.TaggedEnum({
 	SelectedSource: { type: InboundSource },
-	SelectedVerification: { customHmac: Schema.Boolean },
+	SelectedVerification: { verification: Schema.NullOr(CustomWebhookVerificationKind) },
 	SelectedAutomation: { id: Schema.String },
 	ToggleManualAutomation: {},
 	ToggleEndpointScope: {},
@@ -137,6 +143,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 		Effect.promise(async (signal) => {
 			try {
 				const saved = await createBinding({ ...fields, type }, signal)
+				const verification = verificationOf(saved)
 				return Message.Created({
 					reveal: {
 						id: saved.id,
@@ -144,9 +151,7 @@ class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint
 						automation_id: saved.automation_id,
 						path: saved.path,
 						...(saved.catalog_source === undefined ? {} : { catalog_source: saved.catalog_source }),
-						...(saved.verification_kind === undefined
-							? {}
-							: { verification_kind: saved.verification_kind }),
+						...(verification === undefined ? {} : { verification_kind: verification }),
 						...(saved.source_account === undefined ? {} : { source_account: saved.source_account }),
 						...(saved.event === undefined ? {} : { event: saved.event }),
 						secret: saved.signing_secret === undefined ? null : Redacted.make(saved.signing_secret),
@@ -207,7 +212,7 @@ export const Integrations = Html.component({
 	}),
 	model: Schema.Struct({
 		source: InboundSource,
-		customHmac: Schema.Boolean,
+		verification: Schema.NullOr(CustomWebhookVerificationKind),
 		automation: Schema.String,
 		manualAutomation: Schema.Boolean,
 		automationEndpointsOnly: Schema.Boolean,
@@ -242,7 +247,7 @@ export const Integrations = Html.component({
 	.make({
 		init: ({ props }) => ({
 			source: props.source !== undefined && isSource(props.source) ? props.source : "webhook",
-			customHmac: false,
+			verification: null,
 			automation: props.automation ?? "",
 			manualAutomation: false,
 			automationEndpointsOnly: props.automation !== undefined,
@@ -258,14 +263,17 @@ export const Integrations = Html.component({
 		}),
 		update: {
 			SelectedSource: ($, { type }) => $.evolve({ source: type, webhookSample: null }),
-			SelectedVerification: ($, { customHmac }) => $.evolve({ customHmac, webhookSample: null }),
+			SelectedVerification: ($, { verification }) =>
+				$.evolve({ verification, webhookSample: null }),
 			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
 			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
 			ToggleEndpointScope: ($) =>
 				$.evolve({ automationEndpointsOnly: !$.model.automationEndpointsOnly }),
-			OpenWebhookSample: ($, { event, options }) =>
-				$.model.source === "webhook" && $.model.customHmac
-					? $.evolve({ webhookSample: { options, ...(event === undefined ? {} : { event }) } })
+			OpenWebhookSample: ($, { event, kind, options }) =>
+				$.model.source === "webhook" && $.model.verification === kind
+					? $.evolve({
+							webhookSample: { kind, options, ...(event === undefined ? {} : { event }) },
+						})
 					: $.model,
 			CloseWebhookSample: ($) => $.evolve({ webhookSample: null }),
 			Create: ($, { fields }) =>
@@ -320,7 +328,7 @@ export const Integrations = Html.component({
 			h,
 			{
 				source,
-				customHmac,
+				verification,
 				automation,
 				manualAutomation,
 				automationEndpointsOnly,
@@ -342,8 +350,10 @@ export const Integrations = Html.component({
 			const catalog = valueOf(h.queries.catalog) ?? undefined
 			const events = catalog?.events ?? inboundWebhookEvents[source]
 			const nameFor = ({ type, catalog_source, verification_kind }: typeof InboundEndpoint.Type) =>
-				verification_kind === "hmac_header"
-					? "Custom HMAC webhook"
+				verification_kind !== undefined
+					? verification_kind === "shared_token"
+						? "Shared token webhook"
+						: "Custom HMAC webhook"
 					: catalog_source === undefined
 						? sources[type]
 						: catalog_source === catalogSource
@@ -406,11 +416,12 @@ export const Integrations = Html.component({
 					.key(String(version))
 					.attrs(sx(styles.card, styles.editor))
 					.on("submit", ({ fields }) => {
-						if (fields["checkfu_verify_capture"] !== "yes") {
+						if (fields["checkfu_verify_capture"] !== "yes" || verification === null) {
 							return Message.Create({ fields })
 						}
 						const event = fields["event"]
 						return Message.OpenWebhookSample({
+							kind: verification,
 							options: customWebhookOptions(fields),
 							...(event ? { event } : {}),
 						})
@@ -463,18 +474,26 @@ export const Integrations = Html.component({
 											Field(h, { id: "incoming-verification", label: "Verification" }, (attrs) => [
 												Select(h)
 													.attrs({ ...attrs, name: "verification_kind" })
-													.value(customHmac ? "hmac_header" : "standard_webhooks")
+													.value(verification ?? "standard_webhooks")
 													.on("change", ({ value }) =>
-														Message.SelectedVerification({ customHmac: value === "hmac_header" }),
+														Message.SelectedVerification({
+															verification: isCustomWebhookVerification(value) ? value : null,
+														}),
 													)
 													.children(
 														h.option
 															.attr("value", "standard_webhooks")
 															.children("Standard Webhooks"),
 														h.option.attr("value", "hmac_header").children("Custom HMAC header"),
+														h.option.attr("value", "shared_token").children("Shared token"),
 													),
 											]),
-											customHmac ? CustomWebhookFields(h, { props: {} }) : null,
+											verification === null
+												? null
+												: CustomWebhookFields(h, {
+														props: { kind: verification },
+														key: verification,
+													}),
 										]
 									: null,
 								source === "discord"
@@ -598,7 +617,7 @@ export const Integrations = Html.component({
 								Button(h, { type: "submit", size: "sm" }).children(
 									creating ? "Creating…" : "Create endpoint",
 								),
-								source === "webhook" && catalogSource === undefined && customHmac
+								source === "webhook" && catalogSource === undefined && verification !== null
 									? Button(h, { type: "submit", size: "sm", variant: "outline" })
 											.attrs({ name: "checkfu_verify_capture", value: "yes", formnovalidate: "" })
 											.children("Test a captured request")
@@ -615,11 +634,7 @@ export const Integrations = Html.component({
 									createRecovery.id === null
 										? null
 										: h.p.children(`The reply identified endpoint ${createRecovery.id}.`),
-									revealsSigningSecret(
-										source,
-										catalogSource,
-										customHmac ? "hmac_header" : undefined,
-									)
+									revealsSigningSecret(source, catalogSource, verification ?? undefined)
 										? h.p.children(
 												"Signing secrets are shown once. Create a replacement if you need a fresh secret.",
 											)

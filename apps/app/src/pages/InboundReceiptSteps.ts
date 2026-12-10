@@ -1,4 +1,5 @@
 import { setupSteps, webhookPollEvent } from "@checkfu/integrations/webhooks"
+import { CustomWebhookVerificationKind } from "@checkfu/sdk/InboundSources"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Html } from "effect/ui/html"
@@ -11,7 +12,7 @@ const finishSetup = (
 	source: typeof InboundSource.Type,
 	url: string,
 	catalogSource?: string,
-	verification?: "hmac_header",
+	verification?: typeof CustomWebhookVerificationKind.Type,
 ): ReadonlyArray<string> => {
 	if (catalogSource !== undefined) {
 		return webhookPollEvent(catalogSource) === null
@@ -19,6 +20,11 @@ const finishSetup = (
 			: ["Choose Set up with Vault to register this change feed."]
 	}
 	if (source === "webhook") {
+		if (verification === "shared_token") {
+			return [
+				"Set the sender’s callback URL to this endpoint. Add its shared token, then send a test event using the configured token header.",
+			]
+		}
 		if (verification === "hmac_header") {
 			return [
 				"Set the sender’s callback URL to this endpoint. Add its signing secret, then send a test event using the configured HMAC header.",
@@ -42,7 +48,7 @@ export const InboundReceiptSteps = Html.component({
 		source: InboundSource,
 		url: Schema.String,
 		catalogSource: Schema.optionalKey(Schema.String),
-		verification: Schema.optionalKey(Schema.Literal("hmac_header")),
+		verification: Schema.optionalKey(CustomWebhookVerificationKind),
 	}),
 	model: Schema.Void,
 	message: Schema.Never,

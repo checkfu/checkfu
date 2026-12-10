@@ -1,5 +1,6 @@
 import { catalogWebhookTiming, customWebhook } from "@checkfu/api/Incoming/CatalogWebhookPolicy"
 import { explain } from "@checkfu/integrations/webhooks"
+import { CustomWebhookVerificationKind } from "@checkfu/sdk/InboundSources"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -8,6 +9,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 
 const Definition = Schema.Struct({
+	kind: CustomWebhookVerificationKind,
 	options: Schema.Record(Schema.String, Schema.String),
 	event: Schema.optionalKey(Schema.String),
 })
@@ -32,9 +34,9 @@ class CheckCapture extends Command.Service<CheckCapture>()("dashboard/CheckCusto
 	args: { ...Definition.fields, capture: Capture },
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ options, event, capture }) =>
+	static readonly layer = this.toLayer(({ kind, options, event, capture }) =>
 		Effect.promise(async () => {
-			const source = customWebhook(options, event)
+			const source = customWebhook(kind, options, event)
 			if (source === null) {
 				return refused("Complete the verification fields, then open the test again.")
 			}
@@ -63,7 +65,12 @@ class CheckCapture extends Command.Service<CheckCapture>()("dashboard/CheckCusto
 					)
 				).find((step) => step.kind === "result")
 				return result?.ok === true
-					? Message.Finished({ outcome: { valid: true, detail: "Signature verified." } })
+					? Message.Finished({
+							outcome: {
+								valid: true,
+								detail: kind === "shared_token" ? "Token verified." : "Signature verified.",
+							},
+						})
 					: refused(
 							result?.ok === false
 								? `Verification failed (${result.reason}).`
@@ -108,7 +115,9 @@ export const CustomWebhookSample = Html.component({
 					h.p
 						.attrs(sx(ui.hint))
 						.children(
-							"Check the signature in your browser using the current time. Base64 preserves the original body bytes.",
+							h.props.kind === "shared_token"
+								? "Check the token in your browser. Base64 preserves the original body bytes."
+								: "Check the signature in your browser using the current time. Base64 preserves the original body bytes.",
 						),
 					Field(h, { id: "capture-headers", label: "Headers JSON" }, (attrs) => [
 						Textarea(h).attrs({
@@ -128,20 +137,33 @@ export const CustomWebhookSample = Html.component({
 							spellcheck: "false",
 						}),
 					]),
-					Field(h, { id: "capture-key", label: "Signing secret" }, (attrs) => [
-						Input(h).attrs({
-							...attrs,
-							type: "password",
-							name: "key",
-							required: "",
-							autocomplete: "off",
-							maxlength: "4096",
-						}),
-					]),
+					Field(
+						h,
+						{
+							id: "capture-key",
+							label: h.props.kind === "shared_token" ? "Shared token" : "Signing secret",
+						},
+						(attrs) => [
+							Input(h).attrs({
+								...attrs,
+								type: "password",
+								name: "key",
+								required: "",
+								autocomplete: "off",
+								maxlength: "4096",
+							}),
+						],
+					),
 					outcome === null ? null : Callout(h, outcome.valid ? "info" : "error", [outcome.detail]),
 					Button(h, { type: "submit", size: "sm" })
 						.disabled(busy)
-						.children(busy ? "Verifying…" : "Verify signature"),
+						.children(
+							busy
+								? "Verifying…"
+								: h.props.kind === "shared_token"
+									? "Verify token"
+									: "Verify signature",
+						),
 				),
 	})
 	.pipe(Component.provide([CheckCapture.layer]))

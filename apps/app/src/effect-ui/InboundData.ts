@@ -1,9 +1,9 @@
-import { InboundBindingType } from "@checkfu/sdk/InboundSources"
+import { CustomWebhookVerificationKind, InboundBindingType } from "@checkfu/sdk/InboundSources"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest, checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
-import { pageBindings } from "../inbound-endpoints.ts"
+import { pageBindings, verificationOf } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
 export const InboundSource = InboundBindingType
@@ -12,7 +12,7 @@ export const InboundEndpoint = Schema.Struct({
 	id: Schema.String,
 	type: InboundSource,
 	catalog_source: Schema.optionalKey(Schema.String),
-	verification_kind: Schema.optionalKey(Schema.Literal("hmac_header")),
+	verification_kind: Schema.optionalKey(CustomWebhookVerificationKind),
 	path: Schema.String,
 	automation_id: Schema.String,
 })
@@ -49,7 +49,14 @@ export class ListIncomingEndpoints extends Query.InfiniteService<ListIncomingEnd
 			try: async (signal) => {
 				const page = Option.getOrElse(cursor, () => null)
 				const { data, next_page } = await pageBindings(page, signal)
-				return { data, cursor: page, next: next_page }
+				return {
+					data: data.map((binding) => {
+						const kind = verificationOf(binding)
+						return kind === undefined ? binding : { ...binding, verification_kind: kind }
+					}),
+					cursor: page,
+					next: next_page,
+				}
 			},
 			catch: collectionError,
 		}),

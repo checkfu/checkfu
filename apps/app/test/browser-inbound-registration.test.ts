@@ -284,11 +284,13 @@ it.skipIf(!required && !chrome).each([
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"tests captured webhook bytes before creating a private HMAC endpoint",
+it.skipIf(!required && !chrome).each(["hmac_header", "shared_token"] as const)(
+	"tests a captured request before creating a private %s webhook",
 	{ timeout: 120_000, tags: ["acceptance"] },
-	async () => {
-		assert.ok(chrome, "Set CHROME_PATH to test the HMAC setup.")
+	async (kind) => {
+		assert.ok(chrome, "Set CHROME_PATH to test custom webhook setup.")
+		const token = kind === "shared_token"
+		const verifierLabel = token ? "token" : "signature"
 		const key = "ck_hmac_fixture"
 		const secret = "fixture-hmac-signing-secret"
 		const id = "inb_000000000000000000000043"
@@ -296,6 +298,10 @@ it.skipIf(!required && !chrome)(
 		const path = `/v1/inbound_bindings/${id}`
 		const sample = Buffer.from('{"event":{"id":"fixture-payload"},"text":"café"}\r\n')
 		const signature = createHmac("sha256", secret).update(sample).digest("hex")
+		const captureHeaders = token ? { "X-Tasks-Token": secret } : { "X-Tasks-HMAC": signature }
+		const verifierOptions = token
+			? { token_header: "X-Tasks-Token" }
+			: { signature_header: "X-Tasks-HMAC", algorithm: "hmac_sha256", encoding: "hex" }
 		let writes = 0
 		let endpoint:
 			| {
@@ -303,7 +309,8 @@ it.skipIf(!required && !chrome)(
 					type: string
 					path: string
 					automation_id: string
-					verification_kind: string
+					verification_kind?: string
+					verification_scheme?: string
 					needs_signing_secret: boolean
 					metadata: object
 					created_at: string
@@ -322,13 +329,8 @@ it.skipIf(!required && !chrome)(
 					type: "webhook",
 					automation_id: automation,
 					verification: {
-						kind: "hmac_header",
-						options: {
-							signature_header: "X-Tasks-HMAC",
-							algorithm: "hmac_sha256",
-							encoding: "hex",
-							id_path: "event.id",
-						},
+						kind,
+						options: { ...verifierOptions, id_path: "event.id" },
 					},
 				})
 				endpoint = {
@@ -336,7 +338,7 @@ it.skipIf(!required && !chrome)(
 					type: "webhook",
 					path: `/v1/incoming/${id}`,
 					automation_id: automation,
-					verification_kind: "hmac_header",
+					...(token ? { verification_scheme: kind } : { verification_kind: kind }),
 					needs_signing_secret: true,
 					metadata: {},
 					created_at: "2026-12-01T00:00:00.000Z",
@@ -387,29 +389,33 @@ it.skipIf(!required && !chrome)(
 					await click("Sign in")
 					await click("Enter an automation ID")
 					await set("incoming-automation-id", automation)
-					await set("incoming-verification", "hmac_header", "change")
-					await set("incoming-hmac-signature_header", "X-Tasks-HMAC")
-					await set("incoming-hmac-algorithm", "hmac_sha256", "change")
-					await set("incoming-hmac-encoding", "hex", "change")
-					await set("incoming-hmac-id_path", "event.id")
+					await set("incoming-verification", kind, "change")
+					if (token) {
+						await set("incoming-token-token_header", "X-Tasks-Token")
+					} else {
+						await set("incoming-hmac-signature_header", "X-Tasks-HMAC")
+						await set("incoming-hmac-algorithm", "hmac_sha256", "change")
+						await set("incoming-hmac-encoding", "hex", "change")
+					}
+					await set(token ? "incoming-token-id_path" : "incoming-hmac-id_path", "event.id")
 					await click("Test a captured request")
-					await set("capture-headers", JSON.stringify({ "X-Tasks-HMAC": signature }))
+					await set("capture-headers", JSON.stringify(captureHeaders))
 					await set("capture-body", sample.toString("base64"))
 					await set("capture-key", "fixture-wrong-signing-secret")
-					await click("Verify signature")
+					await click(`Verify ${verifierLabel}`)
 					await until(
 						() =>
 							evaluate<boolean>(
-								'document.querySelector("main")?.innerText.includes("Verification failed (signature).")',
+								'document.querySelector("main")?.innerText.includes("Verification failed")',
 							),
 						"a mismatching signing key",
 					)
 					await set("capture-key", secret)
-					await click("Verify signature")
+					await click(`Verify ${verifierLabel}`)
 					await until(
 						() =>
 							evaluate<boolean>(
-								'document.querySelector("main")?.innerText.includes("Signature verified.")',
+								`document.querySelector("main")?.innerText.includes(${JSON.stringify(token ? "Token verified." : "Signature verified.")})`,
 							),
 						"verification of the exact captured bytes",
 					)

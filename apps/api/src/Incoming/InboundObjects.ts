@@ -271,6 +271,7 @@ interface CatalogBinding {
 
 type CustomWebhookBinding = StoredTarget & {
 	readonly type: "custom_webhook"
+	readonly verification_kind?: "shared_token"
 	readonly options: Readonly<Record<string, string>>
 	readonly event?: string
 	readonly sealed: string | null
@@ -596,7 +597,9 @@ const inboundObject = Effect.gen(function* () {
 					return {
 						...base,
 						type: "webhook",
-						verification_kind: "hmac_header",
+						...(binding.verification_kind === "shared_token"
+							? { verification_scheme: binding.verification_kind }
+							: { verification_kind: "hmac_header" }),
 						automation_id: targetAutomationId(binding),
 						...(binding.event === undefined ? {} : { event: binding.event }),
 						needs_signing_secret: binding.sealed === null,
@@ -1147,11 +1150,11 @@ const inboundObject = Effect.gen(function* () {
 							break
 						case "webhook":
 							if (input.verification !== undefined) {
-								const { options } = input.verification
+								const { kind, options } = input.verification
 								if (
 									input.catalog_source !== undefined ||
 									input.source_account !== undefined ||
-									customWebhook(options, input.event) === null
+									customWebhook(kind, options, input.event) === null
 								) {
 									return null
 								}
@@ -1160,6 +1163,7 @@ const inboundObject = Effect.gen(function* () {
 									type: "custom_webhook",
 									automation_id: input.automation_id,
 									options,
+									...(kind === "shared_token" ? { verification_kind: kind } : {}),
 									...(input.event === undefined ? {} : { event: input.event }),
 									sealed: null,
 								}
@@ -1319,8 +1323,10 @@ const inboundObject = Effect.gen(function* () {
 						}
 					} else if (binding.type === "custom_webhook") {
 						if (
-							binding.options.key_encoding === "hex" &&
-							!/^(?:[0-9a-f]{2}){8,256}$/iu.test(secret)
+							(binding.options.key_encoding === "hex" &&
+								!/^(?:[0-9a-f]{2}){8,256}$/iu.test(secret)) ||
+							(binding.verification_kind === "shared_token" &&
+								secret.length > Number(binding.options.token_max_length ?? "512"))
 						) {
 							return "invalid" as const
 						}
@@ -1831,7 +1837,11 @@ const inboundObject = Effect.gen(function* () {
 					}
 					const definition =
 						method === "POST" && binding?.type === "custom_webhook"
-							? customWebhook(binding.options, binding.event)
+							? customWebhook(
+									binding.verification_kind ?? "hmac_header",
+									binding.options,
+									binding.event,
+								)
 							: null
 					return definition === null ? [] : webhookHeaders(definition)
 				})
@@ -1887,7 +1897,11 @@ const inboundObject = Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis
 					const signedHeaders = new Headers(headers)
 					if (binding.type === "custom_webhook") {
-						const definition = customWebhook(binding.options, binding.event)
+						const definition = customWebhook(
+							binding.verification_kind ?? "hmac_header",
+							binding.options,
+							binding.event,
+						)
 						if (definition === null || binding.sealed === null) {
 							return unauthorized
 						}
@@ -1897,7 +1911,14 @@ const inboundObject = Effect.gen(function* () {
 								nowMs: now,
 							}),
 						)
-						if (!delivery.ok || delivery.id === null) {
+						const proof =
+							binding.verification_kind === "shared_token" ? "shared_token" : "signature"
+						if (!delivery.ok || delivery.proof !== proof) {
+							return unauthorized
+						}
+						const { id: deliveryId, event } =
+							delivery.proof === "shared_token" ? delivery.claimed : delivery
+						if (deliveryId === null) {
 							return unauthorized
 						}
 						const current = yield* loadBinding(id)
@@ -1907,15 +1928,15 @@ const inboundObject = Effect.gen(function* () {
 						if (current.sealed !== binding.sealed) {
 							return unauthorized
 						}
-						if (binding.event !== undefined && binding.event !== delivery.event) {
+						if (binding.event !== undefined && binding.event !== event) {
 							return response(200, { status: "ignored" })
 						}
 						return yield* dispatch(
 							targetAutomationId(binding),
 							id,
-							delivery.id,
+							deliveryId,
 							undefined,
-							deliveryOf("webhook", delivery.event ?? undefined, bytes),
+							deliveryOf("webhook", event ?? undefined, bytes),
 						)
 					}
 					if (binding.type === "webhook") {

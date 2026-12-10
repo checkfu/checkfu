@@ -5796,7 +5796,7 @@ const inboundBindingsCreateCommand = CommandMake(
 		verification: FlagString("verification").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"HMAC header form options for a private webhook. Set its signing secret separately. (JSON, YAML, or @file)",
+				"Verification form options for a private webhook. Set its secret separately. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

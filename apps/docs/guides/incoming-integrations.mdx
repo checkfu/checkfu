@@ -102,6 +102,12 @@ Choose **Test a captured request** to verify a sample before saving. Paste its h
 
 Create the endpoint, then use **Set signing secret** to save the sender’s existing key. HTTP clients can pass the form options as `verification: { "kind": "hmac_header", "options": { ... } }` when creating the binding. Set or rotate the key with `PUT /v1/inbound_bindings/{binding_id}/signing_secret`.
 
+### Private shared-token webhook
+
+Choose **Shared token** when your sender authenticates requests with a token in an HTTP header. Enter the header name and the JSON path to the sender’s stable delivery ID. To filter by event, enter both the JSON event path and the event to accept. After creating the endpoint, use **Set shared token** to save the sender’s token. Keep the token unique to that endpoint. It authenticates the request, while the delivery ID and event name are claims from the sender.
+
+**Test a captured request** checks a header and token in your browser without creating an endpoint or firing an automation. API clients can use `verification.kind: "shared_token"` with `token_header` and `id_path` in `verification.options`, then save or rotate the token at the same `/signing_secret` endpoint.
+
 ## Discord
 
 Create a Discord application and register a guild slash command named `checkfu`. Bind the automation with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
