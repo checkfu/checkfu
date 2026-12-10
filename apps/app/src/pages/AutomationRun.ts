@@ -14,6 +14,8 @@ import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
+	automationRunPath,
+	workspaceRunHistoryOrigin,
 	automationRunStepAnchor,
 	readAutomationRunNumber,
 } from "../automation-run-path.ts"
@@ -425,7 +427,11 @@ export const AutomationRun = Html.component({
 			const problem = errorOf(h.queries.run)
 			const toolOutcomeError = errorOf(h.queries.toolOutcome)
 			const history = links.detail(filter, page)
-			const runHref = (run: number) => links.run(run, filter, page)
+			const workspaceHistory = workspaceRunHistoryOrigin(h.props.from)
+			const runHref = (run: number) =>
+				workspaceHistory === undefined
+					? links.run(run, filter, page)
+					: hrefWith(automationRunPath(id, run), { from: workspaceHistory })
 			const returnToRun =
 				run === undefined ? history : withAnchor(history, automationRunHistoryAnchor(run.run))
 			const go = (href: string) => Message.Link({ href })
@@ -549,6 +555,12 @@ export const AutomationRun = Html.component({
 					breadcrumb: [
 						link(links.catalog, "Automations"),
 						h.span.attr("aria-hidden", "true").children(" / "),
+						...(workspaceHistory === undefined
+							? []
+							: [
+									link(workspaceHistory, "Workflow runs"),
+									h.span.attr("aria-hidden", "true").children(" / "),
+								]),
 						link(returnToRun, automation?.name ?? "Run history"),
 					],
 					...(result === undefined

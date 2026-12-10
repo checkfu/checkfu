@@ -1,3 +1,4 @@
+import { shortId } from "@checkfu/ui/format"
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { JsonAutomationRun } from "./api.ts"
@@ -52,4 +53,25 @@ export const runSourceLabel = (
 	}
 	const event = incoming.event ? ` · ${incoming.event}` : ""
 	return sources[incoming.source] + event
+}
+
+type NamedRun = Pick<JsonAutomationRun, "automation_id" | "automation_name" | "run">
+
+export const workspaceRunLabels = (runs: ReadonlyArray<NamedRun>) => {
+	const owners = new Map<string, string>()
+	const sharedNames = new Set<string>()
+	for (const { automation_id, automation_name } of runs) {
+		if (automation_name !== undefined) {
+			const owner = owners.get(automation_name)
+			if (owner !== undefined && owner !== automation_id) {
+				sharedNames.add(automation_name)
+			}
+			owners.set(automation_name, automation_id)
+		}
+	}
+	return ({ automation_id, automation_name, run }: NamedRun) => {
+		const name = automation_name ?? `Automation ${shortId(automation_id)}`
+		const id = sharedNames.has(name) ? ` (${shortId(automation_id)})` : ""
+		return `${name}${id} · Run #${run}`
+	}
 }

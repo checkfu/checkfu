@@ -18,6 +18,108 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
+	"opens, filters, and returns to runs across Automations in the active workspace",
+	{ timeout: 65_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const other = await client.workspaces.create({ name: "Other workflow workspace" })
+						const foreign = client.withOptions({ workspace: other.id })
+						const report = await client.automations.create({
+							name: "Send reports",
+							start: "send",
+							nodes: { send: { type: "end", result: "Report complete" } },
+						})
+						const review = await client.automations.create({
+							name: "Review orders",
+							start: "review",
+							nodes: {
+								review: {
+									type: "http",
+									method: "GET",
+									url: "https://orders.example.com/review",
+									headers: { "x-order": "{{trigger.body.reference}}" },
+									then: { out: null, error: null },
+								},
+							},
+						})
+						const privateJob = await foreign.automations.create({
+							name: "Private operations",
+							start: "done",
+							nodes: { done: { type: "end" } },
+						})
+						const [completed, failed, privateRun] = await Promise.all([
+							client.automations.run(report.id),
+							client.automations.runWithInput(review.id, {
+								input: { reference: "line one\nline two" },
+							}),
+							foreign.automations.run(privateJob.id),
+						])
+						await until(async () => {
+							const [success, failure, isolated] = await Promise.all([
+								client.automationRuns.retrieve(completed.id),
+								client.automationRuns.retrieve(failed.id),
+								foreign.automationRuns.retrieve(privateRun.id),
+							])
+							return (
+								success.status === "succeeded" &&
+								failure.status === "failed" &&
+								isolated.status === "succeeded"
+							)
+						}, "the three workspace runs to finish")
+						const failure = (await client.automationRuns.retrieve(failed.id)).error
+						assert.ok(failure)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, text, link } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: origin + "/automations" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Workflow runs", "a")
+								await text("Send reports · Run #1")
+								await text("Review orders · Run #1")
+								expect(
+									await browser.evaluate<boolean>(
+										"document.body.innerText.includes('Private operations')",
+									),
+								).toBe(false)
+								await click("Failed", "a")
+								await text("Review orders · Run #1")
+								const listPath = "/automations/runs?status=failed"
+								const runPath = `/automations/${review.id}/runs/${failed.run}?from=${encodeURIComponent(listPath)}`
+								expect(await link("Review orders · Run #1")).toBe(origin + runPath)
+								expect(
+									await browser.evaluate<boolean>(
+										"document.body.innerText.includes('Send reports')",
+									),
+								).toBe(false)
+								await click("Review orders · Run #1", "a")
+								await text(failure.message)
+								await click("Workflow runs", "a")
+								await text("Review orders · Run #1")
+								expect(await browser.evaluate<string>("location.href")).toBe(origin + listPath)
+							}),
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"opens the exact Automation version from a run and keeps the live workflow separate",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {

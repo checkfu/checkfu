@@ -1,6 +1,8 @@
+import type { AutomationRunStatus } from "@checkfu/sdk/AutomationRuns"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { RunHistoryStatus } from "./automation-run-filter.ts"
 import { hrefWith } from "./effect-ui/Navigation.ts"
+import { catalogOrigin } from "./catalog-navigation.ts"
 
 export const readAutomationRunNumber = (raw: string): number | undefined => {
 	const run = Number(raw)
@@ -53,3 +55,11 @@ export const automationRunPathOf = ({
 	const run = readAutomationRunNumber(run_id.slice(prefix.length))
 	return run === undefined ? undefined : automationRunPath(automation_id, run)
 }
+
+const workspaceRunHistory = "/automations/runs"
+
+export const workspaceRunHistoryPath = (status?: AutomationRunStatus) =>
+	hrefWith(workspaceRunHistory, { status })
+
+export const workspaceRunHistoryOrigin = (from: string | undefined) =>
+	from === workspaceRunHistory ? from : catalogOrigin(from, workspaceRunHistory)
