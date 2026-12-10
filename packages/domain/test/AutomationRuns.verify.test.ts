@@ -263,7 +263,7 @@ describe("Automation runs Z3 formal verification", () => {
 					story,
 					instances: 1,
 					depth: 3,
-					walks: { count: 200, length: 12 },
+					walks: { count: 300, length: 16 },
 					opaque: [
 						sessionIdOfNextRun,
 						isUsableAutomationSchedule,
