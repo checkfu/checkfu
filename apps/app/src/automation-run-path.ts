@@ -58,8 +58,8 @@ export const automationRunPathOf = ({
 
 const workspaceRunHistory = "/automations/runs"
 
-export const workspaceRunHistoryPath = (status?: AutomationRunStatus) =>
-	hrefWith(workspaceRunHistory, { status })
+export const workspaceRunHistoryPath = (status?: AutomationRunStatus, automationId?: string) =>
+	hrefWith(workspaceRunHistory, { status, automation_id: automationId })
 
 export const workspaceRunHistoryOrigin = (from: string | undefined) =>
 	from === workspaceRunHistory ? from : catalogOrigin(from, workspaceRunHistory)
