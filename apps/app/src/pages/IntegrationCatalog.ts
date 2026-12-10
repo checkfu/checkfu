@@ -362,6 +362,16 @@ export const IntegrationCatalog = Html.component({
 							.attrs({ "aria-pressed": availableOnly ? "true" : "false" })
 							.on("click", Message.ToggleAvailable())
 							.children("Setup available"),
+						kind === "channel"
+							? actionLink(
+									h,
+									"/integrations?view=catalog&category=channel&channel=custom",
+									Message.Navigate({
+										href: "/integrations?view=catalog&category=channel&channel=custom",
+									}),
+									"outline",
+								).children("Set up a custom channel")
+							: null,
 					),
 				h.p
 					.attrs({ role: "status", ...sx(ui.hint) })
