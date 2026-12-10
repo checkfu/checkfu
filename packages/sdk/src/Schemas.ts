@@ -1871,6 +1871,18 @@ export const AutomationToolNode = Schema.Struct({
 }).annotate({ identifier: "AutomationToolNode" })
 export type AutomationToolNode = typeof AutomationToolNode.Type
 
+export const AutomationHttpPreview = Schema.Struct({
+	method: AutomationHttpMethod,
+	url: Schema.String,
+	header_names: Schema.Array(Schema.String),
+	body: Schema.NullOr(Schema.String),
+}).annotate({
+	identifier: "AutomationHttpPreview",
+	description:
+		"The rendered HTTP request before Vault credentials are applied. Only header names are included.",
+})
+export type AutomationHttpPreview = typeof AutomationHttpPreview.Type
+
 export const AutomationToolPreview = Schema.Struct({
 	type: Schema.Literal("tool"),
 	node: AutomationNodeId,

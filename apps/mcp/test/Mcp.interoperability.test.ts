@@ -939,6 +939,39 @@ it.live(
 						}),
 					).toEqual(result)
 
+					const http = {
+						start: "publish",
+						nodes: {
+							publish: {
+								type: "http",
+								method: "POST",
+								url: "https://example.com/reports",
+								body: "{{trigger.body.report}}",
+								headers: { "x-review": "{{trigger.body.reference}}" },
+								then: { out: null, error: null },
+							},
+						},
+						trigger: { body: { report: { quarter: 4 }, reference: "private-mcp-header" } },
+						step: { node: "publish" },
+					} as const
+					const httpPreview = await owner.automations.test(http)
+					expect(httpPreview).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: "https://example.com/reports",
+							header_names: ["x-review"],
+							body: '{"quarter":4}',
+						},
+					})
+					expect(JSON.stringify(httpPreview)).not.toContain("private-mcp-header")
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: http },
+						}),
+					).toEqual(httpPreview)
+
 					const provider = await owner.providerCredentials.create({
 						provider: "openrouter",
 						display_name: "Review models",

@@ -17,6 +17,7 @@ import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
 	AutomationComparison,
 	AutomationHttpMethod,
+	AutomationHttpPreview,
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationNodeId,
@@ -278,11 +279,18 @@ const Outcome = Schema.Struct({
 	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
 	steps: Schema.Array(AutomationRunStep),
 	action: Schema.optionalKey(AutomationToolPreview),
+	http_request: Schema.optionalKey(AutomationHttpPreview),
 	text: Schema.NullOr(Schema.String),
 	model_prompt: Schema.optionalKey(Schema.String),
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
+const previewHttpText = ({ method, url, header_names, body }: AutomationHttpPreview) =>
+	[
+		`${method} ${url}`,
+		...(header_names.length === 0 ? [] : [`Headers: ${header_names.join(", ")}`]),
+		...(body === null ? [] : ["", body]),
+	].join("\n")
 const ToolCheck = Schema.Struct({
 	checked: Schema.Finite,
 	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
@@ -3800,6 +3808,11 @@ const AutomationWorkflow = Html.component({
 										model.preview.result === undefined
 											? null
 											: h.pre.attrs(sx(styles.detail)).children(model.preview.result),
+										model.preview.http_request === undefined
+											? null
+											: h.pre
+													.attrs({ "aria-label": "Rendered HTTP request", ...sx(styles.detail) })
+													.children(previewHttpText(model.preview.http_request)),
 										model.preview.model_prompt === undefined
 											? null
 											: h.pre

@@ -104,6 +104,9 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Preview selected step")
 								await text("Would send HTTP request")
+								await text("POST https://example.com/")
+								await text("x-order")
+								await text('{"id":43,"paid":true}')
 								await click("Save workflow")
 							}),
 						)

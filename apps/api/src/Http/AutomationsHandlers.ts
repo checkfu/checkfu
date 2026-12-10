@@ -1015,7 +1015,15 @@ const testAutomation = Effect.fnUntraced(function* (
 			: {
 					node: step.node,
 					inputs,
-					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
+					checkHttp: (request) =>
+						checkAutomationHttpRequest(request).pipe(
+							Effect.map(({ url, headers }) => ({
+								method: request.method,
+								url,
+								header_names: [...headers.keys()],
+								body: request.body ?? null,
+							})),
+						),
 					checkTool: checkAutomationOpenApiArguments,
 					checkResource: (request) =>
 						Effect.gen(function* () {
@@ -1071,6 +1079,7 @@ const testAutomation = Effect.fnUntraced(function* (
 			...(outcome.action === undefined ? {} : { action: outcome.action }),
 			text: null,
 			error: null,
+			...(outcome.http_request === undefined ? {} : { http_request: outcome.http_request }),
 			...(outcome.kind === "completed" && outcome.result !== undefined
 				? { result: outcome.result }
 				: {}),

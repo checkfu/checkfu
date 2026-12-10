@@ -694,6 +694,43 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("shows a rendered HTTP request from a YAML step Preview", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							start: "publish",
+							nodes: {
+								publish: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/reports",
+									body: "{{trigger.body.report}}",
+									headers: { "x-review": "{{trigger.body.reference}}" },
+									then: { out: null, error: null },
+								},
+							},
+							trigger: { body: { report: { quarter: 4 }, reference: "private-cli-header" } },
+							step: { node: "publish" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: "https://example.com/reports",
+							header_names: ["x-review"],
+							body: '{"quarter":4}',
+						},
+					})
+					expect(result.stdout).not.toContain("private-cli-header")
+				}),
+			),
+		))
+
 	it("reports an invalid OpenAPI mapping from a YAML step Preview", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

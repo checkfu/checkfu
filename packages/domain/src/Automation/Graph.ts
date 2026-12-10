@@ -29,6 +29,7 @@ import type {
 	AutomationCondition,
 	AutomationGuard,
 	AutomationHttpNode,
+	AutomationHttpPreview,
 	AutomationId,
 	AutomationNode,
 	AutomationQuestion,
@@ -1376,6 +1377,7 @@ export const GraphOutcomeCheckpoint = Schema.Union([
 export type GraphOutcome = typeof GraphOutcomeCheckpoint.Type & {
 	readonly steps: ReadonlyArray<AutomationRunStep>
 	readonly action?: AutomationToolPreview
+	readonly http_request?: AutomationHttpPreview
 }
 
 export const JUDGMENT_INVALID = "judgment_invalid"
@@ -2185,7 +2187,9 @@ export const walkGraph = <R>(
 	inherited?: {
 		readonly node?: string
 		readonly inputs: ReadonlyArray<AutomationRunStep>
-		readonly checkHttp?: (request: RenderedAutomationHttp) => Effect.Effect<void, JudgmentFailure>
+		readonly checkHttp?: (
+			request: RenderedAutomationHttp,
+		) => Effect.Effect<AutomationHttpPreview, JudgmentFailure>
 		readonly checkTool?: (request: WorkflowToolRequest) => Effect.Effect<void, JudgmentFailure>
 		readonly checkResource?: (
 			request: AutomationResourceNode,
@@ -2207,7 +2211,7 @@ export const walkGraph = <R>(
 				return undefined
 			}
 			if (checkHttp !== undefined && httpRequest !== undefined) {
-				return { type: "http" as const, effect: checkHttp(httpRequest) }
+				return { type: "http" as const, effect: checkHttp(httpRequest).pipe(Effect.asVoid) }
 			}
 			if (checkTool !== undefined && toolRequest?.target.type === "openapi") {
 				return { type: "tool" as const, effect: checkTool(toolRequest) }
@@ -2807,6 +2811,14 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
+				if (checkHttp !== undefined && action.httpRequest !== undefined) {
+					const checked = yield* Effect.result(checkHttp(action.httpRequest))
+					if (Result.isFailure(checked)) {
+						return yield* failPreview(id, "http", checked.failure)
+					}
+					yield* append({ node: id, type: "http", exit: null })
+					return { kind: "waiting", steps, http_request: checked.success } satisfies GraphOutcome
+				}
 				const check = checkAction(node, action)
 				if (check !== undefined) {
 					const checked = yield* Effect.result(check.effect)

@@ -2520,7 +2520,7 @@ it(
 )
 
 it(
-	"keeps HTTP nodes out of preview and uses their bounded response in a live workflow",
+	"previews HTTP requests without dispatching and uses their bounded response in a live workflow",
 	{ timeout: 20_000 },
 	() => {
 		const requested: Array<string> = []
@@ -2579,6 +2579,15 @@ it(
 							trigger: { body },
 							step: { node: "request" },
 						})
+					const selected = yield* previewStep(graph, {
+						url: "https://EXAMPLE.COM/public",
+						reference: "private-header-value",
+					})
+					expect(selected.body).toMatchObject({
+						verdict: "waiting",
+						http_request: { method: "GET", url, header_names: ["x-order"], body: null },
+					})
+					expect(JSON.stringify(selected.body)).not.toContain("private-header-value")
 					const nonHttps = "http://example.com/public"
 					const malformed = "line one\nline two"
 					const headerPreview = yield* previewStep(graph, { url, reference: malformed })
