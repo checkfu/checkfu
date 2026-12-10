@@ -472,6 +472,16 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										await fill("#workflow-tool_1-arguments", args("public"))
 										await click("Preview selected step")
 										await text("Would call OpenAPI operation")
+										await text("view=public")
+										expect(
+											await browser.evaluate<Record<string, string>>(
+												`(() => {
+												const request = document.querySelector('pre[aria-label="Rendered HTTP request"]')
+												const target = request.textContent.split(String.fromCharCode(10))[0].slice(4)
+												return Object.fromEntries(new URL(target).searchParams)
+											})()`,
+											),
+										).toEqual({ view: "public", limit: "0", archived: "false" })
 									}
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
