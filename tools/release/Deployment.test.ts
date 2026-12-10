@@ -107,7 +107,7 @@ it.skipIf(process.platform === "win32")(
 				},
 			)
 			const check = () =>
-				execute(installed.runtime, ["--no-env-file", "apps/api/test/persisted/main.ts", "check"], {
+				execute(installed.runtime, ["--no-env-file", "apps/api/persisted/main.ts", "check"], {
 					cwd: installed.root,
 					env,
 					timeout: 30_000,

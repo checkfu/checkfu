@@ -63,7 +63,7 @@ export const publishDomainOnlyWhenRouted = <A, E, R>(effect: Effect.Effect<A, E,
 	})
 
 const requireShippedBaseline = Effect.flatMap(
-	Effect.promise(() => import("./apps/api/test/persisted/Lock.ts")),
+	Effect.promise(() => import("./apps/api/persisted/Lock.ts")),
 	(lock) => lock.requireShippedBaseline,
 )
 
