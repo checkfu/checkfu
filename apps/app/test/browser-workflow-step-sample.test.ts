@@ -286,6 +286,13 @@ it.skipIf(!required && !chrome)(
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit workflow")
+								await until(
+									() =>
+										browser.evaluate<boolean>(
+											`Array.from(document.querySelectorAll('#workflow-update-action-credential option:not([disabled])')).some(option => option.value === ${JSON.stringify(credential.id)})`,
+										),
+									"an active credential for the named OpenAPI connection",
+								)
 								await fill(
 									"#workflow-sample",
 									JSON.stringify({ "order.list": [{ "issue/id": 42 }, { "issue/id": {} }] }),
@@ -309,7 +316,10 @@ it.skipIf(!required && !chrome)(
 								nodes: {
 									update: {
 										items: "{{trigger#/body/order.list}}",
-										do: { arguments: { path: { id: "{{trigger#/item/issue~1id}}" } } },
+										do: {
+											target: { type: "openapi", url: "connection:tracker" },
+											arguments: { path: { id: "{{trigger#/item/issue~1id}}" } },
+										},
 									},
 								},
 							})

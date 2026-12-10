@@ -279,7 +279,7 @@ nodes:
 
 ### Reuse named connections
 
-A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. Send `connections: {}` to clear the map once its references have been removed.
+A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. When a tool or script tool uses a named connection, the credential picker checks the resolved address. For an MCP tool, **List tools** uses that address and the saved step keeps the connection reference. Send `connections: {}` to clear the map once its references have been removed.
 
 ### Run one tool call without a model
 

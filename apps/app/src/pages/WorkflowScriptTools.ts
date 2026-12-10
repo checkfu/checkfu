@@ -2,6 +2,7 @@ import { AutomationScriptToolName } from "@checkfu/sdk/AutomationRuns"
 import {
 	AutomationActionRetry,
 	AutomationScriptCallLimit,
+	AutomationConnections,
 	AutomationScriptTools,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
 	MAX_AUTOMATION_SCRIPT_CALLS,
@@ -98,7 +99,12 @@ const Events = UiSchema.TaggedEnum({ Changed: ScriptToolsFields })
 
 export const WorkflowScriptTools = Html.component({
 	name: "WorkflowScriptTools",
-	props: Schema.Struct({ field: Schema.String, busy: Schema.Boolean, ...ScriptToolsFields }),
+	props: Schema.Struct({
+		field: Schema.String,
+		busy: Schema.Boolean,
+		connections: Schema.optionalKey(AutomationConnections),
+		...ScriptToolsFields,
+	}),
 	model: Schema.NullOr(Draft),
 	message: Message,
 	events: Events,
@@ -252,6 +258,8 @@ export const WorkflowScriptTools = Html.component({
 									busy,
 									(mcp) => Message.Change({ draft: { ...draft, mcp } }),
 									false,
+									undefined,
+									h.props.connections,
 								)
 							: workflowOpenApiFields(
 									h,
@@ -260,6 +268,8 @@ export const WorkflowScriptTools = Html.component({
 									busy,
 									(openapi) => Message.Change({ draft: { ...draft, openapi } }),
 									false,
+									undefined,
+									h.props.connections,
 								)),
 						Field(
 							h,

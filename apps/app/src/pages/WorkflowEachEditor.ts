@@ -9,7 +9,7 @@ import {
 	MAX_AUTOMATION_EACH_ITEMS,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationNode } from "@checkfu/sdk/Schemas"
+import type { AutomationGraph, AutomationNode } from "@checkfu/sdk/Schemas"
 import { Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -276,6 +276,7 @@ export function workflowEachFields<M>(
 		readonly lists: ReadonlyArray<string>
 		readonly fields: ReadonlyArray<WorkflowSampleField>
 	},
+	connections: AutomationGraph["connections"],
 ) {
 	const field = `workflow-${id}`
 	const items = draft.items.trim()
@@ -323,6 +324,7 @@ export function workflowEachFields<M>(
 						props: {
 							field: `${field}-script-tool`,
 							busy,
+							...(connections === undefined ? {} : { connections }),
 							...(draft.tools === undefined ? {} : { tools: draft.tools }),
 							...(draft.max_calls === undefined ? {} : { max_calls: draft.max_calls }),
 						},
@@ -374,6 +376,7 @@ export function workflowEachFields<M>(
 					(mcp) => edit({ ...draft, mcp }),
 					true,
 					samples.fields,
+					connections,
 				)
 			case "openapi":
 				return workflowOpenApiFields(
@@ -384,6 +387,7 @@ export function workflowEachFields<M>(
 					(openapi) => edit({ ...draft, openapi }),
 					true,
 					samples.fields,
+					connections,
 				)
 			case "run":
 				return workflowChildFields(
