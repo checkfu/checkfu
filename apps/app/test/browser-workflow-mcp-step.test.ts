@@ -2,10 +2,16 @@ import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { Redacted, Schema } from "effect"
+import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
+import {
+	makeTestServer,
+	TEST_API_KEY as IN_PROCESS_KEY,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
 import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -201,19 +207,25 @@ it.skipIf(!required && !chrome)(
 							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
 							expect((await retrieve()).revision).toBe(automation.revision)
 							await click("Save workflow")
-							await click("Edit workflow")
 							await expect
 								.poll(async () => (await retrieve()).revision)
 								.toBe(automation.revision + 1)
 							expect((await retrieve()).nodes?.["tool_1"]).toMatchObject({
+								argument_fields: { text: ["string"] },
 								arguments: { text: "{{trigger.body.order}}" },
 							})
+							await send("Page.reload")
+							await click("Edit workflow")
 							await selectStep("tool_1")
-							await click("List tools")
-							await click("Inspect echo")
-							await click("Map arguments for echo")
-							await fill("#workflow-sample", '{"order":"A-19","order.id":"A-20"}')
+							await fill("#workflow-sample", '{"order":"A-19","order.id":"A-20","sequence":20}')
 							await choose("workflow-tool_1-map-text", "trigger#/body/order.id")
+							expect(
+								await evaluate<boolean>(
+									`document.querySelector('#workflow-tool_1-map-text option[value="trigger.body.sequence"]') === null`,
+								),
+							).toBe(true)
+							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
+							expect(fixture.mcp.calls).toEqual([])
 							await click("Save workflow")
 							await until(
 								() =>
@@ -242,7 +254,14 @@ it.skipIf(!required && !chrome)(
 							await expect
 								.poll(() => client.automations.retrieve(batch.id))
 								.toMatchObject({
-									nodes: { batch: { do: { arguments: { text: "{{trigger#/item/order~1id}}" } } } },
+									nodes: {
+										batch: {
+											do: {
+												argument_fields: { text: ["string"] },
+												arguments: { text: "{{trigger#/item/order~1id}}" },
+											},
+										},
+									},
 								})
 						},
 						{ arguments: fixture.browserArguments },
@@ -304,6 +323,98 @@ it.skipIf(!required && !chrome)(
 				}
 			},
 			{ staticAccounts: { withTools: token, withoutTools: crypto.randomUUID() } },
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"maps samples with saved MCP fields without listing the tool again",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: IN_PROCESS_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const url = "https://mcp.example.com/mcp"
+						const vault = await client.vaults.create({ display_name: "Orders" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							display_name: "Order tool account",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [url] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: Redacted.make("order-tool-test-token"),
+							},
+						})
+						const argumentFields = { text: ["string"], count: ["integer"] } as const
+						const automation = await client.automations.create({
+							name: "Map order fields",
+							start: "echo",
+							nodes: {
+								echo: {
+									type: "tool",
+									target: { type: "mcp", url, name: "echo" },
+									vault_id: vault.id,
+									credential_id: credential.id,
+									argument_fields: argumentFields,
+									arguments: {},
+									then: { out: "done", error: null },
+								},
+								done: { type: "end" },
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}`,
+								})
+								await enterDashboardKey(browser, IN_PROCESS_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill("#workflow-sample", '{"text":"A-19","count":19,"fraction":1.5}')
+								await choose("workflow-echo-map-text", "trigger.body.text")
+								await choose("workflow-echo-map-count", "trigger.body.count")
+								expect(
+									await browser.evaluate<boolean>(
+										`document.querySelector('#workflow-echo-map-count option[value="trigger.body.fraction"]') === null`,
+									),
+								).toBe(true)
+								await click("Save workflow")
+								await expect
+									.poll(() => client.automations.retrieve(automation.id))
+									.toMatchObject({
+										nodes: {
+											echo: {
+												argument_fields: argumentFields,
+												arguments: {
+													text: "{{trigger.body.text}}",
+													count: "{{trigger.body.count}}",
+												},
+											},
+										},
+									})
+								expect(
+									await browser.evaluate<number>(
+										`performance.getEntriesByName(new URL('/connections/tools', location.origin).href).length`,
+									),
+								).toBe(0)
+							}),
+						)
+						expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
 		)
 	},
 )

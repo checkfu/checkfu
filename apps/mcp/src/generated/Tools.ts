@@ -6537,6 +6537,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						arguments: {
 							type: "object",
 						},
+						argument_fields: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								minLength: 1,
+								maxLength: 256,
+							},
+							additionalProperties: {
+								type: "array",
+								items: {
+									type: "string",
+									enum: ["array", "boolean", "integer", "null", "number", "object", "string"],
+								},
+								maxItems: 7,
+							},
+							maxProperties: 32,
+							description:
+								"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+						},
 						idempotent: {
 							type: "boolean",
 						},
@@ -6876,6 +6895,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										argument_fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+											},
+											additionalProperties: {
+												type: "array",
+												items: {
+													type: "string",
+													enum: [
+														"array",
+														"boolean",
+														"integer",
+														"null",
+														"number",
+														"object",
+														"string",
+													],
+												},
+												maxItems: 7,
+											},
+											maxProperties: 32,
+											description:
+												"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
 										},
 										idempotent: {
 											type: "boolean",
@@ -10901,6 +10947,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						arguments: {
 							type: "object",
 						},
+						argument_fields: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								minLength: 1,
+								maxLength: 256,
+							},
+							additionalProperties: {
+								type: "array",
+								items: {
+									type: "string",
+									enum: ["array", "boolean", "integer", "null", "number", "object", "string"],
+								},
+								maxItems: 7,
+							},
+							maxProperties: 32,
+							description:
+								"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+						},
 						idempotent: {
 							type: "boolean",
 						},
@@ -11240,6 +11305,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										argument_fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+											},
+											additionalProperties: {
+												type: "array",
+												items: {
+													type: "string",
+													enum: [
+														"array",
+														"boolean",
+														"integer",
+														"null",
+														"number",
+														"object",
+														"string",
+													],
+												},
+												maxItems: 7,
+											},
+											maxProperties: 32,
+											description:
+												"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
 										},
 										idempotent: {
 											type: "boolean",
@@ -14079,6 +14171,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						arguments: {
 							type: "object",
 						},
+						argument_fields: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								minLength: 1,
+								maxLength: 256,
+							},
+							additionalProperties: {
+								type: "array",
+								items: {
+									type: "string",
+									enum: ["array", "boolean", "integer", "null", "number", "object", "string"],
+								},
+								maxItems: 7,
+							},
+							maxProperties: 32,
+							description:
+								"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+						},
 						idempotent: {
 							type: "boolean",
 						},
@@ -14418,6 +14529,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										argument_fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+											},
+											additionalProperties: {
+												type: "array",
+												items: {
+													type: "string",
+													enum: [
+														"array",
+														"boolean",
+														"integer",
+														"null",
+														"number",
+														"object",
+														"string",
+													],
+												},
+												maxItems: 7,
+											},
+											maxProperties: 32,
+											description:
+												"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
 										},
 										idempotent: {
 											type: "boolean",
@@ -17189,6 +17327,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						arguments: {
 							type: "object",
 						},
+						argument_fields: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								minLength: 1,
+								maxLength: 256,
+							},
+							additionalProperties: {
+								type: "array",
+								items: {
+									type: "string",
+									enum: ["array", "boolean", "integer", "null", "number", "object", "string"],
+								},
+								maxItems: 7,
+							},
+							maxProperties: 32,
+							description:
+								"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+						},
 						idempotent: {
 							type: "boolean",
 						},
@@ -17528,6 +17685,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										argument_fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+											},
+											additionalProperties: {
+												type: "array",
+												items: {
+													type: "string",
+													enum: [
+														"array",
+														"boolean",
+														"integer",
+														"null",
+														"number",
+														"object",
+														"string",
+													],
+												},
+												maxItems: 7,
+											},
+											maxProperties: 32,
+											description:
+												"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
 										},
 										idempotent: {
 											type: "boolean",
@@ -20974,6 +21158,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						arguments: {
 							type: "object",
 						},
+						argument_fields: {
+							type: "object",
+							propertyNames: {
+								type: "string",
+								minLength: 1,
+								maxLength: 256,
+							},
+							additionalProperties: {
+								type: "array",
+								items: {
+									type: "string",
+									enum: ["array", "boolean", "integer", "null", "number", "object", "string"],
+								},
+								maxItems: 7,
+							},
+							maxProperties: 32,
+							description:
+								"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+						},
 						idempotent: {
 							type: "boolean",
 						},
@@ -21313,6 +21516,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										arguments: {
 											type: "object",
+										},
+										argument_fields: {
+											type: "object",
+											propertyNames: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+											},
+											additionalProperties: {
+												type: "array",
+												items: {
+													type: "string",
+													enum: [
+														"array",
+														"boolean",
+														"integer",
+														"null",
+														"number",
+														"object",
+														"string",
+													],
+												},
+												maxItems: 7,
+											},
+											maxProperties: 32,
+											description:
+												"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
 										},
 										idempotent: {
 											type: "boolean",

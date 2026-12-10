@@ -1822,12 +1822,33 @@ export const AutomationToolTarget = Schema.Union([
 	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
 ]).annotate({ identifier: "AutomationToolTarget" })
 
+export const AutomationArgumentType = Schema.Literals([
+	"array",
+	"boolean",
+	"integer",
+	"null",
+	"number",
+	"object",
+	"string",
+])
+
 export const AutomationToolNode = Schema.Struct({
 	type: Schema.Literal("tool"),
 	target: AutomationToolTarget,
 	vault_id: ResourceId,
 	credential_id: ResourceId,
 	arguments: Schema.JsonObject,
+	argument_fields: Schema.optionalKey(
+		Schema.Record(
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			Schema.Array(AutomationArgumentType).check(Schema.isMaxLength(7)),
+		)
+			.check(Schema.isMaxProperties(32))
+			.annotate({
+				description:
+					"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
+			}),
+	),
 	idempotent: Schema.optionalKey(Schema.Boolean),
 	retry: Schema.optionalKey(AutomationActionRetry),
 	guard: Schema.optionalKey(AutomationGuard),
