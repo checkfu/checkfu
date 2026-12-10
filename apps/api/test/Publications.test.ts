@@ -4,10 +4,7 @@ import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactVersionView } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import {
-	SetSiteVisibility,
-	SiteVisibility,
-} from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import { SetSiteVisibility, SiteVisibility } from "@checkfu/domain/SiteAccess"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"

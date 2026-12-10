@@ -1,7 +1,7 @@
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { SiteVisibility } from "@checkfu/domain/SiteAccess/SiteVisibility.aggregate"
+import { SiteVisibility } from "@checkfu/domain/SiteAccess"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
