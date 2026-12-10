@@ -9,7 +9,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 
 const Definition = Schema.Struct({
-	kind: CustomWebhookVerificationKind,
+	kind: Schema.NullOr(CustomWebhookVerificationKind),
 	options: Schema.Record(Schema.String, Schema.String),
 	event: Schema.optionalKey(Schema.String),
 })
@@ -36,7 +36,7 @@ class CheckCapture extends Command.Service<CheckCapture>()("dashboard/CheckCusto
 }) {
 	static readonly layer = this.toLayer(({ kind, options, event, capture }) =>
 		Effect.promise(async () => {
-			const source = customWebhook(kind, options, event)
+			const source = kind === null ? "webhook" : customWebhook(kind, options, event)
 			if (source === null) {
 				return refused("Complete the verification fields, then open the test again.")
 			}

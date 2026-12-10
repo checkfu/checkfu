@@ -8,6 +8,7 @@ import {
 } from "@checkfu/integrations/subscriptions"
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { expect, it } from "vitest"
+import { signedWebhookHeaders } from "../../api/test/workerd/AutomationTriggerFixtures.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -284,21 +285,33 @@ it.skipIf(!required && !chrome).each([
 	},
 )
 
-it.skipIf(!required && !chrome).each(["hmac_header", "shared_token"] as const)(
+it.skipIf(!required && !chrome).each(["hmac_header", "shared_token", "standard_webhooks"] as const)(
 	"tests a captured request before creating a private %s webhook",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async (kind) => {
 		assert.ok(chrome, "Set CHROME_PATH to test custom webhook setup.")
+		const standard = kind === "standard_webhooks"
 		const token = kind === "shared_token"
 		const verifierLabel = token ? "token" : "signature"
 		const key = "ck_hmac_fixture"
-		const secret = "fixture-hmac-signing-secret"
+		const secret = standard
+			? "whsec_" + Buffer.from("fixture-standard-webhook-key").toString("base64")
+			: "fixture-hmac-signing-secret"
 		const id = "inb_000000000000000000000043"
 		const automation = "aut_000000000000000000000043"
 		const path = `/v1/inbound_bindings/${id}`
 		const sample = Buffer.from('{"event":{"id":"fixture-payload"},"text":"café"}\r\n')
 		const signature = createHmac("sha256", secret).update(sample).digest("hex")
-		const captureHeaders = token ? { "X-Tasks-Token": secret } : { "X-Tasks-HMAC": signature }
+		const captureHeaders = standard
+			? signedWebhookHeaders(
+					secret,
+					"capture_fixture",
+					Math.floor(Date.now() / 1000),
+					sample.toString(),
+				)
+			: token
+				? { "X-Tasks-Token": secret }
+				: { "X-Tasks-HMAC": signature }
 		const verifierOptions = token
 			? { token_header: "X-Tasks-Token" }
 			: { signature_header: "X-Tasks-HMAC", algorithm: "hmac_sha256", encoding: "hex" }
@@ -389,19 +402,26 @@ it.skipIf(!required && !chrome).each(["hmac_header", "shared_token"] as const)(
 					await click("Sign in")
 					await click("Enter an automation ID")
 					await set("incoming-automation-id", automation)
-					await set("incoming-verification", kind, "change")
-					if (token) {
-						await set("incoming-token-token_header", "X-Tasks-Token")
-					} else {
-						await set("incoming-hmac-signature_header", "X-Tasks-HMAC")
-						await set("incoming-hmac-algorithm", "hmac_sha256", "change")
-						await set("incoming-hmac-encoding", "hex", "change")
+					if (!standard) {
+						await set("incoming-verification", kind, "change")
+						if (token) {
+							await set("incoming-token-token_header", "X-Tasks-Token")
+						} else {
+							await set("incoming-hmac-signature_header", "X-Tasks-HMAC")
+							await set("incoming-hmac-algorithm", "hmac_sha256", "change")
+							await set("incoming-hmac-encoding", "hex", "change")
+						}
+						await set(token ? "incoming-token-id_path" : "incoming-hmac-id_path", "event.id")
 					}
-					await set(token ? "incoming-token-id_path" : "incoming-hmac-id_path", "event.id")
 					await click("Test a captured request")
 					await set("capture-headers", JSON.stringify(captureHeaders))
 					await set("capture-body", sample.toString("base64"))
-					await set("capture-key", "fixture-wrong-signing-secret")
+					await set(
+						"capture-key",
+						standard
+							? "whsec_" + Buffer.from("fixture-different-webhook-key").toString("base64")
+							: "fixture-wrong-signing-secret",
+					)
 					await click(`Verify ${verifierLabel}`)
 					await until(
 						() =>
@@ -427,6 +447,9 @@ it.skipIf(!required && !chrome).each(["hmac_header", "shared_token"] as const)(
 					)
 					expect(writes).toBe(0)
 					await click("Close test")
+					if (standard) {
+						return
+					}
 					await click("Create endpoint")
 					await set(id + "-signing-secret", secret)
 					await click("Save secret")

@@ -94,6 +94,8 @@ For a binding with `type: "webhook"`, `POST /v1/incoming/{binding_id}` returns H
 
 Both fields are nonempty, opaque strings. Use the same binding and `webhook-id` for retries of a delivery. Sign each attempt with a fresh timestamp over the original body bytes. Checkfu returns the original run ID and reserved Session ID. The Session exists only if the run starts. Use `{{trigger.body}}` and references such as `{{trigger.body.issue.title}}` to include fields from the verified delivery. [Workflow conditions and decisions](/concepts/automations#conditions-and-decisions)
 
+In the Dashboard, use **Test a captured request** with the captured signature headers, Base64 body and signing secret to check the delivery locally. The test does not fire the automation.
+
 ### Private HMAC webhook
 
 Choose **Custom HMAC header** in the incoming endpoint’s **Verification** field. Enter the sender’s header name, algorithm, and encoding. Set the JSON path of the signed delivery ID so retries reach the same run. To filter deliveries by event, enter both the event field’s JSON path and the event name to accept.

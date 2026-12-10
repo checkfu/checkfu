@@ -87,7 +87,7 @@ const Reveal = Schema.Struct({
 })
 const Fields = Schema.Record(Schema.String, Schema.String)
 const WebhookSample = Schema.Struct({
-	kind: CustomWebhookVerificationKind,
+	kind: Schema.NullOr(CustomWebhookVerificationKind),
 	options: Fields,
 	event: Schema.optionalKey(Schema.String),
 })
@@ -416,7 +416,7 @@ export const Integrations = Html.component({
 					.key(String(version))
 					.attrs(sx(styles.card, styles.editor))
 					.on("submit", ({ fields }) => {
-						if (fields["checkfu_verify_capture"] !== "yes" || verification === null) {
+						if (fields["checkfu_verify_capture"] !== "yes") {
 							return Message.Create({ fields })
 						}
 						const event = fields["event"]
@@ -617,7 +617,7 @@ export const Integrations = Html.component({
 								Button(h, { type: "submit", size: "sm" }).children(
 									creating ? "Creating…" : "Create endpoint",
 								),
-								source === "webhook" && catalogSource === undefined && verification !== null
+								source === "webhook" && catalogSource === undefined
 									? Button(h, { type: "submit", size: "sm", variant: "outline" })
 											.attrs({ name: "checkfu_verify_capture", value: "yes", formnovalidate: "" })
 											.children("Test a captured request")
