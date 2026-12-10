@@ -13,6 +13,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import { workflowRetryFields } from "./WorkflowRetryFields.ts"
+import { workflowSampleArgument } from "./WorkflowSampleArgument.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 
 type HttpNode = typeof AutomationHttpNode.Encoded
 const readHeaders = Schema.is(AutomationHttpNode.fields.headers)
@@ -82,11 +84,17 @@ export function workflowHttpFields<M>(
 	update: (node: HttpNode) => M,
 	editHeaders: (value: string) => M,
 	editMethod: (method: HttpNode["method"]) => M,
+	samples: ReadonlyArray<WorkflowSampleField>,
 ) {
 	const field = `workflow-${id}`
 	const urlError = node.url.length === 0 ? undefined : httpUrlProblem(node.url)
 	const headerError =
 		headersDraft === undefined ? undefined : parseHttpHeaders(headersDraft).problem
+	const urls = samples.filter(({ value }) => typeof value === "string")
+	const updateBody = (body: string | undefined) => {
+		const { body: _body, ...withoutBody } = node
+		return update(body === undefined ? withoutBody : { ...node, body })
+	}
 	return [
 		h.div.attrs(sx(styles.request)).children(
 			Field(h, { id: `${field}-method`, label: "Method" }, (attrs) => [
@@ -130,6 +138,15 @@ export function workflowHttpFields<M>(
 				],
 			),
 		),
+		urls.length > 0 &&
+			workflowSampleArgument(h, {
+				id: `${field}-url-sample`,
+				label: "Use a sample field for the URL",
+				current: node.url,
+				samples: urls,
+				busy,
+				edit: (url) => update({ ...node, url: url ?? "" }),
+			}),
 		Field(
 			h,
 			{
@@ -171,12 +188,19 @@ export function workflowHttpFields<M>(
 						})
 						.value(node.body ?? "")
 						.disabled(busy)
-						.on("input", ({ value }) => {
-							const { body: _body, ...withoutBody } = node
-							return update(value === "" ? withoutBody : { ...node, body: value })
-						}),
+						.on("input", ({ value }) => updateBody(value === "" ? undefined : value)),
 				],
 			),
+		allowsHttpBody(node.method) &&
+			samples.length > 0 &&
+			workflowSampleArgument(h, {
+				id: `${field}-body-sample`,
+				label: "Use a sample field for the body",
+				current: node.body,
+				samples,
+				busy,
+				edit: updateBody,
+			}),
 		WorkflowCredentialPicker(h, {
 			key: id,
 			props: {
