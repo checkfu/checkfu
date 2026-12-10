@@ -2,6 +2,7 @@ import {
 	firstWorkflowConnectionProblem,
 	isWorkflowListReference,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	workflowFieldPath,
 	workflowInputsBefore,
 } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
@@ -790,10 +791,18 @@ const inputsBeforeInsertion = (
 	return placement.kind === "branch" ? inputs : [...inputs, selected]
 }
 
-const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
+const sampleFieldsAt = (
+	root: Schema.Json,
+	source: "trigger" | "nodes",
+	prefix: ReadonlyArray<string>,
+) => {
 	const fields: Array<WorkflowSampleField> = []
-	const add = (path: string, value: Schema.Json, depth: number) => {
+	const add = (segments: ReadonlyArray<string>, value: Schema.Json, depth: number) => {
 		if (fields.length >= 60) {
+			return
+		}
+		const path = workflowFieldPath(source, segments)
+		if (path === undefined || path.length + 4 > MAX_AUTOMATION_TEMPLATE_LENGTH) {
 			return
 		}
 		fields.push({ path, value })
@@ -801,9 +810,7 @@ const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
 			return
 		}
 		for (const [key, child] of Object.entries<Schema.Json>(value).slice(0, 60 - fields.length)) {
-			if (/^[a-zA-Z0-9_-]+$/u.test(key)) {
-				add(`${path}.${key}`, child, depth + 1)
-			}
+			add([...segments, key], child, depth + 1)
 		}
 	}
 	add(prefix, root, 0)
@@ -2711,7 +2718,7 @@ const AutomationWorkflow = Html.component({
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const sampleFields =
-				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger.body") : []
+				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger", ["body"]) : []
 			const recorded = parseStepSamples(model.stepSamples)
 			const previous = workflowInputsBefore(graph, selected)
 			const insertionInputs = mapsEarlierStepOutputs(model.stepInsertKind)
@@ -2723,7 +2730,7 @@ const AutomationWorkflow = Html.component({
 					? sources
 							.flatMap((node) => {
 								const output = recorded.value[node]?.output
-								return output === undefined ? [] : sampleFieldsAt(output, `nodes.${node}.output`)
+								return output === undefined ? [] : sampleFieldsAt(output, "nodes", [node, "output"])
 							})
 							.slice(0, 60)
 					: []
@@ -2762,7 +2769,7 @@ const AutomationWorkflow = Html.component({
 						? reference.slice(2, -2).trim()
 						: undefined
 					const first = lists.find(({ path }) => path === selected)?.value[0]
-					const itemFields = first === undefined ? [] : sampleFieldsAt(first, "trigger.item")
+					const itemFields = first === undefined ? [] : sampleFieldsAt(first, "trigger", ["item"])
 					return { fields, lists: lists.map(({ path }) => path), itemFields }
 				}
 				switch (draft.kind) {

@@ -75,7 +75,7 @@ it.skipIf(!required && !chrome)(
 									'input[id$="workflow-transform-add-items"]',
 									"{{nodes.transform_1.output}}",
 								)
-								await fill('input[id$="workflow-transform-add-map-1-name"]', "entry_id")
+								await fill('input[id$="workflow-transform-add-map-1-name"]', " Order.ID ")
 								await fill('input[id$="workflow-transform-add-map-1-value"]', "{{trigger.item.id}}")
 								await click("Insert step")
 								await text("No model calls")
@@ -92,7 +92,7 @@ it.skipIf(!required && !chrome)(
 										then: { out: "transform_2" },
 									},
 									transform_2: {
-										operation: { type: "map", fields: { entry_id: "{{trigger.item.id}}" } },
+										operation: { type: "map", fields: { " Order.ID ": "{{trigger.item.id}}" } },
 									},
 								},
 							})
@@ -105,7 +105,7 @@ it.skipIf(!required && !chrome)(
 								steps: [
 									{ node: "route", exit: "else" },
 									{ node: "transform_1", exit: "out", output: [input.entries[0]] },
-									{ node: "transform_2", exit: "out", output: [{ entry_id: 42 }] },
+									{ node: "transform_2", exit: "out", output: [{ " Order.ID ": 42 }] },
 									{ node: "done" },
 								],
 							})

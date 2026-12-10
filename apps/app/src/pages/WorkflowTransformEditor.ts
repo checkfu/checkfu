@@ -49,7 +49,7 @@ export const transformNodeOf = (draft: TransformDraft): TransformNode | undefine
 	if (!isWorkflowListReference(draft.items)) {
 		return undefined
 	}
-	const fields = Object.fromEntries(draft.fields.map(({ name, value }) => [name.trim(), value]))
+	const fields = Object.fromEntries(draft.fields.map(({ name, value }) => [name, value]))
 	if (
 		draft.mode === "map" &&
 		(Object.keys(fields).length !== draft.fields.length ||

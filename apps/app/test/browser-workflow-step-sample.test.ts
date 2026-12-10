@@ -207,7 +207,7 @@ it.skipIf(!required && !chrome)(
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
-		const record = { id: 42, paid: false, labels: ["audit"] }
+		const record = { id: 42, paid: false, labels: ["audit"], "delivery.note": "Handle with care" }
 		const base = "https://orders.example.com"
 		const document = {
 			openapi: "3.0.3",
@@ -227,6 +227,7 @@ it.skipIf(!required && !chrome)(
 											id: { type: "integer" },
 											paid: { type: "boolean" },
 											labels: { type: "array", items: { type: "string" } },
+											"delivery.note": { type: "string" },
 										},
 									},
 								},
@@ -387,6 +388,10 @@ it.skipIf(!required && !chrome)(
 										"workflow-openapi-add-map-body-labels",
 										"nodes.read.output.body.labels",
 									)
+									await choose(
+										"workflow-openapi-add-map-body-delivery.note",
+										"nodes#/read/output/body/delivery.note",
+									)
 									await click("Insert step")
 									await click("Preview selected step")
 									const resolved = await until(
@@ -442,6 +447,7 @@ it.skipIf(!required && !chrome)(
 												id: "{{nodes.read.output.body.id}}",
 												paid: "{{nodes.read.output.body.paid}}",
 												labels: "{{nodes.read.output.body.labels}}",
+												"delivery.note": "{{nodes#/read/output/body/delivery.note}}",
 											},
 										},
 									},

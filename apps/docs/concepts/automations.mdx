@@ -227,6 +227,8 @@ See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow
 
 Use **Transform items** to map fields or filter a list without a model or connector. Pick a list from the sample or enter a single reference such as `{{trigger.body.entries}}`. Choose **Map fields** to define each output field as a literal or a single reference. For example, use `{{trigger.item.name}}` for the item's name and `{{trigger.index}}` for its zero-based position. Whole-value references preserve numbers, booleans, arrays, and objects. Choose **Filter items** to keep the original items that match all or any of the comparisons you specify.
 
+Output field names keep their capitalization, punctuation, and spaces. Use a single-line name of at most 128 characters with at least one non-whitespace character. For example, a map named `map` can write `Order.ID` and the next step can read it with `{{nodes#/map/output/0/Order.ID}}`.
+
 The `transform` node returns its list as `{{nodes.<id>.output}}`, in input order. An empty list takes `out`. An input that is missing, isn't a list or has more than 50 items takes `error`. Map accepts up to 16 fields. The result limit is 256 KiB with stored outputs and 16 KiB in Preview or on a deployment without workflow output storage.
 
 Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
@@ -387,6 +389,8 @@ The Dashboard lists metered runs, recorded steps and workflow tool calls under *
 ### Step outputs
 
 Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
+
+For keys that contain dots or other punctuation, the field picker uses JSON Pointer references. For example, `{{trigger#/body/@odata.nextLink}}` reads `@odata.nextLink` from a delivery body, and `{{nodes#/read/output/delivery.note}}` reads `delivery.note` from the `read` step output. Escape a slash in a key as `~1` and a tilde as `~0`. Use URI percent escapes such as `%20` for a space. A value that consists of one reference keeps its JSON type. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901.html)
 
 Expand an inline path under the parallel step to see its trace. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
