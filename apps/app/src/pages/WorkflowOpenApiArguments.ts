@@ -9,6 +9,7 @@ import {
 	workflowArgumentFields,
 	workflowArgumentTypes,
 	workflowSampleArgument,
+	workflowSamplePath,
 	setArgument,
 } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
@@ -136,17 +137,15 @@ export function workflowOpenApiArguments<M>(
 	if (destinations.length === 0) {
 		return fixedSummary
 	}
-	if (samples.length === 0) {
-		const hint = h.p
-			.attrs(sx(ui.controlHint))
-			.children("Load a sample delivery or earlier step output in Try it to map fields.")
-		return fixedSummary === null ? hint : h.div.children(fixedSummary, hint)
-	}
 	const inputGroups = schemaChild(operation.input_schema, "properties")
 	const fields = destinations.map(({ group, name }) => {
 		const existing = schemaChild(args, group)
 		const members = isGroup(existing) ? existing : undefined
 		if (name !== undefined && existing !== undefined && members === undefined) {
+			return null
+		}
+		const current = name === undefined ? existing : schemaChild(members, name)
+		if (samples.length === 0 && workflowSamplePath(current) === undefined) {
 			return null
 		}
 		const groupSchema = schemaChild(inputGroups, group)
@@ -155,7 +154,7 @@ export function workflowOpenApiArguments<M>(
 		return workflowSampleArgument(h, {
 			id: `${field}-map-${group}${name === undefined ? "" : `-${encodeURIComponent(name.toWellFormed())}`}`,
 			label: name === undefined ? "Map request body" : `Map ${name} (${group})`,
-			current: name === undefined ? existing : schemaChild(members, name),
+			current,
 			samples,
 			argumentTypes: workflowArgumentTypes(inputSchema),
 			busy,
@@ -169,6 +168,12 @@ export function workflowOpenApiArguments<M>(
 				),
 		})
 	})
+	if (samples.length === 0 && fields.every((field) => field === null)) {
+		const hint = h.p
+			.attrs(sx(ui.controlHint))
+			.children("Load a sample delivery or earlier step output in Try it to map fields.")
+		return fixedSummary === null ? hint : h.div.children(fixedSummary, hint)
+	}
 	const mapping = workflowArgumentFields(h, fields)
 	return fixedSummary === null ? mapping : h.div.children(fixedSummary, mapping)
 }

@@ -439,7 +439,20 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 									await fill("#workflow-sample", '{"text":"A-19","count":1.5}')
 									await click("Preview selected step")
 									await text('The saved MCP field "count" expects integer.')
+									await fill("#workflow-sample", " ")
+									expect(
+										await browser.evaluate<string>(
+											'document.querySelector("#workflow-echo-map-count")?.selectedOptions[0]?.textContent',
+										),
+									).toBe("trigger.body.count · unavailable in sample")
+									await choose("workflow-echo-map-count", "")
+									expect(
+										await browser.evaluate<string>(
+											'document.querySelector("#workflow-echo-arguments")?.value',
+										),
+									).not.toContain("trigger.body.count")
 									await fill("#workflow-sample", '{"text":"A-19","count":19}')
+									await choose("workflow-echo-map-count", "trigger.body.count")
 									await click("Preview selected step")
 									await text("Would call MCP tool")
 									await until(

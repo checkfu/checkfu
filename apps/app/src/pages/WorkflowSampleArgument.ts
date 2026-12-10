@@ -1,4 +1,5 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
+import { isWorkflowListReference } from "@checkfu/domain/Automation/Graph"
 import {
 	AutomationArgumentType,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
@@ -43,6 +44,11 @@ export const setArgument = (
 	return Object.fromEntries(entries)
 }
 
+export const workflowSamplePath = (value: Schema.Json | undefined) =>
+	typeof value === "string" && isWorkflowListReference(value)
+		? value.slice(2, -2).trim()
+		: undefined
+
 const sampleValueType = (value: Schema.Json): string =>
 	value === null ? "null" : Array.isArray(value) ? "array" : typeof value
 
@@ -66,19 +72,20 @@ export function workflowSampleArgument<M>(
 		readonly edit: (reference: string | undefined) => M | undefined
 	},
 ) {
+	const selected = workflowSamplePath(current) ?? ""
 	const samples =
 		argumentTypes.length === 0
 			? candidates
 			: candidates.filter(
 					({ path, value }) =>
-						current === `{{${path}}}` || matchesAutomationArgumentTypes(value, argumentTypes),
+						selected === path || matchesAutomationArgumentTypes(value, argumentTypes),
 				)
-	const selected = samples.find(({ path }) => current === `{{${path}}}`)?.path ?? ""
+	const missing = selected !== "" && !samples.some(({ path }) => path === selected)
 	return Field(h, { id, label }, (attrs) => [
 		Select(h)
 			.attrs(attrs)
 			.value(selected)
-			.disabled(busy || samples.length === 0)
+			.disabled(busy || (selected === "" && samples.length === 0))
 			.on("change", ({ value }) => {
 				if (value === "" ? selected === "" : !samples.some(({ path }) => path === value)) {
 					return undefined
@@ -95,6 +102,12 @@ export function workflowSampleArgument<M>(
 								? "No matching sample fields"
 								: "Select a sample field",
 					),
+				missing
+					? h.option
+							.attr("value", selected)
+							.attr("disabled", "")
+							.children(selected, " · unavailable in sample")
+					: null,
 				samples.map(({ path, value }) =>
 					h.option
 						.key(path)

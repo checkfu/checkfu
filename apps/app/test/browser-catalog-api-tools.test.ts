@@ -465,7 +465,20 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 												'document.querySelector("#workflow-tool_1-map-path-owner")?.value',
 											),
 										).toBe("trigger.body.owner")
+										await fill("#workflow-sample", JSON.stringify({ repo: sample.repo }))
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-tool_1-map-path-owner")?.selectedOptions[0]?.textContent',
+											),
+										).toBe("trigger.body.owner · unavailable in sample")
+										await choose("workflow-tool_1-map-path-owner", "")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-tool_1-arguments")?.value',
+											),
+										).not.toContain("trigger.body.owner")
 										await fill("#workflow-sample", JSON.stringify(sample))
+										await choose("workflow-tool_1-map-path-owner", "trigger.body.owner")
 										const args = (view: string) =>
 											JSON.stringify({
 												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
