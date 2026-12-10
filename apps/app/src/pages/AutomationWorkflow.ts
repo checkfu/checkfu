@@ -279,6 +279,7 @@ const Outcome = Schema.Struct({
 	steps: Schema.Array(AutomationRunStep),
 	action: Schema.optionalKey(AutomationToolPreview),
 	text: Schema.NullOr(Schema.String),
+	model_prompt: Schema.optionalKey(Schema.String),
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
@@ -3799,6 +3800,11 @@ const AutomationWorkflow = Html.component({
 										model.preview.result === undefined
 											? null
 											: h.pre.attrs(sx(styles.detail)).children(model.preview.result),
+										model.preview.model_prompt === undefined
+											? null
+											: h.pre
+													.attrs({ "aria-label": "Rendered model prompt", ...sx(styles.detail) })
+													.children(model.preview.model_prompt),
 										model.preview.text === null
 											? null
 											: h.pre.attrs(sx(styles.detail)).children(model.preview.text),

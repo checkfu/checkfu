@@ -1,3 +1,4 @@
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import { posix } from "node:path"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
@@ -329,7 +330,12 @@ export const makeTestServer = (
 			Layer.provideMerge(TestRuntimeContext),
 		)
 
-		const apiContext = yield* Layer.build(ServerLayer)
+		const providerCredentials = yield* ProviderCredentialRegistry
+		const apiContext = yield* Layer.build(
+			ServerLayer.pipe(
+				Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
+			),
+		)
 		const memoryStores = Context.get(apiContext, MemoryStoreView)
 		const vaults = Context.get(apiContext, VaultView)
 		const api = yield* (

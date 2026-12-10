@@ -1,3 +1,5 @@
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
 import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
@@ -733,6 +735,52 @@ describe("YAML projects", () => {
 			),
 		)
 	})
+
+	it("shows the rendered Model prompt from a YAML step Preview", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const store = yield* Effect.acquireRelease(
+						Effect.sync(makeProviderCredentialTestStore),
+						(store) => Effect.sync(store.close),
+					)
+					const cli = yield* makeProjectTestServer().pipe(
+						Effect.provideService(ProviderCredentialRegistry, store.registry),
+					)
+					const credential = yield* cli.run(["provider-credentials", "create"], {
+						stdin: JSON.stringify({
+							provider: "openrouter",
+							display_name: "Review models",
+							key: "preview-model-fixture",
+						}),
+					})
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id } = JSON.parse(credential.stdout) as { id: string }
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							start: "summarize",
+							nodes: {
+								summarize: {
+									type: "model",
+									model: "openai/gpt-4o-mini",
+									provider_credential_id: id,
+									prompt: "Summarize {{trigger.body.title}}.",
+									then: { out: null, error: null },
+								},
+							},
+							trigger: { body: { title: "quarterly results" } },
+							step: { node: "summarize" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "waiting",
+						model_prompt: "Summarize quarterly results.",
+						steps: [{ type: "model", exit: null }],
+					})
+				}),
+			),
+		))
 
 	it("creates and previews a workflow from a node file and applies an atomic graph replacement", async () => {
 		await Effect.runPromise(

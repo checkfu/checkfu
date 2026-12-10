@@ -16,6 +16,8 @@ import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { ProviderCredentialRegistry } from "../../api/src/Connection/ProviderCredentialRegistry.ts"
+import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import {
 	alternateRuntime,
@@ -878,7 +880,13 @@ it.live(
 	"previews the same selected Automation step through MCP and the SDK",
 	() =>
 		Effect.gen(function* () {
-			const { fetchWeb, apiFetch } = yield* makeTestServer
+			const store = yield* Effect.acquireRelease(
+				Effect.sync(makeProviderCredentialTestStore),
+				(store) => Effect.sync(store.close),
+			)
+			const { fetchWeb, apiFetch } = yield* makeTestServer.pipe(
+				Effect.provideService(ProviderCredentialRegistry, store.registry),
+			)
 			yield* Effect.promise(async () => {
 				const owner = new Checkfu({
 					baseURL: "https://api.test",
@@ -930,6 +938,38 @@ it.live(
 							arguments: { body },
 						}),
 					).toEqual(result)
+
+					const provider = await owner.providerCredentials.create({
+						provider: "openrouter",
+						display_name: "Review models",
+						key: secret("preview-model-fixture"),
+					})
+					const model = {
+						start: "summarize",
+						nodes: {
+							summarize: {
+								type: "model",
+								model: "openai/gpt-4o-mini",
+								provider_credential_id: provider.id,
+								prompt: "Summarize {{trigger.body.title}}.",
+								then: { out: null, error: null },
+							},
+						},
+						trigger: { body: { title: "quarterly results" } },
+						step: { node: "summarize" },
+					} as const
+					const modelPreview = await owner.automations.test(model)
+					expect(modelPreview).toMatchObject({
+						verdict: "waiting",
+						model_prompt: "Summarize quarterly results.",
+						steps: [{ type: "model", exit: null }],
+					})
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: model },
+						}),
+					).toEqual(modelPreview)
 
 					const url = "https://tools.example.com"
 					const vault = await owner.vaults.create({ display_name: "Issue tracker" })

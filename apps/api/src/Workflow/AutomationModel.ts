@@ -47,22 +47,20 @@ const unavailable = refuse(
 	"The model or its provider credential is unavailable.",
 )
 
+export const workflowModelPromptProblem = (prompt: string) =>
+	prompt.trim() === "" || utf8.encode(prompt).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES
+		? refuse("workflow_model_input_invalid", "Render a nonempty model prompt of at most 64 KiB.")
+		: undefined
+
 export const AutomationModelLive = WorkflowModel.toLayer(
 	Effect.gen(function* () {
 		const custody = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		return WorkflowModel.of({
 			complete: Effect.fn(function* ({ workspace_id, request }) {
 				const { model, prompt, output_schema, provider_credential_id } = request
-				if (
-					prompt.trim() === "" ||
-					utf8.encode(prompt).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES
-				) {
-					return yield* Effect.fail(
-						refuse(
-							"workflow_model_input_invalid",
-							"Render a nonempty model prompt of at most 64 KiB.",
-						),
-					)
+				const promptProblem = workflowModelPromptProblem(prompt)
+				if (promptProblem !== undefined) {
+					return yield* Effect.fail(promptProblem)
 				}
 				if (output_schema !== undefined && !isWorkflowOutputSchema(output_schema)) {
 					return yield* Effect.fail(
