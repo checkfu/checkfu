@@ -29,7 +29,7 @@ export const setArgument = (
 	return Object.fromEntries(entries)
 }
 
-export const sampleValueType = (value: Schema.Json): string =>
+const sampleValueType = (value: Schema.Json): string =>
 	value === null ? "null" : Array.isArray(value) ? "array" : typeof value
 
 export function workflowSampleArgument<M>(

@@ -1220,6 +1220,121 @@ it("returns resolved tool arguments from Preview without admitting a run", () =>
 		}),
 	))
 
+it("validates saved MCP field types in a selected step without dispatching", () => {
+	const requests: Array<string> = []
+	const network = (async (input) => {
+		requests.push(String(input))
+		throw new Error("Preview dispatched an MCP operation.")
+	}) as typeof fetch
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const url = "https://tools.example.com/mcp"
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Order tools",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "mcp-preview-fixture",
+							scope: { match: "exact", targets: [url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
+				)
+				const tool = {
+					type: "tool" as const,
+					target: { type: "mcp" as const, url, name: "summarize" },
+					vault_id: vault.body.id,
+					credential_id: credential.body.id,
+					argument_fields: {
+						count: ["integer"],
+						label: ["string", "null"],
+						details: [],
+						optional: ["string"],
+					},
+					arguments: { count: "{{trigger.body.count}}", label: null, details: {} },
+					then: { out: "done", error: null },
+				} satisfies AutomationGraph["nodes"][string]
+				const graph = {
+					start: "summarize",
+					nodes: { summarize: tool, done: { type: "end" } },
+				} satisfies AutomationGraph
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Summarize order items",
+					...graph,
+				})
+				expect(saved.status).toBe(201)
+				const preview = (definition: AutomationGraph, body: Schema.JsonObject, selected = true) =>
+					call(apiFetch, "POST", "/v1/automations/test", {
+						...definition,
+						automation_id: saved.body.id,
+						trigger: { body },
+						...(selected ? { step: { node: "summarize" } } : {}),
+					})
+				const error = {
+					type: "tool_arguments_invalid",
+					message: 'The saved MCP field "count" expects integer.',
+				}
+				expect(yield* preview(graph, { count: 1.5 })).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						action: { node: "summarize", arguments: { count: 1.5 } },
+						error,
+						steps: [{ node: "summarize", type: "tool", exit: "error", error }],
+					},
+				})
+				expect(yield* preview(graph, { count: 4 })).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
+				})
+				expect(yield* preview(graph, { count: 1.5 }, false)).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
+				})
+				const { then, ...inline } = tool
+				const batch = {
+					...graph,
+					nodes: {
+						...graph.nodes,
+						summarize: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: { ...inline, arguments: { count: "{{trigger.item.count}}" } },
+							then,
+						},
+					},
+				} satisfies AutomationGraph
+				const itemError = { ...error, message: `Item 2: ${error.message}` }
+				expect(
+					yield* preview(batch, { items: [{ count: 4 }, { count: "7" }, { count: 1.5 }] }),
+				).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						error: itemError,
+						steps: [{ node: "summarize", type: "each", exit: "error", error: itemError }],
+					},
+				})
+				expect(yield* preview(batch, { items: [{ count: 4 }, { count: 7 }] })).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
+				})
+				expect(requests).toEqual([])
+				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
+				expect(runs.body).toMatchObject({ data: [] })
+			}),
+		undefined,
+		undefined,
+		network,
+	)
+})
+
 it("validates resolved OpenAPI arguments in a selected step without dispatching", () => {
 	const requests: Array<string> = []
 	const network = (async (input) => {
