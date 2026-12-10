@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Budgets, BudgetsDomainApi, BudgetsHandlersLive } from "../src/Budgets.model.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Budgets, {
 	layer: BudgetsHandlersLive.pipe(Layer.provide(ListingStore.memory)),
@@ -38,7 +39,7 @@ describe("Budgets model Z3 formal verification", () => {
 				const report = yield* Verify.model(Budgets, {
 					apis: [BudgetsDomainApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 50 },
 					lock: "./Budgets.verify.lock.json",

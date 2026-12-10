@@ -33,7 +33,7 @@
 			]
 		},
 		"@checkfu/domain#test": {
-			"env": ["CHECKFU_PROVE"],
+			"env": ["CHECKFU_PROVE", "CHECKFU_DEEP"],
 			"passThroughEnv": ["GITHUB_ACTIONS"]
 		},
 		"@checkfu/cli#test": {

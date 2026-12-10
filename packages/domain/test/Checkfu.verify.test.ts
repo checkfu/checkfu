@@ -129,6 +129,7 @@ import {
 	StartWorkflowChildDecision,
 } from "../src/Automation/WorkflowDelegation.decisions.ts"
 import { EnsureTurnStarted } from "../src/Session/EnsureTurnStarted.policy.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 	model: Checkfu,
@@ -864,7 +865,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		const report = await Effect.runPromise(
 			Verify.report(CheckfuInductiveModel, {
 				apis: [CheckfuLifecycleApi],
-				instances: 1,
+				instances: PROOF_INSTANCES,
 				depth: 3,
 				budget: 50_000,
 				walks: { count: 120, length: 12 },

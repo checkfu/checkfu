@@ -9,6 +9,7 @@ import { ExpirePreviousWebhookSecrets } from "../src/Webhook/ExpirePreviousWebho
 import { ListWebhooksLive } from "../src/Webhook/ListWebhooks.query.ts"
 import { WebhookListingLive } from "../src/Webhook/WebhookListing.projection.ts"
 import { Webhooks, WebhooksDomainApi } from "../src/Webhooks.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Webhooks, {
 	layer: Layer.mergeAll(
@@ -70,7 +71,7 @@ describe("Webhooks model Z3 formal verification", () => {
 				const report = yield* Verify.model(Webhooks, {
 					apis: [WebhooksDomainApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 50 },
 					allow: { skipped: ["ExpirePreviousWebhookSecrets"] },

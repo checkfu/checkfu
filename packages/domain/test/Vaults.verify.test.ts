@@ -8,6 +8,7 @@ import { ListingStore } from "../src/Listing/ListingStore.ts"
 import { CredentialSecrets } from "../src/Vault/CredentialSecrets.external.ts"
 import { Vaults, VaultsApi, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { WebhookEventsNoop } from "../src/Webhook/WebhookEvents.external.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Vaults, {
 	layer: VaultsHandlersLive.pipe(Layer.provide([ListingStore.memory, WebhookEventsNoop])),
@@ -100,7 +101,7 @@ describe("Vaults Z3 formal verification", () => {
 				const report = yield* Verify.model(Vaults, {
 					apis: [VaultsApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 50 },
 					allow: { skipped: ["PublishVaultWebhookEvents"] },

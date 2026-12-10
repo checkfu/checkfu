@@ -20,6 +20,7 @@ import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutom
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
 	model: Automations,
@@ -122,7 +123,7 @@ describe("Automations Z3 formal verification", () => {
 				const report = yield* Verify.model(Automations, {
 					apis: [AutomationsLifecycleApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					walks: { count: 50 },
 					allow: { skipped: ["ArmAutomation", "EnsureAutomationAlarm"] },
 					opaque: [
