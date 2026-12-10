@@ -943,25 +943,37 @@ it.live(
 						start: "publish",
 						nodes: {
 							publish: {
-								type: "http",
-								method: "POST",
-								url: "https://example.com/reports",
-								body: "{{trigger.body.report}}",
-								headers: { "x-review": "{{trigger.body.reference}}" },
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/reports/{{trigger.item.report.quarter}}",
+									body: "{{trigger.item.report}}",
+									headers: { "x-review": "{{trigger.item.reference}}" },
+								},
 								then: { out: null, error: null },
 							},
 						},
-						trigger: { body: { report: { quarter: 4 }, reference: "private-mcp-header" } },
-						step: { node: "publish" },
+						trigger: {
+							body: {
+								items: [
+									{ report: { quarter: 3 } },
+									{ report: { quarter: 4 }, reference: "private-mcp-header" },
+								],
+							},
+						},
+						step: { node: "publish", item: 2 },
 					} as const
 					const httpPreview = await owner.automations.test(http)
 					expect(httpPreview).toMatchObject({
 						verdict: "waiting",
 						http_request: {
 							method: "POST",
-							url: "https://example.com/reports",
+							url: "https://example.com/reports/4",
 							header_names: ["x-review"],
 							body: '{"quarter":4}',
+							item: { number: 2, count: 2 },
 						},
 					})
 					expect(JSON.stringify(httpPreview)).not.toContain("private-mcp-header")

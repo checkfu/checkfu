@@ -956,6 +956,13 @@ const testAutomation = Effect.fnUntraced(function* (
 		if (!Object.hasOwn(nodes, step.node)) {
 			return yield* reject(400, "Choose an existing workflow step to preview.")
 		}
+		const selectedNode = nodes[step.node]
+		if (
+			step.item !== undefined &&
+			(selectedNode?.type !== "each" || selectedNode.do.type !== "http")
+		) {
+			return yield* reject(400, "Choose an item only for a For each step with an HTTP action.")
+		}
 		const samples = step.samples ?? {}
 		if (
 			new TextEncoder().encode(JSON.stringify(samples)).length > MAX_AUTOMATION_DELIVERY_BODY_LENGTH
@@ -1014,6 +1021,7 @@ const testAutomation = Effect.fnUntraced(function* (
 			? undefined
 			: {
 					node: step.node,
+					...(step.item === undefined ? {} : { item: step.item }),
 					inputs,
 					checkHttp: (request) =>
 						checkAutomationHttpRequest(request).pipe(

@@ -145,6 +145,86 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"previews individual HTTP requests in an iteration and still validates every item",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const requests: Array<string> = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(WorkflowHttpInTest, {
+						send: ({ request }) =>
+							Effect.sync(() => {
+								requests.push(request.url)
+								return { output: { status: 200, body: null } }
+							}),
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const { id } = await client.automations.create({
+							name: "Publish two items",
+							start: "publish",
+							nodes: {
+								publish: {
+									type: "each",
+									items: "{{trigger.body.items}}",
+									do: {
+										type: "http",
+										method: "POST",
+										url: "{{trigger.item.url}}",
+										body: "{{trigger.item.content}}",
+									},
+									then: { out: null, error: null },
+								},
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								const sample = (secondUrl: string) =>
+									JSON.stringify({
+										items: [
+											{ url: "https://example.com/first", content: "first payload" },
+											{ url: secondUrl, content: "second payload" },
+										],
+									})
+								await fill("#workflow-sample", sample("https://example.com/second"))
+								await click("Preview selected step")
+								await text("Item 1 of 2")
+								await text("first payload")
+								await click("Next item")
+								await text("Item 2 of 2")
+								await text("second payload")
+								await click("Previous item")
+								await text("Item 1 of 2")
+								await fill("#workflow-sample", sample("http://example.com/second"))
+								await click("Preview selected step")
+								await text("Item 2: Use a public HTTPS URL without embedded credentials.")
+							}),
+						)
+						expect(requests).toEqual([])
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"maps an HTTP request from each item and checks the whole batch without sending it",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {

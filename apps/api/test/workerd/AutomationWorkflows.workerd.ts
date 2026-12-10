@@ -51,12 +51,36 @@ describe("automation workflows through native Workers", () => {
 					},
 				},
 			} satisfies WorkflowGraph
+			const { then, ...request } = graph.nodes.request
+			const batch = {
+				start: graph.start,
+				nodes: {
+					request: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: {
+							...request,
+							url: "https://orders.example.com/review/{{trigger.item.order.id}}",
+							headers: { "x-order": "{{trigger.item.reference}}" },
+							body: "{{trigger.item.order}}",
+						},
+						then,
+					},
+				},
+			} satisfies WorkflowGraph
 			const valid = await apiJson("/v1/automations/test", {
 				method: "POST",
 				body: {
-					...graph,
-					trigger: { body: { reference: "private-native-header", order: { id: 42 } } },
-					step: { node: "request" },
+					...batch,
+					trigger: {
+						body: {
+							items: [
+								{ order: { id: 41 } },
+								{ reference: "private-native-header", order: { id: 42 } },
+							],
+						},
+					},
+					step: { node: "request", item: 2 },
 				},
 				signal,
 			})
@@ -66,9 +90,10 @@ describe("automation workflows through native Workers", () => {
 					verdict: "waiting",
 					http_request: {
 						method: "POST",
-						url: "https://orders.example.com/review",
+						url: "https://orders.example.com/review/42",
 						header_names: ["x-order"],
 						body: '{"id":42}',
+						item: { number: 2, count: 2 },
 					},
 				},
 			})

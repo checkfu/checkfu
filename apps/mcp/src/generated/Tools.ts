@@ -12307,6 +12307,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										additionalProperties: false,
 									},
 								},
+								item: {
+									type: "integer",
+									minimum: 1,
+									maximum: 9007199254740991,
+									description:
+										"One-based item to display for a For each step with an HTTP action. Preview still validates every item.",
+								},
 							},
 							required: ["node"],
 							additionalProperties: false,

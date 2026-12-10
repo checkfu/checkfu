@@ -2573,11 +2573,11 @@ it(
 						verdict: "waiting",
 						steps: [{ type: "http", exit: null }],
 					})
-					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject) =>
+					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject, item?: number) =>
 						call(apiFetch, "POST", "/v1/automations/test", {
 							...workflow,
 							trigger: { body },
-							step: { node: "request" },
+							step: { node: "request", ...(item === undefined ? {} : { item }) },
 						})
 					const selected = yield* previewStep(graph, {
 						url: "https://EXAMPLE.COM/public",
@@ -2612,7 +2612,9 @@ it(
 								items: "{{trigger.body.items}}",
 								do: {
 									...request,
+									method: "POST",
 									url: "{{trigger.item.url}}",
+									body: "{{trigger.item.order}}",
 									headers: { "x-order": "{{trigger.item.reference}}" },
 								},
 								then,
@@ -2642,6 +2644,43 @@ it(
 							type: "http_headers_refused",
 							message: "Item 2: A rendered request header is invalid.",
 						},
+					})
+					const batch = {
+						items: [
+							{ url, order: { id: 1 } },
+							{ url: url + "/second", order: { id: 2 }, reference: "private-item-header" },
+						],
+					}
+					expect((yield* previewStep(iteration, batch)).body).toMatchObject({
+						verdict: "waiting",
+						http_request: { url, body: '{"id":1}', item: { number: 1, count: 2 } },
+					})
+					const second = yield* previewStep(iteration, batch, 2)
+					expect(second.body).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: url + "/second",
+							body: '{"id":2}',
+							header_names: ["x-order"],
+							item: { number: 2, count: 2 },
+						},
+					})
+					expect(JSON.stringify(second.body)).not.toContain("private-item-header")
+					expect((yield* previewStep(iteration, batch, 3)).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "workflow_preview_item_unavailable" },
+					})
+					expect((yield* previewStep(graph, { url }, 1)).status).toBe(400)
+					expect((yield* previewStep(iteration, { items: [] }, 1)).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "workflow_preview_item_unavailable" },
+					})
+					expect(
+						(yield* previewStep(iteration, { items: [{ url }, { url: nonHttps }] }, 1)).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_url_refused" },
 					})
 					const posting = {
 						...graph,

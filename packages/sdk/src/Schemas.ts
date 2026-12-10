@@ -1876,6 +1876,7 @@ export const AutomationHttpPreview = Schema.Struct({
 	url: Schema.String,
 	header_names: Schema.Array(Schema.String),
 	body: Schema.NullOr(Schema.String),
+	item: Schema.optionalKey(Schema.Struct({ number: PositiveInt, count: PositiveInt })),
 }).annotate({
 	identifier: "AutomationHttpPreview",
 	description:

@@ -2186,6 +2186,7 @@ export const walkGraph = <R>(
 	previewCode?: WorkflowCodePreview<R>,
 	inherited?: {
 		readonly node?: string
+		readonly item?: number
 		readonly inputs: ReadonlyArray<AutomationRunStep>
 		readonly checkHttp?: (
 			request: RenderedAutomationHttp,
@@ -2211,7 +2212,7 @@ export const walkGraph = <R>(
 				return undefined
 			}
 			if (checkHttp !== undefined && httpRequest !== undefined) {
-				return { type: "http" as const, effect: checkHttp(httpRequest).pipe(Effect.asVoid) }
+				return { type: "http" as const, effect: checkHttp(httpRequest) }
 			}
 			if (checkTool !== undefined && toolRequest?.target.type === "openapi") {
 				return { type: "tool" as const, effect: checkTool(toolRequest) }
@@ -2635,8 +2636,20 @@ export const walkGraph = <R>(
 					!(yield* reserveSteps(`${activity}/items`, items.length))
 				) {
 					failure = stepLimit
+				} else if (
+					previewNode !== undefined &&
+					inherited?.item !== undefined &&
+					inherited.item > items.length
+				) {
+					return yield* failPreview(id, "each", {
+						error_type: "workflow_preview_item_unavailable",
+						message: "Choose an item that exists in the sample list.",
+						unrecoverable: false,
+					})
 				} else if (effects === undefined && items.length > 0) {
 					const action = node.do
+					const itemNumber = inherited?.item ?? 1
+					let httpRequest: AutomationHttpPreview | undefined
 					if (
 						previewNode !== undefined &&
 						(isWorkflowResource(action) ||
@@ -2647,11 +2660,10 @@ export const walkGraph = <R>(
 									: checkTool !== undefined)))
 					) {
 						const checked = yield* Effect.result(
-							Effect.forEach(
-								items,
-								(item, index) => {
-									const delivery = { ...context(), item, index }
-									const validation = isWorkflowResource(action)
+							Effect.forEach(items, (item, index) => {
+								const delivery = { ...context(), item, index }
+								const validation: Effect.Effect<AutomationHttpPreview | void, JudgmentFailure> =
+									isWorkflowResource(action)
 										? checkResourceRequest(resourceRequest(action, delivery, inputs))
 										: (checkAction(
 												action,
@@ -2664,22 +2676,31 @@ export const walkGraph = <R>(
 													graph.connections,
 												),
 											)?.effect ?? Effect.void)
-									return validation.pipe(
-										Effect.mapError((failure) => ({
+								return validation.pipe(
+									Effect.mapBoth({
+										onSuccess: (request) =>
+											request === undefined || index + 1 !== itemNumber
+												? undefined
+												: { ...request, item: { number: itemNumber, count: items.length } },
+										onFailure: (failure) => ({
 											...failure,
 											message: `Item ${index + 1}: ${failure.message}`,
-										})),
-									)
-								},
-								{ discard: true },
-							),
+										}),
+									}),
+								)
+							}),
 						)
 						if (Result.isFailure(checked)) {
 							return yield* failPreview(id, "each", checked.failure)
 						}
+						httpRequest = checked.success[itemNumber - 1]
 					}
 					yield* append({ node: id, type: "each", exit: null })
-					return { kind: "waiting", steps } satisfies GraphOutcome
+					return {
+						kind: "waiting",
+						steps,
+						...(httpRequest === undefined ? {} : { http_request: httpRequest }),
+					} satisfies GraphOutcome
 				} else {
 					spent += items.length
 					toolCalls =

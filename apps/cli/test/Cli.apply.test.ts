@@ -694,7 +694,7 @@ describe("YAML projects", () => {
 		)
 	})
 
-	it("shows a rendered HTTP request from a YAML step Preview", () =>
+	it("shows a selected HTTP iteration item from a YAML step Preview", () =>
 		Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -704,16 +704,27 @@ describe("YAML projects", () => {
 							start: "publish",
 							nodes: {
 								publish: {
-									type: "http",
-									method: "POST",
-									url: "https://example.com/reports",
-									body: "{{trigger.body.report}}",
-									headers: { "x-review": "{{trigger.body.reference}}" },
+									type: "each",
+									items: "{{trigger.body.items}}",
+									do: {
+										type: "http",
+										method: "POST",
+										url: "https://example.com/reports/{{trigger.item.report.quarter}}",
+										body: "{{trigger.item.report}}",
+										headers: { "x-review": "{{trigger.item.reference}}" },
+									},
 									then: { out: null, error: null },
 								},
 							},
-							trigger: { body: { report: { quarter: 4 }, reference: "private-cli-header" } },
-							step: { node: "publish" },
+							trigger: {
+								body: {
+									items: [
+										{ report: { quarter: 3 } },
+										{ report: { quarter: 4 }, reference: "private-cli-header" },
+									],
+								},
+							},
+							step: { node: "publish", item: 2 },
 						}),
 					})
 					expect(result.exitCode, result.stderr).toBe(0)
@@ -721,9 +732,10 @@ describe("YAML projects", () => {
 						verdict: "waiting",
 						http_request: {
 							method: "POST",
-							url: "https://example.com/reports",
+							url: "https://example.com/reports/4",
 							header_names: ["x-review"],
 							body: '{"quarter":4}',
+							item: { number: 2, count: 2 },
 						},
 					})
 					expect(result.stdout).not.toContain("private-cli-header")
