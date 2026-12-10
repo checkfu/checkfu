@@ -39,7 +39,6 @@ describe("Erasure model Z3 formal verification", () => {
 					story,
 					instances: 1,
 					depth: 3,
-					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 50 },
 					lock: "./Erasure.verify.lock.json",
 					require: { proved: PROVED },
