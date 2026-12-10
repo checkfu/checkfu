@@ -9,7 +9,7 @@ import { verifySource } from "./VerifySource.ts"
 const root = resolve(import.meta.dirname, "../..")
 const reportDirectory = process.env["CHECKFU_JOURNEY_REPORT_DIR"]
 const usage = `Usage: bun run verify [all|${groupNames.join("|")}] [--full]
-       bun run verify release <qualified-directory> <integrity> <output-directory> <tag>`
+       bun run verify release <qualified-directory> <integrity> <output-directory> <tag> [upgrade-from-tag]`
 
 const bun = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
 	spawnSync("bun", args, { cwd: root, stdio: "inherit", env: { ...process.env, ...env } }).status ??
@@ -51,12 +51,13 @@ const runGroup = (group: Group, full: boolean) => {
 const [action = "all", ...inputs] = process.argv.slice(2)
 
 if (action === "release") {
-	const [directory, integrity, output, tag] = inputs
+	const [directory, integrity, output, tag, upgradeFromTag] = inputs
 	if (
 		directory === undefined ||
 		integrity === undefined ||
 		output === undefined ||
-		tag === undefined
+		tag === undefined ||
+		inputs.length > 5
 	) {
 		throw new Error(usage)
 	}
@@ -66,6 +67,7 @@ if (action === "release") {
 		root,
 		directory: resolve(output),
 		tag,
+		upgradeFromTag: upgradeFromTag || undefined,
 		source: verifySource(root),
 		packages: await qualifiedPackages(resolve(directory, QUALIFIED_RECORD), integrity, "commit"),
 		requireOwner: () => {},

@@ -14,6 +14,10 @@ on:
         description: Stable tag for the optional deployment bundle, such as v1.2.3
         required: false
         type: string
+      upgrade_from_tag:
+        description: Stable published tag used in the retained upgrade rehearsal
+        required: false
+        type: string
       group:
         description: A journey group, or all of them
         required: true
@@ -67,6 +71,7 @@ jobs:
     env:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
       DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
+      UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
       # The project journey waits for two live five-minute alarms.
       WORKERD_JOURNEY_BUDGETS: >-
         {
@@ -97,6 +102,10 @@ jobs:
             const tag = process.env.DEPLOYMENT_TAG
             if (tag && (group !== "all" || !RELEASE_TAG.test(tag))) {
               throw new Error("A deployment bundle requires group all and a stable tag such as v1.2.3.")
+            }
+            const predecessor = process.env.UPGRADE_FROM_TAG
+            if (predecessor && (!tag || !RELEASE_TAG.test(predecessor) || predecessor === tag)) {
+              throw new Error("Use a distinct stable predecessor tag with a deployment bundle.")
             }
             const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
             if (selected.length === 0) throw new Error("No matching verification group")
@@ -246,10 +255,11 @@ jobs:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
           merge-multiple: true
-      - run: bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" .checkfu/release "$DEPLOYMENT_TAG"
+      - run: bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" .checkfu/release "$DEPLOYMENT_TAG" "$UPGRADE_FROM_TAG"
         env:
           CANDIDATE_INTEGRITY: ${{ needs.packages.outputs.integrity }}
           DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
+          UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
           CHECKFU_RELEASE_READ_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
