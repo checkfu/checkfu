@@ -583,7 +583,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"maps a recorded nested branch output and previews the dependent step",
+	"maps a recorded nested branch output from a particular fork visit",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -623,7 +623,18 @@ it.skipIf(!required && !chrome)(
 										compare: { type: "inline", start: "inner" },
 										outside: { type: "inline", start: "outside_map" },
 									},
-									then: { out: "done", error: null },
+									then: { out: "repeat", error: null },
+								},
+								repeat: {
+									type: "if",
+									cases: [
+										{
+											when: { all: [{ value: "{{trigger.body.repeat}}", op: "equals", to: true }] },
+											then: "outer",
+										},
+									],
+									else: "done",
+									repeat: { exit: "case_1", max_attempts: 2, exhausted: "done" },
 								},
 								outside_map: { ...map, then: { out: "outside_done", error: null } },
 								outside_done: { type: "end" },
@@ -651,7 +662,9 @@ it.skipIf(!required && !chrome)(
 						} as const
 						const automation = await client.automations.create(definition)
 						const input = (quantity: number) => ({ items: [{ quantity }] })
-						const first = await client.automations.runWithInput(automation.id, { input: input(7) })
+						const first = await client.automations.runWithInput(automation.id, {
+							input: { ...input(7), repeat: true },
+						})
 						const read = (branch_id?: string) =>
 							client.automationRuns.retrieve(
 								first.id,
@@ -660,10 +673,20 @@ it.skipIf(!required && !chrome)(
 						await expect
 							.poll(() => read(), { timeout: 20_000 })
 							.toMatchObject({ status: "succeeded", session_id: null, automation_revision: 1 })
-						const compare = (await read()).steps[1]?.branch_runs?.["compare"]
-						assert.ok(compare)
-						const measure = (await read(compare)).branch_steps?.steps[0]?.branch_runs?.["measure"]
-						assert.ok(measure)
+						const [firstCompare, secondCompare] = (await read()).steps
+							.filter(({ node }) => node === "outer")
+							.map(({ branch_runs }) => branch_runs?.["compare"])
+						assert.ok(firstCompare)
+						assert.ok(secondCompare)
+						const firstMeasure = (await read(firstCompare)).branch_steps?.steps[0]?.branch_runs?.[
+							"measure"
+						]
+						const secondMeasure = (await read(secondCompare)).branch_steps?.steps[0]?.branch_runs?.[
+							"measure"
+						]
+						assert.ok(firstMeasure)
+						assert.ok(secondMeasure)
+						expect(firstMeasure).not.toBe(secondMeasure)
 						const changed = await client.automations.update(automation.id, {
 							start: definition.start,
 							nodes: {
@@ -699,15 +722,19 @@ it.skipIf(!required && !chrome)(
 									"the HTTP step inside the nested branch",
 								)
 								await click("Load pinned input")
-								await choose("workflow-run-step-sample", `${measure}/1`)
+								await choose("workflow-run-step-sample", `${secondMeasure}/1`)
 								expect(
 									await browser.evaluate<Array<string>>(`Array.from(document.querySelectorAll(
 									'#workflow-run-step-sample option[value]:not([value=""])'), ({textContent}) => textContent)`),
-								).toEqual(["base", "measure"])
+								).toEqual([
+									"base",
+									"measure (outer / compare › inner / measure)",
+									"measure (outer / compare · visit 2 › inner / measure)",
+								])
 								await choose("workflow-notify-body-sample", "nodes.measure.output.0.quantity")
 								await click("Preview selected step")
 								await text("Would send HTTP request")
-								expect(deliveries).toEqual([undefined])
+								expect(deliveries).toEqual([undefined, undefined])
 								await click("Save workflow")
 							}),
 						)
@@ -727,9 +754,11 @@ it.skipIf(!required && !chrome)(
 							[...new Set(branchRequests.map((url) => `${url.pathname}${url.search}`))].sort(),
 						).toEqual(
 							[
-								`${runPath}?branch_id=${compare}`,
-								`${runPath}?branch_id=${measure}`,
-								`${runPath}/steps/1/output?branch_id=${measure}`,
+								`${runPath}?branch_id=${firstCompare}`,
+								`${runPath}?branch_id=${secondCompare}`,
+								`${runPath}?branch_id=${firstMeasure}`,
+								`${runPath}?branch_id=${secondMeasure}`,
+								`${runPath}/steps/1/output?branch_id=${secondMeasure}`,
 							].sort(),
 						)
 						await expect
@@ -746,7 +775,7 @@ it.skipIf(!required && !chrome)(
 								session_id: null,
 								automation_revision: changed.revision + 1,
 							})
-						expect(deliveries).toEqual([undefined, "9"])
+						expect(deliveries).toEqual([undefined, undefined, "9"])
 					} finally {
 						await client.close()
 					}
