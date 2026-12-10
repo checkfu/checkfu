@@ -35,7 +35,7 @@ describe("ApiKeys model Z3 formal verification", () => {
 				const report = yield* Verify.model(ApiKeys, {
 					apis: [ApiKeysDomainApi],
 					story,
-					instances: 1,
+					instances: 2,
 					depth: 3,
 					walks: { count: 50 },
 					lock: "./ApiKeys.verify.lock.json",
