@@ -20,6 +20,10 @@ import {
 	RefreshWorkspaceWorkflowRuns,
 } from "../effect-ui/WorkflowRunReads.ts"
 
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
+
 const styles = stylex.create({
 	filters: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	run: { whiteSpace: "normal", overflowWrap: "anywhere" },
@@ -84,6 +88,15 @@ export const WorkspaceWorkflowRuns = Html.component({
 							.children(label)
 					}),
 				),
+				FindWorkspace(h, {
+					props: {
+						kind: "automation",
+						fieldId: "run-history-workflow",
+						browse: true,
+						selected: automationId ?? "",
+					},
+					onEmit: ({ id }) => link(workspaceRunHistoryPath(status, id)),
+				}),
 				automationId === undefined
 					? null
 					: h.div

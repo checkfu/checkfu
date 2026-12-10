@@ -1,6 +1,7 @@
 import {
 	MAX_AGENT_NAME_LENGTH,
 	MAX_ARTIFACT_NAME_LENGTH,
+	MAX_AUTOMATION_NAME_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
 	MAX_FILE_NAME_LENGTH,
 	MAX_TITLE_LENGTH,
@@ -61,6 +62,7 @@ export const WorkspaceFinderKind = Schema.Literals([
 	"agent",
 	"environment",
 	"artifact",
+	"automation",
 	"memory",
 	"file",
 	"session",
@@ -78,6 +80,7 @@ const fields: Record<
 		search: { field: "name", limit: MAX_ENVIRONMENT_NAME_LENGTH },
 	},
 	artifact: { label: "Artifact", search: { field: "name", limit: MAX_ARTIFACT_NAME_LENGTH } },
+	automation: { label: "Workflow", search: { field: "name", limit: MAX_AUTOMATION_NAME_LENGTH } },
 	memory: { label: "Memory store" },
 	file: { label: "File", search: { field: "name", limit: MAX_FILE_NAME_LENGTH } },
 	session: { label: "Session", search: { field: "title", limit: MAX_TITLE_LENGTH } },
@@ -114,10 +117,9 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 				const from = <A>(
 					page: { readonly data: ReadonlyArray<A>; readonly next_page: string | null },
 					project: (row: A) => typeof Match.Type,
+					includeArchived = false,
 				) => ({
-					items: page.data
-						.filter((row) => readArchivedMemory === true || !isArchived(row))
-						.map(project),
+					items: page.data.filter((row) => includeArchived || !isArchived(row)).map(project),
 					cursor: cursor ?? null,
 					next: page.next_page,
 				})
@@ -138,6 +140,15 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 							await checkfu.artifacts.list(cursor, signal, term),
 							({ id, name, version }) => ({ id, label: `${name} v${version}` }),
 						)
+					case "automation":
+						return from(
+							await checkfu.automations.list(cursor, signal, true, term),
+							({ id, name, archived_at }) => ({
+								id,
+								label: archived_at === null ? name : `${name} · Archived`,
+							}),
+							true,
+						)
 					case "environment":
 						return from(
 							await checkfu.environments.list(cursor, signal, false, term),
@@ -150,6 +161,7 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 								id,
 								label: archived_at === null ? name : `${name} · Archived`,
 							}),
+							readArchivedMemory === true,
 						)
 					case "file":
 						return from(

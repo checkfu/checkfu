@@ -86,11 +86,12 @@ it.skipIf(!required && !chrome)(
 								isolated.status === "succeeded"
 							)
 						}, "workspace runs to finish")
+						await client.automations.archive(review.id)
 						const failure = (await client.automationRuns.retrieve(failed.id)).error
 						assert.ok(failure)
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, text, link } = connectionControls(browser)
+								const { click, fill, text, link } = connectionControls(browser)
 								await browser.send("Page.navigate", { url: origin + "/automations" })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
@@ -137,6 +138,13 @@ it.skipIf(!required && !chrome)(
 								expect(await browser.evaluate<string>("location.href")).toBe(
 									origin + "/automations/runs?status=failed",
 								)
+								await click("Choose Workflow")
+								await fill("#workspace-find-run-history-workflow-name", "Review orders")
+								await click("Search")
+								await click("Review orders · Archived")
+								await until(() => hasRun(targetRun), "the archived workflow run found by name")
+								expect(await hasRun(otherRun)).toBe(false)
+								expect(await browser.evaluate<string>("location.href")).toBe(origin + listPath)
 							}),
 						)
 						expect(
@@ -147,6 +155,16 @@ it.skipIf(!required && !chrome)(
 										pathname === "/v1/automation_runs" &&
 										searchParams.get("status") === "failed" &&
 										searchParams.get("automation_id") === review.id,
+								),
+						).toBe(true)
+						expect(
+							apiRequests
+								.map(({ url }) => new URL(url))
+								.some(
+									({ pathname, searchParams }) =>
+										pathname === "/v1/automations" &&
+										searchParams.get("name") === "Review orders" &&
+										searchParams.get("include_archived") === "true",
 								),
 						).toBe(true)
 					} finally {
