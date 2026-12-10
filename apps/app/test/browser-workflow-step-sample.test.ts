@@ -581,3 +581,177 @@ it.skipIf(!required && !chrome)(
 		)
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"maps a recorded nested branch output and previews the dependent step",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const deliveries: Array<string | undefined> = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch, apiRequests } = yield* makeTestServer.pipe(
+					Effect.provideService(WorkflowHttpInTest, {
+						send: ({ request }) =>
+							Effect.sync(() => {
+								deliveries.push(request.body)
+								return { output: { status: 200, body: null } }
+							}),
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const map = {
+							type: "transform",
+							items: "{{trigger.body.items}}",
+							operation: { type: "map", fields: { quantity: "{{trigger.item.quantity}}" } },
+						} as const
+						const definition = {
+							name: "Compare a measured shipment",
+							start: "base",
+							nodes: {
+								base: { ...map, then: { out: "outer", error: null } },
+								outer: {
+									type: "parallel",
+									branches: {
+										compare: { type: "inline", start: "inner" },
+										outside: { type: "inline", start: "outside_map" },
+									},
+									then: { out: "done", error: null },
+								},
+								outside_map: { ...map, then: { out: "outside_done", error: null } },
+								outside_done: { type: "end" },
+								inner: {
+									type: "parallel",
+									branches: {
+										measure: { type: "inline", start: "measure" },
+										reference: { type: "inline", start: "reference_map" },
+									},
+									then: { out: "inner_done", error: null },
+								},
+								reference_map: { ...map, then: { out: "reference_done", error: null } },
+								reference_done: { type: "end" },
+								measure: { ...map, then: { out: "notify", error: null } },
+								notify: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/measurements",
+									then: { out: "notify_done", error: null },
+								},
+								notify_done: { type: "end" },
+								inner_done: { type: "end" },
+								done: { type: "end" },
+							},
+						} as const
+						const automation = await client.automations.create(definition)
+						const input = (quantity: number) => ({ items: [{ quantity }] })
+						const first = await client.automations.runWithInput(automation.id, { input: input(7) })
+						const read = (branch_id?: string) =>
+							client.automationRuns.retrieve(
+								first.id,
+								branch_id === undefined ? undefined : { branch_id },
+							)
+						await expect
+							.poll(() => read(), { timeout: 20_000 })
+							.toMatchObject({ status: "succeeded", session_id: null, automation_revision: 1 })
+						const compare = (await read()).steps[1]?.branch_runs?.["compare"]
+						assert.ok(compare)
+						const measure = (await read(compare)).branch_steps?.steps[0]?.branch_runs?.["measure"]
+						assert.ok(measure)
+						const changed = await client.automations.update(automation.id, {
+							start: definition.start,
+							nodes: {
+								...definition.nodes,
+								inner: {
+									...definition.nodes.inner,
+									branches: {
+										weigh: definition.nodes.inner.branches.measure,
+										reference: definition.nodes.inner.branches.reference,
+									},
+								},
+							},
+						})
+						expect(changed.revision).toBe(2)
+						await client.automations.updateSample(automation.id, { revision: 0, run_id: first.id })
+						const requestsBeforeBrowser = apiRequests.length
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, text } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}`,
+								})
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await until(
+									() =>
+										browser.evaluate<boolean>(`(() => {
+										const card = document.querySelector('button[title="notify"][aria-pressed]');
+										if (!card) return false;
+										card.click(); return true;
+									})()`),
+									"the HTTP step inside the nested branch",
+								)
+								await click("Load pinned input")
+								await choose("workflow-run-step-sample", `${measure}/1`)
+								expect(
+									await browser.evaluate<Array<string>>(`Array.from(document.querySelectorAll(
+									'#workflow-run-step-sample option[value]:not([value=""])'), ({textContent}) => textContent)`),
+								).toEqual(["base", "measure"])
+								await choose("workflow-notify-body-sample", "nodes.measure.output.0.quantity")
+								await click("Preview selected step")
+								await text("Would send HTTP request")
+								expect(deliveries).toEqual([undefined])
+								await click("Save workflow")
+							}),
+						)
+						const browserRequests = apiRequests
+							.slice(requestsBeforeBrowser)
+							.map(({ url }) => new URL(url))
+						expect(
+							browserRequests.some(
+								({ pathname }) => pathname === `/v1/automations/${automation.id}/versions/1`,
+							),
+						).toBe(true)
+						const branchRequests = browserRequests.filter((url) =>
+							url.searchParams.has("branch_id"),
+						)
+						const runPath = `/v1/automation_runs/${first.id}`
+						expect(
+							[...new Set(branchRequests.map((url) => `${url.pathname}${url.search}`))].sort(),
+						).toEqual(
+							[
+								`${runPath}?branch_id=${compare}`,
+								`${runPath}?branch_id=${measure}`,
+								`${runPath}/steps/1/output?branch_id=${measure}`,
+							].sort(),
+						)
+						await expect
+							.poll(() => client.automations.retrieve(automation.id))
+							.toMatchObject({
+								revision: changed.revision + 1,
+								nodes: { notify: { body: "{{nodes.measure.output.0.quantity}}" } },
+							})
+						const second = await client.automations.runWithInput(automation.id, { input: input(9) })
+						await expect
+							.poll(() => client.automationRuns.retrieve(second.id), { timeout: 20_000 })
+							.toMatchObject({
+								status: "succeeded",
+								session_id: null,
+								automation_revision: changed.revision + 1,
+							})
+						expect(deliveries).toEqual([undefined, "9"])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

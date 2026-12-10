@@ -26,6 +26,7 @@ import {
 	walkGraph,
 	workflowFailedInlineFork,
 	workflowInputsBefore,
+	workflowOutputBranches,
 	workflowRecoveryPoint,
 } from "../src/Automation/Graph.ts"
 import { sessionAutomationGraphProblems } from "../src/Automation/SessionAutomationGraph.ts"
@@ -146,6 +147,30 @@ describe("inline workflow branches", () => {
 		expect(workflowInputsBefore(workflow, "left_end")).toEqual(["prepare", "left_first"])
 		expect(workflowInputsBefore(workflow, "right_end")).toEqual(["prepare"])
 		expect(workflowInputsBefore(workflow, "joined")).toEqual(["prepare", "fork"])
+	})
+
+	it("selects only the inline branches needed to locate earlier outputs", () => {
+		const nested = {
+			...workflow,
+			nodes: {
+				...workflow.nodes,
+				left_end: {
+					type: "parallel",
+					branches: {
+						measurement: { type: "inline", start: "measurement" },
+						comparison: { type: "inline", start: "comparison" },
+					},
+					then: { out: null, error: null },
+				},
+				measurement: { type: "end" },
+				comparison: { type: "end" },
+			},
+		} as const
+		expect(workflowOutputBranches(nested, ["prepare", "measurement", "left_first"])).toEqual([
+			{ fork: "left_end", name: "measurement" },
+			{ fork: "fork", name: "left" },
+		])
+		expect(workflowOutputBranches(nested, ["prepare", "fork"])).toEqual([])
 	})
 
 	it("refuses a branch that shares a node with another branch or the parent", () => {

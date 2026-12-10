@@ -1057,7 +1057,7 @@ export const workflowInputsBefore = (
 	return cyclic || !reached.has(node) ? [] : [...(previousNodes(graph, order).get(node) ?? [])]
 }
 
-const serialRegion = (graph: AutomationGraph, start: string) => {
+const serialRegion = (graph: typeof AutomationGraph.Encoded, start: string) => {
 	const members = new Set<string>()
 	const pending = [start]
 	for (const id of pending) {
@@ -1075,11 +1075,16 @@ const serialRegion = (graph: AutomationGraph, start: string) => {
 	return members
 }
 
-const inlineOwnership = (graph: AutomationGraph) => {
+interface InlineBranchLocation {
+	readonly fork: string
+	readonly name: string
+}
+
+const inlineOwnership = (graph: typeof AutomationGraph.Encoded) => {
 	const branches = Object.entries(graph.nodes).flatMap(([fork, node]) =>
 		inlineBranchesOf(node).map(({ name, start }) => ({ fork, name, start })),
 	)
-	const scopes = new Map<string, string>()
+	const scopes = new Map<string, InlineBranchLocation>()
 	const problems: Array<string> = []
 	if (branches.length === 0) {
 		return { scopes, problems }
@@ -1090,14 +1095,34 @@ const inlineOwnership = (graph: AutomationGraph) => {
 		members: serialRegion(graph, branch.start),
 	}))
 	for (const branch of owned) {
+		const scope = { fork: branch.fork, name: branch.name }
 		for (const id of branch.members) {
 			if (root.has(id) || owned.some((other) => other !== branch && other.members.has(id))) {
 				problems.push(`${branch.fork}: branch "${branch.name}" cannot share node "${id}".`)
 			}
-			scopes.set(id, `${branch.fork}/${branch.name}`)
+			scopes.set(id, scope)
 		}
 	}
 	return { scopes, problems }
+}
+
+export const workflowOutputBranches = (
+	graph: typeof AutomationGraph.Encoded,
+	nodes: ReadonlyArray<string>,
+): ReadonlyArray<InlineBranchLocation> => {
+	if (nodes.length === 0) {
+		return []
+	}
+	const { scopes } = inlineOwnership(graph)
+	const branches = new Set<InlineBranchLocation>()
+	for (const node of nodes) {
+		let branch = scopes.get(node)
+		while (branch !== undefined && !branches.has(branch)) {
+			branches.add(branch)
+			branch = scopes.get(branch.fork)
+		}
+	}
+	return [...branches]
 }
 
 const unavailableReferences = (
