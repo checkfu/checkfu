@@ -525,3 +525,113 @@ it.skipIf(!required && !chrome)(
 		}
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"maps sample text into an Artifact file and leaves the version intact in Preview",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+			signal,
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
+				stack: "AutomationWorkflowFixture",
+				worker: "ApiWorker",
+			},
+		})
+		const sdk = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const [automation, artifact] = await Promise.all([
+				sdk.automations.create({
+					name: "Save an Artifact report",
+					start: "done",
+					nodes: { done: { type: "end", result: "Saved the report" } },
+				}),
+				sdk.artifacts.create({ name: "Reports", files: [{ path: "old.md", content: "Old" }] }),
+			])
+			const sample = { "file.name": "sample.md", "file/body": "Sample report", count: 1 }
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				proxy,
+				(dashboard) =>
+					withChrome(chrome, async (browser) => {
+						const { click, choose, fill } = connectionControls(browser)
+						await browser.send("Page.navigate", {
+							url: `${dashboard}/automations/${automation.id}`,
+						})
+						await enterDashboardKey(browser, TEST_API_KEY)
+						await click("Sign in")
+						await click("Edit workflow")
+						await fill("#workflow-sample", JSON.stringify(sample))
+						await click("Add step", "summary")
+						await choose("workflow-step-kind", "artifact_save")
+						await choose("workflow-step-position", "entry")
+						await fill("#workflow-artifact_save-add-artifact_id", artifact.id)
+						await fill("#workflow-artifact_save-add-expected_version", "1")
+						await click("Add Artifact file")
+						await choose(
+							"workflow-artifact_save-add-files-1-path-sample",
+							"trigger#/body/file.name",
+						)
+						await choose(
+							"workflow-artifact_save-add-files-1-content-sample",
+							"trigger#/body/file~1body",
+						)
+						await click("Insert step")
+						await click("Preview selected step")
+						await until(
+							() =>
+								browser.evaluate<boolean>(
+									`document.querySelector('[aria-label="Preview result"] h3')?.textContent?.trim().startsWith('Would ') === true`,
+								),
+							"the successful Artifact Preview",
+						)
+						expect((await sdk.artifacts.retrieve(artifact.id)).version).toBe(1)
+						await click("Save workflow")
+					}),
+				TEST_API_KEY,
+			)
+			await expect
+				.poll(() => sdk.automations.retrieve(automation.id))
+				.toMatchObject({
+					nodes: {
+						artifact_1: {
+							expected_version: 1,
+							files: [
+								{
+									path: "{{trigger#/body/file.name}}",
+									content: "{{trigger#/body/file~1body}}",
+								},
+							],
+						},
+					},
+				})
+			const run = await sdk.automations.runWithInput(automation.id, {
+				input: { "file.name": "daily.md", "file/body": "Fresh report", count: 2 },
+			})
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 30_000 })
+				.toMatchObject({ status: "succeeded", session_id: null, result: "Saved the report" })
+			const saved = await sdk.artifacts.versions.content(artifact.id, 2, { file: "daily.md" })
+			expect(await saved.text()).toBe("Fresh report")
+			const stale = await sdk.automations.runWithInput(automation.id, {
+				input: { "file.name": "stale.md", "file/body": "Stale report" },
+			})
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(stale.id), { timeout: 30_000 })
+				.toMatchObject({ status: "skipped", steps: [{ node: "artifact_1", exit: "conflict" }] })
+			expect(await sdk.artifacts.retrieve(artifact.id)).toMatchObject({
+				version: 2,
+				files: [{ path: "daily.md" }],
+			})
+		} finally {
+			await sdk.close()
+			await worker.stop()
+		}
+	},
+)
