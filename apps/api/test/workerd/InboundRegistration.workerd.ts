@@ -30,6 +30,9 @@ it(
 					"content-type": "application/json",
 				}
 				let body: string | undefined
+				let translatedCallback:
+					| { readonly publicUrl: string; readonly localUrl: string }
+					| undefined
 				if (method === "POST") {
 					const chunks: Array<Uint8Array> = []
 					for await (const chunk of request) {
@@ -42,7 +45,11 @@ it(
 					expect(callback.origin).toBe("https://inbound-registration.example.com")
 					expect(payload.config.secret).toMatch(/^whsec_/u)
 					calls.push({ method, url: upstream.href, callback: callback.href })
-					payload.config.url = worker?.baseUrl + callback.pathname
+					translatedCallback = {
+						publicUrl: callback.href,
+						localUrl: worker?.baseUrl + callback.pathname,
+					}
+					payload.config.url = translatedCallback.localUrl
 					body = JSON.stringify(payload)
 				} else {
 					calls.push({ method, url: upstream.href })
@@ -58,7 +65,15 @@ it(
 					reply.status,
 					contentType === null ? {} : { "content-type": contentType },
 				)
-				response.end(await reply.text())
+				const replyBody = await reply.text()
+				if (reply.ok && translatedCallback !== undefined) {
+					const receipt = JSON.parse(replyBody) as { config: { url: string } }
+					expect(receipt.config.url).toBe(translatedCallback.localUrl)
+					receipt.config.url = translatedCallback.publicUrl
+					response.end(JSON.stringify(receipt))
+					return
+				}
+				response.end(replyBody)
 			}
 			void forward().catch((error: unknown) => {
 				response.writeHead(502).end(error instanceof Error ? error.message : String(error))
@@ -75,10 +90,9 @@ it(
 				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
 				oauthProviderOrigin: "https://api.github.com",
 				fixture: {
-					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
-					stack: "InboundRegistrationFixture",
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
 					worker: "ApiWorker",
-					harness: true,
 				},
 				signal,
 			})
@@ -211,7 +225,13 @@ it(
 					const tag = new URL(url).pathname.split("/").at(-1)
 					response.writeHead(200, { "content-type": "application/json" })
 					response.end(
-						JSON.stringify({ id: "vendor-receipt", tag, enabled: true, verify_ssl: true }),
+						JSON.stringify({
+							id: "vendor-receipt",
+							tag,
+							enabled: true,
+							verify_ssl: true,
+							url: installed?.url,
+						}),
 					)
 					return
 				}
@@ -230,10 +250,9 @@ it(
 				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
 				oauthProviderOrigin: "https://api.typeform.com",
 				fixture: {
-					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
-					stack: "InboundRegistrationFixture",
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
 					worker: "ApiWorker",
-					harness: true,
 				},
 				signal,
 			})

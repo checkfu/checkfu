@@ -502,6 +502,11 @@ it(
 							return { ok: true, status: 204, body: "", content_type: null, location: null }
 						}
 						const destination = new URL(request.url)
+						const submitted = JSON.parse(request.body ?? "{}") as {
+							url?: string
+							config?: { url?: string }
+							events?: ReadonlyArray<string>
+						}
 						if (destination.hostname === "api.typeform.com") {
 							const tag = destination.pathname.startsWith("/forms/mismatched-fixture/")
 								? "other-webhook"
@@ -512,6 +517,7 @@ it(
 								body: JSON.stringify({
 									id: "fixture-receipt",
 									tag,
+									url: submitted.url,
 									enabled: true,
 									verify_ssl: true,
 								}),
@@ -534,7 +540,11 @@ it(
 						return {
 							ok: true,
 							status: 201,
-							body: JSON.stringify({ id }),
+							body: JSON.stringify({
+								id,
+								config: { url: submitted.config?.url },
+								events: submitted.events,
+							}),
 							content_type: "application/json",
 							location: null,
 						}
