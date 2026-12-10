@@ -22,13 +22,69 @@ const MAX_VISUAL_BODY_FIELDS = 32
 const isGroup = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	value !== null && typeof value === "object" && !Array.isArray(value)
 
+type QueryScalar = string | number | boolean
+
+const isQueryScalar = (value: unknown): value is QueryScalar =>
+	typeof value === "string" ||
+	typeof value === "boolean" ||
+	(typeof value === "number" && Number.isFinite(value))
+
+const fixedQueryValue = (schema: Schema.Json | undefined): QueryScalar | undefined => {
+	const constant = schemaChild(schema, "const")
+	if (isQueryScalar(constant)) {
+		return constant
+	}
+	const values = schemaChild(schema, "enum")
+	return Array.isArray(values) && values.length === 1 && isQueryScalar(values[0])
+		? values[0]
+		: undefined
+}
+
+const requiredFixedQuery = (
+	operation: typeof OpenApiOperation.Encoded,
+): Readonly<Record<string, QueryScalar>> => {
+	const query = schemaChild(schemaChild(operation.input_schema, "properties"), "query")
+	const properties = schemaChild(query, "properties")
+	return Object.fromEntries(
+		operation.parameters.flatMap(({ in: location, name, required }) => {
+			if (location !== "query" || !required) {
+				return []
+			}
+			const value = fixedQueryValue(schemaChild(properties, name))
+			return value === undefined ? [] : [[name, value] as const]
+		}),
+	)
+}
+
+export const withRequiredFixedOpenApiQuery = (
+	operation: typeof OpenApiOperation.Encoded,
+	args: Schema.JsonObject,
+): Schema.JsonObject => {
+	const query = args["query"]
+	if (query !== undefined && !isGroup(query)) {
+		return args
+	}
+	const missing = Object.entries(requiredFixedQuery(operation)).filter(
+		([name]) => query === undefined || !Object.hasOwn(query, name),
+	)
+	return missing.length === 0
+		? args
+		: Object.fromEntries([
+				...Object.entries(args),
+				["query", Object.fromEntries([...Object.entries(query ?? {}), ...missing])],
+			])
+}
+
 const operationFields = (
 	operation: typeof OpenApiOperation.Encoded,
+	fixed: Readonly<Record<string, QueryScalar>>,
 ): ReadonlyArray<ArgumentField> => {
-	const parameters = operation.parameters.map(({ in: location, name }) => ({
-		group: location === "header" ? "headers" : location,
-		name,
-	}))
+	const parameters = operation.parameters
+		.filter(({ in: location, name }) => location !== "query" || !Object.hasOwn(fixed, name))
+		.map(({ in: location, name }) => ({
+			group: location === "header" ? "headers" : location,
+			name,
+		}))
 	if (operation.body === undefined) {
 		return parameters
 	}
@@ -58,14 +114,32 @@ export function workflowOpenApiArguments<M>(
 		readonly edit: (args: Schema.JsonObject) => M
 	},
 ) {
-	const destinations = operationFields(operation)
+	const fixed = requiredFixedQuery(operation)
+	const fixedFields = Object.entries(fixed)
+	const fixedSummary =
+		fixedFields.length === 0
+			? null
+			: h.div
+					.attrs(sx(ui.controlHint))
+					.children(
+						h.p.children("Fixed query values"),
+						h.ul.children(
+							fixedFields.map(([name, value]) =>
+								h.li
+									.key(name)
+									.children(h.code.children(name), " = ", h.code.children(String(value))),
+							),
+						),
+					)
+	const destinations = operationFields(operation, fixed)
 	if (destinations.length === 0) {
-		return null
+		return fixedSummary
 	}
 	if (samples.length === 0) {
-		return h.p
+		const hint = h.p
 			.attrs(sx(ui.controlHint))
 			.children("Load a sample delivery or earlier step output in Try it to map fields.")
+		return fixedSummary === null ? hint : h.div.children(fixedSummary, hint)
 	}
 	const fields = destinations.map(({ group, name }) => {
 		const existing = schemaChild(args, group)
@@ -89,5 +163,6 @@ export function workflowOpenApiArguments<M>(
 				),
 		})
 	})
-	return workflowArgumentFields(h, fields)
+	const mapping = workflowArgumentFields(h, fields)
+	return fixedSummary === null ? mapping : h.div.children(fixedSummary, mapping)
 }

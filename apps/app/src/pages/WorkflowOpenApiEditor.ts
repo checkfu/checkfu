@@ -17,7 +17,10 @@ import {
 } from "../effect-ui/OpenApiPreview.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
-import { workflowOpenApiArguments } from "./WorkflowOpenApiArguments.ts"
+import {
+	withRequiredFixedOpenApiQuery,
+	workflowOpenApiArguments,
+} from "./WorkflowOpenApiArguments.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ToolRetryFields,
@@ -322,12 +325,20 @@ export function workflowOpenApiFields<M>(
 			key: field,
 			props: { field, target, busy },
 			onEmit: {
-				Selected: ({ target: next }) =>
-					edit({
+				Selected: ({ target: next }) => {
+					const original = args._tag === "Some" ? args.value : undefined
+					const populated =
+						original === undefined
+							? undefined
+							: withRequiredFixedOpenApiQuery(next.operation, original)
+					return edit({
 						...draft,
 						target: next,
 						credential: target?.url === next.url ? credential : null,
-					}),
+						arguments:
+							populated === original ? draft.arguments : JSON.stringify(populated, null, 2),
+					})
+				},
 			},
 		}),
 		target === null

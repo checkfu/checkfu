@@ -271,7 +271,9 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
-const linkedGitHubDocument = () =>
+const fixedQueryFixture = { view: "public", limit: 0, archived: false }
+
+const linkedGitHubDocument = (fixed = false) =>
 	Response.json({
 		openapi: "3.1.0",
 		info: { title: "Repository issues", version: "1" },
@@ -281,18 +283,31 @@ const linkedGitHubDocument = () =>
 			"/repos/{owner}/{repo}/issues": {
 				get: {
 					operationId: "issues/list-for-repo",
-					parameters: ["owner", "repo"].map((name) => ({
-						name,
-						in: "path",
-						required: true,
-						schema: { type: "string" },
-					})),
+					parameters: [
+						...["owner", "repo"].map((name) => ({
+							name,
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						})),
+						...(fixed
+							? Object.entries(fixedQueryFixture).map(([name, value]) => ({
+									name,
+									in: "query",
+									required: true,
+									schema: {
+										type: typeof value,
+										...(name === "view" ? { const: value } : { enum: [value] }),
+									},
+								}))
+							: []),
+					],
 				},
 			},
 		},
 	})
 
-const linkedGitHubSwaggerDocument = () =>
+const linkedGitHubSwaggerDocument = (fixed = false) =>
 	Response.json({
 		swagger: "2.0",
 		info: { title: "Repository issues", version: "1" },
@@ -305,12 +320,23 @@ const linkedGitHubSwaggerDocument = () =>
 			"/repos/{owner}/{repo}/issues": {
 				get: {
 					operationId: "issues/list-for-repo",
-					parameters: ["owner", "repo"].map((name) => ({
-						name,
-						in: "path",
-						required: true,
-						type: "string",
-					})),
+					parameters: [
+						...["owner", "repo"].map((name) => ({
+							name,
+							in: "path",
+							required: true,
+							type: "string",
+						})),
+						...(fixed
+							? Object.entries(fixedQueryFixture).map(([name, value]) => ({
+									name,
+									in: "query",
+									required: true,
+									type: typeof value,
+									enum: [value],
+								}))
+							: []),
+					],
 					responses: { "200": { description: "Repository issues" } },
 				},
 			},
@@ -350,7 +376,9 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 		}
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 			expect(String(url)).toBe(catalog?.documentUrl)
-			return source === "linked Swagger" ? linkedGitHubSwaggerDocument() : linkedGitHubDocument()
+			return source === "linked Swagger"
+				? linkedGitHubSwaggerDocument(true)
+				: linkedGitHubDocument(true)
 		})
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -398,6 +426,18 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 									if (linked) {
 										await click("Use linked OpenAPI document")
 										await choose("workflow-openapi-add-operation", operation)
+										await text("Fixed query values")
+										await text("archived = false")
+										expect(
+											await browser.evaluate<typeof fixedQueryFixture>(
+												'JSON.parse(document.querySelector("#workflow-openapi-add-arguments").value).query',
+											),
+										).toEqual(fixedQueryFixture)
+										expect(
+											await browser.evaluate<boolean>(
+												'document.querySelector("#workflow-openapi-add-map-query-view") === null',
+											),
+										).toBe(true)
 									} else {
 										await choose("workflow-openapi-add-app-action", operation)
 										if (configured) {
@@ -421,6 +461,17 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										await click("Preview selected step")
 										await text("The arguments do not fit this OpenAPI operation.")
 										await fill("#workflow-sample", JSON.stringify(sample))
+										const args = (view: string) =>
+											JSON.stringify({
+												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
+												query: { ...fixedQueryFixture, view },
+											})
+										await fill("#workflow-tool_1-arguments", args("private"))
+										await click("Preview selected step")
+										await text("The arguments do not fit this OpenAPI operation.")
+										await fill("#workflow-tool_1-arguments", args("public"))
+										await click("Preview selected step")
+										await text("Would call OpenAPI operation")
 									}
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
@@ -448,6 +499,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 														? {}
 														: {
 																arguments: {
+																	...(linked ? { query: fixedQueryFixture } : {}),
 																	path: Object.fromEntries(
 																		fields.map((field) => [field, `{{trigger.body.${field}}}`]),
 																	),
