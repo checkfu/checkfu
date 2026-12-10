@@ -30,7 +30,7 @@ describe("Audit model Z3 formal verification", () => {
 				const report = yield* Verify.model(Audit, {
 					apis: [AuditDomainApi],
 					story,
-					instances: 1,
+					instances: 2,
 					depth: 3,
 					walks: { count: 40 },
 					lock: "./Audit.verify.lock.json",
