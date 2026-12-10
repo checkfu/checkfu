@@ -28,6 +28,65 @@ const previewOpenApi = (input: JsonObject) =>
 	)
 
 it.skipIf(!required && !chrome)(
+	"shows an invalid rendered HTTP destination without starting a run",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const { id } = await client.automations.create({
+							name: "Review a destination",
+							start: "request",
+							nodes: {
+								request: {
+									type: "http",
+									method: "GET",
+									url: "{{trigger.body.destination}}",
+									then: { out: null, error: null },
+								},
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ destination: "http://example.com" }),
+								)
+								await click("Preview selected step")
+								await text("Use a public HTTPS URL without embedded credentials.")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ destination: "https://example.com" }),
+								)
+								await click("Preview selected step")
+								await text("Would send HTTP request")
+							}),
+						)
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"shows which For each item has invalid OpenAPI arguments without starting a run",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {

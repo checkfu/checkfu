@@ -2456,6 +2456,55 @@ it(
 						verdict: "waiting",
 						steps: [{ type: "http", exit: null }],
 					})
+					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject) =>
+						call(apiFetch, "POST", "/v1/automations/test", {
+							...workflow,
+							trigger: { body },
+							step: { node: "request" },
+						})
+					const nonHttps = "http://example.com/public"
+					expect((yield* previewStep(graph, { url: nonHttps })).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_url_refused" },
+						steps: [{ node: "request", type: "http", exit: "error" }],
+					})
+					const { then, ...request } = graph.nodes.request
+					const iteration = {
+						...graph,
+						nodes: {
+							...graph.nodes,
+							request: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: { ...request, url: "{{trigger.item.url}}" },
+								then,
+							},
+						},
+					} satisfies AutomationGraph
+					expect(
+						(yield* previewStep(iteration, { items: [{ url }, { url: nonHttps }] })).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: {
+							type: "http_url_refused",
+							message: "Item 2: Use a public HTTPS URL without embedded credentials.",
+						},
+						steps: [{ node: "request", type: "each", exit: "error" }],
+					})
+					const posting = {
+						...graph,
+						nodes: {
+							...graph.nodes,
+							request: {
+								...graph.nodes.request,
+								method: "POST",
+								body: "{{trigger.body.chunk}}{{trigger.body.chunk}}",
+							},
+						},
+					} satisfies AutomationGraph
+					expect(
+						(yield* previewStep(posting, { url, chunk: "x".repeat(33_000) })).body,
+					).toMatchObject({ verdict: "failed", error: { type: "http_input_too_large" } })
 					expect(requested).toEqual([])
 					const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 						name: "External check",

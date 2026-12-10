@@ -257,6 +257,7 @@ import {
 	CloudflareDecisionGateway,
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
+import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
@@ -1004,7 +1005,12 @@ const testAutomation = Effect.fnUntraced(function* (
 					}),
 		step === undefined
 			? undefined
-			: { node: step.node, inputs, checkTool: checkAutomationOpenApiArguments },
+			: {
+					node: step.node,
+					inputs,
+					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
+					checkTool: checkAutomationOpenApiArguments,
+				},
 	)
 	if (outcome.kind === "failed") {
 		return {

@@ -1670,6 +1670,7 @@ const unavailableAction = {
 interface RenderedAutomationAction<R> {
 	readonly summary: Json
 	readonly preview?: Omit<AutomationToolPreview, "node">
+	readonly httpRequest?: RenderedAutomationHttp
 	readonly toolRequest?: WorkflowToolRequest
 	readonly execute: Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> | undefined
 }
@@ -1712,6 +1713,7 @@ const renderAction = <R>(
 		}
 		return {
 			summary,
+			httpRequest: request,
 			execute: effects?.http(id, request),
 		}
 	}
@@ -2113,12 +2115,26 @@ export const walkGraph = <R>(
 	inherited?: {
 		readonly node?: string
 		readonly inputs: ReadonlyArray<AutomationRunStep>
+		readonly checkHttp?: (request: RenderedAutomationHttp) => Effect.Effect<void, JudgmentFailure>
 		readonly checkTool?: (request: WorkflowToolRequest) => Effect.Effect<void, JudgmentFailure>
 	},
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
 		const previewNode = inherited?.node
+		const checkHttp = previewNode === undefined ? undefined : inherited?.checkHttp
 		const checkTool = previewNode === undefined ? undefined : inherited?.checkTool
+		const checkAction = ({
+			httpRequest,
+			toolRequest,
+		}: Pick<RenderedAutomationAction<R>, "httpRequest" | "toolRequest">) => {
+			if (checkHttp !== undefined && httpRequest !== undefined) {
+				return { type: "http" as const, effect: checkHttp(httpRequest) }
+			}
+			if (checkTool !== undefined && toolRequest?.target.type === "openapi") {
+				return { type: "tool" as const, effect: checkTool(toolRequest) }
+			}
+			return undefined
+		}
 		const effects = previewNode === undefined ? liveEffects : undefined
 		const sharedStepBudget =
 			inherited !== undefined ||
@@ -2173,7 +2189,7 @@ export const walkGraph = <R>(
 				: append({ ...step, ...trace, stored_output }, output)
 		const failPreview = (
 			id: string,
-			type: "each" | "tool",
+			type: "each" | "http" | "tool",
 			failure: JudgmentFailure,
 			preview?: Omit<AutomationToolPreview, "node">,
 		) =>
@@ -2507,9 +2523,8 @@ export const walkGraph = <R>(
 				} else if (effects === undefined && items.length > 0) {
 					const action = node.do
 					if (
-						checkTool !== undefined &&
-						action.type === "tool" &&
-						action.target.type === "openapi"
+						(checkHttp !== undefined && action.type === "http") ||
+						(checkTool !== undefined && action.type === "tool" && action.target.type === "openapi")
 					) {
 						const checked = yield* Effect.result(
 							Effect.forEach(
@@ -2523,11 +2538,7 @@ export const walkGraph = <R>(
 										undefined,
 										graph.connections,
 									)
-									return (
-										rendered.toolRequest === undefined
-											? Effect.void
-											: checkTool(rendered.toolRequest)
-									).pipe(
+									return (checkAction(rendered)?.effect ?? Effect.void).pipe(
 										Effect.mapError((failure) => ({
 											...failure,
 											message: `Item ${index + 1}: ${failure.message}`,
@@ -2674,10 +2685,11 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
-				if (checkTool !== undefined && action.toolRequest?.target.type === "openapi") {
-					const checked = yield* Effect.result(checkTool(action.toolRequest))
+				const check = checkAction(action)
+				if (check !== undefined) {
+					const checked = yield* Effect.result(check.effect)
 					if (Result.isFailure(checked)) {
-						return yield* failPreview(id, "tool", checked.failure, action.preview)
+						return yield* failPreview(id, check.type, checked.failure, action.preview)
 					}
 				}
 				if (previewNode !== undefined && node.guard !== undefined) {
