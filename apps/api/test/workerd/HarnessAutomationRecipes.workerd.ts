@@ -1,5 +1,7 @@
 import { once } from "node:events"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
+import { join } from "node:path"
 import { text } from "node:stream/consumers"
 import { Checkfu } from "@checkfu/sdk"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
@@ -10,10 +12,12 @@ import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { Data, Predicate, Redacted, Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { stringify } from "yaml"
 import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
 import { MCP_PATH } from "../../../mcp/src/Server.ts"
 import mcp from "../../../mcp/src/Worker.ts"
 import { recordExpectedAutomationHarnessFailure } from "./AutomationHarnessEvidence.ts"
+import { installCodingClients } from "./CodingClients.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { productModels, workflowChildPrompt, workflowChildReply } from "./HarnessProductJourney.ts"
@@ -160,9 +164,12 @@ let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let connection: Awaited<ReturnType<typeof startConnectionFixture>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 let root: Checkfu
+let installedCli: Awaited<ReturnType<typeof installCodingClients>> | undefined
 
 const decodeCreated = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationResource))
-const decodeQueued = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))
+const queuedJson = Schema.toCodecJson(AutomationRunQueued)
+const decodeQueued = Schema.decodeUnknownSync(queuedJson)
+const decodeCliQueued = Schema.decodeUnknownSync(Schema.fromJsonString(queuedJson))
 
 const apiFetch: typeof globalThis.fetch = (input, init) => {
 	const request = new Request(input, init)
@@ -170,13 +177,21 @@ const apiFetch: typeof globalThis.fetch = (input, init) => {
 	return fetch(new Request(worker.baseUrl + pathname + search, request))
 }
 
-const connectRecipes = async (workspace: string) => {
+const recipeWorkspaceKey = async (workspace: string, client: "MCP" | "CLI") => {
 	const workspace_id = WorkspaceId.make(workspace)
-	const credential = await root.apiKeys.create({ name: "Workflow recipe MCP client", workspace_id })
+	const credential = await root.apiKeys.create({
+		name: `Workflow recipe ${client} client`,
+		workspace_id,
+	})
 	expect(credential.workspace_id).toBe(workspace)
 	if (credential.secret === undefined) {
 		throw new Error("The recipe workspace key was not returned.")
 	}
+	return credential.secret
+}
+
+const connectRecipes = async (workspace: string) => {
+	const secret = await recipeWorkspaceKey(workspace, "MCP")
 	const client = new Client(
 		{ name: "workflow-recipe-client", version: "1.0.0" },
 		{
@@ -186,7 +201,7 @@ const connectRecipes = async (workspace: string) => {
 
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(MCP_PATH, "https://mcp.test"), {
-			requestInit: { headers: { authorization: `Bearer ${credential.secret}` } },
+			requestInit: { headers: { authorization: `Bearer ${secret}` } },
 			fetch: (input, init) => mcp.fetch(new Request(input, init), { API: { fetch: apiFetch } }),
 		}),
 	)
@@ -211,6 +226,56 @@ const connectRecipes = async (workspace: string) => {
 					idempotency_key: crypto.randomUUID(),
 				},
 			}).then(decodeQueued),
+	}
+}
+
+const decodeAppliedRecipe = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Tuple([Schema.Struct({ action: Schema.Literal("create"), id: Schema.String })]),
+	),
+)
+
+const connectCliRecipes = async (workspace: string, signal: AbortSignal) => {
+	const secret = await recipeWorkspaceKey(workspace, "CLI")
+	const installed = (installedCli ??= await installCodingClients())
+	const cwd = await mkdtemp(join(installed.root, "automation-recipe-"))
+	const run = async (args: ReadonlyArray<string>) => {
+		const child = installed.startCli(
+			["--base-url", worker.baseUrl, "--format", "json", ...args],
+			{ CHECKFU_API_KEY: secret },
+			{ cwd, signal },
+		)
+		const [completion, stdout, stderr] = await Promise.all([
+			once(child, "close"),
+			text(child.stdout),
+			text(child.stderr),
+		])
+		const code: unknown = completion[0]
+		expect(code, stderr).toBe(0)
+		return stdout
+	}
+	return {
+		close: () => rm(cwd, { recursive: true, force: true }),
+		create: async (body: CreateAutomationBody) => {
+			await writeFile(join(cwd, "recipe.yaml"), stringify({ type: "automation", ...body }))
+			const [created] = decodeAppliedRecipe(await run(["apply", "./recipe.yaml", "--yes"]))
+			return created
+		},
+		run: async (id: string, body?: { readonly input: unknown }) => {
+			const args = [
+				"automations",
+				body === undefined ? "run" : "run-with-input",
+				"--automation-id",
+				id,
+				"--idempotency-key",
+				crypto.randomUUID(),
+				...(body === undefined ? [] : ["--input", JSON.stringify(body.input)]),
+			]
+			const read = async () => decodeCliQueued(await run(args))
+			const firing = await read()
+			expect((await read()).id).toBe(firing.id)
+			return firing
+		},
 	}
 }
 
@@ -251,6 +316,7 @@ afterAll(async () => {
 			providers?.custom.close(),
 			github?.close(),
 			connection?.close(),
+			installedCli?.close(),
 		])
 	}
 }, 120_000)
@@ -527,9 +593,17 @@ const agentRecipes = [
 ] as const
 type AgentRecipe = (typeof agentRecipes)[number]
 
-const recipeTest = async (harness: AgentHarness, recipe: AgentRecipe) => {
+const recipeTest = async (
+	harness: AgentHarness,
+	recipe: AgentRecipe,
+	connect: (workspace: string) => Promise<{
+		readonly create: (body: CreateAutomationBody) => Promise<{ readonly id: string }>
+		readonly run: (id: string, body?: { readonly input: unknown }) => Promise<AutomationRunQueued>
+		readonly close: () => Promise<void>
+	}> = connectRecipes,
+) => {
 	const workspace = await root.workspaces.create({ name: `${recipe} recipe for ${harness}` })
-	const recipes = await connectRecipes(workspace.id)
+	const recipes = await connect(workspace.id)
 	const sdk = root.withOptions({ workspace: workspace.id })
 	try {
 		const [agent, environment, toolAccess, decisionKey, sourceAgent, memory] = await Promise.all([
@@ -799,3 +873,10 @@ for (const recipe of agentRecipes) {
 		},
 	)
 }
+
+it.for(agentRecipes)(
+	"applies and runs %s through the installed CLI with Pi",
+	options,
+	(recipe, { signal }) =>
+		recipeTest("pi", recipe, (workspace) => connectCliRecipes(workspace, signal)),
+)
