@@ -17,6 +17,7 @@ import {
 	workflowArgumentFields,
 	workflowArgumentTypes,
 	workflowSampleArgument,
+	workflowSamplePath,
 } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
@@ -91,11 +92,15 @@ function mcpArgumentMappings<M>(
 	busy: boolean,
 	update: (draft: McpDraft) => M,
 ) {
-	const properties = Object.entries(draft.argumentFields ?? {})
-	if (properties.length === 0) {
+	const sourceFields = Object.entries(draft.argumentFields ?? {})
+	const properties =
+		samples.length === 0
+			? sourceFields.filter(([name]) => workflowSamplePath(schemaChild(args, name)) !== undefined)
+			: sourceFields
+	if (sourceFields.length === 0) {
 		return null
 	}
-	if (samples.length === 0) {
+	if (properties.length === 0) {
 		return h.p
 			.attrs(sx(ui.controlHint))
 			.children("Load a sample delivery or earlier step output in Try it to map fields.")
