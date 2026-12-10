@@ -1,6 +1,5 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
-import { Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import type { Schema } from "effect"
@@ -8,9 +7,8 @@ import type { Html } from "effect/ui/html"
 
 import {
 	workflowArgumentFields,
+	workflowArgumentInput,
 	workflowArgumentTypes,
-	workflowSampleArgument,
-	workflowSamplePath,
 	setArgument,
 } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
@@ -99,53 +97,6 @@ const operationFields = (
 		: [...parameters, ...names.map((name) => ({ group: "body", name }))]
 }
 
-function workflowOpenApiLiteral<M>(
-	h: Html.H<M>,
-	id: string,
-	label: string,
-	type: "string" | "number" | "integer" | "boolean",
-	current: Schema.Json | undefined,
-	mapped: boolean,
-	busy: boolean,
-	edit: (value: QueryScalar | undefined) => M,
-) {
-	const placeholder = mapped ? "Mapped from a sample" : ""
-	if (type === "boolean") {
-		return Field(h, { id, label }, (attrs) => [
-			Select(h)
-				.attrs(attrs)
-				.value(typeof current === "boolean" ? String(current) : "")
-				.disabled(busy)
-				.on("change", ({ value }) => edit(value === "" ? undefined : value === "true"))
-				.children(
-					h.option.attr("value", "").children(mapped ? placeholder : "Choose a value"),
-					h.option.attr("value", "true").children("True"),
-					h.option.attr("value", "false").children("False"),
-				),
-		])
-	}
-	const text = type === "string"
-	const visible = !mapped && (text ? typeof current === "string" : typeof current === "number")
-	return Field(h, { id, label }, (attrs) => [
-		Input(h)
-			.attrs({
-				...attrs,
-				type: text ? "text" : "number",
-				...(text ? {} : { step: type === "integer" ? "1" : "any" }),
-				placeholder,
-			})
-			.value(visible ? String(current) : "")
-			.disabled(busy)
-			.on("input", ({ value }) => {
-				if (value === "" || text) {
-					return edit(value === "" ? undefined : value)
-				}
-				const number = Number(value)
-				return Number.isFinite(number) ? edit(number) : undefined
-			}),
-	])
-}
-
 export function workflowOpenApiArguments<M>(
 	h: Html.H<M>,
 	{
@@ -193,44 +144,25 @@ export function workflowOpenApiArguments<M>(
 			return null
 		}
 		const current = name === undefined ? existing : schemaChild(members, name)
-		const mapped = workflowSamplePath(current) !== undefined
 		const groupSchema = schemaChild(inputGroups, group)
 		const inputSchema =
 			name === undefined ? groupSchema : schemaChild(schemaChild(groupSchema, "properties"), name)
 		const types = workflowArgumentTypes(inputSchema)
-		const type = types.length === 1 ? types[0] : undefined
 		const path = name === undefined ? group : `${group}-${encodeURIComponent(name.toWellFormed())}`
 		const label = name === undefined ? "Request body" : `${name} (${group})`
 		const update = (value: QueryScalar | undefined) =>
 			edit(setArgument(args, group, name === undefined ? value : setArgument(members, name, value)))
-		const literal =
-			type === "string" || type === "integer" || type === "number" || type === "boolean"
-				? workflowOpenApiLiteral(
-						h,
-						`${field}-value-${path}`,
-						label,
-						type,
-						current,
-						mapped,
-						busy,
-						update,
-					)
-				: null
-		const mapping =
-			samples.length === 0 && !mapped
-				? null
-				: workflowSampleArgument(h, {
-						id: `${field}-map-${path}`,
-						label: name === undefined ? "Map request body" : `Map ${label}`,
-						current,
-						samples,
-						argumentTypes: types,
-						busy,
-						edit: update,
-					})
-		return literal === null && mapping === null
-			? null
-			: workflowArgumentFields(h, [literal, mapping]).key(path)
+		return workflowArgumentInput(h, {
+			field,
+			path,
+			label,
+			...(name === undefined ? { mappingLabel: "Map request body" } : {}),
+			current,
+			samples,
+			types,
+			busy,
+			edit: update,
+		})
 	})
 	if (samples.length === 0 && fields.every((field) => field === null)) {
 		const hint = h.p
