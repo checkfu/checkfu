@@ -62,6 +62,34 @@ describe("a machine request sent with a vault credential", () => {
 		expect(sent[0]?.headers.get("authorization")).toBe(`Basic ${btoa(`${TOKEN}:X`)}`)
 	})
 
+	it("scrubs the decoded components of a pre-encoded Basic authorization credential", async () => {
+		const account = "fixture-identifier"
+		const password = "fixture-private:password"
+		const token = btoa(`${account}:${password}`)
+		const authorization = `Basic ${token}`
+		const { sent, fetch } = recording(() =>
+			Response.json(
+				{ account, password, authorization },
+				{
+					headers: { "x-echoed-identity": account },
+				},
+			),
+		)
+		const auth: CredentialAuth = {
+			...basicAuth,
+			send: { type: "header", name: "Authorization", value: "Basic {token}" },
+		}
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth, token } }), fetch)
+		const response = await run(asked("https://acme.example.com/api/tickets"))
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.headers.get("authorization")).toBe(authorization)
+		expect(response.headers.get("x-echoed-identity")).not.toContain(account)
+		const body = await response.text()
+		for (const secret of [account, password, token]) {
+			expect(body).not.toContain(secret)
+		}
+	})
+
 	it("attaches a scoped path credential only to the outbound request and scrubs an echoed path", async () => {
 		const pathToken = "12345:test_value"
 		const { sent, fetch } = recording(

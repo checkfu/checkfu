@@ -24,6 +24,10 @@ const CatalogChannelSetup = Component.lazy("CatalogChannelSetup", () =>
 	import("./CatalogChannelSetup.ts").then(({ CatalogChannelSetup }) => CatalogChannelSetup),
 )
 
+const CatalogApiKey = Component.lazy("CatalogApiKey", () =>
+	import("./CatalogApiKey.ts").then(({ CatalogApiKey }) => CatalogApiKey),
+)
+
 const IndexedMcpCatalog =
 	import.meta.env.VITE_CHECKFU_INDEXED_MCP === "true"
 		? Component.lazy("IndexedMcpCatalog", () =>
@@ -106,7 +110,7 @@ const Message = UiSchema.TaggedEnum({
 })
 
 function setupAction(
-	{ id, name, apiTools, configuredApiActions }: CatalogRow,
+	{ id, name, apiTools, configuredApiActions, standaloneApiCheck }: CatalogRow,
 	capability: CatalogRow["capabilities"][number],
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
@@ -140,6 +144,19 @@ function setupAction(
 			href: hrefWith("/agents/new", { api: id }),
 			label: "Add as tools",
 			accessibleName: `Add ${name} as tools`,
+		}
+	}
+	if (surface === "api" && standaloneApiCheck === true) {
+		return {
+			href: hrefWith("/integrations", {
+				view: "catalog",
+				category: filters.category,
+				q: filters.q,
+				setup: filters.setup,
+				credential: id,
+			}),
+			label: "Check API key",
+			accessibleName: `Check ${name} API key`,
 		}
 	}
 	if (surface === "inference" && isProvider(id)) {
@@ -211,6 +228,7 @@ export const IntegrationCatalog = Html.component({
 	props: Schema.Struct({
 		...IntegrationCatalogFilters.fields,
 		source: Schema.optionalKey(Schema.String),
+		credential: Schema.optionalKey(Schema.String),
 		channel: Schema.optionalKey(Schema.String),
 		channel_id: Schema.optionalKey(Schema.String),
 	}),
@@ -229,7 +247,34 @@ export const IntegrationCatalog = Html.component({
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h) => {
-			const { category, q: query = "", setup, source: mcp } = h.props
+			const { category, q: query = "", setup, source: mcp, credential } = h.props
+			const check =
+				credential === undefined
+					? undefined
+					: catalog.find((entry) => entry.id === credential && entry.standaloneApiCheck === true)
+			if (check !== undefined) {
+				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
+				return h.div.attrs(sx(styles.root)).children(
+					PageHeader(h, {
+						title: check.name,
+						breadcrumb: [
+							routeLink(h, back, Message.Navigate({ href: back })).children("Integration catalog"),
+						],
+					}),
+					CatalogApiKey(h, {
+						key: check.id,
+						props: { service: check.id },
+						fallback: (result) =>
+							h.p
+								.attr("role", result._tag === "Failure" ? "alert" : "status")
+								.children(
+									result._tag === "Failure"
+										? "Could not load credential setup."
+										: "Loading credential setup…",
+								),
+					}),
+				)
+			}
 			if (h.props.channel !== undefined) {
 				const { channel, channel_id } = h.props
 				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })

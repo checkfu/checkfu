@@ -1,5 +1,5 @@
 import { CatalogCredentialPreview } from "@checkfu/api/Connection/CatalogCredentialPreview"
-import { apiSetup } from "@checkfu/integrations/api"
+import { apiSetup, bodyCredentialCheckField } from "@checkfu/integrations/api"
 import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -144,7 +144,11 @@ export const CatalogApiKey = Html.component({
 		},
 		view: (h, model) => {
 			const setup = apiSetup(h.props.service)
-			if (setup === null || setup.credentials.length === 0) {
+			const credentials =
+				setup?.credentials.filter(
+					({ id }) => bodyCredentialCheckField(h.props.service, id) === null,
+				) ?? []
+			if (setup === null || credentials.length === 0) {
 				return h.div
 			}
 			if (model.result?._tag === "Saved") {
@@ -160,7 +164,8 @@ export const CatalogApiKey = Html.component({
 			const listing = valueOf(h.queries.vaults)
 			const vaults = listing?.items.filter(({ archived }) => !archived) ?? []
 			const vault = vaults.find(({ id }) => id === model.vault)?.id ?? vaults[0]?.id ?? ""
-			const selected = model.credential || setup.credentials[0]?.id || ""
+			const selected =
+				credentials.find(({ id }) => id === model.credential)?.id ?? credentials[0]?.id ?? ""
 			return h.form
 				.attrs({ "aria-labelledby": "catalog-api-key", ...sx(styles.toolCard) })
 				.on("submit", ({ fields }) =>
@@ -202,7 +207,7 @@ export const CatalogApiKey = Html.component({
 										"Create a vault",
 									)
 								: null,
-							setup.credentials.length === 1
+							credentials.length === 1
 								? null
 								: Field(
 										h,
@@ -213,7 +218,7 @@ export const CatalogApiKey = Html.component({
 												.value(selected)
 												.on("change", ({ value }) => Message.Credential({ value }))
 												.children(
-													setup.credentials.map(({ id, label }) =>
+													credentials.map(({ id, label }) =>
 														h.option.key(id).attr("value", id).children(label),
 													),
 												),
@@ -237,7 +242,7 @@ export const CatalogApiKey = Html.component({
 							),
 							SecretField(h, {
 								id: "catalog-api-token",
-								label: "Token",
+								label: credentials.length === 1 ? (credentials[0]?.label ?? "Token") : "Token",
 								change: (filled) => Message.TokenEdit({ filled }),
 							}),
 							model.result?._tag === "Failed" ? Callout(h, "error", [model.result.message]) : null,

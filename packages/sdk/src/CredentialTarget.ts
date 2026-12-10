@@ -216,12 +216,38 @@ export const sendAddress = (send: CredentialSend, token: string, url: string): s
 	return target.href
 }
 
+const decodedBasicSecrets = (header: string): ReadonlyArray<string> => {
+	const encoded = /^Basic +([^ ]+)$/iu.exec(header.trim())?.[1]
+	if (encoded === undefined) {
+		return []
+	}
+	try {
+		const bytes = atob(encoded)
+		const utf8 = new TextDecoder().decode(Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)))
+		return [
+			...new Set(
+				[bytes, utf8].flatMap((pair) => {
+					const colon = pair.indexOf(":")
+					return colon === -1
+						? []
+						: [pair, pair.slice(0, colon), pair.slice(colon + 1)].filter((value) => value !== "")
+				}),
+			),
+		]
+	} catch {
+		return []
+	}
+}
+
 export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<string> => {
 	if (send.type === "path_prefix") {
 		return [token, filled(send.prefix, token)]
 	}
 	if (send.type === "header") {
-		return [token, filled(send.value, token)]
+		const value = filled(send.value, token)
+		return send.name.toLowerCase() === "authorization"
+			? [token, value, ...decodedBasicSecrets(value)]
+			: [token, value]
 	}
 	const pair = `${filled(send.username, token)}:${filled(send.password, token)}`
 	return [token, pair, btoa(pair), `Basic ${btoa(pair)}`]
