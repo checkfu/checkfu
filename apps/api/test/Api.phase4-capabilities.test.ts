@@ -12,6 +12,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Headers from "effect/http/Headers"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
@@ -192,14 +193,57 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						cost_micro_usd: 1200,
 						occurred_at_ms: nowMs,
 					})
-					yield* recordSpendAgainstWorkspaceBudgets({
+					const settledSpend = {
+						requestId: "mreq_1",
+						budgetAccounting: "request-keyed" as const,
 						workspaceId: wsA,
 						agentId: agentAId,
 						sessionId: sessAId,
 						totalTokens: 150,
 						costMicroUsd: 1200,
 						nowMs,
+					}
+					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: { spent_units: 1200 },
 					})
+
+					const previousMonth = DateTime.makeUnsafe(nowMs).pipe(
+						DateTime.startOf("month"),
+						DateTime.subtract({ months: 1 }),
+						DateTime.toEpochMillis,
+					)
+					yield* recordSpendAgainstWorkspaceBudgets({
+						requestId: "mreq_prior_period",
+						budgetAccounting: "request-keyed",
+						workspaceId: wsA,
+						agentId: agentAId,
+						sessionId: sessAId,
+						totalTokens: 150,
+						costMicroUsd: 900,
+						nowMs: previousMonth,
+					})
+					const budgetAfterLateSettlement = yield* call(
+						"GET",
+						`/v1/budgets/${budgetId}`,
+						undefined,
+						wsAHeaders,
+					)
+					expect(budgetAfterLateSettlement.status).toBe(200)
+					expect(budgetAfterLateSettlement.body).toMatchObject({ spent_units: 1200 })
+
+					yield* recordSpendAgainstWorkspaceBudgets({
+						...settledSpend,
+						requestId: "mreq_unkeyed_before_upgrade",
+						budgetAccounting: undefined,
+					})
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({ status: 200, body: { spent_units: 1200 } })
 
 					// Hard limit reached -> now blocked!
 					expect(

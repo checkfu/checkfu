@@ -26,6 +26,17 @@ export const BudgetName = Schema.String.check(Schema.isMinLength(1), Schema.isMa
 export const BudgetPeriodKey = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))
 export const BudgetScopeResourceId = Schema.String.check(Schema.isMaxLength(128))
 
+// Budget writers use YYYY-MM or YYYY-MM-DD in UTC. Read the calendar digits
+// as YYYYMMDD, with zero for the day of a monthly period.
+const calendarPeriodOrder = (key: string): number => {
+	const text = key + "0000000000"
+	let order = 0
+	for (const index of [0, 1, 2, 3, 5, 6, 8, 9]) {
+		order = order * 10 + text.charCodeAt(index) - 48
+	}
+	return order
+}
+
 export class BudgetAlreadyExists extends Domain.Rejection(
 	"BudgetAlreadyExists",
 	{ budget_id: BudgetId },
@@ -355,6 +366,12 @@ export class WorkspaceBudget extends Domain.Aggregate("WorkspaceBudget", {
 			}
 			if (state.status === "archived") {
 				return yield* new BudgetArchived({ budget_id: cmd.budget_id })
+			}
+			if (
+				state.window_kind !== "lifetime" &&
+				calendarPeriodOrder(cmd.period_key) < calendarPeriodOrder(state.period_key)
+			) {
+				return []
 			}
 			const resetPeriod = state.window_kind !== "lifetime" && cmd.period_key !== state.period_key
 			return [

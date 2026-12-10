@@ -519,7 +519,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 						sessionState._tag !== "Uninitialized" &&
 						sessionState._tag !== "AdmissionFenced" &&
 						sessionState._tag !== "Deleted" &&
-						input.usage_known
+						reqState.status === "settled" &&
+						reqState.usage_known
 					) {
 						const sessionView = Option.getOrNull(
 							yield* Effect.flatMap(SessionView, (v) => v.get(Session.ref(input.session_id))).pipe(
@@ -528,11 +529,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 						)
 						const agentIdStr = sessionView?.agent_id ?? "unknown"
 						const inputTokens =
-							input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
-						const outputTokens = input.output_tokens
+							reqState.input_tokens +
+							reqState.cache_creation_input_tokens +
+							reqState.cache_read_input_tokens
+						const outputTokens = reqState.output_tokens
 						const totalTokens = inputTokens + outputTokens
-						const costMicroUsd = input.cost.micro_usd ?? 0
-						const nowMs = yield* Clock.currentTimeMillis
+						const costMicroUsd = reqState.cost_micro_usd ?? 0
+						const settledAtMs = reqState.settled_at
 						yield* usageStore
 							.record({
 								id: input.request_id,
@@ -544,16 +547,18 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 								output_tokens: outputTokens,
 								total_tokens: totalTokens,
 								cost_micro_usd: costMicroUsd,
-								occurred_at_ms: nowMs,
+								occurred_at_ms: settledAtMs,
 							})
 							.pipe(Effect.ignore)
 						yield* recordSpendAgainstWorkspaceBudgets({
+							requestId: input.request_id,
+							budgetAccounting: reqState.budget_accounting,
 							workspaceId: sessionState.workspace_id,
 							agentId: agentIdStr,
 							sessionId: input.session_id,
 							totalTokens,
 							costMicroUsd,
-							nowMs,
+							nowMs: settledAtMs,
 						})
 					}
 					return { ok: true as const }

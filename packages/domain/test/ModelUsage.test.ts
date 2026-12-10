@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { Agent } from "../src/Agent/Agent.aggregate.ts"
 import { AgentId } from "../src/Agent/Agent.id.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
@@ -28,7 +29,11 @@ import { messageContent, SendUserMessage } from "../src/Session/SendUserMessage.
 import { SendUserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
 import { MarkSessionModelSpendBlocked } from "../src/Session/MarkSessionModelSpendBlocked.command.ts"
 import { UpdateSession } from "../src/Session/UpdateSession.command.ts"
-import { ModelRequest } from "../src/Usage/ModelRequest.aggregate.ts"
+import {
+	ModelRequest,
+	ModelRequestSettled,
+	ModelRequestState,
+} from "../src/Usage/ModelRequest.aggregate.ts"
 import { BeginModelUsage, SettleModelUsage } from "../src/Usage/RecordModelUsage.command.ts"
 import {
 	BeginModelUsageDecision,
@@ -36,6 +41,33 @@ import {
 } from "../src/Usage/RecordModelUsage.decision.ts"
 import { SessionUsage } from "../src/Usage/SessionUsage.aggregate.ts"
 import { emptyTokenCounts } from "../src/Usage/UsageTypes.ts"
+
+it("leaves the budget protocol absent on retained v0.0.3 events and snapshots", () => {
+	const usage = {
+		usage_known: true,
+		...emptyTokenCounts,
+		cost_micro_usd: 42,
+		cost_source: "provider_reported",
+	}
+	const event = Schema.decodeUnknownSync(ModelRequestSettled)({
+		_tag: "model_request.settled",
+		...usage,
+	})
+	expect(event.budget_accounting).toBeUndefined()
+	const snapshot = Schema.decodeUnknownSync(ModelRequestState)({
+		...usage,
+		status: "settled",
+		session_id: "sess_usage_owner",
+		sequence: 1,
+		turn: 1,
+		started_at: 1000,
+		settled_at: 2000,
+		provider: "test",
+		model: "model",
+		pricing_json: "{}",
+	})
+	expect(snapshot.budget_accounting).toBeUndefined()
+})
 
 // Use the production admissions and accounting writers. The turn harness is
 // outside this check, so its policies do not consume the running turn.
@@ -197,7 +229,10 @@ it.effect(
 					cost: { type: "provider_reported", micro_usd: 999 },
 				}),
 			)
-			expect((yield* requests.get(first.request_id)).cost_micro_usd).toBe(42)
+			expect(yield* requests.get(first.request_id)).toMatchObject({
+				cost_micro_usd: 42,
+				budget_accounting: "request-keyed",
+			})
 			expect(yield* usage.get(owner)).toMatchObject({
 				requests_started: 2,
 				requests_settled: 1,
@@ -219,7 +254,10 @@ it.effect(
 				yield* settle.send(exact)
 				expect((yield* requests.get(request_id)).cost_micro_usd).toBe(123)
 			}
-			expect((yield* requests.get(first.request_id)).cost_micro_usd).toBe(42)
+			expect(yield* requests.get(first.request_id)).toMatchObject({
+				cost_micro_usd: 42,
+				budget_accounting: "request-keyed",
+			})
 			expect((yield* usage.get(owner)).known_cost_micro_usd).toBe(42 + 246)
 			const unreported = new BeginModelUsage({ ...initial, request_id: "request_unreported" })
 			yield* begin.send(unreported)

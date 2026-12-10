@@ -28,6 +28,7 @@ export class ModelRequestAdmissionClosed extends Domain.Event("model_request.adm
 
 export class ModelRequestSettled extends Domain.Event("model_request.settled", {
 	usage_known: Schema.Boolean,
+	budget_accounting: Schema.optionalKey(Schema.Literal("request-keyed")),
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
 	cost_source: Schema.Literals([
@@ -47,6 +48,7 @@ export const ModelRequestState = Schema.Struct({
 	model: Schema.String,
 	pricing_json: Schema.String,
 	usage_known: Schema.Boolean,
+	budget_accounting: Schema.optionalKey(Schema.Literal("request-keyed")),
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
 	cost_source: Schema.Literals([
@@ -167,6 +169,9 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 						...state,
 						status: "settled" as const,
 						usage_known: event.usage_known,
+						...(event.budget_accounting === undefined
+							? {}
+							: { budget_accounting: event.budget_accounting }),
 						input_tokens: event.input_tokens,
 						output_tokens: event.output_tokens,
 						cache_read_input_tokens: event.cache_read_input_tokens,

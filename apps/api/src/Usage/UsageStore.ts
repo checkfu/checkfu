@@ -460,6 +460,8 @@ export const isBlockedByWorkspaceBudget = (input: {
  * Records settled model usage against all active matching budgets in the workspace.
  */
 export const recordSpendAgainstWorkspaceBudgets = (input: {
+	readonly requestId: string
+	readonly budgetAccounting: "request-keyed" | undefined
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly sessionId: string
@@ -468,6 +470,10 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 	readonly nowMs: number
 }) =>
 	Effect.gen(function* () {
+		// Old settlement events cannot tell whether an unkeyed budget debit already ran.
+		if (input.budgetAccounting !== "request-keyed") {
+			return
+		}
 		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 		const budgets = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceBudget))
 		if (listing === undefined || budgets === undefined) {
@@ -508,6 +514,7 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 						period_key: budgetPeriodKey(state.window_kind, input.nowMs),
 						delta_units: delta,
 					}),
+					{ commandId: `settled-model-request:${input.requestId}` },
 				)
 				.pipe(Effect.ignore)
 		}
