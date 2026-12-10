@@ -1,6 +1,6 @@
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
-import { timeAgo } from "@checkfu/ui/format"
+import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -58,11 +58,13 @@ export const WorkspaceWorkflowRuns = Html.component({
 			More: ($) => $.loadMore("runs"),
 		},
 		view: (h) => {
-			const { status } = h.props
+			const { status, automation_id: automationId } = h.props
 			const result = valueOf(h.queries.runs)
 			const error = errorOf(h.queries.runs)
 			const link = (href: string) => Message.Navigate({ href })
-			const history = workspaceRunHistoryPath(status)
+			const history = workspaceRunHistoryPath(status, automationId)
+			const unfiltered = workspaceRunHistoryPath(status)
+			const workflowName = result?.items[0]?.automation_name
 			const labelFor = workspaceRunLabels(result?.items ?? [])
 			return h.div.children(
 				PageHeader(h, {
@@ -75,13 +77,29 @@ export const WorkspaceWorkflowRuns = Html.component({
 				}),
 				h.nav.attrs({ ...sx(styles.filters), "aria-label": "Filter workflow runs" }).children(
 					...filters.map(([label, filter]) => {
-						const href = workspaceRunHistoryPath(filter)
+						const href = workspaceRunHistoryPath(filter, automationId)
 						const active = filter === status
 						return actionLink(h, href, link(href), active ? "default" : "outline")
 							.attr("aria-current", active ? "page" : undefined)
 							.children(label)
 					}),
 				),
+				automationId === undefined
+					? null
+					: h.div
+							.attrs(sx(styles.filters))
+							.children(
+								Chip(
+									h,
+									workflowName === undefined
+										? `Workflow ${shortId(automationId)}`
+										: `${workflowName} (${shortId(automationId)})`,
+									"neutral",
+								),
+								actionLink(h, unfiltered, link(unfiltered), "outline").children(
+									"Clear workflow filter",
+								),
+							),
 				error === undefined ? null : Callout(h, "error", [error.message]),
 				result === undefined
 					? error === undefined
@@ -92,7 +110,10 @@ export const WorkspaceWorkflowRuns = Html.component({
 							stackOnSmall: true,
 							rows: result.items,
 							rowKey: ({ id }) => id,
-							empty: status === undefined ? "No workflow runs yet." : "No runs match this status.",
+							empty:
+								status === undefined && automationId === undefined
+									? "No workflow runs yet."
+									: "No runs match these filters.",
 							columns: [
 								{
 									key: "run",
@@ -102,9 +123,20 @@ export const WorkspaceWorkflowRuns = Html.component({
 										const href = hrefWith(automationRunPath(row.automation_id, row.run), {
 											from: history,
 										})
-										return routeLink(h, href, link(href))
-											.attrs(sx(ui.underlined, ui.medium))
-											.children(labelFor(row))
+										const workflow = workspaceRunHistoryPath(status, row.automation_id)
+										return h.div
+											.attrs(sx(styles.filters))
+											.children(
+												routeLink(h, href, link(href))
+													.attrs(sx(ui.underlined, ui.medium))
+													.children(labelFor(row)),
+												automationId === undefined
+													? routeLink(h, workflow, link(workflow))
+															.attrs(sx(ui.underlined, ui.muted))
+															.attr("aria-label", "Filter to this workflow")
+															.children("Filter to this workflow")
+													: null,
+											)
 									},
 								},
 								{

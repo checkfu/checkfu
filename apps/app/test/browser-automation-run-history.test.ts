@@ -24,7 +24,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome)
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
+				const { apiFetch, apiRequests } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
 						dangerouslyAllowBrowser: true,
@@ -40,7 +40,7 @@ it.skipIf(!required && !chrome)(
 							start: "send",
 							nodes: { send: { type: "end", result: "Report complete" } },
 						})
-						const review = await client.automations.create({
+						const reviewDefinition = {
 							name: "Review orders",
 							start: "review",
 							nodes: {
@@ -52,31 +52,40 @@ it.skipIf(!required && !chrome)(
 									then: { out: null, error: null },
 								},
 							},
-						})
+						} as const
+						const [review, competing] = await Promise.all([
+							client.automations.create(reviewDefinition),
+							client.automations.create(reviewDefinition),
+						])
 						const privateJob = await foreign.automations.create({
 							name: "Private operations",
 							start: "done",
 							nodes: { done: { type: "end" } },
 						})
-						const [completed, failed, privateRun] = await Promise.all([
+						const [completed, failed, competingRun, privateRun] = await Promise.all([
 							client.automations.run(report.id),
 							client.automations.runWithInput(review.id, {
+								input: { reference: "line one\nline two" },
+							}),
+							client.automations.runWithInput(competing.id, {
 								input: { reference: "line one\nline two" },
 							}),
 							foreign.automations.run(privateJob.id),
 						])
 						await until(async () => {
-							const [success, failure, isolated] = await Promise.all([
+							const [success, failure, competingFailure, isolated] = await Promise.all([
 								client.automationRuns.retrieve(completed.id),
 								client.automationRuns.retrieve(failed.id),
+								client.automationRuns.retrieve(competingRun.id),
 								foreign.automationRuns.retrieve(privateRun.id),
 							])
 							return (
 								success.status === "succeeded" &&
 								failure.status === "failed" &&
+								competingFailure.status === "failed" &&
 								isolated.status === "succeeded"
 							)
-						}, "the three workspace runs to finish")
+						}, "workspace runs to finish")
 						const failure = (await client.automationRuns.retrieve(failed.id)).error
 						assert.ok(failure)
 						await withDashboard(apiFetch, (origin) =>
@@ -87,29 +96,59 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await click("Workflow runs", "a")
 								await text("Send reports · Run #1")
-								await text("Review orders · Run #1")
+								await text("Review orders")
 								expect(
 									await browser.evaluate<boolean>(
 										"document.body.innerText.includes('Private operations')",
 									),
 								).toBe(false)
+								const targetRun = `/automations/${review.id}/runs/${failed.run}`
+								const otherRun = `/automations/${competing.id}/runs/${competingRun.run}`
+								const hasRun = (path: string) =>
+									browser.evaluate<boolean>(
+										`Array.from(document.querySelectorAll('table a')).some(link => new URL(link.href).pathname === ${JSON.stringify(path)})`,
+									)
+								expect(await hasRun(otherRun)).toBe(true)
+								await until(
+									() =>
+										browser.evaluate<boolean>(`[...document.querySelectorAll('tr')].some(row => {
+									if (![...row.querySelectorAll('a')].some(link => new URL(link.href).pathname === ${JSON.stringify(targetRun)})) return false
+									const filter = row.querySelector('a[aria-label="Filter to this workflow"]')
+									if (!filter) return false
+									filter.click()
+									return true
+								})`),
+									"the workflow filter on the selected run",
+								)
+								await text("Clear workflow filter")
 								await click("Failed", "a")
 								await text("Review orders · Run #1")
-								const listPath = "/automations/runs?status=failed"
-								const runPath = `/automations/${review.id}/runs/${failed.run}?from=${encodeURIComponent(listPath)}`
-								expect(await link("Review orders · Run #1")).toBe(origin + runPath)
-								expect(
-									await browser.evaluate<boolean>(
-										"document.body.innerText.includes('Send reports')",
-									),
-								).toBe(false)
+								const listPath = `/automations/runs?status=failed&automation_id=${review.id}`
+								const path = `${targetRun}?from=${encodeURIComponent(listPath)}`
+								expect(await link("Review orders · Run #1")).toBe(origin + path)
+								expect(await hasRun(otherRun)).toBe(false)
 								await click("Review orders · Run #1", "a")
 								await text(failure.message)
 								await click("Workflow runs", "a")
 								await text("Review orders · Run #1")
 								expect(await browser.evaluate<string>("location.href")).toBe(origin + listPath)
+								await click("Clear workflow filter", "a")
+								await until(() => hasRun(otherRun), "the other failed workflow")
+								expect(await browser.evaluate<string>("location.href")).toBe(
+									origin + "/automations/runs?status=failed",
+								)
 							}),
 						)
+						expect(
+							apiRequests
+								.map(({ url }) => new URL(url))
+								.some(
+									({ pathname, searchParams }) =>
+										pathname === "/v1/automation_runs" &&
+										searchParams.get("status") === "failed" &&
+										searchParams.get("automation_id") === review.id,
+								),
+						).toBe(true)
 					} finally {
 						await client.close()
 					}

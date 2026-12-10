@@ -18,6 +18,7 @@ const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
 export const WorkspaceRunHistorySearch = Schema.Struct({
 	status: Schema.optionalKey(Schema.Literals(["failed", "waiting", "succeeded"])),
+	automation_id: optionalTextKey,
 })
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
