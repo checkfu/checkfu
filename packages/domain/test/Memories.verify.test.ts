@@ -62,7 +62,6 @@ describe("Memories Z3 formal verification", () => {
 					story,
 					instances: 1,
 					depth: 3,
-					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 50 },
 					lock: "./Memories.verify.lock.json",
 					require: { proved: PROVED },
