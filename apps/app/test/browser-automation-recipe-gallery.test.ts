@@ -12,6 +12,7 @@ import {
 	JudgmentNetworkInTest,
 	makeTestServer,
 	TEST_API_KEY,
+	WorkflowToolInTest,
 } from "../../mcp/test/helpers/McpHarness.ts"
 import { creationRecipeIds, creationRecipes } from "../src/pages/AutomationWorkflowRecipes.ts"
 import type { RecipeInputKey } from "../src/pages/AutomationWorkflowRecipes.ts"
@@ -21,6 +22,55 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+const ready = [
+	{ id: 9, labels: ["ready"] },
+	{ id: 4, labels: [] },
+] as const
+const modelFreeRuns = new Map<
+	(typeof creationRecipeIds)[number],
+	{
+		readonly input: Schema.JsonObject
+		readonly result: string
+		readonly steps: ReadonlyArray<string>
+	}
+>([
+	[
+		"sync",
+		{
+			input: {
+				items: [
+					{ title: "Add filters", summary: "Filter the list." },
+					{ title: "Recover uploads", summary: "Retry an upload safely." },
+				],
+			},
+			result: "Synced changelog entries.",
+			steps: ["publish", "done"],
+		},
+	],
+	[
+		"select",
+		{
+			input: {
+				entries: [
+					{ ...ready[0], ready: true, note: "Do not copy this field." },
+					{ id: 5, labels: ["draft"], ready: false },
+					{ ...ready[1], ready: true },
+				],
+			},
+			result: JSON.stringify(ready),
+			steps: ["select", "map", "done"],
+		},
+	],
+	[
+		"combine",
+		{
+			input: { stock_status: "In stock", shipping_status: "Ships today" },
+			result: "In stock and Ships today",
+			steps: ["checks", "report"],
+		},
+	],
+])
 
 it.skipIf(!required && !chrome)(
 	"creates an idle Session workflow from the recipe gallery",
@@ -81,7 +131,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"publishes all eight Dashboard recipes with the same workflow definitions as the YAML guide",
+	"publishes all eight Dashboard recipes and runs the model-free guide cases",
 	{ timeout: 150_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -97,9 +147,17 @@ it.skipIf(!required && !chrome)(
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
+					const calls: Array<Schema.JsonObject> = []
 					const { apiFetch } = yield* makeTestServer.pipe(
 						Effect.provideService(IsSupportedAgentModel, () => true),
 						Effect.provideService(JudgmentNetworkInTest, async () => Response.error()),
+						Effect.provideService(WorkflowToolInTest, {
+							call: ({ request }) =>
+								Effect.sync(() => {
+									calls.push(request.arguments)
+									return { output: null }
+								}),
+						}),
 					)
 					yield* Effect.promise(async () => {
 						const sdk = new Checkfu({
@@ -197,6 +255,29 @@ it.skipIf(!required && !chrome)(
 												),
 											`the published ${name} detail`,
 										)
+										const example = modelFreeRuns.get(id)
+										if (example !== undefined) {
+											await click("Run with input")
+											await fill("#automation-run-json", JSON.stringify(example.input))
+											await click("Start run")
+											const completed = await until(async () => {
+												const { data } = await sdk.automations.runs.list(automation.id)
+												return data.find(
+													({ status }) => status === "succeeded" || status === "failed",
+												)
+											}, `the ${name} run`)
+											expect(completed).toMatchObject({
+												status: "succeeded",
+												session_id: null,
+												result: example.result,
+											})
+											const run = await sdk.automationRuns.retrieve(completed.id)
+											expect(run.steps?.map(({ node }) => node)).toEqual(example.steps)
+											expect(
+												run.steps?.every(({ input_tokens }) => input_tokens === undefined),
+											).toBe(true)
+											await text(`Run #${completed.run} completed.`)
+										}
 										if (index + 1 < creationRecipeIds.length) {
 											await click("Automations", 'main nav[aria-label="Breadcrumb"] a')
 											await click("New automation", "a")
@@ -204,6 +285,13 @@ it.skipIf(!required && !chrome)(
 										}
 										await sdk.automations.archive(automation.id)
 									}
+									expect(calls).toHaveLength(2)
+									expect(calls).toEqual(
+										expect.arrayContaining([
+											{ title: "Add filters", body: "Filter the list." },
+											{ title: "Recover uploads", body: "Retry an upload safely." },
+										]),
+									)
 								}),
 							)
 						} finally {
