@@ -976,7 +976,7 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
-		"keeps typed transform output in R2 and feeds it to the next deterministic step",
+		"maps literal keys into typed R2 output and reads it in the next deterministic step",
 		{ timeout: 80_000, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const graph = {
@@ -987,14 +987,19 @@ describe("automation workflows through native Workers", () => {
 						items: "{{trigger.body.items}}",
 						operation: {
 							type: "map",
-							fields: { id: "{{trigger.item.id}}", text: "{{trigger.item.text}}" },
+							fields: {
+								id: "{{trigger#/item/record.id}}",
+								text: "{{trigger#/item/record~1text}}",
+							},
 						},
 						then: { out: "done", error: null },
 					},
-					done: { type: "end", result: "Item {{nodes.map.output.0.id}}" },
+					done: { type: "end", result: "Item {{nodes#/map/output/0/id}}" },
 				},
 			} satisfies WorkflowGraph
-			const items = [{ id: 42, text: "x".repeat(8192) }]
+			const text = "x".repeat(8192)
+			const items = [{ "record.id": 42, "record/text": text }]
+			const output = [{ id: 42, text }]
 			expect(
 				await apiJson("/v1/automations/test", {
 					method: "POST",
@@ -1006,7 +1011,7 @@ describe("automation workflows through native Workers", () => {
 				body: {
 					verdict: "completed",
 					result: "Item 42",
-					steps: [{ output: items }, { node: "done" }],
+					steps: [{ output }, { node: "done" }],
 				},
 			})
 			const id = await createWorkflow({ name: "Prepare typed items", ...graph }, signal)
@@ -1035,7 +1040,7 @@ describe("automation workflows through native Workers", () => {
 								node: "map",
 								type: "transform",
 								exit: "out",
-								stored_output: { sha256: sha256Hex(JSON.stringify(items)) },
+								stored_output: { sha256: sha256Hex(JSON.stringify(output)) },
 							},
 							{ node: "done" },
 						],
@@ -1043,7 +1048,7 @@ describe("automation workflows through native Workers", () => {
 				})
 			expect(await apiJson(`${path}/steps/1/output`, { signal })).toMatchObject({
 				status: 200,
-				body: { output: items },
+				body: { output },
 			})
 		},
 	)
