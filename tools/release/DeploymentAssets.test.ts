@@ -19,6 +19,7 @@ import { integrityOf } from "./Build.ts"
 import { writeDeploymentAssets } from "./DeploymentAssets.ts"
 import { verifySource } from "./VerifySource.ts"
 
+const defaultRelease = { tag: "v1.2.1", revision: "b".repeat(40) }
 const published = {
 	tag: "v1.2.2",
 	revision: "c".repeat(40),
@@ -26,7 +27,9 @@ const published = {
 }
 
 vi.mock("../../apps/cli/src/Deployment/Distribution.ts", () => ({
-	makeGithubDistribution: () => ({ release: () => Promise.resolve(published) }),
+	makeGithubDistribution: () => ({
+		release: (tag?: string) => Promise.resolve(tag === published.tag ? published : defaultRelease),
+	}),
 }))
 
 vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
@@ -150,6 +153,7 @@ console.log(imageTag)
 			root,
 			directory,
 			tag: "v1.2.3",
+			upgradeFromTag: published.tag,
 			source: verifySource(root),
 			packages: [cli, sdk] as const,
 			requireOwner: () => {},
@@ -168,6 +172,9 @@ console.log(imageTag)
 		}
 		await expect(writeDeploymentAssets({ ...input, tag: "v1.2.3-rc.1" })).rejects.toThrow(
 			"Use a stable release tag",
+		)
+		await expect(writeDeploymentAssets({ ...input, upgradeFromTag: input.tag })).rejects.toThrow(
+			"Use a distinct stable predecessor tag.",
 		)
 		expect(await readdir(directory)).toEqual([])
 		await writeDeploymentAssets(input)

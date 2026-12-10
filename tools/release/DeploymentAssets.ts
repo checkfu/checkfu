@@ -76,12 +76,19 @@ export const writeDeploymentAssets = async (input: {
 	readonly root: string
 	readonly directory: string
 	readonly tag: string
+	readonly upgradeFromTag?: string | undefined
 	readonly source: Source
 	readonly packages: Awaited<ReturnType<typeof qualifiedPackages>>
 	readonly requireOwner: () => void
 }) => {
 	if (!RELEASE_TAG.test(input.tag)) {
 		throw new Error("Use a stable release tag such as v1.2.3.")
+	}
+	if (
+		input.upgradeFromTag !== undefined &&
+		(!RELEASE_TAG.test(input.upgradeFromTag) || input.upgradeFromTag === input.tag)
+	) {
+		throw new Error("Use a distinct stable predecessor tag.")
 	}
 	const { commit, fingerprint } = input.source
 	const assertSource = () => {
@@ -94,7 +101,7 @@ export const writeDeploymentAssets = async (input: {
 	const previous = await makeGithubDistribution(
 		fetch,
 		process.env["CHECKFU_RELEASE_READ_TOKEN"],
-	).release(undefined, AbortSignal.timeout(60_000))
+	).release(input.upgradeFromTag, AbortSignal.timeout(60_000))
 	const { archive, archivedLock, sandboxTag } = await prepareDeploymentTree(input.root, commit)
 	const sandboxDigest = await publishedSandboxDigest(sandboxTag)
 	assertSource()
