@@ -21,6 +21,11 @@ type WorkflowResource = AutomationResourceNode | AutomationResourceAction
 export const refuseWorkflowResource = (error_type: string, message: string) =>
 	WorkflowResourceRefused.make({ error_type, message, unrecoverable: false })
 
+export const workflowResourceUnavailable = refuseWorkflowResource(
+	"workflow_resource_unavailable",
+	"Choose an available resource in this workspace.",
+)
+
 export const workflowResourceId = (node: WorkflowResource): string | null => {
 	switch (node.type) {
 		case "memory":

@@ -272,6 +272,7 @@ import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegi
 import {
 	makeWorkflowResourceAccess,
 	workflowResourceId,
+	workflowResourceUnavailable,
 } from "../Workflow/WorkflowResourceAccess.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import type {
@@ -939,6 +940,7 @@ const testAutomation = Effect.fnUntraced(function* (
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
 	digest: Digest.Digest["Service"],
+	canUseWorkflowResource: Effect.Success<typeof makeWorkflowResourceAccess>,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
 	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
@@ -1014,16 +1016,20 @@ const testAutomation = Effect.fnUntraced(function* (
 					inputs,
 					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
 					checkTool: checkAutomationOpenApiArguments,
-					checkResource: (request) => {
-						switch (request.type) {
-							case "artifact":
-								return checkWorkflowArtifact(digest, request)
-							case "memory":
-								return checkWorkflowMemory(request)
-							default:
-								return checkWorkflowFileWrite(request)
-						}
-					},
+					checkResource: (request) =>
+						Effect.gen(function* () {
+							if (!(yield* canUseWorkflowResource(workspaceId, request))) {
+								return yield* Effect.fail(workflowResourceUnavailable)
+							}
+							switch (request.type) {
+								case "artifact":
+									return yield* checkWorkflowArtifact(digest, request)
+								case "memory":
+									return yield* checkWorkflowMemory(request)
+								default:
+									return yield* checkWorkflowFileWrite(request)
+							}
+						}),
 				},
 	)
 	if (outcome.kind === "failed") {
@@ -1275,10 +1281,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const sessionInputs = yield* makeSessionInputs
-		const checkWorkflowResources = workflowResourceValidation(
-			yield* makeWorkflowResourceAccess,
-			automations,
-		)
+		const canUseWorkflowResource = yield* makeWorkflowResourceAccess
+		const checkWorkflowResources = workflowResourceValidation(canUseWorkflowResource, automations)
 		const checkWorkflowCredentials = workflowCredentialValidation(
 			yield* makeWorkspaceCredentialCheck,
 		)
@@ -3443,6 +3447,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							checkWorkflowCredentials,
 							checkWorkflowResources,
 							digest,
+							canUseWorkflowResource,
 						)
 					}
 					const id = AutomationId.make(payload.automation_id)
@@ -3454,6 +3459,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						checkWorkflowCredentials,
 						checkWorkflowResources,
 						digest,
+						canUseWorkflowResource,
 						{
 							id: `preview/${yield* random.uuidV4()}`,
 							values: automationStateValues(state.values),

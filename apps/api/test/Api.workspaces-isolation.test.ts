@@ -156,6 +156,75 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 		},
 	)
 
+	it("checks the rendered workspace scope of each resource in selected Preview", async () => {
+		await makeWorld().run(({ call }) =>
+			Effect.gen(function* () {
+				const alpha = yield* call("POST", "/v1/workspaces", { name: "Alpha" })
+				const beta = yield* call("POST", "/v1/workspaces", { name: "Beta" })
+				expect(alpha.status).toBe(201)
+				expect(beta.status).toBe(201)
+				const headersA = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: decodeId(alpha.body).id }
+				const headersB = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: decodeId(beta.body).id }
+				const storeA = yield* call("POST", "/v1/memory_stores", { name: "Alpha notes" }, headersA)
+				const storeB = yield* call("POST", "/v1/memory_stores", { name: "Beta notes" }, headersB)
+				expect(storeA.status).toBe(201)
+				expect(storeB.status).toBe(201)
+				const own = decodeId(storeA.body).id
+				const foreign = decodeId(storeB.body).id
+				const unknown = own.slice(0, -1) + (own.endsWith("a") ? "b" : "a")
+				const preview = (second: string) =>
+					call(
+						"POST",
+						"/v1/automations/test",
+						{
+							start: "save",
+							nodes: {
+								save: {
+									type: "each",
+									items: "{{trigger.body.items}}",
+									do: {
+										type: "memory",
+										action: "write",
+										memory_store_id: "{{trigger.item.store}}",
+										path: "/notes.md",
+										content: "Preview contents",
+										precondition: { type: "absent" },
+									},
+									then: { out: "done", error: null },
+								},
+								done: { type: "end" },
+							},
+							step: { node: "save" },
+							trigger: { body: { items: [{ store: own }, { store: second }] } },
+						},
+						headersA,
+					)
+				expect(yield* preview(own)).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
+				})
+				const unavailable = yield* preview(foreign)
+				expect(unavailable).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						error: {
+							type: "workflow_resource_unavailable",
+							message: "Item 2: Choose an available resource in this workspace.",
+						},
+					},
+				})
+				expect(yield* preview(unknown)).toEqual(unavailable)
+				expect(
+					yield* call("GET", `/v1/memory_stores/${own}/memories`, undefined, headersA),
+				).toMatchObject({ status: 200, body: { data: [] } })
+				expect(
+					yield* call("GET", `/v1/memory_stores/${foreign}/memories`, undefined, headersB),
+				).toMatchObject({ status: 200, body: { data: [] } })
+			}),
+		)
+	})
+
 	it("ListingStore isolates workspace_id and merges out-of-order updates commutatively", async () => {
 		const store = makeListingStoreMemory()
 		const wsAlpha = WorkspaceId.make("ws_alpha")
