@@ -699,11 +699,13 @@ it.skipIf(!required && !chrome)(
 									expect(JSON.parse(samples)).toEqual({
 										read: { output: { status: 200, body: record } },
 									})
+									await fill("#workflow-done-result", "Paid:")
+									await choose("workflow-done-result-sample", "nodes.read.output.body.paid")
 									await click("Preview selected step")
 									await until(
 										() =>
 											browser.evaluate<boolean>(
-												`document.querySelector('section[aria-label="Preview result"]')?.textContent.includes('Order 42 is false') === true`,
+												`document.querySelector('section[aria-label="Preview result"]')?.textContent.includes('Paid: false') === true`,
 											),
 										"the result from the captured value",
 									)
@@ -818,6 +820,7 @@ it.skipIf(!required && !chrome)(
 								revision: 2,
 								run_count: 1,
 								nodes: {
+									done: { type: "end", result: "Paid: {{nodes.read.output.body.paid}}" },
 									http_1: { type: "http", body: "{{nodes.read.output.body}}" },
 									tool_1: {
 										type: "tool",
