@@ -293,9 +293,11 @@ An **HTTP request** can use a sample text field as the complete URL and any samp
 
 In **For each**, choose an array from a delivery or earlier step output under **Use a sample list**. HTTP, MCP and OpenAPI actions can map fields from the first sample item. The saved references read the current item when the action runs. **Preview selected step** checks the rendered HTTP requests and OpenAPI arguments for the planned items and identifies the first one it cannot use.
 
+Resource steps can map sample text into fields such as a File name, Memory path, or Session message. The field picker also works inside **For each**. Enter Artifact versions and Session limits directly.
+
 To keep a sample for your next editing session, choose **Load input from a run**, then **Pin this run's input**. Reopen the editor and choose **Load pinned input** to work with that delivery again. Each Automation can pin one delivery at a time. The pin reads the retained delivery and becomes unavailable when that delivery is deleted. Pinning leaves the published workflow revision as it is.
 
-After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step. Those values are available to **Preview selected step** and to the field pickers for OpenAPI operations and HTTP requests. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
+After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step. Those values are available to **Preview selected step** and to field pickers for MCP tools, OpenAPI operations, HTTP requests, and resource steps. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
 
 To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
 
