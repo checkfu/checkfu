@@ -12237,7 +12237,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_testAutomation",
 		title: "Test an automation graph",
 		description:
-			"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step, http_request shows the rendered method, URL, header names and body before Vault credentials are applied.",
+			"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item.",
 		method: "POST",
 		path: "/v1/automations/test",
 		readOnly: true,
@@ -12312,7 +12312,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									minimum: 1,
 									maximum: 9007199254740991,
 									description:
-										"One-based item to display for a For each step with an HTTP action. Preview still validates every item.",
+										"One-based item to display for a For each step with an HTTP or tool action. Preview still validates every item.",
 								},
 							},
 							required: ["node"],

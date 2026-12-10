@@ -2651,7 +2651,9 @@ const AutomationWorkflow = Html.component({
 			const lastPreviewStep = model.preview?.steps.at(-1)
 			const previewStep = lastPreviewStep?.type
 			const previewItem =
-				lastPreviewStep?.node === model.selected ? model.preview?.http_request?.item : undefined
+				lastPreviewStep?.node === model.selected
+					? (model.preview?.http_request?.item ?? model.preview?.action?.item)
+					: undefined
 			const previewNode =
 				lastPreviewStep === undefined ? undefined : graph.nodes[lastPreviewStep.node]
 			const previewAction =

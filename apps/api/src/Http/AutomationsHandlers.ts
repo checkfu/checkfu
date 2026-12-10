@@ -959,9 +959,13 @@ const testAutomation = Effect.fnUntraced(function* (
 		const selectedNode = nodes[step.node]
 		if (
 			step.item !== undefined &&
-			(selectedNode?.type !== "each" || selectedNode.do.type !== "http")
+			(selectedNode?.type !== "each" ||
+				(selectedNode.do.type !== "http" && selectedNode.do.type !== "tool"))
 		) {
-			return yield* reject(400, "Choose an item only for a For each step with an HTTP action.")
+			return yield* reject(
+				400,
+				"Choose an item only for a For each step with an HTTP or tool action.",
+			)
 		}
 		const samples = step.samples ?? {}
 		if (

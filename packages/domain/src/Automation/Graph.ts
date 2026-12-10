@@ -2695,11 +2695,33 @@ export const walkGraph = <R>(
 						}
 						httpRequest = checked.success[itemNumber - 1]
 					}
+					const index = itemNumber - 1
+					const item = items[index]
+					const toolPreview =
+						previewNode !== undefined && action.type === "tool" && item !== undefined
+							? renderAction(
+									`${activity}/${index}`,
+									action,
+									{ ...context(), item, index },
+									inputs,
+									undefined,
+									graph.connections,
+								).preview
+							: undefined
 					yield* append({ node: id, type: "each", exit: null })
 					return {
 						kind: "waiting",
 						steps,
 						...(httpRequest === undefined ? {} : { http_request: httpRequest }),
+						...(toolPreview === undefined
+							? {}
+							: {
+									action: {
+										...toolPreview,
+										node: id,
+										item: { number: itemNumber, count: items.length },
+									},
+								}),
 					} satisfies GraphOutcome
 				} else {
 					spent += items.length

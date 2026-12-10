@@ -1269,12 +1269,19 @@ it("validates saved MCP field types in a selected step without dispatching", () 
 					...graph,
 				})
 				expect(saved.status).toBe(201)
-				const preview = (definition: AutomationGraph, body: Schema.JsonObject, selected = true) =>
+				const preview = (
+					definition: AutomationGraph,
+					body: Schema.JsonObject,
+					selected = true,
+					item?: number,
+				) =>
 					call(apiFetch, "POST", "/v1/automations/test", {
 						...definition,
 						automation_id: saved.body.id,
 						trigger: { body },
-						...(selected ? { step: { node: "summarize" } } : {}),
+						...(selected
+							? { step: { node: "summarize", ...(item === undefined ? {} : { item }) } }
+							: {}),
 					})
 				const error = {
 					type: "tool_arguments_invalid",
@@ -1321,9 +1328,27 @@ it("validates saved MCP field types in a selected step without dispatching", () 
 						steps: [{ node: "summarize", type: "each", exit: "error", error: itemError }],
 					},
 				})
-				expect(yield* preview(batch, { items: [{ count: 4 }, { count: 7 }] })).toMatchObject({
+				const validItems = { items: [{ count: 4 }, { count: 7 }] }
+				expect(yield* preview(batch, validItems)).toMatchObject({
 					status: 200,
-					body: { verdict: "waiting", error: null },
+					body: {
+						verdict: "waiting",
+						error: null,
+						action: {
+							node: "summarize",
+							name: "summarize",
+							arguments: { count: 4 },
+							item: { number: 1, count: 2 },
+						},
+					},
+				})
+				expect(yield* preview(batch, validItems, true, 2)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "waiting",
+						error: null,
+						action: { arguments: { count: 7 }, item: { number: 2, count: 2 } },
+					},
 				})
 				expect(requests).toEqual([])
 				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)

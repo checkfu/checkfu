@@ -1,6 +1,9 @@
 import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
-import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
+import {
+	openApiEachPreviewGraph,
+	openApiPreviewGraph,
+} from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
@@ -743,7 +746,7 @@ describe("YAML projects", () => {
 			),
 		))
 
-	it("reports an invalid OpenAPI mapping from a YAML step Preview", async () => {
+	it("validates an OpenAPI mapping and shows a selected tool item from YAML", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -779,6 +782,18 @@ describe("YAML projects", () => {
 						verdict: "failed",
 						action: { node: "update", arguments: { path: { id: { number: 42 } } } },
 						error: { type: "tool_arguments_invalid" },
+					})
+					const selected = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							...openApiEachPreviewGraph(url, vaultId, credentialId),
+							trigger: { body: { items: [{ id: 41 }, { id: 42 }] } },
+							step: { node: "update", item: 2 },
+						}),
+					})
+					expect(selected.exitCode, selected.stderr).toBe(0)
+					expect(JSON.parse(selected.stdout)).toMatchObject({
+						verdict: "waiting",
+						action: { arguments: { path: { id: 42 } }, item: { number: 2, count: 2 } },
 					})
 				}),
 			),

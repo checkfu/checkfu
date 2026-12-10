@@ -1871,12 +1871,14 @@ export const AutomationToolNode = Schema.Struct({
 }).annotate({ identifier: "AutomationToolNode" })
 export type AutomationToolNode = typeof AutomationToolNode.Type
 
+const previewItem = Schema.optionalKey(Schema.Struct({ number: PositiveInt, count: PositiveInt }))
+
 export const AutomationHttpPreview = Schema.Struct({
 	method: AutomationHttpMethod,
 	url: Schema.String,
 	header_names: Schema.Array(Schema.String),
 	body: Schema.NullOr(Schema.String),
-	item: Schema.optionalKey(Schema.Struct({ number: PositiveInt, count: PositiveInt })),
+	item: previewItem,
 }).annotate({
 	identifier: "AutomationHttpPreview",
 	description:
@@ -1888,6 +1890,7 @@ export const AutomationToolPreview = Schema.Struct({
 	type: Schema.Literal("tool"),
 	node: AutomationNodeId,
 	name: Schema.String,
+	item: previewItem,
 	arguments: Schema.NullOr(Schema.JsonObject).annotate({
 		description: "Resolved tool arguments. Null when they exceed the tool input limit.",
 	}),

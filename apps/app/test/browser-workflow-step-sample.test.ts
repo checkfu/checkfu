@@ -390,6 +390,18 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Preview selected step")
 								await text("Would run an action for each item")
+								const toolArguments = () =>
+									browser.evaluate<string>(
+										`document.querySelector('[aria-label="Resolved tool arguments"]')?.textContent`,
+									)
+								await text("Item 1 of 2")
+								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 42 } })
+								await click("Next item")
+								await text("Item 2 of 2")
+								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 43 } })
+								await click("Previous item")
+								await text("Item 1 of 2")
+								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 42 } })
 								await click("Save workflow")
 							}),
 						)

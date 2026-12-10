@@ -175,7 +175,7 @@ export const AutomationStepPreview = Schema.Struct({
 	samples: Schema.optionalKey(AutomationStepSamples),
 	item: Schema.optionalKey(PositiveInt).annotate({
 		description:
-			"One-based item to display for a For each step with an HTTP action. Preview still validates every item.",
+			"One-based item to display for a For each step with an HTTP or tool action. Preview still validates every item.",
 	}),
 })
 

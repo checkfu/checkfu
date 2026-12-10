@@ -1,4 +1,7 @@
-import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
+import {
+	openApiEachPreviewGraph,
+	openApiPreviewGraph,
+} from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import { Checkfu, secret } from "@checkfu/sdk"
@@ -1043,6 +1046,22 @@ it.live(
 							arguments: { body: openApiPreview },
 						}),
 					).toEqual(invalid)
+					const batch = {
+						...openApiEachPreviewGraph(url, vault.id, credential.id),
+						trigger: { body: { items: [{ id: 41 }, { id: 42 }] } },
+						step: { node: "update", item: 2 },
+					} as const
+					const batchPreview = await owner.automations.test(batch)
+					expect(batchPreview).toMatchObject({
+						verdict: "waiting",
+						action: { arguments: { path: { id: 42 } }, item: { number: 2, count: 2 } },
+					})
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: batch },
+						}),
+					).toEqual(batchPreview)
 				} finally {
 					await client.close()
 					await owner.close()
