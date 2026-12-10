@@ -258,6 +258,7 @@ import {
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
+import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
 import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
@@ -1011,7 +1012,10 @@ const testAutomation = Effect.fnUntraced(function* (
 					inputs,
 					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
 					checkTool: checkAutomationOpenApiArguments,
-					checkResource: checkWorkflowFileWrite,
+					checkResource: (request) =>
+						request.type === "memory"
+							? checkWorkflowMemory(request)
+							: checkWorkflowFileWrite(request),
 				},
 	)
 	if (outcome.kind === "failed") {
