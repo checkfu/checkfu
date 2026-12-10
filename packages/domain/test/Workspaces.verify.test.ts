@@ -47,7 +47,7 @@ describe("Workspaces model Z3 formal verification", () => {
 				const report = yield* Verify.model(Workspaces, {
 					apis: [WorkspacesDomainApi],
 					story,
-					instances: 1,
+					instances: 2,
 					depth: 3,
 					walks: { count: 50 },
 					lock: "./Workspaces.verify.lock.json",
