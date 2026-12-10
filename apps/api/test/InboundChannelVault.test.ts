@@ -411,16 +411,27 @@ it.effect(
 			let replyStatus = 200
 			let replyHasReceipt = true
 			const sent: Array<string> = []
+			const replyKeys: Array<string | null> = []
+			let blocksReplyKey = false
 			const channel = makeInboundChannelVault({
-				hasCredential: (workspace, _, target) =>
+				hasCredential: (workspace, _, target, options) =>
 					Effect.succeed(
-						workspace === scope.workspaceId && (target === undefined || target === reply),
+						workspace === scope.workspaceId &&
+							(target === undefined || target === reply) &&
+							(!blocksReplyKey || options?.reservedHeader === undefined),
 					),
 				authorization: () => Effect.succeed(revision),
 				send: (_credential, request, _callId, held) =>
 					Effect.sync(() => {
 						expect(held).toBe(revision)
 						sent.push(request.url)
+						if (request.url === reply) {
+							replyKeys.push(
+								new Headers(request.headers?.map(([name, value]) => [name, value])).get(
+									"idempotency-key",
+								),
+							)
+						}
 						if (request.url === read && rotateAfterLookup) {
 							revision = "replacement"
 						}
@@ -475,6 +486,44 @@ it.effect(
 			replyHasReceipt = true
 			expect(yield* channel.reply(bound, source, address, "Hello", "denied", viewer)).toBe(false)
 			expect(sent.splice(0)).toEqual([read, reply])
+
+			const rules = source.reference.surfaces.channel
+			if (rules === undefined) {
+				throw new Error("Expected channel rules in the fixture.")
+			}
+			const keyed = defineService({
+				...source,
+				reference: {
+					...source.reference,
+					surfaces: {
+						...source.reference.surfaces,
+						channel: { ...rules, reply: { ...rules.reply, idempotency_key: true } },
+					},
+				},
+			})
+			replyStatus = 200
+			expect(yield* channel.checkShared(scope, keyed, target, "setup-keyed")).toEqual({
+				identity: viewer,
+				authorization: revision,
+			})
+			expect(sent.splice(0)).toEqual([read])
+			replyKeys.length = 0
+			const key = "reply-stable-fixture"
+			for (const attempt of ["attempt-1", "attempt-2"]) {
+				expect(
+					yield* channel.reply(bound, keyed, address, "Hello", attempt, viewer, undefined, key),
+				).toBe(true)
+			}
+			expect(replyKeys).toEqual([key, key])
+			expect(sent.splice(0)).toEqual([read, reply, read, reply])
+			blocksReplyKey = true
+			expect(yield* channel.checkShared(scope, keyed, target, "setup-conflict")).toBeNull()
+			expect(sent.splice(0)).toEqual([read])
+			expect(
+				yield* channel.reply(bound, keyed, address, "Hello", "conflict", viewer, undefined, key),
+			).toBe(false)
+			expect(sent.splice(0)).toEqual([read])
+
 			rotateAfterLookup = true
 			expect(yield* channel.reply(bound, source, address, "Hello", "rotated", viewer)).toBe(false)
 			expect(sent).toEqual([read])

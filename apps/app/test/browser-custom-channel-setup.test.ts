@@ -62,6 +62,7 @@ it.skipIf(!required && !chrome).each([
 						algorithm: "hmac_sha256",
 						encoding: "hex",
 						signature_prefix: "HMAC ",
+						reply_idempotency_key: "required",
 					}
 				: {}),
 		}
