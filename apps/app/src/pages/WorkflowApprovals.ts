@@ -1,6 +1,6 @@
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
@@ -10,9 +10,13 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
+import { workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
-import { ListWorkflowApprovals } from "../effect-ui/WorkflowApprovalReads.ts"
+import {
+	ListWorkspaceWorkflowRuns,
+	RefreshWorkspaceWorkflowRuns,
+} from "../effect-ui/WorkflowRunReads.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
@@ -67,16 +71,6 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 	)
 }
 
-class RefreshApprovals extends Command.Service<RefreshApprovals>()(
-	"dashboard/RefreshWorkflowApprovals",
-	{
-		args: Schema.Struct({}),
-		invalidates: () => [AutomationRunsChanged],
-	},
-) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
 const FocusAnswer = Mount.make(
 	"WorkflowApprovals.FocusAnswer",
 	{ args: { scopeId: Schema.String } },
@@ -120,7 +114,12 @@ export const WorkflowApprovals = Html.component({
 		answered: Schema.NullOr(AnswerLink),
 		error: Schema.NullOr(Schema.String),
 	}),
-	queries: { approvals: { query: ListWorkflowApprovals, args: () => ({}) } },
+	queries: {
+		approvals: {
+			query: ListWorkspaceWorkflowRuns,
+			args: () => ({ wait_kind: "approval" as const }),
+		},
+	},
 	message: Message,
 	restore: false,
 })
@@ -128,7 +127,7 @@ export const WorkflowApprovals = Html.component({
 		init: () => ({ pending: null, answered: null, error: null }),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Refresh: ($) => $.run(RefreshApprovals.make({})),
+			Refresh: ($) => $.run(RefreshWorkspaceWorkflowRuns.make({})),
 			More: ($) => $.loadMore("approvals"),
 			Answer: ($, { href, label, ...answer }) =>
 				$.model.pending === null
@@ -152,22 +151,7 @@ export const WorkflowApprovals = Html.component({
 			const result = valueOf(h.queries.approvals)
 			const error = model.error ?? errorOf(h.queries.approvals)?.message
 			const answered = model.answered
-			const owners = new Map<string, string>()
-			const sharedNames = new Set<string>()
-			for (const { automation_id, automation_name } of result?.items ?? []) {
-				if (automation_name !== undefined) {
-					const owner = owners.get(automation_name)
-					if (owner !== undefined && owner !== automation_id) {
-						sharedNames.add(automation_name)
-					}
-					owners.set(automation_name, automation_id)
-				}
-			}
-			const labelFor = ({ automation_id, automation_name, run }: AutomationRunRow) => {
-				const name = automation_name ?? `Automation ${shortId(automation_id)}`
-				const id = sharedNames.has(name) ? ` (${shortId(automation_id)})` : ""
-				return `${name}${id} · Run #${run}`
-			}
+			const labelFor = workspaceRunLabels(result?.items ?? [])
 			return h.div.children(
 				PageHeader(h, {
 					title: "Workflow approvals",
@@ -276,5 +260,9 @@ export const WorkflowApprovals = Html.component({
 		},
 	})
 	.pipe(
-		Component.provide([ListWorkflowApprovals.layer, AnswerApproval.layer, RefreshApprovals.layer]),
+		Component.provide([
+			ListWorkspaceWorkflowRuns.layer,
+			AnswerApproval.layer,
+			RefreshWorkspaceWorkflowRuns.layer,
+		]),
 	)

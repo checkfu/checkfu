@@ -386,6 +386,11 @@ export const Catalog = Html.component({
 							: `Choose a vault for ${entry.name} or create one to continue.`,
 					actions: [
 						kind === "automations"
+							? actionLink(h, "/automations/runs", link("/automations/runs"), "outline").children(
+									"Workflow runs",
+								)
+							: null,
+						kind === "automations"
 							? actionLink(
 									h,
 									"/automations/approvals",

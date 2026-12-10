@@ -16,6 +16,9 @@ export const automationMountSearch = {
 }
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
+export const WorkspaceRunHistorySearch = Schema.Struct({
+	status: Schema.optionalKey(Schema.Literals(["failed", "waiting", "succeeded"])),
+})
 const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
@@ -87,6 +90,9 @@ export const DashboardRoute = Route.union({
 	Environments: Route.make("/environments", { search: catalogSearch }),
 	Automations: Route.make("/automations", { search: catalogSearch }),
 	WorkflowApprovals: Route.make("/automations/approvals"),
+	WorkspaceWorkflowRuns: Route.make("/automations/runs", {
+		search: WorkspaceRunHistorySearch.fields,
+	}),
 	NewAutomation: Route.make("/automations/new", {
 		search: {
 			from_session: optionalTextKey,
