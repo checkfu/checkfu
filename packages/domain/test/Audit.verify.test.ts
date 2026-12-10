@@ -32,7 +32,6 @@ describe("Audit model Z3 formal verification", () => {
 					story,
 					instances: 1,
 					depth: 3,
-					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 40 },
 					lock: "./Audit.verify.lock.json",
 					require: { proved: PROVED },
