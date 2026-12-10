@@ -460,6 +460,11 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										)
 										await click("Preview selected step")
 										await text("The arguments do not fit this OpenAPI operation.")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-tool_1-map-path-owner")?.value',
+											),
+										).toBe("trigger.body.owner")
 										await fill("#workflow-sample", JSON.stringify(sample))
 										const args = (view: string) =>
 											JSON.stringify({

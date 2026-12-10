@@ -7,6 +7,7 @@ import type { Html } from "effect/ui/html"
 
 import {
 	workflowArgumentFields,
+	workflowArgumentTypes,
 	workflowSampleArgument,
 	setArgument,
 } from "./WorkflowSampleArgument.ts"
@@ -141,17 +142,22 @@ export function workflowOpenApiArguments<M>(
 			.children("Load a sample delivery or earlier step output in Try it to map fields.")
 		return fixedSummary === null ? hint : h.div.children(fixedSummary, hint)
 	}
+	const inputGroups = schemaChild(operation.input_schema, "properties")
 	const fields = destinations.map(({ group, name }) => {
 		const existing = schemaChild(args, group)
 		const members = isGroup(existing) ? existing : undefined
 		if (name !== undefined && existing !== undefined && members === undefined) {
 			return null
 		}
+		const groupSchema = schemaChild(inputGroups, group)
+		const inputSchema =
+			name === undefined ? groupSchema : schemaChild(schemaChild(groupSchema, "properties"), name)
 		return workflowSampleArgument(h, {
 			id: `${field}-map-${group}${name === undefined ? "" : `-${encodeURIComponent(name.toWellFormed())}`}`,
 			label: name === undefined ? "Map request body" : `Map ${name} (${group})`,
 			current: name === undefined ? existing : schemaChild(members, name),
 			samples,
+			argumentTypes: workflowArgumentTypes(inputSchema),
 			busy,
 			edit: (reference) =>
 				edit(

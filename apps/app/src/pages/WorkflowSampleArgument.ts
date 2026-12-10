@@ -1,14 +1,27 @@
-import { MAX_AUTOMATION_TEMPLATE_LENGTH } from "@checkfu/sdk/Schemas"
+import { schemaChild } from "@checkfu/authoring/openapi"
+import {
+	AutomationArgumentType,
+	MAX_AUTOMATION_TEMPLATE_LENGTH,
+	matchesAutomationArgumentTypes,
+} from "@checkfu/sdk/Schemas"
 import { Field, Select } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import type { Schema } from "effect"
+import { Schema } from "effect"
 import type { Html } from "effect/ui/html"
 
 export interface WorkflowSampleField {
 	readonly path: string
 	readonly value: Schema.Json
+}
+
+const isArgumentType = Schema.is(AutomationArgumentType)
+
+export const workflowArgumentTypes = (schema: Schema.Json | undefined) => {
+	const type = schemaChild(schema, "type")
+	const candidates: ReadonlyArray<unknown> = Array.isArray(type) ? type : [type]
+	return [...new Set(candidates.filter(isArgumentType))]
 }
 
 const styles = stylex.create({ fields: { display: "grid", gap: space.sm } })
@@ -39,7 +52,8 @@ export function workflowSampleArgument<M>(
 		id,
 		label,
 		current,
-		samples,
+		samples: candidates,
+		argumentTypes = [],
 		busy,
 		edit,
 	}: {
@@ -47,10 +61,18 @@ export function workflowSampleArgument<M>(
 		readonly label: string
 		readonly current: Schema.Json | undefined
 		readonly samples: ReadonlyArray<WorkflowSampleField>
+		readonly argumentTypes?: ReadonlyArray<typeof AutomationArgumentType.Type>
 		readonly busy: boolean
 		readonly edit: (reference: string | undefined) => M | undefined
 	},
 ) {
+	const samples =
+		argumentTypes.length === 0
+			? candidates
+			: candidates.filter(
+					({ path, value }) =>
+						current === `{{${path}}}` || matchesAutomationArgumentTypes(value, argumentTypes),
+				)
 	const selected = samples.find(({ path }) => current === `{{${path}}}`)?.path ?? ""
 	return Field(h, { id, label }, (attrs) => [
 		Select(h)
