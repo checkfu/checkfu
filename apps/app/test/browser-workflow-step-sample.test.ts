@@ -140,6 +140,114 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"maps an HTTP request from each item and checks the whole batch without sending it",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const received: Array<{ url: string; body: string | undefined }> = []
+		const delivery = (scheme = "https") => ({
+			"order.list": [
+				{ "send/to": "https://example.com/first", "order.data": { id: 11, paid: false } },
+				{ "send/to": `${scheme}://example.com/second`, "order.data": { id: 12, paid: true } },
+			],
+		})
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(WorkflowHttpInTest, {
+						send: ({ request: { url, body } }) =>
+							Effect.sync(() => {
+								received.push({ url, body })
+								return { output: { status: 200, body: null } }
+							}),
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const { id } = await client.automations.create({
+							name: "Deliver an order batch",
+							start: "batch",
+							nodes: {
+								batch: {
+									type: "each",
+									items: "{{trigger.body.items}}",
+									concurrency: 1,
+									do: { type: "http", method: "POST", url: "https://example.com" },
+									then: { out: "done", error: null },
+								},
+								done: { type: "end", result: "Orders delivered" },
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill("#workflow-sample", JSON.stringify(delivery("http")))
+								await choose("workflow-batch-list-sample", "trigger#/body/order.list")
+								await choose("workflow-batch-action-url-sample", "trigger#/item/send~1to")
+								await choose("workflow-batch-action-body-sample", "trigger#/item/order.data")
+								await click("Preview selected step")
+								await text("Item 2: Use a public HTTPS URL without embedded credentials.")
+								await fill("#workflow-sample", JSON.stringify(delivery()))
+								await click("Preview selected step")
+								await text("Would run an action for each item")
+								await click("Save workflow")
+							}),
+						)
+						await expect
+							.poll(() => client.automations.retrieve(id))
+							.toMatchObject({
+								nodes: {
+									batch: {
+										items: "{{trigger#/body/order.list}}",
+										do: { url: "{{trigger#/item/send~1to}}", body: "{{trigger#/item/order.data}}" },
+									},
+								},
+							})
+						expect(received).toEqual([])
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+						const input = {
+							"order.list": [
+								{
+									"send/to": "https://example.com/latest",
+									"order.data": { id: 13, labels: ["paid"] },
+								},
+								{ "send/to": "https://example.com/next", "order.data": { id: 14, labels: [] } },
+							],
+						}
+						const run = await client.automations.runWithInput(id, { input })
+						await expect
+							.poll(() => client.automationRuns.retrieve(run.id))
+							.toMatchObject({
+								status: "succeeded",
+								session_id: null,
+								result: "Orders delivered",
+							})
+						expect(received).toEqual(
+							input["order.list"].map((entry) => ({
+								url: entry["send/to"],
+								body: JSON.stringify(entry["order.data"]),
+							})),
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"maps For each inputs visually and identifies an invalid item without starting a run",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {

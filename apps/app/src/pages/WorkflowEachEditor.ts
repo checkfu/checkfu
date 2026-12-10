@@ -363,6 +363,7 @@ export function workflowEachFields<M>(
 							},
 						})
 					},
+					samples.fields,
 				)
 			case "mcp":
 				return workflowMcpFields(
