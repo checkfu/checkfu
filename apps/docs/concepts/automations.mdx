@@ -388,7 +388,7 @@ Platform events run active automations only. A workflow cannot fire itself or an
 
 ### Workflow usage
 
-From **Automations**, select **Workflow runs** to see recent runs across the current workspace. Filter by status and open a run to inspect its trace. From an individual Automation, **Runs** shows its metered runs, recorded steps, and workflow tool calls. The Automation resource exposes the same totals in `workflow_usage`. The totals include settled runs from when metering started, including skipped, failed and cancelled runs. A workflow tool invocation counts once, including one call per tool action in an `each` step and one call per script invocation of a declared tool. Retries count as part of the original invocation.
+From **Automations**, select **Workflow runs** to see recent runs across the current workspace. Filter by status, or select **Choose Workflow** to search active and archived Automations by name. You can combine both filters. Open a run to inspect its trace and use **Workflow runs** to return to the same filtered history. From an individual Automation, **Runs** shows its metered runs, recorded steps, and workflow tool calls. The Automation resource exposes the same totals in `workflow_usage`. The totals include settled runs from when metering started, including skipped, failed and cancelled runs. A workflow tool invocation counts once, including one call per tool action in an `each` step and one call per script invocation of a declared tool. Retries count as part of the original invocation.
 
 ### Step outputs
 
