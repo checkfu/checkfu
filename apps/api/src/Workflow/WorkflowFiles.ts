@@ -61,6 +61,24 @@ export const workflowFileId = (
 
 type FileStep = Extract<AutomationResourceNode, { readonly type: "file" }>
 
+const fileWriteBytes = (node: Extract<FileStep, { readonly action: "write" }>) => {
+	if (!Schema.is(FileName)(node.name) || !Schema.is(ArtifactContentType)(node.mime_type)) {
+		return Effect.fail(invalid)
+	}
+	if (!allowsWorkflowText(node.mime_type)) {
+		return Effect.fail(unsupported)
+	}
+	const bytes = utf8.encode(node.content)
+	return bytes.byteLength > MAX_AUTOMATION_STORED_OUTPUT_BYTES
+		? Effect.fail(oversized)
+		: Effect.succeed(bytes)
+}
+
+export const checkWorkflowFileWrite = (node: AutomationResourceNode) =>
+	node.type === "file" && node.action === "write"
+		? fileWriteBytes(node).pipe(Effect.asVoid)
+		: Effect.void
+
 export const makeWorkflowFiles = Effect.gen(function* () {
 	const files = yield* File
 	const fileStore = yield* FileStore
@@ -96,16 +114,7 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 			const content = yield* workflowText(bytes)
 			return { exit: "out", output: { name: file.filename, content, sha256: file.sha256 } }
 		}
-		if (!Schema.is(FileName)(node.name) || !Schema.is(ArtifactContentType)(node.mime_type)) {
-			return yield* Effect.fail(invalid)
-		}
-		if (!allowsWorkflowText(node.mime_type)) {
-			return yield* Effect.fail(unsupported)
-		}
-		const bytes = utf8.encode(node.content)
-		if (bytes.byteLength > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
-			return yield* Effect.fail(oversized)
-		}
+		const bytes = yield* fileWriteBytes(node)
 		const id = yield* workflowFileId(digest, workspace, run, step)
 		const outcome = yield* save({
 			id,

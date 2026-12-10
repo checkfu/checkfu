@@ -2161,6 +2161,9 @@ export const walkGraph = <R>(
 		readonly inputs: ReadonlyArray<AutomationRunStep>
 		readonly checkHttp?: (request: RenderedAutomationHttp) => Effect.Effect<void, JudgmentFailure>
 		readonly checkTool?: (request: WorkflowToolRequest) => Effect.Effect<void, JudgmentFailure>
+		readonly checkResource?: (
+			request: AutomationResourceNode,
+		) => Effect.Effect<void, JudgmentFailure>
 	},
 ): Effect.Effect<GraphOutcome, never, R> =>
 	Effect.gen(function* () {
@@ -2179,6 +2182,10 @@ export const walkGraph = <R>(
 			}
 			return undefined
 		}
+		const checkResourceRequest = (request: AutomationResourceNode | undefined) =>
+			request === undefined
+				? Effect.fail(invalidResourceInput)
+				: (inherited?.checkResource?.(request) ?? Effect.void)
 		const effects = previewNode === undefined ? liveEffects : undefined
 		const sharedStepBudget =
 			inherited !== undefined ||
@@ -2476,8 +2483,13 @@ export const walkGraph = <R>(
 			if (isWorkflowResource(node)) {
 				const resource = effects?.resource
 				if (resource === undefined) {
-					if (previewNode !== undefined && resourceRequest(node, context(), inputs) === undefined) {
-						return yield* failPreview(id, node.type, invalidResourceInput)
+					if (previewNode !== undefined) {
+						const checked = yield* Effect.result(
+							checkResourceRequest(resourceRequest(node, context(), inputs)),
+						)
+						if (Result.isFailure(checked)) {
+							return yield* failPreview(id, node.type, checked.failure)
+						}
 					}
 					yield* append({ node: id, type: node.type, exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
@@ -2566,35 +2578,32 @@ export const walkGraph = <R>(
 					failure = stepLimit
 				} else if (effects === undefined && items.length > 0) {
 					const action = node.do
-					if (previewNode !== undefined && isWorkflowResource(action)) {
-						const invalid = items.findIndex(
-							(item, index) =>
-								resourceRequest(action, { ...context(), item, index }, inputs) === undefined,
-						)
-						if (invalid !== -1) {
-							return yield* failPreview(id, "each", {
-								...invalidResourceInput,
-								message: `Item ${invalid + 1}: ${invalidResourceInput.message}`,
-							})
-						}
-					}
 					if (
-						(checkHttp !== undefined && action.type === "http") ||
-						(checkTool !== undefined && action.type === "tool" && action.target.type === "openapi")
+						previewNode !== undefined &&
+						(isWorkflowResource(action) ||
+							(checkHttp !== undefined && action.type === "http") ||
+							(checkTool !== undefined &&
+								action.type === "tool" &&
+								action.target.type === "openapi"))
 					) {
 						const checked = yield* Effect.result(
 							Effect.forEach(
 								items,
 								(item, index) => {
-									const rendered = renderAction(
-										`${activity}/${index}`,
-										action,
-										{ ...context(), item, index },
-										inputs,
-										undefined,
-										graph.connections,
-									)
-									return (checkAction(rendered)?.effect ?? Effect.void).pipe(
+									const delivery = { ...context(), item, index }
+									const validation = isWorkflowResource(action)
+										? checkResourceRequest(resourceRequest(action, delivery, inputs))
+										: (checkAction(
+												renderAction(
+													`${activity}/${index}`,
+													action,
+													delivery,
+													inputs,
+													undefined,
+													graph.connections,
+												),
+											)?.effect ?? Effect.void)
+									return validation.pipe(
 										Effect.mapError((failure) => ({
 											...failure,
 											message: `Item ${index + 1}: ${failure.message}`,

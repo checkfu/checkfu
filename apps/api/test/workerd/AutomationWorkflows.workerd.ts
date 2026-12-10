@@ -769,6 +769,83 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"refuses invalid rendered File writes in Preview and reports the failing item",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const write = {
+				type: "file",
+				action: "write",
+				name: "{{trigger.body.name}}",
+				mime_type: "{{trigger.body.mime_type}}",
+				content: "{{trigger.body.text}}".repeat(7),
+				then: { out: "done", error: null },
+			} as const
+			const graph = {
+				start: "write",
+				nodes: { write, done: { type: "end" } },
+			} satisfies WorkflowGraph
+			const valid = { name: "report.txt", mime_type: "text/plain", text: "Report" }
+			const invalid = { ...valid, name: "../report.txt" }
+			const check = (selected: WorkflowGraph, body: TestAutomationBody["trigger"]["body"]) =>
+				apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...selected, trigger: { body }, step: { node: selected.start } },
+					signal,
+				})
+			expect(await check(graph, invalid)).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error: { type: "workflow_file_invalid" } },
+			})
+			expect(await check(graph, { ...valid, mime_type: "application/octet-stream" })).toMatchObject(
+				{
+					status: 200,
+					body: { verdict: "failed", error: { type: "workflow_file_not_text" } },
+				},
+			)
+			expect(await check(graph, { ...valid, text: "é".repeat(20_000) })).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error: { type: "workflow_file_too_large" } },
+			})
+			expect(await check(graph, valid)).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", error: null },
+			})
+			const iteration = {
+				start: "write",
+				nodes: {
+					write: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: {
+							type: "file",
+							action: "write",
+							name: "{{trigger.item.name}}",
+							mime_type: "{{trigger.item.mime_type}}",
+							content: "{{trigger.item.text}}",
+						},
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			} satisfies WorkflowGraph
+			expect(await check(iteration, { items: [valid, invalid] })).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "failed",
+					error: {
+						type: "workflow_file_invalid",
+						message: "Item 2: Use a valid File name and content type.",
+					},
+				},
+			})
+			expect(await apiJson("/v1/files?filename=report.txt", { signal })).toMatchObject({
+				status: 200,
+				body: { data: [] },
+			})
+		},
+	)
+
+	it(
 		"reports the missing resource in each-item Preview without writing Memory",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async ({ signal }) => {
