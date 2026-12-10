@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { Memories, MemoriesApi } from "../src/Memories.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Memories)
 
@@ -60,7 +61,7 @@ describe("Memories Z3 formal verification", () => {
 				const report = yield* Verify.model(Memories, {
 					apis: [MemoriesApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 50 },
 					lock: "./Memories.verify.lock.json",

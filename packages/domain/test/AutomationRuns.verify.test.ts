@@ -41,6 +41,7 @@ import {
 	SESSION_SPEND_LIMIT_STANDING,
 	SESSION_UPDATE_STANDING,
 } from "./Sessions.verify.standing.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(AutomationRuns, {
 	layer: AutomationRunsHandlersLive.pipe(Layer.provide(SessionInputsUnresolved)),
@@ -261,7 +262,7 @@ describe("Automation runs Z3 formal verification", () => {
 				const report = yield* Verify.model(AutomationRuns, {
 					apis: [AutomationRunsApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					faults: { redeliver: false, reorder: false, rerun: false },
 					walks: { count: 200, length: 12 },

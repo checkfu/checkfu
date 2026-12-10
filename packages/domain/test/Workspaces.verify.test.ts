@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
 import { Workspaces, WorkspacesDomainApi, WorkspacesHandlersLive } from "../src/Workspaces.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Workspaces, {
 	layer: WorkspacesHandlersLive.pipe(Layer.provide(ListingStore.memory)),
@@ -47,7 +48,7 @@ describe("Workspaces model Z3 formal verification", () => {
 				const report = yield* Verify.model(Workspaces, {
 					apis: [WorkspacesDomainApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 50 },
 					lock: "./Workspaces.verify.lock.json",

@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect"
 import { Environment } from "../src/Environment/Environment.aggregate.ts"
 import { Checkfu } from "../src/Checkfu.model.ts"
 import { Environments, EnvironmentsApi } from "../src/Environments.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Environments)
 
@@ -57,7 +58,7 @@ describe("Environments Z3 formal verification", () => {
 				const report = yield* Verify.model(Environments, {
 					apis: [EnvironmentsApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					walks: { count: 50 },
 					lock: "./Environments.verify.lock.json",
 					require: { proved: PROVED },

@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { SiteAccess, SiteAccessDomainApi, SiteAccessHandlersLive } from "../src/SiteAccess.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(SiteAccess, {
 	layer: SiteAccessHandlersLive,
@@ -29,7 +30,7 @@ describe("SiteAccess model Z3 formal verification", () => {
 				const report = yield* Verify.model(SiteAccess, {
 					apis: [SiteAccessDomainApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 40 },
 					lock: "./SiteAccess.verify.lock.json",

@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { FileBytes } from "../src/File/FileBytes.external.ts"
 import { Files, FilesApi, FilesHandlersLive } from "../src/Files.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Files, { layer: FilesHandlersLive, stub: [FileBytes] })
 
@@ -48,7 +49,7 @@ describe("Files Z3 formal verification", () => {
 				const report = yield* Verify.model(Files, {
 					apis: [FilesApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					walks: { count: 50 },
 					lock: "./Files.verify.lock.json",
 					require: { proved: PROVED },

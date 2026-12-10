@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 import { Sessions, SessionsApi } from "../src/Sessions.model.ts"
 import { PROVED, SESSIONS_PROOF_DEADLINE_MS, STANDING } from "./Sessions.verify.standing.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const RERUN_WALKS = 100
 
@@ -36,7 +37,7 @@ describe("Sessions Z3 formal verification", () => {
 			Effect.gen(function* () {
 				const report = yield* Verify.model(Sessions, {
 					apis: [SessionsApi, SessionSpendStopApi],
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					// Replay exhausts depth two without step reruns. The longer walks exercise reruns.
 					depth: 1,
 					budget: 30_000,

@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { ArtifactBytes } from "../src/Artifact/ArtifactBytes.external.ts"
 import { Artifacts, ArtifactsApi, ArtifactsHandlersLive } from "../src/Artifacts.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Artifacts, { layer: ArtifactsHandlersLive, stub: [ArtifactBytes] })
 
@@ -64,7 +65,7 @@ describe("Artifacts Z3 formal verification", () => {
 				const report = yield* Verify.model(Artifacts, {
 					apis: [ArtifactsApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					walks: { count: 50 },
 					lock: "./Artifacts.verify.lock.json",
 					require: { proved: PROVED },

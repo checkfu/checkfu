@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { Audit, AuditDomainApi, AuditHandlersLive } from "../src/Audit.model.ts"
+import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Audit, {
 	layer: AuditHandlersLive,
@@ -30,7 +31,7 @@ describe("Audit model Z3 formal verification", () => {
 				const report = yield* Verify.model(Audit, {
 					apis: [AuditDomainApi],
 					story,
-					instances: 1,
+					instances: PROOF_INSTANCES,
 					depth: 3,
 					walks: { count: 40 },
 					lock: "./Audit.verify.lock.json",
