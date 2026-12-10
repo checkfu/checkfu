@@ -118,6 +118,13 @@ describe("send rules", () => {
 			"s3cret",
 			"k=s3cret",
 		])
+		const unicode = "fixture:秘語"
+		const bytes = String.fromCharCode(...new TextEncoder().encode(unicode))
+		const encoded = btoa(bytes)
+		const send = { type: "header", name: "authorization", value: "Basic {token}" } as const
+		expect(sentSecrets(send, encoded)).toEqual(
+			expect.arrayContaining([encoded, `Basic ${encoded}`, unicode, "秘語"]),
+		)
 	})
 
 	it("builds Basic auth from the username and password templates", () => {

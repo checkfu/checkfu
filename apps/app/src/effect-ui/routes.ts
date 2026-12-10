@@ -172,6 +172,7 @@ export const DashboardRoute = Route.union({
 	Integrations: Route.make("/integrations", {
 		search: {
 			view: optionalTextKey,
+			credential: optionalTextKey,
 			channel: optionalTextKey,
 			channel_id: optionalTextKey,
 			source: optionalTextKey,
