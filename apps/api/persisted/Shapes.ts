@@ -205,7 +205,7 @@ export const shapesOfModel = (model: PersistedModelClass): ReadonlyArray<Persist
 export const viewShapeId = (model: string, view: string, version: number): string =>
 	`view:${model}.${view}@v${version}`
 
-export const policyDeliveryShapeId = (model: string, policy: string, view: string): string =>
+const policyDeliveryShapeId = (model: string, policy: string, view: string): string =>
 	`policy-delivery:${model}.${policy}/${view}`
 
 export const parseViewShapeId = (

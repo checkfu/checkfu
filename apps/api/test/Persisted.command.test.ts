@@ -6,9 +6,9 @@ import * as FileSystem from "effect/FileSystem"
 import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
 import * as TestConsole from "effect/testing/TestConsole"
-import { PersistedLockJson, PersistedServicesLive, makePersistedLock } from "./persisted/Lock.ts"
-import type { PersistedLock, PersistedShapeLike } from "./persisted/Lock.ts"
-import { makePersistedCli, runPersisted } from "./persisted/main.ts"
+import { PersistedLockJson, PersistedServicesLive, makePersistedLock } from "../persisted/Lock.ts"
+import type { PersistedLock, PersistedShapeLike } from "../persisted/Lock.ts"
+import { makePersistedCli, runPersisted } from "../persisted/main.ts"
 
 const OLD_FORMAT = JSON.stringify({ version: 1, retired: {}, reviewed: {}, baselines: [] })
 

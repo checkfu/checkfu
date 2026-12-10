@@ -42,7 +42,6 @@ export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
 		extraAssets: ["public"],
 		extraExports: {
 			"./persisted/*": "./persisted/*.ts",
-			"./test/persisted/*": "./test/persisted/*.ts",
 			"./public/*": "./public/*",
 		},
 	},

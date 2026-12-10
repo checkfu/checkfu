@@ -25,9 +25,9 @@ import {
 	schemaFingerprint,
 	shipBlockers,
 	viewProblems,
-} from "./persisted/Lock.ts"
-import { persistedShapes, registryProblems, viewShapeId } from "./persisted/Shapes.ts"
-import type { PersistedShape } from "./persisted/Shapes.ts"
+} from "../persisted/Lock.ts"
+import { persistedShapes, registryProblems, viewShapeId } from "../persisted/Shapes.ts"
+import type { PersistedShape } from "../persisted/Shapes.ts"
 
 const storedSamples = (
 	shape: PersistedShape,
