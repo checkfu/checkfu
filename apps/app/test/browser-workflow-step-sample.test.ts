@@ -178,15 +178,15 @@ it.skipIf(!required && !chrome)(
 								await click("Edit workflow")
 								await fill(
 									"#workflow-sample",
-									JSON.stringify({ orders: [{ issue: 42 }, { issue: {} }] }),
+									JSON.stringify({ "order.list": [{ "issue/id": 42 }, { "issue/id": {} }] }),
 								)
-								await choose("workflow-update-list-sample", "trigger.body.orders")
-								await choose("workflow-update-action-map-path-id", "trigger.item.issue")
+								await choose("workflow-update-list-sample", "trigger#/body/order.list")
+								await choose("workflow-update-action-map-path-id", "trigger#/item/issue~1id")
 								await click("Preview selected step")
 								await text("Item 2: The arguments do not fit this OpenAPI operation.")
 								await fill(
 									"#workflow-sample",
-									JSON.stringify({ orders: [{ issue: 42 }, { issue: 43 }] }),
+									JSON.stringify({ "order.list": [{ "issue/id": 42 }, { "issue/id": 43 }] }),
 								)
 								await click("Preview selected step")
 								await text("Would run an action for each item")
@@ -198,8 +198,8 @@ it.skipIf(!required && !chrome)(
 							.toMatchObject({
 								nodes: {
 									update: {
-										items: "{{trigger.body.orders}}",
-										do: { arguments: { path: { id: "{{trigger.item.issue}}" } } },
+										items: "{{trigger#/body/order.list}}",
+										do: { arguments: { path: { id: "{{trigger#/item/issue~1id}}" } } },
 									},
 								},
 							})
