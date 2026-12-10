@@ -2412,6 +2412,7 @@ it(
 		const network: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			expect(request.redirect).toBe("manual")
+			expect(request.headers.get("x-order")).toBe("A-42")
 			requested.push(request.url)
 			if (request.url.endsWith("/declared")) {
 				return new Response("large response", { headers: { "Content-Length": "4096" } })
@@ -2441,6 +2442,7 @@ it(
 								type: "http",
 								method: "GET",
 								url: "{{trigger.body.url}}",
+								headers: { "x-order": "{{trigger.body.reference}}" },
 								then: { out: "done", error: "refused" },
 							},
 							done: { type: "end", result: "Result: {{nodes.request.output.body.state}}" },
@@ -2463,6 +2465,14 @@ it(
 							step: { node: "request" },
 						})
 					const nonHttps = "http://example.com/public"
+					const malformed = "line one\nline two"
+					const headerPreview = yield* previewStep(graph, { url, reference: malformed })
+					expect(headerPreview.body).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_headers_refused" },
+						steps: [{ node: "request", type: "http", exit: "error" }],
+					})
+					expect(JSON.stringify(headerPreview.body)).not.toContain("line one")
 					expect((yield* previewStep(graph, { url: nonHttps })).body).toMatchObject({
 						verdict: "failed",
 						error: { type: "http_url_refused" },
@@ -2476,7 +2486,11 @@ it(
 							request: {
 								type: "each",
 								items: "{{trigger.body.items}}",
-								do: { ...request, url: "{{trigger.item.url}}" },
+								do: {
+									...request,
+									url: "{{trigger.item.url}}",
+									headers: { "x-order": "{{trigger.item.reference}}" },
+								},
 								then,
 							},
 						},
@@ -2490,6 +2504,20 @@ it(
 							message: "Item 2: Use a public HTTPS URL without embedded credentials.",
 						},
 						steps: [{ node: "request", type: "each", exit: "error" }],
+					})
+					expect(
+						(yield* previewStep(iteration, {
+							items: [
+								{ url, reference: "A-42" },
+								{ url, reference: malformed },
+							],
+						})).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: {
+							type: "http_headers_refused",
+							message: "Item 2: A rendered request header is invalid.",
+						},
 					})
 					const posting = {
 						...graph,
@@ -2514,12 +2542,12 @@ it(
 						...graph,
 					})
 					expect(automation.status).toBe(201)
-					const trigger = (url: string) =>
+					const trigger = (url: string, reference = "A-42") =>
 						call<RunBody>(
 							apiFetch,
 							"POST",
 							`/v1/automations/${automation.body.id}/run_with_input`,
-							{ input: { url } },
+							{ input: { url, reference } },
 						)
 					const first = yield* trigger(url)
 					const complete = yield* call<RunBody>(
@@ -2546,6 +2574,19 @@ it(
 						result: "Destination refused",
 						steps: [{ exit: "error", error: { type: "http_url_refused" } }, { node: "refused" }],
 					})
+					const invalidHeader = yield* trigger(url, malformed)
+					const refusedHeader = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${invalidHeader.body.id}`),
+					)
+					expect(refusedHeader.body).toMatchObject({
+						status: "succeeded",
+						result: "Destination refused",
+						steps: [
+							{ exit: "error", error: { type: "http_headers_refused" } },
+							{ node: "refused" },
+						],
+					})
+					expect(JSON.stringify(refusedHeader.body)).not.toContain("line one")
 					const oversized = ["https://example.com/declared", "https://example.com/streamed"]
 					for (const target of oversized) {
 						const queued = yield* trigger(target)

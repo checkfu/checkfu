@@ -60,6 +60,7 @@ it.skipIf(!required && !chrome)(
 									type: "http",
 									method: "POST",
 									url: "https://example.com/original",
+									headers: { "x-order": "{{trigger.body.reference}}" },
 									then: { out: null, error: null },
 								},
 							},
@@ -86,7 +87,17 @@ it.skipIf(!required && !chrome)(
 									"#workflow-sample",
 									JSON.stringify({
 										destination: "https://example.com",
+										reference: "line one\nline two",
+									}),
+								)
+								await click("Preview selected step")
+								await text("A rendered request header is invalid.")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({
+										destination: "https://example.com",
 										order: { id: 43, paid: true },
+										reference: "A-43",
 									}),
 								)
 								await click("Preview selected step")
