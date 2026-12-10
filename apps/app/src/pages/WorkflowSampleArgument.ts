@@ -1,3 +1,4 @@
+import { MAX_AUTOMATION_TEMPLATE_LENGTH } from "@checkfu/sdk/Schemas"
 import { Field, Select } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -47,7 +48,7 @@ export function workflowSampleArgument<M>(
 		readonly current: Schema.Json | undefined
 		readonly samples: ReadonlyArray<WorkflowSampleField>
 		readonly busy: boolean
-		readonly edit: (reference: string | undefined) => M
+		readonly edit: (reference: string | undefined) => M | undefined
 	},
 ) {
 	const selected = samples.find(({ path }) => current === `{{${path}}}`)?.path ?? ""
@@ -80,4 +81,28 @@ export function workflowSampleArgument<M>(
 				),
 			),
 	])
+}
+
+export function workflowPromptSample<M>(
+	h: Html.H<M>,
+	field: string,
+	prompt: string,
+	samples: ReadonlyArray<WorkflowSampleField>,
+	busy: boolean,
+	edit: (prompt: string) => M,
+) {
+	if (samples.length === 0) {
+		return null
+	}
+	const prefix = prompt === "" || /\s$/u.test(prompt) ? prompt : prompt + " "
+	return workflowSampleArgument(h, {
+		id: `${field}-prompt-sample`,
+		label: "Add a sample field to the prompt",
+		current: undefined,
+		samples: samples.filter(
+			({ path }) => prefix.length + path.length + 4 <= MAX_AUTOMATION_TEMPLATE_LENGTH,
+		),
+		busy,
+		edit: (reference) => (reference === undefined ? undefined : edit(prefix + reference)),
+	})
 }

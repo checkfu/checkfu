@@ -9,6 +9,8 @@ import { ui } from "@checkfu/ui/layout-styles"
 import type { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
+import { workflowPromptSample } from "./WorkflowSampleArgument.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 
 export const ModelDraft = Schema.Struct({
 	model: Schema.String,
@@ -64,6 +66,7 @@ export const workflowModelFields = <Message>(
 	credentials: ReadonlyArray<CredentialChoice>,
 	busy: boolean,
 	edit: (draft: ModelDraft) => Message,
+	samples: ReadonlyArray<WorkflowSampleField>,
 ) => {
 	const choices = credentials.filter(({ provider }) => provider === "openrouter")
 	const invalidSchema = outputSchemaOf(draft.outputSchema) === undefined
@@ -98,6 +101,9 @@ export const workflowModelFields = <Message>(
 				.disabled(busy)
 				.on("input", ({ value }) => edit({ ...draft, prompt: value })),
 		]),
+		workflowPromptSample(h, field, draft.prompt, samples, busy, (prompt) =>
+			edit({ ...draft, prompt }),
+		),
 		Field(
 			h,
 			{

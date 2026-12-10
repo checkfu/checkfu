@@ -89,6 +89,7 @@ import {
 	WorkflowAgentVersion,
 } from "./WorkflowAgentStep.ts"
 import type { AgentStep } from "./WorkflowAgentStep.ts"
+import { workflowPromptSample } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ConfidenceInput,
@@ -776,6 +777,7 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 
 const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>
 	kind === "mcp" ||
+	kind === "model" ||
 	kind === "openapi" ||
 	kind === "transform" ||
 	kind === "each" ||
@@ -1574,6 +1576,7 @@ function agentFields(
 	invalidTimeout: string | undefined,
 	busy: boolean,
 	criteriaDraft: ArtifactCriteriaDraft | undefined,
+	samples: ReadonlyArray<WorkflowSampleField>,
 ) {
 	const update = (node: AgentStep) => Message.Replace({ id, node })
 	const then = node.then
@@ -1612,6 +1615,9 @@ function agentFields(
 						return update(value === "" ? saved : { ...saved, prompt: value })
 					}),
 			],
+		),
+		workflowPromptSample(h, `workflow-${id}`, node.prompt ?? "", samples, busy, (prompt) =>
+			update({ ...node, prompt }),
 		),
 		...(then === undefined
 			? [
@@ -2784,8 +2790,14 @@ const AutomationWorkflow = Html.component({
 				}
 				switch (draft.kind) {
 					case "model":
-						return workflowModelFields(h, field, draft.value, credentials, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
+						return workflowModelFields(
+							h,
+							field,
+							draft.value,
+							credentials,
+							model.busy,
+							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
+							availableFields(),
 						)
 					case "mcp":
 						return workflowMcpFields(
@@ -3064,6 +3076,7 @@ const AutomationWorkflow = Html.component({
 						model.invalidTimeouts[id],
 						model.busy,
 						model.artifactCriteriaDrafts[id],
+						[...sampleFields, ...recordedFields(previous)],
 					)
 				}
 				if (node.type === "approve") {

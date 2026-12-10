@@ -3,6 +3,8 @@ import { Checkfu } from "@checkfu/sdk"
 import { Effect, Redacted } from "effect"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
+import { ProviderCredentialRegistry } from "../../api/src/Connection/ProviderCredentialRegistry.ts"
+import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
 import { previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
@@ -776,6 +778,132 @@ it.skipIf(!required && !chrome)(
 								automation_revision: changed.revision + 1,
 							})
 						expect(deliveries).toEqual([undefined, undefined, "9"])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"adds recorded output and delivery fields to Agent and Model prompts",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const store = yield* Effect.acquireRelease(
+					Effect.sync(makeProviderCredentialTestStore),
+					(store) => Effect.sync(store.close),
+				)
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(ProviderCredentialRegistry, store.registry),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await client.agents.create({ name: "Reviewer", model: "gpt-4o-mini" })
+						const environment = await client.environments.create({ name: "Review workspace" })
+						const credential = await client.providerCredentials.create({
+							provider: "openrouter",
+							display_name: "Review models",
+							key: Redacted.make("fixture-model-key"),
+						})
+						const prepare = {
+							type: "transform",
+							items: "{{trigger.body.items}}",
+							operation: { type: "map", fields: { quantity: "{{trigger.item.quantity}}" } },
+							then: { out: "done", error: null },
+						} as const
+						const automation = await client.automations.create({
+							name: "Review an order",
+							start: "prepare",
+							nodes: { prepare, done: { type: "end" } },
+						})
+						const first = await client.automations.runWithInput(automation.id, {
+							input: { items: [{ quantity: 42 }], reference: "A-42" },
+						})
+						await expect
+							.poll(() => client.automationRuns.retrieve(first.id))
+							.toMatchObject({
+								status: "succeeded",
+								steps: [{ node: "prepare", output: [{ quantity: 42 }] }, { node: "done" }],
+							})
+						await client.automations.update(automation.id, {
+							start: "prepare",
+							nodes: {
+								prepare: { ...prepare, then: { out: "summarize", error: null } },
+								summarize: {
+									type: "model",
+									model: "openai/gpt-4o-mini",
+									provider_credential_id: credential.id,
+									prompt: "Summarize:",
+									then: { out: "review", error: null },
+								},
+								review: {
+									type: "agent",
+									agent: { type: "agent", id: agent.id, version: agent.version },
+									environment_id: environment.id,
+									prompt: "Review:",
+								},
+							},
+						})
+						await client.automations.updateSample(automation.id, { revision: 0, run_id: first.id })
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, text } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}`,
+								})
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await click("Load pinned input")
+								const selectStep = (title: string) =>
+									until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+												const card = document.querySelector('button[title="${title}"][aria-pressed]');
+												if (!card) return false;
+												card.click(); return true;
+											})()`),
+										`selecting the ${title} step`,
+									)
+								await selectStep("summarize")
+								await choose("workflow-run-step-sample", "1")
+								await choose("workflow-summarize-prompt-sample", "nodes.prepare.output.0.quantity")
+								await choose("workflow-summarize-prompt-sample", "trigger.body.reference")
+								await click("Preview selected step")
+								await text("Would call model")
+								await selectStep("review")
+								await choose("workflow-review-prompt-sample", "nodes.prepare.output.0.quantity")
+								await click("Preview selected step")
+								await text("Would start agent")
+								await text("Review: 42")
+								await click("Save workflow")
+							}),
+						)
+						await expect
+							.poll(() => client.automations.retrieve(automation.id))
+							.toMatchObject({
+								nodes: {
+									summarize: {
+										prompt:
+											"Summarize: {{nodes.prepare.output.0.quantity}} {{trigger.body.reference}}",
+									},
+									review: { prompt: "Review: {{nodes.prepare.output.0.quantity}}" },
+								},
+							})
+						expect((await client.automations.runs.list(automation.id)).data).toMatchObject([
+							{ id: first.id, session_id: null },
+						])
 					} finally {
 						await client.close()
 					}
