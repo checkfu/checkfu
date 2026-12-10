@@ -299,7 +299,7 @@ To keep a sample for your next editing session, choose **Load input from a run**
 
 After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step, including earlier steps in its inline branch and outputs available before the fork. For a pinned run with a recorded revision, the picker uses that revision to locate outputs after a branch is renamed. Those values are available to **Preview selected step** and to field pickers for MCP tools, OpenAPI operations, HTTP requests, and resource steps. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
 
-In an **Agent** or **Model** step, use **Add a sample field to the prompt** to append a reference to the task or prompt. You can add fields from the delivery and from loaded earlier step outputs. A run fills in those references with its own values.
+In an **Agent** or **Model** step, use **Add a sample field to the prompt** to append a reference to the task or prompt. In a **Decision** step, use **Add a sample field to question input** to append a reference to the text sent for judgment. These pickers use fields from the delivery and loaded earlier step outputs. A run fills in the references with its own values.
 
 To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
 

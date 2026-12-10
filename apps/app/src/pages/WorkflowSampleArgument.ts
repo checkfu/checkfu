@@ -221,21 +221,22 @@ export function workflowArgumentInput<M>(
 		: workflowArgumentFields(h, [literal, mapping]).key(path)
 }
 
-export function workflowPromptSample<M>(
+export function workflowTextSample<M>(
 	h: Html.H<M>,
-	field: string,
-	prompt: string,
+	id: string,
+	label: string,
+	text: string,
 	samples: ReadonlyArray<WorkflowSampleField>,
 	busy: boolean,
-	edit: (prompt: string) => M,
+	edit: (text: string) => M,
 ) {
 	if (samples.length === 0) {
 		return null
 	}
-	const prefix = prompt === "" || /\s$/u.test(prompt) ? prompt : prompt + " "
+	const prefix = text === "" || /\s$/u.test(text) ? text : text + " "
 	return workflowSampleArgument(h, {
-		id: `${field}-prompt-sample`,
-		label: "Add a sample field to the prompt",
+		id,
+		label,
 		current: undefined,
 		samples: samples.filter(
 			({ path }) => prefix.length + path.length + 4 <= MAX_AUTOMATION_TEMPLATE_LENGTH,

@@ -28,6 +28,7 @@ it.skipIf(!required && !chrome)(
 					questions: { answer: { type: string; criteria?: unknown } }
 				}> = []
 				const choices = new Map([
+					["seed", { assess: 1, archive: 0, defer: 0 }],
 					["borderline", { assess: 0.86, triage: 0.14, defer: 0 }],
 					["already_handled", { assess: 0, triage: 1, defer: 0 }],
 					["await_details", { assess: 0, triage: 0, defer: 1 }],
@@ -98,7 +99,7 @@ it.skipIf(!required && !chrome)(
 							},
 							check: {
 								type: "decide",
-								input,
+								input: "Request:",
 								question: { type: "yes_no", ask: "Is the request ready?" },
 								then: { yes: "filed", no: "review", unsure: "unclear" },
 							},
@@ -118,6 +119,14 @@ it.skipIf(!required && !chrome)(
 							start: "classify",
 							nodes,
 						})
+						const sampleRun = await client.automations.runWithInput(automation.id, {
+							input: { note: "seed", urgent: true },
+						})
+						await expect
+							.poll(() => client.automationRuns.retrieve(sampleRun.id))
+							.toMatchObject({
+								status: "succeeded",
+							})
 						const nextNodes = {
 							...nodes,
 							classify: {
@@ -143,6 +152,7 @@ it.skipIf(!required && !chrome)(
 							},
 							check: {
 								...nodes.check,
+								input: `Request: ${input}`,
 								question: { ...nodes.check.question, yes: "All supporting details are present." },
 								then: { yes: "review", no: "filed", unsure: "unclear" },
 							},
@@ -309,13 +319,27 @@ it.skipIf(!required && !chrome)(
 								})()`),
 								).toBe(true)
 
+								await choose("workflow-past-delivery", sampleRun.id)
+								await click("Pin this run's input")
+								await text("Pinned input from run #1")
+								await click("Load pinned input")
+								await choose("workflow-check-input-sample", "trigger.body.note")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector("#workflow-check-input")?.value === ${JSON.stringify(nextNodes.check.input)}`,
+										),
+									"adding the field to the existing decision input",
+								)
 								await fill("#workflow-sample", '{"note":"borderline"}')
 								await click("Test workflow")
 								await text("Unclear category")
 								expect((await client.automations.retrieve(automation.id)).revision).toBe(
 									automation.revision,
 								)
-								expect((await client.automations.runs.list(automation.id)).data).toHaveLength(0)
+								expect(
+									(await client.automations.runs.list(automation.id)).data.map(({ id }) => id),
+								).toEqual([sampleRun.id])
 
 								await click("Save workflow")
 								const saved = await until(async () => {
@@ -362,8 +386,11 @@ it.skipIf(!required && !chrome)(
 							}
 						}
 						expect(
+							decisions.find(({ state }) => state === "Request: complete")?.questions.answer.type,
+						).toBe("noul")
+						expect(
 							decisions.flatMap(({ state, questions }) =>
-								state === "complete" ? [questions.answer] : [],
+								state === "complete" || state === "Request: complete" ? [questions.answer] : [],
 							),
 						).toMatchObject([
 							{ type: "choice", criteria: nextNodes.classify.question.options },
