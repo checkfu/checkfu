@@ -29,7 +29,7 @@ describe("SiteAccess model Z3 formal verification", () => {
 				const report = yield* Verify.model(SiteAccess, {
 					apis: [SiteAccessDomainApi],
 					story,
-					instances: 1,
+					instances: 2,
 					depth: 3,
 					walks: { count: 40 },
 					lock: "./SiteAccess.verify.lock.json",
