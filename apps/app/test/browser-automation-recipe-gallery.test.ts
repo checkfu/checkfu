@@ -186,6 +186,21 @@ it.skipIf(!required && !chrome)(
 									token: Redacted.make("recipe-gallery-fixture"),
 								},
 							})
+							const otherCredential = await sdk.vaults.credentials.create(vault.id, {
+								display_name: "Other integration",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: ["https://other.example.com/mcp"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: Redacted.make("other-recipe-gallery-fixture"),
+								},
+							})
+							const lessonOptions: Partial<Record<RecipeInputKey, readonly [string, string]>> = {
+								agent_recipe: ["Agent", "Curator v1"],
+								agent_sessions_recipe: ["Agent", "Session source v1"],
+								env_recipe: ["Environment", "Recipe environment"],
+								mst_recipe: ["Memory store", "Lessons"],
+							}
 							const inputs: Record<RecipeInputKey, string> = {
 								agent_recipe: agent.id,
 								agent_sessions_recipe: reader.id,
@@ -210,7 +225,7 @@ it.skipIf(!required && !chrome)(
 							)
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, fill, text } = connectionControls(browser)
+									const { click, fill, choose, text } = connectionControls(browser)
 									const gallery = `${origin}/automations/new?mode=recipes`
 									await browser.send("Page.navigate", { url: gallery })
 									await enterDashboardKey(browser, TEST_API_KEY)
@@ -227,7 +242,29 @@ it.skipIf(!required && !chrome)(
 											? recipe.fields
 											: []
 										).entries()) {
-											await fill(`#workflow-recipe-input-${index}`, inputs[field])
+											const selector = `#workflow-recipe-input-${index}`
+											const option = id === "lessons" ? lessonOptions[field] : undefined
+											if (option !== undefined) {
+												await click(`Choose ${option[0]}`, `div:has(> ${selector}) button`)
+												await click(
+													option[1],
+													`#workspace-find-workflow-recipe-input-${index} button`,
+												)
+												continue
+											}
+											if (id === "sync" && (field === "vlt_recipe" || field === "vcrd_recipe")) {
+												continue
+											}
+											await fill(selector, inputs[field])
+										}
+										if (id === "sync") {
+											await click("Choose Vault credential")
+											await choose("workflow-recipe-vault", vault.id)
+											await choose("workflow-recipe-credential", credential.id)
+											expect(
+												await browser.evaluate<boolean>(`[...document.querySelector('select[id$="workflow-recipe-credential"]').options]
+												.some(({ value }) => value === ${JSON.stringify(otherCredential.id)})`),
+											).toBe(false)
 										}
 										await click("Use recipe")
 										await click("Create automation")

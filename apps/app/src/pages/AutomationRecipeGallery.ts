@@ -19,6 +19,19 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { creationRecipeIds, creationRecipes, recipeInputs } from "./AutomationWorkflowRecipes.ts"
 import type { RecipeInputKey } from "./AutomationWorkflowRecipes.ts"
+import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
+
+const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
+	import("./WorkspaceNameFinder.ts").then(({ WorkspaceNameFinder }) => WorkspaceNameFinder),
+)
+const workspaceFields: Partial<Record<RecipeInputKey, typeof WorkspaceFinderKind.Type>> = {
+	agent_recipe: "agent",
+	agent_sessions_recipe: "agent",
+	env_recipe: "environment",
+	mst_recipe: "memory",
+}
+const toolEndpoint = "https://tools.example.com/mcp"
 
 const styles = stylex.create({
 	gallery: {
@@ -57,6 +70,11 @@ const Message = UiSchema.TaggedEnum({
 	Select: { id: RecipeId },
 	Input: { key: Schema.String, value: Schema.String },
 	Credential: { value: Schema.String },
+	VaultCredential: {
+		vault_id: Schema.String,
+		credential_id: Schema.String,
+		endpoint: Schema.optionalKey(Schema.String),
+	},
 	Prepare: {},
 	Back: {},
 })
@@ -182,6 +200,16 @@ const RecipeGallery = Html.component({
 				? $.evolve({ values: { ...$.model.values, [key]: value }, invalid: false })
 				: $.model,
 		Credential: ($, { value }) => $.evolve({ credential: value }),
+		VaultCredential: ($, { vault_id, credential_id, endpoint }) =>
+			$.evolve({
+				values: {
+					...$.model.values,
+					vlt_recipe: vault_id,
+					vcrd_recipe: credential_id,
+					...(endpoint === undefined ? {} : { [toolEndpoint]: endpoint }),
+				},
+				invalid: false,
+			}),
 		Prepare: ($) => {
 			const { selected, values, credential } = $.model
 			if (selected === null) {
@@ -246,14 +274,52 @@ const RecipeGallery = Html.component({
 				h.h2.attrs(sx(ui.label)).children(document.name),
 				h.p.attrs(sx(ui.body)).children(description),
 				h.p.attrs(sx(ui.hint)).children(modelSpend),
-				fields.map((key, index) =>
-					Field(h, { id: `workflow-recipe-input-${index}`, label: recipeInputs[key] }, (attrs) => [
+				fields.map((key, index) => {
+					const fieldId = `workflow-recipe-input-${index}`
+					const kind = workspaceFields[key]
+					const value = values[key] ?? ""
+					return Field(h, { id: fieldId, label: recipeInputs[key] }, (attrs) => [
 						Input(h)
 							.attrs({ ...attrs, required: "" })
-							.value(values[key] ?? "")
+							.value(value)
 							.on("input", ({ value }) => Message.Input({ key, value })),
-					]),
-				),
+						kind === undefined
+							? null
+							: FindWorkspace(h, {
+									key,
+									props: { kind, selected: value, fieldId, browse: true },
+									onEmit: { Selected: ({ id }) => Message.Input({ key, value: id }) },
+									fallback: () => h.p.attr("role", "status").children("Loading resource picker…"),
+								}),
+					])
+				}),
+				fields.includes("vcrd_recipe")
+					? WorkflowCredentialPicker(h, {
+							key: selected,
+							props: {
+								field: "workflow-recipe",
+								url: values[toolEndpoint] ?? "",
+								fillExactUrl: true,
+								busy: false,
+								...(values.vlt_recipe && values.vcrd_recipe
+									? {
+											credential: {
+												vault_id: values.vlt_recipe,
+												credential_id: values.vcrd_recipe,
+											},
+										}
+									: {}),
+							},
+							onEmit: {
+								Changed: ({ credential, endpoint }) =>
+									Message.VaultCredential({
+										vault_id: credential?.vault_id ?? "",
+										credential_id: credential?.credential_id ?? "",
+										...(endpoint === undefined ? {} : { endpoint }),
+									}),
+							},
+						})
+					: null,
 				needsDecisionCredential(selected)
 					? workflowDecisionCredential(
 							h,
