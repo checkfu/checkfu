@@ -29,7 +29,6 @@ jobs:
           - AutomationRuns
           - Automations
           - Budgets
-          - Checkfu
           - Environments
           - Erasure
           - Files
