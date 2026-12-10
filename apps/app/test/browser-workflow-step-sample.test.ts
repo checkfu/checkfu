@@ -28,13 +28,22 @@ const previewOpenApi = (input: JsonObject) =>
 	)
 
 it.skipIf(!required && !chrome)(
-	"shows an invalid rendered HTTP destination without starting a run",
+	"maps an HTTP request from samples and sends live input only on a run",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
+		const requests: Array<{ url: string; body: string | undefined }> = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(WorkflowHttpInTest, {
+						send: ({ request: { url, body } }) =>
+							Effect.sync(() => {
+								requests.push({ url, body })
+								return { output: { status: 200, body: null } }
+							}),
+					}),
+				)
 				yield* Effect.promise(async () => {
 					const client = new Checkfu({
 						dangerouslyAllowBrowser: true,
@@ -49,34 +58,67 @@ it.skipIf(!required && !chrome)(
 							nodes: {
 								request: {
 									type: "http",
-									method: "GET",
-									url: "{{trigger.body.destination}}",
+									method: "POST",
+									url: "https://example.com/original",
 									then: { out: null, error: null },
 								},
 							},
 						})
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, fill, text } = connectionControls(browser)
+								const { click, choose, fill, text } = connectionControls(browser)
 								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit workflow")
 								await fill(
 									"#workflow-sample",
-									JSON.stringify({ destination: "http://example.com" }),
+									JSON.stringify({
+										destination: "http://example.com",
+										order: { id: 42, paid: false },
+									}),
 								)
+								await choose("workflow-request-url-sample", "trigger.body.destination")
+								await choose("workflow-request-body-sample", "trigger.body.order")
 								await click("Preview selected step")
 								await text("Use a public HTTPS URL without embedded credentials.")
 								await fill(
 									"#workflow-sample",
-									JSON.stringify({ destination: "https://example.com" }),
+									JSON.stringify({
+										destination: "https://example.com",
+										order: { id: 43, paid: true },
+									}),
 								)
 								await click("Preview selected step")
 								await text("Would send HTTP request")
+								await click("Save workflow")
 							}),
 						)
+						await expect
+							.poll(() => client.automations.retrieve(id))
+							.toMatchObject({
+								nodes: {
+									request: { url: "{{trigger.body.destination}}", body: "{{trigger.body.order}}" },
+								},
+							})
 						expect((await client.automations.runs.list(id)).data).toEqual([])
+						expect(requests).toEqual([])
+						const input = {
+							destination: "https://example.com/live",
+							order: { id: 44, paid: false, lines: ["pencil", "notebook"] },
+						}
+						const run = await client.automations.runWithInput(id, { input })
+						await expect
+							.poll(() => client.automationRuns.retrieve(run.id))
+							.toMatchObject({
+								session_id: null,
+								steps: [{ node: "request", exit: "out" }],
+							})
+						expect(requests).toHaveLength(1)
+						const sent = requests[0]
+						assert.ok(sent?.body !== undefined)
+						expect(sent.url).toBe(input.destination)
+						expect(JSON.parse(sent.body)).toEqual(input.order)
 					} finally {
 						await client.close()
 					}
@@ -336,6 +378,15 @@ it.skipIf(!required && !chrome)(
 										"the typed tool arguments",
 									)
 									expect(JSON.parse(resolved)).toEqual({ body: record })
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "http")
+									await choose("workflow-step-position", "route:tool_1:out")
+									await click("Insert step")
+									await fill("#workflow-http_1-url", `${base}/receipt`)
+									await choose("workflow-http_1-method", "POST")
+									await choose("workflow-http_1-body-sample", "nodes.read.output.body")
+									await click("Preview selected step")
+									await text("Would send HTTP request")
 									await click("Save workflow")
 								}),
 							TEST_API_KEY,
@@ -349,6 +400,7 @@ it.skipIf(!required && !chrome)(
 								revision: 2,
 								run_count: 1,
 								nodes: {
+									http_1: { type: "http", body: "{{nodes.read.output.body}}" },
 									tool_1: {
 										type: "tool",
 										arguments: {

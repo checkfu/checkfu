@@ -3063,6 +3063,10 @@ const AutomationWorkflow = Html.component({
 				if (node.type === "http") {
 					const targets = forwardDestinations(graph, id)
 					const update = (node: Extract<Node, { type: "http" }>) => Message.Replace({ id, node })
+					const samples = [...sampleFields, ...recordedFields(id === selected ? previous : [])]
+					const urls = samples.flatMap(({ path, value }) =>
+						typeof value === "string" ? [path] : [],
+					)
 					return [
 						...workflowHttpFields(
 							h,
@@ -3074,6 +3078,25 @@ const AutomationWorkflow = Html.component({
 							(text) => Message.HttpHeaders({ id, text }),
 							(method) => Message.HttpMethod({ id, method }),
 						),
+						urls.length > 0 &&
+							triggerFieldPicker(
+								h,
+								`workflow-${id}-url-sample`,
+								"Use a sample field for the URL",
+								urls,
+								model.busy,
+								(url) => update({ ...node, url }),
+							),
+						allowsHttpBody(node.method) &&
+							samples.length > 0 &&
+							triggerFieldPicker(
+								h,
+								`workflow-${id}-body-sample`,
+								"Use a sample field for the body",
+								samples.map(({ path }) => path),
+								model.busy,
+								(body) => update({ ...node, body }),
+							),
 						editGuard(id, node),
 						h.div
 							.attrs({ role: "group", "aria-label": "HTTP outcomes", ...sx(styles.row) })
