@@ -28,7 +28,8 @@ const input = {
 const outlet = ({
 	authorized = true,
 	targets = ["https://api.github.com/repos/checkfu-fixture/sample/hooks"],
-	create = () => Response.json({ id: 9842 }, { status: 201 }),
+	create = () =>
+		Response.json({ id: 9842, events: input.events, config: { url: input.url } }, { status: 201 }),
 }: {
 	readonly authorized?: boolean
 	readonly targets?: ReadonlyArray<string>
@@ -147,6 +148,8 @@ describe("catalog webhook subscription dispatch", () => {
 								id,
 								enabled: true,
 								signature_key: signingKey,
+								notification_url: callback,
+								event_types: ["payment.created"],
 							},
 						},
 						{ status: 200 },
