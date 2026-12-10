@@ -8359,85 +8359,132 @@ describe("Automations API", () => {
 			}),
 		))
 
-	it("waits for queued runs through either lookup and refuses unissued runs immediately", () =>
-		run(() =>
-			Effect.gen(function* () {
-				const view = yield* AutomationRunView
-				let lag = true
-				let waits = 0
-				let reads = 0
-				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
-					Effect.provideService(AutomationRunView, {
-						...view,
-						list: (ref, options) => {
-							reads += 1
-							return view
-								.list(ref, options)
-								.pipe(Effect.map((page) => (lag ? { ...page, entries: [] } : page)))
-						},
-						waitFor: (ref, where, options) => {
-							waits += 1
-							if (!lag) {
-								return view.waitFor(ref, where, options)
-							}
-							expect(where).toEqual({ recorded: { gte: 1 } })
-							expect(options?.timeout).toBe("50 millis")
-							return Effect.sleep("50 millis").pipe(
-								Effect.andThen(
-									Effect.fail(new Domain.WaitTimeout({ view: "AutomationRunView", key: ref.id })),
-								),
-							)
-						},
-					}),
-				)
-				const { agentId, environmentId } = yield* prerequisites(apiFetch)
-				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-					name: "Report",
-					agent: agentId,
-					environment_id: environmentId,
-					initial_events: message("Write the report."),
-					schedule: weekdayMornings,
-				})
-				const id = created.body.id
-				const numbered = (automation: string, run: number) =>
-					`/v1/automations/${automation}/runs/${run}`
-				const byId = (run: string) => `/v1/automation_runs/${run}`
-				const lookup = <B>(path: string) => call<B>(apiFetch, "GET", path)
-				for (const path of [
-					numbered("auto_missing", 1),
-					byId("arun_auto_missing_1"),
-					numbered(id, 2),
-					byId(`arun_${id}_2`),
-				]) {
-					expect((yield* lookup<ErrorBody>(path)).status, path).toBe(404)
-				}
-				expect(waits).toBe(0)
-				const key = { "idempotency-key": "test-run-read-retry" }
-				const queued = yield* call<RunBody>(
-					apiFetch,
-					"POST",
-					`/v1/automations/${id}/run`,
-					undefined,
-					key,
-				)
-				expect(queued.body).toMatchObject({ status: "queued", run: 1, session_id: `sess_${id}_1` })
-				for (const path of [numbered(id, queued.body.run), byId(queued.body.id)]) {
-					const pending = yield* lookup<ErrorBody>(path)
-					expect(pending.status, path).toBe(503)
-					expect(pending.body.error.message).toContain("is still starting")
-				}
-				expect([waits, reads]).toEqual([2, 0])
-				lag = false
-				const started = yield* lookup<RunBody>(byId(queued.body.id))
-				expect(started.body).toMatchObject({
-					status: "started",
-					session_id: queued.body.session_id,
-				})
-				expect(yield* lookup<RunBody>(numbered(id, queued.body.run))).toEqual(started)
-				expect((yield* (yield* Automation).get(AutomationId.make(id))).runs).toBe(1)
-			}),
-		))
+	it(
+		"waits for queued runs through either lookup and refuses unissued runs immediately",
+		{ timeout: 20_000 },
+		() => {
+			const entered = Promise.withResolvers<void>()
+			const release = Promise.withResolvers<void>()
+			return run(
+				() =>
+					Effect.gen(function* () {
+						const view = yield* AutomationRunView
+						let lag = true
+						let waits = 0
+						let reads = 0
+						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(AutomationReadWaitTimeout, "50 millis"),
+							Effect.provideService(AutomationRunView, {
+								...view,
+								list: (ref, options) => {
+									reads += 1
+									return view
+										.list(ref, options)
+										.pipe(Effect.map((page) => (lag ? { ...page, entries: [] } : page)))
+								},
+								waitFor: (ref, where, options) => {
+									waits += 1
+									if (!lag) {
+										return view.waitFor(ref, where, options)
+									}
+									expect(where).toEqual({ recorded: { gte: 1 } })
+									expect(options?.timeout).toBe("50 millis")
+									return Effect.sleep("50 millis").pipe(
+										Effect.andThen(
+											Effect.fail(
+												new Domain.WaitTimeout({ view: "AutomationRunView", key: ref.id }),
+											),
+										),
+									)
+								},
+							}),
+						)
+						const { agentId, environmentId } = yield* prerequisites(apiFetch)
+						const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+							name: "Report",
+							agent: agentId,
+							environment_id: environmentId,
+							initial_events: message("Write the report."),
+							schedule: weekdayMornings,
+						})
+						const id = created.body.id
+						const numbered = (automation: string, run: number) =>
+							`/v1/automations/${automation}/runs/${run}`
+						const byId = (run: string) => `/v1/automation_runs/${run}`
+						const lookup = <B>(path: string) => call<B>(apiFetch, "GET", path)
+						for (const path of [
+							numbered("auto_missing", 1),
+							byId("arun_auto_missing_1"),
+							numbered(id, 2),
+							byId(`arun_${id}_2`),
+						]) {
+							expect((yield* lookup<ErrorBody>(path)).status, path).toBe(404)
+						}
+						expect(waits).toBe(0)
+						const key = { "idempotency-key": "test-run-read-retry" }
+						const queued = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${id}/run`,
+							undefined,
+							key,
+						)
+						expect(queued.body).toMatchObject({
+							status: "queued",
+							run: 1,
+							session_id: `sess_${id}_1`,
+						})
+						for (const path of [numbered(id, queued.body.run), byId(queued.body.id)]) {
+							const pending = yield* lookup<ErrorBody>(path)
+							expect(pending.status, path).toBe(503)
+							expect(pending.body.error.message).toContain("is still starting")
+						}
+						expect([waits, reads]).toEqual([2, 0])
+						lag = false
+						yield* Effect.promise(() => entered.promise)
+						const started = yield* lookup<RunBody>(byId(queued.body.id)).pipe(
+							Effect.repeat({
+								while: ({ body }) => body.first_turn?.status !== "running",
+								schedule: Schedule.spaced("20 millis"),
+								times: 20,
+							}),
+						)
+						expect(started.body).toMatchObject({
+							status: "started",
+							session_id: queued.body.session_id,
+							first_turn: { status: "running" },
+						})
+						release.resolve()
+						yield* waitForSession(apiFetch, `sess_${id}_1`, (session) => session.status === "idle")
+						const numberedRun = yield* lookup<RunBody>(numbered(id, queued.body.run)).pipe(
+							Effect.repeat({
+								while: ({ body }) => body.first_turn?.status !== "completed",
+								schedule: Schedule.spaced("20 millis"),
+								times: 20,
+							}),
+						)
+						const { first_turn: runningTurn, ...startedReport } = started.body
+						const { first_turn: completedTurn, ...numberedReport } = numberedRun.body
+						expect(numberedRun.status).toBe(200)
+						expect(numberedReport).toEqual(startedReport)
+						expect(completedTurn).toMatchObject({ status: "completed" })
+						expect(completedTurn?.event_seq).toBeGreaterThan(runningTurn?.event_seq ?? 0)
+						expect((yield* (yield* Automation).get(AutomationId.make(id))).runs).toBe(1)
+					}).pipe(Effect.ensuring(Effect.sync(() => release.resolve()))),
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				{
+					respond: async (model) => {
+						entered.resolve()
+						await release.promise
+						return makeAssistantReply(model, null, "The report is complete.", 4, 2)
+					},
+				},
+			)
+		},
+	)
 
 	it("fences delivery replay that has read the input when deletion commits", () =>
 		run((apiFetch) =>
