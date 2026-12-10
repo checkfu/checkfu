@@ -68,6 +68,7 @@
 		"format": "oxfmt .",
 		"format:check": "oxfmt --check .",
 		"prepare": "bun .githooks/install.mjs",
+		"codemod": "bun tools/codemod/src/Run.ts",
 		"check": "bun run generate:check && bun run format:check && bun run lint --type-check",
 		"persisted:check": "bun apps/api/persisted/main.ts check",
 		"persisted:cut": "bun apps/api/persisted/main.ts cut",

@@ -1,0 +1,20 @@
+{
+	"name": "@checkfu/codemod",
+	"version": "0.0.0",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"sideEffects": false,
+	"scripts": {
+		"typecheck": "effect-tsgo tsc --noEmit",
+		"test": "vitest run --pool=threads --no-allowOnly"
+	},
+	"dependencies": {
+		"magic-string": "1.4.5",
+		"oxc-parser": "0.141.0"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"vitest": "catalog:"
+	}
+}
