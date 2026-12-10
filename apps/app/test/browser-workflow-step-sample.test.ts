@@ -145,6 +145,123 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
+	"keeps a delayed step Preview on the step that requested it",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const releasePreview = Promise.withResolvers<void>()
+		let previewRequests = 0
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				const dashboardFetch: typeof fetch = async (input, init) => {
+					const request = new Request(input, init)
+					if (
+						request.method !== "POST" ||
+						new URL(request.url).pathname !== "/v1/automations/test"
+					) {
+						return apiFetch(request)
+					}
+					previewRequests++
+					const first = previewRequests === 1
+					const response = await apiFetch(request)
+					if (first) {
+						await releasePreview.promise
+					}
+					return response
+				}
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const { id } = await client.automations.create({
+							name: "Review a delayed Preview",
+							start: "request",
+							nodes: {
+								request: {
+									type: "http",
+									method: "GET",
+									url: "https://example.com/preview",
+									then: { out: "complete", error: "failed" },
+								},
+								complete: { type: "end", result: "Request complete" },
+								failed: { type: "end", result: "Request failed" },
+							},
+						})
+						await withDashboard(dashboardFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, text } = connectionControls(browser)
+								const result = `document.querySelector('[aria-label="Preview result"]')`
+								const select = async (step: "request" | "complete") => {
+									const card = `button[title="${step}"][aria-pressed]`
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+											const card = document.querySelector(${JSON.stringify(card)})
+											if (!card) return false
+											card.click()
+											return true
+										})()`),
+										`selecting ${step}`,
+									)
+									await until(
+										() =>
+											browser.evaluate<boolean>(
+												`document.querySelector(${JSON.stringify(card)})?.getAttribute("aria-pressed") === "true"`,
+											),
+										`${step} selected`,
+									)
+								}
+								try {
+									await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await select("request")
+									await click("Preview selected step")
+									await until(() => previewRequests === 1, "the first Preview request")
+									await select("complete")
+									releasePreview.resolve()
+									await until(
+										() =>
+											browser.evaluate<boolean>(`[...document.querySelectorAll('button')].some(button =>
+											button.textContent.trim() === 'Preview selected step' && !button.disabled
+										)`),
+										"the Preview response",
+									)
+									expect(await browser.evaluate<boolean>(`${result} === null`)).toBe(true)
+									await select("request")
+									await text("GET https://example.com/preview")
+									await select("complete")
+									expect(await browser.evaluate<boolean>(`${result} === null`)).toBe(true)
+									await click("Test workflow")
+									await until(
+										() => browser.evaluate<boolean>(`${result} !== null`),
+										"the workflow Preview",
+									)
+									await select("request")
+									expect(await browser.evaluate<boolean>(`${result} !== null`)).toBe(true)
+									expect(previewRequests).toBe(2)
+								} finally {
+									releasePreview.resolve()
+								}
+							}),
+						)
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"previews individual HTTP requests in an iteration and still validates every item",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
