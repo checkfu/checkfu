@@ -45,6 +45,12 @@ const HARNESS_INTERNAL_IMPORT = {
 }
 const APPS = ["@checkfu/api", "@checkfu/app", "@checkfu/cli", "@checkfu/mcp"]
 const LAYER_MESSAGE = "Packages do not import apps. Move the shared code into a package."
+// Models that code outside the domain package imports through their entry file only.
+const SEALED_MODELS = ["Workspace"]
+const SEALED_IMPORTS = SEALED_MODELS.map((model) => ({
+	group: [`@checkfu/domain/${model}/**`],
+	message: `Import from @checkfu/domain/${model}.`,
+}))
 const TEST_MESSAGE = "Source does not import test code. Move what is shared into src."
 const PACKAGE_IMPORTS_APP = [
 	{ group: [...APPS, ...APPS.map((name) => `${name}/**`)], message: LAYER_MESSAGE },
@@ -92,6 +98,7 @@ const confined = ({
 					...(pkg ? PACKAGE_IMPORTS_APP : []),
 					...(src ? SOURCE_IMPORTS_TEST : []),
 					...(host ? [HARNESS_INTERNAL_IMPORT] : []),
+					...(domain ? [] : SEALED_IMPORTS),
 					...(domain
 						? [
 								{
