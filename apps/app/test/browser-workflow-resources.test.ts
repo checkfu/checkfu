@@ -402,7 +402,7 @@ it.skipIf(!required && !chrome)(
 				proxy,
 				(origin) =>
 					withChrome(chrome, async (browser) => {
-						const { click, choose, text } = connectionControls(browser)
+						const { click, choose, fill, text } = connectionControls(browser)
 						const selected = (id: string) =>
 							until(
 								() =>
@@ -448,6 +448,14 @@ it.skipIf(!required && !chrome)(
 						await selected("file_1")
 						await click("Preview selected step")
 						await text("Would access a Checkfu resource")
+						await fill(
+							"#workflow-step-samples",
+							JSON.stringify({
+								source: { output: { "document.name": "../sample.txt", "text/line": "Sample" } },
+							}),
+						)
+						await click("Preview selected step")
+						await text("Use a valid File name and content type.")
 						expect((await sdk.files.list()).data).toEqual([])
 						await until(
 							() =>

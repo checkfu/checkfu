@@ -258,6 +258,7 @@ import {
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
+import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
@@ -1010,6 +1011,7 @@ const testAutomation = Effect.fnUntraced(function* (
 					inputs,
 					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
 					checkTool: checkAutomationOpenApiArguments,
+					checkResource: checkWorkflowFileWrite,
 				},
 	)
 	if (outcome.kind === "failed") {
