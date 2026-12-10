@@ -27,6 +27,8 @@ import {
 	validCriterion,
 } from "./WorkflowDecisionCriteria.ts"
 import type { CriterionDraft, CriterionEdit } from "./WorkflowDecisionCriteria.ts"
+import { workflowTextSample } from "./WorkflowSampleArgument.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 
 const styles = stylex.create({
 	fields: {
@@ -292,6 +294,7 @@ export function decisionFields<M>(
 	id: string,
 	node: DecisionNode,
 	credentials: ReadonlyArray<CredentialChoice>,
+	samples: ReadonlyArray<WorkflowSampleField>,
 	busy: boolean,
 	draft: string | undefined,
 	update: (node: DecisionNode) => M,
@@ -322,6 +325,15 @@ export function decisionFields<M>(
 					.value(node.input)
 					.disabled(busy)
 					.on("input", ({ value }) => update({ ...node, input: value })),
+				workflowTextSample(
+					h,
+					`workflow-${id}-input-sample`,
+					"Add a sample field to question input",
+					node.input,
+					samples,
+					busy,
+					(input) => update({ ...node, input }),
+				),
 			]),
 		),
 		...criteriaFields(h, id, node, busy, (question) => update({ ...node, question }), controls),

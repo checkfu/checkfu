@@ -92,7 +92,7 @@ import {
 import type { AgentStep } from "./WorkflowAgentStep.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { workflowDecisionCredential } from "./WorkflowDecisionCredential.ts"
-import { workflowPromptSample } from "./WorkflowSampleArgument.ts"
+import { workflowTextSample } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ConfidenceInput,
@@ -1654,8 +1654,14 @@ function agentFields(
 					}),
 			],
 		),
-		workflowPromptSample(h, `workflow-${id}`, node.prompt ?? "", samples, busy, (prompt) =>
-			update({ ...node, prompt }),
+		workflowTextSample(
+			h,
+			`workflow-${id}-prompt-sample`,
+			"Add a sample field to the prompt",
+			node.prompt ?? "",
+			samples,
+			busy,
+			(prompt) => update({ ...node, prompt }),
 		),
 		...(then === undefined
 			? [
@@ -3108,6 +3114,10 @@ const AutomationWorkflow = Html.component({
 					id,
 					node,
 					credentials,
+					[
+						...sampleFields,
+						...recordedFields(id === selected ? previous : workflowInputsBefore(graph, id)),
+					],
 					model.busy,
 					model.decisionConfidenceDrafts[id],
 					(node) => Message.Replace({ id, node }),
