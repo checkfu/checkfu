@@ -3,6 +3,7 @@ import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {
+	CHANNEL_REPLY_IDEMPOTENCY_HEADER,
 	channelCredentialCheckRequest,
 	channelResourceIdentityRequest,
 	channelResourceMessageRequest,
@@ -75,7 +76,7 @@ interface ChannelTransport {
 		workspaceId: string,
 		credential: WorkspaceCredential,
 		destination?: string,
-		requirePrefix?: boolean,
+		options?: { readonly requirePrefix?: boolean; readonly reservedHeader?: string | undefined },
 	) => Effect.Effect<boolean>
 	readonly authorization: (
 		credential: WorkspaceCredential,
@@ -102,12 +103,20 @@ type FormReadRequest = Parameters<typeof readFormMessageLookup>[2] & {
 
 const decode = Schema.decodeUnknownOption(ApiAnswer)
 
+const replyHeader = (request: Request, key: string | undefined) =>
+	key !== undefined && request.headers.get(CHANNEL_REPLY_IDEMPOTENCY_HEADER) === key
+		? CHANNEL_REPLY_IDEMPOTENCY_HEADER
+		: undefined
+
 export const makeInboundChannelVault = (transport: ChannelTransport) => {
 	const revision = Effect.fnUntraced(function* (
 		{ workspaceId, credential }: Scope,
 		destination?: string,
+		reservedHeader?: string,
 	) {
-		if (!(yield* transport.hasCredential(workspaceId, credential, destination))) {
+		if (
+			!(yield* transport.hasCredential(workspaceId, credential, destination, { reservedHeader }))
+		) {
 			return { state: "ended" } as const
 		}
 		const checked = yield* transport.authorization(credential).pipe(Effect.option)
@@ -118,8 +127,8 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			? ({ state: "ended" } as const)
 			: ({ state: "held", authorization: checked.value } as const)
 	})
-	const active = (scope: BoundScope, destination?: string) =>
-		Effect.map(revision(scope, destination), (current) =>
+	const active = (scope: BoundScope, destination?: string, reservedHeader?: string) =>
+		Effect.map(revision(scope, destination, reservedHeader), (current) =>
 			current.state === "unavailable"
 				? ("unavailable" as const)
 				: current.state === "held" && current.authorization === scope.authorization
@@ -224,7 +233,11 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				callId: string,
 			) {
 				for (const url of targets.prefixes) {
-					if (!(yield* transport.hasCredential(scope.workspaceId, scope.credential, url, true))) {
+					if (
+						!(yield* transport.hasCredential(scope.workspaceId, scope.credential, url, {
+							requirePrefix: true,
+						}))
+					) {
 						return null
 					}
 				}
@@ -486,12 +499,15 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (receipt === null) {
 				return null
 			}
-			const destination = yield* Effect.try({
+			const prepared = yield* Effect.try({
 				try: () =>
-					channelReplyRequest(source, address, "Check credential scope", receipt).request.url,
+					channelReplyRequest(source, address, "Check credential scope", receipt, {
+						idempotencyKey: callId,
+					}).request,
 				catch: () => "invalid_reply" as const,
 			}).pipe(Effect.option)
-			return Option.isSome(destination) && (yield* active(bound, destination.value)) === "active"
+			return Option.isSome(prepared) &&
+				(yield* active(bound, prepared.value.url, replyHeader(prepared.value, callId))) === "active"
 				? { identity: receipt.botUser, authorization: bound.authorization }
 				: null
 		}),
@@ -530,7 +546,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (identityRequest === undefined) {
 				return null
 			}
-			let destination: string | undefined
+			let replyRequest: Request | undefined
 			if (signed !== null) {
 				const prepared = yield* Effect.try({
 					try: () =>
@@ -538,15 +554,20 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 							source,
 							{ route: target.identity, space: target.space, thread: null },
 							"Check credential scope",
-						).request.url,
+							undefined,
+							{ idempotencyKey: callId },
+						).request,
 					catch: () => "invalid_reply" as const,
 				}).pipe(Effect.option)
 				if (Option.isNone(prepared)) {
 					return null
 				}
-				destination = prepared.value
+				replyRequest = prepared.value
 			}
-			const current = yield* revision(scope, destination)
+			const destination = replyRequest?.url
+			const reservedHeader =
+				replyRequest === undefined ? undefined : replyHeader(replyRequest, callId)
+			const current = yield* revision(scope, destination, reservedHeader)
 			if (current.state !== "held") {
 				return null
 			}
@@ -564,7 +585,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				return null
 			}
 			if (requests === null) {
-				return (yield* active(bound, destination)) === "active"
+				return (yield* active(bound, destination, reservedHeader)) === "active"
 					? { identity, authorization: bound.authorization }
 					: null
 			}
@@ -584,8 +605,17 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			}
 			return { identity, authorization: bound.authorization }
 		}),
-		checkCustom: Effect.fnUntraced(function* (scope: Scope, identity: string, destination: string) {
-			const current = yield* revision(scope, destination)
+		checkCustom: Effect.fnUntraced(function* (
+			scope: Scope,
+			identity: string,
+			destination: string,
+			keyed: boolean,
+		) {
+			const current = yield* revision(
+				scope,
+				destination,
+				keyed ? CHANNEL_REPLY_IDEMPOTENCY_HEADER : undefined,
+			)
 			return current.state === "held" ? { identity, authorization: current.authorization } : null
 		}),
 		active,
@@ -615,6 +645,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				readonly id: string
 				readonly timestampSeconds: number
 			},
+			idempotencyKey?: string,
 		) {
 			const shared =
 				expectedAuthor === undefined
@@ -624,7 +655,14 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				return false
 			}
 			const prepared = yield* Effect.try({
-				try: () => channelReplyRequest(source, address, text, shared ?? undefined),
+				try: () =>
+					channelReplyRequest(
+						source,
+						address,
+						text,
+						shared ?? undefined,
+						idempotencyKey === undefined ? {} : { idempotencyKey },
+					),
 				catch: () => "invalid_reply" as const,
 			}).pipe(Effect.option)
 			if (Option.isNone(prepared)) {
@@ -650,7 +688,11 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					return false
 				}
 			}
-			if (shared !== null && (yield* active(scope, prepared.value.request.url)) !== "active") {
+			const reservedHeader = replyHeader(prepared.value.request, idempotencyKey)
+			if (
+				(shared !== null || reservedHeader !== undefined) &&
+				(yield* active(scope, prepared.value.request.url, reservedHeader)) !== "active"
+			) {
 				return false
 			}
 			let request = prepared.value.request
@@ -690,7 +732,7 @@ export const InboundChannelVaultLive = Layer.effect(
 		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		const read = yield* makeWorkspaceCredentialReader
 		return makeInboundChannelVault({
-			hasCredential: (workspaceId, { vault_id, credential_id }, destination, requirePrefix) =>
+			hasCredential: (workspaceId, { vault_id, credential_id }, destination, options) =>
 				Effect.map(read(workspaceId, credential_id, vault_id), (credential) => {
 					if (credential === null) {
 						return false
@@ -699,10 +741,16 @@ export const InboundChannelVaultLive = Layer.effect(
 						return true
 					}
 					const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
+					if (auth === null || (options?.requirePrefix && auth.scope.match !== "prefix")) {
+						return false
+					}
+					const reservedHeader = options?.reservedHeader
+					const binding = credentialBinding(auth)
 					return (
-						auth !== null &&
-						(!requirePrefix || auth.scope.match === "prefix") &&
-						matchesBinding(credentialBinding(auth), destination)
+						(reservedHeader === undefined ||
+							binding.send.type !== "header" ||
+							binding.send.name.toLowerCase() !== reservedHeader) &&
+						matchesBinding(binding, destination)
 					)
 				}),
 			authorization: ({ vault_id, credential_id }) =>

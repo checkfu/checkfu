@@ -29,6 +29,7 @@ it(
 		const space = "direct-room"
 		const requests: Array<{ method: string; url: string; authorized: boolean }> = []
 		const replies: Array<unknown> = []
+		const replyKeys: Array<string | null> = []
 		const bridgeReplies: Array<ChannelBridgeReply> = []
 		const service = serve({
 			hostname: "127.0.0.1",
@@ -47,6 +48,7 @@ it(
 					}
 					bridgeReplies.push(reply)
 				} else {
+					replyKeys.push(request.headers.get("idempotency-key"))
 					replies.push(await request.json())
 				}
 				return Response.json({ id: "fixture-reply" })
@@ -123,6 +125,7 @@ it(
 					reply_space: "room",
 					reply_text: "message",
 					reply_response_id: "id",
+					reply_idempotency_key: "required",
 				},
 			}
 			const refuse = (reply_url: string) =>
@@ -135,6 +138,33 @@ it(
 			const outsideScope = await refuse(origin + "/outside-credential-scope")
 			expect(outsideScope.status).toBe(400)
 			expect(await outsideScope.json()).toMatchObject({
+				error: { message: "Choose a Vault credential scoped to the custom reply URL." },
+			})
+			const conflictingVault = await api.createResource("/v1/vaults", {
+				display_name: "Custom channel key collision",
+			})
+			const conflictingCredential = await api.createResource(
+				`/v1/vaults/${conflictingVault.id}/credentials`,
+				{
+					auth: {
+						type: "static_secret",
+						token: vaultToken,
+						scope: { match: "exact", targets: [replyUrl] },
+						send: { type: "header", name: "Idempotency-Key", value: "{token}" },
+					},
+				},
+			)
+			const conflict = await api.apiFetch("/v1/inbound_channels", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: {
+					...input,
+					credential: { vault_id: conflictingVault.id, credential_id: conflictingCredential.id },
+				},
+				signal,
+			})
+			expect(conflict.status).toBe(400)
+			expect(await conflict.json()).toMatchObject({
 				error: { message: "Choose a Vault credential scoped to the custom reply URL." },
 			})
 			const localEndpoint = await refuse("https://localhost/v1/replies")
@@ -188,6 +218,7 @@ it(
 				.toEqual([{ room: space, message: "Reply to the bound conversation" }])
 			expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual(["Custom message"])
 			expect(requests).toEqual([{ method: "POST", url: replyUrl, authorized: true }])
+			expect(replyKeys).toEqual([expect.stringMatching(/^reply_[0-9a-f]{64}$/u)])
 
 			const revoke = await api.apiFetch(`/v1/inbound_channels/${binding.id}`, {
 				method: "DELETE",

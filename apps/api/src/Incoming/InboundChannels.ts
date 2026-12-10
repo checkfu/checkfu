@@ -514,15 +514,22 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
+				const keyed =
+					(typeof source === "string" ? catalog?.surface : source.reference.surfaces.channel)?.reply
+						.idempotency_key === true
+				const replyId =
+					keyed || owned.sealedReplySigningSecret !== undefined
+						? yield* idempotentId(digest, "reply", [owned.channel.id, job.session, job.turn])
+						: undefined
 				const replySignature =
-					owned.sealedReplySigningSecret === undefined
+					owned.sealedReplySigningSecret === undefined || replyId === undefined
 						? undefined
 						: {
 								secret: yield* secrets.open(
 									replySigningScope(owned.channel.id),
 									owned.sealedReplySigningSecret,
 								),
-								id: yield* idempotentId(digest, "reply", [owned.channel.id, job.session, job.turn]),
+								id: replyId,
 								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
 							}
 				const sent = yield* resource !== undefined
@@ -562,6 +569,7 @@ const channelObject = Effect.gen(function* () {
 								key,
 								shared ? owned.channel.bot_user_id : undefined,
 								replySignature,
+								replyId,
 							)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
@@ -1407,7 +1415,12 @@ const channelObject = Effect.gen(function* () {
 									: null,
 							)
 						: custom !== undefined
-							? vault.checkCustom(scope, identity_id, custom.replyUrl)
+							? vault.checkCustom(
+									scope,
+									identity_id,
+									custom.replyUrl,
+									custom.source.reference.surfaces.channel?.reply.idempotency_key === true,
+								)
 							: checkConversation(
 									scope,
 									input.type,

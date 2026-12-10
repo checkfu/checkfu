@@ -19,10 +19,10 @@ import {
 	CatalogChanged,
 	actionLink,
 	CollectionError,
-	Pager,
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { Pager } from "../effect-ui/CollectionPager.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { schedulePresetLabel } from "../automation-schedule-preset.ts"
