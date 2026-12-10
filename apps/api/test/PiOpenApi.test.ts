@@ -164,6 +164,42 @@ const session = (options: {
 }
 
 describe("an agent's OpenAPI toolset in a session", () => {
+	it("refuses a fixed query override before the session sends a request", async () => {
+		const { operations } = await Effect.runPromise(
+			importOpenApi({
+				openapi: "3.1.0",
+				info: { title: "Items", version: "1" },
+				paths: {
+					"/items": {
+						get: {
+							operationId: "listItems",
+							parameters: [
+								{ in: "query", name: "limit", required: true, schema: { const: 10 } },
+								{ in: "query", name: "view", required: true, schema: { enum: ["public"] } },
+							],
+							responses: { "200": { description: "ok" } },
+						},
+					},
+				},
+			}),
+		)
+		const { call, fetched, vaulted } = session({ tools: [toolset({ operations })] })
+		expect(
+			await call("mcp__billing__listItems", { query: { limit: 11, view: "public" } }),
+		).toMatchObject({ isError: true })
+		expect(
+			await call("mcp__billing__listItems", { query: { limit: 10, view: "private" } }),
+		).toMatchObject({ isError: true })
+		expect(fetched).toEqual([])
+		expect(vaulted).toEqual([])
+		expect(
+			await call("mcp__billing__listItems", { query: { limit: 10, view: "public" } }),
+		).toMatchObject({ isError: false })
+		expect(fetched.map(({ method, url }) => [method, url])).toEqual([
+			["GET", `${BASE}/items?limit=10&view=public`],
+		])
+	})
+
 	it("offers each operation as a tool without asking the server for a list", async () => {
 		const { mcp } = session({})
 		expect(mcp.undiscovered()).toBe(false)

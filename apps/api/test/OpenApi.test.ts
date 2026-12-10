@@ -1933,6 +1933,54 @@ paths:
 })
 
 describe("buildRequest", () => {
+	it.effect("requires the exact scalar values of imported fixed query parameters", () =>
+		Effect.gen(function* () {
+			const {
+				operations: [compiled],
+			} = yield* importOpenApi(
+				document({
+					"/items": {
+						get: {
+							operationId: "listItems",
+							parameters: [
+								{ in: "query", name: "limit", required: true, schema: { const: 10 } },
+								{ in: "query", name: "view", schema: { enum: ["public"] } },
+								{ in: "query", name: "archived", schema: { const: false } },
+							],
+							responses: OK,
+						},
+					},
+				}),
+			)
+			assert.ok(compiled)
+			const matching = { limit: 10, view: "public", archived: false }
+			expect((yield* buildRequest(compiled, { query: matching }, BASE)).url).toBe(
+				`${BASE}/items?limit=10&view=public&archived=false`,
+			)
+			expect((yield* buildRequest(compiled, { query: { limit: 10 } }, BASE)).url).toBe(
+				`${BASE}/items?limit=10`,
+			)
+			expect(yield* reasonOf(buildRequest(compiled, {}, BASE))).toBe("missing_argument")
+
+			const overrides = [
+				["limit", 11],
+				["limit", "10"],
+				["limit", [10]],
+				["view", "private"],
+				["archived", true],
+			] as const
+			for (const [name, value] of overrides) {
+				const result = yield* Effect.result(
+					buildRequest(compiled, { query: { ...matching, [name]: value } }, BASE),
+				)
+				expect(result).toMatchObject({
+					_tag: "Failure",
+					failure: { reason: "invalid_arguments", parameter: name },
+				})
+			}
+		}),
+	)
+
 	it.effect("detects overlapping query names and preserves distinct wire encodings", () =>
 		Effect.gen(function* () {
 			const string = { type: "string" }

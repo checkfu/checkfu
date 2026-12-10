@@ -49,6 +49,11 @@ runs:
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
             sha256: "4e3dbd90924ac1994e8bcffba727dd88e8df68a6f109d8baf3abaa9abf7d2199",
           },
+          {
+            dependency: "@checkfu/harnesses",
+            pin: "0.0.52",
+            sha256: "537586d5ffe585f7b1d8b025101f8b5256152faa2e14b863a0d38aabb39d7071",
+          },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
           file: `${encode(dependency)}@${encode(pin)}.patch`,
