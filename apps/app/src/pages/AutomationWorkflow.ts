@@ -1,6 +1,8 @@
 import {
 	firstWorkflowConnectionProblem,
+	isWorkflowListReference,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	workflowFieldPath,
 	workflowInputsBefore,
 } from "@checkfu/domain/Automation/Graph"
 import { automationWritesFor } from "../resource-writes-api.ts"
@@ -772,7 +774,7 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 }
 
 const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>
-	kind === "openapi" || kind === "transform"
+	kind === "openapi" || kind === "transform" || kind === "each"
 
 const inputsBeforeInsertion = (
 	graph: Graph,
@@ -789,10 +791,18 @@ const inputsBeforeInsertion = (
 	return placement.kind === "branch" ? inputs : [...inputs, selected]
 }
 
-const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
+const sampleFieldsAt = (
+	root: Schema.Json,
+	source: "trigger" | "nodes",
+	prefix: ReadonlyArray<string>,
+) => {
 	const fields: Array<WorkflowSampleField> = []
-	const add = (path: string, value: Schema.Json, depth: number) => {
+	const add = (segments: ReadonlyArray<string>, value: Schema.Json, depth: number) => {
 		if (fields.length >= 60) {
+			return
+		}
+		const path = workflowFieldPath(source, segments)
+		if (path === undefined || path.length + 4 > MAX_AUTOMATION_TEMPLATE_LENGTH) {
 			return
 		}
 		fields.push({ path, value })
@@ -800,9 +810,7 @@ const sampleFieldsAt = (root: Schema.Json, prefix: string) => {
 			return
 		}
 		for (const [key, child] of Object.entries<Schema.Json>(value).slice(0, 60 - fields.length)) {
-			if (/^[a-zA-Z0-9_-]+$/u.test(key)) {
-				add(`${path}.${key}`, child, depth + 1)
-			}
+			add([...segments, key], child, depth + 1)
 		}
 	}
 	add(prefix, root, 0)
@@ -2710,7 +2718,7 @@ const AutomationWorkflow = Html.component({
 				invalidConfidence !== undefined
 			const sample = parseSample(model.sample)
 			const sampleFields =
-				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger.body") : []
+				sample._tag === "Some" ? sampleFieldsAt(sample.value, "trigger", ["body"]) : []
 			const recorded = parseStepSamples(model.stepSamples)
 			const previous = workflowInputsBefore(graph, selected)
 			const insertionInputs = mapsEarlierStepOutputs(model.stepInsertKind)
@@ -2722,7 +2730,7 @@ const AutomationWorkflow = Html.component({
 					? sources
 							.flatMap((node) => {
 								const output = recorded.value[node]?.output
-								return output === undefined ? [] : sampleFieldsAt(output, `nodes.${node}.output`)
+								return output === undefined ? [] : sampleFieldsAt(output, "nodes", [node, "output"])
 							})
 							.slice(0, 60)
 					: []
@@ -2751,6 +2759,19 @@ const AutomationWorkflow = Html.component({
 					...sampleFields,
 					...recordedFields(id === null ? insertionInputs : id === selected ? previous : []),
 				]
+				const iterationSamples = (items: string) => {
+					const fields = availableFields()
+					const lists = fields.flatMap(({ path, value }) =>
+						isSampleList(value) ? [{ path, value }] : [],
+					)
+					const reference = items.trim()
+					const selected = isWorkflowListReference(reference)
+						? reference.slice(2, -2).trim()
+						: undefined
+					const first = lists.find(({ path }) => path === selected)?.value[0]
+					const itemFields = first === undefined ? [] : sampleFieldsAt(first, "trigger", ["item"])
+					return { fields, lists: lists.map(({ path }) => path), itemFields }
+				}
 				switch (draft.kind) {
 					case "model":
 						return workflowModelFields(h, field, draft.value, credentials, model.busy, (value) =>
@@ -2800,33 +2821,29 @@ const AutomationWorkflow = Html.component({
 												: undefined,
 									},
 						)
-					case "each":
-						return workflowEachFields(h, fieldId, h.props.id, draft.value, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
+					case "each": {
+						const { lists, fields, itemFields } = iterationSamples(draft.value.items)
+						return workflowEachFields(
+							h,
+							fieldId,
+							h.props.id,
+							draft.value,
+							model.busy,
+							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
+							{ lists, fields: [...itemFields, { path: "trigger.index", value: 0 }, ...fields] },
 						)
+					}
 					case "transform": {
 						const { value } = draft
-						const lists = availableFields().filter(({ value }) => isSampleList(value))
-						const list = lists.find(({ path }) => value.items.slice(2, -2).trim() === path)?.value
-						const first = list !== undefined && isSampleList(list) ? list[0] : undefined
+						const { lists, itemFields } = iterationSamples(value.items)
 						const itemPaths = [
-							...(first === undefined
-								? ["trigger.item"]
-								: sampleFieldsAt(first, "trigger.item").map(({ path }) => path)),
+							...(itemFields.length === 0 ? ["trigger.item"] : itemFields.map(({ path }) => path)),
 							"trigger.index",
 						]
 						const edit = (value: typeof TransformDraft.Type) =>
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "transform", value } })
 						return [
-							...workflowTransformFields(
-								h,
-								field,
-								value,
-								lists.map(({ path }) => path),
-								itemPaths,
-								model.busy,
-								edit,
-							),
+							...workflowTransformFields(h, field, value, lists, itemPaths, model.busy, edit),
 							value.mode === "map"
 								? null
 								: h.div.attrs(sx(ui.body)).children(
@@ -3063,6 +3080,10 @@ const AutomationWorkflow = Html.component({
 				if (node.type === "http") {
 					const targets = forwardDestinations(graph, id)
 					const update = (node: Extract<Node, { type: "http" }>) => Message.Replace({ id, node })
+					const samples = [...sampleFields, ...recordedFields(id === selected ? previous : [])]
+					const urls = samples.flatMap(({ path, value }) =>
+						typeof value === "string" ? [path] : [],
+					)
 					return [
 						...workflowHttpFields(
 							h,
@@ -3074,6 +3095,25 @@ const AutomationWorkflow = Html.component({
 							(text) => Message.HttpHeaders({ id, text }),
 							(method) => Message.HttpMethod({ id, method }),
 						),
+						urls.length > 0 &&
+							triggerFieldPicker(
+								h,
+								`workflow-${id}-url-sample`,
+								"Use a sample field for the URL",
+								urls,
+								model.busy,
+								(url) => update({ ...node, url }),
+							),
+						allowsHttpBody(node.method) &&
+							samples.length > 0 &&
+							triggerFieldPicker(
+								h,
+								`workflow-${id}-body-sample`,
+								"Use a sample field for the body",
+								samples.map(({ path }) => path),
+								model.busy,
+								(body) => update({ ...node, body }),
+							),
 						editGuard(id, node),
 						h.div
 							.attrs({ role: "group", "aria-label": "HTTP outcomes", ...sx(styles.row) })

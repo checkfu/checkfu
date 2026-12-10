@@ -1,3 +1,4 @@
+import { openApiEachPreviewGraph, openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
 import {
 	AutomationCapacity,
@@ -1219,6 +1220,97 @@ it("returns resolved tool arguments from Preview without admitting a run", () =>
 		}),
 	))
 
+it("validates resolved OpenAPI arguments in a selected step without dispatching", () => {
+	const requests: Array<string> = []
+	const network = (async (input) => {
+		requests.push(String(input))
+		throw new Error("Preview dispatched an OpenAPI operation.")
+	}) as typeof fetch
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const url = "https://tools.example.com"
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Issue tracker",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "openapi-preview-fixture",
+							scope: { match: "prefix", targets: [url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
+				)
+				const graph = openApiPreviewGraph(url, vault.body.id, credential.body.id)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Update an issue",
+					...graph,
+				})
+				expect(saved.status).toBe(201)
+				const preview = (id: Schema.Json) =>
+					call(apiFetch, "POST", "/v1/automations/test", {
+						...graph,
+						automation_id: saved.body.id,
+						trigger: { body: { id } },
+						step: { node: "update" },
+					})
+				const invalidId = { number: 42 }
+				expect(yield* preview(invalidId)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: invalidId } } },
+						error: { type: "tool_arguments_invalid" },
+						steps: [{ node: "update", exit: "error", error: { type: "tool_arguments_invalid" } }],
+					},
+				})
+				expect(yield* preview(42)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "waiting",
+						action: { node: "update", arguments: { path: { id: 42 } } },
+						error: null,
+					},
+				})
+				const iteration = openApiEachPreviewGraph(url, vault.body.id, credential.body.id)
+				const previewItems = (items: ReadonlyArray<Schema.Json>) =>
+					call(apiFetch, "POST", "/v1/automations/test", {
+						...iteration,
+						automation_id: saved.body.id,
+						trigger: { body: { items } },
+						step: { node: "update" },
+					})
+				const itemError = {
+					type: "tool_arguments_invalid",
+					message: "Item 2: The arguments do not fit this OpenAPI operation.",
+				}
+				expect(yield* previewItems([{ id: 42 }, { id: invalidId }])).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "failed",
+						error: itemError,
+						steps: [{ node: "update", type: "each", exit: "error", error: itemError }],
+					},
+				})
+				expect(yield* previewItems([{ id: 42 }, { id: 43 }])).toMatchObject({
+					status: 200,
+					body: { verdict: "waiting", error: null },
+				})
+				expect(requests).toEqual([])
+				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
+				expect(runs.body).toMatchObject({ data: [] })
+			}),
+		undefined,
+		undefined,
+		network,
+	)
+})
+
 it("retrieves immutable workflow definitions by revision after a live edit", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -2320,6 +2412,7 @@ it(
 		const network: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			expect(request.redirect).toBe("manual")
+			expect(request.headers.get("x-order")).toBe("A-42")
 			requested.push(request.url)
 			if (request.url.endsWith("/declared")) {
 				return new Response("large response", { headers: { "Content-Length": "4096" } })
@@ -2349,6 +2442,7 @@ it(
 								type: "http",
 								method: "GET",
 								url: "{{trigger.body.url}}",
+								headers: { "x-order": "{{trigger.body.reference}}" },
 								then: { out: "done", error: "refused" },
 							},
 							done: { type: "end", result: "Result: {{nodes.request.output.body.state}}" },
@@ -2364,6 +2458,81 @@ it(
 						verdict: "waiting",
 						steps: [{ type: "http", exit: null }],
 					})
+					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject) =>
+						call(apiFetch, "POST", "/v1/automations/test", {
+							...workflow,
+							trigger: { body },
+							step: { node: "request" },
+						})
+					const nonHttps = "http://example.com/public"
+					const malformed = "line one\nline two"
+					const headerPreview = yield* previewStep(graph, { url, reference: malformed })
+					expect(headerPreview.body).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_headers_refused" },
+						steps: [{ node: "request", type: "http", exit: "error" }],
+					})
+					expect(JSON.stringify(headerPreview.body)).not.toContain("line one")
+					expect((yield* previewStep(graph, { url: nonHttps })).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_url_refused" },
+						steps: [{ node: "request", type: "http", exit: "error" }],
+					})
+					const { then, ...request } = graph.nodes.request
+					const iteration = {
+						...graph,
+						nodes: {
+							...graph.nodes,
+							request: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: {
+									...request,
+									url: "{{trigger.item.url}}",
+									headers: { "x-order": "{{trigger.item.reference}}" },
+								},
+								then,
+							},
+						},
+					} satisfies AutomationGraph
+					expect(
+						(yield* previewStep(iteration, { items: [{ url }, { url: nonHttps }] })).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: {
+							type: "http_url_refused",
+							message: "Item 2: Use a public HTTPS URL without embedded credentials.",
+						},
+						steps: [{ node: "request", type: "each", exit: "error" }],
+					})
+					expect(
+						(yield* previewStep(iteration, {
+							items: [
+								{ url, reference: "A-42" },
+								{ url, reference: malformed },
+							],
+						})).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: {
+							type: "http_headers_refused",
+							message: "Item 2: A rendered request header is invalid.",
+						},
+					})
+					const posting = {
+						...graph,
+						nodes: {
+							...graph.nodes,
+							request: {
+								...graph.nodes.request,
+								method: "POST",
+								body: "{{trigger.body.chunk}}{{trigger.body.chunk}}",
+							},
+						},
+					} satisfies AutomationGraph
+					expect(
+						(yield* previewStep(posting, { url, chunk: "x".repeat(33_000) })).body,
+					).toMatchObject({ verdict: "failed", error: { type: "http_input_too_large" } })
 					expect(requested).toEqual([])
 					const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 						name: "External check",
@@ -2373,12 +2542,12 @@ it(
 						...graph,
 					})
 					expect(automation.status).toBe(201)
-					const trigger = (url: string) =>
+					const trigger = (url: string, reference = "A-42") =>
 						call<RunBody>(
 							apiFetch,
 							"POST",
 							`/v1/automations/${automation.body.id}/run_with_input`,
-							{ input: { url } },
+							{ input: { url, reference } },
 						)
 					const first = yield* trigger(url)
 					const complete = yield* call<RunBody>(
@@ -2405,6 +2574,19 @@ it(
 						result: "Destination refused",
 						steps: [{ exit: "error", error: { type: "http_url_refused" } }, { node: "refused" }],
 					})
+					const invalidHeader = yield* trigger(url, malformed)
+					const refusedHeader = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${invalidHeader.body.id}`),
+					)
+					expect(refusedHeader.body).toMatchObject({
+						status: "succeeded",
+						result: "Destination refused",
+						steps: [
+							{ exit: "error", error: { type: "http_headers_refused" } },
+							{ node: "refused" },
+						],
+					})
+					expect(JSON.stringify(refusedHeader.body)).not.toContain("line one")
 					const oversized = ["https://example.com/declared", "https://example.com/streamed"]
 					for (const target of oversized) {
 						const queued = yield* trigger(target)

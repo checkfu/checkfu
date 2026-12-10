@@ -1,3 +1,4 @@
+import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
@@ -33,6 +34,67 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("applies and previews a workflow that maps literal dotted fields", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const graph = {
+						start: "map",
+						nodes: {
+							map: {
+								type: "transform",
+								items: "{{trigger#/body/report.items}}",
+								operation: {
+									type: "map",
+									fields: { "Report.Title": "{{trigger#/item/report.title}}" },
+								},
+								then: { out: "report", error: null },
+							},
+							report: { type: "end", result: "{{nodes#/map/output/0/Report.Title}}" },
+						},
+					} as const
+					yield* fs.writeFileString(
+						path.join(root, "report.yaml"),
+						stringify({ type: "automation", name: "Format a report", ...graph }),
+					)
+					const [created] = plan(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+							{
+								fileSystem: NodeFileSystem.layer,
+							},
+						),
+					)
+					expect(created).toMatchObject({ file: "./report.yaml", action: "create" })
+					const saved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created?.id ?? "",
+					])
+					expect(saved.exitCode, saved.stderr).toBe(0)
+					const { start, nodes } = JSON.parse(saved.stdout) as JsonAutomation
+					expect({ start, nodes }).toMatchObject(graph)
+					const preview = yield* cli.run(["automations", "test"], {
+						stdin: JSON.stringify({
+							start,
+							nodes,
+							trigger: { body: { "report.items": [{ "report.title": "Quarterly review" }] } },
+						}),
+					})
+					expect(preview.exitCode, preview.stderr).toBe(0)
+					expect(JSON.parse(preview.stdout)).toMatchObject({
+						verdict: "completed",
+						result: "Quarterly review",
+					})
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it.for([
 		{
 			name: "workflow script",
@@ -625,6 +687,48 @@ describe("YAML projects", () => {
 					expect(created).toMatchObject(graph)
 					variables.set("$AUTOMATION_ID", created.id)
 					expect(json(yield* runExample(commands[2]!))).toMatchObject({ data: [] })
+				}),
+			),
+		)
+	})
+
+	it("reports an invalid OpenAPI mapping from a YAML step Preview", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const url = "https://tools.example.com"
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Issue tracker"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								auth: {
+									type: "static_secret",
+									token: "openapi-preview-fixture",
+									scope: { match: "prefix", targets: [url] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							...openApiPreviewGraph(url, vaultId, credentialId),
+							trigger: { body: { id: { number: 42 } } },
+							step: { node: "update" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: { number: 42 } } } },
+						error: { type: "tool_arguments_invalid" },
+					})
 				}),
 			),
 		)

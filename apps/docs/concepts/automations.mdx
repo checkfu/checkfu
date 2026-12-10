@@ -227,6 +227,8 @@ See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow
 
 Use **Transform items** to map fields or filter a list without a model or connector. Pick a list from the sample or enter a single reference such as `{{trigger.body.entries}}`. Choose **Map fields** to define each output field as a literal or a single reference. For example, use `{{trigger.item.name}}` for the item's name and `{{trigger.index}}` for its zero-based position. Whole-value references preserve numbers, booleans, arrays, and objects. Choose **Filter items** to keep the original items that match all or any of the comparisons you specify.
 
+Output field names keep their capitalization, punctuation, and spaces. Use a single-line name of at most 128 characters with at least one non-whitespace character. For example, a map named `map` can write `Order.ID` and the next step can read it with `{{nodes#/map/output/0/Order.ID}}`.
+
 The `transform` node returns its list as `{{nodes.<id>.output}}`, in input order. An empty list takes `out`. An input that is missing, isn't a list or has more than 50 items takes `error`. Map accepts up to 16 fields. The result limit is 256 KiB with stored outputs and 16 KiB in Preview or on a deployment without workflow output storage.
 
 Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
@@ -285,9 +287,13 @@ In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps*
 
 To map an OpenAPI input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery.
 
+An **HTTP request** can use a sample text field as the complete URL and any sample field as the request body. Objects and arrays are sent as JSON text. The workflow saves the field reference and reads its value when a run reaches the step.
+
+In **For each**, choose an array from a delivery or earlier step output under **Use a sample list**. For an OpenAPI action, the mapper shows fields from the first sample item. The saved references read the current item when the action runs. **Preview selected step** checks the planned items and identifies the first one whose arguments cannot be used.
+
 To keep a sample for your next editing session, choose **Load input from a run**, then **Pin this run's input**. Reopen the editor and choose **Load pinned input** to work with that delivery again. Each Automation can pin one delivery at a time. The pin reads the retained delivery and becomes unavailable when that delivery is deleted. Pinning leaves the published workflow revision as it is.
 
-After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step. Those values are available to **Preview selected step** and to the field mapper for an OpenAPI operation. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
+After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step. Those values are available to **Preview selected step** and to the field pickers for OpenAPI operations and HTTP requests. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
 
 To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
 
@@ -338,7 +344,7 @@ The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `
 
 ### Preview one step
 
-Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send.
+Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send. Preview checks the argument size and request format for OpenAPI actions and the rendered destination, headers and request size for HTTP actions. In **For each**, it reports the first item that fails these checks.
 
 For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
 
@@ -383,6 +389,8 @@ The Dashboard lists metered runs, recorded steps and workflow tool calls under *
 ### Step outputs
 
 Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
+
+For keys that contain dots or other punctuation, the field picker uses JSON Pointer references. For example, `{{trigger#/body/@odata.nextLink}}` reads `@odata.nextLink` from a delivery body, and `{{nodes#/read/output/delivery.note}}` reads `delivery.note` from the `read` step output. Escape a slash in a key as `~1` and a tilde as `~0`. Use URI percent escapes such as `%20` for a space. A value that consists of one reference keeps its JSON type. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901.html)
 
 Expand an inline path under the parallel step to see its trace. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 

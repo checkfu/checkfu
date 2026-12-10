@@ -34,6 +34,58 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"rejects invalid HTTP headers in selected Preview and in the running Worker",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const input = { reference: "line one\nline two" }
+			const graph = {
+				start: "request",
+				nodes: {
+					request: {
+						type: "http",
+						method: "POST",
+						url: "https://orders.example.com/review",
+						headers: { "x-order": "{{trigger.body.reference}}" },
+						then: { out: null, error: null },
+					},
+				},
+			} satisfies WorkflowGraph
+			const preview = await apiJson("/v1/automations/test", {
+				method: "POST",
+				body: { ...graph, trigger: { body: input }, step: { node: "request" } },
+				signal,
+			})
+			const error = {
+				type: "http_headers_refused",
+				message: "A rendered request header is invalid.",
+			}
+			expect(preview).toMatchObject({ status: 200, body: { verdict: "failed", error } })
+			const id = await createWorkflow({ name: "Review an order", ...graph }, signal)
+			const firing = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input },
+					signal,
+				},
+			)
+			expect(firing.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${firing.body.id}`, { signal }), {
+					timeout: 20_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "failed",
+						session_id: null,
+						steps: [{ type: "http", exit: "error", error }],
+					},
+				})
+		},
+	)
+
+	it(
 		"joins inline workflow paths after an independent durable wait without opening a Session",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
@@ -976,7 +1028,7 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
-		"keeps typed transform output in R2 and feeds it to the next deterministic step",
+		"maps literal keys into typed R2 output and reads it in the next deterministic step",
 		{ timeout: 80_000, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const graph = {
@@ -987,14 +1039,19 @@ describe("automation workflows through native Workers", () => {
 						items: "{{trigger.body.items}}",
 						operation: {
 							type: "map",
-							fields: { id: "{{trigger.item.id}}", text: "{{trigger.item.text}}" },
+							fields: {
+								"Order.ID": "{{trigger#/item/record.id}}",
+								"Delivery/Text": "{{trigger#/item/record~1text}}",
+							},
 						},
 						then: { out: "done", error: null },
 					},
-					done: { type: "end", result: "Item {{nodes.map.output.0.id}}" },
+					done: { type: "end", result: "Item {{nodes#/map/output/0/Order.ID}}" },
 				},
 			} satisfies WorkflowGraph
-			const items = [{ id: 42, text: "x".repeat(8192) }]
+			const text = "x".repeat(8192)
+			const items = [{ "record.id": 42, "record/text": text }]
+			const output = [{ "Order.ID": 42, "Delivery/Text": text }]
 			expect(
 				await apiJson("/v1/automations/test", {
 					method: "POST",
@@ -1006,7 +1063,7 @@ describe("automation workflows through native Workers", () => {
 				body: {
 					verdict: "completed",
 					result: "Item 42",
-					steps: [{ output: items }, { node: "done" }],
+					steps: [{ output }, { node: "done" }],
 				},
 			})
 			const id = await createWorkflow({ name: "Prepare typed items", ...graph }, signal)
@@ -1035,7 +1092,7 @@ describe("automation workflows through native Workers", () => {
 								node: "map",
 								type: "transform",
 								exit: "out",
-								stored_output: { sha256: sha256Hex(JSON.stringify(items)) },
+								stored_output: { sha256: sha256Hex(JSON.stringify(output)) },
 							},
 							{ node: "done" },
 						],
@@ -1043,7 +1100,7 @@ describe("automation workflows through native Workers", () => {
 				})
 			expect(await apiJson(`${path}/steps/1/output`, { signal })).toMatchObject({
 				status: 200,
-				body: { output: items },
+				body: { output },
 			})
 		},
 	)

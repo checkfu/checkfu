@@ -5,7 +5,7 @@ import {
 	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
-import type { AutomationToolNode, AutomationGraph } from "@checkfu/sdk/Schemas"
+import type { AutomationToolNode, AutomationGraph, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
@@ -35,6 +35,35 @@ const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
 const refusal = (error_type: string, message: string) =>
 	WorkflowToolRefused.make({ error_type, message, unrecoverable: false })
+
+const oversizedInput = refusal("tool_input_too_large", "The tool arguments exceed 64 KiB.")
+const toolInputFits = (args: Schema.JsonObject) =>
+	utf8.encode(JSON.stringify(args)).length <= MAX_AUTOMATION_DECISION_INPUT_BYTES
+
+const buildAutomationOpenApiRequest = (
+	operation: OpenApiOperation,
+	args: Schema.JsonObject,
+	url: string,
+) =>
+	buildRequest(operation, args, url).pipe(
+		Effect.mapError(() =>
+			refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
+		),
+	)
+
+export const checkAutomationOpenApiArguments = ({
+	target,
+	arguments: args,
+}: WorkflowToolRequest) => {
+	if (target.type !== "openapi") {
+		return Effect.void
+	}
+	if (!toolInputFits(args)) {
+		return Effect.fail(oversizedInput)
+	}
+	return buildAutomationOpenApiRequest(target.operation, args, target.url).pipe(Effect.asVoid)
+}
+
 const failed = refusal(
 	"tool_failed",
 	"The tool call did not complete. Check the tool before retrying.",
@@ -206,10 +235,10 @@ export const makeAutomationTool = (
 		if (request.target.type !== "openapi") {
 			return yield* Effect.fail(failed)
 		}
-		const built = yield* buildRequest(request.target.operation, request.arguments, url).pipe(
-			Effect.mapError(() =>
-				refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
-			),
+		const built = yield* buildAutomationOpenApiRequest(
+			request.target.operation,
+			request.arguments,
+			url,
 		)
 		const response = yield* harnessCall(
 			harness.apiCall(
@@ -250,12 +279,8 @@ export const makeAutomationTool = (
 					refusal("tool_url_refused", "Use a public HTTPS URL for the tool."),
 				)
 			}
-			if (
-				utf8.encode(JSON.stringify(request.arguments)).length > MAX_AUTOMATION_DECISION_INPUT_BYTES
-			) {
-				return yield* Effect.fail(
-					refusal("tool_input_too_large", "The tool arguments exceed 64 KiB."),
-				)
+			if (!toolInputFits(request.arguments)) {
+				return yield* Effect.fail(oversizedInput)
 			}
 			if (!(yield* hasCredential(workspace_id, request))) {
 				return yield* Effect.fail(

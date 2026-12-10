@@ -7393,11 +7393,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										fields: {
 											type: "object",
-											propertyNames: {
-												type: "string",
-												pattern: "^[a-z][a-z0-9_]*$",
-												maxLength: 40,
-											},
 											additionalProperties: {
 												anyOf: [
 													{
@@ -7414,6 +7409,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														type: "null",
 													},
 												],
+											},
+											propertyNames: {
+												minLength: 1,
+												maxLength: 128,
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -11756,11 +11757,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										fields: {
 											type: "object",
-											propertyNames: {
-												type: "string",
-												pattern: "^[a-z][a-z0-9_]*$",
-												maxLength: 40,
-											},
 											additionalProperties: {
 												anyOf: [
 													{
@@ -11777,6 +11773,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														type: "null",
 													},
 												],
+											},
+											propertyNames: {
+												minLength: 1,
+												maxLength: 128,
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -14933,11 +14935,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										fields: {
 											type: "object",
-											propertyNames: {
-												type: "string",
-												pattern: "^[a-z][a-z0-9_]*$",
-												maxLength: 40,
-											},
 											additionalProperties: {
 												anyOf: [
 													{
@@ -14954,6 +14951,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														type: "null",
 													},
 												],
+											},
+											propertyNames: {
+												minLength: 1,
+												maxLength: 128,
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -18042,11 +18045,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										fields: {
 											type: "object",
-											propertyNames: {
-												type: "string",
-												pattern: "^[a-z][a-z0-9_]*$",
-												maxLength: 40,
-											},
 											additionalProperties: {
 												anyOf: [
 													{
@@ -18063,6 +18061,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														type: "null",
 													},
 												],
+											},
+											propertyNames: {
+												minLength: 1,
+												maxLength: 128,
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -21826,11 +21830,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 										fields: {
 											type: "object",
-											propertyNames: {
-												type: "string",
-												pattern: "^[a-z][a-z0-9_]*$",
-												maxLength: 40,
-											},
 											additionalProperties: {
 												anyOf: [
 													{
@@ -21847,6 +21846,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														type: "null",
 													},
 												],
+											},
+											propertyNames: {
+												minLength: 1,
+												maxLength: 128,
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,

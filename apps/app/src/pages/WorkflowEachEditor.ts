@@ -44,6 +44,7 @@ import {
 	openApiNodeOf,
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
+import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
 import { workflowScriptSource } from "./WorkflowScriptSource.ts"
 import { ScriptToolsFields, WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 import {
@@ -271,6 +272,10 @@ export function workflowEachFields<M>(
 	draft: EachDraft,
 	busy: boolean,
 	edit: (next: EachDraft) => M,
+	samples: {
+		readonly lists: ReadonlyArray<string>
+		readonly fields: ReadonlyArray<WorkflowSampleField>
+	},
 ) {
 	const field = `workflow-${id}`
 	const items = draft.items.trim()
@@ -364,8 +369,14 @@ export function workflowEachFields<M>(
 					edit({ ...draft, mcp }),
 				)
 			case "openapi":
-				return workflowOpenApiFields(h, `${field}-action`, draft.openapi, busy, (openapi) =>
-					edit({ ...draft, openapi }),
+				return workflowOpenApiFields(
+					h,
+					`${field}-action`,
+					draft.openapi,
+					busy,
+					(openapi) => edit({ ...draft, openapi }),
+					true,
+					samples.fields,
 				)
 			case "run":
 				return workflowChildFields(
@@ -408,6 +419,21 @@ export function workflowEachFields<M>(
 					.on("input", ({ value }) => edit({ ...draft, items: value })),
 			],
 		),
+		samples.lists.length === 0
+			? null
+			: Field(h, { id: `${field}-list-sample`, label: "Use a sample list" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(validItems ? items.slice(2, -2).trim() : "")
+						.disabled(busy)
+						.on("change", ({ value }) =>
+							value === "" ? undefined : edit({ ...draft, items: `{{${value}}}` }),
+						)
+						.children(
+							h.option.attr("value", "").children("Select a list"),
+							samples.lists.map((path) => h.option.key(path).attr("value", path).children(path)),
+						),
+				]),
 		h.div
 			.attrs(sx(styles.limits))
 			.children(

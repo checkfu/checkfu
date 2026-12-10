@@ -2816,13 +2816,47 @@ const AutomationTransformValue = Schema.Union([
 	Schema.Null,
 ])
 
+const MAX_TRANSFORM_FIELD_NAME_LENGTH = 128
+const transformFieldControlCharacters = String.raw`\x00-\x1f\x7f` + "\u2028\u2029"
+const transformFieldSpaces = " \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff"
+const isTransformFieldName = (name: string): boolean => {
+	const characters = Array.from(name)
+	return (
+		name.isWellFormed() &&
+		name.trim() !== "" &&
+		characters.length <= MAX_TRANSFORM_FIELD_NAME_LENGTH &&
+		characters.every(
+			(character) =>
+				character >= " " &&
+				character !== "\u007f" &&
+				character !== "\u2028" &&
+				character !== "\u2029",
+		)
+	)
+}
+const AutomationTransformFieldNames = Schema.makeFilter(
+	(fields: Readonly<Record<string, typeof AutomationTransformValue.Type>>) =>
+		Object.keys(fields).every(isTransformFieldName),
+	{
+		expected: `non-blank, single-line output field names of at most ${MAX_TRANSFORM_FIELD_NAME_LENGTH} characters`,
+		toJsonSchema: () => ({
+			propertyNames: {
+				minLength: 1,
+				maxLength: MAX_TRANSFORM_FIELD_NAME_LENGTH,
+				pattern: `^[^${transformFieldControlCharacters}]*[^${transformFieldControlCharacters}${transformFieldSpaces}][^${transformFieldControlCharacters}]*$`,
+			},
+		}),
+	},
+)
+
 export const AutomationTransformNode = Schema.Struct({
 	type: Schema.Literal("transform"),
 	items: AutomationTemplate,
 	operation: Schema.Union([
 		Schema.Struct({
 			type: Schema.Literal("map"),
-			fields: Schema.Record(AutomationNodeId, AutomationTransformValue).check(
+			fields: Schema.Record(Schema.String, AutomationTransformValue).check(
+				AutomationTransformFieldNames,
 				Schema.isMinProperties(1),
 				Schema.isMaxProperties(MAX_AUTOMATION_TRANSFORM_FIELDS),
 			),

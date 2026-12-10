@@ -292,12 +292,38 @@ const linkedGitHubDocument = () =>
 		},
 	})
 
-it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const)(
+const linkedGitHubSwaggerDocument = () =>
+	Response.json({
+		swagger: "2.0",
+		info: { title: "Repository issues", version: "1" },
+		host: "api.github.com",
+		schemes: ["https"],
+		paths: {
+			"/unselected": {
+				get: { operationId: "unselected", responses: { "200": { description: "Unused" } } },
+			},
+			"/repos/{owner}/{repo}/issues": {
+				get: {
+					operationId: "issues/list-for-repo",
+					parameters: ["owner", "repo"].map((name) => ({
+						name,
+						in: "path",
+						required: true,
+						type: "string",
+					})),
+					responses: { "200": { description: "Repository issues" } },
+				},
+			},
+		},
+	})
+
+it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "configured"] as const)(
 	"adds a %s catalog app operation to a workflow using a matching Vault credential",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async (source) => {
 		assert.ok(chrome)
 		const configured = source === "configured"
+		const linked = source === "linked" || source === "linked Swagger"
 		const service = configured ? "typesense" : source === "curated" ? "stripe" : "github"
 		const operation = configured
 			? "get_collection"
@@ -319,12 +345,12 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 		const linkedOperations = catalogApiPreset(service, { source: "linked" })?.operationIds.split(
 			", ",
 		)
-		if (source === "linked") {
+		if (linked) {
 			expect(linkedOperations).toContain(operation)
 		}
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 			expect(String(url)).toBe(catalog?.documentUrl)
-			return linkedGitHubDocument()
+			return source === "linked Swagger" ? linkedGitHubSwaggerDocument() : linkedGitHubDocument()
 		})
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -369,7 +395,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 									await click("Browse apps")
 									await choose("workflow-openapi-add-app", service)
 									expect(fetchDocument).not.toHaveBeenCalled()
-									if (source === "linked") {
+									if (linked) {
 										await click("Use linked OpenAPI document")
 										await choose("workflow-openapi-add-operation", operation)
 									} else {
@@ -387,6 +413,15 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 										await choose(`workflow-openapi-add-map-path-${field}`, `trigger.body.${field}`)
 									}
 									await click("Insert step")
+									if (linked) {
+										await fill(
+											"#workflow-sample",
+											JSON.stringify({ ...sample, owner: { name: "octocat" } }),
+										)
+										await click("Preview selected step")
+										await text("The arguments do not fit this OpenAPI operation.")
+										await fill("#workflow-sample", JSON.stringify(sample))
+									}
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
 									await click("Save workflow")
@@ -422,14 +457,14 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 											},
 										})
 									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
-									expect(fetchDocument).toHaveBeenCalledTimes(source === "linked" ? 1 : 0)
+									expect(fetchDocument).toHaveBeenCalledTimes(linked ? 1 : 0)
 								}),
 							TEST_API_KEY,
 							undefined,
 							undefined,
 							{
 								previewOpenApi: async (input) => {
-									if (source === "linked") {
+									if (linked) {
 										expect(input["document_url"]).toEqual(catalog?.documentUrl)
 										expect(input["include"]).toEqual({ operations: linkedOperations })
 									} else {
@@ -438,7 +473,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "configured"] as const
 										)
 									}
 									const preview = await previewOpenApi(input, fetchDocument)
-									if (source === "linked") {
+									if (linked) {
 										expect(preview).toMatchObject({
 											ok: true,
 											toolset: { operations: [{ name: operation }] },

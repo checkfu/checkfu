@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
+import { openApiEachPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import {
 	makeTestServer,
 	TEST_API_KEY,
@@ -27,11 +28,197 @@ const previewOpenApi = (input: JsonObject) =>
 	)
 
 it.skipIf(!required && !chrome)(
+	"maps an HTTP request from samples and sends live input only on a run",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const requests: Array<{ url: string; body: string | undefined }> = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(WorkflowHttpInTest, {
+						send: ({ request: { url, body } }) =>
+							Effect.sync(() => {
+								requests.push({ url, body })
+								return { output: { status: 200, body: null } }
+							}),
+					}),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const { id } = await client.automations.create({
+							name: "Review a destination",
+							start: "request",
+							nodes: {
+								request: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/original",
+									headers: { "x-order": "{{trigger.body.reference}}" },
+									then: { out: null, error: null },
+								},
+							},
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({
+										destination: "http://example.com",
+										order: { id: 42, paid: false },
+									}),
+								)
+								await choose("workflow-request-url-sample", "trigger.body.destination")
+								await choose("workflow-request-body-sample", "trigger.body.order")
+								await click("Preview selected step")
+								await text("Use a public HTTPS URL without embedded credentials.")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({
+										destination: "https://example.com",
+										reference: "line one\nline two",
+									}),
+								)
+								await click("Preview selected step")
+								await text("A rendered request header is invalid.")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({
+										destination: "https://example.com",
+										order: { id: 43, paid: true },
+										reference: "A-43",
+									}),
+								)
+								await click("Preview selected step")
+								await text("Would send HTTP request")
+								await click("Save workflow")
+							}),
+						)
+						await expect
+							.poll(() => client.automations.retrieve(id))
+							.toMatchObject({
+								nodes: {
+									request: { url: "{{trigger.body.destination}}", body: "{{trigger.body.order}}" },
+								},
+							})
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+						expect(requests).toEqual([])
+						const input = {
+							destination: "https://example.com/live",
+							order: { id: 44, paid: false, lines: ["pencil", "notebook"] },
+						}
+						const run = await client.automations.runWithInput(id, { input })
+						await expect
+							.poll(() => client.automationRuns.retrieve(run.id))
+							.toMatchObject({
+								session_id: null,
+								steps: [{ node: "request", exit: "out" }],
+							})
+						expect(requests).toHaveLength(1)
+						const sent = requests[0]
+						assert.ok(sent?.body !== undefined)
+						expect(sent.url).toBe(input.destination)
+						expect(JSON.parse(sent.body)).toEqual(input.order)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"maps For each inputs visually and identifies an invalid item without starting a run",
+	{ timeout: 120_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const base = "https://orders.example.com"
+						const vault = await client.vaults.create({ display_name: "Order accounts" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								scope: { match: "prefix", targets: [base] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: Redacted.make("order-fixture-key"),
+							},
+						})
+						const { id } = await client.automations.create({
+							name: "Update matching orders",
+							...openApiEachPreviewGraph(base, vault.id, credential.id),
+						})
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Edit workflow")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ "order.list": [{ "issue/id": 42 }, { "issue/id": {} }] }),
+								)
+								await choose("workflow-update-list-sample", "trigger#/body/order.list")
+								await choose("workflow-update-action-map-path-id", "trigger#/item/issue~1id")
+								await click("Preview selected step")
+								await text("Item 2: The arguments do not fit this OpenAPI operation.")
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ "order.list": [{ "issue/id": 42 }, { "issue/id": 43 }] }),
+								)
+								await click("Preview selected step")
+								await text("Would run an action for each item")
+								await click("Save workflow")
+							}),
+						)
+						await expect
+							.poll(() => client.automations.retrieve(id))
+							.toMatchObject({
+								nodes: {
+									update: {
+										items: "{{trigger#/body/order.list}}",
+										do: { arguments: { path: { id: "{{trigger#/item/issue~1id}}" } } },
+									},
+								},
+							})
+						expect((await client.automations.runs.list(id)).data).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"maps and previews typed output from a pinned run",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
-		const record = { id: 42, paid: false, labels: ["audit"] }
+		const record = { id: 42, paid: false, labels: ["audit"], "delivery.note": "Handle with care" }
 		const base = "https://orders.example.com"
 		const document = {
 			openapi: "3.0.3",
@@ -51,6 +238,7 @@ it.skipIf(!required && !chrome)(
 											id: { type: "integer" },
 											paid: { type: "boolean" },
 											labels: { type: "array", items: { type: "string" } },
+											"delivery.note": { type: "string" },
 										},
 									},
 								},
@@ -211,6 +399,10 @@ it.skipIf(!required && !chrome)(
 										"workflow-openapi-add-map-body-labels",
 										"nodes.read.output.body.labels",
 									)
+									await choose(
+										"workflow-openapi-add-map-body-delivery.note",
+										"nodes#/read/output/body/delivery.note",
+									)
 									await click("Insert step")
 									await click("Preview selected step")
 									const resolved = await until(
@@ -221,6 +413,30 @@ it.skipIf(!required && !chrome)(
 										"the typed tool arguments",
 									)
 									expect(JSON.parse(resolved)).toEqual({ body: record })
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "http")
+									await choose("workflow-step-position", "route:tool_1:out")
+									await click("Insert step")
+									await fill("#workflow-http_1-url", `${base}/receipt`)
+									await choose("workflow-http_1-method", "POST")
+									await choose("workflow-http_1-body-sample", "nodes.read.output.body")
+									await click("Preview selected step")
+									await text("Would send HTTP request")
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+											const card = document.querySelector('button[title="read"][aria-pressed]');
+											if (!card) return false;
+											card.click(); return true;
+										})()`),
+										"the step producing the pinned list",
+									)
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "each")
+									await choose("workflow-step-position", "route:read:out")
+									await choose("workflow-run-step-sample", "1")
+									await choose("workflow-each-add-list-sample", "nodes.read.output.body.labels")
+									await click("Cancel step")
 									await click("Save workflow")
 								}),
 							TEST_API_KEY,
@@ -234,6 +450,7 @@ it.skipIf(!required && !chrome)(
 								revision: 2,
 								run_count: 1,
 								nodes: {
+									http_1: { type: "http", body: "{{nodes.read.output.body}}" },
 									tool_1: {
 										type: "tool",
 										arguments: {
@@ -241,6 +458,7 @@ it.skipIf(!required && !chrome)(
 												id: "{{nodes.read.output.body.id}}",
 												paid: "{{nodes.read.output.body.paid}}",
 												labels: "{{nodes.read.output.body.labels}}",
+												"delivery.note": "{{nodes#/read/output/body/delivery.note}}",
 											},
 										},
 									},

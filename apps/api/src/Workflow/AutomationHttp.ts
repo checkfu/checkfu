@@ -50,6 +50,27 @@ const oversized = (method: string) =>
 		uncertainApiAnswer(method, "The HTTP response exceeds the workflow output limit.").message,
 	)
 
+export const checkAutomationHttpRequest = Effect.fnUntraced(function* (
+	request: typeof WorkflowHttpRequest.Type,
+) {
+	const url = parsePublicHttpsWebhookUrl(request.url)
+	if (url === null) {
+		return yield* Effect.fail(
+			refuse("http_url_refused", "Use a public HTTPS URL without embedded credentials."),
+		)
+	}
+	if (utf8.encode(JSON.stringify(request)).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
+		return yield* Effect.fail(
+			refuse("http_input_too_large", "The rendered request exceeds 64 KiB."),
+		)
+	}
+	const headers = yield* Effect.try({
+		try: () => new Headers(Object.fromEntries(request.headers)),
+		catch: () => refuse("http_headers_refused", "A rendered request header is invalid."),
+	})
+	return { url, headers }
+})
+
 export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 	readonly hasCredential: WorkspaceCredentialCheck
 	readonly send: (
@@ -69,17 +90,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 				large_outputs === true
 					? MAX_AUTOMATION_STORED_OUTPUT_BYTES
 					: MAX_AUTOMATION_HTTP_OUTPUT_BYTES
-			const url = parsePublicHttpsWebhookUrl(request.url)
-			if (url === null) {
-				return yield* Effect.fail(
-					refuse("http_url_refused", "Use a public HTTPS URL without embedded credentials."),
-				)
-			}
-			if (utf8.encode(JSON.stringify(request)).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
-				return yield* Effect.fail(
-					refuse("http_input_too_large", "The rendered request exceeds 64 KiB."),
-				)
-			}
+			const { url, headers } = yield* checkAutomationHttpRequest(request)
 			let answer: ApiAnswer
 			if (request.credential !== undefined) {
 				if (credentialed === undefined) {
@@ -119,7 +130,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 						const response = await network(url, {
 							method: request.method,
 							redirect: "manual",
-							headers: Object.fromEntries(request.headers),
+							headers,
 							...(request.body === undefined ? {} : { body: request.body }),
 							signal: deadline,
 						})
