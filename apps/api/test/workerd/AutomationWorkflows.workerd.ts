@@ -34,6 +34,58 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
+		"rejects invalid HTTP headers in selected Preview and in the running Worker",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const input = { reference: "line one\nline two" }
+			const graph = {
+				start: "request",
+				nodes: {
+					request: {
+						type: "http",
+						method: "POST",
+						url: "https://orders.example.com/review",
+						headers: { "x-order": "{{trigger.body.reference}}" },
+						then: { out: null, error: null },
+					},
+				},
+			} satisfies WorkflowGraph
+			const preview = await apiJson("/v1/automations/test", {
+				method: "POST",
+				body: { ...graph, trigger: { body: input }, step: { node: "request" } },
+				signal,
+			})
+			const error = {
+				type: "http_headers_refused",
+				message: "A rendered request header is invalid.",
+			}
+			expect(preview).toMatchObject({ status: 200, body: { verdict: "failed", error } })
+			const id = await createWorkflow({ name: "Review an order", ...graph }, signal)
+			const firing = await apiJson<{ readonly id: string }>(
+				`/v1/automations/${id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input },
+					signal,
+				},
+			)
+			expect(firing.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${firing.body.id}`, { signal }), {
+					timeout: 20_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "failed",
+						session_id: null,
+						steps: [{ type: "http", exit: "error", error }],
+					},
+				})
+		},
+	)
+
+	it(
 		"joins inline workflow paths after an independent durable wait without opening a Session",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
