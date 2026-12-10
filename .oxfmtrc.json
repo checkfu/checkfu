@@ -10,6 +10,7 @@
 		"**/Persisted.lock.json",
 		"**/routeTree.gen.ts",
 		"packages/domain/.stryker-tmp",
-		"packages/domain/reports"
+		"packages/domain/reports",
+		"packages/downstream-surface/src/surface.ts"
 	]
 }
