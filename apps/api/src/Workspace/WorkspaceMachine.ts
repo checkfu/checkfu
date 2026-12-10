@@ -6,7 +6,7 @@ import {
 	machineStartFailed,
 	machineStartRequested,
 	machineStarted,
-} from "@checkfu/domain/Workspace/MachineLifecycle"
+} from "@checkfu/domain/Workspace"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
