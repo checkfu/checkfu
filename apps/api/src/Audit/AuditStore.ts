@@ -1,10 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
-import {
-	AppendAuditRecord,
-	AuditChain,
-	AuditRecordId,
-} from "@checkfu/domain/Audit/AuditChain.aggregate"
+import { AppendAuditRecord, AuditChain, AuditRecordId } from "@checkfu/domain/Audit"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
 import { canonicalJson } from "@checkfu/sdk/Security"
