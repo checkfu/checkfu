@@ -3108,16 +3108,17 @@ const AutomationWorkflow = Html.component({
 					repeats,
 				)
 			}
+			const textSamples = (id: string) => [
+				...sampleFields,
+				...recordedFields(id === selected ? previous : workflowInputsBefore(graph, id)),
+			]
 			const editDecision = (id: string, node: DecisionNode) =>
 				decisionFields(
 					h,
 					id,
 					node,
 					credentials,
-					[
-						...sampleFields,
-						...recordedFields(id === selected ? previous : workflowInputsBefore(graph, id)),
-					],
+					textSamples(id),
 					model.busy,
 					model.decisionConfidenceDrafts[id],
 					(node) => Message.Replace({ id, node }),
@@ -3375,17 +3376,27 @@ const AutomationWorkflow = Html.component({
 					]
 				}
 				if (node.type === "end") {
-					return Field(h, { id: `workflow-${id}-result`, label: "Run result" }, (attrs) => [
+					const field = `workflow-${id}-result`
+					const updateResult = (value: string) =>
+						Message.Replace({
+							id,
+							node: value === "" ? { type: "end" } : { type: "end", result: value },
+						})
+					return Field(h, { id: field, label: "Run result" }, (attrs) => [
 						Textarea(h)
 							.attrs({ ...attrs, rows: "3", maxlength: String(MAX_AUTOMATION_TEMPLATE_LENGTH) })
 							.value(node.result ?? "")
 							.disabled(model.busy)
-							.on("input", ({ value }) =>
-								Message.Replace({
-									id,
-									node: value === "" ? { type: "end" } : { type: "end", result: value },
-								}),
-							),
+							.on("input", ({ value }) => updateResult(value)),
+						workflowTextSample(
+							h,
+							`${field}-sample`,
+							"Add a sample field to the run result",
+							node.result ?? "",
+							textSamples(id),
+							model.busy,
+							updateResult,
+						),
 					])
 				}
 				return order !== null
