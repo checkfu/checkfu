@@ -5,7 +5,7 @@ import {
 	MAX_AUTOMATION_TEMPLATE_LENGTH,
 	matchesAutomationArgumentTypes,
 } from "@checkfu/sdk/Schemas"
-import { Field, Select } from "@checkfu/ui/controls"
+import { Field, Input, Select } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
@@ -44,7 +44,7 @@ export const setArgument = (
 	return Object.fromEntries(entries)
 }
 
-export const workflowSamplePath = (value: Schema.Json | undefined) =>
+const workflowSamplePath = (value: Schema.Json | undefined) =>
 	typeof value === "string" && isWorkflowListReference(value)
 		? value.slice(2, -2).trim()
 		: undefined
@@ -116,6 +116,109 @@ export function workflowSampleArgument<M>(
 				),
 			),
 	])
+}
+
+function workflowLiteralArgument<M>(
+	h: Html.H<M>,
+	id: string,
+	label: string,
+	type: "string" | "number" | "integer" | "boolean",
+	current: Schema.Json | undefined,
+	mapped: boolean,
+	busy: boolean,
+	edit: (value: string | number | boolean | undefined) => M,
+) {
+	const placeholder = mapped ? "Mapped from a sample" : ""
+	if (type === "boolean") {
+		return Field(h, { id, label }, (attrs) => [
+			Select(h)
+				.attrs(attrs)
+				.value(typeof current === "boolean" ? String(current) : "")
+				.disabled(busy)
+				.on("change", ({ value }) => edit(value === "" ? undefined : value === "true"))
+				.children(
+					h.option.attr("value", "").children(mapped ? placeholder : "Choose a value"),
+					h.option.attr("value", "true").children("True"),
+					h.option.attr("value", "false").children("False"),
+				),
+		])
+	}
+	const text = type === "string"
+	const visible = !mapped && (text ? typeof current === "string" : typeof current === "number")
+	return Field(h, { id, label }, (attrs) => [
+		Input(h)
+			.attrs({
+				...attrs,
+				type: text ? "text" : "number",
+				...(text ? {} : { step: type === "integer" ? "1" : "any" }),
+				placeholder,
+			})
+			.value(visible ? String(current) : "")
+			.disabled(busy)
+			.on("input", ({ value }) => {
+				if (value === "" || text) {
+					return edit(value === "" ? undefined : value)
+				}
+				const number = Number(value)
+				return Number.isFinite(number) ? edit(number) : undefined
+			}),
+	])
+}
+
+export function workflowArgumentInput<M>(
+	h: Html.H<M>,
+	{
+		field,
+		path,
+		label,
+		mappingLabel = `Map ${label}`,
+		current,
+		samples,
+		types,
+		busy,
+		edit,
+	}: {
+		readonly field: string
+		readonly path: string
+		readonly label: string
+		readonly mappingLabel?: string
+		readonly current: Schema.Json | undefined
+		readonly samples: ReadonlyArray<WorkflowSampleField>
+		readonly types: ReadonlyArray<typeof AutomationArgumentType.Type>
+		readonly busy: boolean
+		readonly edit: (value: string | number | boolean | undefined) => M
+	},
+) {
+	const mapped = workflowSamplePath(current) !== undefined
+	const type = types.length === 1 ? types[0] : undefined
+	const literal =
+		type === "string" || type === "integer" || type === "number" || type === "boolean"
+			? workflowLiteralArgument(
+					h,
+					`${field}-value-${path}`,
+					label,
+					type,
+					current,
+					mapped,
+					busy,
+					edit,
+				)
+			: null
+	const mapping =
+		samples.length === 0 && !mapped
+			? null
+			: workflowSampleArgument(h, {
+					id: `${field}-map-${path}`,
+					label: mappingLabel,
+					current,
+					samples,
+					argumentTypes: types,
+					busy,
+					edit,
+				})
+	return literal === null && mapping === null
+		? null
+		: workflowArgumentFields(h, [literal, mapping]).key(path)
 }
 
 export function workflowPromptSample<M>(

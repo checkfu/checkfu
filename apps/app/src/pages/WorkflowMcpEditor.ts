@@ -15,9 +15,8 @@ import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import {
 	setArgument,
 	workflowArgumentFields,
+	workflowArgumentInput,
 	workflowArgumentTypes,
-	workflowSampleArgument,
-	workflowSamplePath,
 } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
@@ -83,7 +82,7 @@ const argumentFieldsOf = (inputSchema: Schema.JsonObject | undefined) =>
 			.map(([name, property]) => [name, workflowArgumentTypes(property)]),
 	)
 
-function mcpArgumentMappings<M>(
+function mcpArgumentInputs<M>(
 	h: Html.H<M>,
 	field: string,
 	draft: McpDraft,
@@ -92,38 +91,31 @@ function mcpArgumentMappings<M>(
 	busy: boolean,
 	update: (draft: McpDraft) => M,
 ) {
-	const sourceFields = Object.entries(draft.argumentFields ?? {})
-	const properties =
-		samples.length === 0
-			? sourceFields.filter(([name]) => workflowSamplePath(schemaChild(args, name)) !== undefined)
-			: sourceFields
-	if (sourceFields.length === 0) {
+	const properties = Object.entries(draft.argumentFields ?? {})
+	if (properties.length === 0) {
 		return null
 	}
-	if (properties.length === 0) {
-		return h.p
-			.attrs(sx(ui.controlHint))
-			.children("Load a sample delivery or earlier step output in Try it to map fields.")
-	}
-	return workflowArgumentFields(
-		h,
-		properties.map(([name, types]) => {
-			const current = schemaChild(args, name)
-			return workflowSampleArgument(h, {
-				id: `${field}-map-${encodeURIComponent(name.toWellFormed())}`,
-				label: `Map ${name}`,
-				current,
-				samples,
-				argumentTypes: types,
-				busy,
-				edit: (reference) =>
-					update({
-						...draft,
-						arguments: JSON.stringify(setArgument(args, name, reference), null, 2),
-					}),
-			})
+	const fields = properties.map(([name, types]) =>
+		workflowArgumentInput(h, {
+			field,
+			path: encodeURIComponent(name.toWellFormed()),
+			label: name,
+			current: schemaChild(args, name),
+			samples,
+			types,
+			busy,
+			edit: (value) =>
+				update({
+					...draft,
+					arguments: JSON.stringify(setArgument(args, name, value), null, 2),
+				}),
 		}),
 	)
+	return fields.every((item) => item === null)
+		? h.p
+				.attrs(sx(ui.controlHint))
+				.children("Load a sample delivery or earlier step output in Try it to map fields.")
+		: workflowArgumentFields(h, fields)
 }
 
 export function workflowMcpFields<M>(
@@ -247,7 +239,7 @@ export function workflowMcpFields<M>(
 			: null,
 		showArguments &&
 			args._tag === "Some" &&
-			mcpArgumentMappings(h, field, draft, args.value, samples, busy, update),
+			mcpArgumentInputs(h, field, draft, args.value, samples, busy, update),
 		...(showArguments
 			? workflowToolRetryFields(
 					h,

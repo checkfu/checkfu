@@ -372,7 +372,11 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 							},
 						})
 						const server = named ? "connection:orders" : url
-						const argumentFields = { text: ["string"], count: ["integer"] } as const
+						const argumentFields = {
+							text: ["string"],
+							count: ["integer"],
+							active: ["boolean"],
+						} as const
 						const automation = await client.automations.create({
 							name: "Map order fields",
 							start: "echo",
@@ -451,10 +455,24 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 											'document.querySelector("#workflow-echo-arguments")?.value',
 										),
 									).not.toContain("trigger.body.count")
-									await fill("#workflow-sample", '{"text":"A-19","count":19}')
-									await choose("workflow-echo-map-count", "trigger.body.count")
+									expect(
+										await browser.evaluate<boolean>(
+											'document.querySelector("#workflow-echo-value-count") instanceof HTMLInputElement',
+										),
+									).toBe(true)
+									await fill("#workflow-echo-value-count", "0")
+									await choose("workflow-echo-value-active", "false")
+									await fill("#workflow-sample", '{"text":"A-19"}')
 									await click("Preview selected step")
 									await text("Would call MCP tool")
+									const resolved = await until(
+										() =>
+											browser.evaluate<string>(
+												`document.querySelector('[aria-label="Resolved tool arguments"]')?.textContent`,
+											),
+										"the mapped text and typed literals in Preview",
+									)
+									expect(JSON.parse(resolved)).toEqual({ text: "A-19", count: 0, active: false })
 									await until(
 										() =>
 											browser.evaluate<boolean>(
@@ -472,7 +490,8 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 													argument_fields: argumentFields,
 													arguments: {
 														text: "{{trigger.body.text}}",
-														count: "{{trigger.body.count}}",
+														count: 0,
+														active: false,
 													},
 												},
 											},
