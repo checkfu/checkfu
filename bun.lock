@@ -223,6 +223,18 @@
         "vitest": "catalog:",
       },
     },
+    "tools/codemod": {
+      "name": "@checkfu/codemod",
+      "version": "0.0.0",
+      "dependencies": {
+        "magic-string": "1.4.5",
+        "oxc-parser": "0.141.0",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "tools/forge": {
       "name": "@checkfu/forge",
       "version": "0.0.0",
@@ -496,6 +508,8 @@
     "@checkfu/authoring": ["@checkfu/authoring@workspace:packages/authoring"],
 
     "@checkfu/cli": ["@checkfu/cli@workspace:apps/cli"],
+
+    "@checkfu/codemod": ["@checkfu/codemod@workspace:tools/codemod"],
 
     "@checkfu/deepseek-durable-objects": ["@checkfu/deepseek-durable-objects@https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", { "peerDependencies": { "agents": "^0.35.0" }, "optionalPeers": ["agents"] }, "sha512-6NaOy5R2xqtUWzRSmQwmbRf11J0/QMTtxwy2bj3x3jOpU9f0KZvZiMiAQcfK+e0eMu4gEWn1FzQheftLilkiHg=="],
 
