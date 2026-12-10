@@ -12,12 +12,18 @@ import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import type { WebhookAttemptSender } from "./WebhookDeliveryEngine.ts"
 
 export type WebhookDispatchGuardFn = (workspaceId: WorkspaceId) => Effect.Effect<boolean>
 
 export const WebhookDispatchGuard = Context.Reference<WebhookDispatchGuardFn>(
 	"@checkfu/api/Webhooks/DispatchGuard",
 	{ defaultValue: () => () => Effect.succeed(true) },
+)
+
+export const WebhookAttemptSend = Context.Reference<WebhookAttemptSender | undefined>(
+	"@checkfu/api/Webhooks/AttemptSend",
+	{ defaultValue: () => undefined },
 )
 
 export class WebhookDeliveryStoreError extends Data.TaggedError("WebhookDeliveryStoreError")<{
@@ -64,7 +70,24 @@ export interface ListWebhookDeliveriesPage {
 	readonly next_page: string | null
 }
 
+export interface RetainedWebhookImportReceipt {
+	readonly deliveryId: WebhookDeliveryId
+	readonly digest: string
+}
+
 export interface WebhookDeliveryStoreService {
+	readonly importRetained?: (
+		webhookId: WebhookId,
+		rows: ReadonlyArray<unknown>,
+		hold?: boolean,
+	) => Effect.Effect<number, WebhookDeliveryStoreError>
+	readonly activateRetained?: (
+		webhookId: WebhookId,
+	) => Effect.Effect<void, WebhookDeliveryStoreError>
+	readonly verifyRetainedImport?: (
+		webhookId: WebhookId,
+		rows: ReadonlyArray<unknown>,
+	) => Effect.Effect<ReadonlyArray<RetainedWebhookImportReceipt>, WebhookDeliveryStoreError>
 	readonly enqueue: (
 		webhookId: WebhookId,
 		input: EnqueueWebhookDeliveryInput,

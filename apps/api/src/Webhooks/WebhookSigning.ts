@@ -23,6 +23,7 @@ export const STANDARD_WEBHOOK_HEADERS = {
 
 export interface WebhookSigningMasterKeyService {
 	readonly key: Effect.Effect<Mac.Key>
+	readonly resolveSecret?: WebhookSigningSecretResolver
 }
 
 export class WebhookSigningMasterKey extends Context.Service<
@@ -70,6 +71,11 @@ export interface DeriveWebhookSecretInput {
 	readonly secretRevision: number
 	readonly secretSalt: string
 }
+
+/** Return undefined for native salts. Fail if retained signing material cannot be resolved. */
+export type WebhookSigningSecretResolver = (
+	input: DeriveWebhookSecretInput & { readonly workspaceId: string },
+) => Effect.Effect<string | undefined>
 
 export const deriveWebhookSigningSecret = (
 	mac: Mac.Mac["Service"],
