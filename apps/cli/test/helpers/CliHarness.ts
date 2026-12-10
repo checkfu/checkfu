@@ -19,7 +19,7 @@ import {
 import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
-import { makeWebhooksTestSupport } from "@checkfu/api/Webhooks/WebhookTestLayer"
+import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTestLayer"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"

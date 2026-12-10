@@ -93,7 +93,7 @@ import * as Semaphore from "effect/Semaphore"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
+import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
 import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { AgentResource, CheckfuApi, ListAgentVersionsResponse } from "../src/Http/Api.ts"
 import {
