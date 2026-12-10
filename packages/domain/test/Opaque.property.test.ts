@@ -1,3 +1,4 @@
+import { PublishedTurn } from "@checkfu/harnesses/session-protocol"
 import { describe, expect, it } from "@effect/vitest"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -7,7 +8,7 @@ import {
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
-import { PublishedTurn, retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
+import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import {
 	decodeToolResult,
 	encodeToolResult,
