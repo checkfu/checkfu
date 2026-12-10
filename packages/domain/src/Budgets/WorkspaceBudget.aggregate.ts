@@ -26,13 +26,25 @@ export const BudgetName = Schema.String.check(Schema.isMinLength(1), Schema.isMa
 export const BudgetPeriodKey = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))
 export const BudgetScopeResourceId = Schema.String.check(Schema.isMaxLength(128))
 
-// Budget writers use YYYY-MM or YYYY-MM-DD in UTC. Read the calendar digits
-// as YYYYMMDD, with zero for the day of a monthly period.
-const calendarPeriodOrder = (key: string): number => {
-	const text = key + "0000000000"
+// Budget writers use ASCII UTC calendar keys. Older snapshots may contain other strings.
+const calendarPeriodOrder = (key: string): number | undefined => {
+	const text = key.length === 7 ? key + "-00" : key
+	if (text.length !== 10) {
+		return undefined
+	}
 	let order = 0
-	for (const index of [0, 1, 2, 3, 5, 6, 8, 9]) {
-		order = order * 10 + text.charCodeAt(index) - 48
+	for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+		const code = text.charCodeAt(index)
+		if (index === 4 || index === 7) {
+			if (code !== 45) {
+				return undefined
+			}
+			continue
+		}
+		if (code < 48 || code > 57) {
+			return undefined
+		}
+		order = order * 10 + code - 48
 	}
 	return order
 }
@@ -367,11 +379,16 @@ export class WorkspaceBudget extends Domain.Aggregate("WorkspaceBudget", {
 			if (state.status === "archived") {
 				return yield* new BudgetArchived({ budget_id: cmd.budget_id })
 			}
-			if (
-				state.window_kind !== "lifetime" &&
-				calendarPeriodOrder(cmd.period_key) < calendarPeriodOrder(state.period_key)
-			) {
-				return []
+			if (state.window_kind !== "lifetime") {
+				const settledPeriod = calendarPeriodOrder(cmd.period_key)
+				const currentPeriod = calendarPeriodOrder(state.period_key)
+				if (
+					settledPeriod !== undefined &&
+					currentPeriod !== undefined &&
+					settledPeriod < currentPeriod
+				) {
+					return []
+				}
 			}
 			const resetPeriod = state.window_kind !== "lifetime" && cmd.period_key !== state.period_key
 			return [
