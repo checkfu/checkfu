@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-codemode/portable"
 import type * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
-import { COMPATIBILITY_DATE } from "../Compatibility.ts"
+import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 
 export type SandboxWorkflowRequest = Pick<
@@ -51,7 +51,10 @@ export const CodemodeSandboxWorker = Cloudflare.Worker("CodemodeSandboxWorker", 
 	workersDev: false,
 	codeUpdateStrategy: { mode: "deferred", maxDelay: "6 minutes" },
 	env: { [SANDBOX_CLASS]: Cloudflare.DurableObject(SANDBOX_CLASS) },
-	observability: { enabled: true },
+	observability: {
+		enabled: true,
+		traces: { enabled: true, headSamplingRate: TRACE_SAMPLING_RATE },
+	},
 	dev: { port: 1342 },
 })
 
