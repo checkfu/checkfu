@@ -8,6 +8,7 @@ import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.extern
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
+import { WorkflowTool } from "@checkfu/domain/Automation/WorkflowTool.external"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
@@ -204,6 +205,7 @@ export const makeTestServer = (
 		readonly pendingProjectWrites?: boolean
 		readonly typesafeKey?: string
 		readonly systemOneNetwork?: typeof fetch
+		readonly workflowTool?: WorkflowTool["Service"]
 	},
 ) =>
 	Effect.gen(function* () {
@@ -280,6 +282,11 @@ export const makeTestServer = (
 				Layer.provide(listingStore),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(HarnessLive),
+				Layer.provide(
+					options?.workflowTool === undefined
+						? Layer.empty
+						: Layer.succeed(WorkflowTool, options.workflowTool),
+				),
 			),
 		)
 		const VaultsLive = Vaults.layer(

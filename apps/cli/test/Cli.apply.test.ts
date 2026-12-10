@@ -13,6 +13,7 @@ import {
 	automationProjectFiles,
 	parseProjectDocument,
 } from "@checkfu/authoring/document"
+import { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import type { JsonAgent, JsonAutomation, JsonEnvironment } from "@checkfu/sdk/client"
 import { ProjectLockfile, formatProjectLockfile } from "@checkfu/authoring/lockfile"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
@@ -21,6 +22,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { fingerprint } from "../src/Project/Resources.ts"
@@ -198,7 +200,7 @@ describe("YAML projects", () => {
 		)
 	})
 
-	it("applies every published automation recipe and reads back the documented graph", async () => {
+	it("applies every published automation recipe and runs the model-free sync without replaying its tool calls", async () => {
 		const guide = await readFile(
 			new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),
 			"utf8",
@@ -214,9 +216,17 @@ describe("YAML projects", () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const cli = yield* makeTestServer(undefined, { typesafeKey: "fixture-key" }).pipe(
-						Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
-					)
+					const toolCalls: Array<Schema.JsonObject> = []
+					const cli = yield* makeTestServer(undefined, {
+						typesafeKey: "fixture-key",
+						workflowTool: {
+							call: ({ request }) =>
+								Effect.sync(() => {
+									toolCalls.push(request.arguments)
+									return { output: null }
+								}),
+						},
+					}).pipe(Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"))
 					const fs = yield* FileSystem.FileSystem
 					const path = yield* Path.Path
 					const root = yield* fs.makeTempDirectoryScoped()
@@ -304,6 +314,72 @@ describe("YAML projects", () => {
 						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
 						expect({ start, nodes }).toEqual({ start: document?.start, nodes: document?.nodes })
 					}
+					const sync = saved.find(
+						({ file }) => documents.get(file)?.name === "Sync a changelog without AI",
+					)
+					expect(sync?.id).toBeDefined()
+					const runSync = cli
+						.run([
+							"automations",
+							"run-with-input",
+							"--automation-id",
+							sync?.id ?? "",
+							"--idempotency-key",
+							"sync-from-yaml",
+							"--input",
+							JSON.stringify({
+								items: [
+									{ title: "Add filters", summary: "The list supports filtering." },
+									{ title: "Fix uploads", summary: "File writes are faster." },
+								],
+							}),
+						])
+						.pipe(
+							Effect.map((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))(
+									JSON.parse(result.stdout),
+								)
+							}),
+						)
+					const started = yield* runSync
+					const repeated = yield* runSync
+					expect(repeated.id).toBe(started.id)
+
+					const run = yield* cli
+						.run(["automation-runs", "retrieve", "--automation-run-id", started.id])
+						.pipe(
+							Effect.map((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunResource))(
+									JSON.parse(result.stdout),
+								)
+							}),
+							Effect.repeat({
+								schedule: Schedule.spaced("20 millis"),
+								times: 150,
+								until: ({ status }) => status !== "queued" && status !== "running",
+							}),
+						)
+					expect(run).toMatchObject({
+						status: "succeeded",
+						session_id: null,
+						result: "Synced changelog entries.",
+						steps: [
+							{ node: "publish", exit: "out", tool_calls: 2 },
+							{ node: "done", type: "end" },
+						],
+					})
+					expect(run.steps?.every(({ input_tokens }) => input_tokens === undefined)).toBe(true)
+					expect((yield* runSync).id).toBe(started.id)
+					expect(toolCalls).toHaveLength(2)
+					expect(toolCalls).toEqual(
+						expect.arrayContaining([
+							{ title: "Add filters", body: "The list supports filtering." },
+							{ title: "Fix uploads", body: "File writes are faster." },
+						]),
+					)
+
 					const unchanged = plan(yield* apply("--dry-run"))
 					expect(unchanged).toHaveLength(recipes.size)
 					expect(unchanged.every(({ action }) => action === "unchanged")).toBe(true)
