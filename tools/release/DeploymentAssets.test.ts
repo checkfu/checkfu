@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
 import { once } from "node:events"
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -318,3 +319,9 @@ it("refuses to generate server assets when a cached dependency can no longer be 
 		server.close()
 	}
 }, 20_000)
+
+it("keeps the persisted lock where released CLIs read it", () => {
+	expect(
+		existsSync(new URL("../../apps/api/test/persisted/Persisted.lock.json", import.meta.url)),
+	).toBe(true)
+})

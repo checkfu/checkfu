@@ -251,6 +251,14 @@ export default defineConfig({
 			},
 		},
 		{
+			// The persisted-shape lock erases each model's schemas to one fingerprintable type.
+			files: ["apps/api/persisted/*.ts"],
+			rules: {
+				"quality/no-chained-type-assertions": "off",
+				"typescript/no-unsafe-type-assertion": "off",
+			},
+		},
+		{
 			files: ["packages/snapshots/src/VersionedSnapshot.ts"],
 			rules: {
 				"quality/no-chained-type-assertions": "off",
@@ -325,6 +333,10 @@ export default defineConfig({
 		{
 			files: ["apps/*/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
 			rules: confined({ host: true, src: true }),
+		},
+		{
+			files: ["alchemy.run.ts", "apps/api/persisted/**/*.ts"],
+			rules: confined({ src: true }),
 		},
 		...OWNED.flatMap(({ owner }) =>
 			owner.startsWith("@")
