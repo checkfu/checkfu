@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import {
 	JudgmentNetworkInTest,
@@ -292,6 +294,126 @@ it.skipIf(!required && !chrome)(
 											{ title: "Recover uploads", body: "Retry an upload safely." },
 										]),
 									)
+								}),
+							)
+						} finally {
+							await sdk.close()
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome).for([
+	{ name: "Draft until it passes", node: "draft", recipe: "draft" },
+	{ name: "Screen incoming issues", node: "screen", recipe: "screen" },
+	{ name: "Write nightly lessons", node: "review", recipe: "lessons" },
+] as const)(
+	"publishes $name using the workspace decision credential without a deployment key",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async ({ name, node, recipe }) => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const store = yield* Effect.acquireRelease(
+						Effect.sync(makeProviderCredentialTestStore),
+						(store) => Effect.sync(store.close),
+					)
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(ProviderCredentialRegistry, store.registry),
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const sdk = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const [agent, reader, environment, memory, credential, agentKey, fallback] =
+								await Promise.all([
+									sdk.agents.create({ name: "Drafting", model: "fixture" }),
+									sdk.agents.create({ name: "Session source", model: "fixture" }),
+									sdk.environments.create({ name: "Recipes" }),
+									sdk.memoryStores.create({ name: "Lessons" }),
+									sdk.providerCredentials.create({
+										provider: "typesafe",
+										display_name: "Review credential",
+										key: Redacted.make("fixture-judgment-key"),
+									}),
+									sdk.providerCredentials.create({
+										provider: "openai",
+										display_name: "Unrelated Agent provider",
+										key: Redacted.make("fixture-agent-key"),
+									}),
+									sdk.providerCredentials.create({
+										provider: "typesafe",
+										display_name: "Alternate reviewer",
+										key: Redacted.make("fixture-judgment-alternate-key"),
+									}),
+								])
+							await withDashboard(apiFetch, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/new?mode=recipes`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click(`Choose ${name}`)
+									const inputs =
+										recipe === "lessons"
+											? [reader.id, agent.id, environment.id, memory.id]
+											: [agent.id, environment.id]
+									for (const [index, id] of inputs.entries()) {
+										await fill(`#workflow-recipe-input-${index}`, id)
+									}
+									expect(
+										await browser.evaluate<boolean>(
+											'Boolean(document.querySelector("#workflow-recipe-credential"))',
+										),
+									).toBe(true)
+									await choose("workflow-recipe-credential", credential.id)
+									expect(
+										await browser.evaluate<boolean>(
+											`Array.from(document.querySelector('#workflow-recipe-credential').options).some(option => option.value === ${JSON.stringify(agentKey.id)})`,
+										),
+									).toBe(false)
+									await click("Use recipe")
+									await click("Create automation")
+									const saved = await until(
+										async () =>
+											(await sdk.automations.list()).data.find((entry) => entry.name === name),
+										`the published ${name} recipe`,
+									)
+									expect(await sdk.automations.retrieve(saved.id)).toMatchObject({
+										nodes: {
+											[node]:
+												recipe === "draft"
+													? { criteria: { provider_credential_id: credential.id } }
+													: { provider_credential_id: credential.id },
+										},
+									})
+									if (recipe === "draft") {
+										await click("Edit workflow")
+										await text("Output checks")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-draft-criteria-credential")?.value',
+											),
+										).toBe(credential.id)
+										await choose("workflow-draft-criteria-credential", fallback.id)
+										await click("Save workflow")
+										await expect
+											.poll(() => sdk.automations.retrieve(saved.id))
+											.toMatchObject({
+												nodes: { draft: { criteria: { provider_credential_id: fallback.id } } },
+											})
+									}
 								}),
 							)
 						} finally {
