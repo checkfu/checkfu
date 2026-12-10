@@ -846,7 +846,7 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
-		"reports the missing resource in each-item Preview without writing Memory",
+		"reports invalid rendered Memory inputs in each-item Preview without writing",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const store = await apiJson<{ readonly id: string }>("/v1/memory_stores", {
@@ -866,7 +866,7 @@ describe("automation workflows through native Workers", () => {
 							action: "write",
 							memory_store_id: "{{trigger.item.store}}",
 							path: "{{trigger.item.path}}",
-							content: "{{trigger.item.text}}",
+							content: "{{trigger.item.text}}".repeat(2),
 							precondition: { type: "absent" },
 						},
 						then: { out: "done", error: null },
@@ -890,13 +890,71 @@ describe("automation workflows through native Workers", () => {
 				status: 200,
 				body: { verdict: "failed", error, steps: [{ node: "save", exit: "error", error }] },
 			})
+			expect(await preview([first, { ...first, path: "../outside.md" }])).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "failed",
+					error: {
+						type: "workflow_memory_path_invalid",
+						message: "Item 2: Use an absolute Memory path.",
+					},
+				},
+			})
+			expect(await preview([first, { ...first, text: "é".repeat(26_000) }])).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "failed",
+					error: { type: "workflow_memory_too_large" },
+				},
+			})
+
 			expect(await preview([first, { ...second, store: store.body.id }])).toMatchObject({
 				status: 200,
 				body: { verdict: "waiting", error: null, steps: [{ node: "save", exit: null }] },
 			})
-			expect(
-				await apiJson(`/v1/memory_stores/${store.body.id}/memories`, { signal }),
-			).toMatchObject({ status: 200, body: { data: [] } })
+			const memories = `/v1/memory_stores/${store.body.id}/memories`
+			expect(await apiJson(memories, { signal })).toMatchObject({
+				status: 200,
+				body: { data: [] },
+			})
+			const seeded = await apiJson<{ readonly id: string; readonly content_sha256: string }>(
+				memories,
+				{ method: "POST", body: { path: first.path, content: first.text }, signal },
+			)
+			expect(seeded.status).toBe(201)
+
+			const deleteGraph = {
+				start: "remove",
+				nodes: {
+					remove: {
+						type: "memory",
+						action: "delete",
+						memory_store_id: store.body.id,
+						path: first.path,
+						expected_content_sha256: "{{trigger.body.hash}}",
+						then: { out: "done", conflict: null, error: null },
+					},
+					done: { type: "end" },
+				},
+			} satisfies WorkflowGraph
+			const previewDelete = (hash: string) =>
+				apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...deleteGraph, trigger: { body: { hash } }, step: { node: "remove" } },
+					signal,
+				})
+			expect(await previewDelete("invalid")).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error: { type: "workflow_memory_hash_invalid" } },
+			})
+			expect(await previewDelete(seeded.body.content_sha256)).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", error: null },
+			})
+			expect(await apiJson(`${memories}/${seeded.body.id}`, { signal })).toMatchObject({
+				status: 200,
+				body: { content_sha256: seeded.body.content_sha256 },
+			})
 		},
 	)
 
