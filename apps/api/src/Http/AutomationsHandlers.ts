@@ -259,6 +259,7 @@ import {
 import { optionalSecret } from "../Secrets.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
 import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
+import { checkWorkflowArtifact } from "../Workflow/WorkflowArtifacts.ts"
 import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
@@ -937,6 +938,7 @@ const testAutomation = Effect.fnUntraced(function* (
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
 	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
+	digest: Digest.Digest["Service"],
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },
 ) {
 	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
@@ -1012,10 +1014,16 @@ const testAutomation = Effect.fnUntraced(function* (
 					inputs,
 					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
 					checkTool: checkAutomationOpenApiArguments,
-					checkResource: (request) =>
-						request.type === "memory"
-							? checkWorkflowMemory(request)
-							: checkWorkflowFileWrite(request),
+					checkResource: (request) => {
+						switch (request.type) {
+							case "artifact":
+								return checkWorkflowArtifact(digest, request)
+							case "memory":
+								return checkWorkflowMemory(request)
+							default:
+								return checkWorkflowFileWrite(request)
+						}
+					},
 				},
 	)
 	if (outcome.kind === "failed") {
@@ -3434,6 +3442,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							workspaceId,
 							checkWorkflowCredentials,
 							checkWorkflowResources,
+							digest,
 						)
 					}
 					const id = AutomationId.make(payload.automation_id)
@@ -3444,6 +3453,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						workspaceId,
 						checkWorkflowCredentials,
 						checkWorkflowResources,
+						digest,
 						{
 							id: `preview/${yield* random.uuidV4()}`,
 							values: automationStateValues(state.values),
