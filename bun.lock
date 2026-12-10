@@ -175,6 +175,21 @@
         "vitest": "catalog:",
       },
     },
+    "packages/downstream-surface": {
+      "name": "@checkfu/downstream-surface",
+      "version": "0.0.0",
+      "dependencies": {
+        "@checkfu/api": "workspace:*",
+        "@checkfu/app": "workspace:*",
+        "@checkfu/domain": "workspace:*",
+        "@checkfu/mcp": "workspace:*",
+        "@checkfu/sdk": "workspace:*",
+        "@checkfu/ui": "workspace:*",
+      },
+      "devDependencies": {
+        "vite": "8.3.8",
+      },
+    },
     "packages/sdk": {
       "name": "@checkfu/sdk",
       "version": "0.0.4",
@@ -485,6 +500,8 @@
     "@checkfu/deepseek-durable-objects": ["@checkfu/deepseek-durable-objects@https://codeload.github.com/checkfu/deepseek-durable-objects/tar.gz/e8ff42b3e81624b2f2a9fb9f2251bd89c03f6b46", { "peerDependencies": { "agents": "^0.35.0" }, "optionalPeers": ["agents"] }, "sha512-6NaOy5R2xqtUWzRSmQwmbRf11J0/QMTtxwy2bj3x3jOpU9f0KZvZiMiAQcfK+e0eMu4gEWn1FzQheftLilkiHg=="],
 
     "@checkfu/domain": ["@checkfu/domain@workspace:packages/domain"],
+
+    "@checkfu/downstream-surface": ["@checkfu/downstream-surface@workspace:packages/downstream-surface"],
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 

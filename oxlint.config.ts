@@ -124,7 +124,13 @@ const confined = ({
 export default defineConfig({
 	...cloudflare,
 	extends: [effectStrict],
-	ignorePatterns: [...(cloudflare.ignorePatterns ?? []), ".turbo", "**/routeTree.gen.ts"],
+	ignorePatterns: [
+		...(cloudflare.ignorePatterns ?? []),
+		".turbo",
+		"**/routeTree.gen.ts",
+		// Generated downstream; kept byte for byte.
+		"packages/downstream-surface/src/surface.ts",
+	],
 	rules: {
 		...cloudflare.rules,
 		"effecttsgo/any-unknown-in-error-context": "error",
