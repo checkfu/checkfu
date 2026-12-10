@@ -1874,7 +1874,7 @@ export type AutomationToolNode = typeof AutomationToolNode.Type
 const previewItem = Schema.optionalKey(Schema.Struct({ number: PositiveInt, count: PositiveInt }))
 
 export const AutomationHttpPreview = Schema.Struct({
-	method: AutomationHttpMethod,
+	method: Schema.Union([AutomationHttpMethod, Schema.Literal("OPTIONS")]),
 	url: Schema.String,
 	header_names: Schema.Array(Schema.String),
 	body: Schema.NullOr(Schema.String),

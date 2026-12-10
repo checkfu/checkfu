@@ -399,6 +399,11 @@ it.skipIf(!required && !chrome)(
 								await click("Next item")
 								await text("Item 2 of 2")
 								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 43 } })
+								expect(
+									await browser.evaluate<string>(
+										`document.querySelector('[aria-label="Rendered HTTP request"]')?.textContent`,
+									),
+								).toContain("POST " + base + "/issues/43")
 								await click("Previous item")
 								await text("Item 1 of 2")
 								expect(JSON.parse(await toolArguments())).toEqual({ path: { id: 42 } })

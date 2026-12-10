@@ -144,6 +144,13 @@ it(
 				arguments: { path: { id: 42 } },
 				item: { number: 2, count: 2 },
 			},
+			http_request: {
+				method: "POST",
+				url: `${orderOrigin}/issues/42`,
+				header_names: ["accept"],
+				body: null,
+				item: { number: 2, count: 2 },
+			},
 		})
 		expect(JSON.stringify(result)).not.toContain(token)
 		expect(await preview({ invalid: true })).toMatchObject({

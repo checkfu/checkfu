@@ -1392,9 +1392,9 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 					...graph,
 				})
 				expect(saved.status).toBe(201)
-				const preview = (id: Schema.Json) =>
-					call(apiFetch, "POST", "/v1/automations/test", {
-						...graph,
+				const preview = (id: Schema.Json, workflow: AutomationGraph = graph) =>
+					call<{ readonly http_request?: unknown }>(apiFetch, "POST", "/v1/automations/test", {
+						...workflow,
 						automation_id: saved.body.id,
 						trigger: { body: { id } },
 						step: { node: "update" },
@@ -1414,16 +1414,78 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 					body: {
 						verdict: "waiting",
 						action: { node: "update", arguments: { path: { id: 42 } } },
+						http_request: {
+							method: "POST",
+							url: `${url}/issues/42`,
+							header_names: ["accept"],
+							body: null,
+						},
 						error: null,
 					},
 				})
+				const tool = graph.nodes.update
+				const operation = tool.target.operation
+				const withInputs = {
+					...graph,
+					nodes: {
+						update: {
+							...tool,
+							target: {
+								...tool.target,
+								operation: {
+									...operation,
+									parameters: [
+										...operation.parameters,
+										{ name: "label", in: "query", required: true, style: "form", explode: true },
+										{
+											name: "x-review",
+											in: "header",
+											required: true,
+											style: "simple",
+											explode: false,
+										},
+									],
+									body: { content_type: "application/json", required: true },
+								},
+							},
+							arguments: {
+								...tool.arguments,
+								query: { label: "needs review" },
+								headers: { "x-review": "private-preview-header-value" },
+								body: { state: "open" },
+							},
+						},
+					},
+				} satisfies AutomationGraph
+				const encoded = yield* preview("new issue", withInputs)
+				expect(encoded.status).toBe(200)
+				expect(encoded.body.http_request).toEqual({
+					method: "POST",
+					url: `${url}/issues/new%20issue?label=needs%20review`,
+					header_names: ["x-review", "content-type", "accept"],
+					body: '{"state":"open"}',
+				})
+				expect(JSON.stringify(encoded.body)).not.toContain("openapi-preview-fixture")
+				const options = {
+					...graph,
+					nodes: {
+						update: {
+							...tool,
+							target: { ...tool.target, operation: { ...operation, method: "options" } },
+						},
+					},
+				} satisfies AutomationGraph
+				expect((yield* preview(42, options)).body.http_request).toMatchObject({
+					method: "OPTIONS",
+					url: `${url}/issues/42`,
+				})
 				const iteration = openApiEachPreviewGraph(url, vault.body.id, credential.body.id)
-				const previewItems = (items: ReadonlyArray<Schema.Json>) =>
+				const previewItems = (items: ReadonlyArray<Schema.Json>, item?: number) =>
 					call(apiFetch, "POST", "/v1/automations/test", {
 						...iteration,
 						automation_id: saved.body.id,
 						trigger: { body: { items } },
-						step: { node: "update" },
+						step: { node: "update", ...(item === undefined ? {} : { item }) },
 					})
 				const itemError = {
 					type: "tool_arguments_invalid",
@@ -1437,9 +1499,17 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 						steps: [{ node: "update", type: "each", exit: "error", error: itemError }],
 					},
 				})
-				expect(yield* previewItems([{ id: 42 }, { id: 43 }])).toMatchObject({
+				expect(yield* previewItems([{ id: 42 }, { id: 43 }], 2)).toMatchObject({
 					status: 200,
-					body: { verdict: "waiting", error: null },
+					body: {
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: `${url}/issues/43`,
+							item: { number: 2, count: 2 },
+						},
+						error: null,
+					},
 				})
 				expect(requests).toEqual([])
 				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)

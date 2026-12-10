@@ -1055,6 +1055,11 @@ it.live(
 					expect(batchPreview).toMatchObject({
 						verdict: "waiting",
 						action: { arguments: { path: { id: 42 } }, item: { number: 2, count: 2 } },
+						http_request: {
+							url: `${url}/issues/42`,
+							method: "POST",
+							item: { number: 2, count: 2 },
+						},
 					})
 					expect(
 						await callOk(client, {

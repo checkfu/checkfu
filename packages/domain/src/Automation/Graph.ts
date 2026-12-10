@@ -2191,7 +2191,9 @@ export const walkGraph = <R>(
 		readonly checkHttp?: (
 			request: RenderedAutomationHttp,
 		) => Effect.Effect<AutomationHttpPreview, JudgmentFailure>
-		readonly checkTool?: (request: WorkflowToolRequest) => Effect.Effect<void, JudgmentFailure>
+		readonly checkTool?: (
+			request: WorkflowToolRequest,
+		) => Effect.Effect<AutomationHttpPreview | undefined, JudgmentFailure>
 		readonly checkResource?: (
 			request: AutomationResourceNode,
 		) => Effect.Effect<void, JudgmentFailure>
@@ -2854,27 +2856,25 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
-				if (checkHttp !== undefined && action.httpRequest !== undefined) {
-					const checked = yield* Effect.result(checkHttp(action.httpRequest))
-					if (Result.isFailure(checked)) {
-						return yield* failPreview(id, "http", checked.failure)
-					}
-					yield* append({ node: id, type: "http", exit: null })
-					return { kind: "waiting", steps, http_request: checked.success } satisfies GraphOutcome
-				}
 				const check = checkAction(node, action)
+				let httpRequest: AutomationHttpPreview | undefined
 				if (check !== undefined) {
 					const checked = yield* Effect.result(check.effect)
 					if (Result.isFailure(checked)) {
 						return yield* failPreview(id, check.type, checked.failure, action.preview)
 					}
+					httpRequest = checked.success
 				}
-				if (previewNode !== undefined && node.guard !== undefined) {
+				const preview = {
+					...(action.preview === undefined ? {} : { action: { node: id, ...action.preview } }),
+					...(httpRequest === undefined ? {} : { http_request: httpRequest }),
+				}
+				if (previewNode !== undefined && (httpRequest !== undefined || node.guard !== undefined)) {
 					yield* append({ node: id, type: node.type, exit: null })
 					return {
 						kind: "waiting",
 						steps,
-						...(action.preview === undefined ? {} : { action: { node: id, ...action.preview } }),
+						...preview,
 					} satisfies GraphOutcome
 				}
 				const guarded = yield* Effect.result(
@@ -2911,7 +2911,7 @@ export const walkGraph = <R>(
 						return {
 							kind: "waiting",
 							steps,
-							...(action.preview === undefined ? {} : { action: { node: id, ...action.preview } }),
+							...preview,
 						} satisfies GraphOutcome
 					}
 					callsTool = node.type === "tool" && effects?.recordToolCalls === true

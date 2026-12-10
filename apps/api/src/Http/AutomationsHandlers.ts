@@ -265,7 +265,7 @@ import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
-	checkAutomationOpenApiArguments,
+	previewAutomationOpenApiRequest,
 	checkAutomationMcpTools,
 } from "../Workflow/AutomationTool.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
@@ -1036,7 +1036,7 @@ const testAutomation = Effect.fnUntraced(function* (
 								body: request.body ?? null,
 							})),
 						),
-					checkTool: checkAutomationOpenApiArguments,
+					checkTool: previewAutomationOpenApiRequest,
 					checkResource: (request) =>
 						Effect.gen(function* () {
 							if (!(yield* canUseWorkflowResource(workspaceId, request))) {
