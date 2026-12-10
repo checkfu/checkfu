@@ -1,3 +1,5 @@
+import { clearAgentCreateDraftOnSignOut } from "./agent-create-draft-state.ts"
+
 export const signIn = async (
 	key: string,
 ): Promise<"ok" | "empty" | "rejected" | "oversized" | "failed"> => {
@@ -25,4 +27,5 @@ export const signOut = async (): Promise<void> => {
 	if (!response.ok) {
 		throw new Error(`Could not sign out (${response.status}). Try again.`)
 	}
+	clearAgentCreateDraftOnSignOut()
 }
