@@ -354,3 +354,174 @@ it.skipIf(!required && !chrome)(
 		}
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"maps a pinned output and each item to real File writes without creating Files in Preview",
+	{ timeout: 300_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+			signal,
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/AutomationWorkflowFixture.stack.ts",
+				stack: "AutomationWorkflowFixture",
+				worker: "ApiWorker",
+			},
+		})
+		const sdk = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const automation = await sdk.automations.create({
+				name: "Write report and attachments",
+				start: "source",
+				nodes: {
+					source: {
+						type: "code",
+						script: "return trigger.body.report",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "Files saved" },
+				},
+			})
+			const sample = await sdk.automations.runWithInput(automation.id, {
+				input: {
+					report: { "document.name": "sample.txt", "text/line": "Sample report", counts: 7 },
+					attachments: [{ "file/name": "sample-attachment.txt", "line.text": "Sample attachment" }],
+				},
+			})
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(sample.id), { timeout: 30_000 })
+				.toMatchObject({ status: "succeeded" })
+			await sdk.automations.updateSample(automation.id, { revision: 0, run_id: sample.id })
+			const proxy: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(worker.baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				proxy,
+				(origin) =>
+					withChrome(chrome, async (browser) => {
+						const { click, choose, text } = connectionControls(browser)
+						const selected = (id: string) =>
+							until(
+								() =>
+									browser.evaluate<boolean>(
+										`document.querySelector('[aria-label="Workflow map"] button[title="${id}"]')?.getAttribute('aria-pressed') === "true"`,
+									),
+								`select the ${id} step in the Workflow map`,
+							)
+						await browser.send("Page.navigate", {
+							url: `${origin}/automations/${automation.id}?map=1`,
+						})
+						await enterDashboardKey(browser, TEST_API_KEY)
+						await click("Sign in")
+						await click("Edit workflow")
+						await click("Load pinned input")
+						await until(
+							() =>
+								browser.evaluate<boolean>(`(() => {
+								const card = document.querySelector('[aria-label="Workflow map"] button[title="source"]');
+								if (!card) return false;
+								card.click(); return true;
+							})()`),
+							"select the captured source step",
+						)
+						await click("Add step", "summary")
+						await choose("workflow-step-kind", "file_write")
+						await choose("workflow-step-position", "route:source:out")
+						await choose("workflow-run-step-sample", "1")
+						await choose(
+							"workflow-file_write-add-name-sample",
+							"nodes#/source/output/document.name",
+						)
+						await choose(
+							"workflow-file_write-add-content-sample",
+							"nodes#/source/output/text~1line",
+						)
+						expect(
+							await browser.evaluate<boolean>(
+								`document.querySelector('#workflow-file_write-add-content-sample option[value="nodes.source.output.counts"]') === null`,
+							),
+						).toBe(true)
+						await click("Insert step")
+						await selected("file_1")
+						await click("Preview selected step")
+						await text("Would wait")
+						expect((await sdk.files.list()).data).toEqual([])
+						await until(
+							() =>
+								browser.evaluate<boolean>(`(() => {
+							const details = document.querySelector('#workflow-add-step');
+							if (!details) return false;
+							if (!details.open) details.querySelector('summary')?.click();
+							return details.open;
+						})()`),
+							"open Add step for the per-item File write",
+						)
+						await choose("workflow-step-kind", "each")
+						await choose("workflow-step-position", "route:file_1:out")
+						await choose("workflow-each-add-list-sample", "trigger.body.attachments")
+						await choose("workflow-each-add-action", "file_write")
+						await choose("workflow-each-add-resource-name-sample", "trigger#/item/file~1name")
+						await choose("workflow-each-add-resource-content-sample", "trigger#/item/line.text")
+						await click("Insert step")
+						await selected("each_1")
+						await click("Preview selected step")
+						await text("Would run an action for each item")
+						expect((await sdk.files.list()).data).toEqual([])
+						await click("Save workflow")
+					}),
+				TEST_API_KEY,
+			)
+			await expect
+				.poll(() => sdk.automations.retrieve(automation.id))
+				.toMatchObject({
+					nodes: {
+						file_1: {
+							name: "{{nodes#/source/output/document.name}}",
+							content: "{{nodes#/source/output/text~1line}}",
+						},
+						each_1: {
+							do: {
+								name: "{{trigger#/item/file~1name}}",
+								content: "{{trigger#/item/line.text}}",
+							},
+						},
+					},
+				})
+			const files = {
+				"summary.txt": "Live report",
+				"east.txt": "East totals",
+				"west.txt": "West totals",
+			}
+			const run = await sdk.automations.runWithInput(automation.id, {
+				input: {
+					report: { "document.name": "summary.txt", "text/line": files["summary.txt"] },
+					attachments: [
+						{ "file/name": "east.txt", "line.text": files["east.txt"] },
+						{ "file/name": "west.txt", "line.text": files["west.txt"] },
+					],
+				},
+			})
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 30_000 })
+				.toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "Files saved",
+				})
+			await expect.poll(async () => (await sdk.files.list()).data).toHaveLength(3)
+			for (const [filename, content] of Object.entries(files)) {
+				const listed = await sdk.files.list({ filename })
+				expect(listed.data).toHaveLength(1)
+				const saved = listed.data[0]
+				assert.ok(saved)
+				expect(await (await sdk.files.content(saved.id)).text()).toBe(content)
+			}
+		} finally {
+			await sdk.close()
+			await worker.stop()
+		}
+	},
+)

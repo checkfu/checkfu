@@ -401,6 +401,7 @@ export function workflowEachFields<M>(
 					eachResourceDraft(draft, draft.action),
 					busy,
 					(resource) => edit({ ...draft, resource }),
+					samples.fields,
 				)
 		}
 	}

@@ -774,7 +774,11 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 }
 
 const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>
-	kind === "mcp" || kind === "openapi" || kind === "transform" || kind === "each"
+	kind === "mcp" ||
+	kind === "openapi" ||
+	kind === "transform" ||
+	kind === "each" ||
+	isResourceStepKind(kind)
 
 const inputsBeforeInsertion = (
 	graph: Graph,
@@ -2911,8 +2915,14 @@ const AutomationWorkflow = Html.component({
 						]
 					}
 					case "resource":
-						return workflowResourceFields(h, field, draft.value, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "resource", value } }),
+						return workflowResourceFields(
+							h,
+							field,
+							draft.value,
+							model.busy,
+							(value) =>
+								Message.ConfiguredStepDraftEdited({ id, draft: { kind: "resource", value } }),
+							availableFields(),
 						)
 				}
 			}

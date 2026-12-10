@@ -5,6 +5,8 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { Schema } from "effect"
 import { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { workflowSampleArgument } from "./WorkflowSampleArgument.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
 
 const FindWorkspace = Component.lazy("WorkspaceNameFinder", () =>
@@ -63,16 +65,23 @@ interface ResourceField {
 	readonly optional?: boolean
 	readonly choices?: ReadonlyArray<string>
 	readonly resource?: typeof WorkspaceFinderKind.Type
+	readonly template?: true
 }
 
 const memoryStore = {
 	key: "memory_store_id",
 	label: "Memory store ID",
 	resource: "memory",
+	template: true,
 } as const
-const artifact = { key: "artifact_id", label: "Artifact ID", resource: "artifact" } as const
-const path = { key: "path", label: "Path" }
-const content = { key: "content", label: "Text content", multiline: true }
+const artifact = {
+	key: "artifact_id",
+	label: "Artifact ID",
+	resource: "artifact",
+	template: true,
+} as const
+const path = { key: "path", label: "Path", template: true } as const
+const content = { key: "content", label: "Text content", multiline: true, template: true } as const
 const hashHelp = "Use a SHA-256 hash or reference the hash from a Memory read."
 const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 	memory_read: [memoryStore, path],
@@ -85,17 +94,23 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 			label: "Expected content SHA-256 (optional)",
 			description: `${hashHelp} Leave blank to create the path only when it is missing.`,
 			optional: true,
+			template: true,
 		},
 	],
 	memory_delete: [
 		memoryStore,
 		path,
-		{ key: "expected_content_sha256", label: "Expected content SHA-256", description: hashHelp },
+		{
+			key: "expected_content_sha256",
+			label: "Expected content SHA-256",
+			description: hashHelp,
+			template: true,
+		},
 	],
-	file_read: [{ key: "file_id", label: "File ID", resource: "file" }],
+	file_read: [{ key: "file_id", label: "File ID", resource: "file", template: true }],
 	file_write: [
-		{ key: "name", label: "File name" },
-		{ key: "mime_type", label: "Text MIME type" },
+		{ key: "name", label: "File name", template: true },
+		{ key: "mime_type", label: "Text MIME type", template: true },
 		content,
 	],
 	artifact_read: [artifact, path, { key: "version", label: "Version (optional)", optional: true }],
@@ -110,7 +125,7 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 		},
 	],
 	sessions: [
-		{ key: "agent_id", label: "Agent ID", resource: "agent" },
+		{ key: "agent_id", label: "Agent ID", resource: "agent", template: true },
 		{ key: "limit", label: "Session limit", description: "Choose from 1 to 50 Sessions." },
 		{ key: "status", label: "Session status", choices: SessionStatus.literals, optional: true },
 	],
@@ -119,8 +134,9 @@ const fieldsFor: Record<ResourceStepKind, ReadonlyArray<ResourceField>> = {
 			key: "session_id",
 			label: "Session ID",
 			resource: "session",
+			template: true,
 		},
-		{ key: "text", label: "Message", multiline: true },
+		{ key: "text", label: "Message", multiline: true, template: true },
 	],
 }
 
@@ -255,9 +271,11 @@ export function workflowResourceFields<M>(
 	draft: ResourceDraft,
 	busy: boolean,
 	edit: (draft: ResourceDraft) => M,
+	samples: ReadonlyArray<WorkflowSampleField>,
 ) {
-	return fieldsFor[draft.kind].map(
-		({ key, label, description, multiline, choices, optional, resource }) => {
+	const textSamples = samples.filter(({ value }) => typeof value === "string")
+	return fieldsFor[draft.kind].flatMap(
+		({ key, label, description, multiline, choices, optional, resource, template }) => {
 			const fieldId = `${id}-${key}`
 			const hint =
 				resource === undefined
@@ -266,7 +284,7 @@ export function workflowResourceFields<M>(
 			const value = draft.fields[key] ?? ""
 			const change = ({ value }: { readonly value: string }) =>
 				edit({ ...draft, fields: { ...draft.fields, [key]: value } })
-			return Field(
+			const input = Field(
 				h,
 				{ id: fieldId, label, ...(hint === undefined ? {} : { description: hint }) },
 				(attrs) => [
@@ -306,6 +324,20 @@ export function workflowResourceFields<M>(
 							}),
 				],
 			)
+			if (template !== true || textSamples.length === 0) {
+				return [input]
+			}
+			return [
+				input,
+				workflowSampleArgument(h, {
+					id: `${fieldId}-sample`,
+					label: `Map ${label}`,
+					current: value,
+					samples: textSamples,
+					busy,
+					edit: (reference) => change({ value: reference ?? "" }),
+				}),
+			]
 		},
 	)
 }
