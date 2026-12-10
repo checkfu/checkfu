@@ -75,10 +75,10 @@ const Message = UiSchema.TaggedEnum({
 	Page: { offset: Schema.Int },
 	Inspect: { name: Schema.String },
 	RetrySchema: {},
-	SelectTool: { name: Schema.String },
+	SelectTool: { name: Schema.String, inputSchema: Schema.optionalKey(Schema.JsonObject) },
 })
 const Events = UiSchema.TaggedEnum({
-	Selected: { name: Schema.String },
+	Selected: { name: Schema.String, inputSchema: Schema.optionalKey(Schema.JsonObject) },
 })
 
 export const ConnectionCheck = Html.component({
@@ -90,6 +90,7 @@ export const ConnectionCheck = Html.component({
 		server: Schema.optionalKey(ServerDraft),
 		reconnectHref: Schema.optionalKey(Schema.String),
 		chooseTool: Schema.optionalKey(Schema.Boolean),
+		mapArguments: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
 		checked: Schema.Boolean,
@@ -140,7 +141,8 @@ export const ConnectionCheck = Html.component({
 								connection: { ...$.props.connection, tool_name: $.model.tool },
 							}),
 						),
-			SelectTool: ($, { name }) => $.emit(Events.Selected({ name })),
+			SelectTool: ($, { name, inputSchema }) =>
+				$.emit(Events.Selected({ name, ...(inputSchema === undefined ? {} : { inputSchema }) })),
 		},
 		view: (h, model) => {
 			const { id, connection, label, server, reconnectHref } = h.props
@@ -172,8 +174,11 @@ export const ConnectionCheck = Html.component({
 						id,
 						result.tools,
 						server,
-						h.props.chooseTool === true,
-						"access" in connection,
+						{
+							chooseTool: h.props.chooseTool === true,
+							mapArguments: h.props.mapArguments === true,
+							publicAccess: "access" in connection,
+						},
 						model,
 						detail.waiting ? undefined : valueOf(detail),
 						detail.waiting,
@@ -193,6 +198,16 @@ export const ConnectionCheck = Html.component({
 
 function SignInToRetry(h: Html.H<typeof Message.Type>) {
 	return h.span.children("Sign in to Checkfu, then retry here. ", SignInNewTab(h))
+}
+
+export function mcpArgumentProperties(inputSchema: Schema.JsonObject | undefined) {
+	const properties = inputSchema?.["properties"]
+	return properties !== undefined &&
+		properties !== null &&
+		typeof properties === "object" &&
+		!Array.isArray(properties)
+		? Object.entries<Schema.Json>(properties).slice(0, 32)
+		: []
 }
 
 const isAccountFailure = (status: keyof typeof MESSAGES) =>
@@ -240,8 +255,15 @@ function ListedTools(
 	id: string,
 	tools: ReadonlyArray<{ readonly name: string; readonly description: string }>,
 	server: typeof ServerDraft.Type | undefined,
-	chooseTool: boolean,
-	publicAccess: boolean,
+	{
+		chooseTool,
+		mapArguments,
+		publicAccess,
+	}: {
+		readonly chooseTool: boolean
+		readonly mapArguments: boolean
+		readonly publicAccess: boolean
+	},
 	{
 		search,
 		offset,
@@ -324,52 +346,54 @@ function ListedTools(
 							),
 						),
 						tool === name &&
-							h.div
-								.attrs({ id: detailId, ...sx(styles.previewSchema) })
-								.children(
-									waiting && h.p.attr("role", "status").children("Loading schema…"),
-									checkFailed(detail) &&
-										Callout(h, "error", [
-											detail.status === "signed_out"
-												? SignInToRetry(h)
-												: "Could not read this schema. ",
+							h.div.attrs({ id: detailId, ...sx(styles.previewSchema) }).children(
+								waiting && h.p.attr("role", "status").children("Loading schema…"),
+								checkFailed(detail) &&
+									Callout(h, "error", [
+										detail.status === "signed_out"
+											? SignInToRetry(h)
+											: "Could not read this schema. ",
+										Button(h, { size: "sm", variant: "outline" })
+											.on("click", Message.RetrySchema())
+											.children("Retry schema"),
+									]),
+								detail?.status === "schema" &&
+									detail.name === name &&
+									h.div.attrs(sx(toolFormStyles.section)).children(
+										h.p.attrs(sx(ui.label)).children("Input schema"),
+										h.pre
+											.attrs(sx(styles.previewJson))
+											.children(JSON.stringify(detail.input_schema, null, 2)),
+										mapArguments &&
+											mcpArgumentProperties(detail.input_schema).length > 0 &&
 											Button(h, { size: "sm", variant: "outline" })
-												.on("click", Message.RetrySchema())
-												.children("Retry schema"),
-										]),
-									detail?.status === "schema" &&
-										detail.name === name &&
-										h.div
-											.attrs(sx(toolFormStyles.section))
-											.children(
-												h.p.attrs(sx(ui.label)).children("Input schema"),
-												h.pre
-													.attrs(sx(styles.previewJson))
-													.children(JSON.stringify(detail.input_schema, null, 2)),
-												detail.output_schema !== undefined &&
-													h.div
-														.attrs(sx(toolFormStyles.section))
-														.children(
-															h.p.attrs(sx(ui.label)).children("Output schema"),
-															h.pre
-																.attrs(sx(styles.previewJson))
-																.children(JSON.stringify(detail.output_schema, null, 2)),
-														),
-											),
-									detail !== undefined &&
-										!checkFailed(detail) &&
-										detail.status !== "schema" &&
-										detail.status !== "listed" &&
-										h.div
-											.attrs(sx(toolFormStyles.section))
-											.children(
-												ConnectionNotice(h, detail.status, reconnectHref),
-												isAccountFailure(detail.status) &&
-													Button(h, { size: "sm", variant: "outline" })
-														.on("click", Message.RetrySchema())
-														.children("Retry schema"),
-											),
-								),
+												.attr("aria-label", `Map arguments for ${name}`)
+												.on("click", Message.SelectTool({ name, inputSchema: detail.input_schema }))
+												.children("Map arguments"),
+										detail.output_schema !== undefined &&
+											h.div
+												.attrs(sx(toolFormStyles.section))
+												.children(
+													h.p.attrs(sx(ui.label)).children("Output schema"),
+													h.pre
+														.attrs(sx(styles.previewJson))
+														.children(JSON.stringify(detail.output_schema, null, 2)),
+												),
+									),
+								detail !== undefined &&
+									!checkFailed(detail) &&
+									detail.status !== "schema" &&
+									detail.status !== "listed" &&
+									h.div
+										.attrs(sx(toolFormStyles.section))
+										.children(
+											ConnectionNotice(h, detail.status, reconnectHref),
+											isAccountFailure(detail.status) &&
+												Button(h, { size: "sm", variant: "outline" })
+													.on("click", Message.RetrySchema())
+													.children("Retry schema"),
+										),
+							),
 					)
 			}),
 		),

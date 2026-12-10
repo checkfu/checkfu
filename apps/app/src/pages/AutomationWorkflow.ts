@@ -88,7 +88,7 @@ import {
 	WorkflowAgentVersion,
 } from "./WorkflowAgentStep.ts"
 import type { AgentStep } from "./WorkflowAgentStep.ts"
-import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ConfidenceInput,
 	decisionConfidence,
@@ -774,7 +774,7 @@ const stepPosition = (options: ReturnType<typeof stepPlacements>, value: string 
 }
 
 const mapsEarlierStepOutputs = (kind: typeof WorkflowStepKind.Type) =>
-	kind === "openapi" || kind === "transform" || kind === "each"
+	kind === "mcp" || kind === "openapi" || kind === "transform" || kind === "each"
 
 const inputsBeforeInsertion = (
 	graph: Graph,
@@ -2778,8 +2778,14 @@ const AutomationWorkflow = Html.component({
 							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
 						)
 					case "mcp":
-						return workflowMcpFields(h, field, draft.value, model.busy, (value) =>
-							Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
+						return workflowMcpFields(
+							h,
+							field,
+							draft.value,
+							model.busy,
+							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
+							true,
+							availableFields(),
 						)
 					case "openapi":
 						return workflowOpenApiFields(
