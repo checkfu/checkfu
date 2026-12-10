@@ -6304,7 +6304,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to a conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Bind an agent to a conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 )
 

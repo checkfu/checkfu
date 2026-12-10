@@ -1,4 +1,10 @@
 import { serve } from "@emulators/core"
+import type { ChannelBridgeReply } from "@checkfu/sdk/ChannelBridge"
+import {
+	channelBridgeOptions,
+	readChannelBridgeReply,
+	signChannelBridgeMessage,
+} from "@checkfu/sdk/ChannelBridge"
 import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import { expect, it } from "vitest"
@@ -16,11 +22,14 @@ it(
 		const origin = "https://messages.example.test"
 		const replyUrl = origin + "/v1/replies"
 		const signingSecret = "fixture-custom-channel-signing-key"
+		const incomingBridgeKey = "whsec_" + Buffer.alloc(32, 10).toString("base64")
+		const outgoingBridgeKey = "whsec_" + Buffer.alloc(32, 20).toString("base64")
 		const vaultToken = "fixture-custom-channel-reply-token"
 		const identity = "owner-account"
 		const space = "direct-room"
 		const requests: Array<{ method: string; url: string; authorized: boolean }> = []
 		const replies: Array<unknown> = []
+		const bridgeReplies: Array<ChannelBridgeReply> = []
 		const service = serve({
 			hostname: "127.0.0.1",
 			port: 0,
@@ -31,7 +40,15 @@ it(
 				if (!authorized || request.method !== "POST" || url !== replyUrl) {
 					return new Response(null, { status: 403 })
 				}
-				replies.push(await request.json())
+				if (request.headers.has("webhook-signature")) {
+					const reply = await readChannelBridgeReply(request, { secret: outgoingBridgeKey, space })
+					if (reply === null) {
+						return new Response(null, { status: 401 })
+					}
+					bridgeReplies.push(reply)
+				} else {
+					replies.push(await request.json())
+				}
 				return Response.json({ id: "fixture-reply" })
 			},
 		})
@@ -178,6 +195,46 @@ it(
 			})
 			expect(revoke.status).toBe(200)
 			expect((await deliver("revoked")).status).toBe(404)
+
+			const bridge = await api.createResource<{ id: string; path: string }>(
+				"/v1/inbound_channels",
+				{
+					...input,
+					signing_secret: incomingBridgeKey,
+					reply_signing_secret: outgoingBridgeKey,
+					options: channelBridgeOptions(replyUrl),
+				},
+			)
+			const bridged = async (secret = incomingBridgeKey) => {
+				const delivery = await signChannelBridgeMessage(
+					{
+						id: "bridge-message",
+						account: identity,
+						space,
+						sender: "customer",
+						text: "Bridge message",
+					},
+					{ secret },
+				)
+				return fetch(baseUrl + bridge.path, { method: "POST", ...delivery, signal })
+			}
+			expect((await bridged(outgoingBridgeKey)).status).toBe(401)
+			expect(await (await bridged()).json()).toEqual({ status: "accepted" })
+			expect(await (await bridged()).json()).toEqual({ status: "accepted" })
+			await expect
+				.poll(() => bridgeReplies.map(({ space, text }) => ({ space, text })), { timeout: 45_000 })
+				.toEqual([{ space, text: "Reply to the bound conversation" }])
+			expect(bridgeReplies[0]?.id).toMatch(/^reply_[0-9a-f]{64}$/u)
+			expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual([
+				"Custom message",
+				"Bridge message",
+			])
+			expect(requests).toHaveLength(2)
+			expect(
+				(await api.apiFetch(`/v1/inbound_channels/${bridge.id}`, { method: "DELETE", signal }))
+					.status,
+			).toBe(200)
+			expect((await bridged()).status).toBe(404)
 		} finally {
 			await worker?.stop()
 			await model.close()

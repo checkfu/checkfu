@@ -233,7 +233,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
-						const { signing_secret, verification_token, ...input } = payload
+						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
 						const resource = input.resource_subscription !== undefined
 						if ((signing_secret === undefined) !== resource) {
 							return yield* reject(
@@ -252,6 +252,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							workspace,
 							verification_token === undefined ? undefined : Redacted.value(verification_token),
 							resource ? yield* newWebhookSecretSalt(random) : undefined,
+							reply_signing_secret === undefined ? undefined : Redacted.value(reply_signing_secret),
 						)
 						if (created === "invalid_credential") {
 							return yield* reject(
@@ -293,6 +294,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(
 								400,
 								"Provide a signed direct-message definition for a custom channel.",
+							)
+						}
+						if (created === "invalid_reply_signing_secret") {
+							return yield* reject(
+								400,
+								"Provide two distinct Standard Webhooks keys for a signed custom channel.",
 							)
 						}
 						if (created === "invalid_verification_token") {

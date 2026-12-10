@@ -55,6 +55,7 @@ import type {
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
+import { STANDARD_WEBHOOK_HEADERS, signStandardWebhook } from "../Webhooks/WebhookSigning.ts"
 
 interface Scope {
 	readonly workspaceId: string
@@ -609,6 +610,11 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			text: string,
 			callId: string,
 			expectedAuthor?: string,
+			signature?: {
+				readonly secret: string
+				readonly id: string
+				readonly timestampSeconds: number
+			},
 		) {
 			const shared =
 				expectedAuthor === undefined
@@ -647,7 +653,24 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (shared !== null && (yield* active(scope, prepared.value.request.url)) !== "active") {
 				return false
 			}
-			const response = yield* send(scope, prepared.value.request, callId, [200, 201, 202])
+			let request = prepared.value.request
+			if (signature !== undefined) {
+				const payload = yield* Effect.promise(() => request.clone().text())
+				const headers = new Headers(request.headers)
+				headers.set(STANDARD_WEBHOOK_HEADERS.id, signature.id)
+				headers.set(STANDARD_WEBHOOK_HEADERS.timestamp, String(signature.timestampSeconds))
+				headers.set(
+					STANDARD_WEBHOOK_HEADERS.signature,
+					yield* signStandardWebhook({
+						secrets: [signature.secret],
+						webhookId: signature.id,
+						timestampSeconds: signature.timestampSeconds,
+						payload,
+					}),
+				)
+				request = new Request(request, { headers })
+			}
+			const response = yield* send(scope, request, callId, [200, 201, 202])
 			if (response === null) {
 				return false
 			}

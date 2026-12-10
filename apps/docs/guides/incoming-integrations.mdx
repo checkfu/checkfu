@@ -271,6 +271,40 @@ Read one endpoint with `GET /v1/inbound_bindings/{binding_id}`. Each endpoint ca
 
 Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path and returns `{"id": "<binding_id>", "type": "inbound_binding_deleted"}`. For a Vault-managed webhook, the response also reports whether the vendor subscription was removed or whether cleanup is uncertain. Check the vendor’s settings if cleanup is uncertain. Runs already started remain in Checkfu.
 
+## Bind a signed channel bridge
+
+Use a bridge when an adapter receives messages from a system that does not
+deliver signed webhooks directly. Each bridge binding connects one Checkfu agent
+to one direct conversation.
+
+Send an authenticated `POST /v1/inbound_channels` with `type: "custom"`, the
+`agent_id`, `environment_id`, adapter account as `identity_id`, and conversation
+ID as `space`. Supply `options` from `channelBridgeOptions(replyUrl)` and the IDs
+of a Vault credential scoped to that exact public HTTPS reply URL. Provide
+two different Standard Webhooks keys. The adapter signs messages using
+`signing_secret`, and Checkfu signs responses using `reply_signing_secret`.
+Store both keys securely and keep them separate across bindings.
+
+```ts
+import { readChannelBridgeReply, signChannelBridgeMessage } from "@checkfu/sdk/ChannelBridge"
+
+const delivery = await signChannelBridgeMessage(
+	{ id, account, space, sender, text },
+	{ secret: incomingKey },
+)
+await fetch(checkfuOrigin + binding.path, { method: "POST", ...delivery })
+
+// In the adapter's HTTPS reply handler, check the Vault bearer credential first.
+const reply = await readChannelBridgeReply(request, { secret: replyKey, space })
+```
+
+Send the same `id` and message fields on retries. The helper signs each request
+with the current timestamp. At the reply endpoint, reject requests that fail
+credential or signature verification. Use the returned reply `id` to
+deduplicate before posting it into the conversation, then respond with a JSON
+object containing the posted message `id`. Revoking the Checkfu binding or
+its Vault credential stops further delivery.
+
 ## Integration catalog coverage
 
 These counts reflect the Integrations package pinned by this Checkfu revision. The evidence column describes the checks behind support.
