@@ -209,7 +209,13 @@ it(
 		const publicApi = "https://inbound-registration.example.com"
 		const token = "tfp_fixture_registration_token"
 		const calls: Array<{ method: string; url: string }> = []
-		let installed: { readonly url: string; readonly secret: string } | undefined
+		let installed:
+			| {
+					readonly url: string
+					readonly secret: string
+					readonly event_types: Readonly<Record<string, boolean>>
+			  }
+			| undefined
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		const proxy = createServer((request, response) => {
 			const run = async () => {
@@ -231,6 +237,7 @@ it(
 							enabled: true,
 							verify_ssl: true,
 							url: installed?.url,
+							event_types: installed?.event_types,
 						}),
 					)
 					return
