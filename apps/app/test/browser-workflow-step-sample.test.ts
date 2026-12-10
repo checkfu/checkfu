@@ -732,6 +732,19 @@ it.skipIf(!required && !chrome)(
 									await choose("workflow-openapi-add-credential", credential.id)
 									await choose("workflow-openapi-add-map-body-id", "nodes.read.output.body.id")
 									await choose("workflow-openapi-add-map-body-paid", "nodes.read.output.body.paid")
+									const wrongTypes = [
+										["id", "nodes.read.output.body.paid"],
+										["paid", "nodes.read.output.body.id"],
+										["labels", "nodes#/read/output/body/delivery.note"],
+									]
+									for (const [argument, path] of wrongTypes) {
+										const selector = `#workflow-openapi-add-map-body-${argument} option[value="${path}"]`
+										expect(
+											await browser.evaluate<boolean>(
+												`document.querySelector(${JSON.stringify(selector)}) === null`,
+											),
+										).toBe(true)
+									}
 									await choose(
 										"workflow-openapi-add-map-body-labels",
 										"nodes.read.output.body.labels",

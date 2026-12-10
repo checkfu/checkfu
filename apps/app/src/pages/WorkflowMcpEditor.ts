@@ -1,13 +1,7 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
 import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
-import {
-	AutomationArgumentType,
-	AutomationToolNode,
-	matchesAutomationArgumentTypes,
-	OpenApiBaseUrl,
-	WorkflowToolUrl,
-} from "@checkfu/sdk/Schemas"
+import { AutomationToolNode, OpenApiBaseUrl, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -21,6 +15,7 @@ import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import {
 	setArgument,
 	workflowArgumentFields,
+	workflowArgumentTypes,
 	workflowSampleArgument,
 } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
@@ -80,16 +75,11 @@ export function mcpNodeOf(draft: McpDraft): McpNode | undefined {
 
 const styles = stylex.create({ source: { fontFamily: font.mono } })
 
-const isArgumentType = Schema.is(AutomationArgumentType)
 const argumentFieldsOf = (inputSchema: Schema.JsonObject | undefined) =>
 	Object.fromEntries(
 		mcpArgumentProperties(inputSchema)
 			.filter(([name]) => name.length > 0 && name.length <= 256)
-			.map(([name, property]) => {
-				const type = schemaChild(property, "type")
-				const candidates = Array.isArray(type) ? type : [type]
-				return [name, [...new Set(candidates.filter(isArgumentType))]]
-			}),
+			.map(([name, property]) => [name, workflowArgumentTypes(property)]),
 	)
 
 function mcpArgumentMappings<M>(
@@ -118,10 +108,8 @@ function mcpArgumentMappings<M>(
 				id: `${field}-map-${encodeURIComponent(name.toWellFormed())}`,
 				label: `Map ${name}`,
 				current,
-				samples: samples.filter(
-					({ path, value }) =>
-						current === `{{${path}}}` || matchesAutomationArgumentTypes(value, types),
-				),
+				samples,
+				argumentTypes: types,
 				busy,
 				edit: (reference) =>
 					update({
