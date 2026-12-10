@@ -53,7 +53,12 @@ it.skipIf(!required && !chrome)(
 							const key = request.headers.get("idempotency-key")
 							assert.ok(key)
 							const body: unknown = await request.clone().json()
-							const response = await apiFetch(request)
+							const headers = new Headers(request.headers)
+							// Expire the retry without letting a background read win the race to sign-in.
+							if (writes.length === 1) {
+								headers.delete("authorization")
+							}
+							const response = await apiFetch(new Request(request, { headers }))
 							writes.push({ key, body, status: response.status })
 							if (writes.length !== 1) {
 								return response
@@ -114,11 +119,6 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(writes).toHaveLength(1)
 								const documentStart = await evaluate<number>("performance.timeOrigin")
-								expect(
-									await evaluate(
-										"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
-									),
-								).toBe(204)
 								await click("Send")
 								await until(
 									() =>
@@ -150,6 +150,11 @@ it.skipIf(!required && !chrome)(
 										`document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.textContent`,
 									),
 								).toContain("Your draft is still here.")
+								expect(
+									await evaluate(
+										"fetch('/auth/sign-out', { method: 'POST' }).then(response => response.status)",
+									),
+								).toBe(204)
 								await send("Input.insertText", { text: TEST_API_KEY })
 								await click("Sign in")
 								await until(
