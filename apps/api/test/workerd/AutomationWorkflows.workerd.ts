@@ -86,6 +86,84 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"rejects invalid Artifact files in selected Preview without changing the version",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const created = await apiJson<{ readonly id: string }>("/v1/artifacts", {
+				method: "POST",
+				body: { name: "Preview reports", files: [{ path: "original.md", content: "Original" }] },
+				signal,
+			})
+			expect(created.status).toBe(201)
+			const artifact = `/v1/artifacts/${created.body.id}`
+			const graph = {
+				start: "save",
+				nodes: {
+					save: {
+						type: "artifact",
+						action: "save",
+						artifact_id: created.body.id,
+						expected_version: 1,
+						files: [
+							{ path: "daily.md", content: "Daily report" },
+							{ path: "{{trigger.body.path}}", content: "Summary" },
+						],
+						then: { out: null, conflict: null, error: null },
+					},
+				},
+			} satisfies WorkflowGraph
+			const preview = (path: string) =>
+				apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { body: { path } }, step: { node: "save" } },
+					signal,
+				})
+			const error = { type: "workflow_artifact_files_invalid" }
+			expect(await preview("daily.md")).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error },
+			})
+			expect(await preview("daily.md/summary.md")).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error },
+			})
+			expect(await preview("summary.md")).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", error: null },
+			})
+			expect(await apiJson(artifact, { signal })).toMatchObject({
+				status: 200,
+				body: { version: 1, files: [{ path: "original.md" }] },
+			})
+			const id = await createWorkflow({ name: "Save a report and summary", ...graph }, signal)
+			const run = async (path: string, status: string) => {
+				const firing = await apiJson<{ readonly id: string }>(
+					`/v1/automations/${id}/run_with_input`,
+					{ method: "POST", body: { input: { path } }, signal },
+				)
+				expect(firing.status).toBe(201)
+				const read = () => apiJson(`/v1/automation_runs/${firing.body.id}`, { signal })
+				await expect
+					.poll(read, { timeout: 20_000 })
+					.toMatchObject({ status: 200, body: { status, session_id: null } })
+				return (await read()).body
+			}
+			expect(await run("daily.md", "failed")).toMatchObject({
+				steps: [{ node: "save", exit: "error", error }],
+			})
+			expect(await apiJson(artifact, { signal })).toMatchObject({
+				body: { version: 1, files: [{ path: "original.md" }] },
+			})
+			expect(await run("summary.md", "skipped")).toMatchObject({
+				steps: [{ node: "save", exit: "out", output: { version: 2 } }],
+			})
+			expect(await apiJson(artifact, { signal })).toMatchObject({
+				body: { version: 2, files: [{ path: "daily.md" }, { path: "summary.md" }] },
+			})
+		},
+	)
+
+	it(
 		"joins inline workflow paths after an independent durable wait without opening a Session",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {

@@ -7,6 +7,7 @@ import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/S
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
 import { artifactWrites } from "../Http/ArtifactsHandlers.ts"
@@ -31,11 +32,24 @@ const utf8 = new TextEncoder()
 
 type ArtifactStep = Extract<AutomationResourceNode, { readonly type: "artifact" }>
 
+const checkPath = (path: string) =>
+	Schema.is(ArtifactPath)(path) ? Effect.void : Effect.fail(invalid)
+
+const buildWorkflowArtifact = (
+	digest: Digest.Digest["Service"],
+	files: Extract<ArtifactStep, { readonly action: "save" }>["files"],
+) => buildArtifactVersion(digest, files).pipe(Effect.mapError(() => invalid))
+
+export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: ArtifactStep) =>
+	node.action === "read"
+		? checkPath(node.path)
+		: buildWorkflowArtifact(digest, node.files).pipe(Effect.asVoid)
+
 export const makeWorkflowArtifacts = Effect.gen(function* () {
 	const artifacts = yield* Artifact
 	const store = yield* ArtifactStore
 	const manifestAt = yield* ArtifactManifestAt
-	const { build, capabilitiesOf, fromFiles, stage } = yield* artifactWrites
+	const { capabilitiesOf, stage } = yield* artifactWrites
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
@@ -49,9 +63,7 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 			return yield* Effect.fail(unavailable)
 		}
 		if (node.action === "read") {
-			if (!Schema.is(ArtifactPath)(node.path)) {
-				return yield* Effect.fail(invalid)
-			}
+			yield* checkPath(node.path)
 			const version = node.version ?? artifact.version
 			const hash = yield* manifestAt(id, artifact, version).pipe(Effect.mapError(() => unavailable))
 			if (hash === null) {
@@ -91,9 +103,8 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 				? { exit: "out", output: { version: artifact.version } }
 				: conflict
 		}
-		const files = yield* fromFiles(node.files, workspace).pipe(Effect.mapError(() => invalid))
-		const built = yield* build(files.files).pipe(Effect.mapError(() => invalid))
-		const capabilities = yield* capabilitiesOf(id, built, files.sources).pipe(
+		const built = yield* buildWorkflowArtifact(digest, node.files)
+		const capabilities = yield* capabilitiesOf(id, built, new Map()).pipe(
 			Effect.mapError(() => invalid),
 		)
 		yield* stage(id, built, null).pipe(Effect.mapError(() => unavailable))
