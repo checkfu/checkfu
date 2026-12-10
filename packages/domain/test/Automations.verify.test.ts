@@ -20,7 +20,7 @@ import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutom
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
-import { PROOF_INSTANCES } from "./proof-instances.ts"
+import { PROOF_INSTANCES, proofTimeout } from "./proof-instances.ts"
 
 class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
 	model: Automations,
@@ -157,6 +157,6 @@ describe("Automations Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		600_000,
+		proofTimeout(600_000),
 	)
 })
