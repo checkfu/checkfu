@@ -3,8 +3,7 @@ import { Command, Query, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
 import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
-import { ListCatalog } from "../pages/Catalog.ts"
-import { CollectionError, collectionError } from "./Collection.ts"
+import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
 
 const ArtifactDataGrant = Schema.Record(Schema.String, Schema.Literals(["read", "add", "write"]))
 const ArtifactCapabilities = Schema.Struct({
@@ -191,7 +190,7 @@ export class ChangePublication extends Command.Service<ChangePublication>()(
 			report: PublicationReport,
 			artifact: Schema.NullOr(Artifact),
 		}),
-		invalidates: ({ id }) => [GetArtifact.entry({ id }), ListCatalog],
+		invalidates: ({ id }) => [GetArtifact.entry({ id }), CatalogChanged],
 		writes: ({ report, artifact }, { id }) => [
 			GetPublicationReport.set({ id }, report),
 			...(artifact === null ? [] : [GetArtifact.set({ id }, artifact)]),

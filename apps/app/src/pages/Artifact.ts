@@ -27,7 +27,7 @@ import {
 	RefreshArtifact,
 	publicationCondition,
 } from "../effect-ui/ArtifactData.ts"
-import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
 	artifactPath,
@@ -40,7 +40,6 @@ import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
-import { ListCatalog } from "./Catalog.ts"
 import { ArtifactFiles } from "./ArtifactFiles.ts"
 import { ArtifactLink } from "./ArtifactLink.ts"
 import { AccessSelect, ACCESS_LEVELS, Address } from "./ArtifactShareFields.ts"
@@ -421,7 +420,7 @@ type Message = typeof Message.Type
 class DeleteArtifact extends Command.Service<DeleteArtifact>()("dashboard/DeleteArtifact", {
 	args: { id: Schema.String },
 	success: Message,
-	invalidates: () => [ListCatalog],
+	invalidates: () => [CatalogChanged],
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async () => {

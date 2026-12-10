@@ -89,11 +89,13 @@ const open = async ({
 	const completePublish = Promise.withResolvers<void>()
 	const completeUnpublish = Promise.withResolvers<void>()
 	const started: Array<string> = []
+	let deleted = false
 	const sent = stubApi(async ({ path, method, body }) => {
 		if (path === "/auth/session") {
 			return { body: {} }
 		}
 		if (path === artifactPath && method === "DELETE") {
+			deleted = true
 			return { body: { id: artifact.id, type: "artifact_deleted" } }
 		}
 		if (path === `${artifactPath}/data` && method === "GET") {
@@ -108,7 +110,7 @@ const open = async ({
 		}
 		if (path.startsWith("/v1/artifacts?") && method === "GET") {
 			return {
-				body: { data: [artifact], next_page: null },
+				body: { data: deleted ? [] : [artifact], next_page: null },
 			}
 		}
 		if (path === linkPath && method === "POST") {
@@ -504,6 +506,13 @@ it("keeps publication busy when the artifact is reopened in the same dashboard",
 
 it("describes erasure of every version and database document before deletion", async () => {
 	const page = await open()
+	await flush(async () => {
+		await page.navigate("/artifacts")
+	})
+	await waitFor(() => expect(page.container.textContent).toContain("Public report"))
+	await flush(async () => {
+		await page.navigate("/artifacts/art_1")
+	})
 	await click(button(page.container, "Delete"))
 	expect(page.container.textContent).toContain(
 		"every version of its files, and all documents in its database",
@@ -516,6 +525,7 @@ it("describes erasure of every version and database document before deletion", a
 	await click(button(page.container, "Delete"))
 	await click(button(page.container, "Delete artifact"))
 	await waitFor(() => expect(page.deletions()).toBe(1))
+	await waitFor(() => expect(page.container.textContent).toContain("No artifacts yet."))
 })
 
 it.each([
