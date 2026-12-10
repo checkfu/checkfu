@@ -576,6 +576,7 @@ it.skipIf(!required && !chrome)(
 											paid: { type: "boolean" },
 											labels: { type: "array", items: { type: "string" } },
 											"delivery.note": { type: "string" },
+											channel: { type: "string" },
 										},
 									},
 								},
@@ -753,6 +754,21 @@ it.skipIf(!required && !chrome)(
 										"workflow-openapi-add-map-body-delivery.note",
 										"nodes#/read/output/body/delivery.note",
 									)
+									expect(
+										await browser.evaluate<boolean>(
+											'document.querySelector("#workflow-openapi-add-value-body-id") instanceof HTMLInputElement',
+										),
+									).toBe(true)
+									await fill("#workflow-openapi-add-value-body-id", "0")
+									await choose("workflow-openapi-add-value-body-paid", "true")
+									await choose("workflow-openapi-add-value-body-paid", "")
+									expect(
+										await browser.evaluate<string>(
+											'document.querySelector("#workflow-openapi-add-arguments")?.value',
+										),
+									).not.toContain('"paid"')
+									await choose("workflow-openapi-add-value-body-paid", "false")
+									await fill("#workflow-openapi-add-value-body-channel", "ops")
 									await click("Insert step")
 									await click("Preview selected step")
 									const resolved = await until(
@@ -762,7 +778,9 @@ it.skipIf(!required && !chrome)(
 											),
 										"the typed tool arguments",
 									)
-									expect(JSON.parse(resolved)).toEqual({ body: record })
+									expect(JSON.parse(resolved)).toEqual({
+										body: { ...record, id: 0, paid: false, channel: "ops" },
+									})
 									await click("Add step", "summary")
 									await choose("workflow-step-kind", "http")
 									await choose("workflow-step-position", "route:tool_1:out")
@@ -805,8 +823,9 @@ it.skipIf(!required && !chrome)(
 										type: "tool",
 										arguments: {
 											body: {
-												id: "{{nodes.read.output.body.id}}",
-												paid: "{{nodes.read.output.body.paid}}",
+												id: 0,
+												paid: false,
+												channel: "ops",
 												labels: "{{nodes.read.output.body.labels}}",
 												"delivery.note": "{{nodes#/read/output/body/delivery.note}}",
 											},
