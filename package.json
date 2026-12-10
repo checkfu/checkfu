@@ -15,7 +15,7 @@
 			"@alchemy.run/domain": "2.0.0-beta.88",
 			"@alchemy.run/sql": "2.0.0-beta.88",
 			"@checkfu/harnesses": "0.0.52",
-			"@checkfu/integrations": "0.0.8",
+			"@checkfu/integrations": "github:checkfu/integrations#43c97dee5c9cc44f514494ebff90c84c8760e8d0",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
 			"@distilled.cloud/cloudflare": "1.0.0-rc.23",
