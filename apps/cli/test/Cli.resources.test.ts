@@ -7,9 +7,12 @@ import {
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
 import { readFile } from "node:fs/promises"
+import { WorkflowToolRefused } from "@checkfu/domain/Automation/WorkflowTool.external"
+import { AutomationResource, AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { MAX_ARTIFACT_BODY_BYTES, MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { MAX_INPUT_BYTES } from "../src/Input.ts"
@@ -563,6 +566,165 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(yield* run({})).toMatchObject({ status: "skipped", session_id: null })
 			}),
 		),
+	)
+
+	it.live(
+		"recovers a failed Automation read through the CLI on its original published version",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const calls: Array<{ name: string; arguments: Schema.JsonObject }> = []
+					let reads = 0
+					const cli = yield* makeTestServer(undefined, {
+						workflowTool: {
+							call: ({ request }) =>
+								Effect.gen(function* () {
+									if (request.target.type !== "mcp") {
+										throw new Error("The Automation fixture expects an MCP tool.")
+									}
+									const { name } = request.target
+									calls.push({ name, arguments: request.arguments })
+									if (name === "publish_article") {
+										return { output: { article_id: "article-42" } }
+									}
+									reads++
+									if (reads === 1) {
+										return yield* Effect.fail(
+											WorkflowToolRefused.make({
+												error_type: "tool_unavailable",
+												message: "The article status is temporarily unavailable.",
+												unrecoverable: false,
+											}),
+										)
+									}
+									return { output: { status: "Published" } }
+								}),
+						},
+					})
+					const command = (args: ReadonlyArray<string>, body?: Schema.JsonObject) =>
+						cli.run(args, body === undefined ? {} : { stdin: JSON.stringify(body) }).pipe(
+							Effect.flatMap((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(result.stdout)
+							}),
+						)
+					const readId = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
+					const vault = yield* readId(
+						yield* command(["vaults", "create", "--display-name", "Publishing"]),
+					)
+					const credential = yield* readId(
+						yield* command(["vaults:credentials", "create", "--vault-id", vault.id], {
+							display_name: "Publishing tool",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: "fixture-publishing-token",
+							},
+						}),
+					)
+					const tool = (name: string) => ({
+						type: "tool",
+						target: { type: "mcp", url: "https://tools.example.com/mcp", name },
+						vault_id: vault.id,
+						credential_id: credential.id,
+					})
+					const name = "Publish and verify an article"
+					const original = yield* Schema.decodeEffect(Schema.toCodecJson(AutomationResource))(
+						yield* command(["automations", "create", "--name", name], {
+							start: "publish",
+							nodes: {
+								publish: {
+									...tool("publish_article"),
+									arguments: { title: "Original article" },
+									then: { out: "verify", error: null },
+								},
+								verify: {
+									...tool("read_article"),
+									idempotent: true,
+									arguments: { article_id: "{{nodes.publish.output.article_id}}" },
+									then: { out: "done", error: null },
+								},
+								done: {
+									type: "end",
+									result: "{{nodes.verify.output.status}} by the original workflow",
+								},
+							},
+						}),
+					)
+					expect(original.revision).toBe(1)
+					const automationId = ["--automation-id", original.id]
+					const readRun = (id: string) =>
+						command(["automation-runs", "retrieve", "--automation-run-id", id]).pipe(
+							Effect.flatMap(Schema.decodeEffect(Schema.toCodecJson(AutomationRunResource))),
+							Effect.repeat({
+								schedule: Schedule.spaced("20 millis"),
+								times: 150,
+								until: ({ status }) => status !== "queued" && status !== "running",
+							}),
+						)
+					const run = yield* Schema.decodeEffect(Schema.toCodecJson(AutomationRunQueued))(
+						yield* command(["automations", "run", ...automationId]),
+					)
+					const failed = yield* readRun(run.id)
+					expect(failed).toMatchObject({
+						automation_revision: original.revision,
+						status: "failed",
+						recoverable_step: { node: "verify", position: 2 },
+						steps: [
+							{ node: "publish", exit: "out" },
+							{ node: "verify", exit: "error" },
+						],
+					})
+
+					const draft = yield* Schema.decodeUnknownEffect(Schema.Struct({ revision: Schema.Int }))(
+						yield* command(["automations", "save-draft", ...automationId], {
+							revision: 0,
+							base_revision: 1,
+							definition: {
+								name,
+								start: "replacement",
+								nodes: { replacement: { type: "end", result: "New published workflow" } },
+							},
+						}),
+					)
+					yield* command([
+						"automations",
+						"publish-draft",
+						...automationId,
+						"--revision",
+						String(draft.revision),
+					])
+					expect(yield* command(["automations", "retrieve", ...automationId])).toMatchObject({
+						revision: 2,
+						start: "replacement",
+					})
+
+					const recover = command([
+						"automation-runs",
+						"recover",
+						"--automation-run-id",
+						run.id,
+						"--idempotency-key",
+						"recover-article-status",
+					]).pipe(Effect.flatMap(Schema.decodeEffect(Schema.toCodecJson(AutomationRunQueued))))
+					const receipt = yield* recover
+					expect(yield* readRun(receipt.id)).toMatchObject({
+						automation_revision: original.revision,
+						recovered_from: { run_id: run.id, node: "verify", position: 2 },
+						status: "succeeded",
+						session_id: null,
+						result: "Published by the original workflow",
+						steps: [{ node: "verify", exit: "out" }, { node: "done" }],
+					})
+					expect((yield* recover).id).toBe(receipt.id)
+					expect(calls).toEqual([
+						{ name: "publish_article", arguments: { title: "Original article" } },
+						{ name: "read_article", arguments: { article_id: "article-42" } },
+						{ name: "read_article", arguments: { article_id: "article-42" } },
+					])
+				}),
+			),
 	)
 
 	it.live("waits for the accepted Automation run by number within a bounded retry", () =>
