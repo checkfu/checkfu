@@ -21,12 +21,9 @@ import { makeWorkflowFiles } from "./WorkflowFiles.ts"
 import {
 	makeWorkflowResourceAccess,
 	refuseWorkflowResource as refuse,
+	workflowResourceUnavailable,
 } from "./WorkflowResourceAccess.ts"
 
-const unavailable = refuse(
-	"workflow_resource_unavailable",
-	"Choose an available resource in this workspace.",
-)
 const hashInvalid = refuse(
 	"workflow_memory_hash_invalid",
 	"Use the Memory entry’s SHA-256 checksum.",
@@ -76,7 +73,7 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 		return {
 			execute: Effect.fn(function* ({ workspace_id, run_id, step, request, position }) {
 				if (!(yield* canUse(workspace_id, request))) {
-					return yield* Effect.fail(unavailable)
+					return yield* Effect.fail(workflowResourceUnavailable)
 				}
 				if (request.type === "file") {
 					return yield* files(workspace_id, run_id, step, request)
@@ -102,7 +99,7 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 					return { exit: "out", output: { session_id } }
 				}
 				if (request.type !== "memory") {
-					return yield* Effect.fail(unavailable)
+					return yield* Effect.fail(workflowResourceUnavailable)
 				}
 				yield* checkWorkflowMemory(request)
 				const { path } = request

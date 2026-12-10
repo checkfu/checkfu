@@ -990,6 +990,37 @@ describe("automation workflows through native Workers", () => {
 				status: 200,
 				body: { verdict: "waiting", error: null, steps: [{ node: "save", exit: null }] },
 			})
+			const foreignWorkspace = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Other notes workspace" },
+				signal,
+			})
+			expect(foreignWorkspace.status).toBe(201)
+			const foreignHeaders = { [WORKSPACE_HEADER]: foreignWorkspace.body.id }
+			const foreignStore = await apiJson<{ readonly id: string }>("/v1/memory_stores", {
+				method: "POST",
+				headers: foreignHeaders,
+				body: { name: "Foreign notes" },
+				signal,
+			})
+			expect(foreignStore.status).toBe(201)
+			expect(await preview([first, { ...second, store: foreignStore.body.id }])).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "failed",
+					error: {
+						type: "workflow_resource_unavailable",
+						message: "Item 2: Choose an available resource in this workspace.",
+					},
+				},
+			})
+			expect(
+				await apiJson(`/v1/memory_stores/${foreignStore.body.id}/memories`, {
+					headers: foreignHeaders,
+					signal,
+				}),
+			).toMatchObject({ status: 200, body: { data: [] } })
+
 			const memories = `/v1/memory_stores/${store.body.id}/memories`
 			expect(await apiJson(memories, { signal })).toMatchObject({
 				status: 200,
