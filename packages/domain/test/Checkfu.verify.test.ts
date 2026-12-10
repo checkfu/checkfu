@@ -867,7 +867,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				instances: 1,
 				depth: 3,
 				budget: 50_000,
-				faults: { redeliver: false, reorder: false, rerun: false },
 				walks: { count: 120, length: 12 },
 
 				allow: ALLOW_EXPLORATION,
