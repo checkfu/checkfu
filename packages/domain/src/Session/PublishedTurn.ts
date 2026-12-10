@@ -1,13 +1,6 @@
-import * as Schema from "effect/Schema"
-import { MAX_MESSAGE_TEXT_LENGTH, MessageText, PositiveInt } from "./SessionTypes.ts"
+import type { PublishedTurn } from "@checkfu/harnesses/session-protocol"
 import { truncateText } from "@checkfu/sdk/Schemas"
-
-export const PublishedTurn = Schema.Struct({
-	turn: PositiveInt,
-	user: MessageText,
-	assistant: MessageText,
-})
-export type PublishedTurn = typeof PublishedTurn.Type
+import { MAX_MESSAGE_TEXT_LENGTH } from "./SessionTypes.ts"
 
 const maximumExchanges = 16
 const maximumCharacters = 32_768
