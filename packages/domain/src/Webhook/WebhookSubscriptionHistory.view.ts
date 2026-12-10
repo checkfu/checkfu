@@ -22,8 +22,10 @@ export class WebhookSubscriptionHistory extends Domain.View("WebhookSubscription
 	state: Schema.NullOr(Schema.Struct(subscriptionFields)),
 	initial: null,
 	keyOf: {
-		WebhookEndpoint: ({ source, event }) => {
+		WebhookEndpoint: ({ source, event, envelope }) => {
 			switch (event._tag) {
+				case "webhook.retained":
+					return envelope.seq === 1 ? source : undefined
 				case "webhook.created":
 				case "webhook.updated":
 				case "webhook.paused":
@@ -37,6 +39,12 @@ export class WebhookSubscriptionHistory extends Domain.View("WebhookSubscription
 		},
 	},
 	evolve: {
+		"webhook.retained": (state, { endpoint }) =>
+			state ?? {
+				active: endpoint.status === "active",
+				definition_revision: endpoint.definition_revision,
+				event_types: endpoint.event_types,
+			},
 		"webhook.created": (state, event) =>
 			state ?? { active: true, definition_revision: 1, event_types: event.event_types },
 		"webhook.updated": (state, event) =>
@@ -61,9 +69,15 @@ export class WebhookSubscriptionHistory extends Domain.View("WebhookSubscription
 	},
 	events: [WebhookSubscriptionChanged],
 	emit: {
-		WebhookEndpoint: (_event, { after, at }) =>
+		WebhookEndpoint: (event, { after, at }) =>
 			after === null
 				? undefined
-				: new WebhookSubscriptionChanged({ ...after, occurred_at: DateTime.toEpochMillis(at) }),
+				: new WebhookSubscriptionChanged({
+						...after,
+						occurred_at:
+							event._tag === "webhook.retained"
+								? event.endpoint.updated_at
+								: DateTime.toEpochMillis(at),
+					}),
 	},
 }) {}

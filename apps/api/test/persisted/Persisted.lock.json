@@ -1,7 +1,7 @@
 {
 	"version": 2,
-	"label": "2026-12-09T22-05-50Z",
-	"cut_at": "2026-12-09T22:05:50.444Z",
+	"label": "2026-12-10T07-22-11Z",
+	"cut_at": "2026-12-10T07:22:11.749Z",
 	"schemas": {
 		"api-call:Api.artifactData/args": "fc360baef65ecedb9e0ad0a988138262b43a0ba95f10416bded07ae4b540cc72",
 		"api-call:Api.artifactData/error": "dea19cb7c26cdf15f483e9ac4a9021a7b30c42dadc6a6ac12edb9ca2592b99fd",
@@ -441,6 +441,7 @@
 		"event:Webhooks.WebhookEndpoint/webhook.paused": "379a79cda3f3401c30e8695fc1995a8aa02fa4d6f081271f191eb46ad69e9ab3",
 		"event:Webhooks.WebhookEndpoint/webhook.previous_secret_expired": "4d1baea69e55bf3579af1c3ee8a8d0b4fb13e3438451c222c2a9a2b013699958",
 		"event:Webhooks.WebhookEndpoint/webhook.resumed": "73a72808219b809e90369622789fa929d09dbaf7725a9bd9fb748aec37b5328e",
+		"event:Webhooks.WebhookEndpoint/webhook.retained": "b35be25e77046731f0d8a085f8de8c3de2a4429997c2ddfd273a0bb2d4df0f11",
 		"event:Webhooks.WebhookEndpoint/webhook.secret_rotated": "2f51b55f695c89408275a5e01cddd0c9b269887366df3d8bed0b57554dd104c3",
 		"event:Webhooks.WebhookEndpoint/webhook.updated": "65d1df42bf93e77bab47a9ecd82e762981c4dbf88d7ee7ec4612e081b6bcd245",
 		"event:Workspaces.Workspace/workspace.archived": "80e5605e4df0d19ccf800e9a3c853e898bdc972f3dc405e52255b1f53285d19a",
@@ -749,8 +750,10 @@
 		"view:Webhooks.WebhookSubscriptionHistory@v1": "3bc867f748fa8d2b28581a557005db82e306405a6c04052b283f496d07bf63d5",
 		"webhook-callback:WebhookFanout/fanoutPage": "4ae4691dd7a948eb174fcc3a0fbad6dc2c30ebf72ac94c67a1b070c109d8c49c",
 		"webhook-callback:WebhookFanout/retrySubscriber": "155da28ab7d152673577e86e57d931c3479b9a4f703bf747795613cf1794c19d",
-		"webhook-record:delivery": "059d4ac0e9f0a3425f977fbdca146d5b69011212d61d49c41d59c218d22e21ec",
+		"webhook-record:delivery": "3d438c6580c8f3fed417030013f0e508c6e352d4e0167df432c8f7a51cc62907",
 		"webhook-record:health_outcome": "0359924821cbb3f94375cbba31f48aa3361e64c2c274c166e5fc9cc1c3967bf5",
+		"webhook-record:retained-delivery-receipt": "a541269beebd75066517f91ba3a1f30eea99c1afa01c9ba04c2e9a8a8d9dc5d4",
+		"webhook-record:retained-phase": "8c7de34a7554fcc4934402e7661ce6376a1d69f72a37a9fd04facb24096531ef",
 		"webhook-record:retained-sql-restored": "4750f8843494dc78ab34e333f7a9f52e005d514a94652d7ea6deb5c032a98c6e"
 	}
 }

@@ -25,6 +25,7 @@ import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import type * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as Hex from "effect/encoding/Hex"
 import * as Option from "effect/Option"
 import type { ObjectStorage } from "alchemy/Workers/ObjectHost"
 import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
@@ -33,6 +34,7 @@ import type {
 	EnqueueWebhookDeliveryInput,
 	ListWebhookDeliveriesPage,
 	ListWebhookDeliveriesQuery,
+	RetainedWebhookImportReceipt,
 	WebhookDeliveryRecord,
 } from "./WebhookDeliveryStore.ts"
 import {
@@ -40,6 +42,7 @@ import {
 	WebhookDeliveryStoreError,
 	signingIdForDelivery,
 } from "./WebhookDeliveryStore.ts"
+import type { WebhookSigningSecretResolver } from "./WebhookSigning.ts"
 import {
 	STANDARD_WEBHOOK_HEADERS,
 	deriveWebhookSigningSecret,
@@ -75,6 +78,11 @@ export interface WebhookHttpSender {
 	readonly send: (request: WebhookHttpRequest) => Effect.Effect<WebhookHttpResult>
 }
 
+export type WebhookAttemptSender = (
+	attempt: { readonly workspaceId: string; readonly deliveryId: string; readonly ordinal: number },
+	send: Effect.Effect<WebhookHttpResult>,
+) => Effect.Effect<WebhookHttpResult | { readonly kind: "deferred"; readonly until: number }>
+
 export const truncateError = (message: string): string =>
 	message.length <= WEBHOOK_MAX_ERROR_LENGTH
 		? message
@@ -101,6 +109,14 @@ export const StoredDelivery = Schema.Struct({
 	status: WebhookDeliveryStatus,
 	attempt_count: Schema.Int,
 	max_attempts: Schema.Int,
+	retained_definition_revision: Schema.optionalKey(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+	),
+	retry_delays_ms: Schema.optionalKey(
+		Schema.Array(
+			Schema.Int.check(Schema.isGreaterThanOrEqualTo(1000), Schema.isLessThanOrEqualTo(86_400_000)),
+		).check(Schema.isMaxLength(WEBHOOK_MAX_ATTEMPTS - 1)),
+	),
 	next_attempt_at: Schema.NullOr(Schema.Int),
 	last_attempt_at: Schema.NullOr(Schema.Int),
 	last_http_status: Schema.NullOr(Schema.Int),
@@ -183,7 +199,9 @@ export interface DrainWebhookDeliveriesDeps {
 	) => Effect.Effect<WebhookEndpointState>
 	readonly mac: Mac.Mac["Service"]
 	readonly masterKey: Effect.Effect<Mac.Key>
+	readonly resolveSecret?: WebhookSigningSecretResolver | undefined
 	readonly sender: WebhookHttpSender
+	readonly sendAttempt?: WebhookAttemptSender | undefined
 	readonly canDispatch?: (endpoint: WebhookEndpointState) => Effect.Effect<boolean>
 	readonly jitterFraction?: Effect.Effect<number>
 	readonly batchSize?: number
@@ -305,6 +323,11 @@ export const WEBHOOK_DELIVERY_KEY_PREFIX = "wd/"
 // Keep the completion marker when purging a deleted endpoint's delivery keys.
 const RETAINED_QUEUE_RESTORED = "webhook/retained-sql-restored"
 export const RetainedWebhookQueueRestored = Schema.Literal(true)
+export const RetainedWebhookQueuePhase = Schema.Literals(["held", "active"])
+const decodeRetainedPhase = Schema.decodeUnknownEffect(RetainedWebhookQueuePhase)
+export const RetainedWebhookDeliveryReceipt = Schema.String.check(
+	Schema.isPattern(/^[a-f0-9]{64}$/u),
+)
 const isRetainedQueueRestored = Schema.is(RetainedWebhookQueueRestored)
 
 const DELETE_CHUNK = 128
@@ -312,7 +335,9 @@ const DELETE_CHUNK = 128
 const pad = (value: number) => String(value).padStart(16, "0")
 
 const keys = {
+	retainedQueuePhase: `${WEBHOOK_DELIVERY_KEY_PREFIX}retained/phase`,
 	row: (id: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}d/${id}`,
+	retainedReceipt: (id: string) => `webhook/retained-delivery/${id}`,
 	dedupe: (key: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}k/${key}`,
 	pendingPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}p/`,
 	pending: (row: StoredRow) =>
@@ -348,6 +373,17 @@ export interface WebhookDeliveryEngine {
 		read: () => RetainedWebhookRows,
 		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
 	) => Effect.Effect<void, WebhookDeliveryStoreError, R>
+	readonly importRetained: <R>(
+		rows: ReadonlyArray<unknown>,
+		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
+		hold?: boolean,
+	) => Effect.Effect<number, WebhookDeliveryStoreError, R>
+	readonly activateRetained: <R>(
+		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
+	) => Effect.Effect<void, WebhookDeliveryStoreError, R>
+	readonly verifyRetainedImport: (
+		rows: ReadonlyArray<unknown>,
+	) => Effect.Effect<ReadonlyArray<RetainedWebhookImportReceipt>, WebhookDeliveryStoreError>
 	readonly nextAlarmAt: Effect.Effect<number | null, WebhookDeliveryStoreError>
 	readonly enqueue: (
 		input: EnqueueWebhookDeliveryInput,
@@ -373,6 +409,33 @@ export interface WebhookDeliveryEngine {
 		deps: DrainWebhookDeliveriesDeps,
 	) => Effect.Effect<DrainWebhookDeliveriesResult, WebhookDeliveryStoreError>
 }
+
+const decodeRetained = (raw: unknown) =>
+	Effect.gen(function* () {
+		const row = yield* Effect.mapError(decodeRow(raw), () =>
+			malformed("Invalid retained webhook delivery"),
+		)
+		if (row.retry_delays_ms !== undefined && row.retry_delays_ms.length !== row.max_attempts - 1) {
+			return yield* malformed("Retained retry schedule does not match the attempt budget")
+		}
+		return row
+	})
+
+const retainedPage = (rawRows: ReadonlyArray<unknown>) =>
+	Effect.gen(function* () {
+		if (rawRows.length > 32) {
+			return yield* malformed("Retained webhook import exceeds one page")
+		}
+		return yield* Effect.forEach(rawRows, (raw) =>
+			Effect.gen(function* () {
+				const row = yield* decodeRetained(raw)
+				const encoded = new TextEncoder().encode(JSON.stringify(row))
+				const hash = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", encoded))
+				const receipt = Hex.encode(new Uint8Array(hash))
+				return { row, receipt }
+			}),
+		)
+	})
 
 export const makeWebhookDeliveryEngine = (
 	webhookId: WebhookId,
@@ -442,7 +505,18 @@ export const makeWebhookDeliveryEngine = (
 	const firstKey = (prefix: string) =>
 		Effect.map(storage.list<string>({ prefix, limit: 1 }), (entries) => [...entries.keys()][0])
 
+	const retainedQueuePhase = Effect.flatMap(storage.get(keys.retainedQueuePhase), (raw) =>
+		raw === undefined
+			? Effect.undefined
+			: decodeRetainedPhase(raw).pipe(
+					Effect.mapError(() => malformed("Invalid retained webhook queue phase")),
+				),
+	)
+
 	const nextAlarmAt = Effect.gen(function* () {
+		if ((yield* retainedQueuePhase) === "held") {
+			return null
+		}
 		const nextHealthAt = timeOf(yield* firstKey(keys.healthPrefix), keys.healthPrefix)
 		const nextDeliveryAt = timeOf(yield* firstKey(keys.pendingPrefix), keys.pendingPrefix)
 		const oldestTerminalAt = timeOf(yield* firstKey(keys.terminalPrefix), keys.terminalPrefix)
@@ -597,6 +671,75 @@ export const makeWebhookDeliveryEngine = (
 			yield* storage.put(keys.healthIndex(outcome.outcome_id), keys.health(outcome))
 		})
 
+	const restoreDelivery = (row: StoredRow) =>
+		Effect.gen(function* () {
+			const current = yield* readRow(row.delivery_id)
+			const dedupe = yield* storage.get<string>(keys.dedupe(row.dedupe_key))
+			if (current === undefined && dedupe === undefined) {
+				yield* writeRow(undefined, row)
+			} else if (dedupe !== row.delivery_id || !sameJson(current, row)) {
+				return yield* malformed("Retained webhook delivery conflicts with object storage")
+			}
+		})
+
+	const verifyRetainedImport: WebhookDeliveryEngine["verifyRetainedImport"] = (rawRows) =>
+		Effect.gen(function* () {
+			const rows = yield* retainedPage(rawRows)
+			return yield* storage.transaction(
+				Effect.forEach(rows, ({ row, receipt }) =>
+					Effect.gen(function* () {
+						const stored = yield* storage.get<string>(keys.retainedReceipt(row.delivery_id))
+						if (stored !== receipt) {
+							return yield* malformed("Retained webhook delivery receipt does not match the import")
+						}
+						return { deliveryId: WebhookDeliveryId.make(row.delivery_id), digest: stored }
+					}),
+				),
+			)
+		})
+
+	const importRetained: WebhookDeliveryEngine["importRetained"] = (rawRows, arm, hold = false) =>
+		Effect.gen(function* () {
+			const rows = yield* retainedPage(rawRows)
+			return yield* storage.transaction(
+				Effect.gen(function* () {
+					if (hold && (yield* retainedQueuePhase) === undefined) {
+						yield* storage.put(keys.retainedQueuePhase, "held")
+					}
+					let imported = 0
+					for (const { row, receipt } of rows) {
+						const key = keys.retainedReceipt(row.delivery_id)
+						const retained = yield* storage.get<string>(key)
+						if (retained !== undefined) {
+							if (retained !== receipt) {
+								return yield* malformed("Retained webhook delivery import was changed on replay")
+							}
+							continue
+						}
+						yield* restoreDelivery(row)
+						yield* storage.put(key, receipt)
+						imported += 1
+					}
+					yield* arm(yield* nextAlarmAt)
+					return imported
+				}),
+			)
+		})
+
+	const activateRetained: WebhookDeliveryEngine["activateRetained"] = (arm) =>
+		storage.transaction(
+			Effect.gen(function* () {
+				const phase = yield* retainedQueuePhase
+				if (phase === undefined) {
+					return yield* malformed("Retained webhook queue was not prepared")
+				}
+				if (phase === "held") {
+					yield* storage.put(keys.retainedQueuePhase, "active")
+				}
+				yield* arm(yield* nextAlarmAt)
+			}),
+		)
+
 	const restoreRetained: WebhookDeliveryEngine["restoreRetained"] = (read, arm) =>
 		storage.transaction(
 			Effect.gen(function* () {
@@ -605,16 +748,7 @@ export const makeWebhookDeliveryEngine = (
 				}
 				const retained = read()
 				for (const raw of retained.deliveries) {
-					const row = yield* Effect.mapError(decodeRow(raw), () =>
-						malformed("Invalid retained webhook delivery"),
-					)
-					const current = yield* readRow(row.delivery_id)
-					const dedupe = yield* storage.get<string>(keys.dedupe(row.dedupe_key))
-					if (current === undefined && dedupe === undefined) {
-						yield* writeRow(undefined, row)
-					} else if (dedupe !== row.delivery_id || !sameJson(current, row)) {
-						return yield* malformed("Retained webhook delivery conflicts with object storage")
-					}
+					yield* restoreDelivery(yield* decodeRetained(raw))
 				}
 				for (const raw of retained.healthOutcomes) {
 					const outcome = yield* Effect.mapError(decodeHealthOutcome(raw), () =>
@@ -705,12 +839,16 @@ export const makeWebhookDeliveryEngine = (
 		attemptAt: number,
 	) =>
 		Effect.gen(function* () {
+			const resolveSecret = (secretRevision: number, secretSalt: string) => {
+				const input = { webhookId, secretRevision, secretSalt, workspaceId: endpoint.workspace_id }
+				const derive = deriveWebhookSigningSecret(deps.mac, masterKey, input)
+				return Effect.gen(function* () {
+					const retained = yield* deps.resolveSecret?.(input) ?? Effect.undefined
+					return retained ?? (yield* derive)
+				})
+			}
 			const secrets: Array<string> = [
-				yield* deriveWebhookSigningSecret(deps.mac, masterKey, {
-					webhookId,
-					secretRevision: endpoint.secret_revision,
-					secretSalt: endpoint.secret_salt,
-				}),
+				yield* resolveSecret(endpoint.secret_revision, endpoint.secret_salt),
 			]
 			if (
 				endpoint.previous_secret_revision > 0 &&
@@ -718,11 +856,7 @@ export const makeWebhookDeliveryEngine = (
 				endpoint.previous_secret_expires_at > attemptAt
 			) {
 				secrets.push(
-					yield* deriveWebhookSigningSecret(deps.mac, masterKey, {
-						webhookId,
-						secretRevision: endpoint.previous_secret_revision,
-						secretSalt: endpoint.previous_secret_salt,
-					}),
+					yield* resolveSecret(endpoint.previous_secret_revision, endpoint.previous_secret_salt),
 				)
 			}
 			return secrets
@@ -733,6 +867,9 @@ export const makeWebhookDeliveryEngine = (
 
 	const drainDue = (deps: DrainWebhookDeliveriesDeps) =>
 		Effect.gen(function* () {
+			if ((yield* retainedQueuePhase) === "held") {
+				return { processed: 0, purged: false, nextAlarmAt: null }
+			}
 			const nowMillis = yield* Clock.currentTimeMillis
 			let endpoint = yield* deps.readEndpoint
 			if (gone(endpoint)) {
@@ -787,10 +924,13 @@ export const makeWebhookDeliveryEngine = (
 					yield* skipAllPending(attemptAt, "Webhook workspace is not active for delivery.")
 					break
 				}
-				if (
+				const definitionChanged =
+					row.retained_definition_revision !== undefined &&
+					row.retained_definition_revision !== endpoint.definition_revision
+				const unsubscribed =
 					row.event_type !== WEBHOOK_TEST_EVENT_TYPE &&
 					!matchesWebhookSubscription(endpoint.event_types, row.event_type)
-				) {
+				if (definitionChanged || unsubscribed) {
 					const skipped = yield* storage.transaction(
 						Effect.gen(function* () {
 							const current = yield* currentAttempt(row)
@@ -800,7 +940,9 @@ export const makeWebhookDeliveryEngine = (
 							yield* skipRow(
 								current,
 								attemptAt,
-								`Webhook endpoint is no longer subscribed to ${current.event_type}.`,
+								definitionChanged
+									? "Webhook endpoint definition changed since the delivery was retained."
+									: `Webhook endpoint is no longer subscribed to ${current.event_type}.`,
 							)
 							return true
 						}),
@@ -844,7 +986,7 @@ export const makeWebhookDeliveryEngine = (
 						// Leave the delivery due so the next drain reads and signs with the current endpoint.
 						continue
 					}
-					const httpResult = yield* deps.sender.send({
+					const send = deps.sender.send({
 						url: validatedUrl,
 						headers: {
 							"user-agent": WEBHOOK_USER_AGENT,
@@ -855,6 +997,25 @@ export const makeWebhookDeliveryEngine = (
 						body: row.payload_json,
 						timeoutMs: WEBHOOK_DELIVERY_TIMEOUT_MS,
 					})
+					const attempt = {
+						workspaceId: current.workspace_id,
+						deliveryId: row.delivery_id,
+						ordinal: nextAttemptCount,
+					}
+					const httpResult = yield* deps.sendAttempt?.(attempt, send) ?? send
+					if (httpResult.kind === "deferred") {
+						const resumedAt = Math.max(httpResult.until, (yield* Clock.currentTimeMillis) + 1000)
+						yield* storage.transaction(
+							Effect.gen(function* () {
+								const currentRow = yield* currentAttempt(row)
+								if (currentRow !== undefined) {
+									yield* updateRow(currentRow, { next_attempt_at: resumedAt })
+								}
+							}),
+						)
+						continue
+					}
+
 					finishedAt = yield* Clock.currentTimeMillis
 					classified = classifyHttpResult(httpResult)
 				}
@@ -871,7 +1032,11 @@ export const makeWebhookDeliveryEngine = (
 						? yield* deps.jitterFraction
 						: 0
 				const retryDelay =
-					result === "retryable" ? (retryDelayMsForAttempt(nextAttemptCount, jitter) ?? 0) : 0
+					result === "retryable"
+						? (row.retry_delays_ms?.[nextAttemptCount - 1] ??
+							retryDelayMsForAttempt(nextAttemptCount, jitter) ??
+							0)
+						: 0
 				const delivery = recordDeliveryAttempt(lifecycleOf(row), result, finishedAt, retryDelay)
 				const healthOutcome =
 					classified.healthOutcome === "delivered" && endpoint.failure_window_started_at === 0
@@ -925,6 +1090,9 @@ export const makeWebhookDeliveryEngine = (
 
 	return {
 		restoreRetained,
+		importRetained,
+		activateRetained,
+		verifyRetainedImport,
 		nextAlarmAt,
 		enqueue,
 		getDelivery,

@@ -19,6 +19,7 @@ import type { WebhookDeliveryEngine, WebhookHttpSender } from "./WebhookDelivery
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
+	WebhookAttemptSend,
 	WebhookDispatchGuard,
 } from "./WebhookDeliveryStore.ts"
 import type {
@@ -71,9 +72,10 @@ const webhookDelivererObject = Effect.map(
 		const masterKey = yield* WebhookSigningMasterKey
 		const requireProxy = yield* WebhookDeliveryRequiresProxy
 		const dispatchGuard = yield* WebhookDispatchGuard
-		return { webhooks, mac, random, masterKey, requireProxy, dispatchGuard }
+		const sendAttempt = yield* WebhookAttemptSend
+		return { webhooks, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }
 	}),
-	({ webhooks, mac, random, masterKey, requireProxy, dispatchGuard }) =>
+	({ webhooks, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const readRetained = yield* RetainedQueue
@@ -151,6 +153,8 @@ const webhookDelivererObject = Effect.map(
 								),
 							mac,
 							masterKey: masterKey.key,
+							resolveSecret: masterKey.resolveSecret,
+							sendAttempt,
 							sender: yield* sender,
 							canDispatch: (endpoint) => dispatchGuard(WorkspaceId.make(endpoint.workspace_id)),
 							jitterFraction: randomJitterFraction(random),
@@ -194,6 +198,28 @@ const webhookDelivererObject = Effect.map(
 							.pipe(Effect.orDie)
 
 			return {
+				importRetained: (webhookId: WebhookId, rows: ReadonlyArray<unknown>, hold?: boolean) =>
+					call(
+						Effect.flatMap(
+							hold === true ? readyEngine(webhookId, () => Effect.void) : readyEngine(webhookId),
+							(engine) =>
+								engine.importRetained(
+									rows,
+									(nextAlarmAt) => scheduleAt(webhookId, nextAlarmAt),
+									hold,
+								),
+						),
+					),
+				activateRetained: (webhookId: WebhookId) =>
+					call(
+						Effect.flatMap(engineFor(webhookId), (engine) =>
+							engine.activateRetained((nextAlarmAt) => scheduleAt(webhookId, nextAlarmAt)),
+						),
+					),
+				verifyRetainedImport: (webhookId: WebhookId, rows: ReadonlyArray<unknown>) =>
+					call(
+						Effect.flatMap(readyEngine(webhookId), (engine) => engine.verifyRetainedImport(rows)),
+					),
 				enqueue: (webhookId: WebhookId, input: EnqueueWebhookDeliveryInput) =>
 					call(
 						Effect.gen(function* () {
@@ -283,6 +309,12 @@ export const makeWebhookDeliveryStoreObjects = (
 					),
 				)
 			return {
+				importRetained: (webhookId, rows, hold) =>
+					hold === undefined
+						? call(webhookId, "importRetained", rows)
+						: call(webhookId, "importRetained", rows, hold),
+				activateRetained: (webhookId) => call(webhookId, "activateRetained"),
+				verifyRetainedImport: (webhookId, rows) => call(webhookId, "verifyRetainedImport", rows),
 				enqueue: (webhookId, input) => call(webhookId, "enqueue", input),
 				listDeliveries: (webhookId, query) => call(webhookId, "listDeliveries", query),
 				getDelivery: (webhookId, deliveryId) => call(webhookId, "getDelivery", deliveryId),
