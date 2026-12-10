@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -10,19 +11,23 @@ import {
 import { AgentCreated } from "../src/Agent/CreateAgent.command.ts"
 import { decodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
 import { EnvironmentCreated } from "../src/Environment/CreateEnvironment.command.ts"
-import { EnvironmentStateSnapshot } from "../src/Environment/Environment.aggregate.ts"
+import { Environment, EnvironmentStateSnapshot } from "../src/Environment/Environment.aggregate.ts"
 import { FileCreated } from "../src/File/CreateFile.command.ts"
-import { FileStateSnapshot } from "../src/File/File.aggregate.ts"
+import { File, FileStateSnapshot } from "../src/File/File.aggregate.ts"
 import { SessionCreated } from "../src/Session/CreateSession.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
 import {
+	ToolConfirmation,
 	ToolConfirmationStateSnapshot,
 	ToolResultReturned,
 } from "../src/Session/ToolConfirmation.aggregate.ts"
-import { CredentialStateSnapshot } from "../src/Vault/Credential.aggregate.ts"
-import { VaultStateSnapshot } from "../src/Vault/Vault.aggregate.ts"
-import { WebhookEndpointStateSnapshot } from "../src/Webhook/WebhookEndpoint.aggregate.ts"
+import { Credential, CredentialStateSnapshot } from "../src/Vault/Credential.aggregate.ts"
+import { Vault, VaultStateSnapshot } from "../src/Vault/Vault.aggregate.ts"
+import {
+	WebhookEndpoint,
+	WebhookEndpointStateSnapshot,
+} from "../src/Webhook/WebhookEndpoint.aggregate.ts"
 import released from "./fixtures/server-v0.0.2.json"
 
 // The public v0.0.2 encoders produced these records after the original folds.
@@ -179,5 +184,125 @@ describe("storage written by server v0.0.2", { tags: ["acceptance"] }, () => {
 			images: "stored image references",
 		})
 		expect(() => read({ ...event, images: null })).toThrow()
+	})
+})
+
+const Recorded = Schema.Struct({
+	agent: Schema.Struct({ event: Schema.Unknown, snapshot: Schema.Unknown }),
+	environment: Schema.Struct({ event: Schema.Unknown, snapshot: Schema.Unknown }),
+	file: Schema.Struct({ event: Schema.Unknown, snapshot: Schema.Unknown }),
+	vault: Schema.Unknown,
+	credential: Schema.Unknown,
+	webhook: Schema.Unknown,
+	session: Schema.Unknown,
+	toolConfirmation: Schema.Struct({
+		pending: Schema.Unknown,
+		returned: Schema.Unknown,
+		event: Schema.Unknown,
+	}),
+})
+const readRecorded = Schema.decodeUnknownSync(Schema.fromJsonString(Recorded))
+
+const FIXTURES = new URL("./fixtures/", import.meta.url)
+const releases = readdirSync(FIXTURES)
+	.filter((name) => /^server-v.+\.json$/u.test(name))
+	.toSorted()
+
+const envelope = <Id extends string>(aggregate: string, id: Id) => ({
+	...creation(aggregate, id),
+	id,
+})
+
+const brokenRules = <S>(
+	invariants: { readonly [name: string]: (state: S) => boolean } | undefined,
+	state: S,
+): ReadonlyArray<string> =>
+	Object.entries(invariants ?? {}).flatMap(([name, holds]) => (holds(state) ? [] : [name]))
+
+const checked = (recorded: typeof Recorded.Type) => {
+	const agent = Agent.definition
+	const environment = Environment.definition
+	const file = File.definition
+	const session = Session.definition
+	const confirmation = ToolConfirmation.definition
+	const pending = Schema.decodeUnknownSync(confirmation.state)(recorded.toolConfirmation.pending)
+	return {
+		"Agent snapshot": brokenRules(
+			agent.invariants,
+			Schema.decodeUnknownSync(agent.state)(recorded.agent.snapshot),
+		),
+		"Agent folded from agent.created": brokenRules(
+			agent.invariants,
+			agent.evolve["agent.created"](
+				agent.initial,
+				Schema.decodeUnknownSync(AgentCreated)(recorded.agent.event),
+				envelope("Agent", Agent.ref("agent_reading_list").id),
+			),
+		),
+		"Environment snapshot": brokenRules(
+			environment.invariants,
+			Schema.decodeUnknownSync(environment.state)(recorded.environment.snapshot),
+		),
+		"Environment folded from environment.created": brokenRules(
+			environment.invariants,
+			environment.evolve["environment.created"](
+				environment.initial,
+				Schema.decodeUnknownSync(EnvironmentCreated)(recorded.environment.event),
+				envelope("Environment", Environment.ref("env_library").id),
+			),
+		),
+		"File snapshot": brokenRules(
+			file.invariants,
+			Schema.decodeUnknownSync(file.state)(recorded.file.snapshot),
+		),
+		"File folded from file.created": brokenRules(
+			file.invariants,
+			file.evolve["file.created"](
+				file.initial,
+				Schema.decodeUnknownSync(FileCreated)(recorded.file.event),
+				envelope("File", File.ref("file_reading_list").id),
+			),
+		),
+		"Vault snapshot": brokenRules(
+			Vault.definition.invariants,
+			Schema.decodeUnknownSync(Vault.definition.state)(recorded.vault),
+		),
+		"Credential snapshot": brokenRules(
+			Credential.definition.invariants,
+			Schema.decodeUnknownSync(Credential.definition.state)(recorded.credential),
+		),
+		"WebhookEndpoint snapshot": brokenRules(
+			WebhookEndpoint.definition.invariants,
+			Schema.decodeUnknownSync(WebhookEndpoint.definition.state)(recorded.webhook),
+		),
+		"Session folded from session.created": brokenRules(
+			session.invariants,
+			session.evolve["session.created"](
+				session.initial,
+				Schema.decodeUnknownSync(SessionCreated)(recorded.session),
+				envelope("Session", Session.ref("ses_reading_list").id),
+			),
+		),
+		"ToolConfirmation pending snapshot": brokenRules(confirmation.invariants, pending),
+		"ToolConfirmation returned snapshot": brokenRules(
+			confirmation.invariants,
+			Schema.decodeUnknownSync(confirmation.state)(recorded.toolConfirmation.returned),
+		),
+		"ToolConfirmation pending folded with tool_confirmation.returned": brokenRules(
+			confirmation.invariants,
+			confirmation.evolve["tool_confirmation.returned"](
+				pending,
+				Schema.decodeUnknownSync(ToolResultReturned)(recorded.toolConfirmation.event),
+				envelope("ToolConfirmation", ToolConfirmation.ref("tc_reading_list").id),
+			),
+		),
+	}
+}
+
+describe.each(releases)("storage recorded by %s", { tags: ["acceptance"] }, (release) => {
+	it("decodes and folds through today's aggregates without breaking an invariant", () => {
+		const recorded = readRecorded(readFileSync(new URL(release, FIXTURES), "utf8"))
+		const broken = Object.entries(checked(recorded)).filter(([, rules]) => rules.length > 0)
+		expect(Object.fromEntries(broken)).toEqual({})
 	})
 })
