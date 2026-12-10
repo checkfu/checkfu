@@ -285,6 +285,10 @@ const Outcome = Schema.Struct({
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
+const WorkflowPreview = Schema.Struct({
+	result: Outcome,
+	node: Schema.optionalKey(Schema.String),
+})
 const previewHttpText = ({ method, url, header_names, body }: AutomationHttpPreview) =>
 	[
 		`${method} ${url}`,
@@ -435,7 +439,7 @@ const Message = UiSchema.TaggedEnum({
 	Submit: { action: Action, item: Schema.optionalKey(Schema.Finite) },
 	Loaded: { source: Sample, run: Schema.NullOr(Schema.String) },
 	Load: { run: Schema.String },
-	Tested: { result: Outcome },
+	Tested: { preview: WorkflowPreview },
 	ToolsChecked: { result: ToolCheck },
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
@@ -596,7 +600,9 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 							},
 							signal,
 						)
-						return Message.Tested({ result })
+						return Message.Tested({
+							preview: { result, ...(step === undefined ? {} : { node: step.node }) },
+						})
 					}
 					if (action === "testTools") {
 						const result = await workflowApi.testTools(config, signal)
@@ -1769,7 +1775,7 @@ const WorkflowEditorModel = Schema.Struct({
 	stepSamples: Schema.String,
 	sampleRun: Schema.NullOr(Schema.String),
 	sampleMeta: Sample,
-	preview: Schema.NullOr(Outcome),
+	preview: Schema.NullOr(WorkflowPreview),
 	toolCheck: Schema.NullOr(ToolCheck),
 	busy: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
@@ -2609,7 +2615,7 @@ const AutomationWorkflow = Html.component({
 					return $.evolve({ error: errorMessage(error) })
 				}
 			},
-			Tested: ($, { result }) => $.evolve({ busy: false, preview: result }),
+			Tested: ($, { preview }) => $.evolve({ busy: false, preview }),
 			ToolsChecked: ($, { result }) => $.evolve({ busy: false, toolCheck: result }),
 			Decoded: ($, { graph }) =>
 				$.evolve({
@@ -2648,16 +2654,21 @@ const AutomationWorkflow = Html.component({
 		},
 		view: (h, model) => {
 			const graph = model.graph
-			const lastPreviewStep = model.preview?.steps.at(-1)
+			const preview =
+				model.preview !== null &&
+				(model.preview.node === undefined || model.preview.node === model.selected)
+					? model.preview.result
+					: null
+			const lastPreviewStep = preview?.steps.at(-1)
 			const previewStep = lastPreviewStep?.type
 			const previewItem =
 				lastPreviewStep?.node === model.selected
-					? (model.preview?.http_request?.item ?? model.preview?.action?.item)
+					? (preview?.http_request?.item ?? preview?.action?.item)
 					: undefined
 			const previewNode =
 				lastPreviewStep === undefined ? undefined : graph.nodes[lastPreviewStep.node]
 			const previewAction =
-				model.preview?.verdict === "waiting"
+				preview?.verdict === "waiting"
 					? previewStep === "http"
 						? {
 								title: "Would send HTTP request",
@@ -3592,7 +3603,7 @@ const AutomationWorkflow = Html.component({
 											select: (node) => Message.SelectNode({ node }),
 											focus: (node) => Message.FocusMapCard({ node }),
 										},
-										model.preview?.steps ?? [],
+										model.preview?.result.steps ?? [],
 									),
 									selectedNode === undefined
 										? null
@@ -3788,31 +3799,29 @@ const AutomationWorkflow = Html.component({
 											.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
 											.children("Open Vaults"),
 									]),
-						model.preview === null
+						preview === null
 							? null
 							: h.section
 									.attrs({ "aria-label": "Preview result", ...sx(styles.stack) })
 									.children(
-										h.h3.children(previewAction?.title ?? previewLabel[model.preview.verdict]),
+										h.h3.children(previewAction?.title ?? previewLabel[preview.verdict]),
 										previewAction === undefined
 											? null
 											: h.p.attrs(sx(ui.controlHint)).children(previewAction.description),
-										model.preview.action === undefined
+										preview.action === undefined
 											? null
 											: h.pre
 													.attrs({ "aria-label": "Resolved tool arguments", ...sx(styles.detail) })
 													.children(
-														model.preview.action.arguments === null
+														preview.action.arguments === null
 															? "These arguments exceed the tool input limit."
-															: JSON.stringify(model.preview.action.arguments, null, 2),
+															: JSON.stringify(preview.action.arguments, null, 2),
 													),
-										model.preview.error === null
+										preview.error === null ? null : Callout(h, "error", [preview.error.message]),
+										automationTrace(h, preview.steps),
+										preview.result === undefined
 											? null
-											: Callout(h, "error", [model.preview.error.message]),
-										automationTrace(h, model.preview.steps),
-										model.preview.result === undefined
-											? null
-											: h.pre.attrs(sx(styles.detail)).children(model.preview.result),
+											: h.pre.attrs(sx(styles.detail)).children(preview.result),
 										previewItem === undefined
 											? null
 											: h.div
@@ -3830,19 +3839,19 @@ const AutomationWorkflow = Html.component({
 															model.busy || previewItem.number >= previewItem.count,
 														),
 													),
-										model.preview.http_request === undefined
+										preview.http_request === undefined
 											? null
 											: h.pre
 													.attrs({ "aria-label": "Rendered HTTP request", ...sx(styles.detail) })
-													.children(previewHttpText(model.preview.http_request)),
-										model.preview.model_prompt === undefined
+													.children(previewHttpText(preview.http_request)),
+										preview.model_prompt === undefined
 											? null
 											: h.pre
 													.attrs({ "aria-label": "Rendered model prompt", ...sx(styles.detail) })
-													.children(model.preview.model_prompt),
-										model.preview.text === null
+													.children(preview.model_prompt),
+										preview.text === null
 											? null
-											: h.pre.attrs(sx(styles.detail)).children(model.preview.text),
+											: h.pre.attrs(sx(styles.detail)).children(preview.text),
 									),
 					],
 				)
