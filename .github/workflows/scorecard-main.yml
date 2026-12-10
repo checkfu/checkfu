@@ -1,0 +1,93 @@
+name: Scorecard (tool surface, main)
+
+# The same scorecard as scorecard-pr.yml, after a change to what tools the model sees, or how they
+# are described, reaches main. It compares with the commit before the push and reports through an
+# issue; it is never a required check.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/scorecard/**"
+      - "packages/sdk/src/Api.ts"
+      - "packages/sdk/src/Schemas.ts"
+      - "apps/api/src/Http/OpenApiTools.ts"
+      - "apps/api/src/Http/ToolSchemas.ts"
+      - "apps/api/src/Pi/**"
+      - "apps/mcp/src/**"
+      - "apps/api/test/workerd/Scorecard.workerd.ts"
+      - "apps/api/test/workerd/CrashedRuntimes.ts"
+      - "apps/api/test/workerd/PiSessionStack.ts"
+      - "apps/api/test/workerd/ScriptedMcpServer.ts"
+      - "apps/api/test/workerd/WorkerdStack.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-main
+  cancel-in-progress: false
+
+jobs:
+  scorecard:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    env:
+      OPENAI_API_KEY: ${{ secrets.SCORECARD_OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.SCORECARD_ANTHROPIC_API_KEY }}
+      SCORECARD_MONTHLY_INPUT_TOKENS: ${{ vars.SCORECARD_MONTHLY_INPUT_TOKENS }}
+    steps:
+      - name: Skip without keys
+        id: keys
+        run: |
+          if [ -z "$OPENAI_API_KEY" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "Scorecard keys are not configured; skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          machine-images: "true"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.keys.outputs.ready == 'true'
+        with:
+          path: .scorecard
+          key: scorecard-${{ github.event.before }}-${{ github.run_id }}
+          restore-keys: |
+            scorecard-${{ github.event.before }}-
+            scorecard-
+      - if: steps.keys.outputs.ready == 'true'
+        run: >-
+          bun tools/scorecard/main.ts
+          --compare ${{ github.event.before }}
+          --harness pi --harness claude-code --harness opencode
+          --models cheap --trials 10 --max-sessions 400
+
+  report:
+    name: report main
+    needs: [scorecard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: bash .github/scripts/report-main.sh "$TITLE" "$NEEDS"
+        env:
+          TITLE: "main is red: Tool-surface scorecard"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_FILE: scorecard-main.yml
+          NEEDS: ${{ toJSON(needs) }}
