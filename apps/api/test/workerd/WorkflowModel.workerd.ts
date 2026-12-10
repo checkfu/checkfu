@@ -60,8 +60,8 @@ const start = (stage?: string) => {
 		oauthProviderUrl: `http://127.0.0.1:${address.port}`,
 		waitForApply: true,
 		fixture: {
-			config: "apps/api/test/workerd/WorkflowModelFixture.stack.ts",
-			stack: "WorkflowModelFixture",
+			config: "apps/api/test/workerd/WorkflowStandaloneModelFixture.stack.ts",
+			stack: "WorkflowStandaloneModelFixture",
 			worker: "ApiWorker",
 		},
 	})
@@ -140,6 +140,18 @@ it(
 				verdict: "waiting",
 				steps: [{ node: "extract", type: "model", exit: null }],
 			})
+			const selectedInput = {
+				...graph,
+				trigger: { body: { mode: "structured" } },
+				step: { node: "extract" },
+			}
+			const selected = await sdk.automations.test(selectedInput)
+			expect(selected).toMatchObject({
+				verdict: "waiting",
+				model_prompt: "Extract the report title. Return structured.",
+				steps: [{ node: "extract", type: "model", exit: null }],
+			})
+			await expect(outside.automations.test(selectedInput)).rejects.toMatchObject({ status: 400 })
 			await expect(
 				outside.automations.create({ name: "Foreign model credential", ...graph }),
 			).rejects.toMatchObject({ status: 400 })
@@ -166,6 +178,7 @@ it(
 			expect(modelRequests.at(-1)).toMatchObject({
 				body: {
 					model: model.model,
+					messages: [{ role: "user", content: selected.model_prompt }],
 					response_format: {
 						type: "json_schema",
 						json_schema: { schema: outputSchema, strict: true },
