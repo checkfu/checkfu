@@ -2817,6 +2817,8 @@ const AutomationTransformValue = Schema.Union([
 ])
 
 const MAX_TRANSFORM_FIELD_NAME_LENGTH = 128
+const transformFieldControlCharacters = String.raw`\x00-\x1f\x7f` + "\u2028\u2029"
+const transformFieldSpaces = " \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff"
 const isTransformFieldName = (name: string): boolean => {
 	const characters = Array.from(name)
 	return (
@@ -2841,7 +2843,7 @@ const AutomationTransformFieldNames = Schema.makeFilter(
 			propertyNames: {
 				minLength: 1,
 				maxLength: MAX_TRANSFORM_FIELD_NAME_LENGTH,
-				pattern: String.raw`^(?=.*\S)[^\u0000-\u001f\u007f\u2028\u2029]+$`,
+				pattern: `^[^${transformFieldControlCharacters}]*[^${transformFieldControlCharacters}${transformFieldSpaces}][^${transformFieldControlCharacters}]*$`,
 			},
 		}),
 	},

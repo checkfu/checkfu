@@ -7413,7 +7413,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											propertyNames: {
 												minLength: 1,
 												maxLength: 128,
-												pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -11776,7 +11777,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											propertyNames: {
 												minLength: 1,
 												maxLength: 128,
-												pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -14953,7 +14955,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											propertyNames: {
 												minLength: 1,
 												maxLength: 128,
-												pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -18062,7 +18065,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											propertyNames: {
 												minLength: 1,
 												maxLength: 128,
-												pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
@@ -21846,7 +21850,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											propertyNames: {
 												minLength: 1,
 												maxLength: 128,
-												pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f\\u2028\\u2029]+$",
+												pattern:
+													"^[^\\x00-\\x1f\\x7f  ]*[^\\x00-\\x1f\\x7f      -   　﻿][^\\x00-\\x1f\\x7f  ]*$",
 											},
 											minProperties: 1,
 											maxProperties: 16,
