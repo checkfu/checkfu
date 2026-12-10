@@ -26,19 +26,6 @@ export const SessionHistorySearch = Schema.Struct({
 	title: optionalTextKey,
 	include_archived: optionalTextKey,
 })
-export const AgentDetailSearch = Schema.Struct({
-	version: optionalText,
-	compare: optionalTextKey,
-	view: optionalTextKey,
-	connection: optionalTextKey,
-	from: optionalTextKey,
-	...SessionHistorySearch.fields,
-})
-export const ArtifactDetailSearch = Schema.Struct({
-	version: optionalText,
-	path: optionalText,
-	from: optionalTextKey,
-})
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
@@ -53,6 +40,8 @@ export const IntegrationCatalogFilters = Schema.Struct({
 	q: optionalText,
 	setup: optionalText,
 })
+
+const idParams = { id: Schema.String }
 
 export const DashboardRoute = Route.union({
 	Home: Route.make("/"),
@@ -84,8 +73,15 @@ export const DashboardRoute = Route.union({
 		search: { connection: optionalTextKey, server: optionalTextKey, api: optionalTextKey },
 	}),
 	AgentDetail: Route.make("/agents/:id", {
-		params: { id: Schema.String },
-		search: AgentDetailSearch.fields,
+		params: idParams,
+		search: {
+			version: optionalText,
+			compare: optionalTextKey,
+			view: optionalTextKey,
+			connection: optionalTextKey,
+			from: optionalTextKey,
+			...SessionHistorySearch.fields,
+		},
 	}),
 	Environments: Route.make("/environments", { search: catalogSearch }),
 	Automations: Route.make("/automations", { search: catalogSearch }),
@@ -104,7 +100,7 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Automation: Route.make("/automations/:id", {
-		params: { id: Schema.String },
+		params: idParams,
 		search: {
 			version: optionalTextKey,
 			run: optionalTextKey,
@@ -131,13 +127,13 @@ export const DashboardRoute = Route.union({
 	}),
 	NewSkill: Route.make("/artifacts/new-skill"),
 	ArtifactDetail: Route.make("/artifacts/:id", {
-		params: { id: Schema.String },
-		search: ArtifactDetailSearch.fields,
+		params: idParams,
+		search: { version: optionalText, path: optionalText, from: optionalTextKey },
 	}),
 	Memory: Route.make("/memory-stores", { search: catalogSearch }),
 	NewEnvironment: Route.make("/environments/new"),
 	Environment: Route.make("/environments/:id", {
-		params: { id: Schema.String },
+		params: idParams,
 		search: { from: optionalTextKey },
 	}),
 	Vaults: Route.make("/vaults", {
