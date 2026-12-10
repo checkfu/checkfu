@@ -988,18 +988,18 @@ describe("automation workflows through native Workers", () => {
 						operation: {
 							type: "map",
 							fields: {
-								id: "{{trigger#/item/record.id}}",
-								text: "{{trigger#/item/record~1text}}",
+								"Order.ID": "{{trigger#/item/record.id}}",
+								"Delivery/Text": "{{trigger#/item/record~1text}}",
 							},
 						},
 						then: { out: "done", error: null },
 					},
-					done: { type: "end", result: "Item {{nodes#/map/output/0/id}}" },
+					done: { type: "end", result: "Item {{nodes#/map/output/0/Order.ID}}" },
 				},
 			} satisfies WorkflowGraph
 			const text = "x".repeat(8192)
 			const items = [{ "record.id": 42, "record/text": text }]
-			const output = [{ id: 42, text }]
+			const output = [{ "Order.ID": 42, "Delivery/Text": text }]
 			expect(
 				await apiJson("/v1/automations/test", {
 					method: "POST",

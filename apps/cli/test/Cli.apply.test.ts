@@ -33,7 +33,7 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
-	it("applies and previews a workflow that reads a literal dotted field", () =>
+	it("applies and previews a workflow that maps literal dotted fields", () =>
 		Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -42,8 +42,19 @@ describe("YAML projects", () => {
 					const path = yield* Path.Path
 					const root = yield* fs.makeTempDirectoryScoped()
 					const graph = {
-						start: "report",
-						nodes: { report: { type: "end", result: "{{trigger#/body/report.title}}" } },
+						start: "map",
+						nodes: {
+							map: {
+								type: "transform",
+								items: "{{trigger#/body/report.items}}",
+								operation: {
+									type: "map",
+									fields: { "Report.Title": "{{trigger#/item/report.title}}" },
+								},
+								then: { out: "report", error: null },
+							},
+							report: { type: "end", result: "{{nodes#/map/output/0/Report.Title}}" },
+						},
 					} as const
 					yield* fs.writeFileString(
 						path.join(root, "report.yaml"),
@@ -71,7 +82,7 @@ describe("YAML projects", () => {
 						stdin: JSON.stringify({
 							start,
 							nodes,
-							trigger: { body: { "report.title": "Quarterly review" } },
+							trigger: { body: { "report.items": [{ "report.title": "Quarterly review" }] } },
 						}),
 					})
 					expect(preview.exitCode, preview.stderr).toBe(0)

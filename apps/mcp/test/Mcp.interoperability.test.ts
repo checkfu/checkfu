@@ -896,18 +896,32 @@ it.live(
 								then: { yes: "finish", no: null, unsure: null },
 							},
 							finish: {
-								type: "end",
-								result: "Screened {{nodes.screen.answer}} for {{trigger#/body/report.title}}",
+								type: "transform",
+								items: "{{trigger#/body/report.items}}",
+								operation: {
+									type: "map",
+									fields: {
+										"Report.Title": "{{trigger#/item/report.title}}",
+										Screening: "{{nodes.screen.answer}}",
+									},
+								},
+								then: { out: null, error: null },
 							},
 						},
-						trigger: { body: { "report.title": "Quarterly review" } },
+						trigger: { body: { "report.items": [{ "report.title": "Quarterly review" }] } },
 						step: { node: "finish", samples: { screen: { answer: "yes" } } },
 					} as const
 					const result = await owner.automations.test(body)
 					expect(result).toMatchObject({
 						verdict: "completed",
-						result: "Screened yes for Quarterly review",
-						steps: [{ node: "finish", type: "end", exit: null }],
+						steps: [
+							{
+								node: "finish",
+								type: "transform",
+								exit: "out",
+								output: [{ "Report.Title": "Quarterly review", Screening: "yes" }],
+							},
+						],
 					})
 					expect(
 						await callOk(client, {
