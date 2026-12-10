@@ -87,6 +87,14 @@ export const budgetPeriodKey = (windowKind: BudgetWindowKind, nowMs: number): st
 	return windowKind === "daily" ? iso.slice(0, 10) : iso.slice(0, 7)
 }
 
+const calendarPeriodOrder = (key: string): number | undefined => {
+	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
+		return undefined
+	}
+	const digits = key.replaceAll("-", "")
+	return Number(digits.length === 6 ? digits + "00" : digits)
+}
+
 const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity): number => {
 	const size = granularity === "hour" ? 3_600_000 : 86_400_000
 	return Math.floor(timestampMs / size) * size
@@ -515,12 +523,21 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 			if (delta <= 0) {
 				continue
 			}
+			const periodKey = budgetPeriodKey(state.window_kind, input.nowMs)
+			const periodOrder = calendarPeriodOrder(periodKey)
+			// Old snapshots have only the calendar string. New debits also compare the
+			// ordered value inside the aggregate to cover a concurrent rollover.
+			const currentPeriodOrder = state.period_order || calendarPeriodOrder(state.period_key) || 0
+			if (periodOrder !== undefined && periodOrder < currentPeriodOrder) {
+				continue
+			}
 			yield* budgets
 				.send(
 					new RecordBudgetSpend({
 						budget_id: budgetId,
 						workspace_id: input.workspaceId,
-						period_key: budgetPeriodKey(state.window_kind, input.nowMs),
+						period_key: periodKey,
+						...(periodOrder === undefined ? {} : { period_order: periodOrder }),
 						delta_units: delta,
 					}),
 					{ commandId: `settled-model-request:${input.requestId}` },

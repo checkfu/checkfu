@@ -5,6 +5,11 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
+import {
+	RecordBudgetSpend,
+	WorkspaceBudget,
+} from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -24,6 +29,7 @@ import { serveContent } from "../src/Content/ContentHandler.ts"
 import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
+	budgetPeriodKey,
 	getSettlementBudgetTargets,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
@@ -305,6 +311,19 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						costMicroUsd: 900,
 						nowMs: previousMonth,
 					})
+					// The aggregate must also reject a late writer that read before rollover.
+					const previousPeriodKey = budgetPeriodKey("monthly", previousMonth)
+					const budgets = yield* WorkspaceBudget
+					yield* budgets.send(
+						new RecordBudgetSpend({
+							budget_id: BudgetId.make(budgetId),
+							workspace_id: wsA,
+							period_key: previousPeriodKey,
+							period_order: Number(previousPeriodKey.replace("-", "") + "00"),
+							delta_units: 900,
+						}),
+						{ commandId: "settled-model-request:before_rollover" },
+					)
 					const budgetAfterLateSettlement = yield* call(
 						"GET",
 						`/v1/budgets/${budgetId}`,
