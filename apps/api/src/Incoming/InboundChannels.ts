@@ -59,7 +59,7 @@ import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
-import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
+import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
 	catalogChannel,
 	channelRequiresVerificationToken,
@@ -74,7 +74,10 @@ import { INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
 import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
 
-type ChannelInput = Omit<CreateInboundChannel, "signing_secret" | "verification_token">
+type ChannelInput = Omit<
+	CreateInboundChannel,
+	"signing_secret" | "verification_token" | "reply_signing_secret"
+>
 type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
@@ -83,6 +86,7 @@ type CreateChannelResult =
 	| "invalid_resource_coordinates"
 	| "invalid_custom_options"
 	| "invalid_verification_token"
+	| "invalid_reply_signing_secret"
 	| "unsupported_channel"
 	| null
 export type ChannelReply =
@@ -104,6 +108,7 @@ interface Service {
 		workspace: WorkspaceId,
 		verificationToken?: string,
 		resourceNonce?: string,
+		replySigningSecret?: string,
 	) => Effect.Effect<CreateChannelResult>
 	readonly receiveResource: (
 		id: string,
@@ -168,6 +173,7 @@ interface Binding {
 	readonly sealed: string
 	readonly resource?: ManagedResourceRegistration
 	readonly sealedVerificationToken?: string
+	readonly sealedReplySigningSecret?: string
 	readonly customOptions?: NonNullable<ChannelInput["options"]>
 	readonly sessionInputs: AutomationSessionInputs
 }
@@ -219,6 +225,20 @@ const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
 const resourceKey = (id: string) => `resource-delivery:${id}`
+const replySigningScope = (id: string) => `channel-reply-signing:${id}`
+
+function canonicalStandardKey(secret: string): string | null {
+	if (!secret.startsWith(WEBHOOK_SECRET_PREFIX)) {
+		return null
+	}
+	const decoded = Base64.decode(secret.slice(WEBHOOK_SECRET_PREFIX.length))
+	return Result.isSuccess(decoded) &&
+		decoded.success.byteLength >= 24 &&
+		decoded.success.byteLength <= 64
+		? Base64.encode(decoded.success)
+		: null
+}
+
 const replyKey = (session: SessionId, turn: number) => `reply:${session}:${turn}`
 const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
@@ -494,6 +514,17 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
+				const replySignature =
+					owned.sealedReplySigningSecret === undefined
+						? undefined
+						: {
+								secret: yield* secrets.open(
+									replySigningScope(owned.channel.id),
+									owned.sealedReplySigningSecret,
+								),
+								id: yield* idempotentId(digest, "reply", [owned.channel.id, job.session, job.turn]),
+								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+							}
 				const sent = yield* resource !== undefined
 					? vault.resource.reply(
 							owned,
@@ -530,6 +561,7 @@ const channelObject = Effect.gen(function* () {
 								truncateText(text, maxReplyCharacters),
 								key,
 								shared ? owned.channel.bot_user_id : undefined,
+								replySignature,
 							)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
@@ -1276,8 +1308,12 @@ const channelObject = Effect.gen(function* () {
 				verificationToken: string | undefined,
 				formOrigin: string | undefined,
 				resourceNonce: string | undefined,
+				replySigningSecret: string | undefined,
 			) {
 				if (input.resource_subscription !== undefined) {
+					if (replySigningSecret !== undefined) {
+						return "invalid_reply_signing_secret" as const
+					}
 					return yield* createResource(
 						id,
 						input,
@@ -1340,6 +1376,19 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return "invalid_verification_token" as const
 				}
+				if (replySigningSecret !== undefined) {
+					const outgoing = canonicalStandardKey(replySigningSecret)
+					const incoming = canonicalStandardKey(secret)
+					if (
+						custom === undefined ||
+						options?.["verifier"] !== "standard_webhooks" ||
+						outgoing === null ||
+						incoming === null ||
+						outgoing === incoming
+					) {
+						return "invalid_reply_signing_secret" as const
+					}
+				}
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
 				}
@@ -1373,6 +1422,10 @@ const channelObject = Effect.gen(function* () {
 					verificationToken === undefined
 						? undefined
 						: yield* secrets.seal(verificationTokenScope(id), verificationToken)
+				const sealedReplySigningSecret =
+					replySigningSecret === undefined
+						? undefined
+						: yield* secrets.seal(replySigningScope(id), replySigningSecret)
 				const channel: InboundChannel = {
 					id,
 					type: input.type,
@@ -1397,6 +1450,7 @@ const channelObject = Effect.gen(function* () {
 					sealed,
 					...(options === undefined ? {} : { customOptions: options }),
 					...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
+					...(sealedReplySigningSecret === undefined ? {} : { sealedReplySigningSecret }),
 					sessionInputs: channelSessionInputs(input),
 				}))
 					? channel
@@ -1839,10 +1893,20 @@ const channelObject = Effect.gen(function* () {
 					verificationToken: string | undefined,
 					formOrigin: string | undefined,
 					resourceNonce: string | undefined,
+					replySigningSecret: string | undefined,
 				) =>
 					reportDefects(
 						Effect.orDie(
-							create(id, input, secret, workspace, verificationToken, formOrigin, resourceNonce),
+							create(
+								id,
+								input,
+								secret,
+								workspace,
+								verificationToken,
+								formOrigin,
+								resourceNonce,
+								replySigningSecret,
+							),
 						),
 					),
 				receiveResource: (url: string, bytes: string) =>
@@ -1918,7 +1982,15 @@ export const InboundChannelsLive = Layer.effect(
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
 		return {
-			create: (id, input, secret, workspace, verificationToken, resourceNonce) =>
+			create: (
+				id,
+				input,
+				secret,
+				workspace,
+				verificationToken,
+				resourceNonce,
+				replySigningSecret,
+			) =>
 				callPlacedObject<CreateChannelResult>(
 					objects,
 					id,
@@ -1930,6 +2002,7 @@ export const InboundChannelsLive = Layer.effect(
 					verificationToken,
 					formOrigin,
 					resourceNonce,
+					replySigningSecret,
 				),
 			receiveResource: (id, url, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),

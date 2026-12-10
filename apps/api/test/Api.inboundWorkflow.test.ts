@@ -1,6 +1,11 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
+import {
+	channelBridgeOptions,
+	readChannelBridgeReply,
+	signChannelBridgeMessage,
+} from "@checkfu/sdk/ChannelBridge"
 import * as Callback from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
@@ -2398,6 +2403,192 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 					Effect.provide(layer),
 					Effect.scoped,
 				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"signs exact bridge replies with a separate bound key before the Vault sends them",
+	{ timeout: 90_000 },
+	async () => {
+		const platform = InMemory.make({ now: () => Date.now() })
+		const incoming = "whsec_" + Buffer.alloc(32, 7).toString("base64")
+		const outgoing = "whsec_" + Buffer.alloc(32, 8).toString("base64")
+		const origin = "https://bridge.example.test/messages"
+		const replies: Array<{ url: string; method: string; body?: string; headers: Headers }> = []
+		const messages: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				messages.push(text)
+				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+			},
+			{ platform: platform.layer },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						hasCredential: (_workspace, _credential, destination) =>
+							Effect.succeed(destination === undefined || destination === origin),
+						authorization: () => Effect.succeed("fixture-bridge-revision"),
+						send: (_credential, request, _invocation, revision) =>
+							Effect.sync(() => {
+								expect(revision).toBe("fixture-bridge-revision")
+								replies.push({
+									...request,
+									headers: new Headers(request.headers.map(([key, value]) => [key, value])),
+								})
+								return {
+									ok: true,
+									status: 200,
+									body: '{"id":"fixture-reply"}',
+									location: null,
+									content_type: "application/json",
+								}
+							}),
+						file: () => Effect.die("The bridge text fixture does not read files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (id, value) => Effect.succeed(id + "|" + value),
+									open: (id, value) => {
+										expect(value.startsWith(id + "|")).toBe(true)
+										return Effect.succeed(value.slice(id.length + 1))
+									},
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (
+						method: string,
+						path: string,
+						body?: unknown,
+						headers: Record<string, string> = {},
+					) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+						})
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* api("POST", path, input)
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Bridge listener",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* create("/v1/environments", { name: "Bridge environment" })
+					const input = {
+						type: "custom",
+						identity_id: "account",
+						space: "conversation",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						signing_secret: incoming,
+						reply_signing_secret: outgoing,
+						credential: { vault_id: "fixture-vault", credential_id: "fixture-credential" },
+						options: channelBridgeOptions(origin),
+					}
+					for (const invalid of [incoming, "whsec_fake-non-bridge-secret"]) {
+						const refused = yield* api("POST", "/v1/inbound_channels", {
+							...input,
+							reply_signing_secret: invalid,
+						})
+						expect(refused.status).toBe(400)
+					}
+					const binding = yield* create("/v1/inbound_channels", input)
+					const readback = yield* api("GET", `/v1/inbound_channels/${binding.id}`)
+					const visible = yield* Effect.promise(() => readback.text())
+					expect(visible).not.toContain(incoming)
+					expect(visible).not.toContain(outgoing)
+					const payload = {
+						id: "incoming-1",
+						account: "account",
+						space: "conversation",
+						sender: "friend",
+						text: "Hello bridge",
+					}
+					const post = Effect.fnUntraced(function* (secret: string) {
+						const nowSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+						const signed = yield* Effect.promise(() =>
+							signChannelBridgeMessage(payload, { secret, nowSeconds }),
+						)
+						return yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: signed.body,
+							headers: Object.fromEntries(signed.headers),
+						})
+					})
+					expect((yield* post(outgoing)).status).toBe(401)
+					expect((yield* post(incoming)).status).toBe(200)
+					expect((yield* post(incoming)).status).toBe(200)
+					const advance = Effect.gen(function* () {
+						yield* host.fire
+						yield* platform.control.drain
+					})
+					yield* advance.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === 1,
+						}),
+					)
+					expect(messages).toEqual(["Hello bridge"])
+					const [reply] = replies
+					expect(replies).toHaveLength(1)
+					expect(reply).toMatchObject({ url: origin, method: "POST" })
+					const receive = (secret: string, space = "conversation", body = reply!.body!) =>
+						readChannelBridgeReply(
+							new Request(origin, { method: "POST", headers: reply!.headers, body }),
+							{ secret, space },
+						)
+					expect(yield* Effect.promise(() => receive(outgoing))).toEqual({
+						id: expect.stringMatching(/^reply_[0-9a-f]{64}$/u),
+						space: "conversation",
+						text: "Reply to Hello bridge",
+					})
+					expect(yield* Effect.promise(() => receive(incoming))).toBeNull()
+					expect(yield* Effect.promise(() => receive(outgoing, "wrong-conversation"))).toBeNull()
+					expect(
+						yield* Effect.promise(() => receive(outgoing, "conversation", reply!.body! + " ")),
+					).toBeNull()
+					const reflected = yield* Effect.promise(() =>
+						signChannelBridgeMessage(payload, { secret: outgoing }),
+					)
+					expect(
+						yield* Effect.promise(() =>
+							readChannelBridgeReply(
+								new Request(origin, {
+									method: "POST",
+									headers: reflected.headers,
+									body: reflected.body,
+								}),
+								{ secret: outgoing, space: "conversation" },
+							),
+						),
+					).toBeNull()
+					expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
+					expect((yield* post(incoming)).status).toBe(404)
+					yield* advance
+					expect(replies).toHaveLength(1)
+				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
 		} finally {
 			await closeAll()

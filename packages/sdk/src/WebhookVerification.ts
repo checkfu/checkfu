@@ -4,6 +4,12 @@ import { NonEmptyString, WebhookEventType } from "./Schemas.ts"
 
 export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300
 
+export const STANDARD_WEBHOOK_HEADERS = {
+	id: "webhook-id",
+	timestamp: "webhook-timestamp",
+	signature: "webhook-signature",
+} as const
+
 export const WebhookEventData = Schema.Struct({
 	type: WebhookEventType,
 	id: Schema.String.annotate({ description: "ID of the resource the event is about" }),
@@ -89,6 +95,49 @@ const decodeSecretKeyBytes = (secret: string): Uint8Array<ArrayBuffer> | null =>
 	return bytes !== null && bytes.byteLength > 0 ? bytes : null
 }
 
+const signingBytes = (payload: string | Uint8Array, id: string, timestamp: string) => {
+	const prefix = utf8.encode(`${id}.${timestamp}.`)
+	const body = typeof payload === "string" ? utf8.encode(payload) : payload
+	const result = new Uint8Array(new ArrayBuffer(prefix.byteLength + body.byteLength))
+	result.set(prefix)
+	result.set(body, prefix.byteLength)
+	return result
+}
+
+export const signWebhookBody = async (
+	payload: string,
+	id: string,
+	timestamp: number,
+	secret: string,
+): Promise<Headers> => {
+	const bytes = decodeSecretKeyBytes(secret)
+	if (
+		bytes === null ||
+		!secret.startsWith("whsec_") ||
+		bytes.byteLength < 24 ||
+		bytes.byteLength > 64 ||
+		!Number.isSafeInteger(timestamp) ||
+		timestamp < 1 ||
+		!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(id)
+	) {
+		throw new TypeError("Choose a valid Standard Webhooks key, delivery ID and timestamp.")
+	}
+	const key = await crypto.subtle.importKey(
+		"raw",
+		bytes,
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	)
+	const mac = await crypto.subtle.sign("HMAC", key, signingBytes(payload, id, String(timestamp)))
+	return new Headers({
+		"content-type": "application/json",
+		[STANDARD_WEBHOOK_HEADERS.id]: id,
+		[STANDARD_WEBHOOK_HEADERS.timestamp]: String(timestamp),
+		[STANDARD_WEBHOOK_HEADERS.signature]: "v1," + btoa(String.fromCharCode(...new Uint8Array(mac))),
+	})
+}
+
 export interface VerifyWebhookOptions {
 	readonly secret: string
 	readonly nowSeconds?: number
@@ -124,9 +173,9 @@ export const verifyWebhookSignature = async (
 	headers: WebhookHeaderBag,
 	options: VerifyWebhookOptions,
 ): Promise<boolean> => {
-	const webhookId = readHeader(headers, "webhook-id")
-	const timestampRaw = readHeader(headers, "webhook-timestamp")
-	const signatureHeader = readHeader(headers, "webhook-signature")
+	const webhookId = readHeader(headers, STANDARD_WEBHOOK_HEADERS.id)
+	const timestampRaw = readHeader(headers, STANDARD_WEBHOOK_HEADERS.timestamp)
+	const signatureHeader = readHeader(headers, STANDARD_WEBHOOK_HEADERS.signature)
 	if (
 		webhookId === null ||
 		webhookId.length === 0 ||
@@ -155,11 +204,7 @@ export const verifyWebhookSignature = async (
 	if (keyBytes === null) {
 		return false
 	}
-	const prefixBytes = utf8.encode(`${webhookId}.${timestampText}.`)
-	const bodyBytes = typeof payload === "string" ? utf8.encode(payload) : payload
-	const signedBytes = new Uint8Array(new ArrayBuffer(prefixBytes.byteLength + bodyBytes.byteLength))
-	signedBytes.set(prefixBytes, 0)
-	signedBytes.set(bodyBytes, prefixBytes.byteLength)
+	const signedBytes = signingBytes(payload, webhookId, timestampText)
 	const cryptoKey = await crypto.subtle.importKey(
 		"raw",
 		keyBytes,

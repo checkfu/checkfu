@@ -3428,6 +3428,9 @@ export const CreateInboundChannel = Schema.Struct({
 			).check(Schema.makeFilter((inputs) => Object.keys(inputs).length <= 8)),
 		}),
 	),
+	reply_signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
+		description: "A separate Standard Webhooks secret that signs replies for a custom channel.",
+	}),
 	options: Schema.optionalKey(InboundCustomChannelOptions).annotate({
 		description: "The non-secret guided channel definition when type is custom.",
 	}),

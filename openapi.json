@@ -34672,6 +34672,13 @@
 										"required": ["tenant", "inputs"],
 										"additionalProperties": false
 									},
+									"reply_signing_secret": {
+										"type": "string",
+										"format": "password",
+										"writeOnly": true,
+										"x-forge-sensitive": true,
+										"pattern": "^[!-~]{16,512}$"
+									},
 									"options": {
 										"type": "object",
 										"patternProperties": {
