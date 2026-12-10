@@ -287,6 +287,8 @@ To map an OpenAPI input in the Dashboard, add or load a sample delivery under **
 
 An **HTTP request** can use a sample text field as the complete URL and any sample field as the request body. Objects and arrays are sent as JSON text. The workflow saves the field reference and reads its value when a run reaches the step.
 
+In **For each**, choose an array from a delivery or earlier step output under **Use a sample list**. For an OpenAPI action, the mapper shows fields from the first sample item. The saved references read the current item when the action runs. **Preview selected step** checks the planned items and identifies the first one whose arguments cannot be used.
+
 To keep a sample for your next editing session, choose **Load input from a run**, then **Pin this run's input**. Reopen the editor and choose **Load pinned input** to work with that delivery again. Each Automation can pin one delivery at a time. The pin reads the retained delivery and becomes unavailable when that delivery is deleted. Pinning leaves the published workflow revision as it is.
 
 After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step. Those values are available to **Preview selected step** and to the field pickers for OpenAPI operations and HTTP requests. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.

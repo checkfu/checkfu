@@ -129,7 +129,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"shows which For each item has invalid OpenAPI arguments without starting a run",
+	"maps For each inputs visually and identifies an invalid item without starting a run",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -160,19 +160,38 @@ it.skipIf(!required && !chrome)(
 						})
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, fill, text } = connectionControls(browser)
+								const { click, choose, fill, text } = connectionControls(browser)
 								await browser.send("Page.navigate", { url: `${origin}/automations/${id}` })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await click("Edit workflow")
-								await fill("#workflow-sample", JSON.stringify({ items: [{ id: 42 }, { id: {} }] }))
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ orders: [{ issue: 42 }, { issue: {} }] }),
+								)
+								await choose("workflow-update-list-sample", "trigger.body.orders")
+								await choose("workflow-update-action-map-path-id", "trigger.item.issue")
 								await click("Preview selected step")
 								await text("Item 2: The arguments do not fit this OpenAPI operation.")
-								await fill("#workflow-sample", JSON.stringify({ items: [{ id: 42 }, { id: 43 }] }))
+								await fill(
+									"#workflow-sample",
+									JSON.stringify({ orders: [{ issue: 42 }, { issue: 43 }] }),
+								)
 								await click("Preview selected step")
 								await text("Would run an action for each item")
+								await click("Save workflow")
 							}),
 						)
+						await expect
+							.poll(() => client.automations.retrieve(id))
+							.toMatchObject({
+								nodes: {
+									update: {
+										items: "{{trigger.body.orders}}",
+										do: { arguments: { path: { id: "{{trigger.item.issue}}" } } },
+									},
+								},
+							})
 						expect((await client.automations.runs.list(id)).data).toEqual([])
 					} finally {
 						await client.close()
@@ -387,6 +406,21 @@ it.skipIf(!required && !chrome)(
 									await choose("workflow-http_1-body-sample", "nodes.read.output.body")
 									await click("Preview selected step")
 									await text("Would send HTTP request")
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+											const card = document.querySelector('button[title="read"][aria-pressed]');
+											if (!card) return false;
+											card.click(); return true;
+										})()`),
+										"the step producing the pinned list",
+									)
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "each")
+									await choose("workflow-step-position", "route:read:out")
+									await choose("workflow-run-step-sample", "1")
+									await choose("workflow-each-add-list-sample", "nodes.read.output.body.labels")
+									await click("Cancel step")
 									await click("Save workflow")
 								}),
 							TEST_API_KEY,
