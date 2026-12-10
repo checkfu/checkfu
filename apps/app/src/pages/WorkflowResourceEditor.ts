@@ -5,6 +5,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { Schema } from "effect"
 import { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { workflowArtifactFileFields } from "./WorkflowArtifactFilesEditor.ts"
 import { workflowSampleArgument } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import type { WorkspaceFinderKind } from "./WorkspaceNameFinder.ts"
@@ -324,6 +325,14 @@ export function workflowResourceFields<M>(
 							}),
 				],
 			)
+			if (key === "files") {
+				return [
+					input,
+					workflowArtifactFileFields(h, fieldId, value, textSamples, busy, (value) =>
+						change({ value }),
+					),
+				]
+			}
 			if (template !== true || textSamples.length === 0) {
 				return [input]
 			}
