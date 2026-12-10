@@ -213,6 +213,8 @@ Set the vendor’s callback URL to your Checkfu API URL plus the returned `path`
 
 ### Bind a custom signed conversation
 
+In the dashboard, open **Integration catalog**, select **Channels**, and choose **Set up a custom channel**. Enter the allowed account and conversation IDs, map the incoming JSON fields, and choose a Vault credential scoped to the HTTPS reply endpoint. After saving, copy the callback URL to the sender. The same setup page lets you revoke the channel.
+
 Create an inbound channel with `type: "custom"`. Set `identity_id` to the account your sender includes in the signed payload, and set `space` to the one private conversation the agent should receive. Use a Vault credential scoped to the HTTPS reply endpoint. The incoming signing secret is separate from the reply credential.
 
 For a sender that implements Standard Webhooks, this is the body for `POST /v1/inbound_channels` or standard input for `checkfu inbound-channels create`. Replace the example IDs, endpoint, and signing secret with your own values.

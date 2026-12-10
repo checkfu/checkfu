@@ -4,6 +4,7 @@ import {
 	formMessageSetup,
 	formMessageSetupDestinations,
 } from "@checkfu/integrations/channel-messages"
+import { forms } from "@checkfu/integrations/validate"
 import { catalogByKind } from "@checkfu/integrations/catalog"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -19,12 +20,14 @@ import { Command, Component, Query, Router, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { ReadEndpointUrl } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListVaultCredentials } from "../effect-ui/VaultData.ts"
 import type { Credential } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+import { GuidedIntegrationField } from "./GuidedIntegrationField.ts"
 
 const styles = stylex.create({
 	page: { display: "grid", gap: space.lg, maxWidth: "42rem" },
@@ -64,7 +67,22 @@ const PageName = Schema.Literals(["agents", "environments", "vaults", "credentia
 const ResourceState = Schema.Literals(["pending", "registered", "uncertain"])
 const ResourceInputs = Schema.Record(Schema.String, Schema.String)
 const Resource = Schema.Struct({ tenant: Schema.String, inputs: ResourceInputs })
+const CustomVerifier = Schema.Literals(["standard_webhooks", "hmac_header"])
+const customChannelFields = forms.channel.fields.filter(
+	({ id }) => !["kind", "verifier", "thread", "reply_thread"].includes(id),
+)
+const customVerifiers =
+	forms.channel.fields
+		.find(({ id }) => id === "verifier")
+		?.options?.filter(({ value }) =>
+			CustomVerifier.literals.some((supported) => value === supported),
+		) ?? []
+const customVerifierFields = (verifier: typeof CustomVerifier.Type) =>
+	forms.channel.verifiers[verifier].fields.filter(
+		({ id }) => !["id", "name", "domain", "event_path"].includes(id),
+	)
 const Binding = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("custom"), id: Schema.String, path: Schema.String }),
 	Schema.Struct({ kind: Schema.Literal("form"), id: Schema.String, receiver: Schema.String }),
 	Schema.Struct({ kind: Schema.Literal("resource"), id: Schema.String, state: ResourceState }),
 ])
@@ -77,13 +95,21 @@ const InputPayload = Schema.Struct({
 	...PublicFields.fields,
 	source: Schema.String,
 	resource: Schema.optionalKey(Resource),
+	options: Schema.optionalKey(ResourceInputs),
+	replySecret: Schema.Redacted(Schema.String),
 	token: Schema.Redacted(Schema.String),
 })
 const Message = UiSchema.TaggedEnum({
 	Edited: { field: FieldName, value: Schema.String },
 	ResourceEdited: { field: Schema.String, value: Schema.String },
 	More: { page: PageName },
-	Submit: { token: Schema.Redacted(Schema.String) },
+	SelectedVerifier: { value: CustomVerifier },
+	ReplyUrlEdited: { value: Schema.String },
+	Submit: {
+		token: Schema.Redacted(Schema.String),
+		replySecret: Schema.Redacted(Schema.String),
+		options: ResourceInputs,
+	},
 	Created: { id: Schema.String },
 	ConfirmRevoke: {},
 	CancelRevoke: {},
@@ -112,6 +138,9 @@ const channelBinding = (
 		input.type !== source
 	) {
 		throw new Error("Checkfu could not confirm the channel.")
+	}
+	if (source === "custom") {
+		return { kind: "custom", id: input.id, path: input.path } as const
 	}
 	if (input.resource_state !== undefined && channelResourceSubscriptionSetup(source) !== null) {
 		return { kind: "resource", id: input.id, state: input.resource_state } as const
@@ -158,6 +187,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 	static readonly layer = this.toLayer((input) =>
 		Effect.promise(async (signal) => {
 			const secret = Redacted.value(input.token)
+			const replySecret = Redacted.value(input.replySecret)
 			try {
 				const saved = await apiRequest("inboundChannels.create", {
 					body: {
@@ -165,24 +195,34 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 						agent_id: input.agent,
 						environment_id: input.environment,
 						credential: { vault_id: input.vault, credential_id: input.credential },
-						...(input.resource === undefined
+						...(input.options !== undefined
 							? {
 									identity_id: input.account,
-									recipient: input.recipient,
 									space: input.sender,
 									signing_secret: secret,
+									options: input.options,
+									...(replySecret === "" ? {} : { reply_signing_secret: replySecret }),
 								}
-							: { space: input.resource.tenant, resource_subscription: input.resource }),
+							: input.resource === undefined
+								? {
+										identity_id: input.account,
+										recipient: input.recipient,
+										space: input.sender,
+										signing_secret: secret,
+									}
+								: { space: input.resource.tenant, resource_subscription: input.resource }),
 					},
 					signal,
 				})
 				return Message.Created({ id: channelBinding(input.source, saved).id })
 			} catch (error) {
 				return Message.Failed({
-					error:
-						secret === ""
-							? errorMessage(error)
-							: errorMessage(error).replaceAll(secret, "[redacted]"),
+					error: [secret, replySecret]
+						.filter((value) => value !== "")
+						.reduce(
+							(message, value) => message.replaceAll(value, "[redacted]"),
+							errorMessage(error),
+						),
 				})
 			}
 		}),
@@ -233,7 +273,14 @@ const resourceRegistration = (source: string, model: typeof SetupFields.Type) =>
 	}
 }
 
-const destinations = (source: string, model: typeof SetupFields.Type) => {
+const destinations = (
+	source: string,
+	model: typeof SetupFields.Type & { readonly replyUrl: string },
+) => {
+	if (source === "custom") {
+		const url = parsePublicHttpsWebhookUrl(model.replyUrl.trim())
+		return url === null ? null : [url]
+	}
 	if (channelResourceSubscriptionSetup(source) !== null) {
 		const resource = resourceRegistration(source, model)
 		const targets =
@@ -248,11 +295,15 @@ const destinations = (source: string, model: typeof SetupFields.Type) => {
 	return form === null ? null : [form.installation, form.lookupPrefix, form.reply]
 }
 
-const matchingCredential = (credential: Credential, targets: ReadonlyArray<string>) =>
+const matchingCredential = (
+	credential: Credential,
+	targets: ReadonlyArray<string>,
+	source: string,
+) =>
 	credential.custody === "held" &&
 	credential.archived_at === null &&
 	credential.environmentVariable === undefined &&
-	credential.auth.scope.match === "prefix" &&
+	(source === "custom" || credential.auth.scope.match === "prefix") &&
 	targets.every((url) => matchesBinding(credential.auth.scope, url))
 
 const options = (
@@ -272,6 +323,8 @@ export const CatalogChannelSetup = Html.component({
 	}),
 	model: Schema.Struct({
 		...SetupFields.fields,
+		verifier: CustomVerifier,
+		replyUrl: Schema.String,
 		busy: Schema.Boolean,
 		confirm: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
@@ -298,6 +351,11 @@ export const CatalogChannelSetup = Html.component({
 				props.binding === undefined && model.vault !== "" ? { vaultId: model.vault } : undefined,
 			dropPrevious: true,
 		},
+		api: {
+			query: ReadEndpointUrl,
+			args: ({ props }) =>
+				props.source === "custom" && props.binding !== undefined ? {} : undefined,
+		},
 		binding: {
 			query: ReadChannel,
 			args: ({ props }) =>
@@ -310,6 +368,8 @@ export const CatalogChannelSetup = Html.component({
 	.make({
 		init: () => ({
 			account: "",
+			verifier: "standard_webhooks",
+			replyUrl: "",
 			tenant: "",
 			resourceInputs: {},
 			recipient: "",
@@ -342,7 +402,9 @@ export const CatalogChannelSetup = Html.component({
 					error: null,
 				}),
 			More: ($, { page }) => $.loadMore(page),
-			Submit: ($, { token }) => {
+			SelectedVerifier: ($, { value }) => $.evolve({ verifier: value, error: null }),
+			ReplyUrlEdited: ($, { value }) => $.evolve({ replyUrl: value, credential: "", error: null }),
+			Submit: ($, { token, replySecret, options }) => {
 				const { model, props } = $
 				const targets = destinations(props.source, model)
 				const resource = resourceRegistration(props.source, model)
@@ -354,7 +416,7 @@ export const CatalogChannelSetup = Html.component({
 					props.binding !== undefined ||
 					targets === null ||
 					selected === undefined ||
-					!matchingCredential(selected, targets) ||
+					!matchingCredential(selected, targets, props.source) ||
 					model.agent === "" ||
 					model.environment === "" ||
 					(resource === null && Redacted.value(token).trim() === "")
@@ -365,6 +427,10 @@ export const CatalogChannelSetup = Html.component({
 					CreateChannel.make({
 						source: props.source,
 						token,
+						replySecret,
+						...(props.source === "custom"
+							? { options: { ...options, verifier: model.verifier, kind: "direct" } }
+							: {}),
 						...(resource === null ? {} : { resource }),
 						account: model.account.trim(),
 						recipient: model.recipient.trim(),
@@ -394,16 +460,30 @@ export const CatalogChannelSetup = Html.component({
 			const setup = formMessageSetup(source)
 			const resourceSetup = channelResourceSubscriptionSetup(source)
 			const catalog = catalogByKind.channel.find(({ id }) => id === source)
+			const custom = source === "custom"
 			const breadcrumb = [
 				routeLink(h, back, Message.Navigate({ href: back })).children("Integration catalog"),
 			]
-			if ((setup === null && resourceSetup === null) || catalog === undefined) {
+			if (!custom && ((setup === null && resourceSetup === null) || catalog === undefined)) {
 				return h.section.children(PageHeader(h, { title: "Channel setup unavailable", breadcrumb }))
 			}
-			const header = PageHeader(h, { title: `${catalog.name} channel`, breadcrumb })
+			const header = PageHeader(h, {
+				title: custom ? "Custom channel" : `${catalog?.name} channel`,
+				breadcrumb,
+			})
 			if (binding !== undefined) {
 				const active = valueOf(h.queries.binding)
-				const failure = model.error ?? errorOf(h.queries.binding)?.message
+				const failure =
+					model.error ?? errorOf(h.queries.binding)?.message ?? errorOf(h.queries.api)?.message
+				const api = valueOf(h.queries.api)
+				const callback =
+					active?.kind === "form"
+						? active.receiver
+						: active?.kind === "custom"
+							? api === undefined
+								? active.path
+								: new URL(active.path, api).href
+							: undefined
 				return h.section.attrs(sx(styles.page)).children(
 					header,
 					failure === undefined ? null : Callout(h, "error", [failure]),
@@ -423,14 +503,16 @@ export const CatalogChannelSetup = Html.component({
 											h.p
 												.attrs(sx(ui.hint))
 												.children(
-													"Set this exact URL as the provider’s incoming message webhook. Use form POSTs.",
+													active.kind === "custom"
+														? "Send signed JSON messages to this callback."
+														: "Set this exact URL as the provider’s incoming message webhook. Use form POSTs.",
 												),
-											h.code.attrs(sx(styles.callback)).children(active.receiver),
+											h.code.attrs(sx(styles.callback)).children(callback),
 										],
 								h.div.attrs(sx(styles.row)).children(
-									active.kind === "form"
+									callback !== undefined
 										? CopyButton(h, {
-												props: { value: active.receiver, label: "Copy callback URL" },
+												props: { value: callback, label: "Copy callback URL" },
 											})
 										: null,
 									model.confirm
@@ -453,10 +535,15 @@ export const CatalogChannelSetup = Html.component({
 			}
 			const { agents, environments, vaults, credentials } = h.queries
 			const targets = destinations(source, model)
+			const configuredFields = custom
+				? [...customChannelFields, ...customVerifierFields(model.verifier)]
+				: []
 			const eligible =
 				targets === null
 					? []
-					: (valueOf(credentials)?.items ?? []).filter((row) => matchingCredential(row, targets))
+					: (valueOf(credentials)?.items ?? []).filter((row) =>
+							matchingCredential(row, targets, source),
+						)
 			const select = (
 				field: typeof FieldName.Type,
 				label: string,
@@ -487,12 +574,95 @@ export const CatalogChannelSetup = Html.component({
 				errorOf(environments)?.message ??
 				errorOf(vaults)?.message ??
 				errorOf(credentials)?.message
+			const customFields = !custom
+				? null
+				: [
+						...(
+							[
+								["account", "Allowed account ID"],
+								["sender", "Allowed conversation ID"],
+							] as const
+						).map(([field, label]) =>
+							Field(h, { id: `custom-binding-${field}`, label }, (attrs) => [
+								Input(h)
+									.attrs({ ...attrs, required: "" })
+									.value(model[field])
+									.on("input", ({ value }) => Message.Edited({ field, value })),
+							]).key(field),
+						),
+						Field(h, { id: "custom-channel-verifier", label: "Incoming verification" }, (attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(model.verifier)
+								.on("change", ({ value }) =>
+									Message.SelectedVerifier({
+										value: value === "hmac_header" ? value : "standard_webhooks",
+									}),
+								)
+								.children(
+									customVerifiers.map(({ value, label }) =>
+										h.option.key(value).attr("value", value).children(label),
+									),
+								),
+						]),
+						...configuredFields.map((field) =>
+							field.id === "reply_url"
+								? Field(h, { id: "custom-channel-reply_url", label: field.label }, (attrs) => [
+										Input(h)
+											.attrs({ ...attrs, name: field.id, required: "", type: "url" })
+											.value(model.replyUrl)
+											.on("input", ({ value }) => Message.ReplyUrlEdited({ value })),
+									]).key(field.id)
+								: GuidedIntegrationField(h, field, {
+										id: `custom-channel-${field.id}`,
+										name: field.id,
+										required: field.required === true || field.id === "account",
+									}),
+						),
+						Field(h, { id: "custom-channel-secret", label: "Incoming signing secret" }, (attrs) => [
+							Input(h).attrs({
+								...attrs,
+								name: "signing_secret",
+								type: "password",
+								required: "",
+								autocomplete: "off",
+							}),
+						]),
+						model.verifier === "standard_webhooks"
+							? Field(
+									h,
+									{
+										id: "custom-channel-reply-secret",
+										label: "Reply signing secret (optional)",
+									},
+									(attrs) => [
+										Input(h).attrs({
+											...attrs,
+											name: "reply_signing_secret",
+											type: "password",
+											autocomplete: "off",
+										}),
+									],
+								)
+							: null,
+					]
 			return h.section.attrs(sx(styles.page)).children(
 				header,
 				h.form
 					.attrs(sx(styles.page))
 					.on("submit", ({ fields }) =>
-						Message.Submit({ token: Redacted.make(fields.signing_secret ?? "") }),
+						Message.Submit({
+							token: Redacted.make(fields.signing_secret ?? ""),
+							replySecret: Redacted.make(fields.reply_signing_secret ?? ""),
+							options: custom
+								? Object.fromEntries(
+										configuredFields.flatMap(({ id }) => {
+											const value = fields[id]
+											return value ? [[id, value]] : []
+										}),
+									)
+								: {},
+						}),
 					)
 					.children(
 						h.fieldset
@@ -500,71 +670,75 @@ export const CatalogChannelSetup = Html.component({
 							.disabled(model.busy)
 							.children(
 								h.legend.attrs(sx(ui.label)).children("Conversation"),
-								resourceSetup === null
-									? setup === null
-										? null
-										: [
-												...(
-													[
-														["account", setup.accountLabel],
-														["recipient", "Receiving number"],
-														["sender", "Allowed sender number"],
-													] as const
-												).map(([field, label]) =>
-													Field(h, { id: `form-channel-${field}`, label }, (attrs) => [
-														Input(h)
-															.attrs({
+								custom
+									? customFields
+									: resourceSetup === null
+										? setup === null
+											? null
+											: [
+													...(
+														[
+															["account", setup.accountLabel],
+															["recipient", "Receiving number"],
+															["sender", "Allowed sender number"],
+														] as const
+													).map(([field, label]) =>
+														Field(h, { id: `form-channel-${field}`, label }, (attrs) => [
+															Input(h)
+																.attrs({
+																	...attrs,
+																	required: "",
+																	...(field === "account"
+																		? {}
+																		: { type: "tel", placeholder: "+12025550123" }),
+																})
+																.value(model[field])
+																.on("input", ({ value }) => Message.Edited({ field, value })),
+														]).key(field),
+													),
+													Field(
+														h,
+														{
+															id: "form-channel-secret",
+															label: setup.secretLabel,
+															description: "Verifies form callbacks from the provider.",
+														},
+														(attrs) => [
+															Input(h).attrs({
 																...attrs,
+																type: "password",
+																name: "signing_secret",
+																autocomplete: "off",
 																required: "",
-																...(field === "account"
-																	? {}
-																	: { type: "tel", placeholder: "+12025550123" }),
-															})
-															.value(model[field])
-															.on("input", ({ value }) => Message.Edited({ field, value })),
-													]).key(field),
-												),
+																spellcheck: "false",
+															}),
+														],
+													),
+												]
+										: [
 												Field(
 													h,
-													{
-														id: "form-channel-secret",
-														label: setup.secretLabel,
-														description: "Verifies form callbacks from the provider.",
-													},
+													{ id: "form-channel-tenant", label: resourceSetup.tenantLabel },
 													(attrs) => [
-														Input(h).attrs({
-															...attrs,
-															type: "password",
-															name: "signing_secret",
-															autocomplete: "off",
-															required: "",
-															spellcheck: "false",
-														}),
+														Input(h)
+															.attrs({ ...attrs, required: "" })
+															.value(model.tenant)
+															.on("input", ({ value }) =>
+																Message.Edited({ field: "tenant", value }),
+															),
 													],
 												),
-											]
-									: [
-											Field(
-												h,
-												{ id: "form-channel-tenant", label: resourceSetup.tenantLabel },
-												(attrs) => [
-													Input(h)
-														.attrs({ ...attrs, required: "" })
-														.value(model.tenant)
-														.on("input", ({ value }) => Message.Edited({ field: "tenant", value })),
-												],
-											),
-											...resourceSetup.fields.map(({ id, label }) =>
-												Field(h, { id: `form-channel-resource-${id}`, label }, (attrs) => [
-													Input(h)
-														.attrs({ ...attrs, required: "" })
-														.value(model.resourceInputs[id] ?? "")
-														.on("input", ({ value }) =>
-															Message.ResourceEdited({ field: id, value }),
-														),
-												]).key(id),
-											),
-										],
+												...resourceSetup.fields.map(({ id, label }) =>
+													Field(h, { id: `form-channel-resource-${id}`, label }, (attrs) => [
+														Input(h)
+															.attrs({ ...attrs, required: "" })
+															.value(model.resourceInputs[id] ?? "")
+															.on("input", ({ value }) =>
+																Message.ResourceEdited({ field: id, value }),
+															),
+													]).key(id),
+												),
+											],
 							),
 						h.fieldset
 							.attrs(sx(styles.fields))
@@ -591,7 +765,9 @@ export const CatalogChannelSetup = Html.component({
 											.attrs(sx(ui.hint))
 											.children(
 												resourceSetup === null
-													? "Choose a Vault credential scoped to the account’s number and message API endpoints."
+													? custom
+														? "Choose a Vault credential scoped to the HTTPS reply endpoint."
+														: "Choose a Vault credential scoped to the account’s number and message API endpoints."
 													: "Choose a Vault credential scoped to identity, subscriptions, and messages in this channel.",
 											)
 									: null,
@@ -615,6 +791,7 @@ export const CatalogChannelSetup = Html.component({
 		Component.provide([
 			ListWorkspaceItems.layer,
 			ListVaultCredentials.layer,
+			ReadEndpointUrl.layer,
 			ReadChannel.layer,
 			CreateChannel.layer,
 			RevokeChannel.layer,
