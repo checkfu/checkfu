@@ -90,6 +90,8 @@ import {
 	WorkflowAgentVersion,
 } from "./WorkflowAgentStep.ts"
 import type { AgentStep } from "./WorkflowAgentStep.ts"
+import type { CredentialChoice } from "../model-provider-credentials.ts"
+import { workflowDecisionCredential } from "./WorkflowDecisionCredential.ts"
 import { workflowPromptSample } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
@@ -1559,6 +1561,7 @@ const agentCriteriaFields = (
 	node: AgentStep,
 	busy: boolean,
 	draft: ArtifactCriteriaDraft | undefined,
+	credentials: ReadonlyArray<CredentialChoice>,
 ) => {
 	const criteria = node.criteria
 	if (criteria === undefined) {
@@ -1566,6 +1569,23 @@ const agentCriteriaFields = (
 	}
 	return [
 		workflowAgentChecks(h, criteria),
+		workflowDecisionCredential(
+			h,
+			`workflow-${id}-criteria-credential`,
+			criteria.provider_credential_id,
+			credentials,
+			busy,
+			(value) => {
+				const { provider_credential_id: _previous, ...checks } = criteria
+				return Message.Replace({
+					id,
+					node: {
+						...node,
+						criteria: value === undefined ? checks : { ...checks, provider_credential_id: value },
+					},
+				})
+			},
+		),
 		workflowArtifactCriteriaFields(
 			h,
 			id,
@@ -1594,6 +1614,7 @@ function agentFields(
 	busy: boolean,
 	criteriaDraft: ArtifactCriteriaDraft | undefined,
 	samples: ReadonlyArray<WorkflowSampleField>,
+	credentials: ReadonlyArray<CredentialChoice>,
 ) {
 	const update = (node: AgentStep) => Message.Replace({ id, node })
 	const then = node.then
@@ -1673,7 +1694,7 @@ function agentFields(
 						? h.div.attrs(sx(styles.row)).children(mode(false, "Hand off to the Session"))
 						: null,
 				]),
-		...agentCriteriaFields(h, id, node, busy, criteriaDraft),
+		...agentCriteriaFields(h, id, node, busy, criteriaDraft, credentials),
 		h.details.children(
 			h.summary.children("Step JSON"),
 			h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2)),
@@ -1689,6 +1710,7 @@ function stepFields(
 	busy: boolean,
 	editDecision: (id: string, node: DecisionNode) => ReturnType<typeof decisionFields<Message>>,
 	criteriaDraft: ArtifactCriteriaDraft | undefined,
+	credentials: ReadonlyArray<CredentialChoice>,
 ) {
 	const next = successor(node)
 	const update = (changed: Node) => Message.Replace({ id, node: changed })
@@ -1709,7 +1731,7 @@ function stepFields(
 				),
 		])
 	if (node.type === "agent") {
-		return agentCriteriaFields(h, id, node, busy, criteriaDraft)
+		return agentCriteriaFields(h, id, node, busy, criteriaDraft, credentials)
 	}
 	if (node.type === "decide") {
 		return [
@@ -1824,7 +1846,11 @@ const AutomationWorkflow = Html.component({
 			args: ({ model }) =>
 				model.stepInsertKind === "model" ||
 				Object.values(model.graph.nodes).some(
-					(node) => node.type === "decide" || node.type === "model" || canGuard(node),
+					(node) =>
+						node.type === "decide" ||
+						node.type === "model" ||
+						(node.type === "agent" && node.criteria !== undefined) ||
+						canGuard(node),
 				)
 					? {}
 					: undefined,
@@ -3107,6 +3133,7 @@ const AutomationWorkflow = Html.component({
 						model.busy,
 						model.artifactCriteriaDrafts[id],
 						[...sampleFields, ...recordedFields(previous)],
+						credentials,
 					)
 				}
 				if (node.type === "approve") {
@@ -3360,6 +3387,7 @@ const AutomationWorkflow = Html.component({
 							model.busy,
 							editDecision,
 							model.artifactCriteriaDrafts[id],
+							credentials,
 						)
 					: h.pre.attrs(sx(styles.detail)).children(JSON.stringify(node, null, 2))
 			}
@@ -3634,6 +3662,7 @@ const AutomationWorkflow = Html.component({
 															model.busy,
 															editDecision,
 															model.artifactCriteriaDrafts[id],
+															credentials,
 														),
 													)
 									}),
