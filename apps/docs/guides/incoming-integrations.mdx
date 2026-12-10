@@ -98,6 +98,8 @@ Both fields are nonempty, opaque strings. Use the same binding and `webhook-id` 
 
 Choose **Custom HMAC header** in the incoming endpoint’s **Verification** field. Enter the sender’s header name, algorithm, and encoding. Set the JSON path of the signed delivery ID so retries reach the same run. To filter deliveries by event, enter both the event field’s JSON path and the event name to accept.
 
+Choose **Test a captured request** to verify a sample before saving. Paste its headers as a JSON object with string values, the exact body as Base64, and the sender’s signing secret. The browser checks the signature against the current time without creating an endpoint or firing an automation.
+
 Create the endpoint, then use **Set signing secret** to save the sender’s existing key. HTTP clients can pass the form options as `verification: { "kind": "hmac_header", "options": { ... } }` when creating the binding. Set or rotate the key with `PUT /v1/inbound_bindings/{binding_id}/signing_secret`.
 
 ## Discord

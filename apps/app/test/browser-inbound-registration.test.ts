@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { createHmac } from "node:crypto"
 import { catalog } from "@checkfu/integrations/catalog"
 import {
 	subscribeRequest,
@@ -284,7 +285,7 @@ it.skipIf(!required && !chrome).each([
 )
 
 it.skipIf(!required && !chrome)(
-	"creates a private HMAC webhook and sets its signing secret in Chrome",
+	"tests captured webhook bytes before creating a private HMAC endpoint",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to test the HMAC setup.")
@@ -293,6 +294,9 @@ it.skipIf(!required && !chrome)(
 		const id = "inb_000000000000000000000043"
 		const automation = "aut_000000000000000000000043"
 		const path = `/v1/inbound_bindings/${id}`
+		const sample = Buffer.from('{"event":{"id":"fixture-payload"},"text":"café"}\r\n')
+		const signature = createHmac("sha256", secret).update(sample).digest("hex")
+		let writes = 0
 		let endpoint:
 			| {
 					id: string
@@ -310,6 +314,9 @@ it.skipIf(!required && !chrome)(
 			const request = new Request(input, init)
 			const route = new URL(request.url).pathname
 			expect(request.headers.get("authorization")).toBe(`Bearer ${key}`)
+			if (request.method !== "GET") {
+				writes += 1
+			}
 			if (request.method === "POST" && route === "/v1/inbound_bindings") {
 				expect(await request.json()).toEqual({
 					type: "webhook",
@@ -385,6 +392,35 @@ it.skipIf(!required && !chrome)(
 					await set("incoming-hmac-algorithm", "hmac_sha256", "change")
 					await set("incoming-hmac-encoding", "hex", "change")
 					await set("incoming-hmac-id_path", "event.id")
+					await click("Test a captured request")
+					await set("capture-headers", JSON.stringify({ "X-Tasks-HMAC": signature }))
+					await set("capture-body", sample.toString("base64"))
+					await set("capture-key", "fixture-wrong-signing-secret")
+					await click("Verify signature")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'document.querySelector("main")?.innerText.includes("Verification failed (signature).")',
+							),
+						"a mismatching signing key",
+					)
+					await set("capture-key", secret)
+					await click("Verify signature")
+					await until(
+						() =>
+							evaluate<boolean>(
+								'document.querySelector("main")?.innerText.includes("Signature verified.")',
+							),
+						"verification of the exact captured bytes",
+					)
+					expect(await evaluate<string>('document.querySelector("main").innerText')).not.toContain(
+						secret,
+					)
+					expect(await evaluate<string>('document.querySelector("main").innerText')).not.toContain(
+						"fixture-payload",
+					)
+					expect(writes).toBe(0)
+					await click("Close test")
 					await click("Create endpoint")
 					await set(id + "-signing-secret", secret)
 					await click("Save secret")
