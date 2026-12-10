@@ -62,6 +62,38 @@ describe("catalog credential checks", () => {
 		expect(JSON.stringify(result)).not.toContain(token)
 	})
 
+	it("checks a protected catalog resource only after the same anonymous GET is denied", async () => {
+		const resource = {
+			service: "meilisearch",
+			credential: "api_key",
+			settings: { host: "search.example.com", index_uid: "selected_index" },
+			token,
+		}
+		const stats = { numberOfDocuments: 0, isIndexing: false, fieldDistribution: {} }
+		for (const anonymousStatus of [200, 302, 404, 429, 500, 401, 403]) {
+			const fetcher = vi
+				.fn<typeof fetch>()
+				.mockResolvedValueOnce(Response.json(stats, { status: anonymousStatus }))
+				.mockResolvedValueOnce(Response.json(stats))
+			const protectedResource = anonymousStatus === 401 || anonymousStatus === 403
+			expect(await checkCatalogCredential(resource, fetcher)).toMatchObject({
+				ok: protectedResource,
+			})
+			expect(fetcher).toHaveBeenCalledTimes(protectedResource ? 2 : 1)
+			for (const [index, [input]] of fetcher.mock.calls.entries()) {
+				const request = new Request(input)
+				expect(request.url).toBe("https://search.example.com/indexes/selected_index/stats")
+				expect(request.method).toBe("GET")
+				expect(request.redirect).toBe("manual")
+				expect(request.headers.has("x-checkfu-credential")).toBe(false)
+				expect(request.headers.get("authorization")).toBe(index === 0 ? null : "Bearer " + token)
+				if (index === 0) {
+					expect(request.credentials).toBe("omit")
+				}
+			}
+		}
+	})
+
 	it("discards redirects and refuses an invalid path token or a private catalog destination", async () => {
 		const fetcher = vi.fn<typeof fetch>(
 			async () =>
