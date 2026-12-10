@@ -1,12 +1,22 @@
+import { schemaChild } from "@checkfu/authoring/openapi"
 import { AutomationToolNode, OpenApiBaseUrl, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
 import { font } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
-import { ConnectionCheck } from "./ConnectionCheck.ts"
+import { ConnectionCheck, mcpArgumentProperties } from "./ConnectionCheck.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
+import {
+	sampleValueType,
+	setArgument,
+	workflowArgumentFields,
+	workflowSampleArgument,
+} from "./WorkflowSampleArgument.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ToolRetryFields,
 	workflowRetrySettings,
@@ -22,6 +32,7 @@ export const McpDraft = Schema.Struct({
 	url: Schema.String,
 	name: Schema.String,
 	arguments: Schema.String,
+	inputSchema: Schema.optionalKey(Schema.JsonObject),
 	credential: Schema.NullOr(
 		Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
 	),
@@ -60,6 +71,55 @@ export function mcpNodeOf(draft: McpDraft): McpNode | undefined {
 
 const styles = stylex.create({ source: { fontFamily: font.mono } })
 
+const matchesSampleType = (value: Schema.Json, type: Schema.Json | undefined): boolean => {
+	const valueType = sampleValueType(value)
+	const integer = typeof value === "number" && Number.isInteger(value)
+	const matches = (candidate: Schema.Json) =>
+		candidate === valueType || (candidate === "integer" && integer)
+	return Array.isArray(type) ? type.some(matches) : typeof type !== "string" || matches(type)
+}
+
+function mcpArgumentMappings<M>(
+	h: Html.H<M>,
+	field: string,
+	draft: McpDraft,
+	args: Schema.JsonObject,
+	samples: ReadonlyArray<WorkflowSampleField>,
+	busy: boolean,
+	update: (draft: McpDraft) => M,
+) {
+	const properties = mcpArgumentProperties(draft.inputSchema)
+	if (properties.length === 0) {
+		return null
+	}
+	if (samples.length === 0) {
+		return h.p
+			.attrs(sx(ui.controlHint))
+			.children("Load a sample delivery or earlier step output in Try it to map fields.")
+	}
+	return workflowArgumentFields(
+		h,
+		properties.map(([name, property]) => {
+			const current = schemaChild(args, name)
+			const type = schemaChild(property, "type")
+			return workflowSampleArgument(h, {
+				id: `${field}-map-${encodeURIComponent(name.toWellFormed())}`,
+				label: `Map ${name}`,
+				current,
+				samples: samples.filter(
+					({ path, value }) => current === `{{${path}}}` || matchesSampleType(value, type),
+				),
+				busy,
+				edit: (reference) =>
+					update({
+						...draft,
+						arguments: JSON.stringify(setArgument(args, name, reference), null, 2),
+					}),
+			})
+		}),
+	)
+}
+
 export function workflowMcpFields<M>(
 	h: Html.H<M>,
 	field: string,
@@ -67,12 +127,15 @@ export function workflowMcpFields<M>(
 	busy: boolean,
 	update: (draft: McpDraft) => M,
 	showArguments = true,
+	samples: ReadonlyArray<WorkflowSampleField> = [],
 ) {
 	const endpoint = draft.url.trim()
 	const credential = draft.credential
 	const canList = publicUrl(endpoint) && credential !== null && !busy
 	const urlError = endpoint !== "" && !validUrl(endpoint)
-	const argsError = readArguments(draft.arguments)._tag === "None"
+	const args = readArguments(draft.arguments)
+	const argsError = args._tag === "None"
+	const { inputSchema: _inputSchema, ...withoutSchema } = draft
 	return [
 		WorkflowCredentialPicker(h, {
 			key: field,
@@ -84,18 +147,17 @@ export function workflowMcpFields<M>(
 				...(credential === null ? {} : { credential }),
 			},
 			onEmit: {
-				Changed: ({ credential: next, endpoint: savedUrl }) =>
-					update({
-						...draft,
-						url: savedUrl ?? draft.url,
-						credential: next,
-						name:
-							savedUrl === undefined &&
-							next?.credential_id === credential?.credential_id &&
-							next?.vault_id === credential?.vault_id
-								? draft.name
-								: "",
-					}),
+				Changed: ({ credential: next, endpoint: savedUrl }) => {
+					const sameAccount =
+						(savedUrl === undefined || savedUrl === endpoint) &&
+						next?.credential_id === credential?.credential_id &&
+						next?.vault_id === credential?.vault_id
+					return update(
+						sameAccount
+							? { ...draft, url: savedUrl ?? draft.url, credential: next }
+							: { ...withoutSchema, url: savedUrl ?? draft.url, credential: next, name: "" },
+					)
+				},
 			},
 		}),
 		Field(
@@ -112,7 +174,11 @@ export function workflowMcpFields<M>(
 					.value(draft.url)
 					.disabled(busy)
 					.on("input", ({ value }) =>
-						update({ ...draft, url: value, name: value.trim() === endpoint ? draft.name : "" }),
+						update(
+							value.trim() === endpoint
+								? { ...draft, url: value }
+								: { ...withoutSchema, url: value, name: "" },
+						),
 					),
 			],
 		),
@@ -125,15 +191,25 @@ export function workflowMcpFields<M>(
 					connection: { ...credential, server_url: endpoint },
 					reconnectHref: vaultCredentialPath(credential.vault_id, credential.credential_id),
 					chooseTool: true,
+					mapArguments: showArguments,
 				},
-				onEmit: { Selected: ({ name }) => update({ ...draft, name }) },
+				onEmit: {
+					Selected: ({ name, inputSchema }) =>
+						update({
+							...(name === draft.name ? draft : withoutSchema),
+							name,
+							...(inputSchema === undefined ? {} : { inputSchema }),
+						}),
+				},
 			}),
 		Field(h, { id: `${field}-name`, label: "Tool name" }, (attrs) => [
 			Input(h)
 				.attrs({ ...attrs, maxlength: "256", spellcheck: "false", autocapitalize: "off" })
 				.value(draft.name)
 				.disabled(busy)
-				.on("input", ({ value }) => update({ ...draft, name: value })),
+				.on("input", ({ value }) =>
+					update({ ...(value.trim() === draft.name.trim() ? draft : withoutSchema), name: value }),
+				),
 		]),
 		showArguments
 			? Field(
@@ -154,6 +230,9 @@ export function workflowMcpFields<M>(
 					],
 				)
 			: null,
+		showArguments &&
+			args._tag === "Some" &&
+			mcpArgumentMappings(h, field, draft, args.value, samples, busy, update),
 		...(showArguments
 			? workflowToolRetryFields(
 					h,

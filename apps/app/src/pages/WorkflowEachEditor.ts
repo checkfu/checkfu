@@ -44,7 +44,7 @@ import {
 	openApiNodeOf,
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
-import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import { workflowScriptSource } from "./WorkflowScriptSource.ts"
 import { ScriptToolsFields, WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 import {
@@ -365,8 +365,14 @@ export function workflowEachFields<M>(
 					},
 				)
 			case "mcp":
-				return workflowMcpFields(h, `${field}-action`, draft.mcp, busy, (mcp) =>
-					edit({ ...draft, mcp }),
+				return workflowMcpFields(
+					h,
+					`${field}-action`,
+					draft.mcp,
+					busy,
+					(mcp) => edit({ ...draft, mcp }),
+					true,
+					samples.fields,
 				)
 			case "openapi":
 				return workflowOpenApiFields(

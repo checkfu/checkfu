@@ -79,6 +79,26 @@ it.skipIf(!required && !chrome)(
 						},
 					})
 					const retrieve = () => client.automations.retrieve(automation.id)
+					const batch = await client.automations.create({
+						name: "Check a batch of incoming orders",
+						start: "batch",
+						nodes: {
+							batch: {
+								type: "each",
+								items: "{{trigger.body.orders}}",
+								concurrency: 1,
+								do: {
+									type: "tool",
+									target: { type: "mcp", url: fixture.provider.server, name: "echo" },
+									vault_id: vault.id,
+									credential_id: credential.id,
+									arguments: {},
+								},
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "Batch checked" },
+						},
+					})
 					await withChrome(
 						chrome,
 						async (browser) => {
@@ -148,10 +168,18 @@ it.skipIf(!required && !chrome)(
 							await click("List tools")
 							await click("Inspect echo")
 							await text("Input schema")
-							await click("Use echo")
+							await click("Map arguments for echo")
 							await fill("#workflow-mcp-add-arguments", "[]")
 							await text("Enter a JSON object for the tool arguments.")
-							await fill("#workflow-mcp-add-arguments", '{"text":"{{trigger.body.order}}"}')
+							await fill("#workflow-mcp-add-arguments", "{}")
+							await fill("#workflow-sample", '{"order":"A-19","sequence":19}')
+							const argument = "workflow-mcp-add-map-text"
+							await choose(argument, "trigger.body.order")
+							expect(
+								await evaluate<boolean>(
+									`document.querySelector('#${argument} option[value="trigger.body.sequence"]') === null`,
+								),
+							).toBe(true)
 							await click("Insert step")
 							expect(fixture.mcp.lists.slice(listsBefore)).not.toEqual([])
 							expect(
@@ -177,8 +205,15 @@ it.skipIf(!required && !chrome)(
 							await expect
 								.poll(async () => (await retrieve()).revision)
 								.toBe(automation.revision + 1)
+							expect((await retrieve()).nodes?.["tool_1"]).toMatchObject({
+								arguments: { text: "{{trigger.body.order}}" },
+							})
 							await selectStep("tool_1")
-							await fill("#workflow-tool_1-arguments", '{"text":"Order {{trigger.body.order}}"}')
+							await click("List tools")
+							await click("Inspect echo")
+							await click("Map arguments for echo")
+							await fill("#workflow-sample", '{"order":"A-19","order.id":"A-20"}')
+							await choose("workflow-tool_1-map-text", "trigger#/body/order.id")
 							await click("Save workflow")
 							await until(
 								() =>
@@ -190,6 +225,25 @@ it.skipIf(!required && !chrome)(
 							await expect
 								.poll(async () => (await retrieve()).revision)
 								.toBe(automation.revision + 2)
+							await send("Page.navigate", { url: `${fixture.origin}/automations/${batch.id}` })
+							await click("Edit workflow")
+							await selectStep("batch")
+							await fill("#workflow-sample", '{"orders":[{"order/id":"B-1","sequence":1}]}')
+							await click("List tools")
+							await click("Inspect echo")
+							await click("Map arguments for echo")
+							await choose("workflow-batch-action-map-text", "trigger#/item/order~1id")
+							const listsBeforeEachPreview = fixture.mcp.lists.length
+							await click("Preview selected step")
+							await text("Would run an action for each item")
+							expect(fixture.mcp.lists).toHaveLength(listsBeforeEachPreview)
+							expect(fixture.mcp.calls).toEqual([])
+							await click("Save workflow")
+							await expect
+								.poll(() => client.automations.retrieve(batch.id))
+								.toMatchObject({
+									nodes: { batch: { do: { arguments: { text: "{{trigger#/item/order~1id}}" } } } },
+								})
 						},
 						{ arguments: fixture.browserArguments },
 					)
@@ -199,7 +253,7 @@ it.skipIf(!required && !chrome)(
 						target: { type: "mcp", url: fixture.provider.server, name: "echo" },
 						vault_id: vault.id,
 						credential_id: credential.id,
-						arguments: { text: "Order {{trigger.body.order}}" },
+						arguments: { text: "{{trigger#/body/order.id}}" },
 						then: { out: "done" },
 					})
 					const graph = Schema.decodeSync(AutomationGraph)({
@@ -208,28 +262,38 @@ it.skipIf(!required && !chrome)(
 					})
 					const preview = await client.automations.test({
 						...graph,
-						trigger: { body: { order: "A-19" } },
+						trigger: { body: { order: "A-19", "order.id": "A-20" } },
 					})
 					expect(preview.action).toEqual({
 						type: "tool",
 						node: "tool_1",
 						name: "echo",
-						arguments: { text: "Order A-19" },
+						arguments: { text: "A-20" },
 					})
 					expect(JSON.stringify(preview)).not.toContain(token)
 					expect(fixture.mcp.calls).toEqual([])
 					const run = await client.automations.runWithInput(automation.id, {
-						input: { order: "A-19" },
+						input: { order: "A-19", "order.id": "A-20" },
 					})
 					await expect
 						.poll(() => client.automationRuns.retrieve(run.id), { timeout: 20_000 })
 						.toMatchObject({
 							status: "succeeded",
-							result: "echo:Order A-19",
+							result: "echo:A-20",
 							steps: [{ node: "route" }, { node: "tool_1", exit: "out" }, { node: "done" }],
 						})
 					expect(fixture.mcp.calls).toMatchObject([
-						{ tool: "echo", arguments: { text: "Order A-19" }, token },
+						{ tool: "echo", arguments: { text: "A-20" }, token },
+					])
+					const batchRun = await client.automations.runWithInput(batch.id, {
+						input: { orders: [{ "order/id": "B-2" }, { "order/id": "B-3" }] },
+					})
+					await expect
+						.poll(() => client.automationRuns.retrieve(batchRun.id), { timeout: 20_000 })
+						.toMatchObject({ status: "succeeded", session_id: null, result: "Batch checked" })
+					expect(fixture.mcp.calls.slice(1)).toMatchObject([
+						{ tool: "echo", arguments: { text: "B-2" }, token },
+						{ tool: "echo", arguments: { text: "B-3" }, token },
 					])
 				} finally {
 					try {

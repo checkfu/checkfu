@@ -16,7 +16,7 @@ import {
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import { workflowOpenApiArguments } from "./WorkflowOpenApiArguments.ts"
-import type { WorkflowSampleField } from "./WorkflowOpenApiArguments.ts"
+import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ToolRetryFields,
 	workflowRetrySettings,

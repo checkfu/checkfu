@@ -287,6 +287,8 @@ In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps*
 
 To map an OpenAPI input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery.
 
+For an **MCP tool**, choose a Vault credential, list its tools, and open **View schema** for the tool you want. Choose **Map arguments**, then choose sample fields for its named inputs. The mapper offers fields of the declared type when the tool supplies one. Use the argument JSON for literals or nested values. The workflow saves the mappings in its arguments. Refresh a tool’s schema from its account whenever you need to map more fields.
+
 An **HTTP request** can use a sample text field as the complete URL and any sample field as the request body. Objects and arrays are sent as JSON text. The workflow saves the field reference and reads its value when a run reaches the step.
 
 In **For each**, choose an array from a delivery or earlier step output under **Use a sample list**. For an OpenAPI action, the mapper shows fields from the first sample item. The saved references read the current item when the action runs. **Preview selected step** checks the planned items and identifies the first one whose arguments cannot be used.
