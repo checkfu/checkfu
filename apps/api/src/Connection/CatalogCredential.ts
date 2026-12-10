@@ -1,4 +1,10 @@
-import { apiRequest, checkRequest, credentialSend, readCheck } from "@checkfu/integrations/api"
+import {
+	anonymousCheckDenialStatuses,
+	apiRequest,
+	checkRequest,
+	credentialSend,
+	readCheck,
+} from "@checkfu/integrations/api"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
@@ -75,6 +81,7 @@ export async function checkCatalogCredential(
 	}
 	let auth: CredentialAuth
 	let request: Request
+	let anonymousDenials: ReadonlyArray<number> | null
 	try {
 		const send = attachment(service, credential)
 		if (send === undefined || sendProblem(send) !== undefined) {
@@ -94,10 +101,30 @@ export async function checkCatalogCredential(
 			return failure("The service must have a public HTTPS address.")
 		}
 		auth = { type: "static_secret", scope: { match: "prefix", targets: [target.href] }, send }
+		anonymousDenials = anonymousCheckDenialStatuses(service)
 	} catch {
 		return failure(unavailable)
 	}
 	const signal = AbortSignal.timeout(10_000)
+	let anonymousStatus: number | undefined
+	if (anonymousDenials !== null) {
+		const probe = await network(
+			new Request(request.url, {
+				credentials: "omit",
+				headers: { "accept-encoding": "identity" },
+				redirect: "manual",
+				signal,
+			}),
+		).catch(() => null)
+		if (probe === null) {
+			return failure("The service could not be reached for a credential check.")
+		}
+		void probe.body?.cancel().catch(() => undefined)
+		if (probe.redirected || !anonymousDenials.includes(probe.status)) {
+			return failure("Choose a resource that requires authentication for this credential check.")
+		}
+		anonymousStatus = probe.status
+	}
 	const previewCredential = "catalog-check"
 	request = new Request(request, { signal })
 	request.headers.set(CREDENTIAL_HEADER, previewCredential)
@@ -134,7 +161,11 @@ export async function checkCatalogCredential(
 		const result = answer.redact(value)
 		return typeof result === "string" ? result : null
 	}
-	const result = await readCheck(service, new Response(body.body, { status: response.status }))
+	const result = await readCheck(
+		service,
+		new Response(body.body, { status: response.status }),
+		anonymousStatus,
+	)
 	return result.ok
 		? { ok: true, auth, account: clean(result.account) }
 		: failure(
