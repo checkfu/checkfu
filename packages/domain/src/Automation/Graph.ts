@@ -1465,6 +1465,18 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 	}
 }
 
+const resourceRequest = (
+	node: ResourceNode,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+) =>
+	Option.getOrUndefined(
+		decodeResourceNode({
+			...renderResource(node, (value) => renderTemplate(value, delivery, steps)),
+			then: node.then ?? { out: null, error: null, missing: null, conflict: null, none: null },
+		}),
+	)
+
 export interface InlineWorkflowBranch {
 	readonly activity: string
 	readonly name: string
@@ -1882,12 +1894,7 @@ const runEach = <R>(
 				const activity = `${id}/${index}`
 				const delivery = { ...context, item, index }
 				if (isWorkflowResource(node.do)) {
-					const request = Option.getOrUndefined(
-						decodeResourceNode({
-							...renderResource(node.do, (text) => renderTemplate(text, delivery, steps)),
-							then: { out: null, error: null, missing: null, conflict: null, none: null },
-						}),
-					)
+					const request = resourceRequest(node.do, delivery, steps)
 					if (request === undefined) {
 						return Effect.succeed(Result.fail(invalidResourceInput))
 					}
@@ -2226,7 +2233,7 @@ export const walkGraph = <R>(
 				: append({ ...step, ...trace, stored_output }, output)
 		const failPreview = (
 			id: string,
-			type: "each" | "http" | "tool",
+			type: AutomationRunStep["type"],
 			failure: JudgmentFailure,
 			preview?: Omit<AutomationToolPreview, "node">,
 		) =>
@@ -2467,19 +2474,19 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (isWorkflowResource(node)) {
-				if (effects?.resource === undefined) {
+				const resource = effects?.resource
+				if (resource === undefined) {
+					if (previewNode !== undefined && resourceRequest(node, context(), inputs) === undefined) {
+						return yield* failPreview(id, node.type, invalidResourceInput)
+					}
 					yield* append({ node: id, type: node.type, exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
-				const rendered = Option.getOrUndefined(
-					decodeResourceNode(
-						renderResource(node, (text) => renderTemplate(text, context(), inputs)),
-					),
-				)
+				const rendered = resourceRequest(node, context(), inputs)
 				const result =
 					rendered === undefined
 						? Result.fail(invalidResourceInput)
-						: yield* Effect.result(effects.resource(id, activity, rendered))
+						: yield* Effect.result(resource(id, activity, rendered))
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					yield* append({
@@ -2559,6 +2566,18 @@ export const walkGraph = <R>(
 					failure = stepLimit
 				} else if (effects === undefined && items.length > 0) {
 					const action = node.do
+					if (previewNode !== undefined && isWorkflowResource(action)) {
+						const invalid = items.findIndex(
+							(item, index) =>
+								resourceRequest(action, { ...context(), item, index }, inputs) === undefined,
+						)
+						if (invalid !== -1) {
+							return yield* failPreview(id, "each", {
+								...invalidResourceInput,
+								message: `Item ${invalid + 1}: ${invalidResourceInput.message}`,
+							})
+						}
+					}
 					if (
 						(checkHttp !== undefined && action.type === "http") ||
 						(checkTool !== undefined && action.type === "tool" && action.target.type === "openapi")

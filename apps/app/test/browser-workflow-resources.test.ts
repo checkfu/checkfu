@@ -447,7 +447,7 @@ it.skipIf(!required && !chrome)(
 						await click("Insert step")
 						await selected("file_1")
 						await click("Preview selected step")
-						await text("Would wait")
+						await text("Would access a Checkfu resource")
 						expect((await sdk.files.list()).data).toEqual([])
 						await until(
 							() =>

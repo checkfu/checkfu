@@ -769,6 +769,61 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"reports the missing resource in each-item Preview without writing Memory",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const store = await apiJson<{ readonly id: string }>("/v1/memory_stores", {
+				method: "POST",
+				body: { name: "Preview notes" },
+				signal,
+			})
+			expect(store.status).toBe(201)
+			const graph = {
+				start: "save",
+				nodes: {
+					save: {
+						type: "each",
+						items: "{{trigger.body.notes}}",
+						do: {
+							type: "memory",
+							action: "write",
+							memory_store_id: "{{trigger.item.store}}",
+							path: "{{trigger.item.path}}",
+							content: "{{trigger.item.text}}",
+							precondition: { type: "absent" },
+						},
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			} satisfies WorkflowGraph
+			const first = { store: store.body.id, path: "/first.md", text: "First note" }
+			const second = { path: "/second.md", text: "Second note" }
+			const preview = (notes: ReadonlyArray<typeof first | typeof second>) =>
+				apiJson("/v1/automations/test", {
+					method: "POST",
+					body: { ...graph, trigger: { body: { notes } }, step: { node: "save" } },
+					signal,
+				})
+			const error = {
+				type: "workflow_resource_input_invalid",
+				message: "Item 2: The rendered resource step inputs are invalid.",
+			}
+			expect(await preview([first, second])).toMatchObject({
+				status: 200,
+				body: { verdict: "failed", error, steps: [{ node: "save", exit: "error", error }] },
+			})
+			expect(await preview([first, { ...second, store: store.body.id }])).toMatchObject({
+				status: 200,
+				body: { verdict: "waiting", error: null, steps: [{ node: "save", exit: null }] },
+			})
+			expect(
+				await apiJson(`/v1/memory_stores/${store.body.id}/memories`, { signal }),
+			).toMatchObject({ status: 200, body: { data: [] } })
+		},
+	)
+
+	it(
 		"writes Memory only with the hash read by the workflow",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
