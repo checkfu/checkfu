@@ -28,6 +28,7 @@ import { isSource, newEventAutomationHref, sources } from "../incoming-setup-pat
 import {
 	createBinding,
 	isUnconfirmedEndpointCreate,
+	customWebhookOptions,
 	revealsSigningSecret,
 	revokeBinding,
 } from "../inbound-endpoints.ts"
@@ -45,6 +46,9 @@ const RegisterEndpoint = Component.lazy("RegisterEndpoint", () =>
 )
 const CustomWebhookFields = Component.lazy("CustomWebhookFields", () =>
 	import("./CustomWebhookFields.ts").then(({ CustomWebhookFields }) => CustomWebhookFields),
+)
+const CustomWebhookSample = Component.lazy("CustomWebhookSample", () =>
+	import("./CustomWebhookSample.ts").then(({ CustomWebhookSample }) => CustomWebhookSample),
 )
 const styles = stylex.create({
 	root: { display: "flex", flexDirection: "column", gap: space.xl, maxWidth: "48rem" },
@@ -80,6 +84,7 @@ const Reveal = Schema.Struct({
 	secret: Schema.NullOr(Schema.Redacted(Schema.String)),
 })
 const Fields = Schema.Record(Schema.String, Schema.String)
+const WebhookSample = Schema.Struct({ options: Fields, event: Schema.optionalKey(Schema.String) })
 const Message = UiSchema.TaggedEnum({
 	SelectedSource: { type: InboundSource },
 	SelectedVerification: { customHmac: Schema.Boolean },
@@ -87,6 +92,8 @@ const Message = UiSchema.TaggedEnum({
 	ToggleManualAutomation: {},
 	ToggleEndpointScope: {},
 	Create: { fields: Fields },
+	OpenWebhookSample: WebhookSample.fields,
+	CloseWebhookSample: {},
 	Created: { reveal: Reveal },
 	CreateUncertain: { id: Schema.NullOr(Schema.String) },
 	RefreshEndpoints: {},
@@ -205,6 +212,7 @@ export const Integrations = Html.component({
 		manualAutomation: Schema.Boolean,
 		automationEndpointsOnly: Schema.Boolean,
 		version: Schema.Int,
+		webhookSample: Schema.NullOr(WebhookSample),
 		reveal: Schema.NullOr(Reveal),
 		creating: Schema.Boolean,
 		createError: Schema.NullOr(Schema.String),
@@ -239,6 +247,7 @@ export const Integrations = Html.component({
 			manualAutomation: false,
 			automationEndpointsOnly: props.automation !== undefined,
 			version: 0,
+			webhookSample: null,
 			reveal: null,
 			creating: false,
 			createError: null,
@@ -248,12 +257,17 @@ export const Integrations = Html.component({
 			revokeError: null,
 		}),
 		update: {
-			SelectedSource: ($, { type }) => $.evolve({ source: type }),
-			SelectedVerification: ($, { customHmac }) => $.evolve({ customHmac }),
+			SelectedSource: ($, { type }) => $.evolve({ source: type, webhookSample: null }),
+			SelectedVerification: ($, { customHmac }) => $.evolve({ customHmac, webhookSample: null }),
 			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
 			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
 			ToggleEndpointScope: ($) =>
 				$.evolve({ automationEndpointsOnly: !$.model.automationEndpointsOnly }),
+			OpenWebhookSample: ($, { event, options }) =>
+				$.model.source === "webhook" && $.model.customHmac
+					? $.evolve({ webhookSample: { options, ...(event === undefined ? {} : { event }) } })
+					: $.model,
+			CloseWebhookSample: ($) => $.evolve({ webhookSample: null }),
 			Create: ($, { fields }) =>
 				$.model.creating || $.model.createRecovery !== null || $.model.reveal !== null
 					? $.model
@@ -261,7 +275,7 @@ export const Integrations = Html.component({
 							Create.make({ type: $.model.source, fields }),
 						),
 			Created: ($, { reveal }) =>
-				$.evolve({ reveal, creating: false, version: $.model.version + 1 }),
+				$.evolve({ reveal, creating: false, version: $.model.version + 1, webhookSample: null }),
 			CreateUncertain: ($, { id }) => $.evolve({ creating: false, createRecovery: { id } }),
 			RefreshEndpoints: ($) => $.run(ReloadIncomingEndpoints.make()),
 			AllowReplacement: ($) => $.evolve({ createRecovery: null }),
@@ -311,6 +325,7 @@ export const Integrations = Html.component({
 				manualAutomation,
 				automationEndpointsOnly,
 				version,
+				webhookSample,
 				reveal,
 				creating,
 				createError,
@@ -390,7 +405,16 @@ export const Integrations = Html.component({
 				h.form
 					.key(String(version))
 					.attrs(sx(styles.card, styles.editor))
-					.on("submit", ({ fields }) => Message.Create({ fields }))
+					.on("submit", ({ fields }) => {
+						if (fields["checkfu_verify_capture"] !== "yes") {
+							return Message.Create({ fields })
+						}
+						const event = fields["event"]
+						return Message.OpenWebhookSample({
+							options: customWebhookOptions(fields),
+							...(event ? { event } : {}),
+						})
+					})
 					.children(
 						h.fieldset
 							.attrs(sx(styles.stack))
@@ -574,6 +598,11 @@ export const Integrations = Html.component({
 								Button(h, { type: "submit", size: "sm" }).children(
 									creating ? "Creating…" : "Create endpoint",
 								),
+								source === "webhook" && catalogSource === undefined && customHmac
+									? Button(h, { type: "submit", size: "sm", variant: "outline" })
+											.attrs({ name: "checkfu_verify_capture", value: "yes", formnovalidate: "" })
+											.children("Test a captured request")
+									: null,
 							),
 						createRecovery === null
 							? null
@@ -607,6 +636,19 @@ export const Integrations = Html.component({
 										),
 								]),
 					),
+				webhookSample === null
+					? null
+					: h.section.attrs(sx(styles.card, styles.stack)).children(
+							CustomWebhookSample(h, {
+								props: webhookSample,
+								key: JSON.stringify(webhookSample),
+							}),
+							h.div.children(
+								Button(h, { type: "button", variant: "outline" })
+									.on("click", Message.CloseWebhookSample())
+									.children("Close test"),
+							),
+						),
 				reveal === null
 					? null
 					: h.section

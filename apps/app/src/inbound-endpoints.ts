@@ -171,6 +171,15 @@ export const pageBindings = async (cursor: string | null, signal?: AbortSignal) 
 		),
 		isPage,
 	)
+export const customWebhookOptions = (fields: Readonly<Record<string, FormDataEntryValue>>) =>
+	Object.fromEntries(
+		Object.entries(fields).flatMap(([key, value]) =>
+			key.startsWith("verification.") && typeof value === "string" && value !== ""
+				? [[key.slice("verification.".length), value]]
+				: [],
+		),
+	)
+
 export const createBinding = async (
 	fields: Readonly<Record<string, FormDataEntryValue>>,
 	signal?: AbortSignal,
@@ -188,13 +197,7 @@ export const createBinding = async (
 	const verification: CustomWebhookVerification | undefined = custom
 		? {
 				kind: "hmac_header",
-				options: Object.fromEntries(
-					entries.flatMap(([key, value]) =>
-						key.startsWith("verification.") && typeof value === "string" && value !== ""
-							? [[key.slice("verification.".length), value]]
-							: [],
-					),
-				),
+				options: customWebhookOptions(fields),
 			}
 		: undefined
 	const response = await fetchInbound(bindingsPath, {
