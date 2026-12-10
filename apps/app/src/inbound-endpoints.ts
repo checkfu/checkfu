@@ -5,6 +5,8 @@ import type {
 	InboundBindingPage as BindingPageSchema,
 	InboundSetup as SetupSchema,
 } from "@checkfu/sdk/Schemas"
+import { CustomWebhookVerificationKind } from "@checkfu/sdk/InboundSources"
+import { Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
@@ -13,6 +15,14 @@ export type InboundBinding = typeof BindingSchema.Encoded
 type ListedBinding = typeof ListedSchema.Encoded
 type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
+
+export const isCustomWebhookVerification = Schema.is(CustomWebhookVerificationKind)
+
+export const verificationOf = ({
+	verification_kind,
+	verification_scheme,
+}: Pick<InboundBinding, "verification_kind" | "verification_scheme">) =>
+	verification_scheme ?? verification_kind
 
 const bindingsPath = "/v1/inbound_bindings"
 export const revealsSigningSecret = (
@@ -47,6 +57,7 @@ interface Wire {
 	readonly event?: unknown
 	readonly catalog_source?: unknown
 	readonly verification_kind?: unknown
+	readonly verification_scheme?: unknown
 	readonly source_account?: unknown
 	readonly needs_signing_secret?: unknown
 	readonly subscription?: unknown
@@ -79,7 +90,12 @@ const isBinding = (value: unknown): value is InboundBinding =>
 	(value.verification_kind === undefined ||
 		(value.type === "webhook" &&
 			value.catalog_source === undefined &&
-			value.verification_kind === "hmac_header")) &&
+			value.verification_kind === "hmac_header" &&
+			value.verification_scheme === undefined)) &&
+	(value.verification_scheme === undefined ||
+		(value.type === "webhook" &&
+			value.catalog_source === undefined &&
+			value.verification_scheme === "shared_token")) &&
 	(value.source_account === undefined || typeof value.source_account === "string") &&
 	(value.needs_signing_secret === undefined || typeof value.needs_signing_secret === "boolean") &&
 	(value.subscription === undefined ||
@@ -147,7 +163,7 @@ async function checked<A>(response: Response, check: (body: unknown) => body is 
 }
 
 interface CustomWebhookVerification {
-	readonly kind: "hmac_header"
+	readonly kind: typeof CustomWebhookVerificationKind.Type
 	readonly options: Readonly<Record<string, string>>
 }
 
@@ -184,8 +200,8 @@ export const createBinding = async (
 	fields: Readonly<Record<string, FormDataEntryValue>>,
 	signal?: AbortSignal,
 ): Promise<InboundBinding> => {
-	const custom = fields["type"] === "webhook" && fields["verification_kind"] === "hmac_header"
-	const { verification_kind: _, ...rest } = fields
+	const { verification_kind, ...rest } = fields
+	const custom = fields["type"] === "webhook" && isCustomWebhookVerification(verification_kind)
 	const entries = Object.entries(rest)
 	const bodyFields = custom
 		? Object.fromEntries(
@@ -196,7 +212,7 @@ export const createBinding = async (
 		: rest
 	const verification: CustomWebhookVerification | undefined = custom
 		? {
-				kind: "hmac_header",
+				kind: verification_kind,
 				options: customWebhookOptions(fields),
 			}
 		: undefined
@@ -229,11 +245,11 @@ export const createBinding = async (
 	if (
 		!isBinding(body) ||
 		body.catalog_source !== fields["catalog_source"] ||
-		body.verification_kind !== (custom ? "hmac_header" : undefined) ||
+		verificationOf(body) !== verification?.kind ||
 		(custom && body.event !== (fields["event"] || undefined)) ||
 		(body.catalog_source !== undefined &&
 			(body.event !== fields["event"] || body.source_account !== fields["source_account"])) ||
-		(revealsSigningSecret(body.type, body.catalog_source, body.verification_kind)
+		(revealsSigningSecret(body.type, body.catalog_source, verificationOf(body))
 			? !body.signing_secret
 			: body.signing_secret !== undefined)
 	) {

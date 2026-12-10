@@ -83,7 +83,11 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 								if (
 									payload.catalog_source !== undefined ||
 									payload.source_account !== undefined ||
-									customWebhook(payload.verification.options, payload.event) === null
+									customWebhook(
+										payload.verification.kind,
+										payload.verification.options,
+										payload.event,
+									) === null
 								) {
 									return yield* reject(400, "Enter valid private webhook verification options.")
 								}

@@ -28625,6 +28625,11 @@
 														"type": "string",
 														"enum": ["hmac_header"]
 													},
+													"verification_scheme": {
+														"type": "string",
+														"enum": ["shared_token"],
+														"description": "The selected scheme for a private webhook configured with a shared token."
+													},
 													"automation_id": {
 														"type": "string",
 														"minLength": 1,
@@ -29144,6 +29149,11 @@
 										"verification_kind": {
 											"type": "string",
 											"enum": ["hmac_header"]
+										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
 										},
 										"automation_id": {
 											"type": "string",
@@ -29733,7 +29743,7 @@
 												"properties": {
 													"kind": {
 														"type": "string",
-														"enum": ["hmac_header"]
+														"enum": ["hmac_header", "shared_token"]
 													},
 													"options": {
 														"type": "object",
@@ -29750,7 +29760,7 @@
 												},
 												"required": ["kind", "options"],
 												"additionalProperties": false,
-												"description": "HMAC header form options for a private webhook. Set its signing secret separately."
+												"description": "Verification form options for a private webhook. Set its secret separately."
 											},
 											"event": {
 												"type": "string",
@@ -30034,6 +30044,11 @@
 										"verification_kind": {
 											"type": "string",
 											"enum": ["hmac_header"]
+										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
 										},
 										"automation_id": {
 											"type": "string",
@@ -30549,6 +30564,11 @@
 										"verification_kind": {
 											"type": "string",
 											"enum": ["hmac_header"]
+										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
 										},
 										"automation_id": {
 											"type": "string",
@@ -32086,6 +32106,11 @@
 											"type": "string",
 											"enum": ["hmac_header"]
 										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
+										},
 										"automation_id": {
 											"type": "string",
 											"minLength": 1,
@@ -32716,6 +32741,11 @@
 										"verification_kind": {
 											"type": "string",
 											"enum": ["hmac_header"]
+										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
 										},
 										"automation_id": {
 											"type": "string",
@@ -33348,6 +33378,11 @@
 										"verification_kind": {
 											"type": "string",
 											"enum": ["hmac_header"]
+										},
+										"verification_scheme": {
+											"type": "string",
+											"enum": ["shared_token"],
+											"description": "The selected scheme for a private webhook configured with a shared token."
 										},
 										"automation_id": {
 											"type": "string",

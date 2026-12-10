@@ -2944,6 +2944,9 @@ export const InboundBinding = Schema.Struct({
 	type: InboundBindingType,
 	catalog_source: Schema.optionalKey(Schema.String),
 	verification_kind: Schema.optionalKey(Schema.Literal("hmac_header")),
+	verification_scheme: Schema.optionalKey(Schema.Literal("shared_token")).annotate({
+		description: "The selected scheme for a private webhook configured with a shared token.",
+	}),
 	automation_id: AutomationId,
 	path: Schema.String,
 	event: Schema.optionalKey(Schema.String),

@@ -17,6 +17,8 @@ export const InboundBindingType = Schema.Literals([
 	...EndpointWebhookSource.literals,
 ])
 
+export const CustomWebhookVerificationKind = Schema.Literals(["hmac_header", "shared_token"])
+
 export const GitHubWebhookEvents = [
 	"issues.opened",
 	"issues.closed",

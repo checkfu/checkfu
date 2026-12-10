@@ -1,5 +1,5 @@
 import { webhookSetup } from "@checkfu/integrations/webhook-setup"
-import { EndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { CustomWebhookVerificationKind, EndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -78,7 +78,7 @@ export const InboundSetup = Html.component({
 		provider: Schema.Literals(["webhook", "linear", "notion", ...EndpointWebhookSource.literals]),
 		catalogName: Schema.optionalKey(Schema.String),
 		catalogSource: Schema.optionalKey(Schema.String),
-		verification: Schema.optionalKey(Schema.Literal("hmac_header")),
+		verification: Schema.optionalKey(CustomWebhookVerificationKind),
 		needsSecret: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -127,10 +127,12 @@ export const InboundSetup = Html.component({
 			const failure = error === null ? null : Callout(h, "error", [error])
 			if (h.props.provider !== "notion") {
 				const source = h.props.catalogName ?? sources[h.props.provider]
+				const secretLabel =
+					h.props.verification === "shared_token" ? "shared token" : "signing secret"
 				return h.details.attrs({ open: h.props.needsSecret ? "" : undefined }).children(
 					h.summary
 						.attrs(sx(ui.body, styles.summary))
-						.children(h.props.needsSecret ? "Set signing secret" : "Replace signing secret"),
+						.children(h.props.needsSecret ? `Set ${secretLabel}` : `Replace ${secretLabel}`),
 					h.form
 						.key(String(form))
 						.attrs(sx(styles.form))
@@ -142,10 +144,10 @@ export const InboundSetup = Html.component({
 								h,
 								{
 									id: `${h.props.id}-signing-secret`,
-									label: `${source} signing secret`,
+									label: `${source} ${secretLabel}`,
 									description:
-										h.props.verification === "hmac_header"
-											? "Use the signing secret configured in the sender."
+										h.props.verification !== undefined
+											? `Use the ${secretLabel} configured in the sender.`
 											: `Enter the secret ${source} uses to sign deliveries to this endpoint.`,
 								},
 								(attrs) => [

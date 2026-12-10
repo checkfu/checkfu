@@ -953,6 +953,80 @@ it(
 			expect(yield* postCustom(signed, customSignature(signed, rotatedSecret))).toMatchObject({
 				status: 404,
 			})
+
+			const sharedToken = "fixture-private-webhook-token"
+			const tokenBinding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				{
+					type: "webhook",
+					automation_id: automation.id,
+					event: "task.changed",
+					verification: {
+						kind: "shared_token",
+						options: {
+							token_header: "X-Fixture-Token",
+							id_path: "delivery.id",
+							event_path: "delivery.event",
+						},
+					},
+				},
+				"custom-shared-token",
+			)
+			expect(tokenBinding).toMatchObject({
+				verification_scheme: "shared_token",
+				needs_signing_secret: true,
+			})
+			expect(tokenBinding).not.toHaveProperty("verification_kind")
+			const tokenPath = `/v1/inbound_bindings/${tokenBinding.id}`
+			const tokenHeaders = { "X-Fixture-Token": sharedToken }
+			const tokenBody = { delivery: { id: "token-delivery", event: "task.changed" } }
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			const savedToken = yield* request("PUT", tokenPath + "/signing_secret", {
+				signing_secret: sharedToken,
+			})
+			expect(savedToken).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(savedToken.body)).not.toContain(sharedToken)
+			expect(
+				yield* request("POST", tokenBinding.path, tokenBody, { "X-Fixture-Token": "wrong" }),
+			).toMatchObject({
+				status: 401,
+			})
+			expect(yield* request("POST", tokenBinding.path, {}, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			expect(
+				yield* request(
+					"POST",
+					tokenBinding.path,
+					{ delivery: { ...tokenBody.delivery, event: "task.removed" } },
+					tokenHeaders,
+				),
+			).toMatchObject({ status: 200, body: { status: "ignored" } })
+			const tokenRun = yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)
+			expect(tokenRun).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toEqual(tokenRun)
+			const replacementToken = "fixture-replacement-webhook-token"
+			expect(
+				yield* request("PUT", tokenPath + "/signing_secret", { signing_secret: replacementToken }),
+			).toMatchObject({ status: 200 })
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			const replacementHeaders = { "X-Fixture-Token": replacementToken }
+			expect(yield* request("POST", tokenBinding.path, tokenBody, replacementHeaders)).toEqual(
+				tokenRun,
+			)
+			expect(yield* request("DELETE", tokenPath)).toMatchObject({ status: 200 })
+			expect(
+				yield* request("POST", tokenBinding.path, tokenBody, replacementHeaders),
+			).toMatchObject({
+				status: 404,
+			})
 		})
 		try {
 			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
