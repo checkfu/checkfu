@@ -396,7 +396,7 @@ Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scri
 
 For keys that contain dots or other punctuation, the field picker uses JSON Pointer references. For example, `{{trigger#/body/@odata.nextLink}}` reads `@odata.nextLink` from a delivery body, and `{{nodes#/read/output/delivery.note}}` reads `delivery.note` from the `read` step output. Escape a slash in a key as `~1` and a tilde as `~0`. Use URI percent escapes such as `%20` for a space. A value that consists of one reference keeps its JSON type. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901.html)
 
-Expand an inline path under the parallel step to see its trace. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
+Expand an inline path under the parallel step to see its trace. In the workflow editor, **Load earlier step output** shows the branch path and fork visit so you can select the output from a specific pass through a repeat. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
 Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 

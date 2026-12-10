@@ -39,7 +39,8 @@ const OutputPosition = {
 	step: Schema.Finite,
 	branch_id: Schema.optionalKey(Schema.String),
 }
-const RecordedOutput = Schema.Struct({ ...OutputPosition, visit: Schema.Finite })
+const RecordedOutput = Schema.Struct({ ...OutputPosition, label: Schema.String })
+const visitLabel = (name: string, visit = 1) => (visit === 1 ? name : `${name} · visit ${visit}`)
 const OutputRequest = { run: Schema.String, ...OutputPosition }
 const outputKey = ({ branch_id, step }: typeof RecordedOutput.Type) =>
 	branch_id === undefined ? String(step) : `${branch_id}/${step}`
@@ -61,7 +62,11 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 				const client = scopedAutomationClient(await readAutomationScope(signal))
 				const path = { automation_run_id: run }
 				const root = await client("automationRuns.retrieve", { path, signal })
-				const traces: Array<{ steps: typeof root.steps; branch_id?: string }> = [root]
+				const traces: Array<{
+					steps: typeof root.steps
+					branch_id?: string
+					branchPath: string
+				}> = [{ steps: root.steps, branchPath: "" }]
 				const missing = new Set(previous)
 				for (const step of root.steps ?? []) {
 					missing.delete(step.node)
@@ -89,13 +94,14 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 				const wanted = new Set(sources.map(({ fork, name }) => `${fork}/${name}`))
 				const seen = new Set<string>()
 				const outputs: Array<typeof RecordedOutput.Type> = []
-				for (const { steps, branch_id } of traces) {
+				for (const { steps, branch_id, branchPath } of traces) {
 					for (const [index, step] of (steps ?? []).entries()) {
 						if (step.output !== undefined || step.stored_output !== undefined) {
+							const label = visitLabel(step.node, step.visit)
 							outputs.push({
 								node: step.node,
 								step: index + 1,
-								visit: step.visit ?? 1,
+								label: branchPath === "" ? label : `${label} (${branchPath})`,
 								...(branch_id === undefined ? {} : { branch_id }),
 							})
 						}
@@ -108,7 +114,11 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 									signal,
 								})
 								if (branch_steps !== undefined) {
-									traces.push(branch_steps)
+									const branch = visitLabel(`${step.node} / ${name}`, step.visit)
+									traces.push({
+										...branch_steps,
+										branchPath: branchPath === "" ? branch : `${branchPath} › ${branch}`,
+									})
 								}
 							}
 						}
@@ -279,18 +289,15 @@ export const WorkflowSamplePin = Html.component({
 										if (output === undefined) {
 											return undefined
 										}
-										const { visit: _visit, ...position } = output
+										const { label: _label, ...position } = output
 										return Message.ReadOutput({ run, ...position })
 									})
 									.children(
 										h.option.attr("value", "").children("Select a step"),
 										outputs.map((output) => {
 											const key = outputKey(output)
-											const { node, visit } = output
-											return h.option
-												.key(key)
-												.attr("value", key)
-												.children(visit === 1 ? node : `${node} · visit ${visit}`)
+											const { label } = output
+											return h.option.key(key).attr("value", key).children(label)
 										}),
 									),
 							],
