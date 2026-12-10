@@ -8,6 +8,7 @@ import { AgentId } from "../src/Agent/Agent.id.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { CreateAgent } from "../src/Agent/CreateAgent.command.ts"
 import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
+import { BudgetId } from "../src/Budgets/Budget.id.ts"
 import { Environment } from "../src/Environment/Environment.aggregate.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { CreateEnvironment } from "../src/Environment/CreateEnvironment.command.ts"
@@ -53,7 +54,7 @@ it("leaves the budget protocol absent on retained v0.0.3 events and snapshots", 
 		_tag: "model_request.settled",
 		...usage,
 	})
-	expect(event.budget_accounting).toBeUndefined()
+	expect(event.budget_targets).toBeUndefined()
 	const snapshot = Schema.decodeUnknownSync(ModelRequestState)({
 		...usage,
 		status: "settled",
@@ -66,7 +67,7 @@ it("leaves the budget protocol absent on retained v0.0.3 events and snapshots", 
 		model: "model",
 		pricing_json: "{}",
 	})
-	expect(snapshot.budget_accounting).toBeUndefined()
+	expect(snapshot.budget_targets).toBeUndefined()
 })
 
 // Use the production admissions and accounting writers. The turn harness is
@@ -196,6 +197,7 @@ it.effect(
 				session_id: owner,
 				request_id: first.request_id,
 				usage_known: true,
+				budget_targets: [BudgetId.make("budget_at_settlement")],
 				cost: { type: "provider_reported", micro_usd: 42 },
 				...emptyTokenCounts,
 				input_tokens: 100,
@@ -226,12 +228,13 @@ it.effect(
 			yield* settle.send(
 				new SettleModelUsage({
 					...recordedInput,
+					budget_targets: [BudgetId.make("budget_created_later")],
 					cost: { type: "provider_reported", micro_usd: 999 },
 				}),
 			)
 			expect(yield* requests.get(first.request_id)).toMatchObject({
 				cost_micro_usd: 42,
-				budget_accounting: "request-keyed",
+				budget_targets: ["budget_at_settlement"],
 			})
 			expect(yield* usage.get(owner)).toMatchObject({
 				requests_started: 2,
@@ -256,7 +259,7 @@ it.effect(
 			}
 			expect(yield* requests.get(first.request_id)).toMatchObject({
 				cost_micro_usd: 42,
-				budget_accounting: "request-keyed",
+				budget_targets: ["budget_at_settlement"],
 			})
 			expect((yield* usage.get(owner)).known_cost_micro_usd).toBe(42 + 246)
 			const unreported = new BeginModelUsage({ ...initial, request_id: "request_unreported" })

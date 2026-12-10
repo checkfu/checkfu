@@ -5,7 +5,6 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
-import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import {
 	RecordBudgetSpend,
 	WorkspaceBudget,
@@ -29,7 +28,7 @@ import { serveContent } from "../src/Content/ContentHandler.ts"
 import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
-	budgetPeriodKey,
+	getSettlementBudgetTargets,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "../src/Usage/UsageStore.ts"
@@ -202,10 +201,12 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					})
 					const settledSpend = {
 						requestId: "mreq_1",
-						budgetAccounting: "request-keyed" as const,
+						budgetTargets: yield* getSettlementBudgetTargets({
+							workspaceId: wsA,
+							agentId: agentAId,
+							sessionId: sessAId,
+						}),
 						workspaceId: wsA,
-						agentId: agentAId,
-						sessionId: sessAId,
 						totalTokens: 150,
 						costMicroUsd: 1200,
 						nowMs,
@@ -227,8 +228,6 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						body: { spent_units: 1200 },
 					})
 
-					// A retry must not debit a budget that did not exist at settlement.
-					yield* Effect.sleep(20)
 					const laterBudget = yield* call(
 						"POST",
 						"/v1/budgets",
@@ -253,31 +252,63 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						body: { spent_units: 0 },
 					})
 
+					const betaBudgetHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const betaBudget = yield* call(
+						"POST",
+						"/v1/budgets",
+						{
+							name: "Paused during settlement",
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "monthly",
+							soft_limit: 500,
+							hard_limit: 1000,
+							action: "block",
+						},
+						betaBudgetHeaders,
+					)
+					expect(betaBudget.status).toBe(201)
+					const betaBudgetId = (betaBudget.body as { readonly id: string }).id
+					const betaBudgetPath = `/v1/budgets/${betaBudgetId}`
+					expect(
+						(yield* call("POST", betaBudgetPath + "/pause", undefined, betaBudgetHeaders)).status,
+					).toBe(200)
+					const whilePaused = {
+						...settledSpend,
+						workspaceId: wsB,
+						budgetTargets: yield* getSettlementBudgetTargets({
+							workspaceId: wsB,
+							agentId: agentAId,
+							sessionId: sessAId,
+						}),
+						requestId: "mreq_settled_while_paused",
+						nowMs: yield* Clock.currentTimeMillis,
+					}
+					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+					expect(
+						(yield* call("POST", betaBudgetPath + "/resume", undefined, betaBudgetHeaders)).status,
+					).toBe(200)
+					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+
 					const previousMonth = DateTime.makeUnsafe(nowMs).pipe(
 						DateTime.startOf("month"),
 						DateTime.subtract({ months: 1 }),
 						DateTime.toEpochMillis,
 					)
 					yield* recordSpendAgainstWorkspaceBudgets({
+						...settledSpend,
 						requestId: "mreq_prior_period",
-						budgetAccounting: "request-keyed",
-						workspaceId: wsA,
-						agentId: agentAId,
-						sessionId: sessAId,
-						totalTokens: 150,
 						costMicroUsd: 900,
 						nowMs: previousMonth,
 					})
-					const budgets = yield* WorkspaceBudget
-					yield* budgets.send(
-						new RecordBudgetSpend({
-							budget_id: BudgetId.make(budgetId),
-							workspace_id: wsA,
-							period_key: budgetPeriodKey("monthly", previousMonth),
-							delta_units: 900,
-						}),
-						{ commandId: "late-budget-write-after-period-change" },
-					)
 					const budgetAfterLateSettlement = yield* call(
 						"GET",
 						`/v1/budgets/${budgetId}`,
@@ -290,7 +321,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					yield* recordSpendAgainstWorkspaceBudgets({
 						...settledSpend,
 						requestId: "mreq_unkeyed_before_upgrade",
-						budgetAccounting: undefined,
+						budgetTargets: undefined,
 					})
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),

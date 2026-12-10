@@ -1,7 +1,7 @@
 {
 	"version": 2,
-	"label": "2026-12-10T11-07-51Z",
-	"cut_at": "2026-12-10T11:07:51.989Z",
+	"label": "2026-12-10T11-30-31Z",
+	"cut_at": "2026-12-10T11:30:31.395Z",
 	"schemas": {
 		"api-call:Api.artifactData/args": "fc360baef65ecedb9e0ad0a988138262b43a0ba95f10416bded07ae4b540cc72",
 		"api-call:Api.artifactData/error": "dea19cb7c26cdf15f483e9ac4a9021a7b30c42dadc6a6ac12edb9ca2592b99fd",
@@ -348,7 +348,7 @@
 		"event:Checkfu.MemoryStore/memory_store.memory_removed": "5c18978618487138ff76f31acca7d61c44676704a28dfc77f1ce289e7d7538cb",
 		"event:Checkfu.MemoryStore/memory_store.updated": "3683c460327aaf00ee021204f8a1da2ef62a890c4e08452f4848eab1a239a06b",
 		"event:Checkfu.ModelRequest/model_request.admission_closed": "ce5aed130874f686be801e4d004e7cc9e289c0498172fd70cd1c384c6a5bd828",
-		"event:Checkfu.ModelRequest/model_request.settled": "16e4c1efdede3ac5713b25a21b74bcc4814cf25ab5c95d2f9542cd08682cc184",
+		"event:Checkfu.ModelRequest/model_request.settled": "dc0764138f0b0703075ac0d9c81040f591cc0c981ec5b3a5da87cfb0b181efef",
 		"event:Checkfu.ModelRequest/model_request.started": "efd2ac1cd440a96c5dc662cfb700f26a6efbaed283071f698a32b62f27f4eed0",
 		"event:Checkfu.Session/agent.custom_tool_use": "78224fcd1a25b4a7070eabf4b13f6dce9aaa6bcf04c8787f3a6eb92f45e5d86b",
 		"event:Checkfu.Session/agent.mcp_tool_result": "fabbc6268cfaeebdeade4364197185d7e7c536e01f3d9188beeb741a0c433177",
@@ -704,7 +704,7 @@
 		"state:Checkfu.File": "a6d9a412861d26024be770f3272f80268da4ce23d62eb915113f62e161b0234f",
 		"state:Checkfu.Memory": "85d508754c693ca6eb72a908516a6a774ed0a7a8a6ed099aa1da7772bc83dc88",
 		"state:Checkfu.MemoryStore": "b1855c0467536abcb5841fd7323a6e10d20d98e0f988ca01cf715a5327f54533",
-		"state:Checkfu.ModelRequest": "49ab18a1a9dc491f35a68209cfe064b27c610690ce2af01f60021e48723fd960",
+		"state:Checkfu.ModelRequest": "c0df319316f1ad6606343a2023c4b1f952aad4e0dddb8589aa98d06635b3e421",
 		"state:Checkfu.Session": "9f592981f2310372919417b4147574ea546ca91a1722cd43e2b861c08a463f39",
 		"state:Checkfu.SessionAutomationSlots": "9b44b426304fd91867f3bde86852e779b7d3b26233c533a60dd5ab5e38bd8fd0",
 		"state:Checkfu.SessionOutputs": "2192b2a31a271a434f8f36c59221bdbee755e289d3a0f72118d624813f158c83",

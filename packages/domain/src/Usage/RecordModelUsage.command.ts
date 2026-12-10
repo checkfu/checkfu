@@ -10,6 +10,7 @@ import { SessionNotRunning } from "../Session/SessionNotRunning.rejection.ts"
 import { SessionAwaitingAction } from "../Session/SessionAwaitingAction.rejection.ts"
 import { StaleTurn } from "../Session/StaleTurn.rejection.ts"
 import {
+	BudgetSettlementTargets,
 	ModelRequestAdmissionClosed,
 	ModelRequestSettled,
 	ModelRequestStarted,
@@ -78,7 +79,7 @@ export class BeginModelUsage extends Domain.Command("BeginModelUsage", {
 }) {}
 
 export class SettleModelUsage extends Domain.Command("SettleModelUsage", {
-	input: settleModelUsageInput,
+	input: { ...settleModelUsageInput, budget_targets: Schema.optionalKey(BudgetSettlementTargets) },
 	events: [ModelRequestAdmissionClosed, ModelRequestSettled, UsageSettlementCounted],
 	rejects: [ModelUsageConflict, ModelUsageCapacityReached],
 }) {}

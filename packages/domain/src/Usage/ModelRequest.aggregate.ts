@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
+import { BudgetId } from "../Budgets/Budget.id.ts"
 import { SessionId } from "../Session/Session.id.ts"
 import {
 	MicroUsd,
@@ -26,9 +27,14 @@ export class ModelRequestAdmissionClosed extends Domain.Event("model_request.adm
 	session_id: SessionId,
 }) {}
 
+export const MAX_SETTLEMENT_BUDGETS = 100
+export const BudgetSettlementTargets = Schema.Array(BudgetId).check(
+	Schema.isMaxLength(MAX_SETTLEMENT_BUDGETS),
+)
+
 export class ModelRequestSettled extends Domain.Event("model_request.settled", {
 	usage_known: Schema.Boolean,
-	budget_accounting: Schema.optionalKey(Schema.Literal("request-keyed")),
+	budget_targets: Schema.optionalKey(BudgetSettlementTargets),
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
 	cost_source: Schema.Literals([
@@ -48,7 +54,7 @@ export const ModelRequestState = Schema.Struct({
 	model: Schema.String,
 	pricing_json: Schema.String,
 	usage_known: Schema.Boolean,
-	budget_accounting: Schema.optionalKey(Schema.Literal("request-keyed")),
+	budget_targets: Schema.optionalKey(BudgetSettlementTargets),
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
 	cost_source: Schema.Literals([
@@ -169,9 +175,7 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 						...state,
 						status: "settled" as const,
 						usage_known: event.usage_known,
-						...(event.budget_accounting === undefined
-							? {}
-							: { budget_accounting: event.budget_accounting }),
+						...(event.budget_targets === undefined ? {} : { budget_targets: event.budget_targets }),
 						input_tokens: event.input_tokens,
 						output_tokens: event.output_tokens,
 						cache_read_input_tokens: event.cache_read_input_tokens,
