@@ -333,11 +333,13 @@ it.skipIf(!required && !chrome)(
 	},
 )
 
-it.skipIf(!required && !chrome)(
-	"maps samples with saved MCP fields without listing the tool again",
+it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
+	"maps samples with saved MCP fields using a %s connection",
 	{ timeout: 120_000, tags: ["acceptance"] },
-	async () => {
+	async (source) => {
 		assert.ok(chrome)
+		const named = source === "named"
+		const lists: Array<{ server_url: string }> = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { apiFetch } = yield* makeTestServer
@@ -360,73 +362,161 @@ it.skipIf(!required && !chrome)(
 								token: Redacted.make("order-tool-test-token"),
 							},
 						})
+						const wrong = await client.vaults.credentials.create(vault.id, {
+							display_name: "Unrelated account",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: ["https://other.example.com/mcp"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: Redacted.make("other-tool-test-token"),
+							},
+						})
+						const server = named ? "connection:orders" : url
 						const argumentFields = { text: ["string"], count: ["integer"] } as const
 						const automation = await client.automations.create({
 							name: "Map order fields",
 							start: "echo",
+							...(named ? { connections: { orders: url } } : {}),
 							nodes: {
 								echo: {
 									type: "tool",
-									target: { type: "mcp", url, name: "echo" },
+									target: { type: "mcp", url: server, name: "echo" },
 									vault_id: vault.id,
 									credential_id: credential.id,
 									argument_fields: argumentFields,
 									arguments: {},
-									then: { out: "done", error: null },
+									then: { out: named ? "script" : "done", error: null },
 								},
+								...(named
+									? {
+											script: {
+												type: "code" as const,
+												script: "return {}",
+												tools: {
+													lookup: {
+														target: { type: "mcp" as const, url: server, name: "echo" },
+														vault_id: vault.id,
+														credential_id: credential.id,
+													},
+												},
+												then: { out: "done", error: null },
+											},
+										}
+									: {}),
 								done: { type: "end" },
 							},
 						})
-						await withDashboard(apiFetch, (origin) =>
-							withChrome(chrome, async (browser) => {
-								const { click, choose, fill, text } = connectionControls(browser)
-								await browser.send("Page.navigate", {
-									url: `${origin}/automations/${automation.id}`,
-								})
-								await enterDashboardKey(browser, IN_PROCESS_KEY)
-								await click("Sign in")
-								await click("Edit workflow")
-								await fill("#workflow-sample", '{"text":"A-19","count":19,"fraction":1.5}')
-								await choose("workflow-echo-map-text", "trigger.body.text")
-								await choose("workflow-echo-map-count", "trigger.body.count")
-								expect(
-									await browser.evaluate<boolean>(
-										`document.querySelector('#workflow-echo-map-count option[value="trigger.body.fraction"]') === null`,
-									),
-								).toBe(true)
-								await fill("#workflow-sample", '{"text":"A-19","count":1.5}')
-								await click("Preview selected step")
-								await text('The saved MCP field "count" expects integer.')
-								await fill("#workflow-sample", '{"text":"A-19","count":19}')
-								await click("Preview selected step")
-								await text("Would call MCP tool")
-								await until(
-									() =>
-										browser.evaluate<boolean>(
-											`!document.body.innerText.includes('expects integer.')`,
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, IN_PROCESS_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									const options = () =>
+										browser.evaluate<Array<string>>(
+											`Array.from(document.querySelectorAll('#workflow-echo-credential option:not([disabled])'), option => option.value)`,
+										)
+									expect(
+										await until(async () => {
+											const ids = await options()
+											return ids.includes(credential.id) ? ids : undefined
+										}, "credentials matching the resolved MCP URL"),
+									).toEqual([credential.id])
+									expect(await options()).not.toContain(wrong.id)
+									await fill("#workflow-sample", '{"text":"A-19","count":19,"fraction":1.5}')
+									await choose("workflow-echo-map-text", "trigger.body.text")
+									await choose("workflow-echo-map-count", "trigger.body.count")
+									expect(
+										await browser.evaluate<boolean>(
+											`document.querySelector('#workflow-echo-map-count option[value="trigger.body.fraction"]') === null`,
 										),
-									"clearing the invalid sample error",
-								)
-								await click("Save workflow")
-								await expect
-									.poll(() => client.automations.retrieve(automation.id))
-									.toMatchObject({
-										nodes: {
-											echo: {
-												argument_fields: argumentFields,
-												arguments: {
-													text: "{{trigger.body.text}}",
-													count: "{{trigger.body.count}}",
+									).toBe(true)
+									await fill("#workflow-sample", '{"text":"A-19","count":1.5}')
+									await click("Preview selected step")
+									await text('The saved MCP field "count" expects integer.')
+									await fill("#workflow-sample", '{"text":"A-19","count":19}')
+									await click("Preview selected step")
+									await text("Would call MCP tool")
+									await until(
+										() =>
+											browser.evaluate<boolean>(
+												`!document.body.innerText.includes('expects integer.')`,
+											),
+										"clearing the invalid sample error",
+									)
+									await click("Save workflow")
+									await expect
+										.poll(() => client.automations.retrieve(automation.id))
+										.toMatchObject({
+											nodes: {
+												echo: {
+													target: { type: "mcp", url: server, name: "echo" },
+													argument_fields: argumentFields,
+													arguments: {
+														text: "{{trigger.body.text}}",
+														count: "{{trigger.body.count}}",
+													},
 												},
 											},
-										},
-									})
-								expect(
-									await browser.evaluate<number>(
-										`performance.getEntriesByName(new URL('/connections/tools', location.origin).href).length`,
-									),
-								).toBe(0)
-							}),
+										})
+									expect(
+										await browser.evaluate<number>(
+											`performance.getEntriesByName(new URL('/connections/tools', location.origin).href).length`,
+										),
+									).toBe(0)
+									if (named) {
+										await click("Edit workflow")
+										await click("List tools")
+										await text("Find an order")
+										const expected = {
+											server_url: url,
+											vault_id: vault.id,
+											credential_id: credential.id,
+										}
+										expect(lists).toEqual([expected])
+										await until(
+											() =>
+												browser.evaluate<boolean>(`(() => {
+												const node = document.querySelector('button[title="script"][aria-pressed]');
+												if (!node) return false;
+												node.click();
+												return true;
+											})()`),
+											"the script step using the same connection",
+										)
+										await click("Edit lookup")
+										await until(
+											() =>
+												browser.evaluate<boolean>(
+													`Array.from(document.querySelectorAll('#workflow-script-script-tool-credential option:not([disabled])')).some(option => option.value === ${JSON.stringify(credential.id)})`,
+												),
+											"a matching credential for the declared script tool",
+										)
+										await click("List tools")
+										await text("Find an order")
+										expect(lists).toEqual([expected, expected])
+										await fill("#workflow-script-script-tool-url", "connection:missing")
+										await text("Choose an existing named connection.")
+										expect(lists).toHaveLength(2)
+									}
+								}),
+							IN_PROCESS_KEY,
+							undefined,
+							undefined,
+							{
+								async previewMcpTools(request) {
+									lists.push(request)
+									return {
+										status: "listed",
+										tools: [{ name: "find_order", description: "Find an order" }],
+									}
+								},
+							},
 						)
 						expect((await client.automations.runs.list(automation.id)).data).toEqual([])
 					} finally {

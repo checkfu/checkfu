@@ -1,4 +1,6 @@
+import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { AutomationToolNode, OpenApiOperation, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -303,11 +305,18 @@ export function workflowOpenApiFields<M>(
 	edit: (draft: OpenApiDraft) => M,
 	showArguments = true,
 	samples?: ReadonlyArray<WorkflowSampleField>,
+	connections?: AutomationGraph["connections"],
 ) {
 	const { target, credential } = draft
 	const args = readArguments(draft.arguments)
 	const badArguments = args._tag === "None"
-	const badUrl = target !== null && !validUrl(target.url)
+	const destination = target === null ? undefined : resolveWorkflowToolUrl(target.url, connections)
+	const urlError =
+		target === null || (destination !== undefined && validUrl(target.url))
+			? undefined
+			: destination === undefined
+				? "Choose an existing named connection."
+				: "Enter a public HTTPS URL or a named connection."
 	return [
 		WorkflowOpenApiPicker(h, {
 			key: field,
@@ -330,10 +339,10 @@ export function workflowOpenApiFields<M>(
 						label: "OpenAPI server URL",
 						description:
 							"Use the operation's HTTPS URL or a named connection such as connection:tracker.",
-						...(badUrl ? { error: "Enter a public HTTPS URL or a named connection." } : {}),
+						...(urlError === undefined ? {} : { error: urlError }),
 					},
 					(attrs) => [
-						Input(h, { invalid: badUrl })
+						Input(h, { invalid: urlError !== undefined })
 							.attrs({ ...attrs, spellcheck: "false" })
 							.disabled(busy)
 							.value(target.url)
@@ -348,9 +357,10 @@ export function workflowOpenApiFields<M>(
 					key: field,
 					props: {
 						field,
-						url: target.url.startsWith("connection:")
-							? ""
-							: target.url.replace(/\/+$/u, "") + target.operation.path,
+						url:
+							destination === undefined
+								? ""
+								: destination.replace(/\/+$/u, "") + target.operation.path,
 						parameterized: target.operation.parameters.some(
 							({ in: location }) => location !== "header",
 						),

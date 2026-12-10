@@ -1358,6 +1358,7 @@ function scriptFields(
 	invalidSource: string | undefined,
 	busy: boolean,
 	guardFields: ReturnType<typeof actionGuardFields<Message>>,
+	connections: Graph["connections"],
 ) {
 	const error =
 		invalidSource === undefined
@@ -1378,6 +1379,7 @@ function scriptFields(
 			props: {
 				field: `workflow-${id}-script-tool`,
 				busy,
+				...(connections === undefined ? {} : { connections }),
 				...(node.tools === undefined ? {} : { tools: node.tools }),
 				...(node.max_calls === undefined ? {} : { max_calls: node.max_calls }),
 			},
@@ -2808,6 +2810,7 @@ const AutomationWorkflow = Html.component({
 							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "mcp", value } }),
 							true,
 							availableFields(),
+							graph.connections,
 						)
 					case "openapi":
 						return workflowOpenApiFields(
@@ -2819,6 +2822,7 @@ const AutomationWorkflow = Html.component({
 								Message.ConfiguredStepDraftEdited({ id, draft: { kind: "openapi", value } }),
 							true,
 							availableFields(),
+							graph.connections,
 						)
 					case "run":
 						return workflowChildFields(h, field, h.props.id, draft.value, model.busy, (value) =>
@@ -2859,6 +2863,7 @@ const AutomationWorkflow = Html.component({
 							model.busy,
 							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "each", value } }),
 							{ lists, fields: [...itemFields, { path: "trigger.index", value: 0 }, ...fields] },
+							graph.connections,
 						)
 					}
 					case "transform": {
@@ -3110,6 +3115,7 @@ const AutomationWorkflow = Html.component({
 						model.invalidScripts[id],
 						model.busy,
 						editGuard(id, node),
+						graph.connections,
 					)
 				}
 				if (node.type === "http") {

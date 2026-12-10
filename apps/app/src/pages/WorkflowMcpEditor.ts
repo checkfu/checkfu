@@ -1,4 +1,6 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
+import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
+import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import {
 	AutomationArgumentType,
 	AutomationToolNode,
@@ -139,11 +141,18 @@ export function workflowMcpFields<M>(
 	update: (draft: McpDraft) => M,
 	showArguments = true,
 	samples: ReadonlyArray<WorkflowSampleField> = [],
+	connections?: AutomationGraph["connections"],
 ) {
 	const endpoint = draft.url.trim()
+	const destination = resolveWorkflowToolUrl(endpoint, connections)
 	const credential = draft.credential
-	const canList = publicUrl(endpoint) && credential !== null && !busy
-	const urlError = endpoint !== "" && !validUrl(endpoint)
+	const canList = publicUrl(destination) && credential !== null && !busy
+	const urlError =
+		destination === undefined
+			? "Choose an existing named connection."
+			: endpoint !== "" && !validUrl(endpoint)
+				? "Enter a public HTTPS URL or a named connection."
+				: undefined
 	const args = readArguments(draft.arguments)
 	const argsError = args._tag === "None"
 	const { argumentFields: _argumentFields, ...withoutFields } = draft
@@ -152,9 +161,9 @@ export function workflowMcpFields<M>(
 			key: field,
 			props: {
 				field,
-				url: endpoint.startsWith("connection:") ? "" : draft.url,
+				url: destination ?? "",
 				busy,
-				fillExactUrl: true,
+				fillExactUrl: endpoint === "",
 				...(credential === null ? {} : { credential }),
 			},
 			onEmit: {
@@ -177,10 +186,10 @@ export function workflowMcpFields<M>(
 				id: `${field}-url`,
 				label: "MCP server URL",
 				description: "Enter an HTTPS URL or a named connection such as connection:tracker.",
-				...(urlError ? { error: "Enter a public HTTPS URL or a named connection." } : {}),
+				...(urlError === undefined ? {} : { error: urlError }),
 			},
 			(attrs) => [
-				Input(h, { invalid: urlError })
+				Input(h, { invalid: urlError !== undefined })
 					.attrs({ ...attrs, inputmode: "url", autocapitalize: "off", spellcheck: "false" })
 					.value(draft.url)
 					.disabled(busy)
@@ -195,11 +204,11 @@ export function workflowMcpFields<M>(
 		),
 		canList &&
 			ConnectionCheck(h, {
-				key: `${field}:${endpoint}:${credential.vault_id}:${credential.credential_id}`,
+				key: `${field}:${destination}:${credential.vault_id}:${credential.credential_id}`,
 				props: {
 					id: `${field}-tools`,
 					label: "List tools using the selected credential.",
-					connection: { ...credential, server_url: endpoint },
+					connection: { ...credential, server_url: destination },
 					reconnectHref: vaultCredentialPath(credential.vault_id, credential.credential_id),
 					chooseTool: true,
 					mapArguments: showArguments,
