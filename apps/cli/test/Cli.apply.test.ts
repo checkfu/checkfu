@@ -200,7 +200,7 @@ describe("YAML projects", () => {
 		)
 	})
 
-	it("applies every published automation recipe and runs the model-free sync without replaying its tool calls", async () => {
+	it("applies every published Automation recipe and executes the model-free transforms, join, and Sync", async () => {
 		const guide = await readFile(
 			new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),
 			"utf8",
@@ -314,53 +314,77 @@ describe("YAML projects", () => {
 						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
 						expect({ start, nodes }).toEqual({ start: document?.start, nodes: document?.nodes })
 					}
-					const sync = saved.find(
-						({ file }) => documents.get(file)?.name === "Sync a changelog without AI",
-					)
-					expect(sync?.id).toBeDefined()
-					const runSync = cli
-						.run([
-							"automations",
-							"run-with-input",
-							"--automation-id",
-							sync?.id ?? "",
-							"--idempotency-key",
-							"sync-from-yaml",
-							"--input",
-							JSON.stringify({
-								items: [
-									{ title: "Add filters", summary: "The list supports filtering." },
-									{ title: "Fix uploads", summary: "File writes are faster." },
-								],
-							}),
-						])
-						.pipe(
-							Effect.map((result) => {
-								expect(result.exitCode, result.stderr).toBe(0)
-								return Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunQueued))(
-									JSON.parse(result.stdout),
-								)
-							}),
-						)
-					const started = yield* runSync
-					const repeated = yield* runSync
-					expect(repeated.id).toBe(started.id)
+					const fireRecipe = (name: string, input: Schema.JsonObject, key: string) => {
+						const recipe = saved.find(({ file }) => documents.get(file)?.name === name)
+						expect(recipe?.id).toBeDefined()
+						return cli
+							.run([
+								"automations",
+								"run-with-input",
+								"--automation-id",
+								recipe?.id ?? "",
+								"--idempotency-key",
+								key,
+								"--input",
+								JSON.stringify(input),
+							])
+							.pipe(
+								Effect.map((result) => {
+									expect(result.exitCode, result.stderr).toBe(0)
+									return result.stdout
+								}),
+								Effect.flatMap(
+									Schema.decodeUnknownEffect(
+										Schema.fromJsonString(Schema.toCodecJson(AutomationRunQueued)),
+									),
+								),
+							)
+					}
 
-					const run = yield* cli
-						.run(["automation-runs", "retrieve", "--automation-run-id", started.id])
-						.pipe(
-							Effect.map((result) => {
-								expect(result.exitCode, result.stderr).toBe(0)
-								return Schema.decodeUnknownSync(Schema.toCodecJson(AutomationRunResource))(
-									JSON.parse(result.stdout),
-								)
-							}),
-							Effect.repeat({
-								schedule: Schedule.spaced("20 millis"),
-								times: 150,
-								until: ({ status }) => status !== "queued" && status !== "running",
-							}),
-						)
+					const readRun = (id: string, branchId?: string) =>
+						cli
+							.run([
+								"automation-runs",
+								"retrieve",
+								"--automation-run-id",
+								id,
+								...(branchId === undefined ? [] : ["--branch-id", branchId]),
+							])
+							.pipe(
+								Effect.map((result) => {
+									expect(result.exitCode, result.stderr).toBe(0)
+									return result.stdout
+								}),
+								Effect.flatMap(
+									Schema.decodeUnknownEffect(
+										Schema.fromJsonString(Schema.toCodecJson(AutomationRunResource)),
+									),
+								),
+								Effect.repeat({
+									schedule: Schedule.spaced("20 millis"),
+									times: 150,
+									until: ({ status }) => status !== "queued" && status !== "running",
+								}),
+							)
+					const noModelCalls = (run: typeof AutomationRunResource.Type) => {
+						expect(run).toMatchObject({ status: "succeeded", session_id: null })
+						expect(run.steps?.every(({ input_tokens }) => input_tokens === undefined)).toBe(true)
+					}
+
+					const runSync = fireRecipe(
+						"Sync a changelog without AI",
+						{
+							items: [
+								{ title: "Add filters", summary: "The list supports filtering." },
+								{ title: "Fix uploads", summary: "File writes are faster." },
+							],
+						},
+						"sync-from-yaml",
+					)
+					const started = yield* runSync
+					expect((yield* runSync).id).toBe(started.id)
+					const run = yield* readRun(started.id)
+					noModelCalls(run)
 					expect(run).toMatchObject({
 						status: "succeeded",
 						session_id: null,
@@ -370,7 +394,6 @@ describe("YAML projects", () => {
 							{ node: "done", type: "end" },
 						],
 					})
-					expect(run.steps?.every(({ input_tokens }) => input_tokens === undefined)).toBe(true)
 					expect((yield* runSync).id).toBe(started.id)
 					expect(toolCalls).toHaveLength(2)
 					expect(toolCalls).toEqual(
@@ -379,6 +402,69 @@ describe("YAML projects", () => {
 							{ title: "Fix uploads", body: "File writes are faster." },
 						]),
 					)
+
+					const selected = yield* fireRecipe(
+						"Select and map ready entries",
+						{
+							entries: [
+								{ id: 7, ready: true, labels: ["billing"], notes: "Discard this field" },
+								{ id: 3, ready: false, labels: ["draft"] },
+								{ id: 1, ready: true, labels: [] },
+							],
+						},
+						"transform-from-yaml",
+					)
+					const transformed = yield* readRun(selected.id)
+					noModelCalls(transformed)
+					const mapped = [
+						{ id: 7, labels: ["billing"] },
+						{ id: 1, labels: [] },
+					]
+					expect(transformed).toMatchObject({
+						result: JSON.stringify(mapped),
+						steps: [
+							{ node: "select", type: "transform", exit: "out" },
+							{ node: "map", type: "transform", exit: "out", output: mapped },
+							{ node: "done", type: "end" },
+						],
+					})
+
+					const runJoin = fireRecipe(
+						"Combine inventory and shipping checks",
+						{ stock_status: "In stock", shipping_status: "Ships today" },
+						"join-from-yaml",
+					)
+					const branched = yield* runJoin
+					const joined = yield* readRun(branched.id)
+					noModelCalls(joined)
+					expect(joined).toMatchObject({
+						result: "In stock and Ships today",
+						steps: [
+							{
+								node: "checks",
+								type: "parallel",
+								exit: "out",
+								branch_exits: { inventory: "out", shipping: "out" },
+								output: {
+									inventory: { status: "succeeded", result: "In stock" },
+									shipping: { status: "succeeded", result: "Ships today" },
+								},
+							},
+							{ node: "report", type: "end" },
+						],
+					})
+					const inventory = joined.steps?.[0]?.branch_runs?.["inventory"]
+					expect(inventory).toBeDefined()
+					const traced = yield* readRun(branched.id, inventory ?? "")
+					expect(traced.branch_steps).toMatchObject({
+						branch_id: inventory,
+						steps: [{ node: "check_inventory", type: "end", exit: null }],
+					})
+					expect(
+						traced.branch_steps?.steps.every(({ input_tokens }) => input_tokens === undefined),
+					).toBe(true)
+					expect((yield* runJoin).id).toBe(branched.id)
+					expect(toolCalls).toHaveLength(2)
 
 					const unchanged = plan(yield* apply("--dry-run"))
 					expect(unchanged).toHaveLength(recipes.size)
