@@ -258,6 +258,7 @@ import {
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
+import { workflowModelPromptProblem } from "../Workflow/AutomationModel.ts"
 import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
 import { checkWorkflowArtifact } from "../Workflow/WorkflowArtifacts.ts"
 import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
@@ -1044,9 +1045,25 @@ const testAutomation = Effect.fnUntraced(function* (
 			},
 		}
 	}
-	const agentNodeId = outcome.steps.at(-1)?.node
-	const agentNode = agentNodeId === undefined ? undefined : graph.nodes[agentNodeId]
-	const promptText = (agentNode?.type === "agent" ? agentNode.prompt : undefined) ?? text
+	const lastStep = outcome.steps.at(-1)
+	const lastNode = lastStep === undefined ? undefined : graph.nodes[lastStep.node]
+	if (step !== undefined && outcome.kind === "waiting" && lastNode?.type === "model") {
+		const prompt = renderTemplate(lastNode.prompt, context, inputs)
+		const problem = workflowModelPromptProblem(prompt)
+		if (problem === undefined) {
+			return {
+				verdict: outcome.kind,
+				steps: outcome.steps,
+				text: null,
+				model_prompt: prompt,
+				error: null,
+			}
+		}
+		const error = { type: problem.error_type, message: problem.message }
+		const previewStep: AutomationRunStep = { node: step.node, type: "model", exit: "error", error }
+		return { verdict: "failed" as const, steps: [previewStep], text: null, error }
+	}
+	const promptText = (lastNode?.type === "agent" ? lastNode.prompt : undefined) ?? text
 	if (outcome.kind !== "agent" || promptText === undefined) {
 		return {
 			verdict: outcome.kind,

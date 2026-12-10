@@ -865,6 +865,38 @@ it.skipIf(!required && !chrome)(
 								},
 							},
 						})
+						const previewPrompt = (prefix: string, sample: string) =>
+							client.automations.test({
+								start: "prepare",
+								nodes: {
+									prepare: { ...prepare, then: { out: "summarize", error: null } },
+									summarize: {
+										type: "model",
+										model: "openai/gpt-4o-mini",
+										provider_credential_id: credential.id,
+										prompt: "{{trigger.body.prefix}}{{nodes.prepare.output}}",
+										then: { out: null, error: null },
+									},
+								},
+								trigger: { body: { prefix } },
+								step: { node: "summarize", samples: { prepare: { output: sample } } },
+							})
+						const halfPrompt = "é".repeat(16_384)
+						expect(await previewPrompt(halfPrompt, halfPrompt)).toMatchObject({
+							verdict: "waiting",
+							model_prompt: halfPrompt + halfPrompt,
+							error: null,
+						})
+						for (const sample of ["", "é".repeat(16_385)]) {
+							const prefix = sample === "" ? "" : halfPrompt
+							const invalid = await previewPrompt(prefix, sample)
+							expect(invalid).toMatchObject({
+								verdict: "failed",
+								steps: [{ type: "model", exit: "error" }],
+								error: { type: "workflow_model_input_invalid" },
+							})
+							expect(invalid.model_prompt).toBeUndefined()
+						}
 						await client.automations.updateSample(automation.id, { revision: 0, run_id: first.id })
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
@@ -892,6 +924,7 @@ it.skipIf(!required && !chrome)(
 								await choose("workflow-summarize-prompt-sample", "trigger.body.reference")
 								await click("Preview selected step")
 								await text("Would call model")
+								await text("Summarize: 42 A-42")
 								await selectStep("review")
 								await choose("workflow-review-prompt-sample", "nodes.prepare.output.0.quantity")
 								await click("Preview selected step")
