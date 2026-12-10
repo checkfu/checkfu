@@ -2,19 +2,27 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { Checkfu } from "@checkfu/sdk"
+import { AutomationId } from "@checkfu/sdk/Schemas"
 import { Redacted, Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { openApiEachPreviewGraph } from "../helpers/OpenApiPreviewGraph.ts"
 import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 
 const modelRequests: Array<{ readonly body: Schema.JsonObject; readonly authorization?: string }> =
 	[]
 const modelInputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const orderOrigin = "https://orders.example.com"
+const orders: Array<{ url: string; authorization: string | undefined }> = []
 const release = Promise.withResolvers<void>()
 const proxy = createServer((request, response) => {
 	void (async () => {
-		if (
-			request.headers["x-fixture-provider-url"] !== "https://openrouter.ai/api/v1/chat/completions"
-		) {
+		const url = request.headers["x-fixture-provider-url"]
+		if (typeof url === "string" && url.startsWith(orderOrigin + "/")) {
+			orders.push({ url, authorization: request.headers.authorization })
+			response.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}')
+			return
+		}
+		if (url !== "https://openrouter.ai/api/v1/chat/completions") {
 			response.writeHead(404).end()
 			return
 		}
@@ -96,6 +104,78 @@ const outcome = async (sdk: Checkfu, id: string, timeout = 40_000) => {
 		.toMatch(/^(succeeded|skipped|started|failed|cancelled)$/)
 	return read()
 }
+
+it(
+	"shows the selected tool item without sending any item to the provider",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		const token = "native-order-fixture-key"
+		const vault = await root.vaults.create({ display_name: "Order accounts" })
+		const credential = await root.vaults.credentials.create(vault.id, {
+			auth: {
+				type: "static_secret",
+				token: Redacted.make(token),
+				scope: { match: "prefix", targets: [orderOrigin] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			},
+		})
+		const batch = openApiEachPreviewGraph(orderOrigin, vault.id, credential.id)
+		const graph = {
+			...batch,
+			nodes: {
+				...batch.nodes,
+				update: { ...batch.nodes.update, then: { out: "done", error: null } },
+				done: { type: "end" as const },
+			},
+		}
+		const automation = await root.automations.create({ name: "Update order items", ...graph })
+		const preview = (first: number | Schema.JsonObject) =>
+			root.automations.test({
+				...graph,
+				automation_id: AutomationId.make(automation.id),
+				trigger: { body: { items: [{ id: first }, { id: 42 }] } },
+				step: { node: "update", item: 2 },
+			})
+		const result = await preview(41)
+		expect(result).toMatchObject({
+			verdict: "waiting",
+			action: {
+				name: "update_issue",
+				arguments: { path: { id: 42 } },
+				item: { number: 2, count: 2 },
+			},
+			http_request: {
+				method: "POST",
+				url: `${orderOrigin}/issues/42`,
+				header_names: ["accept"],
+				body: null,
+				item: { number: 2, count: 2 },
+			},
+		})
+		expect(JSON.stringify(result)).not.toContain(token)
+		expect(await preview({ invalid: true })).toMatchObject({
+			verdict: "failed",
+			error: {
+				type: "tool_arguments_invalid",
+				message: "Item 1: The arguments do not fit this OpenAPI operation.",
+			},
+		})
+		expect((await root.automations.runs.list(automation.id)).data).toEqual([])
+		expect(orders).toEqual([])
+		const run = await root.automations.runWithInput(automation.id, {
+			input: { items: [{ id: 42 }] },
+		})
+		expect(await outcome(root, run.id)).toMatchObject({
+			status: "succeeded",
+			session_id: null,
+			steps: [
+				{ node: "update", type: "each", exit: "out" },
+				{ node: "done", type: "end" },
+			],
+		})
+		expect(orders).toEqual([{ url: orderOrigin + "/issues/42", authorization: "Bearer " + token }])
+	},
+)
 
 it(
 	"completes text and validated JSON with a workspace model credential and no Session",

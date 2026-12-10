@@ -1269,12 +1269,19 @@ it("validates saved MCP field types in a selected step without dispatching", () 
 					...graph,
 				})
 				expect(saved.status).toBe(201)
-				const preview = (definition: AutomationGraph, body: Schema.JsonObject, selected = true) =>
+				const preview = (
+					definition: AutomationGraph,
+					body: Schema.JsonObject,
+					selected = true,
+					item?: number,
+				) =>
 					call(apiFetch, "POST", "/v1/automations/test", {
 						...definition,
 						automation_id: saved.body.id,
 						trigger: { body },
-						...(selected ? { step: { node: "summarize" } } : {}),
+						...(selected
+							? { step: { node: "summarize", ...(item === undefined ? {} : { item }) } }
+							: {}),
 					})
 				const error = {
 					type: "tool_arguments_invalid",
@@ -1321,9 +1328,27 @@ it("validates saved MCP field types in a selected step without dispatching", () 
 						steps: [{ node: "summarize", type: "each", exit: "error", error: itemError }],
 					},
 				})
-				expect(yield* preview(batch, { items: [{ count: 4 }, { count: 7 }] })).toMatchObject({
+				const validItems = { items: [{ count: 4 }, { count: 7 }] }
+				expect(yield* preview(batch, validItems)).toMatchObject({
 					status: 200,
-					body: { verdict: "waiting", error: null },
+					body: {
+						verdict: "waiting",
+						error: null,
+						action: {
+							node: "summarize",
+							name: "summarize",
+							arguments: { count: 4 },
+							item: { number: 1, count: 2 },
+						},
+					},
+				})
+				expect(yield* preview(batch, validItems, true, 2)).toMatchObject({
+					status: 200,
+					body: {
+						verdict: "waiting",
+						error: null,
+						action: { arguments: { count: 7 }, item: { number: 2, count: 2 } },
+					},
 				})
 				expect(requests).toEqual([])
 				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
@@ -1367,9 +1392,9 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 					...graph,
 				})
 				expect(saved.status).toBe(201)
-				const preview = (id: Schema.Json) =>
-					call(apiFetch, "POST", "/v1/automations/test", {
-						...graph,
+				const preview = (id: Schema.Json, workflow: AutomationGraph = graph) =>
+					call<{ readonly http_request?: unknown }>(apiFetch, "POST", "/v1/automations/test", {
+						...workflow,
 						automation_id: saved.body.id,
 						trigger: { body: { id } },
 						step: { node: "update" },
@@ -1389,16 +1414,78 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 					body: {
 						verdict: "waiting",
 						action: { node: "update", arguments: { path: { id: 42 } } },
+						http_request: {
+							method: "POST",
+							url: `${url}/issues/42`,
+							header_names: ["accept"],
+							body: null,
+						},
 						error: null,
 					},
 				})
+				const tool = graph.nodes.update
+				const operation = tool.target.operation
+				const withInputs = {
+					...graph,
+					nodes: {
+						update: {
+							...tool,
+							target: {
+								...tool.target,
+								operation: {
+									...operation,
+									parameters: [
+										...operation.parameters,
+										{ name: "label", in: "query", required: true, style: "form", explode: true },
+										{
+											name: "x-review",
+											in: "header",
+											required: true,
+											style: "simple",
+											explode: false,
+										},
+									],
+									body: { content_type: "application/json", required: true },
+								},
+							},
+							arguments: {
+								...tool.arguments,
+								query: { label: "needs review" },
+								headers: { "x-review": "private-preview-header-value" },
+								body: { state: "open" },
+							},
+						},
+					},
+				} satisfies AutomationGraph
+				const encoded = yield* preview("new issue", withInputs)
+				expect(encoded.status).toBe(200)
+				expect(encoded.body.http_request).toEqual({
+					method: "POST",
+					url: `${url}/issues/new%20issue?label=needs%20review`,
+					header_names: ["x-review", "content-type", "accept"],
+					body: '{"state":"open"}',
+				})
+				expect(JSON.stringify(encoded.body)).not.toContain("openapi-preview-fixture")
+				const options = {
+					...graph,
+					nodes: {
+						update: {
+							...tool,
+							target: { ...tool.target, operation: { ...operation, method: "options" } },
+						},
+					},
+				} satisfies AutomationGraph
+				expect((yield* preview(42, options)).body.http_request).toMatchObject({
+					method: "OPTIONS",
+					url: `${url}/issues/42`,
+				})
 				const iteration = openApiEachPreviewGraph(url, vault.body.id, credential.body.id)
-				const previewItems = (items: ReadonlyArray<Schema.Json>) =>
+				const previewItems = (items: ReadonlyArray<Schema.Json>, item?: number) =>
 					call(apiFetch, "POST", "/v1/automations/test", {
 						...iteration,
 						automation_id: saved.body.id,
 						trigger: { body: { items } },
-						step: { node: "update" },
+						step: { node: "update", ...(item === undefined ? {} : { item }) },
 					})
 				const itemError = {
 					type: "tool_arguments_invalid",
@@ -1412,9 +1499,17 @@ it("validates resolved OpenAPI arguments in a selected step without dispatching"
 						steps: [{ node: "update", type: "each", exit: "error", error: itemError }],
 					},
 				})
-				expect(yield* previewItems([{ id: 42 }, { id: 43 }])).toMatchObject({
+				expect(yield* previewItems([{ id: 42 }, { id: 43 }], 2)).toMatchObject({
 					status: 200,
-					body: { verdict: "waiting", error: null },
+					body: {
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: `${url}/issues/43`,
+							item: { number: 2, count: 2 },
+						},
+						error: null,
+					},
 				})
 				expect(requests).toEqual([])
 				const runs = yield* call(apiFetch, "GET", `/v1/automations/${saved.body.id}/runs`)
@@ -2520,7 +2615,7 @@ it(
 )
 
 it(
-	"keeps HTTP nodes out of preview and uses their bounded response in a live workflow",
+	"previews HTTP requests without dispatching and uses their bounded response in a live workflow",
 	{ timeout: 20_000 },
 	() => {
 		const requested: Array<string> = []
@@ -2573,12 +2668,21 @@ it(
 						verdict: "waiting",
 						steps: [{ type: "http", exit: null }],
 					})
-					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject) =>
+					const previewStep = (workflow: AutomationGraph, body: Schema.JsonObject, item?: number) =>
 						call(apiFetch, "POST", "/v1/automations/test", {
 							...workflow,
 							trigger: { body },
-							step: { node: "request" },
+							step: { node: "request", ...(item === undefined ? {} : { item }) },
 						})
+					const selected = yield* previewStep(graph, {
+						url: "https://EXAMPLE.COM/public",
+						reference: "private-header-value",
+					})
+					expect(selected.body).toMatchObject({
+						verdict: "waiting",
+						http_request: { method: "GET", url, header_names: ["x-order"], body: null },
+					})
+					expect(JSON.stringify(selected.body)).not.toContain("private-header-value")
 					const nonHttps = "http://example.com/public"
 					const malformed = "line one\nline two"
 					const headerPreview = yield* previewStep(graph, { url, reference: malformed })
@@ -2603,7 +2707,9 @@ it(
 								items: "{{trigger.body.items}}",
 								do: {
 									...request,
+									method: "POST",
 									url: "{{trigger.item.url}}",
+									body: "{{trigger.item.order}}",
 									headers: { "x-order": "{{trigger.item.reference}}" },
 								},
 								then,
@@ -2633,6 +2739,43 @@ it(
 							type: "http_headers_refused",
 							message: "Item 2: A rendered request header is invalid.",
 						},
+					})
+					const batch = {
+						items: [
+							{ url, order: { id: 1 } },
+							{ url: url + "/second", order: { id: 2 }, reference: "private-item-header" },
+						],
+					}
+					expect((yield* previewStep(iteration, batch)).body).toMatchObject({
+						verdict: "waiting",
+						http_request: { url, body: '{"id":1}', item: { number: 1, count: 2 } },
+					})
+					const second = yield* previewStep(iteration, batch, 2)
+					expect(second.body).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: url + "/second",
+							body: '{"id":2}',
+							header_names: ["x-order"],
+							item: { number: 2, count: 2 },
+						},
+					})
+					expect(JSON.stringify(second.body)).not.toContain("private-item-header")
+					expect((yield* previewStep(iteration, batch, 3)).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "workflow_preview_item_unavailable" },
+					})
+					expect((yield* previewStep(graph, { url }, 1)).status).toBe(400)
+					expect((yield* previewStep(iteration, { items: [] }, 1)).body).toMatchObject({
+						verdict: "failed",
+						error: { type: "workflow_preview_item_unavailable" },
+					})
+					expect(
+						(yield* previewStep(iteration, { items: [{ url }, { url: nonHttps }] }, 1)).body,
+					).toMatchObject({
+						verdict: "failed",
+						error: { type: "http_url_refused" },
 					})
 					const posting = {
 						...graph,

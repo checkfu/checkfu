@@ -1,4 +1,7 @@
-import { openApiPreviewGraph } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
+import {
+	openApiEachPreviewGraph,
+	openApiPreviewGraph,
+} from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import { Checkfu, secret } from "@checkfu/sdk"
@@ -939,6 +942,51 @@ it.live(
 						}),
 					).toEqual(result)
 
+					const http = {
+						start: "publish",
+						nodes: {
+							publish: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: {
+									type: "http",
+									method: "POST",
+									url: "https://example.com/reports/{{trigger.item.report.quarter}}",
+									body: "{{trigger.item.report}}",
+									headers: { "x-review": "{{trigger.item.reference}}" },
+								},
+								then: { out: null, error: null },
+							},
+						},
+						trigger: {
+							body: {
+								items: [
+									{ report: { quarter: 3 } },
+									{ report: { quarter: 4 }, reference: "private-mcp-header" },
+								],
+							},
+						},
+						step: { node: "publish", item: 2 },
+					} as const
+					const httpPreview = await owner.automations.test(http)
+					expect(httpPreview).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: "https://example.com/reports/4",
+							header_names: ["x-review"],
+							body: '{"quarter":4}',
+							item: { number: 2, count: 2 },
+						},
+					})
+					expect(JSON.stringify(httpPreview)).not.toContain("private-mcp-header")
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: http },
+						}),
+					).toEqual(httpPreview)
+
 					const provider = await owner.providerCredentials.create({
 						provider: "openrouter",
 						display_name: "Review models",
@@ -998,6 +1046,27 @@ it.live(
 							arguments: { body: openApiPreview },
 						}),
 					).toEqual(invalid)
+					const batch = {
+						...openApiEachPreviewGraph(url, vault.id, credential.id),
+						trigger: { body: { items: [{ id: 41 }, { id: 42 }] } },
+						step: { node: "update", item: 2 },
+					} as const
+					const batchPreview = await owner.automations.test(batch)
+					expect(batchPreview).toMatchObject({
+						verdict: "waiting",
+						action: { arguments: { path: { id: 42 } }, item: { number: 2, count: 2 } },
+						http_request: {
+							url: `${url}/issues/42`,
+							method: "POST",
+							item: { number: 2, count: 2 },
+						},
+					})
+					expect(
+						await callOk(client, {
+							name: "automations_testAutomation",
+							arguments: { body: batch },
+						}),
+					).toEqual(batchPreview)
 				} finally {
 					await client.close()
 					await owner.close()

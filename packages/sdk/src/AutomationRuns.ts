@@ -173,6 +173,10 @@ export const AutomationStepSamples = Schema.Record(
 export const AutomationStepPreview = Schema.Struct({
 	node: AutomationNodeId,
 	samples: Schema.optionalKey(AutomationStepSamples),
+	item: Schema.optionalKey(PositiveInt).annotate({
+		description:
+			"One-based item to display for a For each step with an HTTP or tool action. Preview still validates every item.",
+	}),
 })
 
 export const AutomationRunStatus = Schema.Literals([

@@ -37,6 +37,11 @@ export default SessionHostWorker.make(
 			const credentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 			return SessionHostWorker.of({
 				...unusedPiHarnessRoutes,
+				putSecret: (vault, ...args) => Effect.orDie(connection(vault).putSecret(...args)),
+				eraseSecret: (vault, ...args) => Effect.orDie(connection(vault).eraseSecret(...args)),
+				toolAuthorization: (vault, ...args) =>
+					Effect.orDie(connection(vault).toolAuthorization(...args)),
+				apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 				getProviderCredential: (...args) =>
 					Effect.orDie(credentials().getProviderCredential(...args)),
 				createProviderCredential: (...args) =>

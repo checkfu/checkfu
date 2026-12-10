@@ -34,7 +34,7 @@ describe("automation workflows through native Workers", () => {
 	afterAll(stop, 30_000)
 
 	it(
-		"rejects invalid HTTP headers in selected Preview and in the running Worker",
+		"shows an HTTP request in selected Preview and refuses invalid headers before transport",
 		{ timeout: 60_000, tags: ["acceptance"] },
 		async ({ signal }) => {
 			const input = { reference: "line one\nline two" }
@@ -46,10 +46,58 @@ describe("automation workflows through native Workers", () => {
 						method: "POST",
 						url: "https://orders.example.com/review",
 						headers: { "x-order": "{{trigger.body.reference}}" },
+						body: "{{trigger.body.order}}",
 						then: { out: null, error: null },
 					},
 				},
 			} satisfies WorkflowGraph
+			const { then, ...request } = graph.nodes.request
+			const batch = {
+				start: graph.start,
+				nodes: {
+					request: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: {
+							...request,
+							url: "https://orders.example.com/review/{{trigger.item.order.id}}",
+							headers: { "x-order": "{{trigger.item.reference}}" },
+							body: "{{trigger.item.order}}",
+						},
+						then,
+					},
+				},
+			} satisfies WorkflowGraph
+			const valid = await apiJson("/v1/automations/test", {
+				method: "POST",
+				body: {
+					...batch,
+					trigger: {
+						body: {
+							items: [
+								{ order: { id: 41 } },
+								{ reference: "private-native-header", order: { id: 42 } },
+							],
+						},
+					},
+					step: { node: "request", item: 2 },
+				},
+				signal,
+			})
+			expect(valid).toMatchObject({
+				status: 200,
+				body: {
+					verdict: "waiting",
+					http_request: {
+						method: "POST",
+						url: "https://orders.example.com/review/42",
+						header_names: ["x-order"],
+						body: '{"id":42}',
+						item: { number: 2, count: 2 },
+					},
+				},
+			})
+			expect(JSON.stringify(valid.body)).not.toContain("private-native-header")
 			const preview = await apiJson("/v1/automations/test", {
 				method: "POST",
 				body: { ...graph, trigger: { body: input }, step: { node: "request" } },

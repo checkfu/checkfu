@@ -7,6 +7,7 @@ import {
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
 import type { AutomationToolNode, AutomationGraph, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import {
+	AutomationHttpPreview,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -51,17 +52,32 @@ const buildAutomationOpenApiRequest = (
 		),
 	)
 
-export const checkAutomationOpenApiArguments = ({
+const decodeHttpPreview = Schema.decodeUnknownEffect(AutomationHttpPreview)
+
+export const previewAutomationOpenApiRequest = ({
 	target,
 	arguments: args,
 }: WorkflowToolRequest) => {
 	if (target.type !== "openapi") {
-		return Effect.void
+		return Effect.undefined
 	}
 	if (!toolInputFits(args)) {
 		return Effect.fail(oversizedInput)
 	}
-	return buildAutomationOpenApiRequest(target.operation, args, target.url).pipe(Effect.asVoid)
+	return buildAutomationOpenApiRequest(target.operation, args, target.url).pipe(
+		Effect.flatMap(({ method, url, headers, body }) =>
+			decodeHttpPreview({
+				method,
+				url,
+				header_names: [...new Set(headers.map(([name]) => name))],
+				body: body ?? null,
+			}).pipe(
+				Effect.mapError(() =>
+					refusal("tool_arguments_invalid", "The encoded request could not be previewed."),
+				),
+			),
+		),
+	)
 }
 
 const failed = refusal(

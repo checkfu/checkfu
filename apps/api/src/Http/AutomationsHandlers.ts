@@ -265,7 +265,7 @@ import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
-	checkAutomationOpenApiArguments,
+	previewAutomationOpenApiRequest,
 	checkAutomationMcpTools,
 } from "../Workflow/AutomationTool.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
@@ -956,6 +956,17 @@ const testAutomation = Effect.fnUntraced(function* (
 		if (!Object.hasOwn(nodes, step.node)) {
 			return yield* reject(400, "Choose an existing workflow step to preview.")
 		}
+		const selectedNode = nodes[step.node]
+		if (
+			step.item !== undefined &&
+			(selectedNode?.type !== "each" ||
+				(selectedNode.do.type !== "http" && selectedNode.do.type !== "tool"))
+		) {
+			return yield* reject(
+				400,
+				"Choose an item only for a For each step with an HTTP or tool action.",
+			)
+		}
 		const samples = step.samples ?? {}
 		if (
 			new TextEncoder().encode(JSON.stringify(samples)).length > MAX_AUTOMATION_DELIVERY_BODY_LENGTH
@@ -1014,9 +1025,18 @@ const testAutomation = Effect.fnUntraced(function* (
 			? undefined
 			: {
 					node: step.node,
+					...(step.item === undefined ? {} : { item: step.item }),
 					inputs,
-					checkHttp: (request) => checkAutomationHttpRequest(request).pipe(Effect.asVoid),
-					checkTool: checkAutomationOpenApiArguments,
+					checkHttp: (request) =>
+						checkAutomationHttpRequest(request).pipe(
+							Effect.map(({ url, headers }) => ({
+								method: request.method,
+								url,
+								header_names: [...headers.keys()],
+								body: request.body ?? null,
+							})),
+						),
+					checkTool: previewAutomationOpenApiRequest,
 					checkResource: (request) =>
 						Effect.gen(function* () {
 							if (!(yield* canUseWorkflowResource(workspaceId, request))) {
@@ -1071,6 +1091,7 @@ const testAutomation = Effect.fnUntraced(function* (
 			...(outcome.action === undefined ? {} : { action: outcome.action }),
 			text: null,
 			error: null,
+			...(outcome.http_request === undefined ? {} : { http_request: outcome.http_request }),
 			...(outcome.kind === "completed" && outcome.result !== undefined
 				? { result: outcome.result }
 				: {}),

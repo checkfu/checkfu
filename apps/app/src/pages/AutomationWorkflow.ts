@@ -17,6 +17,7 @@ import type { JsonAutomation } from "@checkfu/sdk/client"
 import {
 	AutomationComparison,
 	AutomationHttpMethod,
+	AutomationHttpPreview,
 	AutomationGraph as AutomationGraphCodec,
 	AutomationNode as AutomationNodeCodec,
 	AutomationNodeId,
@@ -278,11 +279,18 @@ const Outcome = Schema.Struct({
 	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
 	steps: Schema.Array(AutomationRunStep),
 	action: Schema.optionalKey(AutomationToolPreview),
+	http_request: Schema.optionalKey(AutomationHttpPreview),
 	text: Schema.NullOr(Schema.String),
 	model_prompt: Schema.optionalKey(Schema.String),
 	result: Schema.optionalKey(Schema.String),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
+const previewHttpText = ({ method, url, header_names, body }: AutomationHttpPreview) =>
+	[
+		`${method} ${url}`,
+		...(header_names.length === 0 ? [] : [`Headers: ${header_names.join(", ")}`]),
+		...(body === null ? [] : ["", body]),
+	].join("\n")
 const ToolCheck = Schema.Struct({
 	checked: Schema.Finite,
 	problems: Schema.Array(Schema.Struct({ node: Schema.String, problem: Schema.String })),
@@ -424,7 +432,7 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmRemoval: {},
 	Removed: { id: Schema.String, graph: AutomationGraph, target: RemovalTarget },
 	Reference: { reference: Schema.String },
-	Submit: { action: Action },
+	Submit: { action: Action, item: Schema.optionalKey(Schema.Finite) },
 	Loaded: { source: Sample, run: Schema.NullOr(Schema.String) },
 	Load: { run: Schema.String },
 	Tested: { result: Outcome },
@@ -2519,7 +2527,7 @@ const AutomationWorkflow = Html.component({
 					...($.model.sampleRun === run ? {} : { stepSamples: "{}" }),
 					preview: null,
 				}),
-			Submit: ($, { action }) => {
+			Submit: ($, { action, item }) => {
 				if (
 					$.model.busy ||
 					Object.keys($.model.invalidTimeouts).length > 0 ||
@@ -2565,6 +2573,7 @@ const AutomationWorkflow = Html.component({
 						action === "testStep"
 							? {
 									node: $.model.selected,
+									...(item === undefined ? {} : { item }),
 									...(previous === undefined
 										? {}
 										: {
@@ -2641,6 +2650,10 @@ const AutomationWorkflow = Html.component({
 			const graph = model.graph
 			const lastPreviewStep = model.preview?.steps.at(-1)
 			const previewStep = lastPreviewStep?.type
+			const previewItem =
+				lastPreviewStep?.node === model.selected
+					? (model.preview?.http_request?.item ?? model.preview?.action?.item)
+					: undefined
 			const previewNode =
 				lastPreviewStep === undefined ? undefined : graph.nodes[lastPreviewStep.node]
 			const previewAction =
@@ -3800,6 +3813,28 @@ const AutomationWorkflow = Html.component({
 										model.preview.result === undefined
 											? null
 											: h.pre.attrs(sx(styles.detail)).children(model.preview.result),
+										previewItem === undefined
+											? null
+											: h.div
+													.attrs(sx(styles.row))
+													.children(
+														h.span.children(`Item ${previewItem.number} of ${previewItem.count}`),
+														button(
+															"Previous item",
+															Message.Submit({ action: "testStep", item: previewItem.number - 1 }),
+															model.busy || previewItem.number <= 1,
+														),
+														button(
+															"Next item",
+															Message.Submit({ action: "testStep", item: previewItem.number + 1 }),
+															model.busy || previewItem.number >= previewItem.count,
+														),
+													),
+										model.preview.http_request === undefined
+											? null
+											: h.pre
+													.attrs({ "aria-label": "Rendered HTTP request", ...sx(styles.detail) })
+													.children(previewHttpText(model.preview.http_request)),
 										model.preview.model_prompt === undefined
 											? null
 											: h.pre
