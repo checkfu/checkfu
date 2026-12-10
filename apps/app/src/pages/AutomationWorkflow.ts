@@ -2669,7 +2669,12 @@ const AutomationWorkflow = Html.component({
 													description:
 														"Preview checks the list and stops before running any actions.",
 												}
-											: undefined
+											: previewNode !== undefined && isResourceNode(previewNode)
+												? {
+														title: "Would access a Checkfu resource",
+														description: "Preview stops before reading or changing the resource.",
+													}
+												: undefined
 					: undefined
 			const hasMcp = Object.values(graph.nodes).some((node) => {
 				const step = node.type === "each" ? node.do : node

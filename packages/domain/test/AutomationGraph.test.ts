@@ -676,6 +676,70 @@ describe("automation graph", () => {
 		}),
 	)
 
+	it.effect(
+		"checks rendered resource inputs in selected Preview without dispatching resources",
+		() =>
+			Effect.gen(function* () {
+				const graph = {
+					start: "read",
+					nodes: {
+						read: {
+							type: "file",
+							action: "read",
+							file_id: "{{trigger.body.file_id}}",
+							then: { out: "files", error: null },
+						},
+						files: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: { type: "file", action: "read", file_id: "{{trigger.item.file_id}}" },
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				} as const satisfies AutomationGraph
+				const effects: AutomationEffects<never> = {
+					startStep: () => Effect.die("Preview must not start a durable step"),
+					finishStep: () => Effect.die("Preview must not record a durable step"),
+					code: () => Effect.die("Unexpected script"),
+					http: () => Effect.die("Unexpected HTTP request"),
+					tool: () => Effect.die("Unexpected tool call"),
+					agent: () => Effect.die("Unexpected Agent"),
+					wait: () => Effect.die("Unexpected wait"),
+					child: () => Effect.die("Unexpected child run"),
+					resource: () => Effect.die("Preview must not dispatch a resource action"),
+				}
+				const preview = (node: string, body: typeof issue.body) =>
+					walkGraph(graph, () => ({ ...issue, body }), answering([]), effects, false, undefined, {
+						node,
+						inputs: [],
+					})
+				expect(yield* preview("read", { file_id: "file_report" })).toMatchObject({
+					kind: "waiting",
+					steps: [{ node: "read", type: "file", exit: null }],
+				})
+				expect(yield* preview("read", {})).toMatchObject({
+					kind: "failed",
+					error_type: "workflow_resource_input_invalid",
+					steps: [{ node: "read", type: "file", exit: "error" }],
+				})
+				expect(yield* preview("files", { items: [{ file_id: "file_report" }] })).toMatchObject({
+					kind: "waiting",
+					steps: [{ node: "files", type: "each", exit: null }],
+				})
+				expect(
+					yield* preview("files", {
+						items: [{ file_id: "file_report" }, {}],
+					}),
+				).toMatchObject({
+					kind: "failed",
+					error_type: "workflow_resource_input_invalid",
+					message: "Item 2: The rendered resource step inputs are invalid.",
+					steps: [{ node: "files", type: "each", exit: "error" }],
+				})
+			}),
+	)
+
 	it.effect("pauses Preview at a join that will run two named child branches", () =>
 		Effect.gen(function* () {
 			const graph = Option.getOrThrow(
