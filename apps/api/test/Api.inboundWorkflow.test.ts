@@ -506,6 +506,7 @@ it(
 							url?: string
 							config?: { url?: string }
 							events?: ReadonlyArray<string>
+							event_types?: Readonly<Record<string, boolean>>
 						}
 						if (destination.hostname === "api.typeform.com") {
 							const tag = destination.pathname.startsWith("/forms/mismatched-fixture/")
@@ -518,6 +519,7 @@ it(
 									id: "fixture-receipt",
 									tag,
 									url: submitted.url,
+									event_types: submitted.event_types,
 									enabled: true,
 									verify_ssl: true,
 								}),
