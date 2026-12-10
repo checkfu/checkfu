@@ -484,7 +484,9 @@ export const getSettlementBudgetTargets = (input: {
 				state.scope_kind === "workspace" ||
 				(state.scope_kind === "agent" && state.scope_resource_id === input.agentId) ||
 				(state.scope_kind === "session" && state.scope_resource_id === input.sessionId)
-			if (state.status === "active" && applies) targets.push(id)
+			if (state.status === "active" && applies) {
+				targets.push(id)
+			}
 		}
 		return targets
 	})
@@ -500,11 +502,15 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 }) =>
 	Effect.gen(function* () {
 		// An unmarked legacy settlement cannot tell whether a debit already ran.
-		if (input.budgetTargets === undefined || input.budgetTargets.length === 0) return
+		if (input.budgetTargets === undefined || input.budgetTargets.length === 0) {
+			return
+		}
 		const budgets = yield* WorkspaceBudget
 		for (const budgetId of input.budgetTargets) {
 			const state = yield* budgets.get(budgetId)
-			if (state.status !== "active" && state.status !== "paused") continue
+			if (state.status !== "active" && state.status !== "paused") {
+				continue
+			}
 			const delta = state.metric === "total_tokens" ? input.totalTokens : input.costMicroUsd
 			if (delta <= 0) {
 				continue

@@ -5,10 +5,6 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
-import {
-	RecordBudgetSpend,
-	WorkspaceBudget,
-} from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
