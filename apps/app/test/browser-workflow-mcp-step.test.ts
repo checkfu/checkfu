@@ -194,8 +194,14 @@ it.skipIf(!required && !chrome)(
 							expect(fixture.mcp.calls).toEqual([])
 							await selectStep("done")
 							await fill("#workflow-done-result", "{{nodes.tool_1.output.0.text}}")
-							await fill("#workflow-sample", '{"order":"A-19"}')
+							await selectStep("tool_1")
+							await fill("#workflow-sample", '{"order":19}')
 							const listsBeforePreview = fixture.mcp.lists.length
+							await click("Preview selected step")
+							await text('The saved MCP field "text" expects string.')
+							expect(fixture.mcp.calls).toEqual([])
+							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
+							await fill("#workflow-sample", '{"order":"A-19"}')
 							await click("Test workflow")
 							await text("Would call MCP tool")
 							expect(
@@ -373,7 +379,7 @@ it.skipIf(!required && !chrome)(
 						})
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, choose, fill } = connectionControls(browser)
+								const { click, choose, fill, text } = connectionControls(browser)
 								await browser.send("Page.navigate", {
 									url: `${origin}/automations/${automation.id}`,
 								})
@@ -388,6 +394,19 @@ it.skipIf(!required && !chrome)(
 										`document.querySelector('#workflow-echo-map-count option[value="trigger.body.fraction"]') === null`,
 									),
 								).toBe(true)
+								await fill("#workflow-sample", '{"text":"A-19","count":1.5}')
+								await click("Preview selected step")
+								await text('The saved MCP field "count" expects integer.')
+								await fill("#workflow-sample", '{"text":"A-19","count":19}')
+								await click("Preview selected step")
+								await text("Would call MCP tool")
+								await until(
+									() =>
+										browser.evaluate<boolean>(
+											`!document.body.innerText.includes('expects integer.')`,
+										),
+									"clearing the invalid sample error",
+								)
 								await click("Save workflow")
 								await expect
 									.poll(() => client.automations.retrieve(automation.id))

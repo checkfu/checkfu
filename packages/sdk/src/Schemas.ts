@@ -1832,6 +1832,21 @@ export const AutomationArgumentType = Schema.Literals([
 	"string",
 ])
 
+export const matchesAutomationArgumentTypes = (
+	value: Schema.Json,
+	types: ReadonlyArray<typeof AutomationArgumentType.Type>,
+): boolean => {
+	const valueType = value === null ? "null" : Array.isArray(value) ? "array" : typeof value
+	return (
+		types.length === 0 ||
+		types.some(
+			(type) =>
+				type === valueType ||
+				(type === "integer" && typeof value === "number" && Number.isInteger(value)),
+		)
+	)
+}
+
 export const AutomationToolNode = Schema.Struct({
 	type: Schema.Literal("tool"),
 	target: AutomationToolTarget,

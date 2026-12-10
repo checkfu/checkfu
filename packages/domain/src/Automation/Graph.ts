@@ -19,6 +19,7 @@ import {
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
+	matchesAutomationArgumentTypes,
 	MemoryPath,
 } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
@@ -2170,17 +2171,46 @@ export const walkGraph = <R>(
 		const previewNode = inherited?.node
 		const checkHttp = previewNode === undefined ? undefined : inherited?.checkHttp
 		const checkTool = previewNode === undefined ? undefined : inherited?.checkTool
-		const checkAction = ({
-			httpRequest,
-			toolRequest,
-		}: Pick<RenderedAutomationAction<R>, "httpRequest" | "toolRequest">) => {
+		const checkAction = (
+			node: AutomationNode | ActionNode,
+			{
+				httpRequest,
+				toolRequest,
+			}: Pick<RenderedAutomationAction<R>, "httpRequest" | "toolRequest">,
+		) => {
+			if (previewNode === undefined) {
+				return undefined
+			}
 			if (checkHttp !== undefined && httpRequest !== undefined) {
 				return { type: "http" as const, effect: checkHttp(httpRequest) }
 			}
 			if (checkTool !== undefined && toolRequest?.target.type === "openapi") {
 				return { type: "tool" as const, effect: checkTool(toolRequest) }
 			}
-			return undefined
+			if (
+				node.type !== "tool" ||
+				node.argument_fields === undefined ||
+				toolRequest?.target.type !== "mcp"
+			) {
+				return undefined
+			}
+			const args = toolRequest.arguments
+			const mismatch = Object.entries(node.argument_fields).find(([field, types]) => {
+				const value = Object.hasOwn(args, field) ? args[field] : undefined
+				return value !== undefined && !matchesAutomationArgumentTypes(value, types)
+			})
+			if (mismatch === undefined) {
+				return undefined
+			}
+			const [field, types] = mismatch
+			return {
+				type: "tool" as const,
+				effect: Effect.fail({
+					error_type: "tool_arguments_invalid",
+					message: `The saved MCP field ${JSON.stringify(field)} expects ${types.join(" or ")}.`,
+					unrecoverable: false,
+				} satisfies JudgmentFailure),
+			}
 		}
 		const checkResourceRequest = (request: AutomationResourceNode | undefined) =>
 			request === undefined
@@ -2582,9 +2612,10 @@ export const walkGraph = <R>(
 						previewNode !== undefined &&
 						(isWorkflowResource(action) ||
 							(checkHttp !== undefined && action.type === "http") ||
-							(checkTool !== undefined &&
-								action.type === "tool" &&
-								action.target.type === "openapi"))
+							(action.type === "tool" &&
+								(action.target.type === "mcp"
+									? action.argument_fields !== undefined
+									: checkTool !== undefined)))
 					) {
 						const checked = yield* Effect.result(
 							Effect.forEach(
@@ -2594,6 +2625,7 @@ export const walkGraph = <R>(
 									const validation = isWorkflowResource(action)
 										? checkResourceRequest(resourceRequest(action, delivery, inputs))
 										: (checkAction(
+												action,
 												renderAction(
 													`${activity}/${index}`,
 													action,
@@ -2750,7 +2782,7 @@ export const walkGraph = <R>(
 					graph.connections,
 					previewCode,
 				)
-				const check = checkAction(action)
+				const check = checkAction(node, action)
 				if (check !== undefined) {
 					const checked = yield* Effect.result(check.effect)
 					if (Result.isFailure(checked)) {

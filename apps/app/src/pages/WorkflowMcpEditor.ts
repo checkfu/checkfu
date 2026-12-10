@@ -2,6 +2,7 @@ import { schemaChild } from "@checkfu/authoring/openapi"
 import {
 	AutomationArgumentType,
 	AutomationToolNode,
+	matchesAutomationArgumentTypes,
 	OpenApiBaseUrl,
 	WorkflowToolUrl,
 } from "@checkfu/sdk/Schemas"
@@ -16,7 +17,6 @@ import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { ConnectionCheck, mcpArgumentProperties } from "./ConnectionCheck.ts"
 import { WorkflowCredentialPicker } from "./WorkflowCredentialPicker.ts"
 import {
-	sampleValueType,
 	setArgument,
 	workflowArgumentFields,
 	workflowSampleArgument,
@@ -90,17 +90,6 @@ const argumentFieldsOf = (inputSchema: Schema.JsonObject | undefined) =>
 			}),
 	)
 
-const matchesSampleType = (
-	value: Schema.Json,
-	types: ReadonlyArray<typeof AutomationArgumentType.Type>,
-): boolean =>
-	types.length === 0 ||
-	types.some(
-		(type) =>
-			type === sampleValueType(value) ||
-			(type === "integer" && typeof value === "number" && Number.isInteger(value)),
-	)
-
 function mcpArgumentMappings<M>(
 	h: Html.H<M>,
 	field: string,
@@ -128,7 +117,8 @@ function mcpArgumentMappings<M>(
 				label: `Map ${name}`,
 				current,
 				samples: samples.filter(
-					({ path, value }) => current === `{{${path}}}` || matchesSampleType(value, types),
+					({ path, value }) =>
+						current === `{{${path}}}` || matchesAutomationArgumentTypes(value, types),
 				),
 				busy,
 				edit: (reference) =>
