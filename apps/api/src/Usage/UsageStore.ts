@@ -492,7 +492,7 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 		for (const entry of page.entries) {
 			const budgetId = BudgetId.make(entry.id)
 			const state = yield* budgets.get(budgetId)
-			if (state.status !== "active") {
+			if (state.status !== "active" || state.created_at > input.nowMs) {
 				continue
 			}
 			const applies =

@@ -5,6 +5,11 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
+import {
+	RecordBudgetSpend,
+	WorkspaceBudget,
+} from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -14,6 +19,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Headers from "effect/http/Headers"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
@@ -23,6 +29,7 @@ import { serveContent } from "../src/Content/ContentHandler.ts"
 import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
+	budgetPeriodKey,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "../src/Usage/UsageStore.ts"
@@ -203,13 +210,47 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						costMicroUsd: 1200,
 						nowMs,
 					}
-					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					const lostReply = yield* Effect.exit(
+						recordSpendAgainstWorkspaceBudgets(settledSpend).pipe(
+							Effect.andThen(Effect.die(new Error("Committed debit acknowledgement lost"))),
+						),
+					)
+					expect(Exit.isFailure(lostReply)).toBe(true)
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({ status: 200, body: { spent_units: 1200 } })
 					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
 					).toMatchObject({
 						status: 200,
 						body: { spent_units: 1200 },
+					})
+
+					// A retry must not debit a budget that did not exist at settlement.
+					yield* Effect.sleep(20)
+					const laterBudget = yield* call(
+						"POST",
+						"/v1/budgets",
+						{
+							name: "Budget created after settlement",
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "monthly",
+							soft_limit: 500,
+							hard_limit: 1000,
+							action: "block",
+						},
+						wsAHeaders,
+					)
+					expect(laterBudget.status).toBe(201)
+					const laterBudgetId = (laterBudget.body as { readonly id: string }).id
+					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					expect(
+						yield* call("GET", `/v1/budgets/${laterBudgetId}`, undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
 					})
 
 					const previousMonth = DateTime.makeUnsafe(nowMs).pipe(
@@ -227,6 +268,16 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						costMicroUsd: 900,
 						nowMs: previousMonth,
 					})
+					const budgets = yield* WorkspaceBudget
+					yield* budgets.send(
+						new RecordBudgetSpend({
+							budget_id: BudgetId.make(budgetId),
+							workspace_id: wsA,
+							period_key: budgetPeriodKey("monthly", previousMonth),
+							delta_units: 900,
+						}),
+						{ commandId: "late-budget-write-after-period-change" },
+					)
 					const budgetAfterLateSettlement = yield* call(
 						"GET",
 						`/v1/budgets/${budgetId}`,
