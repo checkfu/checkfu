@@ -508,13 +508,15 @@ it.skipIf(!required && !chrome)(
 										await enterDashboardKey(browser, TEST_API_KEY)
 										await click("Sign in")
 										await seeSession()
-										expect(
-											await evaluate<
-												Array<string>
-											>(`[...document.querySelectorAll('nav[aria-label="Breadcrumb"] a, aside[aria-label="Session activity and settings"] a')]
-											.filter(link => ['Run #${continued.run}', 'Open run'].includes(link.textContent.trim()))
-											.map(link => link.getAttribute('href'))`),
-										).toEqual([stepHref, stepHref])
+										const returnLinks = await until(async () => {
+											const links = await evaluate<ReadonlyArray<string | null>>(
+												`[...document.querySelectorAll('nav[aria-label="Breadcrumb"] a, aside[aria-label="Session activity and settings"] a')]
+													.filter(link => ['Run #${continued.run}', 'Open run'].includes(link.textContent.trim()))
+													.map(link => link.getAttribute('href'))`,
+											)
+											return links.length >= 2 ? links : undefined
+										}, "return links in the breadcrumb and lazy Session inspector")
+										expect(returnLinks).toEqual([stepHref, stepHref])
 										await click(`Run #${continued.run}`, "a")
 										await until(
 											() =>
