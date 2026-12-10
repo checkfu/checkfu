@@ -70,90 +70,96 @@ it.skipIf(!required && !chrome)(
 						const { pathname, search } = new URL(request.url)
 						return fetch(new Request(worker.baseUrl + pathname + search, request))
 					}
-					await withDashboard(forward, (origin) =>
-						withChrome(chrome, async (browser) => {
-							const { click, choose, fill, text } = connectionControls(browser)
-							await browser.send("Page.navigate", { url: `${origin}/automations/new?mode=recipes` })
-							await enterDashboardKey(browser, TEST_API_KEY)
-							await click("Sign in")
-							await click("Choose Draft until it passes")
-							await fill("#workflow-recipe-input-0", agent.id)
-							await fill("#workflow-recipe-input-1", environment.id)
-							await choose("workflow-recipe-credential", credential.id)
-							await click("Use recipe")
-							await click("Create automation")
-							const automation = await until(
-								async () =>
-									(await sdk.automations.list()).data.find(
-										({ name }) => name === "Draft until it passes",
-									),
-								"the published Outcomes workflow",
-							)
-							expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
-								nodes: { draft: { criteria: { provider_credential_id: credential.id } } },
-							})
-							await click("Run with input")
-							await fill(
-								"#automation-run-json",
-								'{"summary":"The customer needs a password reset."}',
-							)
-							await click("Start run")
-							const settled = await until(
-								async () => {
-									const { data } = await sdk.automations.runs.list(automation.id)
-									return data.find(({ status }) => status === "succeeded" || status === "failed")
-								},
-								"the completed Outcomes workflow",
-								120_000,
-							)
-							expect(settled).toMatchObject({
-								status: "succeeded",
-								result: revised,
-								session_id: null,
-							})
-							const run = await sdk.automationRuns.retrieve(settled.id)
-							expect(run.steps).toMatchObject([
-								{
-									node: "draft",
-									exit: "done",
-									output: { text: revised },
-									criteria: [
-										{
-											attempt: 1,
-											input_tokens: 7,
-											checks: { next_action: { answer: "no" }, no_promises: { answer: "no" } },
-										},
-										{
-											attempt: 2,
-											input_tokens: 7,
-											checks: { next_action: { answer: "yes" }, no_promises: { answer: "yes" } },
-										},
-									],
-								},
-								{ node: "complete", type: "end" },
-							])
-							const sessionId = run.steps?.[0]?.session_id
-							assert.ok(sessionId)
-							const { data: events } = await sdk.sessions.events.list(sessionId, { limit: 100 })
-							expect(events.filter(({ type }) => type === "user.message")).toHaveLength(2)
-							expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual([
-								expect.stringContaining("The customer needs a password reset."),
-								expect.stringContaining("Revise your previous reply"),
-							])
-							expect(
-								provider.calls.map(({ body, authorization }) => ({
-									draft: readJudgment(body).state,
-									authorization,
-								})),
-							).toEqual([
-								{ draft: original, authorization: `Bearer ${key}` },
-								{ draft: revised, authorization: `Bearer ${key}` },
-							])
-							await browser.send("Page.navigate", {
-								url: `${origin}/automations/${automation.id}/runs/${settled.run}`,
-							})
-							await text(revised)
-						}),
+					await withDashboard(
+						forward,
+						(origin) =>
+							withChrome(chrome, async (browser) => {
+								const { click, choose, fill, text } = connectionControls(browser)
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/new?mode=recipes`,
+								})
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await click("Choose Draft until it passes")
+								await fill("#workflow-recipe-input-0", agent.id)
+								await fill("#workflow-recipe-input-1", environment.id)
+								await choose("workflow-recipe-credential", credential.id)
+								await click("Use recipe")
+								await click("Create automation")
+								const automation = await until(
+									async () =>
+										(await sdk.automations.list()).data.find(
+											({ name }) => name === "Draft until it passes",
+										),
+									"the published Outcomes workflow",
+								)
+								expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+									nodes: { draft: { criteria: { provider_credential_id: credential.id } } },
+								})
+								await click("Run with input")
+								await fill(
+									"#automation-run-json",
+									'{"summary":"The customer needs a password reset."}',
+								)
+								await click("Start run")
+								const settled = await until(
+									async () => {
+										const { data } = await sdk.automations.runs.list(automation.id)
+										return data.find(({ status }) => status === "succeeded" || status === "failed")
+									},
+									"the completed Outcomes workflow",
+									120_000,
+								)
+								expect(settled).toMatchObject({
+									status: "succeeded",
+									result: revised,
+									session_id: null,
+								})
+								const run = await sdk.automationRuns.retrieve(settled.id)
+								expect(run.steps).toMatchObject([
+									{
+										node: "draft",
+										exit: "done",
+										output: { text: revised },
+										criteria: [
+											{
+												attempt: 1,
+												input_tokens: 7,
+												checks: { next_action: { answer: "no" }, no_promises: { answer: "no" } },
+											},
+											{
+												attempt: 2,
+												input_tokens: 7,
+												checks: { next_action: { answer: "yes" }, no_promises: { answer: "yes" } },
+											},
+										],
+									},
+									{ node: "complete", type: "end" },
+								])
+								const sessionId = run.steps?.[0]?.session_id
+								assert.ok(sessionId)
+								const { data: events } = await sdk.sessions.events.list(sessionId, { limit: 100 })
+								expect(events.filter(({ type }) => type === "user.message")).toHaveLength(2)
+								expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual([
+									expect.stringContaining("The customer needs a password reset."),
+									expect.stringContaining("Revise your previous reply"),
+								])
+								expect(
+									provider.calls.map(({ body, authorization }) => ({
+										draft: readJudgment(body).state,
+										authorization,
+									})),
+								).toEqual([
+									{ draft: original, authorization: `Bearer ${key}` },
+									{ draft: revised, authorization: `Bearer ${key}` },
+								])
+								await browser.send("Page.navigate", {
+									url: `${origin}/automations/${automation.id}/runs/${settled.run}`,
+								})
+								await text(revised)
+							}),
+						TEST_API_KEY,
+						worker.baseUrl,
 					)
 				} finally {
 					await sdk.close()
