@@ -5,6 +5,11 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
+import { BudgetId } from "@checkfu/domain/Budgets/Budget.id"
+import {
+	RecordBudgetSpend,
+	WorkspaceBudget,
+} from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -12,7 +17,9 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Headers from "effect/http/Headers"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
@@ -22,6 +29,8 @@ import { serveContent } from "../src/Content/ContentHandler.ts"
 import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
+	budgetPeriodKey,
+	getSettlementBudgetTargets,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "../src/Usage/UsageStore.ts"
@@ -192,14 +201,146 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						cost_micro_usd: 1200,
 						occurred_at_ms: nowMs,
 					})
-					yield* recordSpendAgainstWorkspaceBudgets({
+					const settledSpend = {
+						requestId: "mreq_1",
+						budgetTargets: yield* getSettlementBudgetTargets({
+							workspaceId: wsA,
+							agentId: agentAId,
+							sessionId: sessAId,
+						}),
 						workspaceId: wsA,
-						agentId: agentAId,
-						sessionId: sessAId,
 						totalTokens: 150,
 						costMicroUsd: 1200,
 						nowMs,
+					}
+					const lostReply = yield* Effect.exit(
+						recordSpendAgainstWorkspaceBudgets(settledSpend).pipe(
+							Effect.andThen(Effect.die(new Error("Committed debit acknowledgement lost"))),
+						),
+					)
+					expect(Exit.isFailure(lostReply)).toBe(true)
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({ status: 200, body: { spent_units: 1200 } })
+					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: { spent_units: 1200 },
 					})
+
+					const laterBudget = yield* call(
+						"POST",
+						"/v1/budgets",
+						{
+							name: "Budget created after settlement",
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "monthly",
+							soft_limit: 500,
+							hard_limit: 1000,
+							action: "block",
+						},
+						wsAHeaders,
+					)
+					expect(laterBudget.status).toBe(201)
+					const laterBudgetId = (laterBudget.body as { readonly id: string }).id
+					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					expect(
+						yield* call("GET", `/v1/budgets/${laterBudgetId}`, undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+
+					const betaBudgetHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const betaBudget = yield* call(
+						"POST",
+						"/v1/budgets",
+						{
+							name: "Paused during settlement",
+							scope_kind: "workspace",
+							metric: "total_spend_micro_usd",
+							window_kind: "monthly",
+							soft_limit: 500,
+							hard_limit: 1000,
+							action: "block",
+						},
+						betaBudgetHeaders,
+					)
+					expect(betaBudget.status).toBe(201)
+					const betaBudgetId = (betaBudget.body as { readonly id: string }).id
+					const betaBudgetPath = `/v1/budgets/${betaBudgetId}`
+					expect(
+						(yield* call("POST", betaBudgetPath + "/pause", undefined, betaBudgetHeaders)).status,
+					).toBe(200)
+					const whilePaused = {
+						...settledSpend,
+						workspaceId: wsB,
+						budgetTargets: yield* getSettlementBudgetTargets({
+							workspaceId: wsB,
+							agentId: agentAId,
+							sessionId: sessAId,
+						}),
+						requestId: "mreq_settled_while_paused",
+						nowMs: yield* Clock.currentTimeMillis,
+					}
+					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+					expect(
+						(yield* call("POST", betaBudgetPath + "/resume", undefined, betaBudgetHeaders)).status,
+					).toBe(200)
+					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+
+					const previousMonth = DateTime.makeUnsafe(nowMs).pipe(
+						DateTime.startOf("month"),
+						DateTime.subtract({ months: 1 }),
+						DateTime.toEpochMillis,
+					)
+					yield* recordSpendAgainstWorkspaceBudgets({
+						...settledSpend,
+						requestId: "mreq_prior_period",
+						costMicroUsd: 900,
+						nowMs: previousMonth,
+					})
+					// The aggregate must also reject a late writer that read before rollover.
+					const previousPeriodKey = budgetPeriodKey("monthly", previousMonth)
+					const budgets = yield* WorkspaceBudget
+					yield* budgets.send(
+						new RecordBudgetSpend({
+							budget_id: BudgetId.make(budgetId),
+							workspace_id: wsA,
+							period_key: previousPeriodKey,
+							period_order: Number(previousPeriodKey.replace("-", "") + "00"),
+							delta_units: 900,
+						}),
+						{ commandId: "settled-model-request:before_rollover" },
+					)
+					const budgetAfterLateSettlement = yield* call(
+						"GET",
+						`/v1/budgets/${budgetId}`,
+						undefined,
+						wsAHeaders,
+					)
+					expect(budgetAfterLateSettlement.status).toBe(200)
+					expect(budgetAfterLateSettlement.body).toMatchObject({ spent_units: 1200 })
+
+					yield* recordSpendAgainstWorkspaceBudgets({
+						...settledSpend,
+						requestId: "mreq_unkeyed_before_upgrade",
+						budgetTargets: undefined,
+					})
+					expect(
+						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
+					).toMatchObject({ status: 200, body: { spent_units: 1200 } })
 
 					// Hard limit reached -> now blocked!
 					expect(

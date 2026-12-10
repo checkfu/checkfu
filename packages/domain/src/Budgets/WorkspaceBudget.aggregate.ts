@@ -76,6 +76,7 @@ export class BudgetArchivedEvent extends Domain.Event("budget.archived", {}) {}
 
 export class BudgetSpendRecorded extends Domain.Event("budget.spend_recorded", {
 	period_key: BudgetPeriodKey,
+	period_order: Schema.optionalKey(NonNegativeInt),
 	delta_units: PositiveInt,
 	reset_period: Schema.Boolean,
 }) {}
@@ -143,6 +144,7 @@ export class RecordBudgetSpend extends Domain.Command("RecordBudgetSpend", {
 		budget_id: BudgetId,
 		workspace_id: StoredWorkspaceId,
 		period_key: BudgetPeriodKey,
+		period_order: Schema.optionalKey(NonNegativeInt),
 		delta_units: PositiveInt,
 	},
 	events: [BudgetSpendRecorded],
@@ -161,6 +163,7 @@ export const WorkspaceBudgetState = Schema.Struct({
 	hard_limit: NonNegativeInt,
 	action: BudgetAction,
 	period_key: Schema.String,
+	period_order: Schema.optionalKey(NonNegativeInt),
 	spent_units: NonNegativeInt,
 	created_at: NonNegativeInt,
 	updated_at: NonNegativeInt,
@@ -356,10 +359,18 @@ export class WorkspaceBudget extends Domain.Aggregate("WorkspaceBudget", {
 			if (state.status === "archived") {
 				return yield* new BudgetArchived({ budget_id: cmd.budget_id })
 			}
+			if (
+				state.window_kind !== "lifetime" &&
+				cmd.period_order !== undefined &&
+				cmd.period_order < (state.period_order ?? 0)
+			) {
+				return []
+			}
 			const resetPeriod = state.window_kind !== "lifetime" && cmd.period_key !== state.period_key
 			return [
 				new BudgetSpendRecorded({
 					period_key: resetPeriod ? cmd.period_key : state.period_key,
+					...(cmd.period_order === undefined ? {} : { period_order: cmd.period_order }),
 					delta_units: cmd.delta_units,
 					reset_period: resetPeriod,
 				}),
@@ -417,6 +428,7 @@ export class WorkspaceBudget extends Domain.Aggregate("WorkspaceBudget", {
 		"budget.spend_recorded": (state, event, envelope) => ({
 			...state,
 			period_key: event.period_key,
+			period_order: event.period_order ?? 0,
 			spent_units: event.reset_period ? event.delta_units : state.spent_units + event.delta_units,
 			updated_at: DateTime.toEpochMillis(envelope.at),
 		}),

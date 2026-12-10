@@ -100,6 +100,7 @@ import {
 import {
 	D1UsageStore,
 	UsageStore,
+	getSettlementBudgetTargets,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "./Usage/UsageStore.ts"
@@ -509,30 +510,50 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(
 				Effect.gen(function* () {
 					const decision = yield* SettleModelUsageDecision
-					yield* decision.send(new SettleModelUsage(input))
 					const sessions = yield* Session
 					const requests = yield* ModelRequest
 					const usageStore = yield* UsageStore
 					const sessionState = yield* sessions.get(input.session_id)
-					const reqState = yield* requests.get(input.request_id)
-					if (
+					const hasWorkspace =
 						sessionState._tag !== "Uninitialized" &&
 						sessionState._tag !== "AdmissionFenced" &&
-						sessionState._tag !== "Deleted" &&
+						sessionState._tag !== "Deleted"
+					const sessionView = hasWorkspace
+						? Option.getOrNull(
+								yield* Effect.flatMap(SessionView, (v) =>
+									v.get(Session.ref(input.session_id)),
+								).pipe(Effect.orElseSucceed(() => Option.none())),
+							)
+						: null
+					const agentIdStr = sessionView?.agent_id ?? "unknown"
+					const previous = yield* requests.get(input.request_id)
+					const budgetTargets =
+						hasWorkspace &&
+						previous.status === "pending" &&
+						previous.session_id === input.session_id &&
 						input.usage_known
-					) {
-						const sessionView = Option.getOrNull(
-							yield* Effect.flatMap(SessionView, (v) => v.get(Session.ref(input.session_id))).pipe(
-								Effect.orElseSucceed(() => Option.none()),
-							),
-						)
-						const agentIdStr = sessionView?.agent_id ?? "unknown"
+							? yield* getSettlementBudgetTargets({
+									workspaceId: sessionState.workspace_id,
+									agentId: agentIdStr,
+									sessionId: input.session_id,
+								})
+							: undefined
+					yield* decision.send(
+						new SettleModelUsage({
+							...input,
+							...(budgetTargets === undefined ? {} : { budget_targets: budgetTargets }),
+						}),
+					)
+					const reqState = yield* requests.get(input.request_id)
+					if (hasWorkspace && reqState.status === "settled" && reqState.usage_known) {
 						const inputTokens =
-							input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
-						const outputTokens = input.output_tokens
+							reqState.input_tokens +
+							reqState.cache_creation_input_tokens +
+							reqState.cache_read_input_tokens
+						const outputTokens = reqState.output_tokens
 						const totalTokens = inputTokens + outputTokens
-						const costMicroUsd = input.cost.micro_usd ?? 0
-						const nowMs = yield* Clock.currentTimeMillis
+						const costMicroUsd = reqState.cost_micro_usd ?? 0
+						const settledAtMs = reqState.settled_at
 						yield* usageStore
 							.record({
 								id: input.request_id,
@@ -544,16 +565,16 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 								output_tokens: outputTokens,
 								total_tokens: totalTokens,
 								cost_micro_usd: costMicroUsd,
-								occurred_at_ms: nowMs,
+								occurred_at_ms: settledAtMs,
 							})
 							.pipe(Effect.ignore)
 						yield* recordSpendAgainstWorkspaceBudgets({
+							requestId: input.request_id,
+							budgetTargets: reqState.budget_targets,
 							workspaceId: sessionState.workspace_id,
-							agentId: agentIdStr,
-							sessionId: input.session_id,
 							totalTokens,
 							costMicroUsd,
-							nowMs,
+							nowMs: settledAtMs,
 						})
 					}
 					return { ok: true as const }

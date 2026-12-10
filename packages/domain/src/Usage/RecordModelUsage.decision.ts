@@ -187,6 +187,7 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 			request.record(
 				new ModelRequestSettled({
 					usage_known: cmd.usage_known,
+					...(cmd.budget_targets === undefined ? {} : { budget_targets: cmd.budget_targets }),
 					input_tokens: cmd.input_tokens,
 					output_tokens: cmd.output_tokens,
 					cache_read_input_tokens: cmd.cache_read_input_tokens,

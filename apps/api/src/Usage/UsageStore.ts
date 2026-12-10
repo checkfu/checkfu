@@ -1,3 +1,4 @@
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage/ModelRequest.aggregate"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
@@ -84,6 +85,14 @@ export const budgetPeriodKey = (windowKind: BudgetWindowKind, nowMs: number): st
 	}
 	const iso = new Date(nowMs).toISOString()
 	return windowKind === "daily" ? iso.slice(0, 10) : iso.slice(0, 7)
+}
+
+const calendarPeriodOrder = (key: string): number | undefined => {
+	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
+		return undefined
+	}
+	const digits = key.replaceAll("-", "")
+	return Number(digits.length === 6 ? digits + "00" : digits)
 }
 
 const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity): number => {
@@ -456,23 +465,15 @@ export const isBlockedByWorkspaceBudget = (input: {
 		return false
 	}).pipe(Effect.orElseSucceed(() => false))
 
-/**
- * Records settled model usage against all active matching budgets in the workspace.
- */
-export const recordSpendAgainstWorkspaceBudgets = (input: {
+/** Capture the eligible accounts once, before the first settlement is recorded. */
+export const getSettlementBudgetTargets = (input: {
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly sessionId: string
-	readonly totalTokens: number
-	readonly costMicroUsd: number
-	readonly nowMs: number
 }) =>
 	Effect.gen(function* () {
-		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
-		const budgets = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceBudget))
-		if (listing === undefined || budgets === undefined) {
-			return
-		}
+		const listing = yield* ListingStore
+		const budgets = yield* WorkspaceBudget
 		const page = yield* listing.page(
 			{
 				kind: "budget",
@@ -481,23 +482,53 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 				agent_id: null,
 				order: "asc",
 			},
-			{ take: 100, after: undefined },
+			{ take: MAX_SETTLEMENT_BUDGETS, after: undefined },
 		)
+		const targets: Array<BudgetId> = []
 		for (const entry of page.entries) {
-			const budgetId = BudgetId.make(entry.id)
-			const state = yield* budgets.get(budgetId)
-			if (state.status !== "active") {
-				continue
-			}
+			const id = BudgetId.make(entry.id)
+			const state = yield* budgets.get(id)
 			const applies =
 				state.scope_kind === "workspace" ||
 				(state.scope_kind === "agent" && state.scope_resource_id === input.agentId) ||
 				(state.scope_kind === "session" && state.scope_resource_id === input.sessionId)
-			if (!applies) {
+			if (state.status === "active" && applies) {
+				targets.push(id)
+			}
+		}
+		return targets
+	})
+
+/** Replay only debits whose membership was saved with the settlement. */
+export const recordSpendAgainstWorkspaceBudgets = (input: {
+	readonly requestId: string
+	readonly budgetTargets: ReadonlyArray<BudgetId> | undefined
+	readonly workspaceId: WorkspaceId
+	readonly totalTokens: number
+	readonly costMicroUsd: number
+	readonly nowMs: number
+}) =>
+	Effect.gen(function* () {
+		// An unmarked legacy settlement cannot tell whether a debit already ran.
+		if (input.budgetTargets === undefined || input.budgetTargets.length === 0) {
+			return
+		}
+		const budgets = yield* WorkspaceBudget
+		for (const budgetId of input.budgetTargets) {
+			const state = yield* budgets.get(budgetId)
+			if (state.status !== "active" && state.status !== "paused") {
 				continue
 			}
 			const delta = state.metric === "total_tokens" ? input.totalTokens : input.costMicroUsd
 			if (delta <= 0) {
+				continue
+			}
+			const periodKey = budgetPeriodKey(state.window_kind, input.nowMs)
+			const periodOrder = calendarPeriodOrder(periodKey)
+			// Old snapshots have only the calendar string. New debits also compare the
+			// ordered value inside the aggregate to cover a concurrent rollover.
+			const currentPeriodOrder = state.period_order || calendarPeriodOrder(state.period_key) || 0
+			if (periodOrder !== undefined && periodOrder < currentPeriodOrder) {
 				continue
 			}
 			yield* budgets
@@ -505,9 +536,11 @@ export const recordSpendAgainstWorkspaceBudgets = (input: {
 					new RecordBudgetSpend({
 						budget_id: budgetId,
 						workspace_id: input.workspaceId,
-						period_key: budgetPeriodKey(state.window_kind, input.nowMs),
+						period_key: periodKey,
+						...(periodOrder === undefined ? {} : { period_order: periodOrder }),
 						delta_units: delta,
 					}),
+					{ commandId: `settled-model-request:${input.requestId}` },
 				)
 				.pipe(Effect.ignore)
 		}
