@@ -180,6 +180,12 @@ const REPOSITORY = {
 }
 
 const STANDING = {
+	"McpEventFiring.AnErasedFiringHoldsNoReceipt": "proved",
+	"McpEventFiring.AnErasedFiringStaysErased": "proved",
+	"McpEventFiring.ARecordedFiringKeepsItsReceipt": "proved",
+	"FireAuthorizedMcpEvent.OnlyAnUnconsumedReceiptCanStartARun": "proved",
+	"FireAuthorizedMcpEvent.ARunAndItsReceiptCommitTogether": "proved",
+	"FireAuthorizedMcpEvent.AConsumedReceiptFiresOnlyAnEligibleAutomationOfItsWorkspace": "proved",
 	"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": "proved",
 	"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": "proved",
 	"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": "proved",
@@ -972,6 +978,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				{
 					kind: "projection",
 					name: "Listing",
+					reason: "is not declared in a file the model's file imports",
+				},
+				{
+					kind: "projection",
+					name: "McpEventFiringListing",
 					reason: "is not declared in a file the model's file imports",
 				},
 				{
