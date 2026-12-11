@@ -13,6 +13,7 @@ import { decodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
 import { EnvironmentCreated } from "../src/Environment/CreateEnvironment.command.ts"
 import { Environment, EnvironmentStateSnapshot } from "../src/Environment/Environment.aggregate.ts"
 import { FileCreated } from "../src/File/CreateFile.command.ts"
+import { FileReserved } from "../src/File/ReserveFile.command.ts"
 import { File, FileStateSnapshot } from "../src/File/File.aggregate.ts"
 import { SessionCreated } from "../src/Session/CreateSession.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
@@ -219,80 +220,87 @@ const brokenRules = <S>(
 ): ReadonlyArray<string> =>
 	Object.entries(invariants ?? {}).flatMap(([name, holds]) => (holds(state) ? [] : [name]))
 
+// A recording holds each state and event as JSON, so it is read through the state's JSON codec.
+const readStored = <S, E>(state: Schema.Codec<S, E>) =>
+	Schema.decodeUnknownSync(Schema.toCodecJson(state))
+
+// An upload reserves its File before creating it; a release may record either as the first event.
+const foldFirstFile = (stored: unknown) => {
+	const file = File.definition
+	const at = envelope("File", File.ref("file_reading_list").id)
+	const event = readStored(Schema.Union([FileReserved, FileCreated]))(stored)
+	return event._tag === "file.reserved"
+		? file.evolve["file.reserved"](file.initial, event, at)
+		: file.evolve["file.created"](file.initial, event, at)
+}
+
 const checked = (recorded: typeof Recorded.Type) => {
 	const agent = Agent.definition
 	const environment = Environment.definition
 	const file = File.definition
 	const session = Session.definition
 	const confirmation = ToolConfirmation.definition
-	const pending = Schema.decodeUnknownSync(confirmation.state)(recorded.toolConfirmation.pending)
+	const pending = readStored(confirmation.state)(recorded.toolConfirmation.pending)
 	return {
 		"Agent snapshot": brokenRules(
 			agent.invariants,
-			Schema.decodeUnknownSync(agent.state)(recorded.agent.snapshot),
+			readStored(agent.state)(recorded.agent.snapshot),
 		),
 		"Agent folded from agent.created": brokenRules(
 			agent.invariants,
 			agent.evolve["agent.created"](
 				agent.initial,
-				Schema.decodeUnknownSync(AgentCreated)(recorded.agent.event),
+				readStored(AgentCreated)(recorded.agent.event),
 				envelope("Agent", Agent.ref("agent_reading_list").id),
 			),
 		),
 		"Environment snapshot": brokenRules(
 			environment.invariants,
-			Schema.decodeUnknownSync(environment.state)(recorded.environment.snapshot),
+			readStored(environment.state)(recorded.environment.snapshot),
 		),
 		"Environment folded from environment.created": brokenRules(
 			environment.invariants,
 			environment.evolve["environment.created"](
 				environment.initial,
-				Schema.decodeUnknownSync(EnvironmentCreated)(recorded.environment.event),
+				readStored(EnvironmentCreated)(recorded.environment.event),
 				envelope("Environment", Environment.ref("env_library").id),
 			),
 		),
-		"File snapshot": brokenRules(
+		"File snapshot": brokenRules(file.invariants, readStored(file.state)(recorded.file.snapshot)),
+		"File folded from its first event": brokenRules(
 			file.invariants,
-			Schema.decodeUnknownSync(file.state)(recorded.file.snapshot),
-		),
-		"File folded from file.created": brokenRules(
-			file.invariants,
-			file.evolve["file.created"](
-				file.initial,
-				Schema.decodeUnknownSync(FileCreated)(recorded.file.event),
-				envelope("File", File.ref("file_reading_list").id),
-			),
+			foldFirstFile(recorded.file.event),
 		),
 		"Vault snapshot": brokenRules(
 			Vault.definition.invariants,
-			Schema.decodeUnknownSync(Vault.definition.state)(recorded.vault),
+			readStored(Vault.definition.state)(recorded.vault),
 		),
 		"Credential snapshot": brokenRules(
 			Credential.definition.invariants,
-			Schema.decodeUnknownSync(Credential.definition.state)(recorded.credential),
+			readStored(Credential.definition.state)(recorded.credential),
 		),
 		"WebhookEndpoint snapshot": brokenRules(
 			WebhookEndpoint.definition.invariants,
-			Schema.decodeUnknownSync(WebhookEndpoint.definition.state)(recorded.webhook),
+			readStored(WebhookEndpoint.definition.state)(recorded.webhook),
 		),
 		"Session folded from session.created": brokenRules(
 			session.invariants,
 			session.evolve["session.created"](
 				session.initial,
-				Schema.decodeUnknownSync(SessionCreated)(recorded.session),
+				readStored(SessionCreated)(recorded.session),
 				envelope("Session", Session.ref("ses_reading_list").id),
 			),
 		),
 		"ToolConfirmation pending snapshot": brokenRules(confirmation.invariants, pending),
 		"ToolConfirmation returned snapshot": brokenRules(
 			confirmation.invariants,
-			Schema.decodeUnknownSync(confirmation.state)(recorded.toolConfirmation.returned),
+			readStored(confirmation.state)(recorded.toolConfirmation.returned),
 		),
 		"ToolConfirmation pending folded with tool_confirmation.returned": brokenRules(
 			confirmation.invariants,
 			confirmation.evolve["tool_confirmation.returned"](
 				pending,
-				Schema.decodeUnknownSync(ToolResultReturned)(recorded.toolConfirmation.event),
+				readStored(ToolResultReturned)(recorded.toolConfirmation.event),
 				envelope("ToolConfirmation", ToolConfirmation.ref("tc_reading_list").id),
 			),
 		),

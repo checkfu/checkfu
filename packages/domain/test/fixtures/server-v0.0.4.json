@@ -1,0 +1,233 @@
+{
+	"revision": "1a8e60ddb1cfa8f0c0a5add8d560c722719ec3b9",
+	"agent": {
+		"event": {
+			"_tag": "agent.created",
+			"workspace_id": "ws_default",
+			"version": 1,
+			"version_id": "aver_f0512f8926db42d380300e2a",
+			"name": "Reading list",
+			"harness": "custom",
+			"model": {
+				"id": "reading-list-v1",
+				"provider_credential_id": "",
+				"effort": ""
+			},
+			"system": null,
+			"description": "Arrange the reading list.",
+			"mcp_servers": "[]",
+			"tools": "[{\"type\":\"custom\",\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"type\":\"custom\",\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]",
+			"skills": "[]",
+			"subagents": "",
+			"metadata": "{\"team\":\"library\"}"
+		},
+		"snapshot": {
+			"schema_version": 4,
+			"state": {
+				"status": "active",
+				"workspace_id": "ws_default",
+				"version": 1,
+				"current_version_id": "aver_f0512f8926db42d380300e2a",
+				"name": "Reading list",
+				"harness": "custom",
+				"model_id": "reading-list-v1",
+				"provider_credential_id": "",
+				"model_effort": "",
+				"has_system": false,
+				"system": "",
+				"has_description": true,
+				"description": "Arrange the reading list.",
+				"mcp_servers": "[]",
+				"tools": "[{\"type\":\"custom\",\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"type\":\"custom\",\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]",
+				"skills": "[]",
+				"skill_history": "[]",
+				"subagents": "",
+				"metadata": "{\"team\":\"library\"}",
+				"created_at": 1796977919747,
+				"updated_at": 1796977919747,
+				"archived_at": null
+			}
+		}
+	},
+	"environment": {
+		"event": {
+			"_tag": "environment.created",
+			"workspace_id": "ws_default",
+			"version": 1,
+			"name": "Library",
+			"description": null,
+			"config": {
+				"type": "cloud",
+				"networking": {
+					"type": "unrestricted"
+				}
+			},
+			"metadata": "{\"team\":\"library\"}"
+		},
+		"snapshot": {
+			"schema_version": 1,
+			"state": {
+				"status": "active",
+				"workspace_id": "ws_default",
+				"version": 1,
+				"name": "Library",
+				"description": null,
+				"config": {
+					"type": "cloud",
+					"networking": {
+						"type": "unrestricted"
+					}
+				},
+				"metadata": "{\"team\":\"library\"}",
+				"runner_key_digest": "",
+				"runner_key_created_at": null,
+				"created_at": 1796977920063,
+				"updated_at": 1796977920063,
+				"archived_at": null
+			}
+		}
+	},
+	"file": {
+		"event": {
+			"_tag": "file.reserved",
+			"reservation": 1
+		},
+		"snapshot": {
+			"schema_version": 1,
+			"state": {
+				"status": "ready",
+				"workspace_id": "ws_default",
+				"filename": "reading-list.txt",
+				"content_type": "text/plain",
+				"size": 12,
+				"sha256": "867e22c964bcc7bcc4c455a0bb28b43c7bccb5e2ebaf8a94b04fb185fefb83e1",
+				"origin_session_id": "",
+				"origin_turn": 0,
+				"origin_path": "",
+				"reservations": 1,
+				"open_reservation": 0,
+				"created_at": 1796977920263,
+				"expires_in_seconds": 0,
+				"internal": false
+			}
+		}
+	},
+	"vault": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"workspace_id": "ws_default",
+			"display_name": "Library vault",
+			"metadata": "{\"team\":\"library\"}",
+			"configuration_version": 0,
+			"storing": 0,
+			"held": 1,
+			"erasing": 0,
+			"last_attached": "vcrd_21b7e1d7beed35e3854343ba",
+			"releasing": "",
+			"sealed": false,
+			"created_at": 1796977920349,
+			"updated_at": 1796977920349,
+			"archived_at": null
+		}
+	},
+	"credential": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"workspace_id": "ws_default",
+			"vault_id": "vlt_05dfae13d95a2bea4ddb24ab",
+			"url_claim": "vlt_05dfae13d95a2bea4ddb24ab/c973e1f543d5dc3f4d378e6e6fbccfd1f3fffae6f723236396dec54a1902321f",
+			"auth": "{\"type\":\"static_secret\",\"scope\":{\"match\":\"exact\",\"targets\":[\"https://tools.example.test/mcp\"]},\"send\":{\"type\":\"header\",\"name\":\"Authorization\",\"value\":\"Bearer {token}\"}}",
+			"previous": "",
+			"custody": "held",
+			"metadata": "{\"team\":\"library\"}",
+			"created_at": 1796977920547,
+			"updated_at": 1796977920547,
+			"archived_at": null
+		}
+	},
+	"webhook": {
+		"schema_version": 1,
+		"state": {
+			"status": "active",
+			"workspace_id": "ws_default",
+			"url": "https://hooks.example.test/reading-list",
+			"description": "Reading list updates",
+			"event_types": "session.status_idled",
+			"definition_revision": 1,
+			"secret_revision": 1,
+			"secret_salt": "950c4aba923b21a2608b7c1fa4344631",
+			"previous_secret_revision": 0,
+			"previous_secret_salt": "",
+			"previous_secret_expires_at": 0,
+			"failure_window_started_at": 0,
+			"last_failure_at": 0,
+			"consecutive_failures": 0,
+			"created_at": 1796977920821,
+			"updated_at": 1796977920821
+		}
+	},
+	"session": {
+		"_tag": "session.created",
+		"workspace_id": "ws_default",
+		"agent_id": "agent_e686423c6f7a71518f422346",
+		"agent_version": 1,
+		"environment_id": "env_3467e709658d1573a470ec93",
+		"title": "Reading list draft",
+		"mcp_server_credentials": "[]",
+		"resources": [
+			{
+				"id": "sesrsc_e3cfba8bfcaa890579c53a6a",
+				"type": "file",
+				"file_id": "file_633522aaf82c9c0fd63e7f7a",
+				"size": 12,
+				"sha256": "867e22c964bcc7bcc4c455a0bb28b43c7bccb5e2ebaf8a94b04fb185fefb83e1",
+				"mount_path": "/mnt/session/uploads/reading-list.txt"
+			}
+		],
+		"vault_ids": [],
+		"metadata": "{\"team\":\"library\"}"
+	},
+	"automationInputs": "{\"resources\":[{\"type\":\"file\",\"file_id\":\"file_633522aaf82c9c0fd63e7f7a\"}],\"vault_ids\":[\"vlt_05dfae13d95a2bea4ddb24ab\"],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\",\"approvals\":\"refuse\"}",
+	"toolConfirmation": {
+		"pending": {
+			"schema_version": 1,
+			"state": {
+				"status": "pending",
+				"session_id": "sess_6e97fdb2f435570b810f0aa3",
+				"tool_use_id": "tu_1_2",
+				"turn": 1,
+				"awaits": "result",
+				"deny_message": "",
+				"result_text": "",
+				"result_is_error": false,
+				"result_images": "",
+				"requested_at": "2026-12-11T08:32:02.542Z"
+			}
+		},
+		"returned": {
+			"schema_version": 1,
+			"state": {
+				"status": "returned",
+				"session_id": "sess_6e97fdb2f435570b810f0aa3",
+				"tool_use_id": "tu_1_1",
+				"turn": 1,
+				"awaits": "result",
+				"deny_message": "",
+				"result_text": "River Maps is on shelf 7.",
+				"result_is_error": false,
+				"result_images": "",
+				"requested_at": "2026-12-11T08:32:02.154Z",
+				"answered_at": "2026-12-11T08:32:02.335Z"
+			}
+		},
+		"event": {
+			"_tag": "tool_confirmation.returned",
+			"text": "River Maps is on shelf 7.",
+			"images": "",
+			"is_error": false,
+			"answered_at": "2026-12-11T08:32:02.335Z"
+		}
+	}
+}
