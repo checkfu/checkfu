@@ -816,3 +816,574 @@ it(
 		}
 	},
 )
+
+it(
+	"reconciles MCP leases, replays signed callbacks, enforces validated profiles, and erases workspaces across Worker restarts",
+	{ timeout: 600_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const origin = "https://mcp.example.com"
+		const managedUrl = `${origin}/mcp`
+		const uncertainUrl = `${origin}/mcp-uncertain`
+		const unknownUrl = `${origin}/mcp-unknown`
+		const token = "fixture-mcp-restart-token"
+		const calls: Array<{
+			readonly url: string
+			readonly method: string
+			readonly params: Schema.JsonObject | undefined
+			readonly authorized: boolean
+		}> = []
+		const leases = new Map<
+			string,
+			{ readonly id: string; readonly url: string; readonly secret: string }
+		>()
+		const firstSubscribeWithheld = Promise.withResolvers<void>()
+		const releaseWithheldSubscribe = Promise.withResolvers<void>()
+		let withholdNextManagedSubscribe = true
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+
+		const sendSigned = (
+			lease: { readonly id: string; readonly url: string; readonly secret: string },
+			eventId: string,
+			payload: unknown,
+			options?: { readonly validSignature?: boolean; readonly subscriptionHeader?: string },
+		) => {
+			if (worker === undefined) {
+				throw new Error("Worker is not running.")
+			}
+			const body = JSON.stringify(payload)
+			const timestamp = Math.floor(Date.now() / 1000)
+			const signature = createHmac("sha256", Buffer.from(lease.secret.slice(6), "base64"))
+				.update(`${eventId}.${timestamp}.${body}`)
+				.digest("base64")
+			return fetch(new URL(new URL(lease.url).pathname, worker.baseUrl), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"webhook-id": eventId,
+					"webhook-timestamp": String(timestamp),
+					"webhook-signature":
+						options?.validSignature === false ? "v1,invalid-signature" : `v1,${signature}`,
+					"x-mcp-subscription-id": options?.subscriptionHeader ?? lease.id,
+				},
+				body,
+				signal,
+			})
+		}
+
+		const proxy = createServer((request, response) => {
+			const reply = async () => {
+				const rawUrl = request.headers["x-fixture-provider-url"]
+				const serverUrl = typeof rawUrl === "string" ? rawUrl : ""
+				const body = JSON.parse((await buffer(request)).toString("utf8")) as {
+					id: string
+					method: string
+					params?: {
+						cursor?: string
+						name?: string
+						arguments?: Schema.JsonObject
+						delivery?: { mode: string; url: string; secret?: string }
+					}
+				}
+				calls.push({
+					url: serverUrl,
+					method: body.method,
+					params: body.params,
+					authorized: request.headers.authorization === `Bearer ${token}`,
+				})
+				let result: Schema.JsonObject
+				switch (body.method) {
+					case "server/discover":
+						result = { capabilities: { events: {} } }
+						break
+					case "events/list":
+						result = {
+							events: [
+								{ name: "first.changed", delivery: ["webhook"] },
+								{ name: "second.changed", delivery: ["webhook"] },
+							],
+						}
+						break
+					case "events/subscribe": {
+						if (serverUrl === uncertainUrl) {
+							response.writeHead(503, { "content-type": "application/json" })
+							response.end(JSON.stringify({ error: "ambiguous upstream write" }))
+							return
+						}
+						const delivery = body.params?.delivery
+						if (
+							delivery === undefined ||
+							typeof delivery.secret !== "string" ||
+							!delivery.secret.startsWith("whsec_")
+						) {
+							throw new Error("Expected signed callback delivery configuration.")
+						}
+						const tupleKey = JSON.stringify([
+							serverUrl,
+							body.params?.name ?? "",
+							body.params?.arguments ?? {},
+							delivery.url,
+						])
+						const existing = leases.get(tupleKey)
+						const lease = existing ?? {
+							id: `lease-${leases.size + 1}`,
+							url: delivery.url,
+							secret: delivery.secret,
+						}
+						leases.set(tupleKey, lease)
+						const challenge = await sendSigned(lease, `challenge-${calls.length}`, {
+							type: "verification",
+							challenge: "verify-restart-subscription",
+						})
+						expect(challenge.status).toBe(200)
+						expect(await challenge.json()).toEqual({ challenge: "verify-restart-subscription" })
+						if (serverUrl === managedUrl && withholdNextManagedSubscribe) {
+							withholdNextManagedSubscribe = false
+							firstSubscribeWithheld.resolve()
+							await releaseWithheldSubscribe.promise
+							response.destroy()
+							return
+						}
+						result = {
+							id: lease.id,
+							refreshBefore: new Date(Date.now() + 3_600_000).toISOString(),
+							cursor: null,
+							truncated: false,
+						}
+						break
+					}
+					case "events/unsubscribe": {
+						const tupleKey = JSON.stringify([
+							serverUrl,
+							body.params?.name ?? "",
+							body.params?.arguments ?? {},
+							body.params?.delivery?.url ?? "",
+						])
+						leases.delete(tupleKey)
+						result = {}
+						break
+					}
+					default:
+						throw new Error(`Unexpected MCP method: ${body.method}`)
+				}
+				response.writeHead(200, { "content-type": "application/json" })
+				response.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }))
+			}
+			void reply().catch(() => {
+				if (!response.headersSent) {
+					response.writeHead(502).end()
+				}
+			})
+		})
+
+		try {
+			proxy.listen(0, "127.0.0.1")
+			await once(proxy, "listening")
+			const address = proxy.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Missing MCP restart fixture port.")
+			}
+			const start = (stage?: string) =>
+				startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", stage, {
+					oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+					oauthProviderOrigin: origin,
+					waitForApply: true,
+					fixture: {
+						config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+						stack: "CatalogConnectionFixture",
+						worker: "ApiWorker",
+					},
+					signal,
+				})
+			worker = await start()
+			const stage = worker.stage
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+
+			const vault = await api.createResource("/v1/vaults", { display_name: "Restart vault" })
+			const credentialPath = `/v1/vaults/${vault.id}/credentials`
+			const makeCredential = (displayName: string, targetUrl: string) =>
+				api.createResource(credentialPath, {
+					display_name: displayName,
+					auth: {
+						type: "static_secret",
+						token,
+						scope: { match: "exact", targets: [targetUrl] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
+				})
+			const managedCred = await makeCredential("Managed MCP", managedUrl)
+			const uncertainCred = await makeCredential("Uncertain MCP", uncertainUrl)
+			const unknownCred = await makeCredential("Unknown MCP", unknownUrl)
+
+			const automation = await api.createResource("/v1/automations", {
+				name: "Restart-safe MCP workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.body.data.record}}" } },
+			})
+			const management = "/v1/inbound_bindings/mcp_events/subscriptions"
+
+			// 1. Unknown profile can discover events when Vault custody allows it, but cannot register
+			expect(
+				await api.apiJson("/v1/inbound_bindings/mcp_events", {
+					method: "POST",
+					body: {
+						mcp_server_url: unknownUrl,
+						credential: { vault_id: vault.id, credential_id: unknownCred.id },
+					},
+					signal,
+				}),
+			).toEqual({ status: 200, body: { events: ["first.changed", "second.changed"] } })
+			expect(
+				(
+					await api.apiJson(management, {
+						method: "POST",
+						body: {
+							automation_id: automation.id,
+							mcp_server_url: unknownUrl,
+							credential: { vault_id: vault.id, credential_id: unknownCred.id },
+							event: "first.changed",
+						},
+						signal,
+					})
+				).status,
+			).toBe(400)
+			expect(
+				calls.filter((call) => call.url === unknownUrl && call.method === "events/subscribe"),
+			).toEqual([])
+
+			// 2. Approved profile rejects invalid arguments before upstream RPC
+			const callsBeforeBadArgs = calls.length
+			expect(
+				(
+					await api.apiJson(management, {
+						method: "POST",
+						body: {
+							automation_id: automation.id,
+							mcp_server_url: managedUrl,
+							credential: { vault_id: vault.id, credential_id: managedCred.id },
+							event: "first.changed",
+							arguments: { inbox: 123 },
+						},
+						signal,
+					})
+				).status,
+			).toBe(400)
+			expect(calls).toHaveLength(callsBeforeBadArgs)
+
+			// 3. Approved uncertain-only profile retains uncertain without replay
+			const uncertainCreated = await api.apiJson<{ readonly id: string }>(management, {
+				method: "POST",
+				body: {
+					automation_id: automation.id,
+					mcp_server_url: uncertainUrl,
+					credential: { vault_id: vault.id, credential_id: uncertainCred.id },
+					event: "first.changed",
+				},
+				signal,
+			})
+			expect(uncertainCreated.status).toBe(202)
+			await expect
+				.poll(() => api.apiJson(`${management}/${uncertainCreated.body.id}`, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({ status: 200, body: { status: "uncertain" } })
+			expect(
+				calls.filter((call) => call.url === uncertainUrl && call.method === "events/subscribe"),
+			).toHaveLength(1)
+
+			// 4. Interruption 1: provider applies subscribe and withholds reply -> Worker crashes & restarts -> reconciles to ONE original lease
+			const created = await api.apiJson<{ readonly id: string }>(management, {
+				method: "POST",
+				body: {
+					automation_id: automation.id,
+					mcp_server_url: managedUrl,
+					credential: { vault_id: vault.id, credential_id: managedCred.id },
+					event: "first.changed",
+					arguments: { inbox: "primary" },
+				},
+				headers: { "idempotency-key": "restart-managed-binding" },
+				signal,
+			})
+			expect(created.status).toBe(202)
+			await firstSubscribeWithheld.promise
+			await worker.crash()
+			releaseWithheldSubscribe.resolve()
+			worker = await start(stage)
+
+			const subPath = `${management}/${created.body.id}`
+			await expect
+				.poll(() => api.apiJson(subPath, { signal }), { timeout: 120_000 })
+				.toMatchObject({ status: 200, body: { status: "active", event: "first.changed" } })
+
+			const managedSubscribes = calls.filter(
+				(call) => call.url === managedUrl && call.method === "events/subscribe",
+			)
+			expect(managedSubscribes).toHaveLength(2)
+			expect(managedSubscribes[0]?.params?.name).toBe(managedSubscribes[1]?.params?.name)
+			expect(managedSubscribes[0]?.params?.arguments).toEqual(
+				managedSubscribes[1]?.params?.arguments,
+			)
+			expect(leases.size).toBe(1)
+			const [activeLease] = [...leases.values()]
+			if (activeLease === undefined) {
+				throw new Error("Expected active lease in emulator.")
+			}
+
+			// 5. Invalid signature and wrong binding header are rejected with zero workflow runs
+			const eventPayload = {
+				eventId: "restart-evt-1",
+				name: "first.changed",
+				timestamp: new Date().toISOString(),
+				data: { record: "survived-restart" },
+				cursor: null,
+			}
+			expect(
+				(
+					await sendSigned(activeLease, eventPayload.eventId, eventPayload, {
+						validSignature: false,
+					})
+				).status,
+			).toBe(401)
+			expect(
+				(
+					await sendSigned(activeLease, eventPayload.eventId, eventPayload, {
+						subscriptionHeader: "foreign-lease-id",
+					})
+				).status,
+			).toBe(401)
+			expect(await api.apiJson(`/v1/automations/${automation.id}/runs`, { signal })).toMatchObject({
+				status: 200,
+				body: { data: [] },
+			})
+
+			// 6. Interruption 2: firing commits -> Worker crashes & restarts -> replayed signed callback returns original run ID and 1 run
+			const firstDelivery = await sendSigned(activeLease, eventPayload.eventId, eventPayload)
+			expect(firstDelivery.status).toBe(200)
+			const originalReceipt: unknown = await firstDelivery.json()
+			await expect
+				.poll(() => api.apiJson(`/v1/automations/${automation.id}/runs`, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						data: [{ status: "succeeded", result: "survived-restart", session_id: null }],
+					},
+				})
+
+			await worker.crash()
+			worker = await start(stage)
+
+			const replayedDelivery = await sendSigned(activeLease, eventPayload.eventId, eventPayload)
+			expect(replayedDelivery.status).toBe(200)
+			expect(await replayedDelivery.json()).toEqual(originalReceipt)
+			expect(await api.apiJson(`/v1/automations/${automation.id}/runs`, { signal })).toMatchObject({
+				status: 200,
+				body: {
+					data: [{ status: "succeeded", result: "survived-restart", session_id: null }],
+				},
+			})
+
+			// 7. Repeated revocation performs ONE cleanup and credential deletion produces zero further egress
+			expect((await api.apiJson(subPath, { method: "DELETE", signal })).status).toBe(200)
+			expect((await api.apiJson(subPath, { method: "DELETE", signal })).status).toBe(200)
+			await expect
+				.poll(() => api.apiJson(subPath, { signal }), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { status: "revoked", cleanup: "removed" } })
+			expect(calls.filter((call) => call.method === "events/unsubscribe")).toHaveLength(1)
+			expect(leases.size).toBe(0)
+			expect(
+				(
+					await sendSigned(activeLease, "post-revoke-evt", {
+						...eventPayload,
+						eventId: "post-revoke-evt",
+					})
+				).status,
+			).toBe(404)
+			expect(
+				(await api.apiJson(`${credentialPath}/${managedCred.id}`, { method: "DELETE", signal }))
+					.status,
+			).toBe(200)
+			const callsAfterCredentialRevoke = calls.length
+			expect(
+				(
+					await api.apiJson("/v1/inbound_bindings/mcp_events", {
+						method: "POST",
+						body: {
+							mcp_server_url: managedUrl,
+							credential: { vault_id: vault.id, credential_id: managedCred.id },
+						},
+						signal,
+					})
+				).status,
+			).toBe(400)
+			expect(calls).toHaveLength(callsAfterCredentialRevoke)
+
+			// 8. Real Workers storage workspace erasure + Worker restart + sibling workspace isolation (#2107)
+			const wsErase = await api.createResource("/v1/workspaces", { name: "MCP Erase Target" })
+			const wsKeep = await api.createResource("/v1/workspaces", { name: "MCP Sibling Keep" })
+			const setupWs = async (wsId: string, label: string) => {
+				const headers = { [WORKSPACE_HEADER]: wsId }
+				const v = await api.apiJson<{ readonly id: string }>("/v1/vaults", {
+					method: "POST",
+					headers,
+					body: { display_name: `Vault ${label}` },
+					signal,
+				})
+				expect(v.status).toBe(201)
+				const c = await api.apiJson<{ readonly id: string }>(
+					`/v1/vaults/${v.body.id}/credentials`,
+					{
+						method: "POST",
+						headers,
+						body: {
+							display_name: `Cred ${label}`,
+							auth: {
+								type: "static_secret",
+								token,
+								scope: { match: "exact", targets: [managedUrl] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+						signal,
+					},
+				)
+				expect(c.status).toBe(201)
+				const a = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+					method: "POST",
+					headers,
+					body: {
+						name: `Auto ${label}`,
+						start: "done",
+						nodes: { done: { type: "end", result: "{{trigger.body.data.record}}" } },
+					},
+					signal,
+				})
+				expect(a.status).toBe(201)
+				const s = await api.apiJson<{ readonly id: string; readonly path: string }>(management, {
+					method: "POST",
+					headers,
+					body: {
+						automation_id: a.body.id,
+						mcp_server_url: managedUrl,
+						credential: { vault_id: v.body.id, credential_id: c.body.id },
+						event: "first.changed",
+						arguments: { inbox: label },
+					},
+					signal,
+				})
+				expect(s.status).toBe(202)
+				await expect
+					.poll(() => api.apiJson(`${management}/${s.body.id}`, { headers, signal }), {
+						timeout: 30_000,
+					})
+					.toMatchObject({ status: 200, body: { status: "active" } })
+				const lease = [...leases.values()].find((entry) => entry.url.endsWith(s.body.path))
+				if (lease === undefined) {
+					throw new Error(`Missing lease for ${label}`)
+				}
+				const delivered = await sendSigned(lease, `evt-${label}-1`, {
+					eventId: `evt-${label}-1`,
+					name: "first.changed",
+					timestamp: new Date().toISOString(),
+					data: { record: `payload-${label}` },
+					cursor: null,
+				})
+				expect(delivered.status).toBe(200)
+				await expect
+					.poll(() => api.apiJson(`/v1/automations/${a.body.id}/runs`, { headers, signal }), {
+						timeout: 30_000,
+					})
+					.toMatchObject({
+						status: 200,
+						body: { data: [{ status: "succeeded", result: `payload-${label}` }] },
+					})
+				return { headers, automationId: a.body.id, subscriptionId: s.body.id, lease }
+			}
+
+			const erasedWs = await setupWs(wsErase.id, "erase-target")
+			const keptWs = await setupWs(wsKeep.id, "keep-sibling")
+
+			expect(
+				await api.apiJson("/v1/erasure_jobs", {
+					method: "POST",
+					headers: erasedWs.headers,
+					body: { scope_kind: "workspace" },
+					signal,
+				}),
+			).toMatchObject({ status: 201, body: { status: "completed" } })
+			const callsAfterErase = calls.length
+
+			await worker.crash()
+			worker = await start(stage)
+
+			expect(
+				(
+					await api.apiJson(`${management}/${erasedWs.subscriptionId}`, {
+						headers: erasedWs.headers,
+						signal,
+					})
+				).status,
+			).toBe(404)
+			expect(
+				(
+					await sendSigned(erasedWs.lease, "evt-after-erase", {
+						eventId: "evt-after-erase",
+						name: "first.changed",
+						timestamp: new Date().toISOString(),
+						data: { record: "never" },
+						cursor: null,
+					})
+				).status,
+			).toBe(404)
+			expect(calls).toHaveLength(callsAfterErase)
+
+			expect(
+				await api.apiJson(`${management}/${keptWs.subscriptionId}`, {
+					headers: keptWs.headers,
+					signal,
+				}),
+			).toMatchObject({ status: 200, body: { status: "active" } })
+			expect(
+				(
+					await sendSigned(keptWs.lease, "evt-keep-2", {
+						eventId: "evt-keep-2",
+						name: "first.changed",
+						timestamp: new Date().toISOString(),
+						data: { record: "still-active" },
+						cursor: null,
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(
+					async () => {
+						const runs = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly status: string; readonly result: unknown }>
+						}>(`/v1/automations/${keptWs.automationId}/runs`, { headers: keptWs.headers, signal })
+						return {
+							status: runs.status,
+							results: runs.body.data.map(({ status, result }) => ({ status, result })),
+						}
+					},
+					{ timeout: 30_000 },
+				)
+				.toMatchObject({
+					status: 200,
+					results: [
+						{ status: "succeeded", result: "still-active" },
+						{ status: "succeeded", result: "payload-keep-sibling" },
+					],
+				})
+		} finally {
+			releaseWithheldSubscribe.resolve()
+			await worker?.stop()
+			await new Promise<void>((resolve) => {
+				proxy.close(() => resolve())
+			})
+		}
+	},
+)
