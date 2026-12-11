@@ -13,6 +13,7 @@ import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
+import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
 
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
@@ -35,6 +36,13 @@ export interface Refused {
 	readonly refused: string
 	readonly status: 403 | 502
 	readonly outcome_unconfirmed?: true
+	readonly fixed_header_refused?: true
+}
+
+const fixedHeaderConflict: Refused = {
+	refused: "The required OpenAPI headers cannot be sent with this credential.",
+	status: 403,
+	fixed_header_refused: true,
 }
 
 interface CredentialedResponse {
@@ -56,6 +64,7 @@ export const makeCredentialedFetch =
 		request: Request,
 		format: "binary" | "text",
 		expectedAuthorization?: string,
+		fixedHeaders: FixedRequestHeaders = [],
 	): Promise<CredentialedResponse | Refused> => {
 		const credentialId = request.headers.get(CREDENTIAL_HEADER)
 		if (credentialId === null || credentialId === "") {
@@ -91,8 +100,19 @@ export const makeCredentialedFetch =
 			return { refused: "The credential cannot be attached to this request.", status: 403 }
 		}
 		const added = sendHeaders(binding.send, held.token)
+		const replaced = [...DROPPED_HEADERS, ...added.map(([name]) => name)]
+		if (
+			fixedHeaders.some(([name]) => {
+				const key = name.toLowerCase()
+				return (
+					key === "accept-encoding" || replaced.some((candidate) => candidate.toLowerCase() === key)
+				)
+			})
+		) {
+			return fixedHeaderConflict
+		}
 		const headers = new Headers(request.headers)
-		for (const name of [...DROPPED_HEADERS, ...added.map(([name]) => name)]) {
+		for (const name of replaced) {
 			headers.delete(name)
 		}
 		for (const [name, value] of added) {
@@ -102,10 +122,13 @@ export const makeCredentialedFetch =
 		if (lease?.valid() === false || request.signal.aborted) {
 			return { refused: "The connection changed before this request.", status: 403 }
 		}
-		const outbound = new Request(request, { headers, redirect: "manual" })
-		const response = await fetchFn(
-			address === request.url ? outbound : new Request(address, outbound),
-		).catch(() => null)
+		const requestWithCredential = new Request(request, { headers, redirect: "manual" })
+		const outbound =
+			address === request.url ? requestWithCredential : new Request(address, requestWithCredential)
+		if (fixedHeaders.some(([name, value]) => outbound.headers.get(name) !== value)) {
+			return fixedHeaderConflict
+		}
+		const response = await fetchFn(outbound).catch(() => null)
 		if (response === null) {
 			return {
 				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,

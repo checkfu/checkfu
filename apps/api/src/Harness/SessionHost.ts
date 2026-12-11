@@ -1,3 +1,6 @@
+import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
+import type * as Schema from "effect/Schema"
 import type { Connection } from "../Connection/Connection.do.ts"
 import type {
 	ChannelImageDownload,
@@ -50,6 +53,14 @@ export type SessionHostShape = {
 			source: ChannelImageSource,
 			file: ChannelImageRequest,
 		) => Effect.Effect<ChannelImageDownload>
+		readonly apiCallWithFixedHeaders?: (
+			vaultId: string,
+			credentialId: string,
+			request: ApiRequest,
+			fixedHeaders: FixedRequestHeaders,
+			callId: string,
+			responseLimit?: number,
+		) => Effect.Effect<Schema.Json>
 		readonly catalogPoll: (
 			vaultId: string,
 			credentialId: string,

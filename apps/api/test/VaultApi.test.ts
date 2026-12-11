@@ -66,6 +66,44 @@ const report: OpenApiOperation = {
 const decodeAnswer = Schema.decodeUnknownSync(ApiAnswer)
 
 describe("an API operation called with a vault credential", () => {
+	it("protects fixed headers from Vault attachment and transport overrides", async () => {
+		const url = "https://api.example.com/v1/items"
+		const fixed = [["x-api-version", "fixture-v1"]] as const
+		const collided: CredentialAuth = {
+			...auth,
+			send: { type: "header", name: "X-API-Version", value: "{token}" },
+		}
+		const { sent, fetch } = recording()
+		const call = makeVaultApi(
+			custodyOf({
+				separate: { auth, token: TOKEN },
+				collision: { auth: collided, token: "fixture-v1" },
+			}),
+			fetch,
+		)
+		const built = request(url, { headers: fixed })
+		const dispatch = (
+			id: string,
+			outgoing: ApiRequest = built,
+			expected = fixed as ReadonlyArray<readonly [string, string]>,
+		) => call(id, outgoing, undefined, undefined, undefined, expected)
+
+		expect(await dispatch("separate")).toMatchObject({ ok: true })
+		expect(await dispatch("collision")).toEqual({ _tag: "fixed_header_refused" })
+		expect(
+			await dispatch("separate", request(url, { headers: [["X-Api-Version", "fixture-v2"]] })),
+		).toEqual({ _tag: "fixed_header_refused" })
+		expect(
+			await dispatch("separate", request(url, { headers: [["Accept-Encoding", "identity"]] }), [
+				["accept-encoding", "identity"],
+			]),
+		).toEqual({ _tag: "fixed_header_refused" })
+		expect(await dispatch("revoked")).toMatchObject({ ok: false })
+		expect(sent.map((value) => value.headers.get("x-api-version"))).toEqual(["fixture-v1"])
+		expect(sent[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`)
+		expect(sent[0]?.redirect).toBe("manual")
+	})
+
 	it("cancels a call before dispatch or while its body is streaming", async () => {
 		const started = Promise.withResolvers<AbortSignal>()
 		const cancelled = Promise.withResolvers<void>()

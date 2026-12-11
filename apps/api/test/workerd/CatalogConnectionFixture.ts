@@ -44,6 +44,8 @@ export default SessionHostWorker.make(
 				putSecret: (vaultId, credentialId, secret, mode) =>
 					Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
 				apiCall: (vaultId, ...args) => Effect.orDie(connection(vaultId).apiCall(...args)),
+				apiCallWithFixedHeaders: (vaultId, ...args) =>
+					Effect.orDie(connection(vaultId).apiCallWithFixedHeaders(...args)),
 				catalogPoll: (vaultId, ...args) => Effect.orDie(connection(vaultId).catalogPoll(...args)),
 				toolAuthorization: (vaultId, credentialId) =>
 					Effect.orDie(connection(vaultId).toolAuthorization(credentialId)),

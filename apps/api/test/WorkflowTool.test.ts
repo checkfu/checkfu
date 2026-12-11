@@ -7,9 +7,13 @@ import type { OpenApiToolset } from "@checkfu/sdk/Schemas"
 import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { makeAutomationTool } from "../src/Workflow/AutomationTool.ts"
+import {
+	makeAutomationTool,
+	previewAutomationOpenApiRequest,
+} from "../src/Workflow/AutomationTool.ts"
 import { makeAutomationHttp } from "../src/Workflow/AutomationHttp.ts"
 import { sessionAutomationScriptTool } from "../src/Workflow/SessionAutomationPermissions.ts"
+import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { TestRuntimeContext } from "./helpers/ApiHarness.ts"
 
 it.effect("does not dispatch workflow requests without an available workspace credential", () =>
@@ -23,7 +27,12 @@ it.effect("does not dispatch workflow requests without an available workspace cr
 		}
 		const dispatch = () => Effect.die("Unexpected outbound workflow request")
 		const tools = makeAutomationTool(
-			{ mcpList: dispatch, mcpCall: dispatch, apiCall: dispatch },
+			{
+				mcpList: dispatch,
+				mcpCall: dispatch,
+				apiCall: dispatch,
+				apiCallWithFixedHeaders: dispatch,
+			},
 			hasCredential,
 		)
 		const http = yield* makeAutomationHttp({ hasCredential, send: dispatch })
@@ -75,6 +84,7 @@ it.effect(
 						})
 					},
 					apiCall: () => Effect.die("Unexpected OpenAPI call"),
+					apiCallWithFixedHeaders: () => Effect.die("Unexpected fixed headers"),
 				},
 				() => Effect.succeed(true),
 			)
@@ -102,6 +112,168 @@ it.effect(
 		}).pipe(Effect.provide(TestRuntimeContext)),
 )
 
+it.effect("rejects a mismatching fixed OpenAPI header before preview or dispatch", () =>
+	Effect.gen(function* () {
+		const calls: Array<string> = []
+		let legacyCalls = 0
+		const sent: Array<string | null> = []
+		const vault = makeVaultApi(
+			{
+				read: (credentialId) => ({
+					token: "fixture-credential",
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://tools.example.com/inventory"] },
+						send: {
+							type: "header",
+							name: credentialId === "collision" ? "X-Api-Version" : "Authorization",
+							value: "{token}",
+						},
+					},
+				}),
+				ended: () => false,
+			},
+			async (input) => {
+				sent.push((input as Request).headers.get("x-api-version"))
+				return Response.json({})
+			},
+		)
+		const tools = makeAutomationTool(
+			{
+				mcpList: () => Effect.die("Unexpected MCP list"),
+				mcpCall: () => Effect.die("Unexpected MCP call"),
+				apiCall: () =>
+					Effect.sync(() => {
+						legacyCalls++
+						return { ok: false, message: "Unexpected legacy OpenAPI call." }
+					}),
+				apiCallWithFixedHeaders: (_vault, credential, outgoing, expected, key, limit) =>
+					Effect.promise(async () => {
+						calls.push(key)
+						if (key === "run/old-worker") {
+							throw new Error("The private method is unavailable.")
+						}
+						return vault(credential, outgoing, undefined, undefined, limit, expected)
+					}),
+			},
+			() => Effect.succeed(true),
+		)
+		const request = {
+			target: {
+				type: "openapi",
+				url: "https://tools.example.com/",
+				operation: {
+					name: "read_inventory",
+					description: "Read the inventory.",
+					method: "get",
+					path: "/inventory",
+					parameters: [
+						{
+							name: "x-api-version",
+							in: "header",
+							required: true,
+							style: "simple",
+							explode: false,
+						},
+					],
+					input_schema: {
+						properties: { headers: { properties: { "x-api-version": { const: "fixture-v1" } } } },
+					},
+				},
+			},
+			vault_id: "vault_fixture",
+			credential_id: "cred_fixture",
+			arguments: { headers: { "x-api-version": "fixture-v2" } },
+		} satisfies WorkflowToolRequest
+		const preview = yield* Effect.result(previewAutomationOpenApiRequest(request))
+		const execution = yield* Effect.result(
+			tools.call({ call_id: "run/fixed", workspace_id: DEFAULT_WORKSPACE_ID, request }),
+		)
+		expect({ preview, execution, calls }).toMatchObject({
+			preview: { _tag: "Failure", failure: { error_type: "tool_arguments_invalid" } },
+			execution: { _tag: "Failure", failure: { error_type: "tool_arguments_invalid" } },
+			calls: [],
+		})
+		const correct = { ...request, arguments: { headers: { "x-api-version": "fixture-v1" } } }
+		expect(yield* previewAutomationOpenApiRequest(correct)).toMatchObject({
+			header_names: ["x-api-version", "accept"],
+		})
+		expect(
+			yield* tools.call({
+				call_id: "run/correct",
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				request: correct,
+			}),
+		).toEqual({ output: { status: 200, body: {} } })
+		expect(
+			yield* Effect.flip(
+				tools.call({
+					call_id: "run/collision",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					request: { ...correct, credential_id: "collision" },
+				}),
+			),
+		).toMatchObject({ error_type: "tool_fixed_header_refused" })
+		expect(
+			yield* Effect.flip(
+				tools.call({
+					call_id: "run/old-worker",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					request: correct,
+				}),
+			),
+		).toMatchObject({ error_type: "tool_failed" })
+		const legacy = makeAutomationTool(
+			{
+				mcpList: () => Effect.die("Unexpected MCP list"),
+				mcpCall: () => Effect.die("Unexpected MCP call"),
+				apiCall: () =>
+					Effect.sync(() => {
+						legacyCalls++
+						return { ok: false, message: "Unexpected legacy OpenAPI call." }
+					}),
+			},
+			() => Effect.succeed(true),
+		)
+		expect(
+			yield* Effect.flip(
+				legacy.call({
+					call_id: "run/legacy",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					request: correct,
+				}),
+			),
+		).toMatchObject({ error_type: "tool_failed" })
+		expect(sent).toEqual(["fixture-v1"])
+		expect(legacyCalls).toBe(0)
+		expect(calls).toEqual(["run/correct", "run/collision", "run/old-worker"])
+		const jsonHeader = {
+			...correct,
+			target: {
+				...correct.target,
+				operation: {
+					...correct.target.operation,
+					parameters: correct.target.operation.parameters.map((parameter) => ({
+						...parameter,
+						style: "json" as const,
+					})),
+				},
+			},
+		}
+		expect(yield* previewAutomationOpenApiRequest(jsonHeader)).toMatchObject({
+			header_names: ["x-api-version", "accept"],
+		})
+		expect(
+			yield* tools.call({
+				call_id: "run/json",
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				request: jsonHeader,
+			}),
+		).toEqual({ output: { status: 200, body: {} } })
+		expect(sent).toEqual(["fixture-v1", '"fixture-v1"'])
+	}).pipe(Effect.provide(TestRuntimeContext)),
+)
+
 it.effect("builds a scoped OpenAPI request and refuses invalid path and query arguments", () =>
 	Effect.gen(function* () {
 		const dispatched: Array<ReadonlyArray<unknown>> = []
@@ -109,6 +281,7 @@ it.effect("builds a scoped OpenAPI request and refuses invalid path and query ar
 			{
 				mcpList: () => Effect.die("Unexpected MCP list"),
 				mcpCall: () => Effect.die("Unexpected MCP call"),
+				apiCallWithFixedHeaders: () => Effect.die("Unexpected fixed headers"),
 				apiCall: (vault, credential, request, key, authorization, limit) =>
 					Effect.sync(() => {
 						dispatched.push([vault, credential, request, key, authorization, limit])

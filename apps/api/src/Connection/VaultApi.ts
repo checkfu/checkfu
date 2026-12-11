@@ -12,6 +12,8 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
+import { fixedHeaderRefused, matchesFixedRequestHeaders } from "./FixedRequestHeaders.ts"
+import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
@@ -49,6 +51,7 @@ export const makeVaultApi = (
 		signal?: AbortSignal,
 		expectedAuthorization?: string,
 		responseLimit?: number,
+		fixedHeaders: FixedRequestHeaders = [],
 	): Promise<Schema.Json> => {
 		if (signal?.aborted === true) {
 			return { ok: false, message: "The API request was interrupted." } satisfies ApiAnswer
@@ -67,6 +70,9 @@ export const makeVaultApi = (
 				message: "The API request needs a public HTTPS address.",
 			} satisfies ApiAnswer
 		}
+		if (!matchesFixedRequestHeaders(fixedHeaders, request.headers)) {
+			return fixedHeaderRefused
+		}
 		const timeout = AbortSignal.timeout(API_CALL_TIMEOUT_MS)
 		const deadline = signal === undefined ? timeout : AbortSignal.any([timeout, signal])
 		let outgoing: Request
@@ -76,8 +82,11 @@ export const makeVaultApi = (
 			return { ok: false, message: "The API request could not be built." } satisfies ApiAnswer
 		}
 		try {
-			const answered = await credentialed(outgoing, "text", expectedAuthorization)
+			const answered = await credentialed(outgoing, "text", expectedAuthorization, fixedHeaders)
 			if ("refused" in answered) {
+				if (answered.fixed_header_refused === true) {
+					return fixedHeaderRefused
+				}
 				return answered.status === 502
 					? uncertainApiAnswer(request.method, answered.refused)
 					: ({ ok: false, message: answered.refused } satisfies ApiAnswer)
