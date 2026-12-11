@@ -6,6 +6,7 @@ import {
 	CommitAutomationState,
 } from "@checkfu/domain/Automation"
 import { BudgetId, RecordBudgetSpend, WorkspaceBudget } from "@checkfu/domain/Budgets"
+import { Harness, Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -17,6 +18,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Headers from "effect/http/Headers"
+import * as Layer from "effect/Layer"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
 import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
@@ -32,6 +34,7 @@ import {
 } from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -671,6 +674,135 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					const erasedWsGet = yield* call("GET", `/v1/workspaces/${wsA}`)
 					expect(erasedWsGet.status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	}, 30_000)
+
+	it("erases harness runtime state and deletes session history on session and workspace erasure jobs, blocking and retrying if harness erasure fails", async () => {
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{
+				env: {
+					CHECKFU_API_KEY: TEST_API_KEY,
+					OPENAI_API_KEY: "sk-openai-test",
+					ANTHROPIC_API_KEY: "sk-anthropic-test",
+				},
+			},
+		)
+		const erasedCalls: Array<{ readonly session_id: string; readonly generation: number }> = []
+		let failNextErase = true
+		const spyHarnessLayer = Layer.effect(
+			Harness,
+			Effect.map(Harness, (underlying) => ({
+				...underlying,
+				eraseSession: (args) => {
+					erasedCalls.push(args)
+					if (failNextErase) {
+						failNextErase = false
+						return Effect.fail({ _tag: "HarnessUnavailable" as const })
+					}
+					return underlying.eraseSession(args)
+				},
+			})),
+		).pipe(Layer.provide(harness.layer))
+		const layer = Layer.merge(harness.layer, spyHarnessLayer)
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call = callApi(apiFetch)
+					const sessions = yield* Session
+
+					const wsRes = yield* call("POST", "/v1/workspaces", { name: "Runtime Erase" })
+					expect(wsRes.status).toBe(201)
+					const wsId = (wsRes.body as { readonly id: string }).id
+					const wsHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsId }
+
+					const agentRes = yield* call(
+						"POST",
+						"/v1/agents",
+						{ name: "Switchable", model: "gpt-4o-mini" },
+						wsHeaders,
+					)
+					expect(agentRes.status).toBe(201)
+					const agentId = (agentRes.body as { readonly id: string }).id
+
+					const envRes = yield* call("POST", "/v1/environments", { name: "Env" }, wsHeaders)
+					expect(envRes.status).toBe(201)
+					const envId = (envRes.body as { readonly id: string }).id
+
+					const createSession = () =>
+						call("POST", "/v1/sessions", { agent: agentId, environment_id: envId }, wsHeaders).pipe(
+							Effect.map((res) => {
+								expect(res.status, JSON.stringify(res.body)).toBe(201)
+								return (res.body as { readonly id: string }).id
+							}),
+						)
+
+					const sessionOne = yield* createSession()
+					const switched = yield* call(
+						"POST",
+						`/v1/sessions/${sessionOne}/runtime`,
+						{ harness: "opencode", model: "claude-sonnet-4-6" },
+						wsHeaders,
+					)
+					expect(switched.status, JSON.stringify(switched.body)).toBe(200)
+
+					// Attempt 1 fails in harness.eraseSession -> job is marked blocked, session is NOT deleted yet so generation is preserved for retry.
+					const blockedJob = yield* call(
+						"POST",
+						"/v1/erasure_jobs",
+						{ scope_kind: "session", session_id: sessionOne },
+						wsHeaders,
+					)
+					expect(blockedJob.status).toBe(201)
+					expect(blockedJob.body).toMatchObject({
+						scope_kind: "session",
+						status: "blocked",
+					})
+					expect(erasedCalls).toEqual([{ session_id: sessionOne, generation: 1 }])
+					const stateWhileBlocked = yield* sessions.get(DomainSessionId.make(sessionOne))
+					expect(stateWhileBlocked._tag).toBe("Terminated")
+
+					// Retry succeeds and erases generation 1 + deletes session history.
+					const jobId = (blockedJob.body as { readonly id: string }).id
+					const retriedJob = yield* call(
+						"POST",
+						`/v1/erasure_jobs/${jobId}/retry`,
+						undefined,
+						wsHeaders,
+					)
+					expect(retriedJob.status).toBe(200)
+					expect(retriedJob.body).toMatchObject({
+						id: jobId,
+						status: "completed",
+					})
+					expect(erasedCalls).toEqual([
+						{ session_id: sessionOne, generation: 1 },
+						{ session_id: sessionOne, generation: 1 },
+					])
+					const stateAfterRetry = yield* sessions.get(DomainSessionId.make(sessionOne))
+					expect(stateAfterRetry._tag).toBe("Deleted")
+
+					// Workspace-scoped erasure also calls harness.eraseSession and deletes session history for remaining sessions.
+					const sessionTwo = yield* createSession()
+					const wsJob = yield* call(
+						"POST",
+						"/v1/erasure_jobs",
+						{ scope_kind: "workspace" },
+						wsHeaders,
+					)
+					expect(wsJob.status).toBe(201)
+					expect(wsJob.body).toMatchObject({
+						scope_kind: "workspace",
+						status: "completed",
+					})
+					expect(erasedCalls).toContainEqual({ session_id: sessionTwo, generation: 0 })
+					expect((yield* sessions.get(DomainSessionId.make(sessionTwo)))._tag).toBe("Deleted")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await harness.closeAll()

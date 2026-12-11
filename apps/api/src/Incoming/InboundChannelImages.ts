@@ -2,7 +2,6 @@ import { agentVersionLookupKey, AgentVersionByNumberView } from "@checkfu/domain
 import { File, FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { decodeSessionOverrides } from "@checkfu/domain/Session"
-import { harnessAcceptsImages } from "@checkfu/harnesses/session-protocol"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -15,8 +14,9 @@ import type { ChannelImageRequest, ChannelImageSource } from "../Connection/Vaul
 import type { WorkspaceCredential } from "../Connection/WorkspaceCredentials.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import { idempotentId } from "../Http/HttpHelpers.ts"
+import { checkImageInputSupport } from "../Http/MessageImages.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
-import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
+import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 
@@ -69,16 +69,18 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		if (agent === null) {
 			return null
 		}
-		if (!harnessAcceptsImages(session.runtime?.harness ?? agent.harness, "user_message")) {
-			return false
-		}
-		const model = resolveCatalogModel(
+		const modelId =
 			session.runtime?.model.id ??
-				decodeSessionOverrides(session.overrides)?.model?.id ??
-				agent.model.id,
+			decodeSessionOverrides(session.overrides)?.model?.id ??
+			agent.model.id
+		const outcome = yield* checkImageInputSupport(
+			session.runtime?.harness ?? agent.harness,
+			modelId,
+			"user_message",
 			customProviders,
+			canReadImages,
 		)
-		return model === null ? false : yield* canReadImages(model.provider, model.modelId)
+		return outcome.supported
 	})
 	const prepare = Effect.fnUntraced(function* (
 		scope: ChannelImageScope,

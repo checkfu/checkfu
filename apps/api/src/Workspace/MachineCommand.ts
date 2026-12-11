@@ -7,14 +7,15 @@ export const COMMAND_MARK = "CHECKFU_COMMAND=1"
 const GRACE_SECONDS = 30
 const NOT_STARTED = "0 0 not-started"
 
-const COMMAND = `dir=$1; seconds=$2; bytes=$3; lines=$4; call=${CALLS}/$5; root=$6; signal=$7; shift 7
+const COMMAND = `dir=$1; seconds=$2; bytes=$3; lines=$4; call=${CALLS}/$5; root=$6; signal=$7; has_stdin=$8; shift 8
 mkdir -p ${CALLS}; [ -e "$call.stop" ] && { rm -f -- "$call.stop"; echo "${NOT_STARTED}" >&2; exit 143; }
 [ "$dir" != "$root" ] || mkdir -p -- "$root" 2>/dev/null
 work=$(mktemp -d); mkfifo "$work/in" "$work/out"
+if [ "$has_stdin" = 1 ]; then cat >"$work/stdin"; stdin_src="$work/stdin"; else stdin_src=/dev/null; fi
 dd if="$work/in" of="$work/out" bs=65536 2>"$work/total" & copier=$!
 tail -c "$bytes" <"$work/out" >"$work/log" & keeper=$!
 if [ "$signal" = KILL ]; then limit=--signal=KILL; else limit=--kill-after=5; fi
-{ cd "$dir" && ${COMMAND_MARK} exec timeout --verbose "$limit" "$seconds" bash -c 'exec "$@" 2>&1' bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 </dev/null &
+{ cd "$dir" && ${COMMAND_MARK} exec timeout --verbose "$limit" "$seconds" bash -c 'exec "$@" 2>&1' bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 <"$stdin_src" &
 pid=$!; echo "$pid" >"$call"
 [ -e "$call.stop" ] && { kill -s "$signal" -- "-$pid" 2>/dev/null || kill -s "$signal" "$pid" 2>/dev/null; }
 wait "$pid" 2>/dev/null; code=$?; rm -f -- "$call" "$call.stop"
@@ -38,6 +39,7 @@ export const runMachineCommand = (
 		readonly bytes: number
 		readonly lines: number
 		readonly env: Readonly<Record<string, string>>
+		readonly stdin?: string
 		readonly killImmediately?: true
 	},
 	signal?: AbortSignal,
@@ -70,9 +72,14 @@ export const runMachineCommand = (
 					name,
 					settings.root,
 					stopSignal,
+					settings.stdin === undefined ? "0" : "1",
 					...argv,
 				],
-				{ env: settings.env, timeout: (settings.seconds + GRACE_SECONDS) * 1000 },
+				{
+					env: settings.env,
+					timeout: (settings.seconds + GRACE_SECONDS) * 1000,
+					...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
+				},
 			),
 			Effect.sync(() => signal?.removeEventListener("abort", stop)),
 		)

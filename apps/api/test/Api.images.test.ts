@@ -13,6 +13,9 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
+import { statusOf } from "../src/Http/Api.ts"
+import { checkImageInputSupport, requireImageInput } from "../src/Http/MessageImages.ts"
+import { ModelImageSupport } from "../src/Http/ModelImageSupport.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -452,4 +455,91 @@ describe("image input", () => {
 			}),
 		)
 	}, 30_000)
+
+	it("admits direct deepseek-flash images and preserves exact rejection errors in the shared helper", async () => {
+		const queried: Array<readonly [string, string]> = []
+		const visionOnly = (provider: string, model: string) => {
+			queried.push([provider, model])
+			return Effect.succeed(model.includes("vision") || model === "gpt-4o-mini")
+		}
+
+		// Direct deepseek-flash (bare and prefixed) is admitted via deepSeekDirectAcceptsImages without calling ModelImageSupport.
+		expect(
+			await Effect.runPromise(
+				checkImageInputSupport("deepseek", "deepseek-flash", "user_message", [], visionOnly),
+			),
+		).toEqual({ supported: true })
+		expect(
+			await Effect.runPromise(
+				checkImageInputSupport(
+					"deepseek",
+					"deepseek/deepseek-flash",
+					"custom_tool_result",
+					[],
+					visionOnly,
+				),
+			),
+		).toEqual({ supported: true })
+		expect(queried).toEqual([])
+
+		// Non-vision direct DeepSeek model is rejected with the exact model error.
+		expect(
+			await Effect.runPromise(
+				checkImageInputSupport("deepseek", "deepseek-v4-pro", "user_message", [], visionOnly),
+			),
+		).toEqual({ supported: false, reason: "model" })
+		const runRejected = <A, E>(effect: Effect.Effect<A, E>) =>
+			Effect.runPromise(Effect.flip(effect).pipe(Effect.annotateLogs({ request_id: "req_test" })))
+		const deepSeekProErr = await runRejected(
+			requireImageInput("deepseek", "deepseek-v4-pro", "user_message", [], visionOnly),
+		)
+		expect(statusOf(deepSeekProErr)).toBe(400)
+		expect(deepSeekProErr.error.message).toBe(
+			'The model "deepseek-v4-pro" does not accept images. Choose a model with image input or send text only.',
+		)
+
+		// OpenRouter DeepSeek resolves via resolveHarnessModel and checks ModelImageSupport.
+		expect(
+			await Effect.runPromise(
+				checkImageInputSupport(
+					"deepseek",
+					"openrouter/deepseek/deepseek-v4.1-flash",
+					"user_message",
+					[],
+					(provider, model) => {
+						queried.push([provider, model])
+						return Effect.succeed(true)
+					},
+				),
+			),
+		).toEqual({ supported: true })
+		expect(queried).toEqual([["openrouter", "deepseek/deepseek-v4.1-flash"]])
+
+		// Unsupported harness produces the exact user_message and tool_result errors.
+		const customUserErr = await runRejected(
+			requireImageInput("custom", "gpt-4o-mini", "user_message", [], visionOnly),
+		)
+		expect(statusOf(customUserErr)).toBe(400)
+		expect(customUserErr.error.message).toBe(
+			"The custom harness does not accept images in user messages. Send text or choose a harness that supports image input there.",
+		)
+		const customToolErr = await runRejected(
+			requireImageInput("custom", "gpt-4o-mini", "custom_tool_result", [], visionOnly),
+		)
+		expect(statusOf(customToolErr)).toBe(400)
+		expect(customToolErr.error.message).toBe(
+			"The custom harness does not accept images in custom tool results. Send text or choose a harness that supports image input there.",
+		)
+
+		// Unavailable ModelImageSupport returns null / 503.
+		const unavailableErr = await runRejected(
+			requireImageInput("antigravity", "gpt-4o-mini", "user_message", []).pipe(
+				Effect.provideService(ModelImageSupport, () => Effect.succeed(null)),
+			),
+		)
+		expect(statusOf(unavailableErr)).toBe(503)
+		expect(unavailableErr.error.message).toBe(
+			"Image capability could not be checked. Retry the request.",
+		)
+	})
 })

@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import {
+	decodePersistedMountState,
+	encodePersistedMountState,
 	isSafeMountRelativePath,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
@@ -319,5 +321,89 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(report.deleted).toEqual([])
 		expect(written).toEqual([])
 		expect(removed).toEqual([])
+	})
+
+	it("cleans stale harness skill directories when skills are removed or switched with cleanMissing", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				harness: "claude-code",
+				skills: [{ name: "deploy", content: "# Deploy\n" }],
+				cleanMissing: true,
+			}),
+		)
+		expect(files.has("/mnt/skills/deploy/SKILL.md")).toBe(true)
+		expect(files.has("/home/harness/.claude/skills/deploy/SKILL.md")).toBe(true)
+
+		// Switching harness cleans the previous harness's stale skill directory.
+		await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				harness: "codex",
+				skills: [{ name: "review", content: "# Review\n" }],
+				cleanMissing: true,
+			}),
+		)
+		expect(files.has("/home/harness/.claude/skills/deploy/SKILL.md")).toBe(false)
+		expect(files.has("/home/harness/.codex/skills/review/SKILL.md")).toBe(true)
+
+		// Removing all skills with cleanMissing removes both /mnt/skills and all harness skill dirs.
+		await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				harness: "codex",
+				skills: [],
+				cleanMissing: true,
+			}),
+		)
+		expect(files.has("/mnt/skills/review/SKILL.md")).toBe(false)
+		expect(files.has("/home/harness/.codex/skills/review/SKILL.md")).toBe(false)
+	})
+
+	it("round-trips persisted mount state so memory edits still sync back after DO eviction", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const initial = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "notes",
+						access: "read_write",
+						files: [{ relativePath: "plan.md", content: "v1\n" }],
+					},
+					{
+						name: "handbook",
+						access: "read_only",
+						files: [{ relativePath: "rules.md", content: "fixed\n" }],
+					},
+				],
+			}),
+		)
+
+		// Simulate DO KV persistence + eviction via structured clone.
+		const persisted = structuredClone(encodePersistedMountState(true, initial))
+		const restored = decodePersistedMountState(persisted)
+		expect(restored.materialized).toBe(true)
+		expect(restored.snapshot).toBeDefined()
+		expect(restored.snapshot!.memoryStores.find((s) => s.name === "handbook")?.hashes.size).toBe(0)
+
+		// Edit /mnt/memory after eviction and sync back using restored snapshot.
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/plan.md`, encoder.encode("v2\n"))
+		const written: Array<{
+			readonly path: string
+			readonly content: string
+			readonly expected: string | null
+		}> = []
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, restored.snapshot!, {
+				write: (_store, path, content, expected) => {
+					written.push({ path, content, expected })
+					return Effect.void
+				},
+				remove: () => Effect.void,
+			}),
+		)
+		expect(report.written).toEqual(["notes/plan.md"])
+		expect(report.skippedReadOnly).toEqual(["handbook"])
+		expect(written).toHaveLength(1)
+		expect(written[0]?.content).toBe("v2\n")
+		expect(written[0]?.expected).toMatch(/^[0-9a-f]{64}$/u)
 	})
 })

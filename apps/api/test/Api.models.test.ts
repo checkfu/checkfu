@@ -92,6 +92,12 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect(openCode.status).toBe(200)
 					const openCodePage = modelPage(yield* Effect.promise(() => openCode.json()))
 					expect(openCodePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
+					const claudeCode = yield* list("/v1/models?harness=claude-code&search=claude")
+					expect(claudeCode.status).toBe(200)
+					const claudeCodePage = modelPage(yield* Effect.promise(() => claudeCode.json()))
+					expect(claudeCodePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
+					const claudeCodeGpt = yield* list("/v1/models?harness=claude-code&search=gpt")
+					expect(modelPage(yield* Effect.promise(() => claudeCodeGpt.json())).data).toEqual([])
 					const fromSuggestion = yield* sendRequest(fetch, {
 						method: "POST",
 						path: "/v1/agents",

@@ -31,6 +31,7 @@ import {
 	resolveCatalogModel,
 } from "../src/Pi/PiCatalog.ts"
 import {
+	ANTHROPIC_BASE_URL_ENV,
 	CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 	CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
 	DEFAULT_ANTHROPIC_BASE_URL,
@@ -985,11 +986,29 @@ describe("Checkfu Pi provider bindings", () => {
 		expect(devStageResult).toEqual({ openai: "http://127.0.0.1:4321/v1" })
 		expect(readKeys).toEqual([
 			OPENAI_BASE_URL_ENV,
+			ANTHROPIC_BASE_URL_ENV,
 			OPENROUTER_BASE_URL_ENV,
 			CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 			CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
 		])
 		expect(boundSignals).toEqual([LOCAL_DEV_SIGNAL_ENV])
+
+		const anthropicBaseUrls = await runWithConfig({
+			ALCHEMY_STAGE: "dev-local",
+			[LOCAL_DEV_SIGNAL_ENV]: LOCAL_DEV_SIGNAL_VALUE,
+			[ANTHROPIC_BASE_URL_ENV]: "http://127.0.0.1:4322/anthropic/",
+		})
+		expect(anthropicBaseUrls).toEqual({
+			openai: null,
+			anthropic: "http://127.0.0.1:4322/anthropic",
+		})
+		const anthropicModels = createPiModels(
+			{ openai: null, anthropic: Redacted.make("sk-ant-test") },
+			anthropicBaseUrls,
+		)
+		expect(anthropicModels.getModel("anthropic", "claude-sonnet-4-5")?.baseUrl).toBe(
+			"http://127.0.0.1:4322/anthropic",
+		)
 
 		const overridden = createPiModels(
 			{ openai: Redacted.make("sk-test"), anthropic: null },

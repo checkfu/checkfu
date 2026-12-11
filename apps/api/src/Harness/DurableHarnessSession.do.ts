@@ -61,13 +61,8 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 	const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 	const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
-	const anthropicBaseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
-	const configuredProviders = yield* loadEnvProviderConfig
+	const providerConfig: AlternateSessionOptions["providerConfig"] = yield* loadEnvProviderConfig
 	const allowLoopback = yield* allowLoopbackMcp
-	const providerConfig: AlternateSessionOptions["providerConfig"] = {
-		...configuredProviders,
-		baseUrlOverrides: { ...configuredProviders.baseUrlOverrides, anthropic: anthropicBaseUrl },
-	}
 
 	const open = (
 		modelOptions: (run: typeof Effect.runPromise, usage: ModelUsageRecorder) => SessionModelOptions,

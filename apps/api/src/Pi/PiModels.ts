@@ -49,6 +49,7 @@ export {
 }
 
 export const OPENAI_BASE_URL_ENV = "CHECKFU_OPENAI_BASE_URL"
+export const ANTHROPIC_BASE_URL_ENV = "CHECKFU_ANTHROPIC_BASE_URL"
 export const OPENROUTER_BASE_URL_ENV = "CHECKFU_OPENROUTER_BASE_URL"
 export const CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV = "CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL"
 export const CLOUDFLARE_WORKERS_AI_BASE_URL_ENV = "CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL"
@@ -132,12 +133,16 @@ export const extractAiBinding = (workerEnv: unknown): CloudflareAiBindingLike | 
 
 const readLoopbackOverrides = Effect.gen(function* () {
 	const rawOpenAI = yield* optionalConfigString(OPENAI_BASE_URL_ENV)
+	const rawAnthropic = yield* optionalConfigString(ANTHROPIC_BASE_URL_ENV)
 	const rawOpenRouter = yield* optionalConfigString(OPENROUTER_BASE_URL_ENV)
 	const rawGateway = yield* optionalConfigString(CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV)
 	const rawWorkersAi = yield* optionalConfigString(CLOUDFLARE_WORKERS_AI_BASE_URL_ENV)
 	const overrides: ProviderBaseUrlOverrides = {
 		openai:
 			rawOpenAI === null ? null : parseProviderLoopbackBaseUrl(rawOpenAI, OPENAI_BASE_URL_ENV),
+		...(rawAnthropic === null
+			? {}
+			: { anthropic: parseProviderLoopbackBaseUrl(rawAnthropic, ANTHROPIC_BASE_URL_ENV) }),
 		...(rawOpenRouter === null
 			? {}
 			: { openrouter: parseProviderLoopbackBaseUrl(rawOpenRouter, OPENROUTER_BASE_URL_ENV) }),
@@ -198,6 +203,7 @@ export const providerBaseUrls = localDev(
 	readLoopbackOverrides,
 	(overrides) =>
 		overrides.openai !== null ||
+		overrides.anthropic !== undefined ||
 		overrides.openrouter !== undefined ||
 		overrides["cloudflare-ai-gateway"] !== undefined ||
 		overrides["cloudflare-workers-ai"] !== undefined,

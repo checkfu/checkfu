@@ -1157,4 +1157,85 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 			await rm(scratch, { recursive: true, force: true })
 		}
 	})
+
+	it("cleans removed mounts and stale harness skill dirs between colocated native steps and reports snapshots on materialization and sync-back", async () => {
+		const platform = makeMultiIncarnationPlatform()
+		const sandbox = await Effect.runPromise(platform.sandboxes.open("ses_clean"))
+		const { memory } = makeInMemorySessionMemory([
+			{ name: "notes", access: "read_write", files: { "/a.md": "v1" } },
+		])
+		const artifactsWithSkill = makeInMemoryArtifacts({
+			"/mnt/skills/deploy": { "SKILL.md": "# Deploy\n" },
+			"/mnt/session/uploads": { "old.txt": "old" },
+		})
+		const observedSnapshots: Array<number> = []
+
+		await Effect.runPromise(
+			executeColocatedNativeStep({
+				sandbox,
+				step: makeStepRequest(1),
+				allowWebSearch: false,
+				artifacts: artifactsWithSkill,
+				memory,
+				controlToken: "tok",
+				onSnapshot: (snapshot) => {
+					observedSnapshots.push(snapshot.memoryStores.length)
+				},
+				runInSandbox: (sb) =>
+					Effect.gen(function* () {
+						yield* sb.writeFile(`${MEMORY_MOUNT_ROOT}/notes/a.md`, "v2")
+						return { type: "reply", text: "done" }
+					}),
+			}),
+		)
+		expect(observedSnapshots).toEqual([1, 1])
+		expect(
+			await Effect.runPromise(
+				sandbox.readTextFile(`${HARNESS_HOME_DIR}/.claude/skills/deploy/SKILL.md`),
+			),
+		).toBe("# Deploy\n")
+		expect(await Effect.runPromise(sandbox.readTextFile("/mnt/session/uploads/old.txt"))).toBe(
+			"old",
+		)
+
+		// Next step removes all skills/uploads/memory and switches harness -> stale mounts & skill dirs must be cleaned.
+		const emptyArtifacts = makeInMemoryArtifacts({})
+		const { memory: emptyMemory } = makeInMemorySessionMemory([])
+		const codexStep: NativeStepRequest = {
+			harness: "codex",
+			nativeTools: true,
+			workspaceDir: WORKING_DIRECTORY,
+			turn: 2,
+			model: "gpt-5.4",
+			instructions: "Work in /workspace.",
+			input: "Turn 2",
+			relayToken: "relay-token",
+			history: [],
+			tools: [],
+			results: [],
+		}
+		await Effect.runPromise(
+			executeColocatedNativeStep({
+				sandbox,
+				step: codexStep,
+				allowWebSearch: false,
+				artifacts: emptyArtifacts,
+				memory: emptyMemory,
+				controlToken: "tok",
+				runInSandbox: () => Effect.succeed({ type: "reply", text: "done-2" }),
+			}),
+		)
+		await expect(
+			Effect.runPromise(sandbox.readTextFile(`${HARNESS_HOME_DIR}/.claude/skills/deploy/SKILL.md`)),
+		).rejects.toThrow("ENOENT")
+		await expect(
+			Effect.runPromise(sandbox.readTextFile("/mnt/skills/deploy/SKILL.md")),
+		).rejects.toThrow("ENOENT")
+		await expect(
+			Effect.runPromise(sandbox.readTextFile("/mnt/session/uploads/old.txt")),
+		).rejects.toThrow("ENOENT")
+		await expect(
+			Effect.runPromise(sandbox.readTextFile(`${MEMORY_MOUNT_ROOT}/notes/a.md`)),
+		).rejects.toThrow("ENOENT")
+	})
 })

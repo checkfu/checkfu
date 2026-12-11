@@ -285,14 +285,15 @@ describe("the setup command", () => {
 		const [only, cleanup] = ran
 		const scriptPath = only?.argv.at(-1) ?? ""
 		expect(only?.argv.slice(4, 6)).toEqual(["/", "300"])
-		expect(only?.argv.slice(10, 15)).toEqual([
+		expect(only?.argv.slice(10, 16)).toEqual([
 			"KILL",
+			"0",
 			"bash",
 			"-c",
 			'mkdir -p -- "${1%/*}" && exec flock -o "$@"',
 			"bash",
 		])
-		expect(only?.argv[15]).toBe(SETUP_LOCK)
+		expect(only?.argv[16]).toBe(SETUP_LOCK)
 		expect(written.get(scriptPath)).toBe("cd /workspace/app")
 		expect(only?.options).toEqual({
 			env: { DEBIAN_FRONTEND: "noninteractive" },
