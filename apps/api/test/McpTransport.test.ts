@@ -3,18 +3,14 @@ import * as InMemory from "@alchemy.run/domain/InMemory"
 import {
 	ArmMcpEventSubscription,
 	ArmMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
-import {
+	AutomationId,
 	ConfigureMcpEventSubscription,
+	McpEventRegistration,
 	McpEventSubscription,
 	RevokeMcpEventSubscription,
-} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
-import {
 	RunMcpEventSubscription,
 	RunMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+} from "@checkfu/domain/Automation"
 import { CredentialId, VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { EnvironmentNetworking } from "@checkfu/domain/Environment"

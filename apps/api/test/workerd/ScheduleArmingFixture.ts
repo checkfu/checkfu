@@ -3,23 +3,19 @@ import * as Domain from "@alchemy.run/domain"
 import {
 	ArmMcpEventSubscription,
 	ArmMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
-import { AuthorizeMcpEventDeliveryDecision } from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
-import { FireAuthorizedMcpEventDecision } from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
-import { McpEventFiring } from "@checkfu/domain/Automation/McpEventFiring.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
-import {
+	AuthorizeMcpEventDeliveryDecision,
+	Automation,
+	AutomationId,
 	ConfigureMcpEventSubscription,
+	CreateAutomation,
+	FireAuthorizedMcpEventDecision,
+	McpEventFiring,
+	McpEventRegistration,
 	McpEventSubscription,
 	RevokeMcpEventSubscription,
-} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
-import {
 	RunMcpEventSubscription,
 	RunMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+} from "@checkfu/domain/Automation"
 import {
 	ConfirmCredentialStored,
 	ConfirmCredentialStoredDecision,

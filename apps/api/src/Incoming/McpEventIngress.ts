@@ -1,10 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
+	Automation,
 	ConfigureMcpEventSubscription,
 	McpEventSubscription,
 	RevokeMcpEventSubscription,
-} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+} from "@checkfu/domain/Automation"
 import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import type { CreateMcpEventSubscriptionBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"

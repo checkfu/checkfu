@@ -1,22 +1,20 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
-import { AuthorizeMcpEventDeliveryDecision } from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
-import { FireAuthorizedMcpEventDecision } from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
-import { McpEventFiring } from "@checkfu/domain/Automation/McpEventFiring.aggregate"
 import {
 	ArmMcpEventSubscription,
 	ArmMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
-import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
-import { McpEventSubscription } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
-import {
+	AuthorizeMcpEventDeliveryDecision,
+	Automation,
+	AutomationId,
+	CreateAutomation,
+	FireAuthorizedMcpEventDecision,
+	McpEventFiring,
+	McpEventRegistration,
+	McpEventSubscription,
 	RunMcpEventSubscription,
 	RunMcpEventSubscriptionLive,
-} from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+} from "@checkfu/domain/Automation"
 import { Credential, CredentialId, CredentialUrlClaim, Vault, VaultId } from "@checkfu/domain/Vault"
 import { defineService } from "@checkfu/integrations/validate"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"

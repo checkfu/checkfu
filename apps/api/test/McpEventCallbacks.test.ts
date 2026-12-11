@@ -1,22 +1,20 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
 import {
 	AuthorizeMcpEventDelivery,
 	AuthorizeMcpEventDeliveryDecision,
-} from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
-import { FireAuthorizedMcpEventDecision } from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
-import { McpEventFiring } from "@checkfu/domain/Automation/McpEventFiring.aggregate"
-import {
+	Automation,
+	AutomationId,
 	ClaimMcpEventLease,
 	ConfigureMcpEventSubscription,
+	CreateAutomation,
+	FireAuthorizedMcpEventDecision,
+	McpEventFiring,
 	McpEventSubscription,
 	RevokeMcpEventSubscription,
 	SettleMcpEventLease,
-} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+} from "@checkfu/domain/Automation"
 import {
 	ConfirmCredentialStored,
 	ConfirmCredentialStoredDecision,

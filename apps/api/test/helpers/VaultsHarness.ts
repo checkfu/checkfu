@@ -16,9 +16,11 @@ import {
 	SealEndedVaultLive,
 	VaultListingLive,
 } from "@checkfu/domain/Vault"
-import { ArmMcpEventSubscriptionLive } from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
-import { McpEventSubscriptionListingLive } from "@checkfu/domain/Automation/McpEventSubscriptionListing.projection"
-import { RunMcpEventSubscriptionLive } from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+import {
+	ArmMcpEventSubscriptionLive,
+	McpEventSubscriptionListingLive,
+	RunMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type { WebhookEvents } from "@checkfu/domain/Webhook"

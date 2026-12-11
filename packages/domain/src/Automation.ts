@@ -149,6 +149,8 @@ export {
 	SettleMcpEventCleanup,
 	SettleMcpEventLease,
 } from "./Automation/McpEventSubscription.aggregate.ts"
+export type { McpEventSubscriptionConfiguration } from "./Automation/McpEventSubscription.aggregate.ts"
+export { McpEventSubscriptionListingLive } from "./Automation/McpEventSubscriptionListing.projection.ts"
 export { RedactMcpEventSubscription } from "./Automation/RedactMcpEventSubscription.rewrite.ts"
 export {
 	RunMcpEventSubscription,

@@ -1,15 +1,13 @@
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import {
 	AuthorizeMcpEventDelivery,
 	AuthorizeMcpEventDeliveryDecision,
-} from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
-import {
+	AutomationDelivery,
 	FireAuthorizedMcpEvent,
 	FireAuthorizedMcpEventDecision,
-} from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
-import { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
-import { McpEventSubscription } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+	McpEventSubscription,
+	automationRunId,
+} from "@checkfu/domain/Automation"
 import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import * as Clock from "effect/Clock"

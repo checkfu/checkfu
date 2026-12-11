@@ -1,6 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
-import type { McpEventSubscriptionConfiguration } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import { McpEventRegistration } from "@checkfu/domain/Automation"
+import type { McpEventSubscriptionConfiguration } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

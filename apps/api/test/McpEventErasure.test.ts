@@ -3,21 +3,22 @@ import * as Model from "@alchemy.run/domain/Model"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
-import { McpEventFiring } from "@checkfu/domain/Automation/McpEventFiring.aggregate"
-import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
-import { McpEventSubscription } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
+import {
+	Automation,
+	AutomationId,
+	CreateAutomation,
+	McpEventFiring,
+	McpEventRegistration,
+	McpEventSubscription,
+	SessionInputsUnresolved,
+} from "@checkfu/domain/Automation"
 import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ErasureJob, ErasureJobId, OpenErasureJob } from "@checkfu/domain/Erasure"
 import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { makeListingStoreMemory } from "@checkfu/domain/Listing"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
-import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { Harness, OutputsUnsaved } from "@checkfu/domain/Session"
 import {
 	ConfirmCredentialStored,
 	ConfirmCredentialStoredDecision,
