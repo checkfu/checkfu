@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect"
 import * as Deferred from "effect/Deferred"
 import * as Stream from "effect/Stream"
 import { readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
+import type { AutomaticRollback, CheckoutRequest } from "../src/Commands/Deploy.ts"
 import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
 import { makeManagedResolver } from "../src/Deployment/Managed.ts"
 import {
@@ -1005,6 +1006,74 @@ describe("checkfu deploy", () => {
 			expect(result.errorMessage).toContain("did not accept its API key within")
 			expect(files[recordFile("live")]).toBe(record("live"))
 			expect(files[CONFIG_FILE]).toBeUndefined()
+		}),
+	)
+
+	it.live("rolls a deploy that never becomes ready back to the previous release once", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const run = (
+				flags: ReadonlyArray<string>,
+				rollbackTo: AutomaticRollback,
+				readyAfterRollback = false,
+			) => {
+				const requests: Array<CheckoutRequest> = []
+				return cli
+					.run(["deploy", "--stage", "live", "--yes", ...flags], {
+						env: deployEnv,
+						files: virtualFiles(checkout),
+						spawn: fakeAlchemy([]),
+						checkoutResolver: (request) => {
+							requests.push(request)
+							return Effect.succeed({
+								root: "/checkout",
+								runtime: "bun",
+								runtimeEnv: {},
+								readyWithin: "300 millis",
+								managed: true,
+								...(request.rollback ? {} : { rollbackTo }),
+							})
+						},
+						interceptFetch: (next, request) =>
+							readyAfterRollback && requests.some((made) => made.rollback)
+								? next(request)
+								: Promise.resolve(errorEnvelope(503, "overloaded_error")),
+					})
+					.pipe(Effect.map((result) => ({ ...result, requests })))
+			}
+			const previous = { tag: "v1.0.0" }
+
+			const neverReady = yield* run([], previous)
+			expect(neverReady.requests).toEqual([
+				{ operation: "deploy", stage: "live" },
+				{ operation: "deploy", stage: "live", release: "v1.0.0", rollback: true },
+			])
+			expect(neverReady.exitCode).not.toBe(0)
+			expect(neverReady.errorMessage).toContain(
+				'The deploy to "live" never became ready, and rolling it back to v1.0.0 failed',
+			)
+
+			const restored = yield* run([], previous, true)
+			expect(restored.requests.filter((request) => request.rollback)).toHaveLength(1)
+			expect(restored.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(restored.errorMessage).toContain(
+				'The deploy to "live" never became ready, so it was rolled back to v1.0.0.',
+			)
+			expect(restored.errorMessage).toContain("did not accept its API key")
+
+			const optedOut = yield* run(["--no-auto-rollback"], previous)
+			expect(optedOut.requests).toHaveLength(1)
+			expect(optedOut.exitCode).toBe(RETRY_EXIT_CODE)
+			expect(optedOut.errorMessage).toContain("It is deployed; run")
+
+			const unavailable = yield* run([], {
+				unavailable: "this stage has no earlier verified release",
+			})
+			expect(unavailable.requests).toHaveLength(1)
+			expect(unavailable.exitCode).toBe(RETRY_EXIT_CODE)
+			expect(unavailable.errorMessage).toContain(
+				"Not rolled back: this stage has no earlier verified release.",
+			)
 		}),
 	)
 

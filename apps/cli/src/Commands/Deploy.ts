@@ -32,6 +32,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
@@ -63,6 +64,7 @@ import {
 } from "../Deployment/SandboxImageProgress.ts"
 import { STAGE_PATTERN, stagePathComponent } from "../Deployment/Stage.ts"
 import {
+	CliFailure,
 	INTERRUPTED_EXIT_CODE,
 	FAILURE_EXIT_CODE,
 	USAGE_EXIT_CODE,
@@ -73,7 +75,6 @@ import {
 	networkFailure,
 	usageError,
 } from "../Errors.ts"
-import type { CliFailure } from "../Errors.ts"
 import {
 	readSavedConnection,
 	removeSavedConnectionIf,
@@ -149,6 +150,7 @@ export interface Checkout {
 	readonly verifyOnly?: boolean
 	readonly confirmReady?: () => Effect.Effect<void, CliFailure>
 	readonly release?: DeploymentRelease
+	readonly rollbackTo?: AutomaticRollback
 	readonly sourceRevision?: Effect.Effect<
 		string | undefined,
 		never,
@@ -187,6 +189,8 @@ export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
 		sourceRevision: cleanSourceRevision(checkoutRoot),
 	}),
 })
+
+export type AutomaticRollback = { readonly tag: string } | { readonly unavailable: string }
 
 export interface CheckoutRequest {
 	readonly operation: "deploy" | "destroy"
@@ -943,7 +947,7 @@ const waitUntilReady = (
 	url: string,
 	apiKey: string,
 	within: Duration.Input,
-	retry: string,
+	retry: string | undefined,
 	options: {
 		readonly stage: string
 		readonly revision?: string | undefined
@@ -988,7 +992,7 @@ const waitUntilReady = (
 						const reason = last?.message ?? "it did not answer"
 						return Effect.fail(
 							networkFailure(
-								`The deployment did not accept its API key within ${Duration.format(Duration.fromInputUnsafe(within))}: ${reason.replace(/\.+$/, "")}. It is deployed; run \`${retry}\` again to re-check.`,
+								`The deployment did not accept its API key within ${Duration.format(Duration.fromInputUnsafe(within))}: ${reason.replace(/\.+$/, "")}.${retry === undefined ? "" : ` It is deployed; run \`${retry}\` again to re-check.`}`,
 							),
 						)
 					}),
@@ -1022,9 +1026,24 @@ const deployFlags = {
 			"Run a verified rollback to the qualified release selected with --release TAG.",
 		),
 	),
+	autoRollback: Flag.Boolean("auto-rollback").pipe(
+		Flag.withDefault(true),
+		Flag.withDescription(
+			"Roll back to the previous verified release when a deployed release never becomes ready. Use --no-auto-rollback to leave it in place.",
+		),
+	),
 }
 
-export const deployCommand = Command.make("deploy", deployFlags, (input) =>
+interface DeployInput {
+	readonly stage: Option.Option<string>
+	readonly yes: boolean
+	readonly release: Option.Option<string>
+	readonly edge: boolean
+	readonly rollback: boolean
+	readonly autoRollback: boolean
+}
+
+const deploy = (input: DeployInput) =>
 	Effect.gen(function* () {
 		if (
 			(input.edge && Option.isSome(input.release)) ||
@@ -1152,11 +1171,30 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 		const { url, mcp, app } = yield* readDeployedUrl(target, stage, retry)
 		yield* writeDeploymentRecord(checkout, { ...attempt, url })
 		yield* writeStderrLine(`Waiting for ${url} to come up…`)
-		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry, {
-			stage,
-			revision: checkout.release?.revision,
-			verifyOnly: checkout.verifyOnly,
-		})
+		const rollbackTo = input.autoRollback ? checkout.rollbackTo : undefined
+		const ready = yield* waitUntilReady(
+			url,
+			apiKey,
+			checkout.readyWithin,
+			rollbackTo !== undefined && "tag" in rollbackTo ? undefined : retry,
+			{ stage, revision: checkout.release?.revision, verifyOnly: checkout.verifyOnly },
+		).pipe(
+			Effect.mapError((error) =>
+				rollbackTo !== undefined && "unavailable" in rollbackTo
+					? new CliFailure({
+							message: `${error.message} Not rolled back: ${rollbackTo.unavailable}.`,
+							exitCode: error.exitCode,
+						})
+					: error,
+			),
+			Effect.result,
+		)
+		if (Result.isFailure(ready)) {
+			if (rollbackTo !== undefined && "tag" in rollbackTo) {
+				return { stage, failure: ready.failure, tag: rollbackTo.tag }
+			}
+			return yield* ready.failure
+		}
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })
 		if (checkout.confirmReady !== undefined) {
 			yield* checkout.confirmReady()
@@ -1204,7 +1242,33 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 					: []),
 			].join("\n"),
 		)
-	}).pipe(Effect.scoped),
+		return undefined
+	}).pipe(Effect.scoped)
+
+export const deployCommand = Command.make("deploy", deployFlags, (input) =>
+	Effect.gen(function* () {
+		const unready = yield* deploy(input)
+		if (unready === undefined) {
+			return
+		}
+		const reason = unready.failure.message.replace(/\.+$/, "")
+		yield* writeStderrLine(`${reason}. Rolling back "${unready.stage}" to ${unready.tag}…`)
+		const rolledBack = yield* deploy({
+			...input,
+			stage: Option.some(unready.stage),
+			release: Option.some(unready.tag),
+			edge: false,
+			rollback: true,
+		}).pipe(Effect.result)
+		return yield* Result.isSuccess(rolledBack)
+			? failure(
+					`The deploy to "${unready.stage}" never became ready, so it was rolled back to ${unready.tag}. ${reason}.`,
+				)
+			: new CliFailure({
+					message: `The deploy to "${unready.stage}" never became ready, and rolling it back to ${unready.tag} failed: ${rolledBack.failure.message}`,
+					exitCode: rolledBack.failure.exitCode,
+				})
+	}),
 ).pipe(
 	Command.withDescription("Deploy Checkfu to your Cloudflare account and connect this CLI to it"),
 )
