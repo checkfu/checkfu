@@ -1,9 +1,14 @@
 import {
+	ProviderCredentialRegistry,
+	formatSavedProviderCredentials,
+	listWorkspaceProviderCredentials,
+} from "../Connection/ProviderCredentialRegistry.ts"
+import {
 	allowLoopbackMcp,
 	mcpAddressAllowed,
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
-import type { AgentHarness, AgentSubagents } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { conversationName, turnOperationId } from "@checkfu/harnesses/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
@@ -52,7 +57,12 @@ import {
 	decodeSessionOverrides,
 	sessionToolConfiguration,
 } from "@checkfu/domain/Session/SessionRuntime"
-import { AgentEffort, MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	AgentEffort,
+	DEFAULT_WORKSPACE_ID,
+	MAX_MEMORIES_PER_STORE,
+	MAX_MEMORY_CONTENT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import {
 	artifactsOf,
 	filesOf,
@@ -515,11 +525,57 @@ export const SessionHarnessLive = boundedHarness(
 				return answers
 			})
 
+		const MISSING_PROVIDER_CREDENTIAL_ERRORS = new Set([
+			"native_provider_unavailable",
+			"missing_api_key_error",
+			"missing_credentials",
+		])
+
+		type CredentialFailureContext = {
+			readonly workspaceId: WorkspaceId
+			readonly agentId: string
+			readonly agentVersion: number
+			readonly provider: string
+			readonly modelCredentialId: string | undefined
+		}
+
+		const enrichMissingCredentialError = (
+			error: TurnOutcomeError,
+			context: CredentialFailureContext | undefined,
+		): Effect.Effect<TurnOutcomeError> =>
+			Effect.gen(function* () {
+				if (
+					error._tag !== "TurnFailed" ||
+					!MISSING_PROVIDER_CREDENTIAL_ERRORS.has(error.error_type) ||
+					context === undefined ||
+					context.modelCredentialId !== undefined
+				) {
+					return error
+				}
+				const registry = yield* ProviderCredentialRegistry
+				if (registry === null) {
+					return error
+				}
+				const matches = yield* listWorkspaceProviderCredentials(
+					registry,
+					context.workspaceId,
+					context.provider,
+				).pipe(Effect.catchDefect(() => Effect.succeed([])))
+				if (matches.length === 0) {
+					return error
+				}
+				return {
+					...error,
+					message: `Agent ${context.agentId} version ${context.agentVersion} has no model.provider_credential_id for "${context.provider}". Saved credentials: ${formatSavedProviderCredentials(matches)}. Update the agent with model.provider_credential_id, or configure deployment credentials for ${context.provider}.`,
+				}
+			})
+
 		const settled = (
 			args: TurnArgs & {
 				readonly conversation: string
 				readonly operationId: string
 				readonly route: TurnControlRoute | null
+				readonly credentialContext?: CredentialFailureContext
 			},
 			outcome: RecoveredTurn,
 			again: (route: TurnControlRoute) => Effect.Effect<RecoveredTurn, HarnessUnavailable>,
@@ -542,7 +598,9 @@ export const SessionHarnessLive = boundedHarness(
 				}
 				if (outcome.ok === false) {
 					yield* record(args, outcome)
-					return yield* Effect.fail(outcome.error)
+					return yield* Effect.fail(
+						yield* enrichMissingCredentialError(outcome.error, args.credentialContext),
+					)
 				}
 				if (outcome.pause_usage !== undefined) {
 					return yield* Effect.fail<TurnPaused>({
@@ -699,6 +757,14 @@ export const SessionHarnessLive = boundedHarness(
 						version.model.provider_credential_id === ""
 							? undefined
 							: version.model.provider_credential_id
+					const credentialContext: CredentialFailureContext = {
+						workspaceId: sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
+						agentId: args.agent_id,
+						agentVersion: args.agent_version,
+						provider: resolved.provider,
+						modelCredentialId,
+					}
+					const activeTurnArgs = { ...turnArgs, credentialContext }
 
 					const userText = turnText(args.input)
 					if (userText.length === 0 && (args.images ?? []).length === 0) {
@@ -880,7 +946,7 @@ export const SessionHarnessLive = boundedHarness(
 
 					if (gracefulBudgetMs === null) {
 						const outcome = yield* submittedOutcome
-						return yield* settled(turnArgs, outcome, again)
+						return yield* settled(activeTurnArgs, outcome, again)
 					}
 
 					const elapsedBeforeSubmit = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
@@ -931,11 +997,13 @@ export const SessionHarnessLive = boundedHarness(
 					)
 
 					if (!timedOut || outcome.ok === true || outcome.ok === "paused") {
-						return yield* settled(turnArgs, outcome, again)
+						return yield* settled(activeTurnArgs, outcome, again)
 					}
-					yield* record(turnArgs, outcome)
+					yield* record(activeTurnArgs, outcome)
 					if (outcome.error._tag === "TurnFailed" && outcome.error.terminal) {
-						return yield* Effect.fail(outcome.error)
+						return yield* Effect.fail(
+							yield* enrichMissingCredentialError(outcome.error, credentialContext),
+						)
 					}
 					return yield* Effect.fail<TurnFailed>({
 						_tag: "TurnFailed",

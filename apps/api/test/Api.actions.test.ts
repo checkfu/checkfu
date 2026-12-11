@@ -29,7 +29,7 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
-import { MAX_IDENTIFIER_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_IDENTIFIER_LENGTH, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
@@ -2325,7 +2325,21 @@ describe("custom tools", () => {
 			(make) =>
 				make.pipe(
 					Effect.provideService(ProviderCredentialRegistry, {
-						listProviderCredentials: unused,
+						listProviderCredentials: () =>
+							Effect.succeed({
+								data: [
+									{
+										id: ProviderCredentialId.make(credential),
+										type: "provider_credential" as const,
+										provider: "openai" as const,
+										display_name: "Helper key",
+										metadata: {},
+										created_at: "2026-12-05T00:00:00Z",
+										updated_at: "2026-12-05T00:00:00Z",
+									},
+								],
+								next_page: null,
+							}),
 						getProviderCredential: (id) =>
 							Effect.succeed({
 								id,

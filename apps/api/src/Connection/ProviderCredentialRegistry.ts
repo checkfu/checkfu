@@ -10,7 +10,7 @@ import {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
-import type * as Effect from "effect/Effect"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
 export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
@@ -81,6 +81,43 @@ export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAd
 	"@checkfu/api/ProviderCredentialRegistry",
 	{ defaultValue: () => null },
 )
+
+export const listWorkspaceProviderCredentials = (
+	registry: ProviderCredentialAdminCalls,
+	workspaceId: WorkspaceId,
+	provider?: string,
+) =>
+	Effect.gen(function* () {
+		const matched: Array<ProviderCredential> = []
+		let page: string | null = null
+		while (true) {
+			const result: {
+				readonly data: ReadonlyArray<ProviderCredential>
+				readonly next_page: string | null
+			} = yield* registry.listProviderCredentials(page, 100, workspaceId)
+			for (const credential of result.data) {
+				if (provider === undefined || credential.provider === provider) {
+					matched.push(credential)
+				}
+			}
+			if (result.next_page === null) {
+				break
+			}
+			page = result.next_page
+		}
+		return matched
+	})
+
+export const formatSavedProviderCredentials = (
+	credentials: ReadonlyArray<Pick<ProviderCredential, "id" | "display_name">>,
+): string => {
+	const limit = 5
+	const shown = credentials
+		.slice(0, limit)
+		.map(({ id, display_name }) => (display_name === "" ? id : `${id} (${display_name})`))
+		.join(", ")
+	return credentials.length > limit ? `${shown}, +${credentials.length - limit} more` : shown
+}
 
 // Embedding hosts can authorize a workflow by its run. The deployment registry remains a two-argument RPC.
 export const StoredJudgmentDispatch = Context.Reference<

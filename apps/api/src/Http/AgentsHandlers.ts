@@ -1,6 +1,10 @@
 import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import {
+	ProviderCredentialRegistry,
+	formatSavedProviderCredentials,
+	listWorkspaceProviderCredentials,
+} from "../Connection/ProviderCredentialRegistry.ts"
 import {
 	harnessModelProvider,
 	resolveHarnessModel,
@@ -66,7 +70,11 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
-import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
+import {
+	configuredApiCustomProviders,
+	configuredProviderIds,
+	resolveCatalogModel,
+} from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -152,6 +160,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const customProviders = yield* configuredApiCustomProviders
+		const configuredProviders = new Set(yield* configuredProviderIds)
 		const hasCustomHarness = yield* customHarnessEnabled
 		const providedIsSupportedModel = yield* IsSupportedAgentModel
 		const isSupportedModel =
@@ -394,11 +403,26 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* readVersion(head, version)
 			})
 
+		const providerForModel = (candidateHarness: AgentHarness, modelId: string) => {
+			const target = resolveHarnessModel(
+				candidateHarness,
+				modelId,
+				resolveCatalogModel(modelId, customProviders),
+				customProviders,
+			)
+			return target === null
+				? undefined
+				: harnessModelProvider(candidateHarness, target.provider, target.modelId, customProviders)
+		}
+
 		const validateExecution = (
 			harness: AgentHarness,
 			model: AgentModelWithCredential,
 			workspaceId: WorkspaceId,
-			emptyCreate = false,
+			options?: {
+				readonly emptyCreate?: boolean
+				readonly autoResolveCredential?: boolean
+			},
 		) =>
 			Effect.gen(function* () {
 				const target = resolveHarnessModel(
@@ -415,17 +439,17 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						? target !== null
 						: isSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
-					return yield* unsupportedModel(model, emptyCreate)
+					return yield* unsupportedModel(model, options?.emptyCreate === true)
 				}
 				if (!supportsHarnessModel(harness, target, customProviders)) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
 				}
+				const provider =
+					target === null
+						? undefined
+						: harnessModelProvider(harness, target.provider, target.modelId, customProviders)
 				const credentialId = model.provider_credential_id
 				if (credentialId !== undefined && credentialId !== null) {
-					const provider =
-						target === null
-							? undefined
-							: harnessModelProvider(harness, target.provider, target.modelId, customProviders)
 					if (provider === undefined) {
 						return yield* reject(
 							400,
@@ -440,7 +464,29 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (credential === null || credential.provider !== provider) {
 						return yield* reject(400, "Select an active credential for the model's provider.")
 					}
+					return model
 				}
+				if (
+					options?.autoResolveCredential === true &&
+					credentialId === undefined &&
+					provider !== undefined &&
+					!configuredProviders.has(provider)
+				) {
+					const registry = yield* ProviderCredentialRegistry
+					if (registry !== null) {
+						const matches = yield* listWorkspaceProviderCredentials(registry, workspaceId, provider)
+						if (matches.length === 1 && matches[0] !== undefined) {
+							return { ...model, provider_credential_id: matches[0].id }
+						}
+						if (matches.length > 1) {
+							return yield* reject(
+								400,
+								`Multiple saved credentials exist for "${provider}" (${formatSavedProviderCredentials(matches)}). Pass model.provider_credential_id to select one, or set it to null to use deployment credentials.`,
+							)
+						}
+					}
+				}
+				return model
 			})
 
 		const committed = (id: AgentId, workspaceId: WorkspaceId) =>
@@ -634,6 +680,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								]),
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
+					let resolvedModel = model
 					let toolsText: string
 					let skillsText: string
 					let subagentsText: string
@@ -642,12 +689,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skillsText = existing.skills
 						subagentsText = existing.subagents
 					} else {
-						yield* validateExecution(harness, model, workspaceId, idempotencyKey !== undefined)
+						resolvedModel = yield* validateExecution(harness, model, workspaceId, {
+							emptyCreate: idempotencyKey !== undefined,
+							autoResolveCredential: model.provider_credential_id === undefined,
+						})
 						const declared = yield* declaredTools(
 							yield* imported(toolInput ?? [], serverNames),
 							serverNames,
 						)
-						yield* validateManagedModelTool(harness, model, declared.tools)
+						yield* validateManagedModelTool(harness, resolvedModel, declared.tools)
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
@@ -656,7 +706,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							{
 								harness,
 								repliesOnly,
-								model,
+								model: resolvedModel,
 							},
 							workspaceId,
 						)
@@ -671,7 +721,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								name,
 								harness,
 								...(repliesOnly === true ? { replies_only: true } : {}),
-								model: storedModel(model),
+								model: storedModel(resolvedModel),
 								system,
 								description,
 								mcp_servers: mcpServers.text,
@@ -778,9 +828,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					const submittedModel =
 						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
+					const providerChanged =
+						modelInput !== undefined &&
+						isAgentHarness(head.harness) &&
+						providerForModel(head.harness, head.model_id) !==
+							providerForModel(harness, submittedModel.id)
 					const credentialId =
 						submittedModel.provider_credential_id === undefined
-							? head.provider_credential_id === ""
+							? providerChanged || head.provider_credential_id === ""
 								? undefined
 								: ProviderCredentialId.make(head.provider_credential_id)
 							: submittedModel.provider_credential_id
@@ -795,6 +850,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
 						...(effort === undefined ? {} : { effort }),
 					}
+					let resolvedModel: AgentModelWithCredential = model
 					if (
 						named.harness !== undefined ||
 						modelInput !== undefined ||
@@ -804,7 +860,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						if (toolsInput === undefined) {
 							yield* toolsetsNameServers(savedTools, serverNames)
 						}
-						yield* validateExecution(harness, model, workspaceId)
+						resolvedModel = yield* validateExecution(harness, model, workspaceId, {
+							autoResolveCredential:
+								modelInput !== undefined &&
+								submittedModel.provider_credential_id === undefined &&
+								(providerChanged || head.provider_credential_id === ""),
+						})
 					}
 					const tools =
 						toolsInput === undefined
@@ -813,13 +874,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									yield* imported(toolsInput, serverNames, savedTools),
 									serverNames,
 								)
-					yield* validateManagedModelTool(harness, model, tools?.tools ?? savedTools)
+					yield* validateManagedModelTool(harness, resolvedModel, tools?.tools ?? savedTools)
 					yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,
 						...(repliesOnly === undefined ? {} : { replies_only: repliesOnly }),
-						model: storedModel(model),
+						model: storedModel(resolvedModel),
 						system:
 							named.system === undefined ? (head.has_system ? head.system : null) : named.system,
 						description:
@@ -844,7 +905,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 										subagentsInput === undefined
 											? decodeAgentSubagents(head.subagents)
 											: subagentsInput,
-										{ harness, repliesOnly, model },
+										{ harness, repliesOnly, model: resolvedModel },
 										workspaceId,
 									),
 						metadata:

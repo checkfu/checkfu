@@ -13,7 +13,10 @@ import {
 	resolveHarnessModel,
 	supportsHarnessModel,
 } from "@checkfu/harnesses/providers"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import {
+	ProviderCredentialRegistry,
+	listWorkspaceProviderCredentials,
+} from "../Connection/ProviderCredentialRegistry.ts"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import {
 	configuredApiCustomProviders,
@@ -24,6 +27,7 @@ import {
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const utf8 = new TextEncoder()
 
@@ -81,20 +85,12 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		const configured = yield* configuredProviderIds
 		const available = Effect.gen(function* () {
 			const registry = yield* ProviderCredentialRegistry
+			const workspaceId = yield* CurrentWorkspace
 			const found = new Set(configured)
-			let page: string | null = null
-			while (registry !== null) {
-				const credentials: {
-					readonly data: ReadonlyArray<{ readonly provider: string }>
-					readonly next_page: string | null
-				} = yield* registry.listProviderCredentials(page, 100)
-				for (const credential of credentials.data) {
+			if (registry !== null) {
+				for (const credential of yield* listWorkspaceProviderCredentials(registry, workspaceId)) {
 					found.add(credential.provider)
 				}
-				if (credentials.next_page === null) {
-					break
-				}
-				page = credentials.next_page
 			}
 			return found
 		})
