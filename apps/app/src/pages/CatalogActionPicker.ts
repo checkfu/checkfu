@@ -14,31 +14,35 @@ import { catalogApiPreset } from "./CatalogApiPreset.ts"
 
 const searchable = (text: string) => text.toLowerCase().replaceAll(/[_-]+/gu, " ")
 
-const apps = catalogByKind.connector.flatMap(({ id, name, apiTools, configuredApiActions }) => {
-	if (apiTools !== true && configuredApiActions === undefined) {
-		return []
-	}
-	const fields = configuredApiActions === undefined ? [] : (apiSetup(id)?.settings ?? [])
-	const available = actions(id).flatMap(({ name, description }) => {
-		const source = catalogApiPreset(id, { source: "curated", action: name })
-		const declared = configuredApiActions?.find((action) => action.name === name)?.settings ?? []
-		const settings = fields.filter((field) => field.secret !== true && declared.includes(field.id))
-		return source === undefined && (settings.length === 0 || settings.length !== declared.length)
-			? []
-			: [{ name, description, source, settings }]
-	})
-	const linked = catalogApiPreset(id, { source: "linked" })
-	if (available.length === 0 && linked === undefined) {
-		return []
-	}
-	const app = `${id} ${name}`
-	const searchTexts = [
-		app,
-		...available.map(({ name, description }) => `${app} ${name} ${description}`),
-		...(linked?.operationIds.split(",") ?? []).map((operation) => `${app} ${operation}`),
-	].map(searchable)
-	return [{ id, name, available, linked, searchTexts }]
-})
+const apps = catalogByKind.connector.flatMap(
+	({ id, name, apiTools, namedApiActions, configuredApiActions }) => {
+		if (apiTools !== true && namedApiActions !== true && configuredApiActions === undefined) {
+			return []
+		}
+		const fields = configuredApiActions === undefined ? [] : (apiSetup(id)?.settings ?? [])
+		const available = actions(id).flatMap(({ name, description }) => {
+			const source = catalogApiPreset(id, { source: "curated", action: name })
+			const declared = configuredApiActions?.find((action) => action.name === name)?.settings ?? []
+			const settings = fields.filter(
+				(field) => field.secret !== true && declared.includes(field.id),
+			)
+			return source === undefined && (settings.length === 0 || settings.length !== declared.length)
+				? []
+				: [{ name, description, source, settings }]
+		})
+		const linked = catalogApiPreset(id, { source: "linked" })
+		if (available.length === 0 && linked === undefined) {
+			return []
+		}
+		const app = `${id} ${name}`
+		const searchTexts = [
+			app,
+			...available.map(({ name, description }) => `${app} ${name} ${description}`),
+			...(linked?.operationIds.split(",") ?? []).map((operation) => `${app} ${operation}`),
+		].map(searchable)
+		return [{ id, name, available, linked, searchTexts }]
+	},
+)
 
 const Selection = { toolset: Schema.toEncoded(OpenApiToolset) }
 const Message = UiSchema.TaggedEnum({
