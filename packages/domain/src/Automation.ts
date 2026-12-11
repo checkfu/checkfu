@@ -9,6 +9,7 @@ export { AdmitSessionAutomation } from "./Automation/AdmitSessionAutomation.comm
 export { AdmitSessionAutomationDecision } from "./Automation/AdmitSessionAutomation.decision.ts"
 export { criteriaArtifactRead } from "./Automation/AgentCriteria.ts"
 export { ArchiveAutomation } from "./Automation/ArchiveAutomation.command.ts"
+export { CreateAutomation } from "./Automation/CreateAutomation.command.ts"
 export { Automation } from "./Automation/Automation.aggregate.ts"
 // AutomationState.aggregate.ts exports an aggregate of the same name.
 export type { AutomationState as AutomationAggregateState } from "./Automation/Automation.aggregate.ts"

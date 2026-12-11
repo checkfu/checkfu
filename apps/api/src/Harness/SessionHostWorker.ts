@@ -84,6 +84,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 			apiCallWithFixedHeaders: (vault, ...args) =>
 				Effect.orDie(connection(vault).apiCallWithFixedHeaders(...args)),
+			mcpEventRpc: (vault, ...args) => Effect.orDie(connection(vault).mcpEventRpc(...args)),
 			downloadChannelFile: (vault, ...args) =>
 				Effect.orDie(connection(vault).downloadChannelFile(...args)),
 			catalogPoll: (vault, ...args) => Effect.orDie(connection(vault).catalogPoll(...args)),

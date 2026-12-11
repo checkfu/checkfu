@@ -1,3 +1,5 @@
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
 import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import { createServer } from "node:http"
@@ -552,6 +554,358 @@ it(
 					gateway.closeAllConnections()
 				})
 			}
+		}
+	},
+)
+
+it(
+	"discovers and delivers signed MCP events through the workspace Vault",
+	{ timeout: 300_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const origin = "https://mcp.example.com"
+		const serverUrl = origin + "/mcp"
+		const token = "fixture-mcp-event-discovery-token"
+		const validatedDefinition = {
+			name: "Fixture MCP Events",
+			reference: {
+				domain: "mcp.example.com",
+				surfaces: {
+					mcp: {
+						url: serverUrl,
+						transport: "streamable_http",
+						auth: "key",
+						events: {
+							delivery: "webhook",
+							capability_advertisement: true,
+							signing: "standard_webhooks",
+							challenge: "signed_body",
+							subscription_header: "x-mcp-subscription-id",
+							replay: "unsupported",
+							lease: { renewable: true, default_ttl_seconds: 3600 },
+							reconciliation: {
+								matching_tuple_resubscribe: true,
+								source: "https://mcp.example.com/docs/events#idempotency",
+							},
+							arguments: {
+								max_bytes: 4096,
+								max_depth: 4,
+								max_nodes: 32,
+								editor_hints: [
+									{
+										event: "first.changed",
+										summary: "Watch a fixture repository.",
+										arguments: {
+											repo: { type: "string", description: "Repository slug." },
+										},
+									},
+								],
+							},
+						},
+					},
+				},
+			},
+		}
+		const calls: Array<{
+			url: string | Array<string> | undefined
+			method: string
+			cursor: string | undefined
+			authorized: boolean
+		}> = []
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		let subscription: { readonly url: string; readonly secret: string } | null = null
+		const signed = (
+			eventId: string,
+			payload: unknown,
+			options?: { readonly subscriptionId?: string; readonly secret?: string },
+		) => {
+			if (subscription === null || worker === undefined) {
+				throw new Error("The fixture subscription is missing.")
+			}
+			const body = JSON.stringify(payload)
+			const timestamp = Math.floor(Date.now() / 1000)
+			const secret = options?.secret ?? subscription.secret
+			const signature = createHmac("sha256", Buffer.from(secret.slice(6), "base64"))
+				.update(`${eventId}.${timestamp}.${body}`)
+				.digest("base64")
+			return fetch(new URL(new URL(subscription.url).pathname, worker.baseUrl), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"webhook-id": eventId,
+					"webhook-timestamp": String(timestamp),
+					"webhook-signature": `v1,${signature}`,
+					"x-mcp-subscription-id": options?.subscriptionId ?? "fixture-mcp-lease",
+				},
+				body,
+				signal,
+			})
+		}
+		const proxy = createServer((request, response) => {
+			const reply = async () => {
+				const body = JSON.parse((await buffer(request)).toString("utf8")) as {
+					id: string
+					method: string
+					params?: { cursor?: string; delivery?: { url: string; secret: string } }
+				}
+				calls.push({
+					url: request.headers["x-fixture-provider-url"],
+					method: body.method,
+					cursor: body.params?.cursor,
+					authorized: request.headers.authorization === `Bearer ${token}`,
+				})
+				let result: Schema.JsonObject
+				switch (body.method) {
+					case "server/discover":
+						result = { capabilities: { events: {} } }
+						break
+					case "events/list":
+						result =
+							body.params?.cursor === undefined
+								? {
+										events: [
+											{ name: "first.changed", delivery: ["webhook"] },
+											{ name: "poll.changed", delivery: ["poll"] },
+										],
+										nextCursor: "opaque:second",
+									}
+								: { events: [{ name: "second.changed", delivery: ["webhook"] }] }
+						break
+					case "events/subscribe": {
+						const delivery = body.params?.delivery
+						if (delivery === undefined || !delivery.secret.startsWith("whsec_")) {
+							throw new Error("The fixture expected a signed callback configuration.")
+						}
+						subscription = delivery
+						const challenge = await signed("fixture-challenge", {
+							type: "verification",
+							challenge: "check-this-subscription",
+						})
+						expect(challenge.status).toBe(200)
+						expect(await challenge.json()).toEqual({ challenge: "check-this-subscription" })
+						result = {
+							subscriptionId: "fixture-mcp-lease",
+							refreshBefore: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+							replay: "unsupported",
+						}
+						break
+					}
+					case "events/unsubscribe":
+						result = {}
+						break
+					default:
+						response.writeHead(400).end("Unexpected MCP method.")
+						return
+				}
+				response
+					.writeHead(200, { "content-type": "application/json" })
+					.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }))
+			}
+			void reply().catch((error: unknown) => {
+				response.writeHead(502).end(error instanceof Error ? error.message : String(error))
+			})
+		})
+		try {
+			proxy.listen(0, "127.0.0.1")
+			await once(proxy, "listening")
+			const address = proxy.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Missing MCP event discovery fixture port.")
+			}
+			worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: origin,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
+					worker: "ApiWorker",
+				},
+				signal,
+			})
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const workspace = await api.createResource("/v1/workspaces", { name: "Other workspace" })
+			const vault = await api.createResource("/v1/vaults", { display_name: "MCP credentials" })
+			const credentialPath = `/v1/vaults/${vault.id}/credentials`
+			const credential = await api.createResource(credentialPath, {
+				display_name: "Scoped MCP token",
+				auth: {
+					type: "static_secret",
+					token,
+					scope: { match: "exact", targets: [serverUrl] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			const discover = (url = serverUrl, headers?: Record<string, string>) =>
+				api.apiJson("/v1/inbound_bindings/mcp_events", {
+					method: "POST",
+					body: {
+						mcp_server_url: url,
+						credential: { vault_id: vault.id, credential_id: credential.id },
+					},
+					...(headers === undefined ? {} : { headers }),
+					signal,
+				})
+			expect((await discover(serverUrl, { [WORKSPACE_HEADER]: workspace.id })).status).toBe(400)
+			expect((await discover(origin + "/different")).status).toBe(400)
+			expect(calls).toEqual([])
+			// An unknown profile can discover supported events when custody allows it.
+			expect(await discover()).toEqual({
+				status: 200,
+				body: { events: ["first.changed", "second.changed"] },
+			})
+			expect(calls).toEqual([
+				{ url: serverUrl, method: "server/discover", cursor: undefined, authorized: true },
+				{ url: serverUrl, method: "events/list", cursor: undefined, authorized: true },
+				{ url: serverUrl, method: "events/list", cursor: "opaque:second", authorized: true },
+			])
+
+			const automation = await api.createResource("/v1/automations", {
+				name: "Record a webhook delivery",
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.body.data.record}}" } },
+			})
+			const management = "/v1/inbound_bindings/mcp_events/subscriptions"
+			const registration = {
+				automation_id: automation.id,
+				mcp_server_url: serverUrl,
+				credential: { vault_id: vault.id, credential_id: credential.id },
+				event: "first.changed",
+				definition: validatedDefinition,
+			}
+			// An unknown profile (no validated curated or custom definition) cannot start managed registration.
+			expect(
+				(
+					await api.apiJson(management, {
+						method: "POST",
+						body: {
+							automation_id: automation.id,
+							mcp_server_url: serverUrl,
+							credential: { vault_id: vault.id, credential_id: credential.id },
+							event: "first.changed",
+						},
+						signal,
+					})
+				).status,
+			).toBe(400)
+			// Invalid arguments declared by the profile's editor hints are rejected before transport.
+			expect(
+				(
+					await api.apiJson(management, {
+						method: "POST",
+						body: { ...registration, arguments: { repo: 123 } },
+						signal,
+					})
+				).status,
+			).toBe(400)
+			expect(calls).toHaveLength(3)
+
+			const create = (event = registration.event, workspaceId?: string) =>
+				api.apiJson<{ id: string }>(management, {
+					method: "POST",
+					body: { ...registration, event, arguments: { repo: "acme/app" } },
+					headers: {
+						"idempotency-key": "same-managed-binding",
+						...(workspaceId === undefined ? {} : { [WORKSPACE_HEADER]: workspaceId }),
+					},
+					signal,
+				})
+			expect((await create(registration.event, workspace.id)).status).toBe(404)
+			expect(calls).toHaveLength(3)
+			const created = await create()
+			expect(created.status).toBe(202)
+			const path = `${management}/${created.body.id}`
+			const binding = () => api.apiJson(path, { signal })
+			await expect.poll(binding, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "active", event: registration.event },
+			})
+			expect((await create()).body.id).toBe(created.body.id)
+			expect((await create("second.changed")).status).toBe(409)
+			const methods = () => calls.map(({ method }) => method)
+			expect(methods()).toEqual([
+				"server/discover",
+				"events/list",
+				"events/list",
+				"server/discover",
+				"events/list",
+				"events/list",
+				"events/subscribe",
+			])
+			const event = {
+				eventId: "fixture-event",
+				name: registration.event,
+				timestamp: "2026-12-11T00:00:00Z",
+				data: { record: "delivered to the workflow" },
+				cursor: null,
+			}
+			// Wrong binding header and invalid signature are refused before workflow execution.
+			expect(
+				(
+					await signed(
+						"wrong-sub",
+						{ ...event, eventId: "wrong-sub" },
+						{ subscriptionId: "other-lease" },
+					)
+				).status,
+			).toBe(401)
+			expect(
+				(
+					await signed(
+						"bad-sig",
+						{ ...event, eventId: "bad-sig" },
+						{ secret: "whsec_" + Buffer.alloc(32, 9).toString("base64") },
+					)
+				).status,
+			).toBe(401)
+			const first = await signed(event.eventId, event)
+			expect(first.status).toBe(200)
+			const receipt: unknown = await first.json()
+			expect(await (await signed(event.eventId, event)).json()).toEqual(receipt)
+			const history = () => api.apiJson(`/v1/automations/${automation.id}/runs`, { signal })
+			await expect.poll(history, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: {
+					data: [
+						{
+							status: "succeeded",
+							result: "delivered to the workflow",
+							session_id: null,
+						},
+					],
+				},
+			})
+			expect(
+				(
+					await api.apiJson(path, {
+						method: "DELETE",
+						headers: { [WORKSPACE_HEADER]: workspace.id },
+						signal,
+					})
+				).status,
+			).toBe(404)
+			expect((await api.apiJson(path, { method: "DELETE", signal })).status).toBe(200)
+			await expect.poll(binding, { timeout: 30_000 }).toMatchObject({
+				status: 200,
+				body: { status: "revoked", cleanup: "removed" },
+			})
+			expect((await signed("after-revoke", { ...event, eventId: "after-revoke" })).status).toBe(404)
+			expect(methods().slice(7)).toEqual(["events/unsubscribe"])
+			expect(calls.every(({ authorized, url }) => authorized && url === serverUrl)).toBe(true)
+
+			expect(
+				(await api.apiJson(`${credentialPath}/${credential.id}`, { method: "DELETE", signal }))
+					.status,
+			).toBe(200)
+			expect((await discover()).status).toBe(400)
+			expect(calls).toHaveLength(8)
+		} finally {
+			await worker?.stop()
+			await new Promise<void>((resolve) => {
+				proxy.close(() => resolve())
+			})
 		}
 	},
 )

@@ -3598,6 +3598,33 @@ export const RegisterInboundSubscriptionBody = Schema.Struct({
 })
 export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
 
+export const CreateMcpEventSubscriptionBody = Schema.Struct({
+	automation_id: AutomationId,
+	mcp_server_url: McpServerUrlInput,
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+	arguments: Schema.optionalKey(Schema.JsonObject),
+	source: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
+	definition: Schema.optionalKey(Schema.JsonObject),
+})
+export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
+
+const McpEventSubscriptionResource = Schema.Struct({
+	id: InboundBindingId,
+	automation_id: AutomationId,
+	path: Schema.String,
+	event: Schema.String,
+	status: Schema.Literals([
+		"unconfigured",
+		"ready",
+		"requesting",
+		"active",
+		"uncertain",
+		"revoked",
+	]),
+	cleanup: Schema.Literals(["unclaimed", "claimed", "removed", "uncertain"]),
+})
+
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
@@ -3711,6 +3738,84 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-forge-method-name": "setSigningSecret",
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "set_signing_secret" },
 				"x-checkfu-idempotent": false,
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
+			payload: Schema.Struct({
+				mcp_server_url: McpServerUrlInput,
+				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+			}),
+			success: Schema.Struct({ events: Schema.Array(Schema.String) }),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Discover webhook-capable MCP events through a workspace Vault")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "discoverMcpEvents",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "discover_mcp_events" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"create_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions",
+			{
+				headers: IdempotencyHeaders,
+				payload: CreateMcpEventSubscriptionBody,
+				success: McpEventSubscriptionResource.pipe(HttpApiSchema.status(202)),
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Subscribe a workflow to an MCP event")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "createMcpEventSubscription",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "create_mcp_event_subscription",
+				},
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"get_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
+			{
+				params: InboundBindingParams,
+				success: McpEventSubscriptionResource,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Read MCP event subscription status")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "retrieveMcpEventSubscription",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get_mcp_event_subscription" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete(
+			"revoke_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
+			{
+				params: InboundBindingParams,
+				success: McpEventSubscriptionResource,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Revoke an MCP event subscription")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "revokeMcpEventSubscription",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "revoke_mcp_event_subscription",
+				},
 				"x-checkfu-mcp": false,
 			}),
 	)
@@ -3850,6 +3955,16 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 							schema: {
 								anyOf: [
 									incomingRun,
+									{
+										type: "object",
+										required: ["run_id"],
+										properties: { run_id: incomingString },
+									},
+									{
+										type: "object",
+										required: ["challenge"],
+										properties: { challenge: incomingString },
+									},
 									incomingStatus,
 									discordAck(1),
 									discordAck(4, {
@@ -3881,6 +3996,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
 				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
 				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),
+				409: incomingJsonResponse("The event identity was already used.", incomingFailure),
 				413: incomingJsonResponse("The body exceeds 65,536 bytes.", {
 					anyOf: [incomingFailure, incomingApiError(413)],
 				}),

@@ -5847,6 +5847,166 @@ const inboundBindingsCreateCommand = CommandMake(
 	),
 )
 
+const inboundBindingsCreateMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings create-mcp-event-subscription",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "create_mcp_event_subscription",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "event",
+			flagName: "event",
+			wireName: "event",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "arguments",
+			flagName: "arguments",
+			wireName: "arguments",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "source",
+			flagName: "source",
+			wireName: "source",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "definition",
+			flagName: "definition",
+			wireName: "definition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsCreateMcpEventSubscriptionCommand = CommandMake(
+	"create-mcp-event-subscription",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field automation_id"),
+			FlagOptional,
+		),
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription("Body field mcp_server_url"),
+			FlagOptional,
+		),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
+		arguments: FlagString("arguments").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field arguments (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		source: FlagString("source").pipe(FlagWithDescription("Body field source"), FlagOptional),
+		definition: FlagString("definition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field definition (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsCreateMcpEventSubscriptionCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Subscribe a workflow to an MCP event (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const inboundBindingsDiscoverMcpEventsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings discover-mcp-events",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "discover_mcp_events",
+	hasBody: true,
+	flags: [
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsDiscoverMcpEventsCommand = CommandMake(
+	"discover-mcp-events",
+	{
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription("Body field mcp_server_url"),
+			FlagOptional,
+		),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsDiscoverMcpEventsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Discover webhook-capable MCP events through a workspace Vault (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings list",
 	apiGroup: "inbound_bindings",
@@ -5984,6 +6144,35 @@ const inboundBindingsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundBindingsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve an incoming endpoint by ID, without credential material."))
 
+const inboundBindingsRetrieveMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings retrieve-mcp-event-subscription",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "get_mcp_event_subscription",
+	hasBody: false,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsRetrieveMcpEventSubscriptionCommand = CommandMake(
+	"retrieve-mcp-event-subscription",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) =>
+		invokeGeneratedOperation(inboundBindingsRetrieveMcpEventSubscriptionCommandSpec, flags),
+).pipe(CommandWithDescription("Read MCP event subscription status"))
+
 const inboundBindingsRevokeCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings revoke",
 	apiGroup: "inbound_bindings",
@@ -6011,6 +6200,34 @@ const inboundBindingsRevokeCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsRevokeCommandSpec, flags),
 ).pipe(CommandWithDescription("Revoke a signed endpoint"))
+
+const inboundBindingsRevokeMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings revoke-mcp-event-subscription",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "revoke_mcp_event_subscription",
+	hasBody: false,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsRevokeMcpEventSubscriptionCommand = CommandMake(
+	"revoke-mcp-event-subscription",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsRevokeMcpEventSubscriptionCommandSpec, flags),
+).pipe(CommandWithDescription("Revoke an MCP event subscription"))
 
 const inboundBindingsSetSigningSecretCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings set-signing-secret",
@@ -10677,10 +10894,14 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				inboundBindingsConfirmCommand,
 				inboundBindingsCreateCommand,
+				inboundBindingsCreateMcpEventSubscriptionCommand,
+				inboundBindingsDiscoverMcpEventsCommand,
 				inboundBindingsListCommand,
 				inboundBindingsRegisterSubscriptionCommand,
 				inboundBindingsRetrieveCommand,
+				inboundBindingsRetrieveMcpEventSubscriptionCommand,
 				inboundBindingsRevokeCommand,
+				inboundBindingsRevokeMcpEventSubscriptionCommand,
 				inboundBindingsSetSigningSecretCommand,
 				inboundBindingsSetupCommand,
 				inboundBindingsUpdateCommand,

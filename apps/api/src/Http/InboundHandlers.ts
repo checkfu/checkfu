@@ -22,14 +22,21 @@ import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import type { ChannelReply } from "../Incoming/InboundChannels.ts"
+import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
+import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { CheckfuApi } from "./Api.ts"
-import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
+import { RetryHint, randomId, reject, retryAfterSeconds, reusedKey } from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
 	return inbound === null ? yield* reject(503, "Inbound integrations are unavailable.") : inbound
+})
+
+const mcpSubscriptions = Effect.gen(function* () {
+	const ingress = yield* McpEventIngress
+	return ingress === null ? yield* reject(503, "MCP event management is unavailable.") : ingress
 })
 
 const resource = <A extends InboundBindingRecord>(record: A) => ({
@@ -173,6 +180,74 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							)
 						}
 						return yield* found(saved)
+					}),
+				)
+				.handle("discover_mcp_events", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const discover = yield* McpEventDiscovery
+						if (discover === null) {
+							return yield* reject(503, "MCP event discovery is unavailable.")
+						}
+						const result = yield* discover(
+							workspace,
+							payload.credential,
+							payload.mcp_server_url,
+							yield* randomId(random, "mcp_events"),
+						)
+						switch (result.status) {
+							case "listed":
+								return { events: result.events }
+							case "uncertain":
+								return yield* reject(503, "The MCP server could not list webhook events.")
+							case "refused":
+								return yield* reject(
+									400,
+									"Choose a webhook-capable MCP server and a workspace Vault credential scoped to it.",
+								)
+						}
+					}),
+				)
+				.handle("create_mcp_event_subscription", ({ payload, headers }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const ingress = yield* mcpSubscriptions
+						const result = yield* ingress.create(
+							workspace,
+							yield* randomId(random, "inb"),
+							payload,
+							headers["idempotency-key"],
+						)
+						if (result === null || result === "missing") {
+							return yield* reject(404, "Automation not found.")
+						}
+						if (result === "conflict") {
+							return yield* reusedKey
+						}
+						if (result === "unavailable") {
+							return yield* reject(503, "MCP event management is unavailable.")
+						}
+						if (result === "unsupported") {
+							return yield* reject(
+								400,
+								"Choose a supported MCP event and a scoped workspace credential.",
+							)
+						}
+						return result
+					}),
+				)
+				.handle("get_mcp_event_subscription", ({ params }) =>
+					Effect.gen(function* () {
+						const ingress = yield* mcpSubscriptions
+						const resource = yield* ingress.retrieve(yield* CurrentWorkspace, params.binding_id)
+						return resource ?? (yield* reject(404, "MCP event subscription not found."))
+					}),
+				)
+				.handle("revoke_mcp_event_subscription", ({ params }) =>
+					Effect.gen(function* () {
+						const ingress = yield* mcpSubscriptions
+						const resource = yield* ingress.revoke(yield* CurrentWorkspace, params.binding_id)
+						return resource ?? (yield* reject(404, "MCP event subscription not found."))
 					}),
 				)
 				.handle("register_subscription", ({ params, payload }) =>
@@ -441,6 +516,18 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 							bytes,
 						)
 						return channelResponse(reply)
+					}
+					const mcp = yield* McpEventIngress
+					const receipt = yield* (
+						mcp?.receive(params.binding_id, new Headers(request.headers), bytes) ??
+						Effect.succeed(null)
+					)
+					if (receipt !== null) {
+						if (receipt.retry_at !== undefined) {
+							const hint = yield* RetryHint
+							hint.after = retryAfterSeconds(receipt.retry_at, yield* Clock.currentTimeMillis)
+						}
+						return HttpServerResponse.jsonUnsafe(receipt.body, { status: receipt.status })
 					}
 					const inbound = yield* service
 					const extraHeaders = yield* (
