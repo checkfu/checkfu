@@ -1,23 +1,26 @@
-import { Credential, CredentialId, Vault, VaultId } from "@checkfu/domain/Vault"
 import * as Effect from "effect/Effect"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
 export type WorkspaceCredential = { readonly vault_id: string; readonly credential_id: string }
 
 export const makeWorkspaceCredentialReader = Effect.gen(function* () {
-	const credentials = yield* Credential
-	const vaults = yield* Vault
+	const tenants = yield* TenantClient
 	return Effect.fnUntraced(function* (workspaceId: string, credentialId: string, vaultId?: string) {
-		const credential = yield* credentials.get(CredentialId.make(credentialId))
+		const tenant = tenants.forTenant(workspaceId)
+		const credential = yield* tenant.getCredential(credentialId)
 		if (
+			credential === null ||
 			credential.status !== "active" ||
 			credential.workspace_id !== workspaceId ||
-			credential.auth === "" ||
+			credential.auth_json === "" ||
 			(vaultId !== undefined && credential.vault_id !== vaultId)
 		) {
 			return null
 		}
-		const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-		return vault.status === "active" && vault.workspace_id === workspaceId ? credential : null
+		const vault = yield* tenant.getVault(credential.vault_id)
+		return vault !== null && vault.status === "active" && vault.workspace_id === workspaceId
+			? { ...credential, auth: credential.auth_json }
+			: null
 	})
 })
 

@@ -5,11 +5,8 @@ import {
 	Automation,
 	AutomationId,
 	EraseMcpEventFiring,
-	EraseMcpEventSubscription,
 	McpEventFiring,
-	McpEventSubscription,
 	RedactMcpEventFiring,
-	RedactMcpEventSubscription,
 	makeCloseAndArchiveSessionAutomations,
 } from "@checkfu/domain/Automation"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
@@ -25,7 +22,6 @@ import {
 	SessionId,
 	SessionView,
 } from "@checkfu/domain/Session"
-import { DeleteVault, Vault, VaultId } from "@checkfu/domain/Vault"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { SessionId as SdkSessionId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -36,7 +32,9 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { McpEventRunner } from "../Incoming/McpEventRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
 import { makeAutomationStorageErasure } from "./AutomationStorage.ts"
@@ -97,13 +95,13 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const agents = yield* Agent
 	const environments = yield* Environment
 	const automations = yield* Automation
-	const mcpEventSubscriptions = yield* McpEventSubscription
 	const mcpEventFirings = yield* McpEventFiring
+	const mcpEventRunner = yield* McpEventRunner
+	const vaultSettler = Option.getOrUndefined(yield* Effect.serviceOption(VaultCustodySettler))
 	const eraseAutomationStorage = yield* makeAutomationStorageErasure
 	const artifacts = yield* Artifact
 	const files = yield* File
 	const memoryStores = yield* MemoryStore
-	const vaults = yield* Vault
 	const listing = yield* ListingStore
 	const artifactStore = yield* ArtifactStore
 	const fileStore = yield* FileStore
@@ -279,16 +277,19 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					const agentIds = yield* listAllIds(listing, "agent", workspaceId)
 					const envIds = yield* listAllIds(listing, "environment", workspaceId)
 					const automationIds = yield* listAllIds(listing, "automation", workspaceId)
-					const mcpEventSubscriptionIds = yield* listAllIds(
-						listing,
-						"mcp_event_subscription",
-						workspaceId,
-					)
+					const mcpEventSubscriptionIds = (yield* tenant.listMcpEventSubscriptions({
+						workspace_id: workspaceId,
+					})).map((sub) => sub.id)
 					const mcpEventFiringIds = yield* listAllIds(listing, "mcp_event_firing", workspaceId)
 					const artifactIds = yield* listAllIds(listing, "artifact", workspaceId)
 					const fileIds = yield* listAllIds(listing, "file", workspaceId)
 					const memoryStoreIds = yield* listAllIds(listing, "memory_store", workspaceId)
-					const vaultIds = yield* listAllIds(listing, "vault", workspaceId)
+					const vaultIds = (yield* tenant.listVaults({
+						workspace_id: workspaceId,
+						include_archived: true,
+						order: "asc",
+						limit: 200,
+					})).data.map((vault) => vault.id)
 
 					const webhookPage = yield* tenant.listWebhookEndpoints({
 						workspace_id: workspaceId,
@@ -324,9 +325,9 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						storagePurged += 1
 					}
 					for (const id of mcpEventSubscriptionIds) {
-						yield* mcpEventSubscriptions
-							.send(new EraseMcpEventSubscription({ subscription_id: id }))
-							.pipe(Effect.ignore)
+						yield* mcpEventRunner.cancelSubscription(id).pipe(Effect.ignore)
+						yield* tenant.eraseMcpEventSubscription(id).pipe(Effect.ignore)
+						yield* tenants.directory.deleteMcpEventSubscriptionDirectory(id).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
 					for (const id of mcpEventFiringIds) {
@@ -368,7 +369,10 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						objectsPurged += 1
 					}
 					for (const id of vaultIds) {
-						yield* vaults.send(new DeleteVault({ vault_id: VaultId.make(id) })).pipe(Effect.ignore)
+						yield* tenant.deleteVault({ id, workspace_id: workspaceId }).pipe(Effect.ignore)
+						if (vaultSettler !== undefined) {
+							yield* vaultSettler.settleSeal(tenant, id).pipe(Effect.ignore)
+						}
 						objectsPurged += 1
 					}
 					for (const wh of webhookPage.data) {
@@ -397,12 +401,8 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						storagePurged += 1
 					}
 					for (const id of mcpEventSubscriptionIds) {
-						const receipt = yield* mcpEventSubscriptions.rewrite(
-							id,
-							new RedactMcpEventSubscription(),
-							{ rewriteId: `workspace-erasure/${erasureJobId}` },
-						)
-						yield* mcpEventSubscriptions.rewritten(receipt)
+						yield* mcpEventRunner.cancelSubscription(id).pipe(Effect.ignore)
+						yield* tenant.eraseMcpEventSubscription(id).pipe(Effect.ignore)
 						storagePurged += 1
 					}
 					for (const id of mcpEventFiringIds) {

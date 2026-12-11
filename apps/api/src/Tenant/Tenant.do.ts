@@ -19,6 +19,10 @@ import type {
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
 	TenantBudgetMutationResult,
+	TenantCredentialCreateResult,
+	TenantCredentialMutationResult,
+	TenantCredentialPage,
+	TenantCredentialRecord,
 	TenantErasureJobPage,
 	TenantErasureJobRecord,
 	TenantErasureMutationResult,
@@ -28,6 +32,10 @@ import type {
 	TenantListingFilter,
 	TenantListingMemoryMount,
 	TenantListingUpsertRow,
+	TenantMcpEventAuthorizeResult,
+	TenantMcpEventConfiguration,
+	TenantMcpEventLease,
+	TenantMcpEventSubscriptionRecord,
 	TenantMetaRecord,
 	TenantNamedApiKeyPage,
 	TenantNamedApiKeyRecord,
@@ -35,6 +43,11 @@ import type {
 	TenantUsageLedgerFilter,
 	TenantUsageLedgerRow,
 	TenantUsageListResult,
+	TenantVaultCreateResult,
+	TenantVaultEndResult,
+	TenantVaultPage,
+	TenantVaultRecord,
+	TenantVaultUpdateResult,
 	TenantWebhookCreateResult,
 	TenantWebhookEndpointRecord,
 	TenantWebhookMutationResult,
@@ -428,6 +441,173 @@ export type TenantObjectShape = {
 	readonly listWebhookSubscriptionHistory: (
 		webhookId: string,
 	) => Effect.Effect<ReadonlyArray<TenantWebhookSubscriptionEntry>>
+
+	// --- Vaults, Credentials, and MCP Event Subscriptions ---
+	readonly registerVaultDirectory: (vaultId: string, workspaceId: string) => Effect.Effect<void>
+	readonly lookupVaultWorkspace: (vaultId: string) => Effect.Effect<string | null>
+	readonly registerMcpEventSubscriptionDirectory: (
+		subscriptionId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupMcpEventSubscriptionWorkspace: (
+		subscriptionId: string,
+	) => Effect.Effect<string | null>
+	readonly deleteMcpEventSubscriptionDirectory: (subscriptionId: string) => Effect.Effect<void>
+	readonly getVault: (id: string) => Effect.Effect<TenantVaultRecord | null>
+	readonly createVault: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly display_name: string
+		readonly metadata_json: string
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+	}) => Effect.Effect<TenantVaultCreateResult>
+	readonly updateVault: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly expected_configuration_version?: number
+		readonly display_name?: string
+		readonly metadata_json?: string
+	}) => Effect.Effect<TenantVaultUpdateResult>
+	readonly archiveVault: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly expected_configuration_version?: number
+	}) => Effect.Effect<TenantVaultEndResult>
+	readonly deleteVault: (input: {
+		readonly id: string
+		readonly workspace_id: string
+	}) => Effect.Effect<TenantVaultEndResult>
+	readonly confirmVaultSealed: (id: string) => Effect.Effect<TenantVaultRecord | null>
+	readonly listVaults: (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly page?: string
+	}) => Effect.Effect<TenantVaultPage>
+	readonly listPendingVaultSeals: () => Effect.Effect<ReadonlyArray<TenantVaultRecord>>
+	readonly getCredential: (id: string) => Effect.Effect<TenantCredentialRecord | null>
+	readonly getActiveCredentialByUrlClaim: (
+		urlClaim: string,
+	) => Effect.Effect<TenantCredentialRecord | null>
+	readonly listActiveCredentialsInVault: (
+		vaultId: string,
+	) => Effect.Effect<ReadonlyArray<TenantCredentialRecord>>
+	readonly createCredential: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly vault_id: string
+		readonly auth_json: string
+		readonly display_name: string | null
+		readonly url_claim: string
+		readonly metadata_json: string
+		readonly max_credentials: number
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+	}) => Effect.Effect<TenantCredentialCreateResult>
+	readonly confirmCredentialStored: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+	}) => Effect.Effect<TenantCredentialRecord | null>
+	readonly rotateCredential: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+	}) => Effect.Effect<TenantCredentialMutationResult>
+	readonly updateCredential: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+		readonly display_name?: string | null
+		readonly metadata_json?: string
+	}) => Effect.Effect<TenantCredentialMutationResult>
+	readonly archiveCredential: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+	}) => Effect.Effect<TenantCredentialMutationResult>
+	readonly deleteCredential: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+	}) => Effect.Effect<TenantCredentialMutationResult>
+	readonly confirmCredentialErased: (input: {
+		readonly vault_id: string
+		readonly credential_id: string
+	}) => Effect.Effect<TenantCredentialRecord | null>
+	readonly listCredentials: (options: {
+		readonly workspace_id: string
+		readonly vault_id: string
+		readonly include_archived?: boolean
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly page?: string
+	}) => Effect.Effect<TenantCredentialPage>
+	readonly listPendingCredentialErasures: () => Effect.Effect<ReadonlyArray<TenantCredentialRecord>>
+	readonly getMcpEventSubscription: (
+		id: string,
+	) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
+	readonly configureMcpEventSubscription: (input: {
+		readonly id: string
+		readonly configuration: TenantMcpEventConfiguration
+	}) => Effect.Effect<{
+		readonly configured: boolean
+		readonly subscription: TenantMcpEventSubscriptionRecord
+	}>
+	readonly listMcpEventSubscriptions: (options: {
+		readonly workspace_id: string
+		readonly automation_id?: string
+	}) => Effect.Effect<ReadonlyArray<TenantMcpEventSubscriptionRecord>>
+	readonly claimMcpEventLease: (input: {
+		readonly id: string
+		readonly expected_attempt: number
+	}) => Effect.Effect<{
+		readonly claimed: boolean
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	}>
+	readonly settleMcpEventLease: (input: {
+		readonly id: string
+		readonly attempt: number
+		readonly lease: TenantMcpEventLease | null
+	}) => Effect.Effect<{
+		readonly outcome: "noop" | "confirmed" | "uncertain" | "revoked_located"
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	}>
+	readonly expireMcpEventLease: (input: {
+		readonly id: string
+		readonly attempt: number
+	}) => Effect.Effect<{
+		readonly outcome: "noop" | "uncertain" | "revoked_elapsed"
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	}>
+	readonly revokeMcpEventSubscription: (id: string) => Effect.Effect<{
+		readonly revoked: boolean
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	}>
+	readonly claimMcpEventCleanup: (input: {
+		readonly id: string
+		readonly remote_id: string
+	}) => Effect.Effect<{
+		readonly claimed: boolean
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	}>
+	readonly settleMcpEventCleanup: (input: {
+		readonly id: string
+		readonly remote_id: string
+		readonly removed: boolean
+	}) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
+	readonly expireMcpEventCleanup: (input: {
+		readonly id: string
+		readonly remote_id: string
+	}) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
+	readonly authorizeMcpEventDelivery: (input: {
+		readonly subscription_id: string
+		readonly vault_id: string
+		readonly credential_id: string
+		readonly credential_revision: string
+		readonly remote_id: string
+		readonly event: string
+		readonly event_id: string
+		readonly delivery_digest: string
+	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
+	readonly eraseMcpEventSubscription: (id: string) => Effect.Effect<boolean>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -726,6 +906,115 @@ export const TenantDOLive = TenantDO.make(
 				Effect.sync(() => store().getWebhookSubscriptionAt(webhookId, occurredAt)),
 			listWebhookSubscriptionHistory: (webhookId) =>
 				Effect.sync(() => store().listWebhookSubscriptionHistory(webhookId)),
+
+			registerVaultDirectory: (vaultId, workspaceId) =>
+				Effect.sync(() => store().registerVaultDirectory(vaultId, workspaceId)),
+			lookupVaultWorkspace: (vaultId) => Effect.sync(() => store().lookupVaultWorkspace(vaultId)),
+			registerMcpEventSubscriptionDirectory: (subscriptionId, workspaceId) =>
+				Effect.sync(() =>
+					store().registerMcpEventSubscriptionDirectory(subscriptionId, workspaceId),
+				),
+			lookupMcpEventSubscriptionWorkspace: (subscriptionId) =>
+				Effect.sync(() => store().lookupMcpEventSubscriptionWorkspace(subscriptionId)),
+			deleteMcpEventSubscriptionDirectory: (subscriptionId) =>
+				Effect.sync(() => store().deleteMcpEventSubscriptionDirectory(subscriptionId)),
+			getVault: (id) => Effect.sync(() => store().getVault(id)),
+			createVault: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createVault({ ...input, now_ms: nowMs }),
+				),
+			updateVault: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().updateVault({ ...input, now_ms: nowMs }),
+				),
+			archiveVault: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().archiveVault({ ...input, now_ms: nowMs }),
+				),
+			deleteVault: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().deleteVault({ ...input, now_ms: nowMs }),
+				),
+			confirmVaultSealed: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().confirmVaultSealed(id, nowMs)),
+			listVaults: (options) => Effect.sync(() => store().listVaults(options)),
+			listPendingVaultSeals: () => Effect.sync(() => store().listPendingVaultSeals()),
+			getCredential: (id) => Effect.sync(() => store().getCredential(id)),
+			getActiveCredentialByUrlClaim: (urlClaim) =>
+				Effect.sync(() => store().getActiveCredentialByUrlClaim(urlClaim)),
+			listActiveCredentialsInVault: (vaultId) =>
+				Effect.sync(() => store().listActiveCredentialsInVault(vaultId)),
+			createCredential: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createCredential({ ...input, now_ms: nowMs }),
+				),
+			confirmCredentialStored: (input) => Effect.sync(() => store().confirmCredentialStored(input)),
+			rotateCredential: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().rotateCredential({ ...input, now_ms: nowMs }),
+				),
+			updateCredential: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().updateCredential({ ...input, now_ms: nowMs }),
+				),
+			archiveCredential: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().archiveCredential({ ...input, now_ms: nowMs }),
+				),
+			deleteCredential: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().deleteCredential({ ...input, now_ms: nowMs }),
+				),
+			confirmCredentialErased: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().confirmCredentialErased({ ...input, now_ms: nowMs }),
+				),
+			listCredentials: (options) => Effect.sync(() => store().listCredentials(options)),
+			listPendingCredentialErasures: () =>
+				Effect.sync(() => store().listPendingCredentialErasures()),
+			getMcpEventSubscription: (id) => Effect.sync(() => store().getMcpEventSubscription(id)),
+			configureMcpEventSubscription: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().configureMcpEventSubscription({ ...input, now_ms: nowMs }),
+				),
+			listMcpEventSubscriptions: (options) =>
+				Effect.sync(() => store().listMcpEventSubscriptions(options)),
+			claimMcpEventLease: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().claimMcpEventLease({ ...input, now_ms: nowMs }),
+				),
+			settleMcpEventLease: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().settleMcpEventLease({ ...input, now_ms: nowMs }),
+				),
+			expireMcpEventLease: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().expireMcpEventLease({ ...input, now_ms: nowMs }),
+				),
+			revokeMcpEventSubscription: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().revokeMcpEventSubscription({ id, now_ms: nowMs }),
+				),
+			claimMcpEventCleanup: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().claimMcpEventCleanup({ ...input, now_ms: nowMs }),
+				),
+			settleMcpEventCleanup: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().settleMcpEventCleanup({ ...input, now_ms: nowMs }),
+				),
+			expireMcpEventCleanup: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().expireMcpEventCleanup({ ...input, now_ms: nowMs }),
+				),
+			authorizeMcpEventDelivery: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().authorizeMcpEventDelivery({ ...input, now_ms: nowMs }),
+				),
+			eraseMcpEventSubscription: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().eraseMcpEventSubscription(id, nowMs),
+				),
 		})
 	}),
 )

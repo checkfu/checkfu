@@ -2,20 +2,14 @@ import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
-	ArmMcpEventSubscription,
-	ArmMcpEventSubscriptionLive,
-	AuthorizeMcpEventDeliveryDecision,
 	Automation,
 	AutomationId,
 	CreateAutomation,
 	FireAuthorizedMcpEventDecision,
 	McpEventFiring,
 	McpEventRegistration,
-	McpEventSubscription,
-	RunMcpEventSubscription,
-	RunMcpEventSubscriptionLive,
 } from "@checkfu/domain/Automation"
-import { Credential, CredentialId, CredentialUrlClaim, Vault, VaultId } from "@checkfu/domain/Vault"
+import { CredentialId, VaultId } from "@checkfu/domain/Vault"
 import { defineService } from "@checkfu/integrations/validate"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
@@ -24,6 +18,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
+import * as TestClock from "effect/testing/TestClock"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "../src/Incoming/Inbound.ts"
 import { McpEventDiscovery } from "../src/Incoming/McpEventDiscovery.ts"
 import { makeMcpEventIngress, McpEventIngress } from "../src/Incoming/McpEventIngress.ts"
@@ -35,7 +30,10 @@ import {
 	McpEventProfiles,
 	validateMcpEventSubscriptionArgs,
 } from "../src/Incoming/McpEventProfile.ts"
+import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 
 const reconcilableYaml = `
 format: 1
@@ -335,12 +333,6 @@ reference:
 	).toThrow(/concrete/u)
 })
 
-class ProfileVaultModel extends Domain.Model("McpProfileVault", {
-	aggregates: [McpEventSubscription, Vault, Credential, CredentialUrlClaim],
-	decisions: [AuthorizeMcpEventDeliveryDecision],
-	policies: [ArmMcpEventSubscription, RunMcpEventSubscription],
-}) {}
-
 class ProfileAutomationModel extends Domain.Model("McpProfileAutomation", {
 	aggregates: [Automation, McpEventFiring],
 	decisions: [FireAuthorizedMcpEventDecision],
@@ -369,14 +361,13 @@ it.effect(
 				}),
 			),
 		)
-		const vaultHandlers = Layer.mergeAll(
-			ArmMcpEventSubscriptionLive,
-			RunMcpEventSubscriptionLive.pipe(Layer.provide(registration)),
-		)
+		const tenantClient = makeTenantClientMemory(() => now)
+		const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantClient.layer, registration]))
 		const models = Layer.mergeAll(
-			ProfileVaultModel.layer(vaultHandlers),
-			ProfileAutomationModel.layer(Layer.empty),
-		).pipe(Layer.provide(storage.layer))
+			tenantClient.layer,
+			runnerLayer,
+			ProfileAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
+		)
 
 		const ingressLayer = Layer.effect(
 			McpEventIngress,
@@ -416,12 +407,13 @@ it.effect(
 
 		return Effect.gen(function* () {
 			const automations = yield* Automation
-			const subscriptions = yield* McpEventSubscription
+			const tenants = yield* TenantClient
 			const ingress = yield* McpEventIngress
 			if (ingress === null) {
 				throw new Error("Missing McpEventIngress")
 			}
 			const workspace = WorkspaceId.make("ws_profile")
+			const tenant = tenants.forTenant(workspace)
 			const automationId = AutomationId.make("auto_profile")
 			const credential = {
 				vault_id: VaultId.make("vlt_profile"),
@@ -475,7 +467,8 @@ it.effect(
 			})
 			expect(reconcilable).toMatchObject({ id: "inb_reconcilable", event: "message.received" })
 			expect(
-				(yield* subscriptions.get("inb_reconcilable")).configuration?.reconcile_by_subscribe,
+				(yield* tenant.getMcpEventSubscription("inb_reconcilable"))?.configuration
+					?.reconcile_by_subscribe,
 			).toBe(true)
 
 			// 4. Approved uncertain-only profile persists reconcile_by_subscribe: false
@@ -488,16 +481,21 @@ it.effect(
 			})
 			expect(uncertainOnly).toMatchObject({ id: "inb_uncertain_only", event: "record.changed" })
 			expect(
-				(yield* subscriptions.get("inb_uncertain_only")).configuration?.reconcile_by_subscribe,
+				(yield* tenant.getMcpEventSubscription("inb_uncertain_only"))?.configuration
+					?.reconcile_by_subscribe,
 			).toBe(false)
 
 			// Run pending work & advance clock past reconciliation delay
-			yield* storage.control.drain
-			expect((yield* subscriptions.get("inb_uncertain_only")).status).toBe("uncertain")
-			expect((yield* subscriptions.get("inb_reconcilable")).status).toBe("uncertain")
+			yield* TestClock.adjust("1 millis")
+			yield* Effect.yieldNow
+			expect((yield* tenant.getMcpEventSubscription("inb_uncertain_only"))?.status).toBe(
+				"uncertain",
+			)
+			expect((yield* tenant.getMcpEventSubscription("inb_reconcilable"))?.status).toBe("uncertain")
 
 			now += 60_000
-			yield* storage.control.drain
+			yield* TestClock.adjust("60 seconds")
+			yield* Effect.yieldNow
 
 			// uncertain_only had 1 subscribe attempt and ZERO replay; reconcilable replayed
 			expect(
@@ -506,7 +504,9 @@ it.effect(
 			expect(
 				subscribeCalls.filter((call) => call.subscription_id === "inb_reconcilable").length,
 			).toBeGreaterThan(1)
-			expect((yield* subscriptions.get("inb_uncertain_only")).status).toBe("uncertain")
+			expect((yield* tenant.getMcpEventSubscription("inb_uncertain_only"))?.status).toBe(
+				"uncertain",
+			)
 		}).pipe(Effect.provide([models, ingressLayer, RuntimeContext.phantom]))
 	},
 )

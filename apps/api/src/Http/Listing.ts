@@ -7,13 +7,10 @@ import {
 	ListResources,
 } from "@checkfu/domain/Listing"
 import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing"
-import { ListCredentials, ListVaults } from "@checkfu/domain/Vault"
 import { ERRORS } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
-import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as DateTime from "effect/DateTime"
-import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -106,9 +103,6 @@ const ownedByAgent: OwnedBy = (resource, parent) =>
 	Predicate.hasProperty(resource, "agent") &&
 	Predicate.hasProperty(resource.agent, "id") &&
 	resource.agent?.id === parent
-
-const ownedByVault: OwnedBy = (resource, parent) =>
-	Predicate.hasProperty(resource, "vault_id") && resource.vault_id === parent
 
 export const hydratePage = <Entry, A extends object, E, R>(
 	entries: ReadonlyArray<Entry>,
@@ -254,59 +248,4 @@ export const makeLister = Effect.gen(function* () {
 			Effect.orDie,
 		),
 	)
-})
-
-export class VaultListingQueries extends Context.Service<
-	VaultListingQueries,
-	{ readonly vaults: Query.Host; readonly credentials: Query.Host }
->()("@checkfu/api/VaultListingQueries") {}
-
-export const vaultListingQueriesFrom = <E, R>(vaults: Layer.Layer<Model.Internals, E, R>) =>
-	Layer.effect(
-		VaultListingQueries,
-		Effect.flatMap(Model.Internals, (internals) => {
-			const listVaults = internals.queries.get(ListVaults.queryName)
-			const listCredentials = internals.queries.get(ListCredentials.queryName)
-			return listVaults === undefined || listCredentials === undefined
-				? Effect.die(new Error("The Vaults model does not host its listing queries."))
-				: Effect.succeed({ vaults: listVaults, credentials: listCredentials })
-		}),
-	).pipe(Layer.provide(vaults))
-
-const paged = ({ take, after }: Query.PageRequest) => ({
-	take,
-	...(after === undefined ? {} : { after }),
-})
-
-export const makeVaultListers = Effect.gen(function* () {
-	const queries = yield* VaultListingQueries
-	return {
-		vaults: listWith(({ include_archived, order, workspace_id }, page) =>
-			Effect.orDie(
-				queries.vaults.run(
-					{
-						include_archived,
-						order,
-						...(workspace_id === undefined ? {} : { workspace_id }),
-					},
-					paged(page),
-				),
-			).pipe(Effect.flatMap(decodePage), Effect.orDie),
-		),
-		credentials: listWith(
-			({ include_archived, order, agent_id, workspace_id }, page) =>
-				Effect.orDie(
-					queries.credentials.run(
-						{
-							vault_id: agent_id,
-							include_archived,
-							order,
-							...(workspace_id === undefined ? {} : { workspace_id }),
-						},
-						paged(page),
-					),
-				).pipe(Effect.flatMap(decodePage), Effect.orDie),
-			ownedByVault,
-		),
-	}
 })

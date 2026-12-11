@@ -89,4 +89,20 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS webhook_outcome_dedup (webhook_id TEXT NOT NULL, outcome_id TEXT NOT NULL, recorded_at INTEGER NOT NULL, PRIMARY KEY (webhook_id, outcome_id))",
 		],
 	},
+	{
+		version: 4,
+		name: "tenant_vaults_and_mcp_events_tables",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS vaults (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, display_name TEXT NOT NULL, metadata_json TEXT NOT NULL, configuration_version INTEGER NOT NULL DEFAULT 0, sealed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+			"CREATE INDEX IF NOT EXISTS vaults_list_idx ON vaults (workspace_id, status, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS vault_directory (vault_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS vault_credentials (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, vault_id TEXT NOT NULL, status TEXT NOT NULL, custody TEXT NOT NULL, url_claim TEXT NOT NULL, auth_json TEXT NOT NULL, display_name TEXT, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+			"CREATE INDEX IF NOT EXISTS vault_credentials_list_idx ON vault_credentials (vault_id, status, created_at, id)",
+			"CREATE UNIQUE INDEX IF NOT EXISTS vault_credentials_active_claim_idx ON vault_credentials (url_claim) WHERE status = 'active'",
+			"CREATE TABLE IF NOT EXISTS mcp_event_subscriptions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, automation_id TEXT NOT NULL, vault_id TEXT NOT NULL, credential_id TEXT NOT NULL, credential_revision TEXT NOT NULL, address TEXT NOT NULL, callback_url TEXT NOT NULL, event TEXT NOT NULL, arguments_json TEXT NOT NULL, reconcile_by_subscribe INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, settle_by INTEGER NOT NULL DEFAULT 0, reconciliations INTEGER NOT NULL DEFAULT 0, lease_remote_id TEXT, lease_refresh_before INTEGER, cleanup TEXT NOT NULL DEFAULT 'unclaimed', cleanup_settle_by INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS mcp_event_subs_workspace_idx ON mcp_event_subscriptions (workspace_id, automation_id, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS mcp_event_subscription_directory (subscription_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS mcp_event_authorizations (subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, delivery_digest TEXT NOT NULL, workspace_id TEXT NOT NULL, automation_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (subscription_id, event_id))",
+		],
+	},
 ]

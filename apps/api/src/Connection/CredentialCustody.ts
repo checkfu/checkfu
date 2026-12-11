@@ -1,15 +1,10 @@
-import {
-	Credential,
-	CredentialId,
-	CredentialSecrets,
-	Vault,
-	VaultId,
-	decodeCredentialAuth,
-	RequireCredentialReconnect,
-	RequireCredentialReconnectDecision,
-} from "@checkfu/domain/Vault"
+import { CredentialSecrets, decodeCredentialAuth } from "@checkfu/domain/Vault"
 import type { CredentialSecretsUnavailable } from "@checkfu/domain/Vault"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,9 +12,9 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
-import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 
 export class ConnectionCallFailed extends Schema.TaggedError<
 	ConnectionCallFailed,
@@ -58,21 +53,22 @@ export class ConnectionExecutor extends Context.Service<
 
 export const credentialAccessInVault = (vaultId: string, credentialId: string, target?: string) =>
 	Effect.gen(function* () {
-		const credentials = yield* Credential
-		const vaults = yield* Vault
-		const credential = yield* credentials.get(CredentialId.make(credentialId))
-		if (credential.vault_id !== vaultId || credential.status !== "active") {
+		const tenants = yield* TenantClient
+		const workspaceId = yield* tenants.resolveVaultWorkspace(vaultId)
+		const tenant = tenants.forTenant(workspaceId)
+		const credential = yield* tenant.getCredential(credentialId)
+		if (credential === null || credential.vault_id !== vaultId || credential.status !== "active") {
 			return "ended" satisfies CredentialAccess
 		}
 		if (target !== undefined) {
-			const auth = decodeCredentialAuth(credential.auth)
+			const auth = decodeCredentialAuth(credential.auth_json)
 			if (Option.isNone(auth) || !matchesBinding(credentialBinding(auth.value), target)) {
 				return "ended" satisfies CredentialAccess
 			}
 		}
-		const vault = yield* vaults.get(VaultId.make(vaultId))
-		if (vault.status !== "active") {
-			return "ended"
+		const vault = yield* tenant.getVault(vaultId)
+		if (vault === null || vault.status !== "active") {
+			return "ended" satisfies CredentialAccess
 		}
 		return credential.custody === "held" ? "held" : "empty"
 	})
@@ -84,15 +80,34 @@ export const requireCredentialReconnect = (
 	reason: string,
 ) =>
 	Effect.gen(function* () {
-		const decision = yield* RequireCredentialReconnectDecision
-		yield* decision.send(
-			new RequireCredentialReconnect({
-				vault_id: VaultId.make(vaultId),
-				credential_id: CredentialId.make(credentialId),
-				reason,
-			}),
-			{ commandId: `credential-reconnect:${credentialId}:${epoch}:${reason}` },
-		)
+		const tenants = yield* TenantClient
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+		const workspaceId = yield* tenants.resolveVaultWorkspace(vaultId)
+		const tenant = tenants.forTenant(workspaceId)
+		const vault = yield* tenant.getVault(vaultId)
+		const credential = yield* tenant.getCredential(credentialId)
+		if (
+			vault === null ||
+			vault.status !== "active" ||
+			credential === null ||
+			credential.status !== "active" ||
+			credential.vault_id !== vaultId
+		) {
+			return true
+		}
+		if (webhookEvents !== undefined) {
+			yield* webhookEvents
+				.publish({
+					event_id: `evt_vault_credential_reconnect_${credentialId}_${epoch}_${reason}`,
+					event_type: "vault_credential.reconnect_required",
+					resource_type: "vault_credential",
+					resource_id: credentialId,
+					vault_id: vaultId,
+					workspace_id: WorkspaceId.make(vault.workspace_id),
+					occurred_at: yield* Clock.currentTimeMillis,
+				})
+				.pipe(Effect.ignore)
+		}
 		return true
 	})
 

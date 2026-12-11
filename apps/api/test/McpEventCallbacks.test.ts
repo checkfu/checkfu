@@ -2,30 +2,17 @@ import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
-	AuthorizeMcpEventDelivery,
-	AuthorizeMcpEventDeliveryDecision,
 	Automation,
 	AutomationId,
-	ClaimMcpEventLease,
-	ConfigureMcpEventSubscription,
 	CreateAutomation,
 	FireAuthorizedMcpEventDecision,
 	McpEventFiring,
-	McpEventSubscription,
-	RevokeMcpEventSubscription,
-	SettleMcpEventLease,
+	automationRunId,
 } from "@checkfu/domain/Automation"
+import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import {
-	ConfirmCredentialStored,
-	ConfirmCredentialStoredDecision,
-	CreateCredential,
-	CreateCredentialDecision,
-	CreateVault,
-	Credential,
 	CredentialId,
-	CredentialUrlClaim,
-	CredentialUrlClaimId,
-	Vault,
+	MAX_VAULT_CREDENTIALS,
 	VaultId,
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault"
@@ -41,16 +28,9 @@ import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
-
-class CallbackVaultModel extends Domain.Model("McpCallbackVault", {
-	aggregates: [McpEventSubscription, Vault, Credential, CredentialUrlClaim],
-	decisions: [
-		AuthorizeMcpEventDeliveryDecision,
-		CreateCredentialDecision,
-		ConfirmCredentialStoredDecision,
-	],
-}) {}
 
 class CallbackAutomationModel extends Domain.Model("McpCallbackAutomation", {
 	aggregates: [Automation, McpEventFiring],
@@ -61,12 +41,10 @@ it.effect(
 	"acknowledges a verified challenge before activation and fires once for the bound event",
 	() => {
 		const storage = InMemory.make({ manual: true, now: () => 1 })
+		const tenantClient = makeTenantClientMemory(() => 1)
 		return Effect.gen(function* () {
 			const automation = yield* Automation
-			const subscriptions = yield* McpEventSubscription
-			const vaults = yield* Vault
-			const credentials = yield* CreateCredentialDecision
-			const confirmStorage = yield* ConfirmCredentialStoredDecision
+			const tenants = yield* TenantClient
 			const subscription_id = "inb_mcp_callback"
 			const automation_id = AutomationId.make("auto_mcp_callback")
 			const configuration = {
@@ -81,6 +59,7 @@ it.effect(
 				credential_revision: "revision-one",
 				reconcile_by_subscribe: false,
 			}
+			const tenant = tenants.forTenant(configuration.workspace_id)
 			yield* automation.send(
 				new CreateAutomation({
 					automation_id,
@@ -95,36 +74,40 @@ it.effect(
 					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 				}),
 			)
-			yield* vaults.send(
-				new CreateVault({
-					vault_id: configuration.vault_id,
-					workspace_id: configuration.workspace_id,
-					display_name: "Callback account",
+			yield* tenant.createVault({
+				id: configuration.vault_id,
+				workspace_id: configuration.workspace_id,
+				display_name: "Callback account",
+				metadata_json: EMPTY_RESOURCE_METADATA,
+			})
+			yield* tenants.directory.registerVaultDirectory(
+				configuration.vault_id,
+				configuration.workspace_id,
+			)
+			yield* tenant.createCredential({
+				id: configuration.credential_id,
+				workspace_id: configuration.workspace_id,
+				vault_id: configuration.vault_id,
+				display_name: null,
+				url_claim: "claim-callback",
+				metadata_json: EMPTY_RESOURCE_METADATA,
+				max_credentials: MAX_VAULT_CREDENTIALS,
+				auth_json: encodeCredentialAuth({
+					type: "static_secret",
+					scope: { match: "exact", targets: [configuration.address] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				}),
+			})
+			yield* tenant.confirmCredentialStored({
+				vault_id: configuration.vault_id,
+				credential_id: configuration.credential_id,
+			})
+			yield* tenant.configureMcpEventSubscription({ id: subscription_id, configuration })
+			yield* tenants.directory.registerMcpEventSubscriptionDirectory(
+				subscription_id,
+				configuration.workspace_id,
 			)
-			yield* credentials.send(
-				new CreateCredential({
-					vault_id: configuration.vault_id,
-					credential_id: configuration.credential_id,
-					display_name: null,
-					url_claim: CredentialUrlClaimId.make("claim-callback"),
-					auth: encodeCredentialAuth({
-						type: "static_secret",
-						scope: { match: "exact", targets: [configuration.address] },
-						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					}),
-				}),
-			)
-			yield* confirmStorage.send(
-				new ConfirmCredentialStored({
-					vault_id: configuration.vault_id,
-					credential_id: configuration.credential_id,
-				}),
-			)
-			yield* subscriptions.send(
-				new ConfigureMcpEventSubscription({ subscription_id, configuration }),
-			)
-			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
+			yield* tenant.claimMcpEventLease({ id: subscription_id, expected_attempt: 0 })
 
 			const encoder = new TextEncoder()
 			const secret = Redacted.make(
@@ -203,13 +186,11 @@ it.effect(
 			})
 			expect(verifiedRemoteIds).toEqual([null, null, null])
 			expect((yield* automation.get(automation_id)).runs).toBe(0)
-			yield* subscriptions.send(
-				new SettleMcpEventLease({
-					subscription_id,
-					attempt: 1,
-					lease: { remote_id: "vendor-subscription", refresh_before: 1000 },
-				}),
-			)
+			yield* tenant.settleMcpEventLease({
+				id: subscription_id,
+				attempt: 1,
+				lease: { remote_id: "vendor-subscription", refresh_before: 1000 },
+			})
 			expect(yield* callback(event, "delivery-one", "foreign-subscription")).toMatchObject({
 				status: 401,
 			})
@@ -219,19 +200,20 @@ it.effect(
 			expect((yield* automation.get(automation_id)).runs).toBe(0)
 			authorization = configuration.credential_revision
 			const first = yield* callback()
-			expect(first).toMatchObject({ status: 200, body: { run_id: "arun_auto_mcp_callback_1" } })
+			expect(first).toMatchObject({
+				status: 200,
+				body: { run_id: automationRunId(automation_id, 1) },
+			})
 			expect(yield* callback()).toEqual(first)
 			expect(yield* callback({ ...event, data: { record: "changed" } })).toMatchObject({
 				status: 409,
 			})
-			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 1 }))
-			yield* subscriptions.send(
-				new SettleMcpEventLease({
-					subscription_id,
-					attempt: 2,
-					lease: { remote_id: "vendor-subscription", refresh_before: 2000 },
-				}),
-			)
+			yield* tenant.claimMcpEventLease({ id: subscription_id, expected_attempt: 1 })
+			yield* tenant.settleMcpEventLease({
+				id: subscription_id,
+				attempt: 2,
+				lease: { remote_id: "vendor-subscription", refresh_before: 2000 },
+			})
 			expect(yield* callback({ ...event, data: { record: "changed again" } })).toMatchObject({
 				status: 409,
 			})
@@ -250,7 +232,7 @@ it.effect(
 				callback({ ...event, eventId: "delivery-two" }, "delivery-two"),
 			)
 			yield* Deferred.await(verificationStarted)
-			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+			yield* tenant.revokeMcpEventSubscription(subscription_id)
 			yield* Deferred.succeed(finishVerification, undefined)
 			expect(yield* Fiber.join(inFlight)).toMatchObject({ status: 404 })
 			expect(yield* callback()).toMatchObject({ status: 404 })
@@ -263,11 +245,10 @@ it.effect(
 			expect((yield* automation.get(automation_id)).runs).toBe(1)
 		}).pipe(
 			Effect.scoped,
+			Effect.ensuring(Effect.sync(() => tenantClient.close())),
 			Effect.provide([
-				Layer.mergeAll(
-					CallbackVaultModel.layer(Layer.empty),
-					CallbackAutomationModel.layer(Layer.empty),
-				).pipe(Layer.provide(storage.layer)),
+				CallbackAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
+				tenantClient.layer,
 				Digest.layerWebCrypto,
 				RuntimeContext.phantom,
 			]),
@@ -279,13 +260,10 @@ it.effect(
 	"does not fire when an authorization receipt committed just before revocation is retried after interruption",
 	() => {
 		const storage = InMemory.make({ manual: true, now: () => 1 })
+		const tenantClient = makeTenantClientMemory(() => 1)
 		return Effect.gen(function* () {
 			const automation = yield* Automation
-			const subscriptions = yield* McpEventSubscription
-			const authorize = yield* AuthorizeMcpEventDeliveryDecision
-			const vaults = yield* Vault
-			const credentials = yield* CreateCredentialDecision
-			const confirmStorage = yield* ConfirmCredentialStoredDecision
+			const tenants = yield* TenantClient
 			const subscription_id = "inb_mcp_interrupted_auth"
 			const automation_id = AutomationId.make("auto_mcp_interrupted")
 			const configuration = {
@@ -300,6 +278,7 @@ it.effect(
 				credential_revision: "revision-one",
 				reconcile_by_subscribe: false,
 			}
+			const tenant = tenants.forTenant(configuration.workspace_id)
 			yield* automation.send(
 				new CreateAutomation({
 					automation_id,
@@ -314,61 +293,61 @@ it.effect(
 					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 				}),
 			)
-			yield* vaults.send(
-				new CreateVault({
-					vault_id: configuration.vault_id,
-					workspace_id: configuration.workspace_id,
-					display_name: "Interrupted vault",
+			yield* tenant.createVault({
+				id: configuration.vault_id,
+				workspace_id: configuration.workspace_id,
+				display_name: "Interrupted vault",
+				metadata_json: EMPTY_RESOURCE_METADATA,
+			})
+			yield* tenants.directory.registerVaultDirectory(
+				configuration.vault_id,
+				configuration.workspace_id,
+			)
+			yield* tenant.createCredential({
+				id: configuration.credential_id,
+				workspace_id: configuration.workspace_id,
+				vault_id: configuration.vault_id,
+				display_name: null,
+				url_claim: "claim-interrupted",
+				metadata_json: EMPTY_RESOURCE_METADATA,
+				max_credentials: MAX_VAULT_CREDENTIALS,
+				auth_json: encodeCredentialAuth({
+					type: "static_secret",
+					scope: { match: "exact", targets: [configuration.address] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				}),
+			})
+			yield* tenant.confirmCredentialStored({
+				vault_id: configuration.vault_id,
+				credential_id: configuration.credential_id,
+			})
+			yield* tenant.configureMcpEventSubscription({ id: subscription_id, configuration })
+			yield* tenants.directory.registerMcpEventSubscriptionDirectory(
+				subscription_id,
+				configuration.workspace_id,
 			)
-			yield* credentials.send(
-				new CreateCredential({
-					vault_id: configuration.vault_id,
-					credential_id: configuration.credential_id,
-					display_name: null,
-					url_claim: CredentialUrlClaimId.make("claim-interrupted"),
-					auth: encodeCredentialAuth({
-						type: "static_secret",
-						scope: { match: "exact", targets: [configuration.address] },
-						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					}),
-				}),
-			)
-			yield* confirmStorage.send(
-				new ConfirmCredentialStored({
-					vault_id: configuration.vault_id,
-					credential_id: configuration.credential_id,
-				}),
-			)
-			yield* subscriptions.send(
-				new ConfigureMcpEventSubscription({ subscription_id, configuration }),
-			)
-			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
-			yield* subscriptions.send(
-				new SettleMcpEventLease({
-					subscription_id,
-					attempt: 1,
-					lease: { remote_id: "vendor-sub", refresh_before: 1000 },
-				}),
-			)
+			yield* tenant.claimMcpEventLease({ id: subscription_id, expected_attempt: 0 })
+			yield* tenant.settleMcpEventLease({
+				id: subscription_id,
+				attempt: 1,
+				lease: { remote_id: "vendor-sub", refresh_before: 1000 },
+			})
 
-			// 1. Authorization commits in Vaults just before revocation, then process is interrupted before FireAuthorizedMcpEvent.
-			const authReceipt = yield* authorize.send(
-				new AuthorizeMcpEventDelivery({
-					subscription_id,
-					vault_id: configuration.vault_id,
-					credential_id: configuration.credential_id,
-					credential_revision: configuration.credential_revision,
-					remote_id: "vendor-sub",
-					event: configuration.event,
-					event_id: "mcp_event_interrupted",
-					delivery_digest: "digest_interrupted",
-				}),
-			)
-			expect(authReceipt.events).toHaveLength(1)
+			// 1. Authorization commits in TenantDO just before revocation, then process is interrupted before FireAuthorizedMcpEvent.
+			const authReceipt = yield* tenant.authorizeMcpEventDelivery({
+				subscription_id,
+				vault_id: configuration.vault_id,
+				credential_id: configuration.credential_id,
+				credential_revision: configuration.credential_revision,
+				remote_id: "vendor-sub",
+				event: configuration.event,
+				event_id: "mcp_event_interrupted",
+				delivery_digest: "digest_interrupted",
+			})
+			expect(authReceipt.status).toBe("authorized")
 
 			// 2. Subscription is revoked before the interrupted delivery retries.
-			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+			yield* tenant.revokeMcpEventSubscription(subscription_id)
 
 			// 3. When the provider retries the signed callback, revocation blocks admission before workflow firing.
 			const encoder = new TextEncoder()
@@ -408,11 +387,10 @@ it.effect(
 			).toMatchObject({ status: 404 })
 			expect((yield* automation.get(automation_id)).runs).toBe(0)
 		}).pipe(
+			Effect.ensuring(Effect.sync(() => tenantClient.close())),
 			Effect.provide([
-				Layer.mergeAll(
-					CallbackVaultModel.layer(Layer.empty),
-					CallbackAutomationModel.layer(Layer.empty),
-				).pipe(Layer.provide(storage.layer)),
+				CallbackAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
+				tenantClient.layer,
 				Digest.layerWebCrypto,
 				RuntimeContext.phantom,
 			]),

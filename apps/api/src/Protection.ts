@@ -30,7 +30,19 @@ export const inProduction = <A, E, R>(
  * Durable Object classes a retained deploy may delete with every object stored in them,
  * keyed `Worker/Class`, each with the reason.
  */
-export const RETIRED_DURABLE_OBJECTS: Readonly<Record<string, string>> = {}
+export const RETIRED_DURABLE_OBJECTS = {
+	"ApiWorker/Webhooks.WebhookEndpointAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/Workspaces.WorkspaceAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/ApiKeys.ApiKeyAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/Audit.AuditChainAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/Budgets.BudgetAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/Erasure.ErasureJobAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/SiteAccess.SiteVisibilityAggregate": "Replaced by SQLite TenantDO control plane.",
+	"ApiWorker/Vaults.VaultAggregate": "Replaced by SQLite TenantDO vaults store.",
+	"ApiWorker/Vaults.CredentialAggregate": "Replaced by SQLite TenantDO vaults store.",
+	"ApiWorker/Vaults.CredentialUrlClaimAggregate": "Replaced by SQLite TenantDO vaults store.",
+	"ApiWorker/Vaults.McpEventSubscriptionAggregate": "Replaced by SQLite TenantDO vaults store.",
+} satisfies Readonly<Record<string, string>>
 
 export class DurableObjectDeletionRefused extends Schema.TaggedError<
 	DurableObjectDeletionRefused,

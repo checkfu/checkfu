@@ -974,10 +974,11 @@ export const makePiDurableTestLayer = (
 			Layer.provide(WorkflowHttp.toLayer(makeAutomationHttp())),
 			Layer.provide(WebhookEventsRuntimeLive),
 		),
-	).pipe(Layer.provide(executorLayer))
+	).pipe(Layer.provide([executorLayer, tenantClient.layer]))
 	const PiProviderLive = SessionHarnessLive.pipe(
 		Layer.provide(executorLayer),
 		Layer.provide(CheckfuLive),
+		Layer.provide(tenantClient.layer),
 	)
 
 	const closeAll = async () => {
@@ -997,11 +998,7 @@ export const makePiDurableTestLayer = (
 		}
 	}
 
-	const vaultsLayer =
-		vaults ??
-		makeVaultsTestLayer({
-			webhookEvents: WebhookEventsRuntimeLive.pipe(Layer.provide(platform)),
-		}).layer
+	const vaultsLayer = vaults ?? makeVaultsTestLayer().layer
 	const CustomToolFaultsLive = Layer.succeed(CustomToolFaults, (tools, taken) =>
 		Effect.succeed(customToolFaults(tools, taken)),
 	)

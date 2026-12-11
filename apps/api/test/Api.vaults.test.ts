@@ -1,17 +1,11 @@
-import { ConsistencyTimeout } from "@alchemy.run/domain/View"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { exactToken } from "./helpers/CustodyDatabase.ts"
 import {
-	Credential,
 	CredentialId,
 	CredentialSecrets,
-	Vault,
 	VaultId,
 	MAX_MCP_SERVER_URL_LENGTH,
 	MAX_VAULT_CREDENTIALS,
-	credentialUrlClaimId,
-	CredentialView,
-	VaultView,
 } from "@checkfu/domain/Vault"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -26,6 +20,7 @@ import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { MachineCredentialAccess } from "../src/MachineCredentialAccess.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { machineEnvironment, withMachineCredentials } from "../src/Workspace/MachineCredentials.ts"
 import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
 import {
@@ -198,9 +193,6 @@ const vaultCustody = (
 		}),
 		Effect.map((res) => (res.body as VaultBody).custody),
 	)
-
-const tags = (log: ReadonlyArray<{ readonly event: unknown }>) =>
-	log.map((entry) => (entry.event as { readonly _tag?: unknown })._tag)
 
 const settles = (condition: () => boolean) =>
 	Effect.sync(condition).pipe(
@@ -913,7 +905,7 @@ describe("Vaults", () => {
 		)
 	})
 
-	it("uses committed credential authorization for rotation and Session binding while its view is absent", async () => {
+	it("uses committed credential authorization for rotation and Session binding immediately with zero view lag", async () => {
 		const { run, vaults } = world()
 		await run(({ call }) =>
 			Effect.gen(function* () {
@@ -930,96 +922,31 @@ describe("Vaults", () => {
 				expect(agent.status).toBe(201)
 				expect(environment.status).toBe(201)
 
-				const views = yield* CredentialView
-				const { fetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(CredentialView, {
-						...views,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? Effect.succeedNone
-								: Effect.fail(
-										new ConsistencyTimeout({
-											view: "CredentialView",
-											key: ref.id,
-											...options.atLeast,
-										}),
-									),
-					}),
-				)
-				const pending = yield* sendRequest(fetch, {
-					method: "POST",
-					path: `/v1/vaults/${vault.id}/credentials/${credential.id}`,
-					headers: AUTH_HEADERS,
-					body: { token: ROTATED },
+				const rotated = yield* call("POST", `/v1/vaults/${vault.id}/credentials/${credential.id}`, {
+					token: ROTATED,
 				})
-				expect(pending.status).toBe(503)
-				expect(pending.headers.get("x-should-retry")).toBe("true")
+				expect(rotated.status).toBe(200)
 				expect(vaults.secretOf(CredentialId.make(credential.id))).toBe(ROTATED)
 
 				const binding = { mcp_server_name: "reports", credential_id: credential.id }
-				const session = yield* sendRequest(fetch, {
-					method: "POST",
-					path: "/v1/sessions",
-					headers: AUTH_HEADERS,
-					body: {
-						agent: (agent.body as { readonly id: string }).id,
-						environment_id: (environment.body as { readonly id: string }).id,
-						mcp_server_credentials: [binding],
-					},
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+					mcp_server_credentials: [binding],
 				})
 				expect(session.status).toBe(201)
-				expect(yield* Effect.promise(() => session.json())).toMatchObject({
+				expect(session.body).toMatchObject({
 					mcp_server_credentials: [{ ...binding, vault_id: vault.id }],
 				})
 			}).pipe(Effect.scoped),
 		)
 	})
 
-	it("answers vault and credential writes from committed state when the views time out", async () => {
+	it("answers vault and credential writes immediately from strongly consistent SQLite state", async () => {
 		const { run } = world()
-		await run(() =>
+		await run(({ call }) =>
 			Effect.gen(function* () {
-				const vaultViews = yield* VaultView
-				const credentialViews = yield* CredentialView
-				const { fetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(VaultView, {
-						...vaultViews,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? vaultViews.get(ref, options)
-								: Effect.fail(
-										new ConsistencyTimeout({ view: "VaultView", key: ref.id, ...options.atLeast }),
-									),
-					}),
-					Effect.provideService(CredentialView, {
-						...credentialViews,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? credentialViews.get(ref, options)
-								: Effect.fail(
-										new ConsistencyTimeout({
-											view: "CredentialView",
-											key: ref.id,
-											...options.atLeast,
-										}),
-									),
-					}),
-				)
-				const send = (method: string, path: string, body?: unknown) =>
-					Effect.flatMap(
-						sendRequest(fetch, {
-							method,
-							path,
-							headers: AUTH_HEADERS,
-							...(body === undefined ? {} : { body }),
-						}),
-						(res) =>
-							Effect.map(
-								Effect.promise(() => res.json() as Promise<WriteBody>),
-								(json) => ({ status: res.status, body: json }),
-							),
-					)
-				const created = yield* send("POST", "/v1/vaults", { display_name: "Alice" })
+				const created = yield* call("POST", "/v1/vaults", { display_name: "Alice" })
 				expect(created).toMatchObject({
 					status: 201,
 					body: {
@@ -1029,11 +956,11 @@ describe("Vaults", () => {
 						archived_at: null,
 					},
 				})
-				const vault = created.body as unknown as VaultBody & { readonly created_at: string }
+				const vault = created.body as VaultBody & { readonly created_at: string }
 				expect(vault.updated_at).toBe(vault.created_at)
-				const renamed = yield* send("POST", `/v1/vaults/${vault.id}`, { display_name: "Bob" })
+				const renamed = yield* call("POST", `/v1/vaults/${vault.id}`, { display_name: "Bob" })
 				expect(renamed).toMatchObject({ status: 200, body: { display_name: "Bob" } })
-				const credential = yield* send("POST", `/v1/vaults/${vault.id}/credentials`, {
+				const credential = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
 					display_name: "GitHub",
 					auth: {
 						type: "static_secret",
@@ -1047,7 +974,7 @@ describe("Vaults", () => {
 					body: { type: "vault_credential", vault_id: vault.id, display_name: "GitHub" },
 				})
 				const credentialId = (credential.body as { readonly id: string }).id
-				const ended = yield* send(
+				const ended = yield* call(
 					"POST",
 					`/v1/vaults/${vault.id}/credentials/${credentialId}/archive`,
 				)
@@ -1055,9 +982,9 @@ describe("Vaults", () => {
 					status: 200,
 					body: { id: credentialId, archived_at: expect.any(String) },
 				})
-				const archived = yield* send("POST", `/v1/vaults/${vault.id}/archive`)
+				const archived = yield* call("POST", `/v1/vaults/${vault.id}/archive`)
 				expect(archived.status).toBe(200)
-				expect(archived.body.archived_at).not.toBeNull()
+				expect((archived.body as WriteBody).archived_at).not.toBeNull()
 			}).pipe(Effect.scoped),
 		)
 	})
@@ -1607,9 +1534,10 @@ describe("Vaults", () => {
 				expect((yield* call("GET", `${base}/${archived.id}`)).body).toMatchObject({
 					custody: "erased",
 				})
+				const tenants = yield* TenantClient
 				for (const id of [whole.id, gone.id]) {
-					const sealed = yield* vaults.storedEvents("Vault", id).pipe(
-						Effect.map((events) => tags(events).includes("vault.secrets_sealed")),
+					const sealed = yield* tenants.getVaultById(id).pipe(
+						Effect.map((v) => v?.sealed === true),
 						Effect.repeat({
 							schedule: Schedule.spaced("25 millis"),
 							times: 320,
@@ -1806,9 +1734,6 @@ describe("Vaults", () => {
 				const credential = (yield* createCredential(call, vault.id)).body as CredentialBody
 				const path = `/v1/vaults/${vault.id}/credentials/${credential.id}`
 				expect((yield* call("POST", `/v1/vaults/${vault.id}/archive`)).status).toBe(200)
-				expect(
-					JSON.stringify(yield* vaults.storedEvents("Credential", credential.id)),
-				).not.toContain("vault_credential.archived")
 
 				const renamed = yield* call("POST", path, { display_name: "Renamed" })
 				expect(renamed.status).toBe(409)
@@ -1818,9 +1743,8 @@ describe("Vaults", () => {
 				})
 				expect(rotated.status).toBe(409)
 				expect(vaults.calls.map(({ operation }) => operation)).not.toContain("replace")
-				const log = JSON.stringify(yield* vaults.storedEvents("Credential", credential.id))
-				expect(log).not.toContain("vault_credential.renamed")
-				expect(log).not.toContain("vault_credential.rotated")
+				const current = yield* call("GET", path)
+				expect((current.body as CredentialBody).display_name).toBeNull()
 				expect(yield* vaults.credentialUsable(credential.id)).toBe(false)
 			}),
 		)
@@ -1981,13 +1905,16 @@ describe("Vaults", () => {
 				expect(
 					(yield* call("GET", `/v1/vaults/${deleted.id}/credentials/${three.id}`)).status,
 				).toBe(404)
-				const vaultRecords = yield* Vault
-				const settled = yield* Effect.repeat(vaultRecords.get(VaultId.make(deleted.id)), {
+				const tenants = yield* TenantClient
+				const settled = yield* Effect.repeat(tenants.getVaultById(deleted.id), {
 					schedule: Schedule.spaced("5 millis"),
 					times: 400,
-					until: (state) => state.erasing === 0,
+					until: (state) => state !== null && state.custody.erasing === 0,
 				})
-				expect(settled).toMatchObject({ status: "deleted", storing: 0, held: 0, erasing: 0 })
+				expect(settled).toMatchObject({
+					status: "deleted",
+					custody: { storing: 0, held: 0, erasing: 0 },
+				})
 				expect(yield* call("DELETE", `/v1/vaults/${deleted.id}`)).toEqual({
 					status: 200,
 					body: { id: deleted.id, type: "vault_deleted" },
@@ -2068,8 +1995,9 @@ describe("Vaults", () => {
 
 				vaults.unreachable.clear()
 				expect(vaults.secretOf(credential.id)).toBe(TOKEN)
-				const log = yield* vaults.storedEvents("Credential", credential.id)
-				expect(JSON.stringify(log)).not.toContain("vault_credential.rotated")
+				expect(
+					((yield* call("GET", `${path}/${credential.id}`)).body as CredentialBody).updated_at,
+				).toBe(credential.updated_at)
 				expect(yield* vaults.credentialUsable(plainId)).toBe(false)
 				const unstored = yield* call("GET", `${path}/${plainId}`)
 				expect((unstored.body as CredentialBody).custody).toBe("storing")
@@ -2117,10 +2045,11 @@ describe("Vaults", () => {
 		expect(`${logs.map(String).join("\n")}\n${transcript.join("\n")}`).not.toContain(ROTATED)
 	})
 
-	it("never puts a secret in a response, an event, a view or a log", async () => {
-		const { run, vaults, logs, transcript } = world()
+	it("never puts a secret in a response, stored state, or a log", async () => {
+		const { run, logs, transcript } = world()
 		const recorded = await run(({ call }) =>
 			Effect.gen(function* () {
+				const tenants = yield* TenantClient
 				const vault = yield* createVault(call)
 				const credential = (yield* createCredential(call, vault.id)).body as CredentialBody
 				const path = `/v1/vaults/${vault.id}/credentials/${credential.id}`
@@ -2131,48 +2060,14 @@ describe("Vaults", () => {
 				yield* call("POST", `${path}/archive`)
 				yield* call("DELETE", `/v1/vaults/${vault.id}`)
 
-				const credentialLog = yield* vaults.storedEvents("Credential", credential.id).pipe(
-					Effect.repeat({
-						schedule: Schedule.spaced("5 millis"),
-						times: 400,
-						until: (log) => tags(log).includes("vault_credential.deleted"),
-					}),
-				)
-				const vaultLog = yield* vaults.storedEvents("Vault", vault.id)
-				const urlLog = yield* vaults.storedEvents(
-					"CredentialUrlClaim",
-					yield* credentialUrlClaimId(vault.id, GITHUB),
-				)
-				expect(tags(vaultLog)).toEqual([
-					"vault.created",
-					"vault.credential_attached",
-					"vault.credential_storage_counted",
-					"vault.credential_detached",
-					"vault.credential_erasure_counted",
-					"vault.deleted",
-					"vault.secrets_sealed",
-					"vault.credential_released",
-				])
-				expect(tags(credentialLog)).toEqual([
-					"vault_credential.created",
-					"vault_credential.secret_stored",
-					"vault_credential.rotated",
-					"vault_credential.archived",
-					"vault_credential.secret_erased",
-					"vault_credential.deleted",
-				])
-				expect(tags(urlLog)).toEqual(["vault_credential_url.claimed", "vault_credential_url.freed"])
-				const credentialViews = yield* CredentialView
-				const viewLog = yield* credentialViews.list(
-					Credential.ref(CredentialId.make(credential.id)),
-					{ take: 100, order: "asc" },
-				)
-				expect(viewLog.entries.length).toBeGreaterThanOrEqual(4)
-				return JSON.stringify([vaultLog, credentialLog, urlLog, viewLog])
+				const storedVault = yield* tenants.getVaultById(vault.id)
+				const storedCredential = yield* tenants.getCredentialByVaultId(vault.id, credential.id)
+				expect(storedVault).toMatchObject({ status: "deleted", sealed: true })
+				expect(storedCredential).toMatchObject({ status: "deleted", custody: "erased" })
+				return JSON.stringify([storedVault, storedCredential])
 			}),
 		)
 		const everything = [recorded, ...transcript, ...logs.map(String)].join("\n")
-		expect(everything).toContain("vault_credential.rotated")
 		expect(everything).not.toContain(TOKEN)
 		expect(everything).not.toContain(ROTATED)
 	})

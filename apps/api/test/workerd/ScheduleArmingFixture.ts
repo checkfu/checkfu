@@ -1,32 +1,16 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Domain from "@alchemy.run/domain"
 import {
-	ArmMcpEventSubscription,
-	ArmMcpEventSubscriptionLive,
-	AuthorizeMcpEventDeliveryDecision,
 	Automation,
 	AutomationId,
-	ConfigureMcpEventSubscription,
 	CreateAutomation,
 	FireAuthorizedMcpEventDecision,
 	McpEventFiring,
 	McpEventRegistration,
-	McpEventSubscription,
-	RevokeMcpEventSubscription,
-	RunMcpEventSubscription,
-	RunMcpEventSubscriptionLive,
 } from "@checkfu/domain/Automation"
 import {
-	ConfirmCredentialStored,
-	ConfirmCredentialStoredDecision,
-	CreateCredential,
-	CreateCredentialDecision,
-	CreateVault,
-	Credential,
 	CredentialId,
-	CredentialUrlClaim,
-	CredentialUrlClaimId,
-	Vault,
+	MAX_VAULT_CREDENTIALS,
 	VaultId,
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault"
@@ -49,8 +33,11 @@ import { makeMcpEventCallbacks } from "../../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../../src/Incoming/VerifyMcpEventCallback.ts"
 import { makeMcpEventControl } from "../../src/Incoming/McpEventControl.ts"
 import { makeMcpEventRegistration } from "../../src/Incoming/McpEventRegistrationLive.ts"
+import { McpEventRunner, McpEventRunnerLive } from "../../src/Incoming/McpEventRunner.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import { PlacedDurableObjects } from "../../src/PlacedDurableObjects.ts"
+import { PlacedDurableObjects, PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
+import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
 class Fired extends Domain.Event("Fired") {}
 class Fire extends Domain.Command("Fire", {
@@ -67,13 +54,7 @@ class Counter extends Domain.Aggregate("Counter", {
 	evolve: { Fired: ({ runs }) => ({ runs: runs + 1 }) },
 }) {}
 class ScheduleArmingModel extends Domain.Model("ScheduleArming", {
-	aggregates: [Counter, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
-	decisions: [
-		AuthorizeMcpEventDeliveryDecision,
-		CreateCredentialDecision,
-		ConfirmCredentialStoredDecision,
-	],
-	policies: [ArmMcpEventSubscription, RunMcpEventSubscription],
+	aggregates: [Counter],
 }) {}
 
 class ScheduleArmingWorkflows extends Domain.Model("ScheduleArmingWorkflows", {
@@ -121,13 +102,17 @@ const fixtureRegistration = McpEventRegistration.toLayer(
 	}),
 )
 
+const tenantLayer = TenantClientLocalLive.pipe(
+	Layer.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))),
+)
+
+const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantLayer, fixtureRegistration]))
+
 const services = Layer.mergeAll(
-	ScheduleArmingModel.layer(
-		Layer.mergeAll(ArmMcpEventSubscriptionLive, RunMcpEventSubscriptionLive).pipe(
-			Layer.provide(fixtureRegistration),
-		),
-	),
+	ScheduleArmingModel.layer(Layer.empty),
 	ScheduleArmingWorkflows.layer(Layer.empty),
+	tenantLayer,
+	runnerLayer,
 ).pipe(
 	Layer.provide(PlacedDurableObjects),
 	Layer.provide(SecureRandom.layerWebCrypto),
@@ -148,11 +133,9 @@ export default ScheduleArmingFixture.make(
 	})),
 	Effect.gen(function* () {
 		const counters = yield* Counter
-		const subscriptions = yield* McpEventSubscription
+		const tenants = yield* TenantClient
+		const runner = yield* McpEventRunner
 		const automations = yield* Automation
-		const vaults = yield* Vault
-		const createCredential = yield* CreateCredentialDecision
-		const confirmCredential = yield* ConfirmCredentialStoredDecision
 		const receive = yield* makeMcpEventCallbacks({
 			secrets: () => Effect.succeed([signingSecret]),
 			authorization: () => Effect.succeed(callbackConfiguration.credential_revision),
@@ -161,21 +144,29 @@ export default ScheduleArmingFixture.make(
 		const configureFixtures = Effect.gen(function* () {
 			const { vault_id, credential_id, workspace_id, automation_id, address } =
 				callbackConfiguration
-			yield* vaults.send(new CreateVault({ vault_id, workspace_id, display_name: "Fixture Vault" }))
-			yield* createCredential.send(
-				new CreateCredential({
-					vault_id,
-					credential_id,
-					display_name: null,
-					url_claim: CredentialUrlClaimId.make("fixture-mcp-url-claim"),
-					auth: encodeCredentialAuth({
-						type: "static_secret",
-						scope: { match: "exact", targets: [address] },
-						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					}),
+			const tenant = tenants.forTenant(workspace_id)
+			yield* tenant.createVault({
+				id: vault_id,
+				workspace_id,
+				display_name: "Fixture Vault",
+				metadata_json: "{}",
+			})
+			yield* tenants.directory.registerVaultDirectory(vault_id, workspace_id)
+			yield* tenant.createCredential({
+				id: credential_id,
+				workspace_id,
+				vault_id,
+				display_name: null,
+				url_claim: "fixture-mcp-url-claim",
+				metadata_json: "{}",
+				auth_json: encodeCredentialAuth({
+					type: "static_secret",
+					scope: { match: "exact", targets: [address] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				}),
-			)
-			yield* confirmCredential.send(new ConfirmCredentialStored({ vault_id, credential_id }))
+				max_credentials: MAX_VAULT_CREDENTIALS,
+			})
+			yield* tenant.confirmCredentialStored({ credential_id, vault_id })
 			yield* automations.send(
 				new CreateAutomation({
 					automation_id,
@@ -225,12 +216,17 @@ export default ScheduleArmingFixture.make(
 						return HttpServerResponse.jsonUnsafe(yield* counters.get("counter"))
 					case "/mcp/configure":
 						yield* configureFixtures
-						yield* subscriptions.send(
-							new ConfigureMcpEventSubscription({
-								subscription_id,
+						yield* tenants
+							.forTenant(callbackConfiguration.workspace_id)
+							.configureMcpEventSubscription({
+								id: subscription_id,
 								configuration: callbackConfiguration,
-							}),
+							})
+						yield* tenants.directory.registerMcpEventSubscriptionDirectory(
+							subscription_id,
+							callbackConfiguration.workspace_id,
 						)
+						yield* runner.onConfigured(callbackConfiguration.workspace_id, subscription_id)
 						return HttpServerResponse.empty({ status: 202 })
 					case "/mcp/callback":
 					case "/mcp/callback-lost": {
@@ -249,11 +245,22 @@ export default ScheduleArmingFixture.make(
 						return HttpServerResponse.jsonUnsafe({ runs })
 					}
 					case "/mcp/revoke":
-						yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+						yield* tenants
+							.forTenant(callbackConfiguration.workspace_id)
+							.revokeMcpEventSubscription(subscription_id)
+						yield* runner.onRevoked(callbackConfiguration.workspace_id, subscription_id)
 						return HttpServerResponse.empty({ status: 202 })
 					case "/mcp/state": {
-						const { status, attempt, cleanup, lease } = yield* subscriptions.get(subscription_id)
-						return HttpServerResponse.jsonUnsafe({ status, attempt, cleanup, lease })
+						yield* runner.recoverSubscription(callbackConfiguration.workspace_id, subscription_id)
+						const state = yield* tenants
+							.forTenant(callbackConfiguration.workspace_id)
+							.getMcpEventSubscription(subscription_id)
+						return HttpServerResponse.jsonUnsafe({
+							status: state?.status ?? "unconfigured",
+							attempt: state?.attempt ?? 0,
+							cleanup: state?.cleanup ?? "idle",
+							lease: state?.lease ?? null,
+						})
 					}
 					default:
 						return HttpServerResponse.empty({ status: 404 })

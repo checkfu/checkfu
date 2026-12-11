@@ -72,16 +72,12 @@ import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mc
 import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
 import type { SessionId } from "@checkfu/domain/Session"
 import {
-	Credential,
-	CredentialId,
-	Vault,
-	VaultId,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
-	CredentialUrlClaim,
 	credentialUrlClaimId,
 } from "@checkfu/domain/Vault"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -139,9 +135,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const agents = yield* Agent
 	const environments = yield* Environment
-	const vaults = yield* Vault
-	const credentials = yield* Credential
-	const urlClaims = yield* CredentialUrlClaim
+	const tenants = yield* TenantClient
 	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
 
 	const placeOf = (credentialId: string, workspaceId: WorkspaceId) =>
@@ -160,33 +154,31 @@ export const makeSessionInputs = Effect.gen(function* () {
 
 	const variablesIn = (vaultId: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
-			const vault = yield* vaults.get(VaultId.make(vaultId))
+			const tenant = tenants.forTenant(workspaceId)
+			const vault = yield* tenant.getVault(vaultId)
+			if (vault === null || vault.status !== "active" || vault.workspace_id !== workspaceId) {
+				return []
+			}
+			const activeCreds = yield* tenant.listActiveCredentialsInVault(vaultId)
 			const found: Array<{
 				readonly asked: RequestedMachineCredential
 				readonly place: MachineCredentialPlace
 			}> = []
-			let remaining =
-				vault.status === "active" && vault.workspace_id === workspaceId
-					? vault.held + vault.storing
-					: 0
-			let next = vault.last_attached
-			while (remaining > 0 && next !== "") {
-				const credential = yield* credentials.get(CredentialId.make(next))
-				if (credential.status === "active" && credential.workspace_id === workspaceId) {
-					remaining -= 1
-					const kind = Option.getOrNull(decodeStoredCredentialAuth(credential.auth))
-					if (kind?.type === "environment_variable") {
-						found.push({
-							asked: { credential_id: next, env: kind.name, implied: true },
-							place: {
-								vault_id: vaultId,
-								match: "prefix",
-								targets: environmentVariableBinding(kind).scope.targets,
-							},
-						})
-					}
+			for (const credential of activeCreds) {
+				if (credential.workspace_id !== workspaceId) {
+					continue
 				}
-				next = credential.previous
+				const kind = Option.getOrNull(decodeStoredCredentialAuth(credential.auth_json))
+				if (kind?.type === "environment_variable") {
+					found.push({
+						asked: { credential_id: credential.id, env: kind.name, implied: true },
+						place: {
+							vault_id: vaultId,
+							match: "prefix",
+							targets: environmentVariableBinding(kind).scope.targets,
+						},
+					})
+				}
 			}
 			return found
 		})
@@ -217,19 +209,20 @@ export const makeSessionInputs = Effect.gen(function* () {
 					)
 				}
 			}
+			const tenant = tenants.forTenant(workspaceId)
 			const urls = [...new Set(servers.map((server) => server.url))]
 			const claimed: Array<CredentialRequest["vaults"][number]> = []
 			for (const vaultId of new Set(request.vault_ids)) {
-				const vault = yield* vaults.get(VaultId.make(vaultId))
-				if (vault.status !== "active" || vault.workspace_id !== workspaceId) {
+				const vault = yield* tenant.getVault(vaultId)
+				if (vault === null || vault.status !== "active" || vault.workspace_id !== workspaceId) {
 					return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
 				}
 				const holders = yield* Effect.forEach(
 					urls,
 					(mcp_server_url) =>
 						credentialUrlClaimId(vaultId, mcp_server_url).pipe(
-							Effect.flatMap((claim) => urlClaims.get(claim)),
-							Effect.map((claim) => ({ credential_id: claim.holder, mcp_server_url })),
+							Effect.flatMap((claim) => tenant.getActiveCredentialByUrlClaim(claim)),
+							Effect.map((cred) => ({ credential_id: cred?.id ?? "", mcp_server_url })),
 						),
 					{ concurrency: 8 },
 				)

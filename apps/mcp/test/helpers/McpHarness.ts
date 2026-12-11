@@ -13,7 +13,10 @@ import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
-import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
+import {
+	VaultCustodySettler,
+	makeVaultCustodySettler,
+} from "@checkfu/api/Connection/VaultCustodySettler"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
@@ -27,7 +30,6 @@ import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing"
 import { MemoryIndex } from "@checkfu/domain/Memory"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
-import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import * as McpClient from "effect/ai/McpClient"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -109,21 +111,17 @@ export const makeTestServer = Effect.gen(function* () {
 	const listingStore = ListingStore.memory
 	const workspacesTest = makeWorkspacesTestSupport(listingStore)
 	const webhooksTest = makeWebhooksTestSupport(workspacesTest.tenantClient.layer)
-	const VaultsLive = Vaults.layer(
-		VaultsHandlersLive.pipe(Layer.provide(listingStore), Layer.provide(WebhookEventsNoop)),
-	).pipe(
-		Layer.provideMerge(CredentialSecretsLive),
-		Layer.provideMerge(
-			makeConnectionExecutorLayer({
-				put: () => Effect.succeed({ refused: null }),
-				putOAuth: () => Effect.succeed({ refused: null }),
-				oauthSummary: () => Effect.succeed(null),
-				erase: () => Effect.void,
-				seal: () => Effect.void,
-			}),
-		),
-		Layer.provide(Domain.InMemory),
-	)
+	const connectionLayer = makeConnectionExecutorLayer({
+		put: () => Effect.succeed({ refused: null }),
+		putOAuth: () => Effect.succeed({ refused: null }),
+		oauthSummary: () => Effect.succeed(null),
+		erase: () => Effect.void,
+		seal: () => Effect.void,
+	})
+	const VaultsLive = Layer.mergeAll(
+		CredentialSecretsLive,
+		Layer.effect(VaultCustodySettler, makeVaultCustodySettler()),
+	).pipe(Layer.provideMerge(connectionLayer))
 	const ApiLayer = Layer.mergeAll(
 		Layer.succeed(SkillReader, { read: (markdown) => Effect.promise(() => readSkill(markdown)) }),
 		Layer.succeed(CustomToolFaults, (tools, taken) =>
@@ -133,7 +131,6 @@ export const makeTestServer = Effect.gen(function* () {
 		webhooksTest.layer.pipe(Layer.provide(Domain.InMemory)),
 		workspacesTest.layer.pipe(Layer.provide(Domain.InMemory)),
 		VaultsLive,
-		vaultListingQueriesFrom(VaultsLive),
 		Checkfu.layer(
 			CheckfuHandlersLive.pipe(
 				Layer.provide(ArtifactBytesKept),

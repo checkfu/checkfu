@@ -28,7 +28,6 @@ import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
-import { vaultListingQueriesFrom } from "@checkfu/api/Http/Listing"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
@@ -36,7 +35,6 @@ import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTest
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing"
 import { MemoryStoreView } from "@checkfu/domain/Memory"
-import { VaultView } from "@checkfu/domain/Vault"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type {
 	HarnessReply,
@@ -47,7 +45,10 @@ import type {
 	ToolEvent,
 } from "@checkfu/domain/Session"
 import * as ByteSize from "effect/ByteSize"
-import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
+import {
+	makeVaultCustodySettler,
+	VaultCustodySettler,
+} from "@checkfu/api/Connection/VaultCustodySettler"
 import type * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -290,25 +291,21 @@ export const makeTestServer = (
 				),
 			),
 		)
-		const VaultsLive = Vaults.layer(
-			VaultsHandlersLive.pipe(Layer.provide(ListingStore.memory), Layer.provide(WebhookEventsNoop)),
-		).pipe(
-			Layer.provideMerge(CredentialSecretsLive),
-			Layer.provideMerge(
-				makeConnectionExecutorLayer({
-					put: () => Effect.succeed({ refused: null }),
-					putOAuth: () => Effect.succeed({ refused: null }),
-					oauthSummary: () => Effect.succeed(null),
-					erase: () => Effect.void,
-					seal: () => Effect.void,
-				}),
-			),
-		)
+		const connectionLayer = makeConnectionExecutorLayer({
+			put: () => Effect.succeed({ refused: null }),
+			putOAuth: () => Effect.succeed({ refused: null }),
+			oauthSummary: () => Effect.succeed(null),
+			erase: () => Effect.void,
+			seal: () => Effect.void,
+		})
+		const VaultsLive = Layer.mergeAll(
+			CredentialSecretsLive,
+			Layer.effect(VaultCustodySettler, makeVaultCustodySettler()),
+		).pipe(Layer.provideMerge(connectionLayer))
 		const ServerLayer = Layer.mergeAll(
 			webhooksTest.layer,
 			workspacesTest.layer,
 			VaultsLive,
-			vaultListingQueriesFrom(VaultsLive),
 			HarnessLive.pipe(Layer.provideMerge(CheckfuLive)),
 			makeArtifactStoreMemory().layer,
 			makeFileStoreMemory().layer,
@@ -345,7 +342,6 @@ export const makeTestServer = (
 			),
 		)
 		const memoryStores = Context.get(apiContext, MemoryStoreView)
-		const vaults = Context.get(apiContext, VaultView)
 		const api = yield* (
 			options?.pendingProjectWrites === true
 				? makeApiHandler.pipe(
@@ -355,13 +351,6 @@ export const makeTestServer = (
 								query?.atLeast === undefined
 									? memoryStores.get(ref, query)
 									: Effect.fail(new Domain.WaitTimeout({ view: "MemoryStoreView", key: ref.id })),
-						}),
-						Effect.provideService(VaultView, {
-							...vaults,
-							get: (ref, query) =>
-								query?.atLeast === undefined
-									? vaults.get(ref, query)
-									: Effect.fail(new Domain.WaitTimeout({ view: "VaultView", key: ref.id })),
 						}),
 					)
 				: makeApiHandler
