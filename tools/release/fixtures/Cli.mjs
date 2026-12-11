@@ -544,6 +544,20 @@ await run(["sessions:events", "send", ...sessionId], {
 	],
 })
 await raw(["sessions", "connect", session.id], "Final message without newline")
+const sessionToken = await run(["sessions", "create-token", ...sessionId])
+assert.match(sessionToken.token, /^ses_tok_/u)
+const forkedSession = await run(["sessions", "fork", ...sessionId, "--title", "CLI Fork"])
+assert.equal(forkedSession.title, "CLI Fork")
+const singleRun = await run([
+	"sessions",
+	"create-run",
+	"--session-id",
+	forkedSession.id,
+	"--prompt",
+	"Quick CLI run",
+])
+assert.equal(singleRun.type, "session_run")
+await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data
 assert.equal(events.filter(({ type }) => type === "agent.message").length, 2)

@@ -1,6 +1,15 @@
 import * as Effect from "effect/Effect"
+import { buildNativeMcpConfigs } from "../Connection/McpProxy.ts"
+import type { NativeMcpProxyEndpoint } from "../Connection/McpProxy.ts"
 import { SANDBOX_TURN_TIMEOUT_MS } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, SandboxError } from "../Sandbox/Sandboxes.ts"
+import {
+	WORKSPACE_AGENT_CONTROL_DIR,
+	WORKSPACE_AGENT_UID,
+	WORKSPACE_AGENT_UNIX_USER,
+} from "./WorkspaceAgentBridge.ts"
+
+export { WORKSPACE_AGENT_CONTROL_DIR, WORKSPACE_AGENT_UID, WORKSPACE_AGENT_UNIX_USER }
 
 export type G2NativeHarness = "claude-code" | "codex" | "grok-build" | "antigravity"
 
@@ -131,3 +140,37 @@ export const cleanG2SkillDirectories = (
 		(harness) => sandbox.exec(["rm", "-rf", "--", g2SkillDirectory(harness)]),
 		{ discard: true },
 	)
+
+/**
+ * Materializes native MCP proxy configuration files for Claude Code, Codex, and OpenCode
+ * pointing strictly at the external Checkfu MCP proxy (zero raw OAuth or API credentials inside
+ * the container).
+ */
+export const materializeNativeMcpConfig = (
+	sandbox: Sandbox,
+	servers: ReadonlyArray<NativeMcpProxyEndpoint>,
+): Effect.Effect<ReturnType<typeof buildNativeMcpConfigs>, SandboxError> =>
+	Effect.gen(function* () {
+		const bundle = buildNativeMcpConfigs(servers)
+		yield* sandbox.exec([
+			"mkdir",
+			"-p",
+			"--",
+			`${HARNESS_HOME_DIR}/.claude`,
+			`${HARNESS_HOME_DIR}/.codex`,
+			`${HARNESS_HOME_DIR}/.config/opencode`,
+		])
+		yield* sandbox.writeFile(`${HARNESS_HOME_DIR}/.claude/mcp.json`, bundle.claudeJson)
+		yield* sandbox.writeFile(`${HARNESS_HOME_DIR}/.codex/mcp.toml`, bundle.codexToml)
+		yield* sandbox.writeFile(`${HARNESS_HOME_DIR}/.config/opencode/mcp.json`, bundle.opencodeJson)
+		yield* sandbox.exec([
+			"chown",
+			"-R",
+			`${HARNESS_UNIX_USER}:${HARNESS_UNIX_USER}`,
+			"--",
+			`${HARNESS_HOME_DIR}/.claude`,
+			`${HARNESS_HOME_DIR}/.codex`,
+			`${HARNESS_HOME_DIR}/.config/opencode`,
+		])
+		return bundle
+	})

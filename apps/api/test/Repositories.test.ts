@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
+	cloneCommand,
 	enforceRepositoryAccess,
 	isReadOnlyGraphqlBody,
 	ownTokenRepository,
@@ -253,5 +254,19 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 			JSON.stringify({ query: `{ viewer { ${"a".repeat(300 * 1024)} } }` }),
 		)
 		expect(await isReadOnlyGraphqlBody(oversized)).toBe(false)
+	})
+
+	it("supports default shallow depth 1, custom depth N, and full clone depth", () => {
+		const mount = {
+			id: "sesrsc_repo",
+			url: "https://github.com/acme/api",
+			mount_path: "/workspace/api",
+			checkout: { type: "branch" as const, name: "main" },
+			access: "read_only" as const,
+		}
+		expect(cloneCommand(mount).at(-1)).toBe("1")
+		expect(cloneCommand(mount, { depth: 50 }).at(-1)).toBe("50")
+		expect(cloneCommand(mount, { depth: "full" }).at(-1)).toBe("full")
+		expect(() => cloneCommand(mount, { depth: 0 })).toThrow(/Invalid git clone depth/)
 	})
 })

@@ -323,8 +323,10 @@ export const withRepositoryCredentials =
 		)
 	}
 
+export type RepositoryCloneDepth = number | "full"
+
 export const CLONE = `set -e
-url=$1 dir=$2 kind=$3 ref=$4
+url=$1 dir=$2 kind=$3 ref=$4 depth=$5
 if [ -e "$dir" ] || [ -L "$dir" ]; then
 	exit 0
 fi
@@ -335,24 +337,52 @@ trap 'rm -rf -- "$next"' EXIT
 trap 'exit 143' TERM INT HUP
 chmod 755 -- "$next"
 if [ "$kind" = default ]; then
-	git clone -q --depth 1 -- "$url" "$next"
+	if [ "$depth" = full ]; then
+		git clone -q -- "$url" "$next"
+	else
+		git clone -q --depth "$depth" -- "$url" "$next"
+	fi
 else
 	(
 		cd "$next"
 		git init -q
 		git remote add origin "$url"
 		if [ "$kind" = branch ]; then
-			git fetch -q --depth 1 origin "+refs/heads/$ref:refs/remotes/origin/$ref"
+			if [ "$depth" = full ]; then
+				git fetch -q origin "+refs/heads/$ref:refs/remotes/origin/$ref"
+			else
+				git fetch -q --depth "$depth" origin "+refs/heads/$ref:refs/remotes/origin/$ref"
+			fi
 			git checkout -q -b "$ref" --track "origin/$ref"
 		else
-			git fetch -q --depth 1 origin "$ref"
+			if [ "$depth" = full ]; then
+				git fetch -q origin "$ref"
+			else
+				git fetch -q --depth "$depth" origin "$ref"
+			fi
 			git checkout -q --detach FETCH_HEAD
 		fi
 	)
 fi
 mv -- "$next" "$dir"`
 
-export const cloneCommand = (repository: RepositoryMount): ReadonlyArray<string> => {
+const normalizeCloneDepth = (depth: RepositoryCloneDepth | undefined): string => {
+	if (depth === "full") {
+		return "full"
+	}
+	if (depth === undefined) {
+		return "1"
+	}
+	if (!Number.isInteger(depth) || depth < 1) {
+		throw new RangeError(`Invalid git clone depth: ${String(depth)}`)
+	}
+	return String(depth)
+}
+
+export const cloneCommand = (
+	repository: RepositoryMount,
+	options?: { readonly depth?: RepositoryCloneDepth },
+): ReadonlyArray<string> => {
 	const { checkout } = repository
 	const [kind, ref] =
 		checkout === null
@@ -360,7 +390,17 @@ export const cloneCommand = (repository: RepositoryMount): ReadonlyArray<string>
 			: checkout.type === "branch"
 				? ["branch", checkout.name]
 				: ["commit", checkout.sha]
-	return ["sh", "-c", CLONE, "sh", repository.url, repository.mount_path, kind, ref]
+	return [
+		"sh",
+		"-c",
+		CLONE,
+		"sh",
+		repository.url,
+		repository.mount_path,
+		kind,
+		ref,
+		normalizeCloneDepth(options?.depth),
+	]
 }
 
 export const CLONE_SECONDS = 600
@@ -375,9 +415,10 @@ export const cloneRepository = (
 	},
 	repository: RepositoryMount,
 	signal: AbortSignal | undefined,
+	options?: { readonly depth?: RepositoryCloneDepth },
 ): Promise<WorkspaceToolResult> =>
 	machine.command(
-		cloneCommand(repository),
+		cloneCommand(repository, options),
 		{ cwd: "/", seconds: CLONE_SECONDS, internal: true },
 		signal,
 	)
