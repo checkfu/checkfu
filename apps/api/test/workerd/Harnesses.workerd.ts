@@ -128,6 +128,16 @@ const openCodeOwnerImagePrompt = "Ask the owner for an image result."
 const openCodeOwnerImageTool = "request_owner_image"
 const openCodeOwnerImageCall = "toolu_opencode_owner_image"
 const openCodeOwnerImageReply = "OpenCode received the owner image."
+const antigravityVisionModel = "openrouter/anthropic/claude-sonnet-5.5"
+const antigravityFirstImagePrompt = "Inspect the PNG on Antigravity Session creation."
+const antigravityNextImagePrompt =
+	"Inspect the same PNG on Antigravity using its Checkfu file reference."
+const antigravityImageReasoning = "Inspecting the uploaded PNG for Antigravity."
+const antigravityImageReply = "Antigravity inspected the PNG."
+const antigravityOwnerImagePrompt = "Ask the owner for an Antigravity reference image."
+const antigravityOwnerImageTool = "request_antigravity_owner_image"
+const antigravityOwnerImageCall = "call_antigravity_owner_image"
+const antigravityOwnerImageReply = "Antigravity received the owner image."
 const connectorSearchId = (step: number) => `toolu_connector_search_${step}`
 const connectorResult = (body: string, id: string) =>
 	decodeProductResults(body)
@@ -908,6 +918,19 @@ beforeAll(async () => {
 			}
 			if (task === previewPrompt) {
 				return { ...heldPreview(), closeChatAtEof: true }
+			}
+			if (task === antigravityFirstImagePrompt || task === antigravityNextImagePrompt) {
+				return { reasoning: antigravityImageReasoning, text: antigravityImageReply }
+			}
+			if (task === antigravityOwnerImagePrompt) {
+				if (results.length > 0) {
+					return { text: antigravityOwnerImageReply }
+				}
+				return vendorToolAnswer(request, {
+					tool: antigravityOwnerImageTool,
+					id: antigravityOwnerImageCall,
+					input: {},
+				})
 			}
 			if (task === richMcpPrompt) {
 				const step = richMcpStep((id, index) => {
@@ -2735,6 +2758,258 @@ it(
 		assert.ok(storedImage)
 		expect(await fileBytes(storedImage.value.file_id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
 		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		const refused = await respondToTool()
+		expect(refused.status).toBe(409)
+		expect(await refused.json()).toMatchObject({
+			error: {
+				type: "conflict_error",
+				message: "No tool call with this id is waiting for this answer in this session.",
+			},
+		})
+		expect(imageRequests()).toHaveLength(2)
+	},
+)
+
+it(
+	"sends Antigravity Session image bytes, effort, and reasoning through the pinned vision model",
+	{ tags: ["acceptance"], timeout: 180_000 },
+	async () => {
+		const { apiFetch, createResource, fileBytes, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Antigravity images and reasoning",
+			harness: "antigravity",
+			model: { id: antigravityVisionModel, effort: "high" },
+		})
+		const environment = await createResource("/v1/environments", {
+			name: "Antigravity images and reasoning",
+		})
+		const firstCall = provider.calls.length
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{
+					type: "user.message",
+					content: [{ type: "text", text: antigravityFirstImagePrompt }, openCodeImage],
+				},
+			],
+		})
+		const eventsPath = `/v1/sessions/${session.id}/events`
+		const chatEnvelope = Schema.decodeUnknownSync(
+			Schema.fromJsonString(
+				Schema.Struct({
+					model: Schema.String,
+					reasoning: Schema.optionalKey(Schema.Struct({ effort: Schema.String })),
+					messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.Unknown })),
+				}),
+			),
+		)
+		const decodeImageUrl = Schema.decodeUnknownOption(
+			Schema.Struct({
+				type: Schema.Literal("image_url"),
+				image_url: Schema.Struct({ url: Schema.String }),
+			}),
+		)
+		const isUnknownArray = Schema.is(Schema.Array(Schema.Unknown))
+		const delivered = async (turn: number, prompt: string) => {
+			await waitForSession(
+				session.id,
+				(state) => state.status === "idle" && state.turn === turn,
+				90_000,
+			)
+			const events = await listAllEvents(session.id)
+			const calls = provider.calls.slice(firstCall)
+			expect(
+				events.filter(({ type }) => type === "session.error"),
+				JSON.stringify({ turn, events, calls: calls.map(({ path, model }) => ({ path, model })) }),
+			).toEqual([])
+			const call = calls.findLast(
+				({ path, body }) =>
+					path?.endsWith("/chat/completions") && readVendorRequest(body)?.prompt.task === prompt,
+			)
+			assert.ok(
+				call,
+				`Expected /chat/completions request for turn ${turn} (${prompt}); got ${JSON.stringify(calls)}`,
+			)
+			const envelope = chatEnvelope(call.body)
+			expect(envelope.model).toBe(antigravityVisionModel.slice("openrouter/".length))
+			expect(envelope.reasoning, JSON.stringify(envelope)).toEqual({ effort: "high" })
+			const input = envelope.messages.findLast(
+				({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
+			)
+			const imageUrl = isUnknownArray(input?.content)
+				? input.content.map((part) => decodeImageUrl(part)).find((item) => item._tag === "Some")
+						?.value.image_url.url
+				: undefined
+			expect(imageUrl, JSON.stringify(envelope.messages)).toMatch(
+				/^data:image\/png;base64,[A-Za-z0-9+/=]+$/u,
+			)
+			expect(
+				events.filter(({ type }) => type === "agent.thinking"),
+				JSON.stringify(events),
+			).toHaveLength(turn)
+			expect(
+				events
+					.filter((event) => event.type === "agent.message")
+					.flatMap((event) => event.content?.map(({ text }) => text) ?? []),
+				JSON.stringify(events),
+			).toEqual(Array.from({ length: turn }, () => antigravityImageReply))
+		}
+
+		await delivered(1, antigravityFirstImagePrompt)
+		const firstMessage = (await listAllEvents(session.id)).find(
+			(event) => event.type === "user.message",
+		)
+		const saved = firstMessage?.content
+			?.map((block) => decodeImage(block))
+			.find((item) => item._tag === "Some")
+		assert.ok(saved)
+		expect(await fileBytes(saved.value.file_id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
+
+		const sent = await apiFetch(eventsPath, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [
+							{ type: "text", text: antigravityNextImagePrompt },
+							{ type: "image", source: { type: "file", file_id: saved.value.file_id } },
+						],
+					},
+				],
+			},
+		})
+		expect(sent.status, await sent.text()).toBe(200)
+		await delivered(2, antigravityNextImagePrompt)
+
+		const nonVisionAgent = await createResource("/v1/agents", {
+			name: "Antigravity text-only model",
+			harness: "antigravity",
+			model: productModels.antigravity,
+		})
+		const rejected = await apiFetch("/v1/sessions", {
+			method: "POST",
+			body: {
+				agent: nonVisionAgent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{
+						type: "user.message",
+						content: [{ type: "text", text: "Reject non-vision image." }, openCodeImage],
+					},
+				],
+			},
+		})
+		expect(rejected.status).toBe(400)
+		expect(await rejected.text()).toContain("does not accept images")
+	},
+)
+
+it(
+	"resumes Antigravity with the owner's image result exactly once",
+	{ tags: ["acceptance"], timeout: 180_000 },
+	async () => {
+		const { apiFetch, createResource, fileBytes, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Antigravity custom tool images",
+			harness: "antigravity",
+			model: antigravityVisionModel,
+			tools: [
+				{
+					type: "custom",
+					name: antigravityOwnerImageTool,
+					description: "Ask the owner to provide a reference image.",
+					input_schema: { type: "object", properties: {}, additionalProperties: false },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", {
+			name: "Antigravity custom tool images",
+		})
+		const firstCall = provider.calls.length
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const eventsPath = `/v1/sessions/${session.id}/events`
+		const asked = await apiFetch(eventsPath, {
+			method: "POST",
+			body: { events: [userMessage(antigravityOwnerImagePrompt)] },
+		})
+		expect(asked.status, await asked.text()).toBe(200)
+		const parked = async () =>
+			(await listAllEvents(session.id)).findLast(({ type }) => type === "session.status_idle")
+		await expect
+			.poll(async () => (await parked())?.stop_reason?.type, { timeout: 60_000 })
+			.toBe("requires_action")
+		const pause = await parked()
+		const pendingCall = (await listAllEvents(session.id)).find(
+			({ type }) => type === "agent.custom_tool_use",
+		)
+		const toolUseId = pendingCall?.tool_use_id
+		assert.ok(toolUseId && pause !== undefined)
+		const respondToTool = () =>
+			apiFetch(eventsPath, {
+				method: "POST",
+				body: {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: toolUseId,
+							content: [openCodeImage],
+							is_error: true,
+						},
+					],
+				},
+			})
+		const accepted = await respondToTool()
+		expect(accepted.status, await accepted.text()).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).some(
+						({ type, seq }) => type === "session.status_idle" && seq > pause.seq,
+					),
+				{
+					timeout: 90_000,
+					message: "Antigravity should finish turn 1 after the owner supplies the image result",
+				},
+			)
+			.toBe(true)
+		const events = await listAllEvents(session.id)
+		const imageRequests = () =>
+			provider.calls
+				.slice(firstCall)
+				.filter(
+					({ path, body }) =>
+						path?.endsWith("/chat/completions") &&
+						readVendorRequest(body)?.prompt.task === antigravityOwnerImagePrompt,
+				)
+		expect(
+			events.filter(({ type }) => type === "session.error"),
+			JSON.stringify({ events, calls: imageRequests().length }),
+		).toEqual([])
+		expect(imageRequests(), JSON.stringify(events)).toHaveLength(2)
+		expect(
+			events
+				.filter((event) => event.type === "agent.message")
+				.flatMap((event) => event.content?.map(({ text }) => text) ?? []),
+			JSON.stringify(events),
+		).toEqual([antigravityOwnerImageReply])
+		const continuation = imageRequests()[1]
+		assert.ok(continuation)
+		expect(readVendorRequest(continuation.body)?.prompt.completed_tool_calls).toMatchObject([
+			{ is_error: true },
+		])
+		expect(continuation.body).toContain(`data:image/png;base64,${mcpSamplePng}`)
+		const storedResult = events.filter(({ type }) => type === "user.custom_tool_result")
+		expect(storedResult).toHaveLength(1)
+		const storedImage = storedResult[0]?.content
+			?.map((item) => decodeImage(item))
+			.find((item) => item._tag === "Some")
+		assert.ok(storedImage)
+		expect(await fileBytes(storedImage.value.file_id)).toEqual(Buffer.from(mcpSamplePng, "base64"))
 		const refused = await respondToTool()
 		expect(refused.status).toBe(409)
 		expect(await refused.json()).toMatchObject({
