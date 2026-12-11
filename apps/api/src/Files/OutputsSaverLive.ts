@@ -5,11 +5,11 @@ import {
 	MAX_OUTPUT_REASON_LENGTH,
 	encodeSavedOutputs,
 	encodeSkippedOutputs,
-} from "@checkfu/domain/Outputs/OutputsTypes"
-import type { SavedOutput, SkippedOutput } from "@checkfu/domain/Outputs/OutputsTypes"
-import { RecordSessionOutputs } from "@checkfu/domain/Outputs/RecordSessionOutputs.command"
-import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
-import { SkipSessionOutputs } from "@checkfu/domain/Outputs/SkipSessionOutputs.command"
+	RecordSessionOutputs,
+	SessionOutputs,
+	SkipSessionOutputs,
+} from "@checkfu/domain/Outputs"
+import type { SavedOutput, SkippedOutput } from "@checkfu/domain/Outputs"
 import { OutputsSaver } from "@checkfu/domain/Session/OutputsSaver.external"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"

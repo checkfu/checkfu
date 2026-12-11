@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { File } from "@checkfu/domain/File/File.aggregate"
-import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
+import { SessionOutputs } from "@checkfu/domain/Outputs"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { describe, expect, it } from "@effect/vitest"
 import type * as Duration from "effect/Duration"

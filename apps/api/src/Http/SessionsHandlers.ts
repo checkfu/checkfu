@@ -126,9 +126,9 @@ import {
 	MAX_OUTPUT_FILES,
 	decodeSavedOutputs,
 	decodeSkippedOutputs,
-} from "@checkfu/domain/Outputs/OutputsTypes"
-import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
-import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
+	SessionOutputs,
+	SessionOutputHistory,
+} from "@checkfu/domain/Outputs"
 import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
 import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
 import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
