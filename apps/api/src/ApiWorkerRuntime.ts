@@ -22,11 +22,6 @@ import {
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Audit, AuditHandlersLive } from "@checkfu/domain/Audit.model"
-import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
-import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
-import { SiteAccess, SiteAccessHandlersLive } from "@checkfu/domain/SiteAccess.model"
-import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
@@ -40,9 +35,6 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
-import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
 import { MetricsLive } from "./Metrics.ts"
 import {
@@ -51,12 +43,14 @@ import {
 	requireCredentialReconnect,
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
+import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
 import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
+import { McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
 import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
 import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
 import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
@@ -89,6 +83,7 @@ import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { ArtifactVersionResolver } from "./Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
 import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
+import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
@@ -96,14 +91,6 @@ import {
 } from "./Tenant/TenantDataStores.ts"
 import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
-import {
-	ApiKeyListingQueryLive,
-	BudgetListingQueryLive,
-	ErasureJobListingQueryLive,
-	WebhookListingQueryLive,
-	WorkspaceListingQueryLive,
-	vaultListingQueriesFrom,
-} from "./Http/Listing.ts"
 import {
 	UsageStore,
 	enforceRunawaySpendAbort,
@@ -149,47 +136,9 @@ const ProviderCredentialRegistryLive = Layer.effect(
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
 )
 
-const ListingLive = TenantListingStore
-const UsageStoreLive = TenantUsageStore
-const AuditStoreLive = TenantAuditStore
-
-const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
-
-const ApiKeysLive = ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ApiKeyListingLive = ApiKeyListingQueryLive.pipe(Layer.provide(ApiKeysLive))
-
-const SiteAccessLive = SiteAccess.layer(SiteAccessHandlersLive, {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const BudgetsModelLive = Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const BudgetListingLive = BudgetListingQueryLive.pipe(Layer.provide(BudgetsModelLive))
-
-const AuditModelLive = Audit.layer(AuditHandlersLive, {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ErasureModelLive = Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ErasureJobListingLive = ErasureJobListingQueryLive.pipe(Layer.provide(ErasureModelLive))
-
-const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLive))
+const ListingLive = TenantListingStore.pipe(Layer.provide(TenantClientLive))
+const UsageStoreLive = TenantUsageStore.pipe(Layer.provide(TenantClientLive))
+const AuditStoreLive = TenantAuditStore.pipe(Layer.provide(TenantClientLive))
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
@@ -200,23 +149,21 @@ const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 		),
 	),
 ).pipe(
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),
 	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
-	Layer.provide(ListingLive),
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(Digest.layerWebCrypto),
 	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
-	Layer.provide(ListingLive),
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(WebhookFanoutRuntimeLive),
 	Layer.provide(Digest.layerWebCrypto),
@@ -227,19 +174,13 @@ const McpSigningLive = McpEventSigningLive.pipe(
 	Layer.provide(Mac.layerWebCrypto),
 )
 
-const VaultsLive = Vaults.layer(
-	VaultsHandlersLive.pipe(
-		Layer.provide(ListingLive),
-		Layer.provide(WebhookEventsRuntimeLive),
-		Layer.provide(McpEventRegistrationLive.pipe(Layer.provide(McpSigningLive))),
-	),
-	{
-		legacyData: false,
-	},
-).pipe(
-	Layer.provideMerge(CredentialSecretsLive),
-	Layer.provideMerge(ConnectionExecutorLive),
-	Layer.provide(PlacedDurableObjects),
+const VaultCustodyRuntimeLive = VaultCustodySettlerLive.pipe(Layer.provide(ConnectionExecutorLive))
+
+const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		McpEventRegistrationLive.pipe(Layer.provide([TenantClientLive, McpSigningLive])),
+	]),
 )
 
 const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
@@ -248,24 +189,24 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 )
 
 const WorkflowCodeLive = AutomationCodeLive.pipe(
-	Layer.provide(VaultsLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(PlacedDurableObjects),
 )
 
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
-		Layer.provide(SessionHarnessLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(SessionHarnessLive.pipe(Layer.provide(TenantClientLive))),
 		Layer.provide(OutputsSaverLive),
 		Layer.provide(
-			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
+			SessionInputsLive.pipe(Layer.provide(TenantClientLive), Layer.provide(SkillReaderLive)),
 		),
 		Layer.provide(
 			SystemOneJudgmentLive.pipe(
 				Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
 			),
 		),
-		Layer.provide(AutomationHttpLive.pipe(Layer.provide(VaultsLive))),
-		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(AutomationHttpLive.pipe(Layer.provide(TenantClientLive))),
+		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(TenantClientLive))),
 		Layer.provide(WorkflowCodeLive),
 		Layer.provide(AutomationModelLive),
 		Layer.provide(WorkflowOutputsLive),
@@ -279,7 +220,7 @@ const CheckfuLive = Checkfu.layer(
 				]),
 			),
 		),
-		Layer.provide(AutomationToolLive.pipe(Layer.provide(VaultsLive))),
+		Layer.provide(AutomationToolLive.pipe(Layer.provide(TenantClientLive))),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
 		Layer.provide(ListingLive),
@@ -297,33 +238,24 @@ const CheckfuLive = Checkfu.layer(
 const HarnessLive = SessionHarnessLive.pipe(
 	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
-	Layer.provide(VaultsLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(FileStoreLive),
 )
 
 export const ApiWorkerLive = Layer.mergeAll(
+	TenantClientLive,
 	ListingLive,
 	UsageStoreLive,
 	AuditStoreLive,
-	WorkspacesLive,
-	WorkspaceListingLive,
-	ApiKeysLive,
-	ApiKeyListingLive,
-	SiteAccessLive,
-	BudgetsModelLive,
-	BudgetListingLive,
-	AuditModelLive,
-	ErasureModelLive,
-	ErasureJobListingLive,
-	WebhooksLive,
-	WebhookListingLive,
 	WebhookDeliveriesLive,
 	WebhookEventsRuntimeLive,
 	WebhookMasterKeyLive,
 	PreviewSourceLive,
 	RunnerWorkLive,
-	VaultsLive,
-	vaultListingQueriesFrom(VaultsLive),
+	ConnectionExecutorLive,
+	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),
+	VaultCustodyRuntimeLive,
+	McpEventRunnerRuntimeLive,
 	CheckfuLive,
 	ArtifactStoreLive,
 	ArtifactDatabaseLive,
@@ -337,29 +269,36 @@ export const ApiWorkerLive = Layer.mergeAll(
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,
 	WorkflowOutputsLive,
-	McpEventDiscoveryLive.pipe(Layer.provide(VaultsLive)),
+	McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive)),
 	McpEventIngressLive.pipe(
-		Layer.provide(McpEventDiscoveryLive),
-		Layer.provide([VaultsLive, CheckfuLive, ListingLive, McpSigningLive, Digest.layerWebCrypto]),
+		Layer.provide(McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive))),
+		Layer.provide([
+			TenantClientLive,
+			McpEventRunnerRuntimeLive,
+			CheckfuLive,
+			ListingLive,
+			McpSigningLive,
+			Digest.layerWebCrypto,
+		]),
 	),
 	InboundObjectsLive.pipe(
 		Layer.provide([
 			CheckfuLive,
 			PlacedObjectHost,
 			InboundSecretsLive,
-			InboundSubscriptionLive.pipe(Layer.provide(VaultsLive)),
+			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
 		]),
 	),
 	InboundChannelsLive.pipe(
 		Layer.provide([
 			CheckfuLive,
-			VaultsLive,
+			TenantClientLive,
 			ArtifactStoreLive,
 			FileStoreLive,
 			ModelImageSupportLive,
 			PlacedObjectHost,
 			InboundSecretsLive,
-			InboundChannelVaultLive.pipe(Layer.provide(VaultsLive)),
+			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
 		]),
 	),
 	Layer.succeed(ViewEventsOverObjectSockets, true),

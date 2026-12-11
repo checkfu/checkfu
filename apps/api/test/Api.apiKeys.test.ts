@@ -1,7 +1,5 @@
-import { ApiKey } from "@checkfu/domain/ApiKeys"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
@@ -11,7 +9,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { CheckfuApi } from "../src/Http/Api.ts"
-import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
+import { AuthenticationLive, NamedApiKeysEnabled } from "../src/Http/ApiKeyAuth.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import {
@@ -193,10 +191,8 @@ describe("Named API keys", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const { fetch } = yield* Effect.updateContext(
-						makeProjectHandler,
-						(context: Context.Context<Effect.Services<typeof makeProjectHandler>>) =>
-							Context.omit(ApiKey)(context),
+					const { fetch } = yield* makeProjectHandler.pipe(
+						Effect.provideService(NamedApiKeysEnabled, false),
 					)
 					const accepted = yield* sendRequest(fetch, {
 						method: "GET",

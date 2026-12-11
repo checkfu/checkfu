@@ -1,17 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import {
-	Automation,
-	ConfigureMcpEventSubscription,
-	McpEventSubscription,
-	RevokeMcpEventSubscription,
-} from "@checkfu/domain/Automation"
-import { LISTED, ListingStore } from "@checkfu/domain/Listing"
+import { Automation, AutomationId } from "@checkfu/domain/Automation"
 import type { CreateMcpEventSubscriptionBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { mcpEventSubscribeRequest } from "@checkfu/integrations/mcp-events"
-import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -21,10 +14,12 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { idempotentId } from "../Http/HttpHelpers.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Inbound.ts"
 import { makeMcpEventCallbacks } from "./McpEventCallbacks.ts"
 import { McpEventDiscovery } from "./McpEventDiscovery.ts"
 import { McpEventProfiles, validateMcpEventSubscriptionArgs } from "./McpEventProfile.ts"
+import { McpEventRunner } from "./McpEventRunner.ts"
 import { McpEventSigning } from "./McpEventSigning.ts"
 import { verifyBoundMcpEventCallback } from "./VerifyMcpEventCallback.ts"
 
@@ -53,13 +48,13 @@ export const makeMcpEventIngress = (
 	authorization: (vaultId: string, credentialId: string) => Effect.Effect<string | null>,
 ) =>
 	Effect.gen(function* () {
-		const subscriptions = yield* McpEventSubscription
+		const tenants = yield* TenantClient
+		const runner = yield* McpEventRunner
 		const automations = yield* Automation
 		const deriveSecret = yield* McpEventSigning
 		const discovery = yield* McpEventDiscovery
 		const profiles = yield* McpEventProfiles
 		const digest = yield* Digest.Digest
-		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 		const configuredOrigin = yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV))
 		const publicUrl = Option.flatMap(configuredOrigin, (value) =>
 			Option.fromNullOr(parsePublicHttpsWebhookUrl(value)),
@@ -74,18 +69,19 @@ export const makeMcpEventIngress = (
 			verify: verifyBoundMcpEventCallback,
 		})
 		const retrieve = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
-			const state = yield* subscriptions.get(id)
-			const { configuration } = state
+			const state = yield* tenants.forTenant(workspace).getMcpEventSubscription(id)
 			if (
+				state === null ||
 				state.status === "erased" ||
-				configuration === null ||
-				configuration.workspace_id !== workspace
+				state.configuration === null ||
+				state.configuration.workspace_id !== workspace
 			) {
 				return null
 			}
+			const { configuration } = state
 			return {
 				id,
-				automation_id: configuration.automation_id,
+				automation_id: AutomationId.make(configuration.automation_id),
 				mcp_server_url: configuration.address,
 				path: new URL(configuration.callback_url).pathname,
 				event: configuration.event,
@@ -99,7 +95,8 @@ export const makeMcpEventIngress = (
 			payload: CreateMcpEventSubscriptionBody,
 			normalizedAddress: string,
 		) {
-			const { configuration } = yield* subscriptions.get(id)
+			const state = yield* tenants.forTenant(workspace).getMcpEventSubscription(id)
+			const configuration = state?.configuration ?? null
 			if (configuration === null) {
 				return null
 			}
@@ -184,34 +181,24 @@ export const makeMcpEventIngress = (
 			if (Option.isNone(valid)) {
 				return "unsupported" as const
 			}
-			yield* subscriptions.send(
-				new ConfigureMcpEventSubscription({
-					subscription_id: id,
-					configuration: {
-						workspace_id: workspace,
-						automation_id: payload.automation_id,
-						vault_id,
-						credential_id,
-						credential_revision,
-						address: profile.address,
-						callback_url: callbackUrl,
-						event: payload.event,
-						arguments_json: canonicalJson(args),
-						reconcile_by_subscribe: profile.reconcileBySubscribe,
-					},
-				}),
-			)
-			if (listing !== undefined) {
-				yield* listing.record([
-					{
-						kind: "mcp_event_subscription",
-						id,
-						workspace_id: workspace,
-						created_at: yield* Clock.currentTimeMillis,
-						agent_id: payload.automation_id,
-						status: LISTED,
-					},
-				])
+			const configured = yield* tenants.forTenant(workspace).configureMcpEventSubscription({
+				id,
+				configuration: {
+					workspace_id: workspace,
+					automation_id: payload.automation_id,
+					vault_id,
+					credential_id,
+					credential_revision,
+					address: profile.address,
+					callback_url: callbackUrl,
+					event: payload.event,
+					arguments_json: canonicalJson(args),
+					reconcile_by_subscribe: profile.reconcileBySubscribe,
+				},
+			})
+			yield* tenants.directory.registerMcpEventSubscriptionDirectory(id, workspace)
+			if (configured.configured) {
+				yield* runner.onConfigured(workspace, id)
 			}
 			return yield* known(workspace, id, payload, profile.address)
 		})
@@ -219,39 +206,31 @@ export const makeMcpEventIngress = (
 			if ((yield* retrieve(workspace, id)) === null) {
 				return null
 			}
-			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id: id }))
+			const revoked = yield* tenants.forTenant(workspace).revokeMcpEventSubscription(id)
+			if (revoked.revoked) {
+				yield* runner.onRevoked(workspace, id)
+			}
 			return yield* retrieve(workspace, id)
 		})
 		const list = Effect.fnUntraced(function* (workspace: WorkspaceId, automationId?: string) {
-			if (listing === undefined) {
-				return []
-			}
+			const rows = yield* tenants.forTenant(workspace).listMcpEventSubscriptions({
+				workspace_id: workspace,
+				...(automationId === undefined ? {} : { automation_id: automationId }),
+			})
 			const results: Array<NonNullable<Effect.Success<ReturnType<typeof retrieve>>>> = []
-			let after: string | undefined
-			for (;;) {
-				const page = yield* listing.page(
-					{
-						kind: "mcp_event_subscription",
-						workspace_id: workspace,
-						include_archived: true,
-						agent_id: automationId ?? null,
-						order: "desc",
-					},
-					{ after, take: 100 },
-				)
-				for (const entry of page.entries) {
-					const item = yield* retrieve(workspace, entry.id)
-					if (
-						item !== null &&
-						(automationId === undefined || item.automation_id === automationId)
-					) {
-						results.push(item)
-					}
+			for (const state of rows) {
+				if (state.status === "erased" || state.configuration === null) {
+					continue
 				}
-				if (page.cursor === null) {
-					break
-				}
-				after = page.cursor
+				results.push({
+					id: state.id,
+					automation_id: AutomationId.make(state.configuration.automation_id),
+					mcp_server_url: state.configuration.address,
+					path: new URL(state.configuration.callback_url).pathname,
+					event: state.configuration.event,
+					status: state.status,
+					cleanup: state.cleanup,
+				})
 			}
 			return results
 		})
@@ -264,8 +243,10 @@ export const makeMcpEventIngress = (
 				editor_hints: entry.profile.arguments.editorHints,
 			}))
 		const receive = Effect.fnUntraced(function* (id: string, headers: Headers, bytes: Uint8Array) {
-			const { configuration } = yield* subscriptions.get(id)
-			return configuration === null ? null : yield* callbacks(id, headers, bytes)
+			const state = yield* tenants.getMcpEventSubscriptionById(id)
+			return state === null || state.status === "erased" || state.configuration === null
+				? null
+				: yield* callbacks(id, headers, bytes)
 		})
 		return { create, retrieve, list, listProfiles, revoke, receive }
 	})

@@ -2,7 +2,6 @@ import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { WebhookListingQuery, WebhookListingTimeout } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	WebhookDeliveryStore,
@@ -675,7 +674,7 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
-	it("returns the created webhook and its secret when the listing wait times out or fails, isolates concurrent unkeyed secret rotations, and fans out vault/credential lifecycle events", async () => {
+	it("isolates concurrent unkeyed secret rotations and fans out vault/credential lifecycle events", async () => {
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 5, 3),
 			{
@@ -685,22 +684,7 @@ describe("Webhooks HTTP API", () => {
 				webhookAutoDrain: true,
 			},
 		)
-
-		let listingMode: "timeout" | "defect" | "normal" = "timeout"
-		const FlakyListing = Layer.effect(
-			WebhookListingQuery,
-			Effect.map(WebhookListingQuery, (inner) => ({
-				page: (order, options) => inner.page(order, options),
-				lookup: (id) => inner.lookup(id),
-				waitFor: (receipt) =>
-					listingMode === "timeout"
-						? Effect.fail(new WebhookListingTimeout({ receipt }))
-						: listingMode === "defect"
-							? Effect.die(new Error("D1 listing host unavailable"))
-							: inner.waitFor(receipt),
-			})),
-		)
-		const testLayer = FlakyListing.pipe(Layer.provideMerge(harness.layer))
+		const testLayer = harness.layer
 
 		try {
 			await Effect.runPromise(
@@ -729,7 +713,6 @@ describe("Webhooks HTTP API", () => {
 					expect(createdBody.url).toBe("https://hooks.example.com/vault-sink")
 					expect(createdBody.signing_secret.startsWith("whsec_")).toBe(true)
 
-					listingMode = "defect"
 					const defectRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/webhooks",
@@ -780,7 +763,6 @@ describe("Webhooks HTTP API", () => {
 					expect(winningBody.signing_secret).not.toBe(createdBody.signing_secret)
 					const activeSecret = winningBody.signing_secret ?? ""
 
-					listingMode = "normal"
 					let listedPending = false
 					for (let attempt = 0; attempt < 100; attempt++) {
 						const listRes = yield* sendRequest(apiFetch, {

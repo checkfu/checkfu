@@ -1,5 +1,4 @@
-import { ListingStore } from "@checkfu/domain/Listing"
-import { WebhookEndpoint, WebhookSubscriptionHistory } from "@checkfu/domain/Webhook"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -9,6 +8,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { callPlacedObject } from "../Placement.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { FANOUT_PAGE_CALLBACK, RETRY_SUBSCRIBER_CALLBACK } from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
 import {
@@ -21,7 +21,7 @@ import {
 	WebhookFanoutContinuation,
 	enqueueWebhookSubscriber,
 	fanoutWebhookPage,
-	webhookFanoutListingFilter,
+	readTenantWebhookPage,
 } from "./WebhookEventsLive.ts"
 import type { AnyWebhookEventPublication, WebhookFanoutWork } from "./WebhookEventsLive.ts"
 
@@ -48,14 +48,12 @@ const scanJobId = (eventId: string) => `scan:${eventId}`
 const retryJobId = (eventId: string, webhookId: WebhookId) => `retry:${eventId}:${webhookId}`
 
 export const webhookFanoutObject = Effect.gen(function* () {
-	const listing = yield* ListingStore
-	const webhooks = yield* WebhookEndpoint
-	const subscriptions = yield* WebhookSubscriptionHistory
+	const tenants = yield* TenantClient
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	return { listing, webhooks, subscriptions, deliveries, digest }
+	return { tenants, deliveries, digest }
 }).pipe(
-	Effect.map(({ listing, webhooks, subscriptions, deliveries, digest }) =>
+	Effect.map(({ tenants, deliveries, digest }) =>
 		Effect.gen(function* () {
 			const state = yield* ObjectState
 			const onRetrySubscriber = yield* Alchemy.makeCallback(
@@ -75,8 +73,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 
 					const payloadJson = buildWebhookEventEnvelopeJson(payload.event)
 					yield* enqueueWebhookSubscriber(payload.event, payload.webhookId, payloadJson, {
-						webhooks,
-						subscriptions,
+						tenants,
 						deliveries,
 						digest,
 					}).pipe(Effect.orDie)
@@ -107,13 +104,13 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			const onPage: Alchemy.Callback<FanoutPagePayload> = yield* Alchemy.makeCallback(
 				FANOUT_PAGE_CALLBACK,
 				Effect.fn(function* (payload: FanoutPagePayload) {
-					const page = yield* listing.page(webhookFanoutListingFilter(payload.event.workspace_id), {
+					const workspaceId = payload.event.workspace_id ?? DEFAULT_WORKSPACE_ID
+					const page = yield* readTenantWebhookPage(tenants, workspaceId, {
 						take: WEBHOOK_FANOUT_PAGE_SIZE,
 						after: payload.cursor,
 					})
 					const result = yield* fanoutWebhookPage(payload.event, page.entries, {
-						webhooks,
-						subscriptions,
+						tenants,
 						deliveries,
 						digest,
 					})

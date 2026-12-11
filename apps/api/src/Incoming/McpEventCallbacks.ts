@@ -1,22 +1,22 @@
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import {
-	AuthorizeMcpEventDelivery,
-	AuthorizeMcpEventDeliveryDecision,
 	AutomationDelivery,
+	AutomationId,
 	FireAuthorizedMcpEvent,
 	FireAuthorizedMcpEventDecision,
-	McpEventSubscription,
 	automationRunId,
 } from "@checkfu/domain/Automation"
 import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { idempotentCommandId, idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
+import { idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 
@@ -51,8 +51,7 @@ const tooLarge = { status: 413, body: { error: "MCP event callback is too large.
 const acceptsDelivery = Schema.is(AutomationDelivery)
 
 export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEventCallbackPorts) {
-	const subscriptions = yield* McpEventSubscription
-	const authorize = yield* AuthorizeMcpEventDeliveryDecision
+	const tenants = yield* TenantClient
 	const fire = yield* FireAuthorizedMcpEventDecision
 	const digest = yield* Digest.Digest
 	const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
@@ -64,11 +63,16 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 		if (bytes.byteLength > MAX_INBOUND_BYTES) {
 			return tooLarge
 		}
-		const binding = yield* subscriptions.get(id)
-		const { configuration, lease } = binding
-		if (binding.status === "revoked" || binding.status === "erased" || configuration === null) {
+		const binding = yield* tenants.getMcpEventSubscriptionById(id)
+		if (
+			binding === null ||
+			binding.status === "revoked" ||
+			binding.status === "erased" ||
+			binding.configuration === null
+		) {
 			return missing
 		}
+		const { configuration, lease } = binding
 		const secrets = yield* ports.secrets(id)
 		if (secrets.length === 0) {
 			return unauthorized
@@ -88,8 +92,8 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 			return pending
 		}
 		if (verified.type === "challenge") {
-			const current = yield* subscriptions.get(id)
-			return current.status === "revoked"
+			const current = yield* tenants.getMcpEventSubscriptionById(id)
+			return current === null || current.status === "revoked" || current.status === "erased"
 				? missing
 				: { status: 200, body: { challenge: verified.challenge } }
 		}
@@ -110,35 +114,24 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 		}
 		const receiptId = yield* idempotentId(digest, "mcp_event", [id, verified.id])
 		const deliveryDigest = yield* sha256Json(digest, delivery)
-		const commandId = yield* idempotentCommandId(digest, "mcp-event-authorize", [
-			receiptId,
-			deliveryDigest,
-			lease.refresh_before,
-		])
-		const received = yield* authorize.send(
-			new AuthorizeMcpEventDelivery({
-				subscription_id: id,
-				remote_id: lease.remote_id,
-				event: verified.event,
-				event_id: receiptId,
-				delivery_digest: deliveryDigest,
-				credential_id: configuration.credential_id,
-				vault_id: configuration.vault_id,
-				credential_revision: revision,
-			}),
-			{ commandId },
-		)
-		const granted = received.events.find(
-			(event) => event._tag === "mcp_event_subscription.delivery_authorized",
-		)
-		if (granted === undefined) {
+		const authorized = yield* tenants.authorizeMcpEventDeliveryById({
+			subscription_id: id,
+			remote_id: lease.remote_id,
+			event: verified.event,
+			event_id: receiptId,
+			delivery_digest: deliveryDigest,
+			credential_id: configuration.credential_id,
+			vault_id: configuration.vault_id,
+			credential_revision: revision,
+		})
+		if (authorized.status === "missing") {
 			return missing
 		}
-		if (granted.event_id !== receiptId || granted.delivery_digest !== deliveryDigest) {
+		if (authorized.status === "conflict") {
 			return conflict
 		}
-		const workspaceId = granted.workspace_id
-		const automationId = granted.automation_id
+		const workspaceId = WorkspaceId.make(authorized.workspace_id)
+		const automationId = AutomationId.make(authorized.automation_id)
 		const fired = yield* fire
 			.send(
 				new FireAuthorizedMcpEvent({

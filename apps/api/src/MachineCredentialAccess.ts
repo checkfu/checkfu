@@ -1,14 +1,15 @@
 import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
-import { Credential, CredentialId, decodeCredentialAuth } from "@checkfu/domain/Vault"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 
 const SESSION_VIEW_WAIT = "10 seconds"
 
 export const MachineCredentialAccess = Effect.gen(function* () {
 	const sessions = yield* SessionView
-	const credentials = yield* Credential
+	const tenants = yield* TenantClient
 	return (sessionId: string): Effect.Effect<ReadonlyArray<MachineCredentialBinding>> => {
 		const id = SessionId.make(sessionId)
 		const ref = Session.ref(id)
@@ -24,9 +25,19 @@ export const MachineCredentialAccess = Effect.gen(function* () {
 				bound,
 				(binding) =>
 					Effect.gen(function* () {
-						const credential = yield* credentials.get(CredentialId.make(binding.credential_id))
-						const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
-						if (credential.vault_id !== binding.vault_id || auth?.scope.match !== "prefix") {
+						const credential = yield* tenants.getCredentialByVaultId(
+							binding.vault_id,
+							binding.credential_id,
+						)
+						const auth =
+							credential === null
+								? null
+								: Option.getOrNull(decodeCredentialAuth(credential.auth_json))
+						if (
+							credential === null ||
+							credential.vault_id !== binding.vault_id ||
+							auth?.scope.match !== "prefix"
+						) {
 							return yield* Effect.die(
 								new Error("The machine credential binding could not be resolved."),
 							)

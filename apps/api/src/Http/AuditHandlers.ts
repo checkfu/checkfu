@@ -1,4 +1,3 @@
-import { AuditChain } from "@checkfu/domain/Audit"
 import { AuditRecordId } from "@checkfu/sdk/Schemas"
 import type { AuditRecord } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
@@ -8,6 +7,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { AuditStore, makeWorkspaceAuditVerifier } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -35,7 +35,7 @@ const toAuditRecord = (row: StoredAuditRow): AuditRecord => ({
 export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 	Effect.gen(function* () {
 		const store = yield* AuditStore
-		const chains = yield* AuditChain
+		const tenants = yield* TenantClient
 		const verifyAuditChain = yield* makeWorkspaceAuditVerifier
 		return handlers
 			.handle("list", ({ query }) =>
@@ -61,7 +61,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						const head = yield* chains.get(workspaceId)
+						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
 						const records = yield* store.listChronological(workspaceId, query.action)
 						return {
 							workspace_id: workspaceId,

@@ -1,38 +1,24 @@
-import {
-	BudgetId as DomainBudgetId,
-	ArchiveBudget,
-	CreateBudget,
-	PauseBudget,
-	ResumeBudget,
-	UpdateBudget,
-	WorkspaceBudget,
-} from "@checkfu/domain/Budgets"
-import type { WorkspaceBudgetState } from "@checkfu/domain/Budgets"
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { Budget as BudgetResource, UsageEntry } from "@checkfu/sdk/Schemas"
-import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
-import { BudgetListingQuery, hydrateListingPage } from "./Listing.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-const budgetResource = (
-	id: BudgetId,
-	state: WorkspaceBudgetState,
-	nowMs: number,
-): BudgetResource => {
+const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
 	const currentPeriod = budgetPeriodKey(state.window_kind, nowMs)
 	const spent =
 		state.window_kind === "lifetime" || state.period_key === currentPeriod ? state.spent_units : 0
 	return {
-		id,
+		id: BudgetId.make(state.id),
 		type: "budget",
 		workspace_id: WorkspaceId.make(state.workspace_id),
 		name: state.name,
@@ -43,7 +29,7 @@ const budgetResource = (
 		soft_limit: state.soft_limit,
 		hard_limit: state.hard_limit,
 		action: state.action,
-		status: state.status === "paused" || state.status === "archived" ? state.status : "active",
+		status: state.status,
 		period_key: currentPeriod,
 		spent_units: spent,
 		soft_threshold_reached: spent >= state.soft_limit,
@@ -54,29 +40,31 @@ const budgetResource = (
 	}
 }
 
+const rejectBudgetMutation = (
+	id: BudgetId,
+	error: "not_found" | "archived" | "already_exists" | "invalid",
+) => {
+	switch (error) {
+		case "not_found":
+			return reject(404, `Budget ${id} not found.`)
+		case "archived":
+			return reject(409, `Budget ${id} is archived and cannot be modified.`)
+		case "already_exists":
+			return reject(409, `Budget ${id} already exists.`)
+		case "invalid":
+			return reject(400, "Invalid budget configuration.")
+	}
+}
+
 export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers) =>
 	Effect.gen(function* () {
-		const budgets = yield* WorkspaceBudget
-		const listing = yield* BudgetListingQuery
+		const tenants = yield* TenantClient
 		const random = yield* SecureRandom.SecureRandom
-
-		const waitForListing = (receipt: Parameters<typeof listing.waitFor>[0], id: BudgetId) =>
-			listing.waitFor(receipt).pipe(
-				Effect.catchTag("BudgetListingTimeout", () => Effect.void),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("Budget listing wait failed after mutation committed", {
-								budget_id: id,
-								cause: Cause.pretty(cause),
-							}),
-				),
-			)
 
 		const requireOwned = (id: BudgetId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
-				const state = yield* budgets.get(DomainBudgetId.make(id))
-				if (state.status === "" || state.workspace_id !== workspaceId) {
+				const state = yield* tenants.forTenant(workspaceId).getWorkspaceBudget(id)
+				if (state === null || state.workspace_id !== workspaceId) {
 					return yield* reject(404, `Budget ${id} not found.`)
 				}
 				return state
@@ -85,7 +73,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 		const retrieve = (id: BudgetId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				const state = yield* requireOwned(id, workspaceId)
-				return budgetResource(id, state, yield* Clock.currentTimeMillis)
+				return budgetResource(state, yield* Clock.currentTimeMillis)
 			})
 
 		return handlers
@@ -120,29 +108,29 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const windowKind = payload.window_kind ?? "monthly"
 						const nowMs = yield* Clock.currentTimeMillis
 						const id = BudgetId.make(yield* randomId(random, "bdg"))
-						const receipt = yield* budgets.send(
-							new CreateBudget({
-								budget_id: DomainBudgetId.make(id),
-								workspace_id: workspaceId,
-								name,
-								scope_kind: scopeKind,
-								scope_resource_id: scopeResourceId,
-								metric: payload.metric ?? "total_spend_micro_usd",
-								window_kind: windowKind,
-								soft_limit: softLimit,
-								hard_limit: hardLimit,
-								action: payload.action ?? "alert",
-								period_key: budgetPeriodKey(windowKind, nowMs),
-							}),
-						)
-						yield* waitForListing(receipt, id)
+						const result = yield* tenants.forTenant(workspaceId).createWorkspaceBudget({
+							id,
+							workspace_id: workspaceId,
+							name,
+							scope_kind: scopeKind,
+							scope_resource_id: scopeResourceId,
+							metric: payload.metric ?? "total_spend_micro_usd",
+							window_kind: windowKind,
+							soft_limit: softLimit,
+							hard_limit: hardLimit,
+							action: payload.action ?? "alert",
+							period_key: budgetPeriodKey(windowKind, nowMs),
+						})
+						if (!result.ok) {
+							return yield* rejectBudgetMutation(id, result.error)
+						}
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "budget.created",
 							resource_id: id,
 							detail: { name, scope_kind: scopeKind, hard_limit: hardLimit },
 						})
-						return yield* retrieve(id, workspaceId)
+						return budgetResource(result.budget, nowMs)
 					}),
 				),
 			)
@@ -150,27 +138,18 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						const includeArchived = query.include_archived ?? false
-						const page = yield* listing
-							.page(
-								{
-									workspace_id: workspaceId,
-									order: query.order ?? "desc",
-									include_archived: includeArchived,
-								},
-								{
-									take: query.limit ?? 50,
-									...(query.page === undefined ? {} : { after: query.page }),
-								},
-							)
-							.pipe(
-								Effect.catchTag("BudgetListingTimeout", () =>
-									reject(503, "Budget listing is catching up; retry shortly."),
-								),
-							)
-						return yield* hydrateListingPage(page, { include_archived: includeArchived }, (id) =>
-							retrieve(BudgetId.make(id), workspaceId),
-						)
+						const nowMs = yield* Clock.currentTimeMillis
+						const page = yield* tenants.forTenant(workspaceId).listWorkspaceBudgets({
+							workspace_id: workspaceId,
+							order: query.order ?? "desc",
+							include_archived: query.include_archived ?? false,
+							limit: query.limit ?? 50,
+							...(query.page === undefined ? {} : { cursor: query.page }),
+						})
+						return {
+							data: page.data.map((row) => budgetResource(row, nowMs)),
+							next_page: page.next_cursor,
+						}
 					}),
 				),
 			)
@@ -195,24 +174,24 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}
-						const receipt = yield* budgets.send(
-							new UpdateBudget({
-								budget_id: DomainBudgetId.make(params.budget_id),
-								workspace_id: workspaceId,
-								name,
-								soft_limit: softLimit,
-								hard_limit: hardLimit,
-								action: payload.action ?? current.action,
-							}),
-						)
-						yield* waitForListing(receipt, params.budget_id)
+						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
+							id: params.budget_id,
+							workspace_id: workspaceId,
+							name,
+							soft_limit: softLimit,
+							hard_limit: hardLimit,
+							action: payload.action ?? current.action,
+						})
+						if (!updated.ok) {
+							return yield* rejectBudgetMutation(params.budget_id, updated.error)
+						}
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "budget.updated",
 							resource_id: params.budget_id,
 							detail: { name, soft_limit: softLimit, hard_limit: hardLimit },
 						})
-						return yield* retrieve(params.budget_id, workspaceId)
+						return budgetResource(updated.budget, yield* Clock.currentTimeMillis)
 					}),
 				),
 			)
@@ -220,19 +199,18 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						yield* requireOwned(params.budget_id, workspaceId)
-						yield* budgets.send(
-							new PauseBudget({
-								budget_id: DomainBudgetId.make(params.budget_id),
-								workspace_id: workspaceId,
-							}),
-						)
+						const result = yield* tenants
+							.forTenant(workspaceId)
+							.pauseWorkspaceBudget(params.budget_id, workspaceId)
+						if (!result.ok) {
+							return yield* rejectBudgetMutation(params.budget_id, result.error)
+						}
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "budget.paused",
 							resource_id: params.budget_id,
 						})
-						return yield* retrieve(params.budget_id, workspaceId)
+						return budgetResource(result.budget, yield* Clock.currentTimeMillis)
 					}),
 				),
 			)
@@ -240,19 +218,18 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						yield* requireOwned(params.budget_id, workspaceId)
-						yield* budgets.send(
-							new ResumeBudget({
-								budget_id: DomainBudgetId.make(params.budget_id),
-								workspace_id: workspaceId,
-							}),
-						)
+						const result = yield* tenants
+							.forTenant(workspaceId)
+							.resumeWorkspaceBudget(params.budget_id, workspaceId)
+						if (!result.ok) {
+							return yield* rejectBudgetMutation(params.budget_id, result.error)
+						}
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "budget.resumed",
 							resource_id: params.budget_id,
 						})
-						return yield* retrieve(params.budget_id, workspaceId)
+						return budgetResource(result.budget, yield* Clock.currentTimeMillis)
 					}),
 				),
 			)
@@ -260,20 +237,18 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						yield* requireOwned(params.budget_id, workspaceId)
-						const receipt = yield* budgets.send(
-							new ArchiveBudget({
-								budget_id: DomainBudgetId.make(params.budget_id),
-								workspace_id: workspaceId,
-							}),
-						)
-						yield* waitForListing(receipt, params.budget_id)
+						const result = yield* tenants
+							.forTenant(workspaceId)
+							.archiveWorkspaceBudget(params.budget_id, workspaceId)
+						if (!result.ok) {
+							return yield* rejectBudgetMutation(params.budget_id, result.error)
+						}
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "budget.archived",
 							resource_id: params.budget_id,
 						})
-						return yield* retrieve(params.budget_id, workspaceId)
+						return budgetResource(result.budget, yield* Clock.currentTimeMillis)
 					}),
 				),
 			)

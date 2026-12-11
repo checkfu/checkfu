@@ -1,25 +1,11 @@
-import {
-	ClaimWebhookIdempotencyKey,
-	DeleteWebhookEndpoint,
-	WebhookEndpoint,
-	CreateWebhookEndpoint,
-	PauseWebhookEndpoint,
-	ResumeWebhookEndpoint,
-	RotateWebhookSecret,
-	UpdateWebhookEndpoint,
-	decodeWebhookEventTypes,
-	encodeWebhookEventTypes,
-} from "@checkfu/domain/Webhook"
-import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
+import { decodeWebhookEventTypes, encodeWebhookEventTypes } from "@checkfu/domain/Webhook"
 import {
 	DEFAULT_WORKSPACE_ID,
 	WebhookDeliveryId,
-	WebhookEndpointStatus,
 	WebhookEventId,
 	WebhookId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -27,7 +13,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as Schema from "effect/Schema"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantWebhookEndpointRecord } from "../Tenant/TenantStore.ts"
 import {
 	WEBHOOK_TEST_EVENT_TYPE,
 	WebhookDeliveryStore,
@@ -44,16 +31,14 @@ import {
 } from "../Webhooks/WebhookSigning.ts"
 import { CheckfuApi } from "./Api.ts"
 import {
-	reusedKey,
-	verifyIdempotencyClaim,
 	handled,
 	idempotentCommandId,
 	idempotentId,
 	randomId,
 	reject,
+	reusedKey,
 	sha256Json,
 } from "./HttpHelpers.ts"
-import { WebhookListingQuery, hydrateListingPage } from "./Listing.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 export const keyedWebhookId = (
@@ -101,19 +86,15 @@ const storedDelivery = <A, E extends { readonly _tag: string }, R>(
 		),
 	)
 
-const isWebhookEndpointStatus = Schema.is(WebhookEndpointStatus)
-
-const resolveEndpointStatus = (status: string): WebhookEndpointStatus => {
-	if (isWebhookEndpointStatus(status)) {
-		return status
-	}
-	throw new Error(`Unexpected webhook endpoint status: ${status}`)
-}
-
-const webhookResource = (id: WebhookId, state: WebhookEndpointState) => ({
-	id,
+const webhookResource = (state: TenantWebhookEndpointRecord) => ({
+	id: WebhookId.make(state.id),
 	type: "webhook" as const,
-	status: resolveEndpointStatus(state.status),
+	status:
+		state.status === "paused" ||
+		state.status === "disabled_redirect" ||
+		state.status === "disabled_sustained_failure"
+			? state.status
+			: ("active" as const),
 	url: state.url,
 	description: state.description,
 	event_types: [...decodeWebhookEventTypes(state.event_types)],
@@ -152,8 +133,7 @@ const deliveryResource = (record: WebhookDeliveryRecord) => ({
 
 export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handlers) =>
 	Effect.gen(function* () {
-		const webhooks = yield* WebhookEndpoint
-		const webhookListing = yield* WebhookListingQuery
+		const tenants = yield* TenantClient
 		const deliveries = yield* WebhookDeliveryStore
 		const mac = yield* Mac.Mac
 		const masterKeyService = yield* WebhookSigningMasterKey
@@ -163,18 +143,14 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 		const requireLive = (id: WebhookId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
-				const state = yield* webhooks.get(id)
-				if (
-					state.status === "" ||
-					state.status === "deleted" ||
-					state.workspace_id !== workspaceId
-				) {
+				const state = yield* tenants.forTenant(workspaceId).getWebhookEndpoint(id)
+				if (state === null || state.status === "deleted" || state.workspace_id !== workspaceId) {
 					return yield* reject(404, `Webhook ${id} not found.`)
 				}
 				return state
 			})
 
-		const deriveCurrentSecret = (id: WebhookId, state: WebhookEndpointState) =>
+		const deriveCurrentSecret = (id: WebhookId, state: TenantWebhookEndpointRecord) =>
 			Effect.flatMap(masterKeyService.key, (masterKey) =>
 				deriveWebhookSigningSecret(mac, masterKey, {
 					webhookId: id,
@@ -183,10 +159,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				}),
 			)
 
-		const retrieve = (id: string) =>
-			Effect.map(requireLive(WebhookId.make(id)), (state) =>
-				webhookResource(WebhookId.make(id), state),
-			)
+		const retrieve = (id: WebhookId) => Effect.map(requireLive(id), webhookResource)
 
 		return handlers
 			.handle("create", ({ headers, payload }) =>
@@ -202,6 +175,19 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							idempotencyKey === undefined
 								? WebhookId.make(yield* randomId(random, "whe"))
 								: yield* keyedWebhookId(digest, idempotencyKey, workspaceId)
+						const keyHash =
+							idempotencyKey === undefined
+								? undefined
+								: yield* sha256Json(digest, ["webhook-create-key", workspaceId, idempotencyKey])
+						const fingerprint =
+							idempotencyKey === undefined
+								? undefined
+								: yield* sha256Json(digest, {
+										operation: "create",
+										url: canonicalUrl,
+										description,
+										event_types: eventTypes,
+									})
 						const commandId =
 							idempotencyKey === undefined
 								? `create-webhook:${webhookId}`
@@ -210,33 +196,39 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 										"webhook",
 										webhookId,
 										idempotencyKey,
-										yield* sha256Json(digest, {
-											operation: "create",
-											url: canonicalUrl,
-											description,
-											event_types: eventTypes,
-										}),
+										fingerprint ?? "",
 									])
 						const secretSalt =
 							idempotencyKey === undefined
 								? yield* newWebhookSecretSalt(random)
 								: (yield* sha256Json(digest, ["webhook-secret-salt", commandId])).slice(0, 32)
 
-						const receipt = yield* webhooks
-							.send(
-								new CreateWebhookEndpoint({
-									webhook_id: webhookId,
-									workspace_id: workspaceId,
-									url: canonicalUrl,
-									description,
-									event_types: encodedEventTypes,
-									secret_salt: secretSalt,
-								}),
-								{ commandId },
-							)
-							.pipe(Effect.catchTag("WebhookAlreadyExists", () => reusedKey))
-
-						const state = yield* requireLive(webhookId)
+						const created = yield* tenants.forTenant(workspaceId).createWebhookEndpoint({
+							id: webhookId,
+							workspace_id: workspaceId,
+							url: canonicalUrl,
+							description,
+							event_types: encodedEventTypes,
+							secret_salt: secretSalt,
+							...(keyHash === undefined ? {} : { idempotency_key_hash: keyHash }),
+							...(fingerprint === undefined ? {} : { fingerprint }),
+						})
+						if (!created.ok) {
+							if (created.error === "invalid_url") {
+								return yield* reject(
+									400,
+									"Webhook URL must be a public HTTPS URL without embedded credentials or fragments.",
+								)
+							}
+							return yield* reusedKey
+						}
+						if (created.created) {
+							yield* tenants.directory.registerWebhookDirectory(webhookId, workspaceId)
+						}
+						const state = created.webhook
+						if (state.status === "deleted") {
+							return yield* reject(404, `Webhook ${webhookId} not found.`)
+						}
 						if (idempotencyKey !== undefined && state.secret_revision !== 1) {
 							return yield* reject(
 								409,
@@ -244,22 +236,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							)
 						}
 						const signingSecret = yield* deriveCurrentSecret(webhookId, state)
-
-						yield* webhookListing.waitFor(receipt).pipe(
-							Effect.catchTag("WebhookListingTimeout", () => Effect.void),
-							Effect.catchCause((cause) =>
-								Cause.hasInterruptsOnly(cause)
-									? Effect.interrupt
-									: Effect.logError(
-											"Webhook listing wait failed after webhook creation committed",
-											{
-												webhook_id: webhookId,
-												cause: Cause.pretty(cause),
-											},
-										),
-							),
-						)
-						return { ...webhookResource(webhookId, state), signing_secret: signingSecret }
+						return { ...webhookResource(state), signing_secret: signingSecret }
 					}),
 				),
 			)
@@ -267,23 +244,17 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						const page = yield* (
-							query.id !== undefined
-								? webhookListing.lookup(query.id, workspaceId)
-								: webhookListing.page(
-										query.order ?? "desc",
-										{
-											take: query.limit ?? 50,
-											...(query.page === undefined ? {} : { after: query.page }),
-										},
-										workspaceId,
-									)
-						).pipe(
-							Effect.catchTag("WebhookListingTimeout", () =>
-								reject(503, "Webhook listing is temporarily unavailable. Retry the request."),
-							),
-						)
-						return yield* hydrateListingPage(page, {}, retrieve)
+						const page = yield* tenants.forTenant(workspaceId).listWebhookEndpoints({
+							workspace_id: workspaceId,
+							order: query.order ?? "desc",
+							limit: query.limit ?? 50,
+							...(query.id === undefined ? {} : { id: query.id }),
+							...(query.page === undefined ? {} : { cursor: query.page }),
+						})
+						return {
+							data: page.data.map(webhookResource),
+							next_page: page.next_cursor,
+						}
 					}),
 				),
 			)
@@ -291,6 +262,7 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 			.handle("update", ({ params, payload }) =>
 				handled(
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						yield* requireLive(params.webhook_id)
 						let nextUrl: string | null = null
 						if (payload.url !== undefined) {
@@ -301,150 +273,119 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							payload.event_types === undefined
 								? null
 								: encodeWebhookEventTypes(dedupeEventTypes(payload.event_types))
-						yield* webhooks
-							.send(
-								new UpdateWebhookEndpoint({
-									webhook_id: params.webhook_id,
-									url: nextUrl,
-									description: nextDescription,
-									event_types: nextEventTypes,
-									reactivate: payload.reactivate === true,
-								}),
-							)
-							.pipe(
-								Effect.catchTag("WebhookDeletedError", () =>
-									reject(404, `Webhook ${params.webhook_id} not found.`),
-								),
-							)
-						const updated = yield* requireLive(params.webhook_id)
-						return webhookResource(params.webhook_id, updated)
+						const updated = yield* tenants.forTenant(workspaceId).updateWebhookEndpoint({
+							id: params.webhook_id,
+							workspace_id: workspaceId,
+							url: nextUrl,
+							description: nextDescription,
+							event_types: nextEventTypes,
+							reactivate: payload.reactivate === true,
+						})
+						if (!updated.ok) {
+							if (updated.error === "invalid_url") {
+								return yield* reject(
+									400,
+									"Webhook URL must be a public HTTPS URL without embedded credentials or fragments.",
+								)
+							}
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+						}
+						return webhookResource(updated.webhook)
 					}),
 				),
 			)
 			.handle("pause", ({ params }) =>
 				handled(
 					Effect.gen(function* () {
-						yield* requireLive(params.webhook_id)
-						yield* webhooks.send(new PauseWebhookEndpoint({ webhook_id: params.webhook_id }))
-						const state = yield* requireLive(params.webhook_id)
-						return webhookResource(params.webhook_id, state)
+						const workspaceId = yield* CurrentWorkspace
+						const result = yield* tenants
+							.forTenant(workspaceId)
+							.pauseWebhookEndpoint(params.webhook_id, workspaceId)
+						if (!result.ok) {
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+						}
+						return webhookResource(result.webhook)
 					}),
 				),
 			)
 			.handle("resume", ({ params }) =>
 				handled(
 					Effect.gen(function* () {
-						yield* requireLive(params.webhook_id)
-						yield* webhooks.send(new ResumeWebhookEndpoint({ webhook_id: params.webhook_id }))
-						const state = yield* requireLive(params.webhook_id)
-						return webhookResource(params.webhook_id, state)
+						const workspaceId = yield* CurrentWorkspace
+						const result = yield* tenants
+							.forTenant(workspaceId)
+							.resumeWebhookEndpoint(params.webhook_id, workspaceId)
+						if (!result.ok) {
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
+						}
+						return webhookResource(result.webhook)
 					}),
 				),
 			)
 			.handle("rotateSecret", ({ params, headers }) =>
 				handled(
 					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
 						yield* requireLive(params.webhook_id)
 						const nowMillis = yield* Clock.currentTimeMillis
 						const nextSalt = yield* newWebhookSecretSalt(random)
 						const idempotencyKey = headers["idempotency-key"]
-						if (idempotencyKey !== undefined) {
-							const fingerprint = yield* sha256Json(digest, {
-								operation: "rotate-secret",
-								webhook_id: params.webhook_id,
-							})
-							const claim = yield* webhooks.send(
-								new ClaimWebhookIdempotencyKey({ webhook_id: params.webhook_id, fingerprint }),
-								{
-									commandId: yield* idempotentCommandId(digest, "rotate-webhook-secret-claim", [
+						const keyHash =
+							idempotencyKey === undefined
+								? undefined
+								: yield* sha256Json(digest, [
+										"rotate-webhook-secret",
 										params.webhook_id,
 										idempotencyKey,
-									]),
-								},
-							)
-							yield* verifyIdempotencyClaim(
-								claim.events,
-								"webhook.idempotency_key_claimed",
-								fingerprint,
-							)
-							const commandId = yield* idempotentCommandId(digest, "rotate-webhook-secret", [
-								params.webhook_id,
-								idempotencyKey,
-							])
-							const rotatedEvent = yield* webhooks
-								.send(
-									new RotateWebhookSecret({
+									])
+						const fingerprint =
+							idempotencyKey === undefined
+								? undefined
+								: yield* sha256Json(digest, {
+										operation: "rotate-secret",
 										webhook_id: params.webhook_id,
-										next_secret_salt: nextSalt,
-										rotated_at: nowMillis,
-									}),
-									{ commandId },
-								)
-								.pipe(
-									Effect.map((receipt) =>
-										receipt.events.find((event) => event._tag === "webhook.secret_rotated"),
-									),
-									Effect.catchTags({
-										CommandIdReused: () => Effect.undefined,
-										WebhookSecretRotationInProgress: (refused) =>
-											reject(
-												409,
-												`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(refused.previous_secret_expires_at))}; wait until its grace period expires before rotating again.`,
-											),
-									}),
-								)
-							const state = yield* requireLive(params.webhook_id)
-							if (
-								rotatedEvent !== undefined &&
-								state.secret_revision !== rotatedEvent.secret_revision
-							) {
+									})
+						const rotated = yield* tenants.forTenant(workspaceId).rotateWebhookSecret({
+							id: params.webhook_id,
+							workspace_id: workspaceId,
+							next_secret_salt: nextSalt,
+							rotated_at: nowMillis,
+							...(keyHash === undefined ? {} : { idempotency_key_hash: keyHash }),
+							...(fingerprint === undefined ? {} : { fingerprint }),
+						})
+						if (!rotated.ok) {
+							if (rotated.error === "idempotency_reused") {
+								return yield* reusedKey
+							}
+							if (rotated.error === "rotation_in_progress") {
 								return yield* reject(
 									409,
-									"This webhook's signing secret has already been rotated again since this request.",
+									`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(rotated.previous_secret_expires_at ?? nowMillis))}; wait until its grace period expires before rotating again.`,
 								)
 							}
-							const signingSecret = yield* deriveCurrentSecret(params.webhook_id, state)
-							return { ...webhookResource(params.webhook_id, state), signing_secret: signingSecret }
+							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
 						}
-
-						const receipt = yield* webhooks
-							.send(
-								new RotateWebhookSecret({
-									webhook_id: params.webhook_id,
-									next_secret_salt: nextSalt,
-									rotated_at: nowMillis,
-								}),
+						if (
+							idempotencyKey !== undefined &&
+							rotated.webhook.secret_revision !== rotated.rotated_revision
+						) {
+							return yield* reject(
+								409,
+								"This webhook's signing secret has already been rotated again since this request.",
 							)
-							.pipe(
-								Effect.catchTag("WebhookSecretRotationInProgress", (refused) =>
-									reject(
-										409,
-										`A previous signing secret is still active until ${DateTime.formatIso(DateTime.makeUnsafe(refused.previous_secret_expires_at))}; wait until its grace period expires before rotating again.`,
-									),
-								),
-							)
-						const rotatedEvent = receipt.events.find(
-							(event) => event._tag === "webhook.secret_rotated",
-						)
-						const state = yield* requireLive(params.webhook_id)
-						if (rotatedEvent !== undefined) {
-							const masterKey = yield* masterKeyService.key
-							const signingSecret = yield* deriveWebhookSigningSecret(mac, masterKey, {
-								webhookId: params.webhook_id,
-								secretRevision: rotatedEvent.secret_revision,
-								secretSalt: rotatedEvent.secret_salt,
-							})
-							return {
-								...webhookResource(params.webhook_id, state),
-								secret_revision: rotatedEvent.secret_revision,
-								previous_secret_expires_at: DateTime.makeUnsafe(
-									rotatedEvent.previous_secret_expires_at,
-								),
-								signing_secret: signingSecret,
-							}
 						}
-						const signingSecret = yield* deriveCurrentSecret(params.webhook_id, state)
-						return { ...webhookResource(params.webhook_id, state), signing_secret: signingSecret }
+						const masterKey = yield* masterKeyService.key
+						const signingSecret = yield* deriveWebhookSigningSecret(mac, masterKey, {
+							webhookId: params.webhook_id,
+							secretRevision: rotated.rotated_revision,
+							secretSalt: rotated.rotated_salt,
+						})
+						return {
+							...webhookResource(rotated.webhook),
+							secret_revision: rotated.rotated_revision,
+							previous_secret_expires_at: DateTime.makeUnsafe(rotated.rotated_previous_expires_at),
+							signing_secret: signingSecret,
+						}
 					}),
 				),
 			)
@@ -486,20 +427,16 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
-						const state = yield* webhooks.get(params.webhook_id)
-						if (state.status === "" || state.workspace_id !== workspaceId) {
+						const state = yield* tenants
+							.forTenant(workspaceId)
+							.getWebhookEndpoint(params.webhook_id)
+						if (state === null || state.workspace_id !== workspaceId) {
 							return yield* reject(404, `Webhook ${params.webhook_id} not found.`)
 						}
 						if (state.status !== "deleted") {
-							yield* webhooks
-								.send(new DeleteWebhookEndpoint({ webhook_id: params.webhook_id }))
-								.pipe(
-									Effect.catchTag("WebhookNotFound", (refused) =>
-										Effect.flatMap(webhooks.get(params.webhook_id), (now) =>
-											now.status === "deleted" ? Effect.void : Effect.fail(refused),
-										),
-									),
-								)
+							yield* tenants
+								.forTenant(workspaceId)
+								.deleteWebhookEndpoint(params.webhook_id, workspaceId)
 						}
 						yield* storedDelivery(deliveries.purge(params.webhook_id))
 						return { id: params.webhook_id, type: "webhook_deleted" as const }

@@ -52,12 +52,6 @@ import * as Layer from "effect/Layer"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Schedule from "effect/Schedule"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
-import { Audit, AuditHandlersLive } from "@checkfu/domain/Audit.model"
-import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
-import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
-import { SiteAccess, SiteAccessHandlersLive } from "@checkfu/domain/SiteAccess.model"
-import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
@@ -90,12 +84,7 @@ import {
 	makeWebhookEventsLive,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
-import {
-	ApiKeyListingQueryLive,
-	BudgetListingQueryLive,
-	ErasureJobListingQueryLive,
-	WorkspaceListingQueryLive,
-} from "../../src/Http/Listing.ts"
+import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
@@ -915,29 +904,20 @@ export const makePiDurableTestLayer = (
 	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
+	const tenantClient = makeTenantClientMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
-	const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(listingStore)))
-	const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
-	const ApiKeysLive = ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(listingStore)))
-	const ApiKeyListingLive = ApiKeyListingQueryLive.pipe(Layer.provide(ApiKeysLive))
-	const SiteAccessLive = SiteAccess.layer(SiteAccessHandlersLive)
-	const BudgetsModelLive = Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(listingStore)))
-	const BudgetListingLive = BudgetListingQueryLive.pipe(Layer.provide(BudgetsModelLive))
-	const AuditModelLive = Audit.layer(AuditHandlersLive)
-	const ErasureModelLive = Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(listingStore)))
-	const ErasureJobListingLive = ErasureJobListingQueryLive.pipe(Layer.provide(ErasureModelLive))
-	const webhookSupport = makeWebhooksTestSupport(listingStore, {
+	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
 		...(webhookSender === undefined ? {} : { sender: webhookSender }),
 		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
 	})
-	const WebhookFanoutRuntimeLive = makeInlineWebhookFanoutContinuation(listingMemory.page).pipe(
-		Layer.provide(webhookSupport.webhooksLayer),
+	const WebhookFanoutRuntimeLive = makeInlineWebhookFanoutContinuation().pipe(
+		Layer.provide(tenantClient.layer),
 		Layer.provide(webhookSupport.deliveriesLayer),
 		Layer.provide(Digest.layerWebCrypto),
 	)
-	const webhookEvents = makeWebhookEventsLive(listingMemory.page).pipe(
-		Layer.provide(webhookSupport.webhooksLayer),
+	const webhookEvents = makeWebhookEventsLive().pipe(
+		Layer.provide(tenantClient.layer),
 		Layer.provide(webhookSupport.deliveriesLayer),
 		Layer.provide(WebhookFanoutRuntimeLive),
 		Layer.provide(Digest.layerWebCrypto),
@@ -994,13 +974,15 @@ export const makePiDurableTestLayer = (
 			Layer.provide(WorkflowHttp.toLayer(makeAutomationHttp())),
 			Layer.provide(WebhookEventsRuntimeLive),
 		),
-	).pipe(Layer.provide(executorLayer))
+	).pipe(Layer.provide([executorLayer, tenantClient.layer]))
 	const PiProviderLive = SessionHarnessLive.pipe(
 		Layer.provide(executorLayer),
 		Layer.provide(CheckfuLive),
+		Layer.provide(tenantClient.layer),
 	)
 
 	const closeAll = async () => {
+		tenantClient.close()
 		const pending = [...objects.values()]
 		objects.clear()
 		const results = await Promise.allSettled(
@@ -1016,29 +998,16 @@ export const makePiDurableTestLayer = (
 		}
 	}
 
-	const vaultsLayer =
-		vaults ??
-		makeVaultsTestLayer({
-			webhookEvents: WebhookEventsRuntimeLive.pipe(Layer.provide(platform)),
-		}).layer
+	const vaultsLayer = vaults ?? makeVaultsTestLayer().layer
 	const CustomToolFaultsLive = Layer.succeed(CustomToolFaults, (tools, taken) =>
 		Effect.succeed(customToolFaults(tools, taken)),
 	)
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
 	const base = Layer.mergeAll(
 		listingStore,
+		tenantClient.layer,
 		usageStore.layer,
 		auditStore.layer,
-		WorkspacesLive,
-		WorkspaceListingLive,
-		ApiKeysLive,
-		ApiKeyListingLive,
-		SiteAccessLive,
-		BudgetsModelLive,
-		BudgetListingLive,
-		AuditModelLive,
-		ErasureModelLive,
-		ErasureJobListingLive,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
 		CheckfuLive,
@@ -1105,6 +1074,7 @@ export const makePiDurableTestLayer = (
 		artifactDatabase,
 		dataThrottle,
 		webhookDeliveries: webhookSupport.deliveries,
+		tenantClient,
 		usageStore,
 		auditStore,
 		recordListing: listingMemory.record,

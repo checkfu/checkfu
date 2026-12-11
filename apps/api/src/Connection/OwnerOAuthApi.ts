@@ -1,20 +1,15 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/sdk/Schemas"
 import {
-	ConfirmCredentialStored,
-	Credential,
 	CredentialId,
-	Vault,
+	MAX_VAULT_CREDENTIALS,
 	VaultId,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
-	ConfirmCredentialStoredDecision,
-	CreateCredential,
-	CreateCredentialDecision,
-	CredentialUrlClaim,
 	credentialClaimId,
 } from "@checkfu/domain/Vault"
+import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
@@ -29,6 +24,7 @@ import type { SessionHostShape } from "../Harness/SessionHost.ts"
 import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "@checkfu/harnesses/mcp"
 import type { McpToolDescriptor } from "@checkfu/harnesses/mcp"
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/harnesses/session-protocol"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
@@ -96,11 +92,7 @@ const previewSchema = (
 
 export const OwnerOAuthApi = Effect.gen(function* () {
 	const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-	const vaults = yield* Vault
-	const credentials = yield* Credential
-	const claims = yield* CredentialUrlClaim
-	const creates = yield* CreateCredentialDecision
-	const stored = yield* ConfirmCredentialStoredDecision
+	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
 	const mcpAuthorizationStatus = (vaultId: string, credentialId: string) =>
@@ -109,12 +101,15 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				if ((yield* credentialAccessInVault(vaultId, credentialId)) === "ended") {
 					return unavailable
 				}
-				const credential = yield* credentials.get(CredentialId.make(credentialId))
+				const credential = yield* tenants.getCredentialByVaultId(vaultId, credentialId)
+				if (credential === null) {
+					return unavailable
+				}
 				const status: OwnerOAuthStatus = yield* harness.mcpAuthorizationStatus(
 					vaultId,
 					credentialId,
 				)
-				return isApiManagedOAuth(credential.auth)
+				return isApiManagedOAuth(credential.auth_json)
 					? { ...status, managed_by: "api" as const }
 					: status
 			}),
@@ -125,7 +120,10 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 			let credentialId = request.credential_id
 			const start = Effect.gen(function* () {
 				const vaultId = VaultId.make(request.vault_id)
-				if ((yield* vaults.get(vaultId)).status !== "active") {
+				const workspaceId = yield* tenants.resolveVaultWorkspace(vaultId)
+				const tenant = tenants.forTenant(workspaceId)
+				const vault = yield* tenant.getVault(vaultId)
+				if (vault === null || vault.status !== "active") {
 					return refused("unavailable", credentialId)
 				}
 				const server = yield* Effect.try({
@@ -141,40 +139,54 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						scope: { match: "exact", targets: [server] },
 						send: BEARER_SEND,
 					}
+					const key = `oauth:${request.attempt}`
+					const body = { vault_id: vaultId, server_url: server, display_name: request.display_name }
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault_credential",
-						key: `oauth:${request.attempt}`,
+						key,
 						scope: [vaultId],
-						body: { vault_id: vaultId, server_url: server, display_name: request.display_name },
+						body,
 					})
 					const id = CredentialId.make(identity.id)
 					const claimId = yield* credentialClaimId(vaultId, id, auth)
-					const existing = yield* claims.get(claimId)
-					if (existing.holder !== "" && existing.holder !== id) {
-						return refused("already_exists", existing.holder)
+					const existing = yield* tenant.getActiveCredentialByUrlClaim(claimId)
+					if (existing !== null && existing.id !== id) {
+						return refused("already_exists", existing.id)
 					}
-					yield* creates.send(
-						new CreateCredential({
-							vault_id: vaultId,
-							credential_id: id,
-							auth: encodeCredentialAuth({ type: "mcp_oauth", mcp_server_url: server }),
-							display_name: request.display_name,
-							url_claim: claimId,
-						}),
-						identity.options,
-					)
-					credentialId = id
+					const created = yield* tenant.createCredential({
+						id,
+						workspace_id: vault.workspace_id,
+						vault_id: vaultId,
+						auth_json: encodeCredentialAuth({ type: "mcp_oauth", mcp_server_url: server }),
+						display_name: request.display_name,
+						url_claim: claimId,
+						metadata_json: EMPTY_RESOURCE_METADATA,
+						max_credentials: MAX_VAULT_CREDENTIALS,
+						...(identity.options === undefined
+							? {}
+							: {
+									idempotency_key_hash: identity.id,
+									idempotency_fingerprint: identity.options.commandId,
+								}),
+					})
+					if (created.status === "claim_taken") {
+						return refused("already_exists", created.holder_id)
+					}
+					if (created.status !== "created" && created.status !== "idempotent") {
+						return refused("unavailable", id)
+					}
+					credentialId = created.credential.id
 				}
 				const id = CredentialId.make(credentialId)
-				const current = yield* credentials.get(id)
-				if (current.status !== "active" || current.vault_id !== vaultId) {
+				const current = yield* tenant.getCredential(id)
+				if (current === null || current.status !== "active" || current.vault_id !== vaultId) {
 					return refused("unavailable", id)
 				}
-				const decoded = decodeCredentialAuth(current.auth)
+				const decoded = decodeCredentialAuth(current.auth_json)
 				if (Option.isNone(decoded)) {
 					return refused("unavailable", id)
 				}
-				if (isApiManagedOAuth(current.auth)) {
+				if (isApiManagedOAuth(current.auth_json)) {
 					return refused("changed", id)
 				}
 				const binding = credentialBinding(decoded.value)
@@ -199,7 +211,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				if (result.type !== "redirect") {
 					return { ...result, credential_id: id }
 				}
-				yield* stored.send(new ConfirmCredentialStored({ vault_id: vaultId, credential_id: id }))
+				yield* tenant.confirmCredentialStored({ vault_id: vaultId, credential_id: id })
 				if ((yield* credentialAccessInVault(vaultId, id)) !== "held") {
 					return refused("unavailable", id)
 				}

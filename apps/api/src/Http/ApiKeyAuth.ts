@@ -1,4 +1,3 @@
-import { ApiKey } from "@checkfu/domain/ApiKeys"
 import { ApiKeyId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -8,6 +7,8 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { optionalSecret } from "../Secrets.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { ApiCaller, Authentication } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
@@ -38,20 +39,34 @@ interface NamedAuthResult {
 
 const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
+export const NamedApiKeysEnabled = Context.Reference<boolean>("@checkfu/api/NamedApiKeysEnabled", {
+	defaultValue: () => true,
+})
+
 const loadNamedCaller = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
-	const apiKeys = yield* Effect.serviceOption(ApiKey)
-	if (Option.isNone(apiKeys)) {
+	const enabled = yield* NamedApiKeysEnabled
+	const tenants = yield* Effect.serviceOption(TenantClient)
+	if (!enabled || Option.isNone(tenants)) {
 		return () => Effect.succeed<NamedAuthResult>({ caller: "none", workspaceId: null })
 	}
+	const client = tenants.value
 	return (presented: string) =>
 		Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
+			const routed = parseTenantApiKey(presented)
+			if (routed !== null) {
+				const verified = yield* client.forTenant(routed.tenantId).verifyApiKey(presented)
+				if (verified !== null) {
+					return { caller: "named", workspaceId: WorkspaceId.make(routed.tenantId) }
+				}
+				return { caller: "none", workspaceId: null }
+			}
 			if (!NAMED_KEY.test(presented)) {
 				return { caller: "none", workspaceId: null }
 			}
 			const hash = yield* hashApiKey(digest, presented)
-			const state = yield* apiKeys.value.get(apiKeyIdOf(hash))
-			if (state.status !== "active" || state.secret_hash !== hash) {
+			const state = yield* client.directory.getNamedApiKeyByHash(hash)
+			if (state === null || state.status !== "active" || state.secret_hash !== hash) {
 				return { caller: "none", workspaceId: null }
 			}
 			return {

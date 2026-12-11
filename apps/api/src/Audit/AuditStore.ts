@@ -1,5 +1,4 @@
-import { AppendAuditRecord, AuditChain, AuditRecordId } from "@checkfu/domain/Audit"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { AuditRecordId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import * as Clock from "effect/Clock"
@@ -11,6 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
 import { randomId } from "../Http/HttpHelpers.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
 const utf8 = new TextEncoder()
 
@@ -277,24 +277,25 @@ export const appendWorkspaceAudit = (input: {
 	readonly detail?: Readonly<Record<string, CanonicalJsonValue>>
 }) =>
 	Effect.gen(function* () {
-		const chains = Option.getOrUndefined(yield* Effect.serviceOption(AuditChain))
+		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 		const store = Option.getOrUndefined(yield* Effect.serviceOption(AuditStore))
 		const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
 		const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
 		if (
-			chains === undefined ||
+			tenants === undefined ||
 			store === undefined ||
 			digest === undefined ||
 			random === undefined
 		) {
 			return
 		}
+		const tenant = tenants.forTenant(input.workspace_id)
 		const detailJson = canonicalJson(input.detail ?? {})
 		const actorId = input.actor_id ?? ""
 		const recordId = AuditRecordId.make(yield* randomId(random, "aud"))
 
 		for (let attempt = 0; attempt < 5; attempt += 1) {
-			const head = yield* chains.get(input.workspace_id)
+			const head = yield* tenant.getAuditChainHead(input.workspace_id)
 			const nextSequence = head.sequence + 1
 			const occurredAtMs = yield* Clock.currentTimeMillis
 			const contentHash = yield* computeAuditContentHash(digest, {
@@ -307,25 +308,23 @@ export const appendWorkspaceAudit = (input: {
 				occurred_at_ms: occurredAtMs,
 			})
 			const headHash = yield* computeAuditHeadHash(digest, head.head_hash, contentHash)
-			const result = yield* Effect.result(
-				chains.send(
-					new AppendAuditRecord({
-						workspace_id: input.workspace_id,
-						record_id: recordId,
-						expected_sequence: head.sequence,
-						action: input.action,
-						actor_id: actorId,
-						resource_id: input.resource_id,
-						detail_json: detailJson,
-						content_hash: contentHash,
-						head_hash: headHash,
-						redaction_target_record_id: "",
-						redaction_original_hash: "",
-						redaction_replacement_hash: "",
-					}),
-				),
-			)
-			if (result._tag === "Success") {
+			const appended = yield* tenant.appendAuditChainRecord({
+				id: recordId,
+				workspace_id: input.workspace_id,
+				expected_sequence: head.sequence,
+				action: input.action,
+				actor_id: actorId,
+				resource_id: input.resource_id,
+				detail_json: detailJson,
+				previous_head_hash: head.head_hash,
+				content_hash: contentHash,
+				head_hash: headHash,
+				redaction_target_record_id: "",
+				redaction_original_hash: "",
+				redaction_replacement_hash: "",
+				occurred_at_ms: occurredAtMs,
+			})
+			if (appended.ok) {
 				yield* store.insert({
 					id: recordId,
 					workspace_id: input.workspace_id,
@@ -344,19 +343,16 @@ export const appendWorkspaceAudit = (input: {
 				})
 				return
 			}
-			if (result.failure._tag !== "AuditChainConflict") {
-				return
-			}
 		}
 	}).pipe(Effect.ignore)
 
 export const makeWorkspaceAuditVerifier = Effect.gen(function* () {
-	const chains = yield* AuditChain
+	const tenants = yield* TenantClient
 	const store = yield* AuditStore
 	const digest = yield* Digest.Digest
 	return (workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
-			const head = yield* chains.get(workspaceId)
+			const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
 			const records = yield* store.listChronological(workspaceId)
 
 			let expectedPreviousHead = ""

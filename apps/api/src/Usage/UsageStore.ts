@@ -5,16 +5,17 @@ import {
 	Session,
 	SessionId as DomainSessionId,
 } from "@checkfu/domain/Session"
+import { BudgetId as DomainBudgetId } from "@checkfu/domain/Budgets"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
-import { RecordBudgetSpend, WorkspaceBudget, BudgetId } from "@checkfu/domain/Budgets"
 import { AgentId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { UsageSeriesGranularity, UsageTotals } from "@checkfu/sdk/Schemas"
-import { ListingStore } from "@checkfu/domain/Listing"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { computeBudgetPeriodKey, computeCalendarPeriodOrder } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
 	readonly id: string
@@ -78,21 +79,8 @@ export class UsageStore extends Context.Service<UsageStore, UsageStoreService>()
 	"@checkfu/api/UsageStore",
 ) {}
 
-export const budgetPeriodKey = (windowKind: BudgetWindowKind, nowMs: number): string => {
-	if (windowKind === "lifetime") {
-		return "lifetime"
-	}
-	const iso = new Date(nowMs).toISOString()
-	return windowKind === "daily" ? iso.slice(0, 10) : iso.slice(0, 7)
-}
-
-const calendarPeriodOrder = (key: string): number | undefined => {
-	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
-		return undefined
-	}
-	const digits = key.replaceAll("-", "")
-	return Number(digits.length === 6 ? digits + "00" : digits)
-}
+export const budgetPeriodKey = (windowKind: BudgetWindowKind, nowMs: number): string =>
+	computeBudgetPeriodKey(windowKind, nowMs)
 
 const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity): number => {
 	const size = granularity === "hour" ? 3_600_000 : 86_400_000
@@ -413,72 +401,43 @@ export const shouldAbortRunawaySpend = (
 	limitUnits !== undefined &&
 	(limitUnits <= 0 ? settledUnits > 0 : settledUnits >= limitUnits * RUNAWAY_SPEND_ABORT_MULTIPLIER)
 
-/**
- * Checks whether any active `action === "block"` budget covering this workspace/agent/session
- * has already reached its hard limit in the current window.
- */
-const matchesBlockingBudget = (
-	input: {
-		readonly workspaceId: WorkspaceId
-		readonly agentId: string
-		readonly sessionId: string
-		readonly nowMs: number
-	},
-	exceeds: (effectiveSpent: number, hardLimit: number) => boolean,
-) =>
-	Effect.gen(function* () {
-		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
-		const budgets = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceBudget))
-		if (listing === undefined || budgets === undefined) {
-			return false
-		}
-		const page = yield* listing.page(
-			{
-				kind: "budget",
-				workspace_id: input.workspaceId,
-				include_archived: false,
-				agent_id: null,
-				order: "asc",
-			},
-			{ take: 100, after: undefined },
-		)
-		for (const entry of page.entries) {
-			const state = yield* budgets.get(BudgetId.make(entry.id))
-			if (state.status !== "active" || state.action !== "block") {
-				continue
-			}
-			const applies =
-				state.scope_kind === "workspace" ||
-				(state.scope_kind === "agent" && state.scope_resource_id === input.agentId) ||
-				(state.scope_kind === "session" && state.scope_resource_id === input.sessionId)
-			if (!applies) {
-				continue
-			}
-			const currentPeriod = budgetPeriodKey(state.window_kind, input.nowMs)
-			const effectiveSpent =
-				state.window_kind === "lifetime" || state.period_key === currentPeriod
-					? state.spent_units
-					: 0
-			if (exceeds(effectiveSpent, state.hard_limit)) {
-				return true
-			}
-		}
-		return false
-	}).pipe(Effect.orElseSucceed(() => false))
-
 export const isBlockedByWorkspaceBudget = (input: {
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly sessionId: string
 	readonly nowMs: number
-}) => matchesBlockingBudget(input, (spent, limit) => spent >= limit)
+}) =>
+	Effect.gen(function* () {
+		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+		if (tenants === undefined) {
+			return false
+		}
+		return yield* tenants.forTenant(input.workspaceId).isBlockedByWorkspaceBudget({
+			workspace_id: input.workspaceId,
+			agent_id: input.agentId,
+			session_id: input.sessionId,
+			now_ms: input.nowMs,
+		})
+	}).pipe(Effect.orElseSucceed(() => false))
 
 export const isRunawayOverWorkspaceBudget = (input: {
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly sessionId: string
 	readonly nowMs: number
-}) => matchesBlockingBudget(input, (spent, limit) => shouldAbortRunawaySpend(spent, limit))
+}) =>
+	Effect.gen(function* () {
+		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+		if (tenants === undefined) {
+			return false
+		}
+		return yield* tenants.forTenant(input.workspaceId).isRunawayOverWorkspaceBudget({
+			workspace_id: input.workspaceId,
+			agent_id: input.agentId,
+			session_id: input.sessionId,
+			now_ms: input.nowMs,
+		})
+	}).pipe(Effect.orElseSucceed(() => false))
 
 export const enforceRunawaySpendAbort = (input: {
 	readonly sessionId: SessionId
@@ -535,76 +494,52 @@ export const getSettlementBudgetTargets = (input: {
 	readonly sessionId: string
 }) =>
 	Effect.gen(function* () {
-		const listing = yield* ListingStore
-		const budgets = yield* WorkspaceBudget
-		const page = yield* listing.page(
-			{
-				kind: "budget",
-				workspace_id: input.workspaceId,
-				include_archived: false,
-				agent_id: null,
-				order: "asc",
-			},
-			{ take: MAX_SETTLEMENT_BUDGETS, after: undefined },
-		)
-		const targets: Array<BudgetId> = []
-		for (const entry of page.entries) {
-			const id = BudgetId.make(entry.id)
-			const state = yield* budgets.get(id)
-			const applies =
-				state.scope_kind === "workspace" ||
-				(state.scope_kind === "agent" && state.scope_resource_id === input.agentId) ||
-				(state.scope_kind === "session" && state.scope_resource_id === input.sessionId)
-			if (state.status === "active" && applies) {
-				targets.push(id)
-			}
-		}
-		return targets
+		const tenants = yield* TenantClient
+		const ids = yield* tenants.forTenant(input.workspaceId).getMatchingActiveBudgetIds({
+			workspace_id: input.workspaceId,
+			agent_id: input.agentId,
+			session_id: input.sessionId,
+			max_count: MAX_SETTLEMENT_BUDGETS,
+		})
+		return ids.map((id) => DomainBudgetId.make(id))
 	})
 
 /** Replay only debits whose membership was saved with the settlement. */
 export const recordSpendAgainstWorkspaceBudgets = (input: {
 	readonly requestId: string
-	readonly budgetTargets: ReadonlyArray<BudgetId> | undefined
+	readonly budgetTargets: ReadonlyArray<DomainBudgetId> | undefined
 	readonly workspaceId: WorkspaceId
 	readonly totalTokens: number
 	readonly costMicroUsd: number
 	readonly nowMs: number
 }) =>
 	Effect.gen(function* () {
-		// An unmarked legacy settlement cannot tell whether a debit already ran.
 		if (input.budgetTargets === undefined || input.budgetTargets.length === 0) {
 			return
 		}
-		const budgets = yield* WorkspaceBudget
+		const tenants = yield* TenantClient
+		const tenant = tenants.forTenant(input.workspaceId)
 		for (const budgetId of input.budgetTargets) {
-			const state = yield* budgets.get(budgetId)
-			if (state.status !== "active" && state.status !== "paused") {
+			const state = yield* tenant.getWorkspaceBudget(budgetId)
+			if (state === null || (state.status !== "active" && state.status !== "paused")) {
 				continue
 			}
 			const delta = state.metric === "total_tokens" ? input.totalTokens : input.costMicroUsd
 			if (delta <= 0) {
 				continue
 			}
-			const periodKey = budgetPeriodKey(state.window_kind, input.nowMs)
-			const periodOrder = calendarPeriodOrder(periodKey)
-			// Old snapshots have only the calendar string. New debits also compare the
-			// ordered value inside the aggregate to cover a concurrent rollover.
-			const currentPeriodOrder = state.period_order || calendarPeriodOrder(state.period_key) || 0
-			if (periodOrder !== undefined && periodOrder < currentPeriodOrder) {
-				continue
-			}
-			yield* budgets
-				.send(
-					new RecordBudgetSpend({
-						budget_id: budgetId,
-						workspace_id: input.workspaceId,
-						period_key: periodKey,
-						...(periodOrder === undefined ? {} : { period_order: periodOrder }),
-						delta_units: delta,
-					}),
-					{ commandId: `settled-model-request:${input.requestId}` },
-				)
+			const periodKey = computeBudgetPeriodKey(state.window_kind, input.nowMs)
+			const periodOrder = computeCalendarPeriodOrder(periodKey)
+			yield* tenant
+				.recordWorkspaceBudgetSpend({
+					budget_id: budgetId,
+					workspace_id: input.workspaceId,
+					request_id: input.requestId,
+					period_key: periodKey,
+					...(periodOrder > 0 ? { period_order: periodOrder } : {}),
+					delta_units: delta,
+					now_ms: input.nowMs,
+				})
 				.pipe(Effect.ignore)
 		}
 	}).pipe(Effect.ignore)

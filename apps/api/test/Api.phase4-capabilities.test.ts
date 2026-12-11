@@ -5,8 +5,8 @@ import {
 	AutomationState,
 	CommitAutomationState,
 } from "@checkfu/domain/Automation"
-import { BudgetId, RecordBudgetSpend, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { Harness, Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -310,19 +310,17 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						costMicroUsd: 900,
 						nowMs: previousMonth,
 					})
-					// The aggregate must also reject a late writer that read before rollover.
+					// TenantStore must also reject a late writer that read before rollover.
 					const previousPeriodKey = budgetPeriodKey("monthly", previousMonth)
-					const budgets = yield* WorkspaceBudget
-					yield* budgets.send(
-						new RecordBudgetSpend({
-							budget_id: BudgetId.make(budgetId),
-							workspace_id: wsA,
-							period_key: previousPeriodKey,
-							period_order: Number(previousPeriodKey.replace("-", "") + "00"),
-							delta_units: 900,
-						}),
-						{ commandId: "settled-model-request:before_rollover" },
-					)
+					const tenants = yield* TenantClient
+					yield* tenants.forTenant(wsA).recordWorkspaceBudgetSpend({
+						budget_id: budgetId,
+						workspace_id: wsA,
+						request_id: "before_rollover",
+						period_key: previousPeriodKey,
+						period_order: Number(previousPeriodKey.replace("-", "") + "00"),
+						delta_units: 900,
+					})
 					const budgetAfterLateSettlement = yield* call(
 						"GET",
 						`/v1/budgets/${budgetId}`,

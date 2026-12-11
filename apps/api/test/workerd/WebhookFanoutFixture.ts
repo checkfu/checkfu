@@ -1,14 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { InMemory } from "@alchemy.run/domain/InMemory"
-import { ListingStore } from "@checkfu/domain/Listing"
-import {
-	CreateWebhookEndpoint,
-	WebhookEndpoint,
-	WebhookSubscriptionHistory,
-} from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { WebhookId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WebhookId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectState } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
@@ -21,8 +13,11 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { hostObjectState } from "@alchemy.run/cloudflare/Workers/ObjectHost"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import { WebhookListingQuery, WebhookListingQueryLive } from "../../src/Http/Listing.ts"
 import { placedStub } from "../../src/Placement.ts"
+import { wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
+import { TenantClient, makeTenantClientFromStores } from "../../src/Tenant/TenantClient.ts"
+import { makeTenantStore } from "../../src/Tenant/TenantStore.ts"
+import type { TenantStore } from "../../src/Tenant/TenantStore.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
@@ -30,9 +25,9 @@ import {
 } from "../../src/Webhooks/WebhookDeliveryStore.ts"
 import type { WebhookDeliveryRecord } from "../../src/Webhooks/WebhookDeliveryStore.ts"
 import {
-	WEBHOOK_FANOUT_LISTING_FILTER,
 	WEBHOOK_FANOUT_PAGE_SIZE,
 	fanoutWebhookPage,
+	readTenantWebhookPage,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 
 const eventId = "evt_fanout_retry_fixture"
@@ -70,15 +65,16 @@ const FixtureLive = FanoutFixture.make(
 	Effect.map(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
-			const listing = yield* ListingStore
-			const webhooks = yield* WebhookEndpoint
-			const subscriptions = yield* WebhookSubscriptionHistory
-			const webhookListing = yield* WebhookListingQuery
 			const digest = yield* Digest.Digest
 			const release = yield* Deferred.make<void>()
 			const attempts: Array<DeliveryAttempt> = []
 			const deliveries = new Map<string, DeliveryAttempt>()
 			let failedOnce = false
+			let storeInstance: TenantStore | undefined
+			const getStore = () =>
+				(storeInstance ??= makeTenantStore(wrapDurableObjectSql(state.raw.storage)))
+			const tenants = makeTenantClientFromStores(() => getStore())
+
 			const store: WebhookDeliveryStore["Service"] = {
 				enqueue: (webhookId, input) =>
 					Effect.gen(function* () {
@@ -122,6 +118,7 @@ const FixtureLive = FanoutFixture.make(
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
 			const object = yield* webhookFanoutObject.pipe(
+				Effect.provideService(TenantClient, tenants),
 				Effect.provideService(WebhookDeliveryStore, store),
 			)
 			const init = Effect.gen(function* () {
@@ -135,10 +132,7 @@ const FixtureLive = FanoutFixture.make(
 			return {
 				init,
 				state,
-				listing,
-				webhooks,
-				subscriptions,
-				webhookListing,
+				tenants,
 				digest,
 				store,
 				attempts,
@@ -146,40 +140,29 @@ const FixtureLive = FanoutFixture.make(
 				release,
 			}
 		}),
-		({
-			init,
-			state,
-			listing,
-			webhooks,
-			subscriptions,
-			webhookListing,
-			digest,
-			store,
-			attempts,
-			deliveries,
-			release,
-		}) =>
+		({ init, state, tenants, digest, store, attempts, deliveries, release }) =>
 			Effect.map(init, (fanout) => {
 				let event: WebhookEventPublication | undefined
 				return {
 					publish: () =>
 						Effect.gen(function* () {
 							if (event === undefined) {
+								const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 								for (let index = 0; index < retrySubscriberCount; index++) {
 									const webhook_id = subscriberId(index)
-									const receipt = yield* webhooks
-										.send(
-											new CreateWebhookEndpoint({
-												webhook_id,
-												url: "https://receiver.example.test/callback",
-												description: "Fan-out fixture subscriber",
-												event_types:
-													webhook_id === retrySubscriberId ? "automation_run.succeeded" : "*",
-												secret_salt: "0123456789abcdef0123456789abcdef",
-											}),
-										)
-										.pipe(Effect.orDie)
-									yield* webhookListing.waitFor(receipt).pipe(Effect.orDie)
+									yield* tenant.createWebhookEndpoint({
+										id: webhook_id,
+										workspace_id: DEFAULT_WORKSPACE_ID,
+										url: "https://receiver.example.test/callback",
+										description: "Fan-out fixture subscriber",
+										event_types:
+											webhook_id === retrySubscriberId ? "automation_run.succeeded" : "*",
+										secret_salt: "0123456789abcdef0123456789abcdef",
+									})
+									yield* tenants.directory.registerWebhookDirectory(
+										webhook_id,
+										DEFAULT_WORKSPACE_ID,
+									)
 								}
 								event = {
 									event_id: eventId,
@@ -190,7 +173,7 @@ const FixtureLive = FanoutFixture.make(
 									occurred_at: yield* Clock.currentTimeMillis,
 								}
 							}
-							const page = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
+							const page = yield* readTenantWebhookPage(tenants, DEFAULT_WORKSPACE_ID, {
 								take: WEBHOOK_FANOUT_PAGE_SIZE,
 								after: undefined,
 							})
@@ -198,8 +181,7 @@ const FixtureLive = FanoutFixture.make(
 								return yield* Effect.die(new Error("Fixture subscribers did not fill a page"))
 							}
 							const result = yield* fanoutWebhookPage(event, page.entries, {
-								webhooks,
-								subscriptions,
+								tenants,
 								deliveries: store,
 								digest,
 							})
@@ -231,12 +213,6 @@ const FixtureLive = FanoutFixture.make(
 	),
 )
 
-const WebhooksLive = Webhooks.layer(WebhooksHandlersLive).pipe(
-	Layer.provideMerge(ListingStore.memory),
-	Layer.provide(InMemory),
-)
-const FixtureDependencies = WebhookListingQueryLive.pipe(Layer.provideMerge(WebhooksLive))
-
 export class FanoutTestWorker extends Cloudflare.Worker<FanoutTestWorker, Record<never, never>>()(
 	"FanoutTestWorker",
 ) {}
@@ -264,7 +240,6 @@ export default FanoutTestWorker.make(
 	}).pipe(
 		Effect.provide(
 			FixtureLive.pipe(
-				Layer.provide(FixtureDependencies),
 				Layer.provide(Digest.layerWebCrypto),
 				Layer.provide(SecureRandom.layerWebCrypto),
 			),

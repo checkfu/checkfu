@@ -1,0 +1,2391 @@
+import { rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
+
+export const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
+export const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
+export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
+export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
+
+export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
+
+export type TenantWorkspaceRecord = {
+	readonly id: string
+	readonly status: WorkspaceStatusValue
+	readonly name: string
+	readonly description: string
+	readonly metadata_json: string
+	readonly is_default: boolean
+	readonly revision: number
+	readonly created_at: number
+	readonly updated_at: number
+	readonly archived_at: number
+}
+
+export type TenantWorkspacePage = {
+	readonly data: ReadonlyArray<TenantWorkspaceRecord>
+	readonly next_cursor: string | null
+}
+
+export type TenantWorkspaceCreateResult =
+	| { readonly ok: true; readonly workspace: TenantWorkspaceRecord; readonly created: boolean }
+	| { readonly ok: false; readonly error: "idempotency_reused" | "already_exists" }
+
+export type TenantWorkspaceMutationError =
+	| "not_found"
+	| "erasing"
+	| "archived"
+	| "default_protected"
+
+export type TenantWorkspaceMutationResult =
+	| { readonly ok: true; readonly workspace: TenantWorkspaceRecord }
+	| { readonly ok: false; readonly error: TenantWorkspaceMutationError }
+
+export type TenantNamedApiKeyRecord = {
+	readonly id: string
+	readonly status: "active" | "archived"
+	readonly name: string
+	readonly hint: string
+	readonly secret_hash: string
+	readonly workspace_id: string
+	readonly created_at: number
+	readonly archived_at: number
+}
+
+export type TenantNamedApiKeyPage = {
+	readonly data: ReadonlyArray<TenantNamedApiKeyRecord>
+	readonly next_cursor: string | null
+}
+
+export type TenantAuditChainHeadRecord = {
+	readonly workspace_id: string
+	readonly sequence: number
+	readonly head_hash: string
+	readonly last_record_id: string
+	readonly updated_at: number
+}
+
+export type TenantAuditChainAppendInput = {
+	readonly id: string
+	readonly workspace_id: string
+	readonly expected_sequence: number
+	readonly action: string
+	readonly actor_id: string
+	readonly resource_id: string
+	readonly detail_json: string
+	readonly previous_head_hash: string
+	readonly content_hash: string
+	readonly head_hash: string
+	readonly redaction_target_record_id: string
+	readonly redaction_original_hash: string
+	readonly redaction_replacement_hash: string
+	readonly occurred_at_ms: number
+}
+
+export type TenantAuditChainAppendResult =
+	| { readonly ok: true; readonly sequence: number; readonly head_hash: string }
+	| { readonly ok: false; readonly actual_sequence: number }
+
+export type TenantWorkspaceBudgetScopeKind = "workspace" | "agent" | "session"
+export type TenantWorkspaceBudgetMetric = "total_spend_micro_usd" | "total_tokens"
+export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
+export type TenantWorkspaceBudgetAction = "alert" | "block"
+export type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
+
+export type TenantWorkspaceBudgetRecord = {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantWorkspaceBudgetStatus
+	readonly name: string
+	readonly scope_kind: TenantWorkspaceBudgetScopeKind
+	readonly scope_resource_id: string
+	readonly metric: TenantWorkspaceBudgetMetric
+	readonly window_kind: TenantWorkspaceBudgetWindowKind
+	readonly soft_limit: number
+	readonly hard_limit: number
+	readonly action: TenantWorkspaceBudgetAction
+	readonly period_key: string
+	readonly period_order: number
+	readonly spent_units: number
+	readonly created_at: number
+	readonly updated_at: number
+	readonly archived_at: number
+}
+
+export type TenantWorkspaceBudgetPage = {
+	readonly data: ReadonlyArray<TenantWorkspaceBudgetRecord>
+	readonly next_cursor: string | null
+}
+
+export type TenantBudgetMutationResult =
+	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
+	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
+
+export type TenantErasureScopeKind = "session" | "workspace"
+export type TenantErasureStage = "fencing" | "purging_objects" | "purging_storage" | "purging_index"
+export type TenantErasureStatus = "pending" | TenantErasureStage | "completed" | "blocked"
+
+export type TenantErasureJobRecord = {
+	readonly id: string
+	readonly workspace_id: string
+	readonly scope_kind: TenantErasureScopeKind
+	readonly target_session_id: string
+	readonly status: TenantErasureStatus
+	readonly objects_purged: number
+	readonly storage_purged: number
+	readonly index_purged: number
+	readonly blocked_reason: string
+	readonly attempts: number
+	readonly created_at: number
+	readonly updated_at: number
+	readonly completed_at: number
+}
+
+export type TenantErasureJobPage = {
+	readonly data: ReadonlyArray<TenantErasureJobRecord>
+	readonly next_cursor: string | null
+}
+
+export type TenantErasureMutationResult =
+	| { readonly ok: true; readonly job: TenantErasureJobRecord }
+	| {
+			readonly ok: false
+			readonly error: "not_found" | "already_exists" | "invalid" | "completed" | "not_retryable"
+	  }
+
+export type TenantWebhookStatus =
+	| "active"
+	| "paused"
+	| "disabled_redirect"
+	| "disabled_sustained_failure"
+	| "deleted"
+
+export type TenantWebhookOutcomeKind = "delivered" | "redirect" | "failed"
+
+export type TenantWebhookEndpointRecord = {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantWebhookStatus
+	readonly url: string
+	readonly description: string
+	readonly event_types: string
+	readonly definition_revision: number
+	readonly secret_revision: number
+	readonly secret_salt: string
+	readonly previous_secret_revision: number
+	readonly previous_secret_salt: string
+	readonly previous_secret_expires_at: number
+	readonly failure_window_started_at: number
+	readonly last_failure_at: number
+	readonly consecutive_failures: number
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+export type TenantWebhookSubscriptionEntry = {
+	readonly seq: number
+	readonly webhook_id: string
+	readonly definition_revision: number
+	readonly occurred_at: number
+	readonly active: boolean
+	readonly event_types: string
+}
+
+export type TenantWebhookPage = {
+	readonly data: ReadonlyArray<TenantWebhookEndpointRecord>
+	readonly next_cursor: string | null
+}
+
+export type TenantWebhookCreateResult =
+	| {
+			readonly ok: true
+			readonly webhook: TenantWebhookEndpointRecord
+			readonly created: boolean
+	  }
+	| { readonly ok: false; readonly error: "idempotency_reused" | "already_exists" | "invalid_url" }
+
+export type TenantWebhookMutationResult =
+	| { readonly ok: true; readonly webhook: TenantWebhookEndpointRecord }
+	| { readonly ok: false; readonly error: "not_found" | "deleted" | "invalid_url" }
+
+export type TenantWebhookRotateResult =
+	| {
+			readonly ok: true
+			readonly webhook: TenantWebhookEndpointRecord
+			readonly rotated_revision: number
+			readonly rotated_salt: string
+			readonly rotated_previous_expires_at: number
+	  }
+	| {
+			readonly ok: false
+			readonly error: "not_found" | "deleted" | "idempotency_reused" | "rotation_in_progress"
+			readonly previous_secret_expires_at?: number
+	  }
+
+const normalizeSearchKey = (text: string): string =>
+	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
+
+const escapeLike = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
+
+const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
+
+const parsePositionCursor = (
+	cursor: string | undefined,
+): { readonly created_at: number; readonly id: string } | null => {
+	if (cursor === undefined || cursor.length === 0) {
+		return null
+	}
+	const sep = cursor.indexOf(":")
+	if (sep <= 0) {
+		return null
+	}
+	const created_at = Number(cursor.slice(0, sep))
+	const id = cursor.slice(sep + 1)
+	if (!Number.isSafeInteger(created_at) || id.length === 0) {
+		return null
+	}
+	return { created_at, id }
+}
+
+const clampPageLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
+	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
+
+export const computeBudgetPeriodKey = (
+	windowKind: TenantWorkspaceBudgetWindowKind,
+	nowMs: number,
+): string => {
+	if (windowKind === "lifetime") {
+		return "lifetime"
+	}
+	const iso = new Date(nowMs).toISOString()
+	return windowKind === "daily" ? iso.slice(0, 10) : iso.slice(0, 7)
+}
+
+export const computeCalendarPeriodOrder = (key: string): number => {
+	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
+		return 0
+	}
+	const digits = key.replaceAll("-", "")
+	return Number(digits.length === 6 ? `${digits}00` : digits)
+}
+
+const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
+	const rawStatus = rowString(row, "status")
+	const status: WorkspaceStatusValue =
+		rawStatus === "archived" || rawStatus === "erasing" || rawStatus === "erased"
+			? rawStatus
+			: "active"
+	return {
+		id: rowString(row, "id"),
+		status,
+		name: rowString(row, "name"),
+		description: rowString(row, "description"),
+		metadata_json: rowString(row, "metadata_json"),
+		is_default: rowNumber(row, "is_default") !== 0,
+		revision: rowNumber(row, "revision"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		archived_at: rowNumber(row, "archived_at"),
+	}
+}
+
+const decodeNamedApiKey = (row: SqlRow): TenantNamedApiKeyRecord => ({
+	id: rowString(row, "id"),
+	status: rowString(row, "status") === "archived" ? "archived" : "active",
+	name: rowString(row, "name"),
+	hint: rowString(row, "hint"),
+	secret_hash: rowString(row, "secret_hash"),
+	workspace_id: rowString(row, "workspace_id"),
+	created_at: rowNumber(row, "created_at"),
+	archived_at: rowNumber(row, "archived_at"),
+})
+
+const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
+	const rawScope = rowString(row, "scope_kind")
+	const rawMetric = rowString(row, "metric")
+	const rawWindow = rowString(row, "window_kind")
+	const rawAction = rowString(row, "action")
+	const rawStatus = rowString(row, "status")
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		status: rawStatus === "paused" || rawStatus === "archived" ? rawStatus : "active",
+		name: rowString(row, "name"),
+		scope_kind: rawScope === "agent" || rawScope === "session" ? rawScope : "workspace",
+		scope_resource_id: rowString(row, "scope_resource_id"),
+		metric: rawMetric === "total_tokens" ? "total_tokens" : "total_spend_micro_usd",
+		window_kind: rawWindow === "daily" || rawWindow === "lifetime" ? rawWindow : "monthly",
+		soft_limit: rowNumber(row, "soft_limit"),
+		hard_limit: rowNumber(row, "hard_limit"),
+		action: rawAction === "block" ? "block" : "alert",
+		period_key: rowString(row, "period_key"),
+		period_order: rowNumber(row, "period_order"),
+		spent_units: rowNumber(row, "spent_units"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		archived_at: rowNumber(row, "archived_at"),
+	}
+}
+
+const decodeErasureJob = (row: SqlRow): TenantErasureJobRecord => {
+	const rawScope = rowString(row, "scope_kind")
+	const rawStatus = rowString(row, "status")
+	const status: TenantErasureStatus =
+		rawStatus === "fencing" ||
+		rawStatus === "purging_objects" ||
+		rawStatus === "purging_storage" ||
+		rawStatus === "purging_index" ||
+		rawStatus === "completed" ||
+		rawStatus === "blocked"
+			? rawStatus
+			: "pending"
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		scope_kind: rawScope === "workspace" ? "workspace" : "session",
+		target_session_id: rowString(row, "target_session_id"),
+		status,
+		objects_purged: rowNumber(row, "objects_purged"),
+		storage_purged: rowNumber(row, "storage_purged"),
+		index_purged: rowNumber(row, "index_purged"),
+		blocked_reason: rowString(row, "blocked_reason"),
+		attempts: rowNumber(row, "attempts"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		completed_at: rowNumber(row, "completed_at"),
+	}
+}
+
+const decodeWebhookStatus = (raw: string): TenantWebhookStatus =>
+	raw === "paused" ||
+	raw === "disabled_redirect" ||
+	raw === "disabled_sustained_failure" ||
+	raw === "deleted"
+		? raw
+		: "active"
+
+const decodeWebhookEndpoint = (row: SqlRow): TenantWebhookEndpointRecord => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	status: decodeWebhookStatus(rowString(row, "status")),
+	url: rowString(row, "url"),
+	description: rowString(row, "description"),
+	event_types: rowString(row, "event_types"),
+	definition_revision: rowNumber(row, "definition_revision"),
+	secret_revision: rowNumber(row, "secret_revision"),
+	secret_salt: rowString(row, "secret_salt"),
+	previous_secret_revision: rowNumber(row, "previous_secret_revision"),
+	previous_secret_salt: rowString(row, "previous_secret_salt"),
+	previous_secret_expires_at: rowNumber(row, "previous_secret_expires_at"),
+	failure_window_started_at: rowNumber(row, "failure_window_started_at"),
+	last_failure_at: rowNumber(row, "last_failure_at"),
+	consecutive_failures: rowNumber(row, "consecutive_failures"),
+	created_at: rowNumber(row, "created_at"),
+	updated_at: rowNumber(row, "updated_at"),
+})
+
+const decodeWebhookSubscriptionEntry = (row: SqlRow): TenantWebhookSubscriptionEntry => ({
+	seq: rowNumber(row, "seq"),
+	webhook_id: rowString(row, "webhook_id"),
+	definition_revision: rowNumber(row, "definition_revision"),
+	occurred_at: rowNumber(row, "occurred_at"),
+	active: rowNumber(row, "active") !== 0,
+	event_types: rowString(row, "event_types"),
+})
+
+const parseSavedRotation = (
+	raw: string,
+): {
+	readonly rotated_revision: number
+	readonly rotated_salt: string
+	readonly rotated_previous_expires_at: number
+} | null => {
+	const value: unknown = JSON.parse(raw)
+	if (typeof value !== "object" || value === null) {
+		return null
+	}
+	const rev = "rotated_revision" in value ? value.rotated_revision : undefined
+	const salt = "rotated_salt" in value ? value.rotated_salt : undefined
+	const expires =
+		"rotated_previous_expires_at" in value ? value.rotated_previous_expires_at : undefined
+	if (typeof rev !== "number" || typeof salt !== "string" || typeof expires !== "number") {
+		return null
+	}
+	return {
+		rotated_revision: rev,
+		rotated_salt: salt,
+		rotated_previous_expires_at: expires,
+	}
+}
+
+const shouldAbortRunaway = (settled: number, limit: number): boolean =>
+	limit <= 0 ? settled > 0 : settled >= limit * RUNAWAY_BUDGET_ABORT_MULTIPLIER
+
+export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date.now) => {
+	// =========================================================================
+	// 1. Workspaces (stored in directory TenantDO(ws_default))
+	// =========================================================================
+	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT id, status, name, description, metadata_json, is_default, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
+			id,
+		)
+		return row === undefined ? null : decodeWorkspace(row)
+	}
+
+	const ensureDefaultWorkspace = (nowMs?: number): TenantWorkspaceRecord => {
+		const existing = getWorkspace(DEFAULT_WORKSPACE_ID_VALUE)
+		if (existing !== null) {
+			return existing
+		}
+		const ts = nowMs ?? now()
+		sql.exec(
+			`INSERT INTO workspaces (id, status, name, name_search, description, metadata_json, is_default, revision, created_at, updated_at, archived_at)
+			 VALUES (?, 'active', ?, ?, '', '{}', 1, 1, ?, ?, 0)
+			 ON CONFLICT(id) DO NOTHING`,
+			DEFAULT_WORKSPACE_ID_VALUE,
+			DEFAULT_WORKSPACE_NAME_VALUE,
+			normalizeSearchKey(DEFAULT_WORKSPACE_NAME_VALUE),
+			ts,
+			ts,
+		)
+		const created = getWorkspace(DEFAULT_WORKSPACE_ID_VALUE)
+		if (created === null) {
+			throw new Error("Default workspace missing after insert")
+		}
+		return created
+	}
+
+	const createWorkspace = (input: {
+		readonly id: string
+		readonly name: string
+		readonly description: string
+		readonly metadata_json: string
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
+		readonly now_ms?: number
+	}): TenantWorkspaceCreateResult => {
+		const ts = input.now_ms ?? now()
+		return sql.transaction(() => {
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				const existingClaim = sqlOne(
+					sql,
+					"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = 'workspace.create' AND key_hash = ?",
+					input.idempotency_key_hash,
+				)
+				if (existingClaim !== undefined) {
+					if (rowString(existingClaim, "fingerprint") !== input.fingerprint) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					const ws = getWorkspace(rowString(existingClaim, "resource_id"))
+					if (ws === null) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					return { ok: true as const, workspace: ws, created: false }
+				}
+			}
+			const existing = getWorkspace(input.id)
+			if (existing !== null) {
+				return { ok: false as const, error: "already_exists" as const }
+			}
+			const isDefault = input.id === DEFAULT_WORKSPACE_ID_VALUE ? 1 : 0
+			sql.exec(
+				`INSERT INTO workspaces (id, status, name, name_search, description, metadata_json, is_default, revision, created_at, updated_at, archived_at)
+				 VALUES (?, 'active', ?, ?, ?, ?, ?, 1, ?, ?, 0)`,
+				input.id,
+				input.name,
+				normalizeSearchKey(input.name),
+				input.description,
+				input.metadata_json,
+				isDefault,
+				ts,
+				ts,
+			)
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('workspace.create', ?, ?, ?, '{}', ?)",
+					input.idempotency_key_hash,
+					input.fingerprint,
+					input.id,
+					ts,
+				)
+			}
+			return {
+				ok: true as const,
+				created: true,
+				workspace: {
+					id: input.id,
+					status: "active",
+					name: input.name,
+					description: input.description,
+					metadata_json: input.metadata_json,
+					is_default: isDefault !== 0,
+					revision: 1,
+					created_at: ts,
+					updated_at: ts,
+					archived_at: 0,
+				},
+			}
+		})
+	}
+
+	const updateWorkspace = (input: {
+		readonly id: string
+		readonly name: string | null
+		readonly description: string | null
+		readonly metadata_json: string | null
+		readonly now_ms?: number
+	}): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing =
+				input.id === DEFAULT_WORKSPACE_ID_VALUE
+					? ensureDefaultWorkspace(input.now_ms)
+					: getWorkspace(input.id)
+			if (existing === null || existing.status === "erased") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "erasing") {
+				return { ok: false as const, error: "erasing" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: false as const, error: "archived" as const }
+			}
+			const nextName = input.name ?? existing.name
+			const nextDescription = input.description ?? existing.description
+			const nextMetadata = input.metadata_json ?? existing.metadata_json
+			if (
+				nextName === existing.name &&
+				nextDescription === existing.description &&
+				nextMetadata === existing.metadata_json
+			) {
+				return { ok: true as const, workspace: existing }
+			}
+			const ts = input.now_ms ?? now()
+			const nextRevision = existing.revision + 1
+			sql.exec(
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, revision = ?, updated_at = ? WHERE id = ?",
+				nextName,
+				normalizeSearchKey(nextName),
+				nextDescription,
+				nextMetadata,
+				nextRevision,
+				ts,
+				input.id,
+			)
+			return {
+				ok: true as const,
+				workspace: {
+					...existing,
+					name: nextName,
+					description: nextDescription,
+					metadata_json: nextMetadata,
+					revision: nextRevision,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const archiveWorkspace = (id: string, nowMs?: number): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing =
+				id === DEFAULT_WORKSPACE_ID_VALUE ? ensureDefaultWorkspace(nowMs) : getWorkspace(id)
+			if (existing === null || existing.status === "erased") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "erasing") {
+				return { ok: false as const, error: "erasing" as const }
+			}
+			if (existing.is_default) {
+				return { ok: false as const, error: "default_protected" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: true as const, workspace: existing }
+			}
+			const ts = nowMs ?? now()
+			const nextRevision = existing.revision + 1
+			sql.exec(
+				"UPDATE workspaces SET status = 'archived', revision = ?, updated_at = ?, archived_at = ? WHERE id = ?",
+				nextRevision,
+				ts,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				workspace: {
+					...existing,
+					status: "archived",
+					revision: nextRevision,
+					updated_at: ts,
+					archived_at: ts,
+				},
+			}
+		})
+
+	const restoreWorkspace = (id: string, nowMs?: number): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing =
+				id === DEFAULT_WORKSPACE_ID_VALUE ? ensureDefaultWorkspace(nowMs) : getWorkspace(id)
+			if (existing === null || existing.status === "erased") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "erasing") {
+				return { ok: false as const, error: "erasing" as const }
+			}
+			if (existing.status === "active") {
+				return { ok: true as const, workspace: existing }
+			}
+			const ts = nowMs ?? now()
+			const nextRevision = existing.revision + 1
+			sql.exec(
+				"UPDATE workspaces SET status = 'active', revision = ?, updated_at = ?, archived_at = 0 WHERE id = ?",
+				nextRevision,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				workspace: {
+					...existing,
+					status: "active",
+					revision: nextRevision,
+					updated_at: ts,
+					archived_at: 0,
+				},
+			}
+		})
+
+	const beginWorkspaceErasure = (
+		id: string,
+		allowDefault = false,
+		nowMs?: number,
+	): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing =
+				id === DEFAULT_WORKSPACE_ID_VALUE ? ensureDefaultWorkspace(nowMs) : getWorkspace(id)
+			if (existing === null || existing.status === "erased") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.is_default && !allowDefault) {
+				return { ok: false as const, error: "default_protected" as const }
+			}
+			if (existing.status === "erasing") {
+				return { ok: true as const, workspace: existing }
+			}
+			const ts = nowMs ?? now()
+			const nextRevision = existing.revision + 1
+			sql.exec(
+				"UPDATE workspaces SET status = 'erasing', revision = ?, updated_at = ? WHERE id = ?",
+				nextRevision,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				workspace: {
+					...existing,
+					status: "erasing",
+					revision: nextRevision,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const completeWorkspaceErasure = (id: string, nowMs?: number): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing = getWorkspace(id)
+			if (existing === null) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "erased") {
+				return { ok: true as const, workspace: existing }
+			}
+			if (existing.status !== "erasing") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			const ts = nowMs ?? now()
+			const nextRevision = existing.revision + 1
+			sql.exec(
+				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', revision = ?, updated_at = ? WHERE id = ?",
+				nextRevision,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				workspace: {
+					...existing,
+					status: "erased",
+					name: "",
+					description: "",
+					metadata_json: "{}",
+					revision: nextRevision,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const listWorkspaces = (options?: {
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly cursor?: string
+		readonly now_ms?: number
+	}): TenantWorkspacePage => {
+		ensureDefaultWorkspace(options?.now_ms)
+		const order = options?.order ?? "desc"
+		const limit = clampPageLimit(options?.limit)
+		const cur = parsePositionCursor(options?.cursor)
+		const clauses: Array<string> = [
+			options?.include_archived === true
+				? "status IN ('active', 'archived', 'erasing')"
+				: "status IN ('active', 'erasing')",
+		]
+		const bindings: Array<SqlBinding> = []
+		if (options?.name_contains !== undefined && options.name_contains.length > 0) {
+			clauses.push("name_search LIKE ? ESCAPE '!'")
+			bindings.push(escapeLike(normalizeSearchKey(options.name_contains)))
+		}
+		if (cur !== null) {
+			const op = order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(cur.created_at, cur.created_at, cur.id)
+		}
+		const sqlOrder = order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit + 1)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, status, name, description, metadata_json, is_default, revision, created_at, updated_at, archived_at
+			 FROM workspaces WHERE ${clauses.join(" AND ")}
+			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = rows.length > limit
+		const data = rows.slice(0, limit).map(decodeWorkspace)
+		const last = data.at(-1)
+		return {
+			data,
+			next_cursor:
+				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
+		}
+	}
+
+	// =========================================================================
+	// 2. Named API Keys (stored in directory TenantDO(ws_default))
+	// =========================================================================
+	const createNamedApiKey = (input: {
+		readonly id: string
+		readonly name: string
+		readonly hint: string
+		readonly secret_hash: string
+		readonly workspace_id: string
+		readonly now_ms?: number
+	}): TenantNamedApiKeyRecord => {
+		const ts = input.now_ms ?? now()
+		sql.exec(
+			`INSERT INTO named_api_keys (id, status, name, hint, secret_hash, workspace_id, created_at, archived_at)
+			 VALUES (?, 'active', ?, ?, ?, ?, ?, 0)
+			 ON CONFLICT(id) DO NOTHING`,
+			input.id,
+			input.name,
+			input.hint,
+			input.secret_hash,
+			input.workspace_id,
+			ts,
+		)
+		const created = getNamedApiKey(input.id)
+		if (created === null) {
+			throw new Error(`Named API key ${input.id} missing after insert`)
+		}
+		return created
+	}
+
+	const getNamedApiKey = (id: string): TenantNamedApiKeyRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at FROM named_api_keys WHERE id = ?",
+			id,
+		)
+		return row === undefined ? null : decodeNamedApiKey(row)
+	}
+
+	const getNamedApiKeyByHash = (secretHash: string): TenantNamedApiKeyRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at FROM named_api_keys WHERE secret_hash = ?",
+			secretHash,
+		)
+		return row === undefined ? null : decodeNamedApiKey(row)
+	}
+
+	const archiveNamedApiKey = (id: string, nowMs?: number): TenantNamedApiKeyRecord | null =>
+		sql.transaction(() => {
+			const existing = getNamedApiKey(id)
+			if (existing === null) {
+				return null
+			}
+			if (existing.status === "archived") {
+				return existing
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE named_api_keys SET status = 'archived', archived_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			return { ...existing, status: "archived", archived_at: ts }
+		})
+
+	const listNamedApiKeys = (options?: {
+		readonly include_archived?: boolean
+		readonly workspace_id?: string
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly cursor?: string
+	}): TenantNamedApiKeyPage => {
+		const order = options?.order ?? "desc"
+		const limit = clampPageLimit(options?.limit)
+		const cur = parsePositionCursor(options?.cursor)
+		const clauses: Array<string> = []
+		const bindings: Array<SqlBinding> = []
+		if (options?.include_archived !== true) {
+			clauses.push("status = 'active'")
+		}
+		if (options?.workspace_id !== undefined) {
+			clauses.push("workspace_id = ?")
+			bindings.push(options.workspace_id)
+		}
+		if (cur !== null) {
+			const op = order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(cur.created_at, cur.created_at, cur.id)
+		}
+		const where = clauses.length === 0 ? "" : `WHERE ${clauses.join(" AND ")}`
+		const sqlOrder = order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit + 1)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, status, name, hint, secret_hash, workspace_id, created_at, archived_at
+			 FROM named_api_keys ${where}
+			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = rows.length > limit
+		const data = rows.slice(0, limit).map(decodeNamedApiKey)
+		const last = data.at(-1)
+		return {
+			data,
+			next_cursor:
+				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
+		}
+	}
+
+	// =========================================================================
+	// 3. Tamper-Evident Audit Chain Head (co-located with audit_records)
+	// =========================================================================
+	const getAuditChainHead = (workspaceId: string): TenantAuditChainHeadRecord => {
+		const row = sqlOne(
+			sql,
+			"SELECT workspace_id, sequence, head_hash, last_record_id, updated_at FROM audit_chain_head WHERE workspace_id = ?",
+			workspaceId,
+		)
+		if (row === undefined) {
+			return {
+				workspace_id: workspaceId,
+				sequence: 0,
+				head_hash: "",
+				last_record_id: "",
+				updated_at: 0,
+			}
+		}
+		return {
+			workspace_id: rowString(row, "workspace_id"),
+			sequence: rowNumber(row, "sequence"),
+			head_hash: rowString(row, "head_hash"),
+			last_record_id: rowString(row, "last_record_id"),
+			updated_at: rowNumber(row, "updated_at"),
+		}
+	}
+
+	const appendAuditChainRecord = (
+		input: TenantAuditChainAppendInput,
+	): TenantAuditChainAppendResult =>
+		sql.transaction(() => {
+			const head = getAuditChainHead(input.workspace_id)
+			if (head.sequence !== input.expected_sequence) {
+				return { ok: false as const, actual_sequence: head.sequence }
+			}
+			const nextSequence = head.sequence + 1
+			sql.exec(
+				`INSERT INTO audit_records (
+					id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
+					previous_head_hash, content_hash, head_hash,
+					redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
+					occurred_at_ms
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				input.id,
+				input.workspace_id,
+				nextSequence,
+				input.action,
+				input.actor_id,
+				input.resource_id,
+				input.detail_json,
+				input.previous_head_hash,
+				input.content_hash,
+				input.head_hash,
+				input.redaction_target_record_id,
+				input.redaction_original_hash,
+				input.redaction_replacement_hash,
+				input.occurred_at_ms,
+			)
+			sql.exec(
+				`INSERT INTO audit_chain_head (workspace_id, sequence, head_hash, last_record_id, updated_at)
+				 VALUES (?, ?, ?, ?, ?)
+				 ON CONFLICT(workspace_id) DO UPDATE SET
+				   sequence = excluded.sequence,
+				   head_hash = excluded.head_hash,
+				   last_record_id = excluded.last_record_id,
+				   updated_at = excluded.updated_at`,
+				input.workspace_id,
+				nextSequence,
+				input.head_hash,
+				input.id,
+				input.occurred_at_ms,
+			)
+			return { ok: true as const, sequence: nextSequence, head_hash: input.head_hash }
+		})
+
+	// =========================================================================
+	// 4. Workspace Budgets (per workspace TenantDO)
+	// =========================================================================
+	const getWorkspaceBudget = (id: string): TenantWorkspaceBudgetRecord | null => {
+		const row = sqlOne(
+			sql,
+			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			 FROM workspace_budgets WHERE id = ?`,
+			id,
+		)
+		return row === undefined ? null : decodeWorkspaceBudget(row)
+	}
+
+	const createWorkspaceBudget = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly scope_kind: TenantWorkspaceBudgetScopeKind
+		readonly scope_resource_id: string
+		readonly metric: TenantWorkspaceBudgetMetric
+		readonly window_kind: TenantWorkspaceBudgetWindowKind
+		readonly soft_limit: number
+		readonly hard_limit: number
+		readonly action: TenantWorkspaceBudgetAction
+		readonly period_key: string
+		readonly now_ms?: number
+	}): TenantBudgetMutationResult =>
+		sql.transaction(() => {
+			if (getWorkspaceBudget(input.id) !== null) {
+				return { ok: false as const, error: "already_exists" as const }
+			}
+			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
+				return { ok: false as const, error: "invalid" as const }
+			}
+			const validScope =
+				input.scope_kind === "workspace"
+					? input.scope_resource_id === ""
+					: input.scope_resource_id !== ""
+			if (!validScope) {
+				return { ok: false as const, error: "invalid" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const periodOrder = computeCalendarPeriodOrder(input.period_key)
+			sql.exec(
+				`INSERT INTO workspace_budgets (
+					id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+					soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+				) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0)`,
+				input.id,
+				input.workspace_id,
+				input.name,
+				input.scope_kind,
+				input.scope_resource_id,
+				input.metric,
+				input.window_kind,
+				input.soft_limit,
+				input.hard_limit,
+				input.action,
+				input.period_key,
+				periodOrder,
+				ts,
+				ts,
+			)
+			return {
+				ok: true as const,
+				budget: {
+					id: input.id,
+					workspace_id: input.workspace_id,
+					status: "active",
+					name: input.name,
+					scope_kind: input.scope_kind,
+					scope_resource_id: input.scope_resource_id,
+					metric: input.metric,
+					window_kind: input.window_kind,
+					soft_limit: input.soft_limit,
+					hard_limit: input.hard_limit,
+					action: input.action,
+					period_key: input.period_key,
+					period_order: periodOrder,
+					spent_units: 0,
+					created_at: ts,
+					updated_at: ts,
+					archived_at: 0,
+				},
+			}
+		})
+
+	const updateWorkspaceBudget = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly soft_limit: number
+		readonly hard_limit: number
+		readonly action: TenantWorkspaceBudgetAction
+		readonly now_ms?: number
+	}): TenantBudgetMutationResult =>
+		sql.transaction(() => {
+			const existing = getWorkspaceBudget(input.id)
+			if (existing === null || existing.workspace_id !== input.workspace_id) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: false as const, error: "archived" as const }
+			}
+			if (input.hard_limit < 1 || input.soft_limit < 0 || input.soft_limit > input.hard_limit) {
+				return { ok: false as const, error: "invalid" as const }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE workspace_budgets SET name = ?, soft_limit = ?, hard_limit = ?, action = ?, updated_at = ? WHERE id = ?",
+				input.name,
+				input.soft_limit,
+				input.hard_limit,
+				input.action,
+				ts,
+				input.id,
+			)
+			return {
+				ok: true as const,
+				budget: {
+					...existing,
+					name: input.name,
+					soft_limit: input.soft_limit,
+					hard_limit: input.hard_limit,
+					action: input.action,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const pauseWorkspaceBudget = (
+		id: string,
+		workspaceId: string,
+		nowMs?: number,
+	): TenantBudgetMutationResult =>
+		sql.transaction(() => {
+			const existing = getWorkspaceBudget(id)
+			if (existing === null || existing.workspace_id !== workspaceId) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: false as const, error: "archived" as const }
+			}
+			if (existing.status === "paused") {
+				return { ok: true as const, budget: existing }
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE workspace_budgets SET status = 'paused', updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			return { ok: true as const, budget: { ...existing, status: "paused", updated_at: ts } }
+		})
+
+	const resumeWorkspaceBudget = (
+		id: string,
+		workspaceId: string,
+		nowMs?: number,
+	): TenantBudgetMutationResult =>
+		sql.transaction(() => {
+			const existing = getWorkspaceBudget(id)
+			if (existing === null || existing.workspace_id !== workspaceId) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: false as const, error: "archived" as const }
+			}
+			if (existing.status === "active") {
+				return { ok: true as const, budget: existing }
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE workspace_budgets SET status = 'active', updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			return { ok: true as const, budget: { ...existing, status: "active", updated_at: ts } }
+		})
+
+	const archiveWorkspaceBudget = (
+		id: string,
+		workspaceId: string,
+		nowMs?: number,
+	): TenantBudgetMutationResult =>
+		sql.transaction(() => {
+			const existing = getWorkspaceBudget(id)
+			if (existing === null || existing.workspace_id !== workspaceId) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { ok: true as const, budget: existing }
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE workspace_budgets SET status = 'archived', updated_at = ?, archived_at = ? WHERE id = ?",
+				ts,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				budget: { ...existing, status: "archived", updated_at: ts, archived_at: ts },
+			}
+		})
+
+	const listWorkspaceBudgets = (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly cursor?: string
+	}): TenantWorkspaceBudgetPage => {
+		const order = options.order ?? "desc"
+		const limit = clampPageLimit(options.limit)
+		const cur = parsePositionCursor(options.cursor)
+		const clauses: Array<string> = ["workspace_id = ?"]
+		const bindings: Array<SqlBinding> = [options.workspace_id]
+		if (options.include_archived !== true) {
+			clauses.push("status IN ('active', 'paused')")
+		}
+		if (cur !== null) {
+			const op = order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(cur.created_at, cur.created_at, cur.id)
+		}
+		const sqlOrder = order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit + 1)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			 FROM workspace_budgets WHERE ${clauses.join(" AND ")}
+			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = rows.length > limit
+		const data = rows.slice(0, limit).map(decodeWorkspaceBudget)
+		const last = data.at(-1)
+		return {
+			data,
+			next_cursor:
+				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
+		}
+	}
+
+	const getMatchingActiveBudgetIds = (input: {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly session_id: string
+		readonly max_count?: number
+	}): ReadonlyArray<string> => {
+		const maxCount = clampPageLimit(input.max_count, 100, 200)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, scope_kind, scope_resource_id FROM workspace_budgets
+			 WHERE workspace_id = ? AND status = 'active'
+			 ORDER BY created_at ASC, id ASC LIMIT ?`,
+			input.workspace_id,
+			maxCount,
+		)
+		const targets: Array<string> = []
+		for (const row of rows) {
+			const scopeKind = rowString(row, "scope_kind")
+			const scopeResourceId = rowString(row, "scope_resource_id")
+			if (
+				scopeKind === "workspace" ||
+				(scopeKind === "agent" && scopeResourceId === input.agent_id) ||
+				(scopeKind === "session" && scopeResourceId === input.session_id)
+			) {
+				targets.push(rowString(row, "id"))
+			}
+		}
+		return targets
+	}
+
+	const recordWorkspaceBudgetSpend = (input: {
+		readonly budget_id: string
+		readonly workspace_id: string
+		readonly request_id: string
+		readonly period_key: string
+		readonly period_order?: number
+		readonly delta_units: number
+		readonly now_ms?: number
+	}): boolean => {
+		if (input.delta_units <= 0) {
+			return false
+		}
+		return sql.transaction(() => {
+			const existing = getWorkspaceBudget(input.budget_id)
+			if (
+				existing === null ||
+				existing.workspace_id !== input.workspace_id ||
+				(existing.status !== "active" && existing.status !== "paused")
+			) {
+				return false
+			}
+			const already = sqlOne(
+				sql,
+				"SELECT 1 AS seen FROM budget_spend_dedup WHERE budget_id = ? AND request_id = ?",
+				input.budget_id,
+				input.request_id,
+			)
+			if (already !== undefined) {
+				return false
+			}
+			const incomingOrder = input.period_order ?? computeCalendarPeriodOrder(input.period_key)
+			const currentOrder =
+				existing.period_order > 0
+					? existing.period_order
+					: computeCalendarPeriodOrder(existing.period_key)
+			if (
+				existing.window_kind !== "lifetime" &&
+				incomingOrder > 0 &&
+				incomingOrder < currentOrder
+			) {
+				return false
+			}
+			const ts = input.now_ms ?? now()
+			const resetPeriod =
+				existing.window_kind !== "lifetime" && input.period_key !== existing.period_key
+			const nextPeriodKey = resetPeriod ? input.period_key : existing.period_key
+			const nextPeriodOrder = incomingOrder > 0 ? incomingOrder : currentOrder
+			const nextSpent = resetPeriod ? input.delta_units : existing.spent_units + input.delta_units
+			sql.exec(
+				"INSERT INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES (?, ?, ?)",
+				input.budget_id,
+				input.request_id,
+				ts,
+			)
+			sql.exec(
+				"UPDATE workspace_budgets SET period_key = ?, period_order = ?, spent_units = ?, updated_at = ? WHERE id = ?",
+				nextPeriodKey,
+				nextPeriodOrder,
+				nextSpent,
+				ts,
+				input.budget_id,
+			)
+			return true
+		})
+	}
+
+	const checkWorkspaceBudgetsThreshold = (
+		input: {
+			readonly workspace_id: string
+			readonly agent_id: string
+			readonly session_id: string
+			readonly now_ms?: number
+		},
+		mode: "block" | "runaway",
+	): boolean => {
+		const ts = input.now_ms ?? now()
+		const rows = sqlAll(
+			sql,
+			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+			 FROM workspace_budgets
+			 WHERE workspace_id = ? AND status = 'active' AND action = 'block'
+			 ORDER BY created_at ASC, id ASC LIMIT 100`,
+			input.workspace_id,
+		)
+		for (const row of rows) {
+			const budget = decodeWorkspaceBudget(row)
+			const applies =
+				budget.scope_kind === "workspace" ||
+				(budget.scope_kind === "agent" && budget.scope_resource_id === input.agent_id) ||
+				(budget.scope_kind === "session" && budget.scope_resource_id === input.session_id)
+			if (!applies) {
+				continue
+			}
+			const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
+			const effectiveSpent =
+				budget.window_kind === "lifetime" || budget.period_key === currentPeriod
+					? budget.spent_units
+					: 0
+			const hit =
+				mode === "runaway"
+					? shouldAbortRunaway(effectiveSpent, budget.hard_limit)
+					: effectiveSpent >= budget.hard_limit
+			if (hit) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// =========================================================================
+	// 5. Erasure Jobs (per workspace TenantDO)
+	// =========================================================================
+	const getErasureJob = (id: string): TenantErasureJobRecord | null => {
+		const row = sqlOne(
+			sql,
+			`SELECT id, workspace_id, scope_kind, target_session_id, status, objects_purged, storage_purged, index_purged,
+			        blocked_reason, attempts, created_at, updated_at, completed_at
+			 FROM erasure_jobs_v2 WHERE id = ?`,
+			id,
+		)
+		return row === undefined ? null : decodeErasureJob(row)
+	}
+
+	const openErasureJob = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly scope_kind: TenantErasureScopeKind
+		readonly target_session_id: string
+		readonly now_ms?: number
+	}): TenantErasureMutationResult =>
+		sql.transaction(() => {
+			if (getErasureJob(input.id) !== null) {
+				return { ok: false as const, error: "already_exists" as const }
+			}
+			const validScope =
+				input.scope_kind === "session"
+					? input.target_session_id !== ""
+					: input.target_session_id === ""
+			if (!validScope) {
+				return { ok: false as const, error: "invalid" as const }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				`INSERT INTO erasure_jobs_v2 (
+					id, workspace_id, scope_kind, target_session_id, status,
+					objects_purged, storage_purged, index_purged, blocked_reason, attempts, created_at, updated_at, completed_at
+				) VALUES (?, ?, ?, ?, 'pending', 0, 0, 0, '', 1, ?, ?, 0)`,
+				input.id,
+				input.workspace_id,
+				input.scope_kind,
+				input.target_session_id,
+				ts,
+				ts,
+			)
+			return {
+				ok: true as const,
+				job: {
+					id: input.id,
+					workspace_id: input.workspace_id,
+					scope_kind: input.scope_kind,
+					target_session_id: input.target_session_id,
+					status: "pending",
+					objects_purged: 0,
+					storage_purged: 0,
+					index_purged: 0,
+					blocked_reason: "",
+					attempts: 1,
+					created_at: ts,
+					updated_at: ts,
+					completed_at: 0,
+				},
+			}
+		})
+
+	const advanceErasureJobStage = (input: {
+		readonly id: string
+		readonly stage: TenantErasureStage
+		readonly objects_purged: number
+		readonly storage_purged: number
+		readonly index_purged: number
+		readonly now_ms?: number
+	}): TenantErasureMutationResult =>
+		sql.transaction(() => {
+			const existing = getErasureJob(input.id)
+			if (existing === null) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "completed") {
+				return { ok: false as const, error: "completed" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const objectsPurged = Math.max(existing.objects_purged, input.objects_purged)
+			const storagePurged = Math.max(existing.storage_purged, input.storage_purged)
+			const indexPurged = Math.max(existing.index_purged, input.index_purged)
+			sql.exec(
+				`UPDATE erasure_jobs_v2
+				 SET status = ?, objects_purged = ?, storage_purged = ?, index_purged = ?, blocked_reason = '', updated_at = ?
+				 WHERE id = ?`,
+				input.stage,
+				objectsPurged,
+				storagePurged,
+				indexPurged,
+				ts,
+				input.id,
+			)
+			return {
+				ok: true as const,
+				job: {
+					...existing,
+					status: input.stage,
+					objects_purged: objectsPurged,
+					storage_purged: storagePurged,
+					index_purged: indexPurged,
+					blocked_reason: "",
+					updated_at: ts,
+				},
+			}
+		})
+
+	const markErasureJobBlocked = (input: {
+		readonly id: string
+		readonly reason: string
+		readonly now_ms?: number
+	}): TenantErasureMutationResult =>
+		sql.transaction(() => {
+			const existing = getErasureJob(input.id)
+			if (existing === null) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "completed") {
+				return { ok: false as const, error: "completed" as const }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE erasure_jobs_v2 SET status = 'blocked', blocked_reason = ?, updated_at = ? WHERE id = ?",
+				input.reason,
+				ts,
+				input.id,
+			)
+			return {
+				ok: true as const,
+				job: { ...existing, status: "blocked", blocked_reason: input.reason, updated_at: ts },
+			}
+		})
+
+	const retryErasureJob = (
+		id: string,
+		workspaceId: string,
+		nowMs?: number,
+	): TenantErasureMutationResult =>
+		sql.transaction(() => {
+			const existing = getErasureJob(id)
+			if (existing === null || existing.workspace_id !== workspaceId) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status !== "blocked") {
+				return { ok: false as const, error: "not_retryable" as const }
+			}
+			const ts = nowMs ?? now()
+			const attempts = existing.attempts + 1
+			sql.exec(
+				"UPDATE erasure_jobs_v2 SET status = 'pending', blocked_reason = '', attempts = ?, updated_at = ? WHERE id = ?",
+				attempts,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				job: { ...existing, status: "pending", blocked_reason: "", attempts, updated_at: ts },
+			}
+		})
+
+	const completeErasureJob = (input: {
+		readonly id: string
+		readonly objects_purged: number
+		readonly storage_purged: number
+		readonly index_purged: number
+		readonly now_ms?: number
+	}): TenantErasureMutationResult =>
+		sql.transaction(() => {
+			const existing = getErasureJob(input.id)
+			if (existing === null) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "completed") {
+				return { ok: true as const, job: existing }
+			}
+			const ts = input.now_ms ?? now()
+			const objectsPurged = Math.max(existing.objects_purged, input.objects_purged)
+			const storagePurged = Math.max(existing.storage_purged, input.storage_purged)
+			const indexPurged = Math.max(existing.index_purged, input.index_purged)
+			sql.exec(
+				`UPDATE erasure_jobs_v2
+				 SET status = 'completed', objects_purged = ?, storage_purged = ?, index_purged = ?, blocked_reason = '', updated_at = ?, completed_at = ?
+				 WHERE id = ?`,
+				objectsPurged,
+				storagePurged,
+				indexPurged,
+				ts,
+				ts,
+				input.id,
+			)
+			return {
+				ok: true as const,
+				job: {
+					...existing,
+					status: "completed",
+					objects_purged: objectsPurged,
+					storage_purged: storagePurged,
+					index_purged: indexPurged,
+					blocked_reason: "",
+					updated_at: ts,
+					completed_at: ts,
+				},
+			}
+		})
+
+	const listErasureJobs = (options: {
+		readonly workspace_id: string
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly cursor?: string
+	}): TenantErasureJobPage => {
+		const order = options.order ?? "desc"
+		const limit = clampPageLimit(options.limit)
+		const cur = parsePositionCursor(options.cursor)
+		const clauses: Array<string> = ["workspace_id = ?"]
+		const bindings: Array<SqlBinding> = [options.workspace_id]
+		if (cur !== null) {
+			const op = order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(cur.created_at, cur.created_at, cur.id)
+		}
+		const sqlOrder = order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit + 1)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, workspace_id, scope_kind, target_session_id, status, objects_purged, storage_purged, index_purged,
+			        blocked_reason, attempts, created_at, updated_at, completed_at
+			 FROM erasure_jobs_v2 WHERE ${clauses.join(" AND ")}
+			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = rows.length > limit
+		const data = rows.slice(0, limit).map(decodeErasureJob)
+		const last = data.at(-1)
+		return {
+			data,
+			next_cursor:
+				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
+		}
+	}
+
+	// =========================================================================
+	// 6. Webhooks + Atomic Subscription History + Directory
+	// =========================================================================
+	const recordSubscriptionHistory = (
+		webhookId: string,
+		definitionRevision: number,
+		occurredAt: number,
+		active: boolean,
+		eventTypes: string,
+	) => {
+		sql.exec(
+			"INSERT INTO webhook_subscription_history (webhook_id, definition_revision, occurred_at, active, event_types) VALUES (?, ?, ?, ?, ?)",
+			webhookId,
+			definitionRevision,
+			occurredAt,
+			active ? 1 : 0,
+			eventTypes,
+		)
+	}
+
+	const getWebhookEndpointRaw = (id: string): TenantWebhookEndpointRecord | null => {
+		const row = sqlOne(
+			sql,
+			`SELECT id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
+			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
+			 FROM webhook_endpoints WHERE id = ?`,
+			id,
+		)
+		return row === undefined ? null : decodeWebhookEndpoint(row)
+	}
+
+	const applyLazySecretExpiry = (
+		record: TenantWebhookEndpointRecord,
+		ts: number,
+	): TenantWebhookEndpointRecord => {
+		if (
+			record.status !== "deleted" &&
+			record.previous_secret_revision !== 0 &&
+			record.previous_secret_expires_at > 0 &&
+			record.previous_secret_expires_at <= ts
+		) {
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET previous_secret_revision = 0, previous_secret_salt = '', previous_secret_expires_at = 0, updated_at = ?
+				 WHERE id = ?`,
+				ts,
+				record.id,
+			)
+			return {
+				...record,
+				previous_secret_revision: 0,
+				previous_secret_salt: "",
+				previous_secret_expires_at: 0,
+				updated_at: ts,
+			}
+		}
+		return record
+	}
+
+	const registerWebhookDirectory = (webhookId: string, workspaceId: string): void => {
+		sql.exec(
+			"INSERT INTO webhook_directory (webhook_id, workspace_id) VALUES (?, ?) ON CONFLICT(webhook_id) DO UPDATE SET workspace_id = excluded.workspace_id",
+			webhookId,
+			workspaceId,
+		)
+	}
+
+	const lookupWebhookWorkspace = (webhookId: string): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT workspace_id FROM webhook_directory WHERE webhook_id = ?",
+			webhookId,
+		)
+		return row === undefined ? null : rowString(row, "workspace_id")
+	}
+
+	const getWebhookEndpoint = (id: string, nowMs?: number): TenantWebhookEndpointRecord | null => {
+		const raw = getWebhookEndpointRaw(id)
+		if (raw === null) {
+			return null
+		}
+		return applyLazySecretExpiry(raw, nowMs ?? now())
+	}
+
+	const createWebhookEndpoint = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly url: string
+		readonly description: string
+		readonly event_types: string
+		readonly secret_salt: string
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
+		readonly now_ms?: number
+	}): TenantWebhookCreateResult => {
+		const ts = input.now_ms ?? now()
+		return sql.transaction(() => {
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				const existingClaim = sqlOne(
+					sql,
+					"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = 'webhook.create' AND key_hash = ?",
+					input.idempotency_key_hash,
+				)
+				if (existingClaim !== undefined) {
+					if (rowString(existingClaim, "fingerprint") !== input.fingerprint) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					const found = getWebhookEndpoint(rowString(existingClaim, "resource_id"), ts)
+					if (found === null) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					return { ok: true as const, webhook: found, created: false }
+				}
+			}
+			if (getWebhookEndpointRaw(input.id) !== null) {
+				return { ok: false as const, error: "already_exists" as const }
+			}
+			if (!input.url.startsWith("https://")) {
+				return { ok: false as const, error: "invalid_url" as const }
+			}
+			sql.exec(
+				`INSERT INTO webhook_endpoints (
+					id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+					secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
+					failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
+				) VALUES (?, ?, 'active', ?, ?, ?, 1, 1, ?, 0, '', 0, 0, 0, 0, ?, ?)`,
+				input.id,
+				input.workspace_id,
+				input.url,
+				input.description,
+				input.event_types,
+				input.secret_salt,
+				ts,
+				ts,
+			)
+			recordSubscriptionHistory(input.id, 1, ts, true, input.event_types)
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('webhook.create', ?, ?, ?, '{}', ?)",
+					input.idempotency_key_hash,
+					input.fingerprint,
+					input.id,
+					ts,
+				)
+			}
+			return {
+				ok: true as const,
+				created: true,
+				webhook: {
+					id: input.id,
+					workspace_id: input.workspace_id,
+					status: "active",
+					url: input.url,
+					description: input.description,
+					event_types: input.event_types,
+					definition_revision: 1,
+					secret_revision: 1,
+					secret_salt: input.secret_salt,
+					previous_secret_revision: 0,
+					previous_secret_salt: "",
+					previous_secret_expires_at: 0,
+					failure_window_started_at: 0,
+					last_failure_at: 0,
+					consecutive_failures: 0,
+					created_at: ts,
+					updated_at: ts,
+				},
+			}
+		})
+	}
+
+	const updateWebhookEndpoint = (input: {
+		readonly id: string
+		readonly workspace_id?: string
+		readonly url: string | null
+		readonly description: string | null
+		readonly event_types: string | null
+		readonly reactivate: boolean
+		readonly now_ms?: number
+	}): TenantWebhookMutationResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getWebhookEndpoint(input.id, ts)
+			if (
+				existing === null ||
+				(input.workspace_id !== undefined && existing.workspace_id !== input.workspace_id)
+			) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "deleted") {
+				return { ok: false as const, error: "deleted" as const }
+			}
+			if (input.url !== null && !input.url.startsWith("https://")) {
+				return { ok: false as const, error: "invalid_url" as const }
+			}
+			const nextUrl = input.url ?? existing.url
+			const nextDescription = input.description ?? existing.description
+			const nextEventTypes = input.event_types ?? existing.event_types
+			const reactivated = input.reactivate && existing.status !== "active"
+			if (
+				nextUrl === existing.url &&
+				nextDescription === existing.description &&
+				nextEventTypes === existing.event_types &&
+				!reactivated
+			) {
+				return { ok: true as const, webhook: existing }
+			}
+			const nextStatus: TenantWebhookStatus = reactivated ? "active" : existing.status
+			const nextDefRev = existing.definition_revision + 1
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET url = ?, description = ?, event_types = ?, status = ?, definition_revision = ?,
+				     failure_window_started_at = 0, last_failure_at = 0, consecutive_failures = 0, updated_at = ?
+				 WHERE id = ?`,
+				nextUrl,
+				nextDescription,
+				nextEventTypes,
+				nextStatus,
+				nextDefRev,
+				ts,
+				input.id,
+			)
+			recordSubscriptionHistory(input.id, nextDefRev, ts, nextStatus === "active", nextEventTypes)
+			return {
+				ok: true as const,
+				webhook: {
+					...existing,
+					url: nextUrl,
+					description: nextDescription,
+					event_types: nextEventTypes,
+					status: nextStatus,
+					definition_revision: nextDefRev,
+					failure_window_started_at: 0,
+					last_failure_at: 0,
+					consecutive_failures: 0,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const pauseWebhookEndpoint = (
+		id: string,
+		workspaceId?: string,
+		nowMs?: number,
+	): TenantWebhookMutationResult =>
+		sql.transaction(() => {
+			const ts = nowMs ?? now()
+			const existing = getWebhookEndpoint(id, ts)
+			if (
+				existing === null ||
+				(workspaceId !== undefined && existing.workspace_id !== workspaceId)
+			) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "deleted") {
+				return { ok: false as const, error: "deleted" as const }
+			}
+			if (existing.status === "paused") {
+				return { ok: true as const, webhook: existing }
+			}
+			sql.exec(
+				"UPDATE webhook_endpoints SET status = 'paused', updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			recordSubscriptionHistory(id, existing.definition_revision, ts, false, existing.event_types)
+			return { ok: true as const, webhook: { ...existing, status: "paused", updated_at: ts } }
+		})
+
+	const resumeWebhookEndpoint = (
+		id: string,
+		workspaceId?: string,
+		nowMs?: number,
+	): TenantWebhookMutationResult =>
+		sql.transaction(() => {
+			const ts = nowMs ?? now()
+			const existing = getWebhookEndpoint(id, ts)
+			if (
+				existing === null ||
+				(workspaceId !== undefined && existing.workspace_id !== workspaceId)
+			) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "deleted") {
+				return { ok: false as const, error: "deleted" as const }
+			}
+			if (existing.status === "active") {
+				return { ok: true as const, webhook: existing }
+			}
+			const nextDefRev = existing.definition_revision + 1
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET status = 'active', definition_revision = ?,
+				     failure_window_started_at = 0, last_failure_at = 0, consecutive_failures = 0, updated_at = ?
+				 WHERE id = ?`,
+				nextDefRev,
+				ts,
+				id,
+			)
+			recordSubscriptionHistory(id, nextDefRev, ts, true, existing.event_types)
+			return {
+				ok: true as const,
+				webhook: {
+					...existing,
+					status: "active",
+					definition_revision: nextDefRev,
+					failure_window_started_at: 0,
+					last_failure_at: 0,
+					consecutive_failures: 0,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const rotateWebhookSecret = (input: {
+		readonly id: string
+		readonly workspace_id?: string
+		readonly next_secret_salt: string
+		readonly rotated_at: number
+		readonly idempotency_key_hash?: string
+		readonly fingerprint?: string
+	}): TenantWebhookRotateResult =>
+		sql.transaction(() => {
+			const existing = getWebhookEndpoint(input.id, input.rotated_at)
+			if (
+				existing === null ||
+				(input.workspace_id !== undefined && existing.workspace_id !== input.workspace_id)
+			) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "deleted") {
+				return { ok: false as const, error: "deleted" as const }
+			}
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				const existingClaim = sqlOne(
+					sql,
+					"SELECT fingerprint, result_json FROM idempotency_keys WHERE scope = 'webhook.rotate' AND key_hash = ?",
+					input.idempotency_key_hash,
+				)
+				if (existingClaim !== undefined) {
+					if (rowString(existingClaim, "fingerprint") !== input.fingerprint) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					const saved = parseSavedRotation(rowString(existingClaim, "result_json"))
+					if (saved === null) {
+						return { ok: false as const, error: "idempotency_reused" as const }
+					}
+					return {
+						ok: true as const,
+						webhook: existing,
+						rotated_revision: saved.rotated_revision,
+						rotated_salt: saved.rotated_salt,
+						rotated_previous_expires_at: saved.rotated_previous_expires_at,
+					}
+				}
+			}
+			if (
+				existing.previous_secret_revision !== 0 &&
+				existing.previous_secret_expires_at > input.rotated_at
+			) {
+				return {
+					ok: false as const,
+					error: "rotation_in_progress" as const,
+					previous_secret_expires_at: existing.previous_secret_expires_at,
+				}
+			}
+			const nextRev = existing.secret_revision + 1
+			const expiresAt = input.rotated_at + WEBHOOK_SECRET_ROTATION_GRACE_MS
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET secret_revision = ?, secret_salt = ?,
+				     previous_secret_revision = ?, previous_secret_salt = ?, previous_secret_expires_at = ?,
+				     updated_at = ?
+				 WHERE id = ?`,
+				nextRev,
+				input.next_secret_salt,
+				existing.secret_revision,
+				existing.secret_salt,
+				expiresAt,
+				input.rotated_at,
+				input.id,
+			)
+			if (input.idempotency_key_hash !== undefined && input.fingerprint !== undefined) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('webhook.rotate', ?, ?, ?, ?, ?)",
+					input.idempotency_key_hash,
+					input.fingerprint,
+					input.id,
+					JSON.stringify({
+						rotated_revision: nextRev,
+						rotated_salt: input.next_secret_salt,
+						rotated_previous_expires_at: expiresAt,
+					}),
+					input.rotated_at,
+				)
+			}
+			const updated: TenantWebhookEndpointRecord = {
+				...existing,
+				secret_revision: nextRev,
+				secret_salt: input.next_secret_salt,
+				previous_secret_revision: existing.secret_revision,
+				previous_secret_salt: existing.secret_salt,
+				previous_secret_expires_at: expiresAt,
+				updated_at: input.rotated_at,
+			}
+			return {
+				ok: true as const,
+				webhook: updated,
+				rotated_revision: nextRev,
+				rotated_salt: input.next_secret_salt,
+				rotated_previous_expires_at: expiresAt,
+			}
+		})
+
+	const expirePreviousWebhookSecret = (
+		id: string,
+		forRevision: number,
+		nowMs?: number,
+	): TenantWebhookEndpointRecord | null =>
+		sql.transaction(() => {
+			const existing = getWebhookEndpointRaw(id)
+			if (
+				existing === null ||
+				existing.status === "deleted" ||
+				existing.previous_secret_revision === 0 ||
+				existing.secret_revision !== forRevision
+			) {
+				return existing
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET previous_secret_revision = 0, previous_secret_salt = '', previous_secret_expires_at = 0, updated_at = ?
+				 WHERE id = ?`,
+				ts,
+				id,
+			)
+			return {
+				...existing,
+				previous_secret_revision: 0,
+				previous_secret_salt: "",
+				previous_secret_expires_at: 0,
+				updated_at: ts,
+			}
+		})
+
+	const recordWebhookOutcome = (input: {
+		readonly id: string
+		readonly outcome_id: string
+		readonly definition_revision: number
+		readonly outcome: TenantWebhookOutcomeKind
+		readonly observed_at: number
+		readonly now_ms?: number
+	}): TenantWebhookEndpointRecord | null =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getWebhookEndpoint(input.id, ts)
+			if (existing === null) {
+				return null
+			}
+			const already = sqlOne(
+				sql,
+				"SELECT 1 AS seen FROM webhook_outcome_dedup WHERE webhook_id = ? AND outcome_id = ?",
+				input.id,
+				input.outcome_id,
+			)
+			if (already !== undefined) {
+				return existing
+			}
+			sql.exec(
+				"INSERT INTO webhook_outcome_dedup (webhook_id, outcome_id, recorded_at) VALUES (?, ?, ?)",
+				input.id,
+				input.outcome_id,
+				ts,
+			)
+			if (
+				existing.status !== "active" ||
+				input.definition_revision !== existing.definition_revision
+			) {
+				return existing
+			}
+			if (input.outcome === "redirect") {
+				const existingStart =
+					existing.failure_window_started_at === 0
+						? input.observed_at
+						: existing.failure_window_started_at
+				const effectiveStart = Math.min(input.observed_at, existingStart)
+				const latest =
+					existing.failure_window_started_at === 0
+						? input.observed_at
+						: Math.max(input.observed_at, existing.last_failure_at)
+				const nextLastFailure = Math.max(latest, effectiveStart)
+				const nextConsecutive = existing.consecutive_failures + 1
+				sql.exec(
+					`UPDATE webhook_endpoints
+					 SET status = 'disabled_redirect', failure_window_started_at = ?, last_failure_at = ?, consecutive_failures = ?, updated_at = ?
+					 WHERE id = ?`,
+					effectiveStart,
+					nextLastFailure,
+					nextConsecutive,
+					ts,
+					input.id,
+				)
+				recordSubscriptionHistory(
+					input.id,
+					existing.definition_revision,
+					ts,
+					false,
+					existing.event_types,
+				)
+				return {
+					...existing,
+					status: "disabled_redirect",
+					failure_window_started_at: effectiveStart,
+					last_failure_at: nextLastFailure,
+					consecutive_failures: nextConsecutive,
+					updated_at: ts,
+				}
+			}
+			if (input.outcome === "delivered") {
+				if (
+					existing.failure_window_started_at === 0 ||
+					input.observed_at < existing.failure_window_started_at
+				) {
+					return existing
+				}
+				if (input.observed_at < existing.last_failure_at) {
+					sql.exec(
+						`UPDATE webhook_endpoints
+						 SET failure_window_started_at = ?, last_failure_at = ?, consecutive_failures = 1, updated_at = ?
+						 WHERE id = ?`,
+						existing.last_failure_at,
+						existing.last_failure_at,
+						ts,
+						input.id,
+					)
+					return {
+						...existing,
+						failure_window_started_at: existing.last_failure_at,
+						last_failure_at: existing.last_failure_at,
+						consecutive_failures: 1,
+						updated_at: ts,
+					}
+				}
+				sql.exec(
+					`UPDATE webhook_endpoints
+					 SET failure_window_started_at = 0, last_failure_at = 0, consecutive_failures = 0, updated_at = ?
+					 WHERE id = ?`,
+					ts,
+					input.id,
+				)
+				return {
+					...existing,
+					failure_window_started_at: 0,
+					last_failure_at: 0,
+					consecutive_failures: 0,
+					updated_at: ts,
+				}
+			}
+			const existingStart =
+				existing.failure_window_started_at === 0
+					? input.observed_at
+					: existing.failure_window_started_at
+			const effectiveStart = Math.min(input.observed_at, existingStart)
+			const latest =
+				existing.failure_window_started_at === 0
+					? input.observed_at
+					: Math.max(input.observed_at, existing.last_failure_at)
+			const nextLastFailure = Math.max(latest, effectiveStart)
+			const nextConsecutive = existing.consecutive_failures + 1
+			if (nextLastFailure - effectiveStart >= SUSTAINED_FAILURE_DISABLE_WINDOW_MS) {
+				sql.exec(
+					`UPDATE webhook_endpoints
+					 SET status = 'disabled_sustained_failure', failure_window_started_at = ?, last_failure_at = ?, consecutive_failures = ?, updated_at = ?
+					 WHERE id = ?`,
+					effectiveStart,
+					nextLastFailure,
+					nextConsecutive,
+					ts,
+					input.id,
+				)
+				recordSubscriptionHistory(
+					input.id,
+					existing.definition_revision,
+					ts,
+					false,
+					existing.event_types,
+				)
+				return {
+					...existing,
+					status: "disabled_sustained_failure",
+					failure_window_started_at: effectiveStart,
+					last_failure_at: nextLastFailure,
+					consecutive_failures: nextConsecutive,
+					updated_at: ts,
+				}
+			}
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET failure_window_started_at = ?, last_failure_at = ?, consecutive_failures = ?, updated_at = ?
+				 WHERE id = ?`,
+				effectiveStart,
+				nextLastFailure,
+				nextConsecutive,
+				ts,
+				input.id,
+			)
+			return {
+				...existing,
+				failure_window_started_at: effectiveStart,
+				last_failure_at: nextLastFailure,
+				consecutive_failures: nextConsecutive,
+				updated_at: ts,
+			}
+		})
+
+	const deleteWebhookEndpoint = (
+		id: string,
+		workspaceId?: string,
+		nowMs?: number,
+	): TenantWebhookMutationResult =>
+		sql.transaction(() => {
+			const ts = nowMs ?? now()
+			const existing = getWebhookEndpointRaw(id)
+			if (
+				existing === null ||
+				(workspaceId !== undefined && existing.workspace_id !== workspaceId)
+			) {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "deleted") {
+				return { ok: true as const, webhook: existing }
+			}
+			sql.exec(
+				`UPDATE webhook_endpoints
+				 SET status = 'deleted', secret_salt = '', previous_secret_revision = 0,
+				     previous_secret_salt = '', previous_secret_expires_at = 0, updated_at = ?
+				 WHERE id = ?`,
+				ts,
+				id,
+			)
+			recordSubscriptionHistory(id, existing.definition_revision, ts, false, existing.event_types)
+			return {
+				ok: true as const,
+				webhook: {
+					...existing,
+					status: "deleted",
+					secret_salt: "",
+					previous_secret_revision: 0,
+					previous_secret_salt: "",
+					previous_secret_expires_at: 0,
+					updated_at: ts,
+				},
+			}
+		})
+
+	const listWebhookEndpoints = (options: {
+		readonly workspace_id: string
+		readonly id?: string
+		readonly order?: "asc" | "desc"
+		readonly limit?: number
+		readonly cursor?: string
+		readonly now_ms?: number
+	}): TenantWebhookPage => {
+		const ts = options.now_ms ?? now()
+		if (options.id !== undefined) {
+			const found = getWebhookEndpoint(options.id, ts)
+			if (
+				found === null ||
+				found.status === "deleted" ||
+				found.workspace_id !== options.workspace_id
+			) {
+				return { data: [], next_cursor: null }
+			}
+			return { data: [found], next_cursor: null }
+		}
+		const order = options.order ?? "desc"
+		const limit = clampPageLimit(options.limit)
+		const cur = parsePositionCursor(options.cursor)
+		const clauses: Array<string> = ["workspace_id = ?", "status <> 'deleted'"]
+		const bindings: Array<SqlBinding> = [options.workspace_id]
+		if (cur !== null) {
+			const op = order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(cur.created_at, cur.created_at, cur.id)
+		}
+		const sqlOrder = order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit + 1)
+		const rows = sqlAll(
+			sql,
+			`SELECT id, workspace_id, status, url, description, event_types, definition_revision, secret_revision,
+			        secret_salt, previous_secret_revision, previous_secret_salt, previous_secret_expires_at,
+			        failure_window_started_at, last_failure_at, consecutive_failures, created_at, updated_at
+			 FROM webhook_endpoints WHERE ${clauses.join(" AND ")}
+			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = rows.length > limit
+		const data = rows
+			.slice(0, limit)
+			.map((row) => applyLazySecretExpiry(decodeWebhookEndpoint(row), ts))
+		const last = data.at(-1)
+		return {
+			data,
+			next_cursor:
+				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
+		}
+	}
+
+	const getWebhookSubscriptionAt = (
+		webhookId: string,
+		occurredAt: number,
+	): TenantWebhookSubscriptionEntry | null => {
+		const row = sqlOne(
+			sql,
+			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types
+			 FROM webhook_subscription_history
+			 WHERE webhook_id = ? AND occurred_at <= ?
+			 ORDER BY occurred_at DESC, seq DESC LIMIT 1`,
+			webhookId,
+			occurredAt,
+		)
+		return row === undefined ? null : decodeWebhookSubscriptionEntry(row)
+	}
+
+	const listWebhookSubscriptionHistory = (
+		webhookId: string,
+	): ReadonlyArray<TenantWebhookSubscriptionEntry> =>
+		sqlAll(
+			sql,
+			`SELECT seq, webhook_id, definition_revision, occurred_at, active, event_types
+			 FROM webhook_subscription_history
+			 WHERE webhook_id = ?
+			 ORDER BY seq ASC`,
+			webhookId,
+		).map(decodeWebhookSubscriptionEntry)
+
+	return {
+		getWorkspace,
+		ensureDefaultWorkspace,
+		createWorkspace,
+		updateWorkspace,
+		archiveWorkspace,
+		restoreWorkspace,
+		beginWorkspaceErasure,
+		completeWorkspaceErasure,
+		listWorkspaces,
+		createNamedApiKey,
+		getNamedApiKey,
+		getNamedApiKeyByHash,
+		archiveNamedApiKey,
+		listNamedApiKeys,
+		getAuditChainHead,
+		appendAuditChainRecord,
+		getWorkspaceBudget,
+		createWorkspaceBudget,
+		updateWorkspaceBudget,
+		pauseWorkspaceBudget,
+		resumeWorkspaceBudget,
+		archiveWorkspaceBudget,
+		listWorkspaceBudgets,
+		getMatchingActiveBudgetIds,
+		recordWorkspaceBudgetSpend,
+		isBlockedByWorkspaceBudget: (input: {
+			readonly workspace_id: string
+			readonly agent_id: string
+			readonly session_id: string
+			readonly now_ms?: number
+		}) => checkWorkspaceBudgetsThreshold(input, "block"),
+		isRunawayOverWorkspaceBudget: (input: {
+			readonly workspace_id: string
+			readonly agent_id: string
+			readonly session_id: string
+			readonly now_ms?: number
+		}) => checkWorkspaceBudgetsThreshold(input, "runaway"),
+		getErasureJob,
+		openErasureJob,
+		advanceErasureJobStage,
+		markErasureJobBlocked,
+		retryErasureJob,
+		completeErasureJob,
+		listErasureJobs,
+		registerWebhookDirectory,
+		lookupWebhookWorkspace,
+		getWebhookEndpoint,
+		createWebhookEndpoint,
+		updateWebhookEndpoint,
+		pauseWebhookEndpoint,
+		resumeWebhookEndpoint,
+		rotateWebhookSecret,
+		expirePreviousWebhookSecret,
+		recordWebhookOutcome,
+		deleteWebhookEndpoint,
+		listWebhookEndpoints,
+		getWebhookSubscriptionAt,
+		listWebhookSubscriptionHistory,
+	}
+}
+
+export type TenantControlPlaneStore = ReturnType<typeof makeTenantControlPlaneStore>

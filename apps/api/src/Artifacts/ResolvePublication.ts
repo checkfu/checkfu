@@ -1,15 +1,19 @@
 import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import type { ArtifactState } from "@checkfu/domain/Artifact"
-import { SiteVisibility } from "@checkfu/domain/SiteAccess"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import type { ArtifactVersionNotReady, ResolvedPublication } from "../Api.ts"
 import { parsePublicationAddress } from "../Content/ArtifactLink.ts"
 import { ArtifactManifestAt } from "./ResolveArtifactVersion.ts"
 
 const utf8 = new TextEncoder()
+
+export const PublicationVisibilityEnabled = Context.Reference<boolean>(
+	"@checkfu/api/PublicationVisibilityEnabled",
+	{ defaultValue: () => true },
+)
 
 export interface PublishedArtifact {
 	readonly id: ArtifactId
@@ -39,21 +43,11 @@ export const PublishedAt = Effect.gen(function* () {
 		})
 })
 
-export const publicationVisibility = Effect.map(Effect.serviceOption(SiteVisibility), (legacy) => {
-	const read = (id: ArtifactId, state: ArtifactState) => {
-		if (state.publication_visibility !== undefined) {
-			return Effect.succeed(state.publication_visibility)
-		}
-		// The separate site record is read only for publications predating the atomic setting.
-		if (Option.isNone(legacy)) {
-			return Effect.succeed("public" as const)
-		}
-		return Effect.map(legacy.value.get(id), (site) =>
-			site.initialized ? site.visibility : "public",
-		)
-	}
-	return { ownsVisibility: Option.isSome(legacy), read }
-})
+export const publicationVisibility = Effect.map(PublicationVisibilityEnabled, (enabled) => ({
+	ownsVisibility: enabled,
+	read: (_id: ArtifactId, state: ArtifactState) =>
+		Effect.succeed(state.publication_visibility ?? ("public" as const)),
+}))
 
 export const PublicationResolver = Effect.gen(function* () {
 	const publishedAt = yield* PublishedAt

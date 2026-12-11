@@ -1,24 +1,11 @@
 import * as http from "node:http"
-import * as Domain from "@alchemy.run/domain"
-import { makeListingStoreMemory } from "@checkfu/domain/Listing"
-import {
-	CreateWebhookEndpoint,
-	WebhookEndpointCreated,
-	WebhookEndpoint,
-	WebhookEvents,
-	WebhookEndpointPaused,
-	WebhookEndpointResumed,
-	WebhookEndpointUpdated,
-	WebhookSubscriptionHistory,
-} from "@checkfu/domain/Webhook"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { WebhookId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WebhookId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import { Stage } from "alchemy/Stage"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as DateTime from "effect/DateTime"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -28,6 +15,8 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import {
 	WEBHOOK_EGRESS_TARGET_HEADER,
 	WEBHOOK_EGRESS_TIMEOUT_HEADER,
@@ -48,18 +37,17 @@ import {
 	readWebhookEgressConfig,
 } from "../src/Webhooks/WebhookEgress.ts"
 import {
-	WEBHOOK_FANOUT_LISTING_FILTER,
 	WebhookFanoutContinuation,
 	enqueueWebhookSubscriber,
 	fanoutWebhookPage,
 	makeWebhookEventsLive,
+	readTenantWebhookPage,
 } from "../src/Webhooks/WebhookEventsLive.ts"
 import type {
 	AnyWebhookEventPublication,
 	WebhookFanoutWork,
 } from "../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_FANOUT_SHARD_COUNT, webhookFanoutShardId } from "../src/Webhooks/WebhookFanout.ts"
-import { WebhookListingQuery, WebhookListingQueryLive } from "../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
 import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
 
@@ -373,10 +361,9 @@ describe("Webhook egress", () => {
 
 describe("WebhookEventsLive isolation, event-time bounds, and resumable batched fan-out", () => {
 	it.live("delivers one scheduled result in the name selected by each subscription", () => {
-		const { layer } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+		const { layer, tenantClient } = makeWebhooksTestSupport(undefined, { autoDrain: false })
 		return Effect.gen(function* () {
-			const webhooks = yield* WebhookEndpoint
-			const subscriptions = yield* WebhookSubscriptionHistory
+			const tenants = yield* TenantClient
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const event: WebhookEventPublication = {
@@ -389,8 +376,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 			}
 			const payloads = new Map<string, string>()
 			const deps = {
-				webhooks,
-				subscriptions,
+				tenants,
 				digest,
 				deliveries: {
 					...deliveries,
@@ -404,6 +390,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						),
 				},
 			} satisfies Parameters<typeof enqueueWebhookSubscriber>[3]
+			const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 			for (const subscription of [
 				{
 					id: "whe_wildcard",
@@ -419,26 +406,16 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				},
 			]) {
 				const id = WebhookId.make(subscription.id)
-				yield* webhooks.import(
+				yield* tenant.createWebhookEndpoint({
 					id,
-					[
-						{
-							at: DateTime.makeUnsafe(event.occurred_at - 1),
-							event: new WebhookEndpointCreated({
-								url: "https://receiver.example.test/callback",
-								description: "",
-								event_types: subscription.types,
-								secret_salt: "0123456789abcdef0123456789abcdef",
-							}),
-						},
-					],
-					{ commandId: `import:${id}` },
-				)
-				yield* subscriptions.waitFor(
-					WebhookEndpoint.ref(id),
-					{ definition_revision: 1 },
-					{ timeout: "3 seconds" },
-				)
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					url: "https://receiver.example.test/callback",
+					description: "",
+					event_types: subscription.types,
+					secret_salt: "0123456789abcdef0123456789abcdef",
+					now_ms: event.occurred_at - 1,
+				})
+				yield* tenants.directory.registerWebhookDirectory(id, DEFAULT_WORKSPACE_ID)
 				const enqueue = enqueueWebhookSubscriber(
 					event,
 					id,
@@ -461,24 +438,21 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				})
 			}
 		}).pipe(
-			Effect.provide(
-				Layer.merge(layer.pipe(Layer.provide(Domain.InMemory)), Digest.layerWebCrypto),
-			),
+			Effect.ensuring(Effect.sync(() => tenantClient?.close())),
+			Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
 		)
 	})
 
 	it.live(
 		"uses the subscription effective at occurrence when edits and retries arrive later",
 		() => {
-			const { layer } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+			const { layer, tenantClient } = makeWebhooksTestSupport(undefined, { autoDrain: false })
 			return Effect.gen(function* () {
-				const webhooks = yield* WebhookEndpoint
-				const subscriptions = yield* WebhookSubscriptionHistory
+				const tenants = yield* TenantClient
 				const deliveries = yield* WebhookDeliveryStore
 				const digest = yield* Digest.Digest
-				const deps = { webhooks, subscriptions, deliveries, digest }
+				const deps = { tenants, deliveries, digest }
 				const id = WebhookId.make("whe_occurrence")
-				const ref = WebhookEndpoint.ref(id)
 				const start = sampleEvent.occurred_at
 				const enqueue = (suffix: string, occurred_at: number) => {
 					const event = { ...sampleEvent, event_id: `evt_agent_occurrence_${suffix}`, occurred_at }
@@ -486,35 +460,31 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				}
 				const url = "https://receiver.example.test/callback"
 				const description = "Occurrence test subscriber"
-				yield* webhooks.import(
+				const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+				yield* tenant.createWebhookEndpoint({
 					id,
-					[
-						{
-							at: DateTime.makeUnsafe(start),
-							event: new WebhookEndpointCreated({
-								url,
-								description,
-								event_types: "agent.updated",
-								secret_salt: "0123456789abcdef0123456789abcdef",
-							}),
-						},
-						{
-							at: DateTime.makeUnsafe(start + 200),
-							event: new WebhookEndpointUpdated({
-								url,
-								description,
-								event_types: "agent.created",
-								reactivated: false,
-							}),
-						},
-						{ at: DateTime.makeUnsafe(start + 400), event: new WebhookEndpointPaused() },
-						{ at: DateTime.makeUnsafe(start + 600), event: new WebhookEndpointResumed() },
-					],
-					{ commandId: "import:subscription-history" },
-				)
-				yield* subscriptions.waitFor(ref, { definition_revision: 3 }, { timeout: "3 seconds" })
-				const history = yield* subscriptions.list(ref)
-				expect(history.entries.map(({ event }) => [event.occurred_at, event.active])).toEqual([
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					url,
+					description,
+					event_types: "agent.updated",
+					secret_salt: "0123456789abcdef0123456789abcdef",
+					now_ms: start,
+				})
+				yield* tenants.directory.registerWebhookDirectory(id, DEFAULT_WORKSPACE_ID)
+				yield* tenant.updateWebhookEndpoint({
+					id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					url,
+					description,
+					event_types: "agent.created",
+					reactivate: false,
+					now_ms: start + 200,
+				})
+				yield* tenant.pauseWebhookEndpoint(id, DEFAULT_WORKSPACE_ID, start + 400)
+				yield* tenant.resumeWebhookEndpoint(id, DEFAULT_WORKSPACE_ID, start + 600)
+
+				const history = yield* tenant.listWebhookSubscriptionHistory(id)
+				expect(history.map((entry) => [entry.occurred_at, entry.active])).toEqual([
 					[start, true],
 					[start + 200, true],
 					[start + 400, false],
@@ -533,9 +503,8 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					"evt_agent_occurrence_before_pause",
 				])
 			}).pipe(
-				Effect.provide(
-					Layer.merge(layer.pipe(Layer.provide(Domain.InMemory)), Digest.layerWebCrypto),
-				),
+				Effect.ensuring(Effect.sync(() => tenantClient?.close())),
+				Effect.provide([layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto]),
 			)
 		},
 	)
@@ -544,12 +513,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 		"isolates saturated subscribers so later pages still receive events, and bounds fan-out to endpoints registered at or before event.occurred_at",
 		() =>
 			Effect.gen(function* () {
-				const listing = makeListingStoreMemory()
-				const webhooksLayer = Webhooks.layer(
-					WebhooksHandlersLive.pipe(Layer.provide(listing.layer)),
-				).pipe(Layer.provide(Domain.InMemory))
-				const listingQueryLayer = WebhookListingQueryLive.pipe(Layer.provide(webhooksLayer))
-
+				const tenantClient = makeTenantClientMemory()
 				const enqueued = new Map<string, string>()
 				const fullQueues = new Set<string>()
 				const deliveriesLayer = Layer.succeed(WebhookDeliveryStore, {
@@ -596,16 +560,15 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 						}),
 				})
 
-				const eventsLayer = makeWebhookEventsLive(listing.page, { pageSize: 4 }).pipe(
-					Layer.provide(webhooksLayer),
+				const eventsLayer = makeWebhookEventsLive(undefined, { pageSize: 4 }).pipe(
+					Layer.provide(tenantClient.layer),
 					Layer.provide(deliveriesLayer),
 					Layer.provide(continuationLayer),
 					Layer.provide(Digest.layerWebCrypto),
 				)
 
 				const testLayer = Layer.mergeAll(
-					webhooksLayer,
-					listingQueryLayer,
+					tenantClient.layer,
 					deliveriesLayer,
 					eventsLayer,
 					WebhookSigningMasterKeyTest,
@@ -614,31 +577,29 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
 
 				yield* Effect.gen(function* () {
-					const webhooks = yield* WebhookEndpoint
-					const subscriptions = yield* WebhookSubscriptionHistory
-					const webhookListing = yield* WebhookListingQuery
+					const tenants = yield* TenantClient
 					const events = yield* WebhookEvents
 					const deliveries = yield* WebhookDeliveryStore
 					const digest = yield* Digest.Digest
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 
 					// Register 10 webhooks before the event occurs (spans 3 pages of 4: 4 + 4 + 2).
 					const ids: Array<WebhookId> = []
-					let latestCreatedAt = 0
+					let latestCreatedAt = sampleEvent.occurred_at
 					for (let i = 0; i < 10; i++) {
 						const id = WebhookId.make(`whe_fanout_${String(i).padStart(2, "0")}`)
 						ids.push(id)
-						const receipt = yield* webhooks.send(
-							new CreateWebhookEndpoint({
-								webhook_id: id,
-								url: `https://hooks.example.com/sub/${i}`,
-								description: `Subscriber ${i}`,
-								event_types: "*",
-								secret_salt: "0123456789abcdef0123456789abcdef",
-							}),
-						)
-						yield* webhookListing.waitFor(receipt)
-						const state = yield* webhooks.get(id)
-						latestCreatedAt = Math.max(latestCreatedAt, state.created_at)
+						const createdAt = sampleEvent.occurred_at + i
+						yield* tenant.createWebhookEndpoint({
+							id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							url: `https://hooks.example.com/sub/${i}`,
+							description: `Subscriber ${i}`,
+							event_types: "*",
+							secret_salt: "0123456789abcdef0123456789abcdef",
+							now_ms: createdAt,
+						})
+						latestCreatedAt = Math.max(latestCreatedAt, createdAt)
 					}
 
 					const boundedEvent: WebhookEventPublication = {
@@ -647,35 +608,25 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					}
 
 					const lateId = WebhookId.make("whe_fanout_late_99")
-					const lateReceipt = yield* webhooks.send(
-						new CreateWebhookEndpoint({
-							webhook_id: lateId,
-							url: "https://hooks.example.com/sub/late",
-							description: "Latecomer",
-							event_types: "*",
-							secret_salt: "0123456789abcdef0123456789abcdef",
-						}),
-					)
-					yield* webhookListing.waitFor(lateReceipt)
-					yield* listing.record([
-						{
-							kind: "webhook",
-							id: lateId,
-							created_at: latestCreatedAt + 1000,
-							agent_id: null,
-							status: 0,
-						},
-					])
+					yield* tenant.createWebhookEndpoint({
+						id: lateId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						url: "https://hooks.example.com/sub/late",
+						description: "Latecomer",
+						event_types: "*",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: latestCreatedAt + 1000,
+					})
 					const laterStillId = WebhookId.make("whe_fanout_late_100")
-					yield* listing.record([
-						{
-							kind: "webhook",
-							id: laterStillId,
-							created_at: latestCreatedAt + 5000,
-							agent_id: null,
-							status: 0,
-						},
-					])
+					yield* tenant.createWebhookEndpoint({
+						id: laterStillId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						url: "https://hooks.example.com/sub/later",
+						description: "Later still",
+						event_types: "*",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: latestCreatedAt + 5000,
+					})
 
 					fullQueues.add(ids[2]!)
 					yield* events.publish(boundedEvent)
@@ -686,13 +637,12 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(queuedContinuations[0]!.work.afterCursor).not.toBeNull()
 
 					fullQueues.add(ids[6]!)
-					const page2 = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
+					const page2 = yield* readTenantWebhookPage(tenants, DEFAULT_WORKSPACE_ID, {
 						take: 4,
 						after: queuedContinuations[0]!.work.afterCursor!,
 					})
 					const page2Result = yield* fanoutWebhookPage(boundedEvent, page2.entries, {
-						webhooks,
-						subscriptions,
+						tenants,
 						deliveries,
 						digest,
 					})
@@ -700,13 +650,12 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(page2Result.reachedEventTimeBound).toBe(false)
 					expect(enqueued.size).toBe(6)
 
-					const page3 = yield* listing.page(WEBHOOK_FANOUT_LISTING_FILTER, {
+					const page3 = yield* readTenantWebhookPage(tenants, DEFAULT_WORKSPACE_ID, {
 						take: 4,
 						after: page2.cursor!,
 					})
 					const page3Result = yield* fanoutWebhookPage(boundedEvent, page3.entries, {
-						webhooks,
-						subscriptions,
+						tenants,
 						deliveries,
 						digest,
 					})
@@ -716,7 +665,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					expect(enqueued.size).toBe(8)
 					expect(enqueued.has(ids[8]!)).toBe(true)
 					expect(enqueued.has(ids[9]!)).toBe(true)
-				}).pipe(Effect.provide(testLayer))
+				}).pipe(Effect.ensuring(Effect.sync(() => tenantClient.close())), Effect.provide(testLayer))
 			}),
 	)
 

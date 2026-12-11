@@ -8,7 +8,12 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { makeTenantControlPlaneStore } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
+import { makeTenantVaultStore } from "./TenantVaultStore.ts"
+
+export * from "./TenantControlPlaneStore.ts"
+export * from "./TenantVaultStore.ts"
 
 export const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const RUNAWAY_BUDGET_MULTIPLIER = 2
@@ -1784,7 +1789,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
+	const controlPlane = makeTenantControlPlaneStore(sql, now)
+	const vaults = makeTenantVaultStore(sql, now)
+
 	return {
+		...controlPlane,
+		...vaults,
 		migrationReport,
 		ensureTenant,
 		ensureDefaultEnvironment,

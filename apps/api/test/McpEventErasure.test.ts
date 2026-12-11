@@ -1,7 +1,6 @@
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import {
 	Automation,
@@ -9,34 +8,21 @@ import {
 	CreateAutomation,
 	McpEventFiring,
 	McpEventRegistration,
-	McpEventSubscription,
 	SessionInputsUnresolved,
 } from "@checkfu/domain/Automation"
-import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ErasureJob, ErasureJobId, OpenErasureJob } from "@checkfu/domain/Erasure"
-import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { makeListingStoreMemory } from "@checkfu/domain/Listing"
+import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import { Harness, OutputsUnsaved } from "@checkfu/domain/Session"
 import {
-	ConfirmCredentialStored,
-	ConfirmCredentialStoredDecision,
-	CreateCredential,
-	CreateCredentialDecision,
-	CreateVault,
 	CredentialId,
-	CredentialUrlClaimId,
-	Vault,
+	MAX_VAULT_CREDENTIALS,
 	VaultId,
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault"
-import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { CreateWorkspace, Workspace } from "@checkfu/domain/Workspaces"
-import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ErasureJobId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
@@ -60,7 +46,10 @@ import {
 	makeMcpEventProfileLookup,
 	McpEventProfiles,
 } from "../src/Incoming/McpEventProfile.ts"
+import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
 
@@ -189,16 +178,7 @@ it.live(
 			seal: () => Effect.void,
 		})
 
-		let vaultInternals: Model.Internals["Service"] | undefined
 		let checkfuInternals: Model.Internals["Service"] | undefined
-
-		const vaultsModel = Vaults.layer(
-			VaultsHandlersLive.pipe(Layer.provide([listing.layer, WebhookEventsNoop, registration])),
-		).pipe(
-			Layer.provideMerge(CredentialSecretsLive),
-			Layer.provideMerge(connectionStub),
-			Layer.provide(storage.layer),
-		)
 
 		const harnessStub = Harness.toLayer(
 			Effect.succeed(
@@ -226,26 +206,14 @@ it.live(
 			),
 		).pipe(Layer.provide(storage.layer))
 
-		const otherModels = Layer.mergeAll(
-			Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(listing.layer))),
-			Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(listing.layer))),
-			Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listing.layer))),
-			Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(listing.layer))),
-			ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(listing.layer))),
-		).pipe(Layer.provide(storage.layer))
+		const tenantClient = makeTenantClientMemory(() => now)
+		const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantClient.layer, registration]))
 
-		const captureInternals = Layer.mergeAll(
-			Layer.effectDiscard(
-				Effect.map(Model.Internals, (found) => {
-					vaultInternals = found
-				}),
-			).pipe(Layer.provide(vaultsModel)),
-			Layer.effectDiscard(
-				Effect.map(Model.Internals, (found) => {
-					checkfuInternals = found
-				}),
-			).pipe(Layer.provide(checkfuModel)),
-		)
+		const captureInternals = Layer.effectDiscard(
+			Effect.map(Model.Internals, (found) => {
+				checkfuInternals = found
+			}),
+		).pipe(Layer.provide(checkfuModel))
 
 		const stores = Layer.mergeAll(
 			listing.layer,
@@ -260,7 +228,7 @@ it.live(
 				Effect.succeed(`rev-${vaultId}-${credentialId}`),
 			),
 		).pipe(
-			Layer.provide([vaultsModel, checkfuModel, listing.layer]),
+			Layer.provide([tenantClient.layer, runnerLayer, checkfuModel, listing.layer]),
 			Layer.provide(
 				Layer.succeed(McpEventDiscovery, () =>
 					Effect.succeed({ status: "listed" as const, events: ["record.changed"] }),
@@ -279,13 +247,8 @@ it.live(
 		)
 
 		return Effect.gen(function* () {
-			const workspaces = yield* Workspace
-			const erasureJobs = yield* ErasureJob
-			const vaults = yield* Vault
-			const createCredential = yield* CreateCredentialDecision
-			const confirmStored = yield* ConfirmCredentialStoredDecision
+			const tenants = yield* TenantClient
 			const automations = yield* Automation
-			const subscriptions = yield* McpEventSubscription
 			const firings = yield* McpEventFiring
 			const ingress = yield* McpEventIngress
 			const runErasure = yield* makeErasureExecutor
@@ -306,36 +269,38 @@ it.live(
 					const credentialId = CredentialId.make(`vcrd_00000000000000000000000${suffix}`)
 					const automationId = AutomationId.make(`auto_00000000000000000000000${suffix}`)
 					const subscriptionId = `inb_mcp_erasure_${suffix}`
-					yield* workspaces.send(
-						new CreateWorkspace({
-							workspace_id: workspaceId,
-							name: `Workspace ${suffix}`,
-							description: "",
+					const tenantStub = tenants.forTenant(workspaceId)
+					yield* tenants.directory.createWorkspace({
+						id: workspaceId,
+						name: `Workspace ${suffix}`,
+						description: "",
+						metadata_json: "{}",
+					})
+					yield* tenantStub.createVault({
+						id: vaultId,
+						workspace_id: workspaceId,
+						display_name: `Vault ${suffix}`,
+						metadata_json: EMPTY_RESOURCE_METADATA,
+					})
+					yield* tenants.directory.registerVaultDirectory(vaultId, workspaceId)
+					yield* tenantStub.createCredential({
+						id: credentialId,
+						workspace_id: workspaceId,
+						vault_id: vaultId,
+						display_name: `Credential ${suffix}`,
+						metadata_json: EMPTY_RESOURCE_METADATA,
+						max_credentials: MAX_VAULT_CREDENTIALS,
+						auth_json: encodeCredentialAuth({
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 						}),
-					)
-					yield* vaults.send(
-						new CreateVault({
-							vault_id: vaultId,
-							workspace_id: workspaceId,
-							display_name: `Vault ${suffix}`,
-						}),
-					)
-					yield* createCredential.send(
-						new CreateCredential({
-							vault_id: vaultId,
-							credential_id: credentialId,
-							display_name: `Credential ${suffix}`,
-							auth: encodeCredentialAuth({
-								type: "static_secret",
-								scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
-								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							}),
-							url_claim: CredentialUrlClaimId.make(`claim-${suffix}`),
-						}),
-					)
-					yield* confirmStored.send(
-						new ConfirmCredentialStored({ vault_id: vaultId, credential_id: credentialId }),
-					)
+						url_claim: `claim-${suffix}`,
+					})
+					yield* tenantStub.confirmCredentialStored({
+						vault_id: vaultId,
+						credential_id: credentialId,
+					})
 					yield* automations.send(
 						new CreateAutomation({
 							automation_id: automationId,
@@ -360,12 +325,12 @@ it.live(
 					expect(created).toMatchObject({ id: subscriptionId })
 					for (let attempt = 0; attempt < 50; attempt += 1) {
 						yield* storage.control.drain
-						if ((yield* subscriptions.get(subscriptionId)).status === "active") {
+						if ((yield* tenantStub.getMcpEventSubscription(subscriptionId))?.status === "active") {
 							break
 						}
 						yield* Effect.sleep("10 millis")
 					}
-					expect((yield* subscriptions.get(subscriptionId)).status).toBe("active")
+					expect((yield* tenantStub.getMcpEventSubscription(subscriptionId))?.status).toBe("active")
 
 					const eventId = `evt-${suffix}-1`
 					const callback = yield* signedCallback(
@@ -410,20 +375,19 @@ it.live(
 
 			// Trigger full workspace erasure for wsA
 			const jobId = ErasureJobId.make("era_00000000000000000000000a")
-			yield* erasureJobs.send(
-				new OpenErasureJob({
-					erasure_job_id: jobId,
-					workspace_id: wsA,
-					scope_kind: "workspace",
-					target_session_id: "",
-				}),
-			)
-			const completed = yield* runErasure(jobId)
-			expect(completed.status).toBe("completed")
+			yield* tenants.forTenant(wsA).openErasureJob({
+				id: jobId,
+				workspace_id: wsA,
+				scope_kind: "workspace",
+				target_session_id: "",
+			})
+			const completed = yield* runErasure(wsA, jobId)
+			expect(completed?.status).toBe("completed")
 			yield* storage.control.drain
 
-			// 1. State is erased in both Vaults and Checkfu
-			expect(yield* subscriptions.get(a.subscriptionId)).toMatchObject({
+			// 1. State is erased in both TenantDO and Checkfu
+			const erasedSubA = yield* tenants.forTenant(wsA).getMcpEventSubscription(a.subscriptionId)
+			expect(erasedSubA).toMatchObject({
 				status: "erased",
 				configuration: null,
 				lease: null,
@@ -432,21 +396,8 @@ it.live(
 			expect(yield* ingress.retrieve(wsA, a.subscriptionId)).toBeNull()
 			expect(yield* ingress.revoke(wsA, a.subscriptionId)).toBeNull()
 
-			const readEvents = (
-				internals: Model.Internals["Service"] | undefined,
-				aggregate: string,
-				id: string,
-			) => {
-				const reader = internals?.aggregates.get(aggregate)?.events
-				if (reader === undefined) {
-					return Effect.die(new Error(`Missing aggregate internals for ${aggregate}`))
-				}
-				return reader(id)
-			}
-
-			// 2. Stored event journals are physically redacted
-			const subEventsA = yield* readEvents(vaultInternals, "McpEventSubscription", a.subscriptionId)
-			const subJsonA = JSON.stringify(subEventsA)
+			// 2. Stored subscription record is physically scrubbed
+			const subJsonA = JSON.stringify(erasedSubA)
 			for (const forbidden of [
 				"https://mcp.example.com/mcp",
 				"https://hooks.example.com",
@@ -459,6 +410,18 @@ it.live(
 				firingIdA,
 			]) {
 				expect(subJsonA).not.toContain(forbidden)
+			}
+
+			const readEvents = (
+				internals: Model.Internals["Service"] | undefined,
+				aggregate: string,
+				id: string,
+			) => {
+				const reader = internals?.aggregates.get(aggregate)?.events
+				if (reader === undefined) {
+					return Effect.die(new Error(`Missing aggregate internals for ${aggregate}`))
+				}
+				return reader(id)
 			}
 
 			const firingEventsA = yield* readEvents(checkfuInternals, "McpEventFiring", firingIdA)
@@ -500,10 +463,12 @@ it.live(
 			expect((yield* automations.get(a.automationId)).runs).toBe(1)
 
 			// 5. Sibling workspace wsB is completely isolated and continues delivering
-			expect(yield* subscriptions.get(b.subscriptionId)).toMatchObject({
-				status: "active",
-				configuration: { workspace_id: wsB, automation_id: b.automationId },
-			})
+			expect(yield* tenants.forTenant(wsB).getMcpEventSubscription(b.subscriptionId)).toMatchObject(
+				{
+					status: "active",
+					configuration: { workspace_id: wsB, automation_id: b.automationId },
+				},
+			)
 			const autoEventsB = yield* readEvents(checkfuInternals, "Automation", b.automationId)
 			expect(JSON.stringify(autoEventsB)).toContain("secret-customer-payload-wsB")
 
@@ -525,10 +490,12 @@ it.live(
 			).toMatchObject({ status: 200 })
 			expect((yield* automations.get(b.automationId)).runs).toBe(2)
 		}).pipe(
+			Effect.ensuring(Effect.sync(() => tenantClient.close())),
 			Effect.provide([
-				vaultsModel,
+				CredentialSecretsLive.pipe(Layer.provideMerge(connectionStub)),
 				checkfuModel,
-				otherModels,
+				tenantClient.layer,
+				runnerLayer,
 				captureInternals,
 				stores,
 				harnessStub,

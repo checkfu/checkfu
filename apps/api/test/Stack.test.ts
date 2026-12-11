@@ -454,8 +454,6 @@ describe("Alchemy stack and worker entry", () => {
 					"Checkfu.AgentAggregate",
 					"Checkfu.SessionAggregate",
 					"Checkfu.AutomationRunViewViewRun",
-					"Vaults.VaultAggregate",
-					"Webhooks.WebhookEndpointAggregate",
 				]
 				const omitted = [
 					"Checkfu.AgentVersionByNumberViewViewV12",
