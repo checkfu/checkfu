@@ -208,7 +208,7 @@ import {
 	ModelDraft,
 	workflowModelFields,
 } from "./WorkflowModelEditor.ts"
-import { WorkflowConnectionsEditor } from "./WorkflowConnectionsEditor.ts"
+import { WorkflowConnectionsEditor, workflowConnectionUses } from "./WorkflowConnectionsEditor.ts"
 import { WorkflowScriptTools } from "./WorkflowScriptTools.ts"
 
 const styles = stylex.create({
@@ -3721,7 +3721,11 @@ const AutomationWorkflow = Html.component({
 							),
 						model.source === null
 							? WorkflowConnectionsEditor(h, {
-									props: { connections: graph.connections ?? {}, busy: model.busy },
+									props: {
+										connections: graph.connections ?? {},
+										uses: workflowConnectionUses(graph.nodes),
+										busy: model.busy,
+									},
 									onEmit: { Changed: ({ name, url }) => Message.Connection({ name, url }) },
 								})
 							: null,

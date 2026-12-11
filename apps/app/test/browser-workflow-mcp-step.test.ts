@@ -357,7 +357,9 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 							display_name: "Order tool account",
 							auth: {
 								type: "static_secret",
-								scope: { match: "exact", targets: [url] },
+								scope: named
+									? { match: "prefix", targets: ["https://mcp.example.com/"] }
+									: { match: "exact", targets: [url] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 								token: Redacted.make("order-tool-test-token"),
 							},
@@ -401,6 +403,36 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 														target: { type: "mcp" as const, url: server, name: "echo" },
 														vault_id: vault.id,
 														credential_id: credential.id,
+													},
+												},
+												then: { out: "iteration", error: null },
+											},
+											iteration: {
+												type: "each" as const,
+												items: "{{trigger.body.items}}",
+												do: {
+													type: "tool" as const,
+													target: { type: "mcp" as const, url: server, name: "process_order" },
+													vault_id: vault.id,
+													credential_id: credential.id,
+													arguments: {},
+													idempotent: true,
+													retry: { max_attempts: 3, backoff_seconds: 1 },
+												},
+												then: { out: "script_iteration", error: null },
+											},
+											script_iteration: {
+												type: "each" as const,
+												items: "{{trigger.body.items}}",
+												do: {
+													type: "code" as const,
+													script: "return {}",
+													tools: {
+														batch: {
+															target: { type: "mcp" as const, url: server, name: "sync_batch" },
+															vault_id: vault.id,
+															credential_id: credential.id,
+														},
 													},
 												},
 												then: { out: "done", error: null },
@@ -605,6 +637,57 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 										await click("Edit lookup")
 										await fill("#workflow-script-script-tool-url", "connection:missing")
 										await text("Choose an existing named connection.")
+										expect(lists).toHaveLength(2)
+										await click("Cancel script tool")
+										await click("Named connections", "summary")
+										await fill("#workflow-connection-name", "orders")
+										await fill("#workflow-connection-url", "https://mcp.example.com/next")
+										await click("Update connection")
+										await text("Review connection update")
+										const review = await browser.evaluate<string>(
+											`document.querySelector('[aria-label="Review connection update"]')?.textContent ?? ""`,
+										)
+										expect(review).toContain(url)
+										expect(review).toContain("https://mcp.example.com/next")
+										expect(review).toContain("echo")
+										expect(review).toContain("lookup")
+										expect(review).toContain("find_order")
+										expect(review).toContain("Protect the write")
+										expect(review).toContain("iteration")
+										expect(review).toContain("process_order")
+										expect(review).toContain("3 attempts")
+										expect(review).toContain("script_iteration")
+										expect(review).toContain("batch")
+										expect(review).toContain("sync_batch")
+										await click("Cancel connection update")
+										const connections = await browser.evaluate<string>(
+											`Array.from(document.querySelectorAll('details summary')).find(
+												(summary) => summary.textContent === "Named connections",
+											)?.parentElement?.innerText ?? ""`,
+										)
+										expect(connections).toContain(url)
+										expect(connections).not.toContain("https://mcp.example.com/next")
+										expect((await client.automations.retrieve(automation.id)).connections).toEqual({
+											orders: url,
+										})
+										await click("Update connection")
+										await click("Confirm connection update")
+										await click("Save workflow")
+										await expect
+											.poll(
+												async () => (await client.automations.retrieve(automation.id)).connections,
+											)
+											.toEqual({ orders: "https://mcp.example.com/next" })
+										expect(
+											(await client.automations.retrieve(automation.id)).nodes?.iteration,
+										).toMatchObject({
+											do: {
+												target: { url: "connection:orders" },
+												credential_id: credential.id,
+												idempotent: true,
+												retry: { max_attempts: 3 },
+											},
+										})
 										expect(lists).toHaveLength(2)
 									}
 								}),
