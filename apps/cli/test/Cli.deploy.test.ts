@@ -1008,6 +1008,72 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live("reports a deleted Cloudflare worker during verify-only and fresh deploys", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const missingWorker = () =>
+				Promise.resolve(
+					new Response("error code: 1042", {
+						status: 404,
+						headers: { "content-type": "text/plain; charset=UTF-8" },
+					}),
+				)
+
+			const verifyFiles = virtualFiles(checkout)
+			const verifyResult = yield* cli.run(["deploy", "--stage", "staging", "--yes"], {
+				env: deployEnv,
+				files: verifyFiles,
+				checkout: { verifyOnly: true },
+				spawn: fakeAlchemy([]),
+				interceptFetch: missingWorker,
+			})
+			expect(verifyResult.exitCode, verifyResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
+			expect(verifyResult.errorMessage).toContain('recorded deployment for "staging"')
+			expect(verifyResult.errorMessage).toContain("error code: 1042")
+			expect(verifyResult.errorMessage).toContain(`${COMMAND} destroy --stage staging`)
+			expect(verifyResult.errorMessage).toContain(`${COMMAND} deploy --stage <name>`)
+			expect(verifyResult.errorMessage).not.toContain("It is deployed")
+
+			const freshFiles = virtualFiles(checkout)
+			const freshResult = yield* cli.run(["deploy", "--stage", "staging", "--yes"], {
+				env: deployEnv,
+				files: freshFiles,
+				spawn: fakeAlchemy([]),
+				interceptFetch: missingWorker,
+			})
+			expect(freshResult.exitCode, freshResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
+			expect(freshResult.errorMessage).toContain("Cloudflare error 1042")
+			expect(freshResult.errorMessage).toContain(`${COMMAND} destroy --stage staging`)
+		}),
+	)
+
+	it.live("explains a legacy managed deployment record missing an owner", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const dataRoot = "/config/deploy/stages/legacy"
+			const deployment = `${dataRoot}/.checkfu/deployment.json`
+			const legacyRecord = record("legacy")
+			for (const args of [
+				["deploy", "--stage", "legacy", "--yes"],
+				["destroy", "--stage", "legacy", "--yes"],
+			]) {
+				const files = virtualFiles({ ...checkout, [deployment]: legacyRecord })
+				const result = yield* cli.run(args, {
+					env: deployEnv,
+					files,
+					checkout: { managed: true, dataRoot, stage: "legacy" },
+					spawn: fakeAlchemy([]),
+				})
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+				expect(result.errorMessage).toContain(deployment)
+				expect(result.errorMessage).toContain('for stage "legacy"')
+				expect(result.errorMessage).toContain("has no owner")
+				expect(result.errorMessage).toContain("older Checkfu CLI")
+				expect(result.errorMessage).toContain(dataRoot)
+			}
+		}),
+	)
+
 	it.live("deploys with OpenRouter or Cloudflare AI Gateway credentials", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
@@ -2223,6 +2289,22 @@ describe("saved connection", () => {
 				expect(result.errorMessage).toContain("did not answer like a Checkfu API")
 				expect(files[CONFIG_FILE]).toBe(working)
 			}
+
+			const missingFiles = virtualFiles({ [CONFIG_FILE]: working })
+			const missingResult = yield* cli.run(["--base-url", "https://proxy.example", "login"], {
+				env: { CHECKFU_CONFIG_DIR: "/config", CHECKFU_API_KEY: TEST_API_KEY },
+				files: missingFiles,
+				interceptFetch: () =>
+					Promise.resolve(
+						new Response("error code: 1042", {
+							status: 404,
+							headers: { "content-type": "text/plain; charset=UTF-8" },
+						}),
+					),
+			})
+			expect(missingResult.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+			expect(missingResult.errorMessage).toContain("Cloudflare error 1042 (Worker not found)")
+			expect(missingFiles[CONFIG_FILE]).toBe(working)
 		}),
 	)
 

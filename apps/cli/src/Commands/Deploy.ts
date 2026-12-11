@@ -37,12 +37,19 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
+import {
+	explicitBaseUrl,
+	isMissingWorkerFailure,
+	isSendableApiKey,
+	normalizeApiUrl,
+	verifyApiKey,
+} from "../Client.ts"
 import {
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	SandboxImage,
 	clearRevisions,
+	legacyManagedStageError,
 	prepareDestroy,
 	readRevisions,
 } from "../Deployment/Revision.ts"
@@ -61,6 +68,7 @@ import {
 	USAGE_EXIT_CODE,
 	configError,
 	failure,
+	httpFailure,
 	interrupted,
 	networkFailure,
 	usageError,
@@ -929,28 +937,61 @@ const readDeployedUrl = (target: Target, stage: string, retry: string) =>
 		}
 	})
 
+const VERIFY_ONLY_MISSING_WORKER_ATTEMPTS = 3
+
 const waitUntilReady = (
 	url: string,
 	apiKey: string,
 	within: Duration.Input,
 	retry: string,
-	revision?: string,
+	options: {
+		readonly stage: string
+		readonly revision?: string | undefined
+		readonly verifyOnly?: boolean | undefined
+	},
 ) =>
 	Effect.gen(function* () {
-		const lastFailure = yield* Ref.make("it did not answer")
-		yield* verifyApiKey(url, apiKey, revision).pipe(
-			Effect.tapError((error) => Ref.set(lastFailure, error.message)),
-			Effect.retry(Schedule.spaced("2 seconds")),
+		const lastFailure = yield* Ref.make<CliFailure | undefined>(undefined)
+		let missingWorkerAttempts = 0
+		const missingWorkerError = (recordedOnly: boolean) =>
+			httpFailure(
+				404,
+				recordedOnly
+					? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042). Run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`
+					: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found). If its Cloudflare resources were deleted, run \`${COMMAND} destroy --stage ${options.stage}\` to clear the local record, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`,
+			)
+		yield* verifyApiKey(url, apiKey, options.revision).pipe(
+			Effect.tapError((error) =>
+				Ref.set(lastFailure, error).pipe(
+					Effect.tap(() =>
+						Effect.sync(() => {
+							missingWorkerAttempts = isMissingWorkerFailure(error) ? missingWorkerAttempts + 1 : 0
+						}),
+					),
+				),
+			),
+			Effect.retry({
+				schedule: Schedule.spaced("2 seconds"),
+				while: () =>
+					!options.verifyOnly || missingWorkerAttempts < VERIFY_ONLY_MISSING_WORKER_ATTEMPTS,
+			}),
+			Effect.mapError((error) =>
+				options.verifyOnly && isMissingWorkerFailure(error) ? missingWorkerError(true) : error,
+			),
 			Effect.timeoutOrElse({
 				duration: within,
 				orElse: () =>
-					Effect.flatMap(Ref.get(lastFailure), (reason) =>
-						Effect.fail(
+					Effect.flatMap(Ref.get(lastFailure), (last) => {
+						if (last !== undefined && isMissingWorkerFailure(last)) {
+							return Effect.fail(missingWorkerError(Boolean(options.verifyOnly)))
+						}
+						const reason = last?.message ?? "it did not answer"
+						return Effect.fail(
 							networkFailure(
 								`The deployment did not accept its API key within ${Duration.format(Duration.fromInputUnsafe(within))}: ${reason.replace(/\.+$/, "")}. It is deployed; run \`${retry}\` again to re-check.`,
 							),
-						),
-					),
+						)
+					}),
 			}),
 		)
 	})
@@ -1019,7 +1060,11 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 		const stage = Option.getOrElse(selected, () => checkout.stage ?? DEFAULT_STAGE)
 		const record = yield* readDeploymentRecord(checkout, stage)
 		if (checkout.managed && Option.isSome(record) && record.value.owner === undefined) {
-			return yield* configError(`The managed deployment record for "${stage}" has no owner.`)
+			const file = yield* deploymentRecordPath(checkout, stage)
+			return yield* configError(
+				legacyManagedStageError(file, checkout.dataRoot ?? checkout.root, stage, "has no owner")
+					.message,
+			)
 		}
 
 		const checked = yield* resolveTarget(checkout, envFile, record)
@@ -1107,7 +1152,11 @@ export const deployCommand = Command.make("deploy", deployFlags, (input) =>
 		const { url, mcp, app } = yield* readDeployedUrl(target, stage, retry)
 		yield* writeDeploymentRecord(checkout, { ...attempt, url })
 		yield* writeStderrLine(`Waiting for ${url} to come up…`)
-		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry, checkout.release?.revision)
+		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry, {
+			stage,
+			revision: checkout.release?.revision,
+			verifyOnly: checkout.verifyOnly,
+		})
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })
 		if (checkout.confirmReady !== undefined) {
 			yield* checkout.confirmReady()
@@ -1239,7 +1288,10 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 		if (dataRoot !== undefined) {
 			const owner = record.owner
 			if (owner === undefined) {
-				return yield* configError(`The managed deployment record for "${stage}" has no owner.`)
+				const file = yield* deploymentRecordPath(checkout, stage)
+				return yield* configError(
+					legacyManagedStageError(file, dataRoot, stage, "has no owner").message,
+				)
 			}
 			const saved = yield* readSavedConnection
 			yield* destroyJournal(() =>
@@ -1263,7 +1315,7 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 			return yield* deploymentFailure(exitCode, "Destroy did not finish.")
 		}
 		if (dataRoot !== undefined) {
-			const { destroy } = yield* destroyJournal(() => readRevisions(dataRoot))
+			const { destroy } = yield* destroyJournal(() => readRevisions(dataRoot, stage))
 			if (destroy === undefined || destroy.owner !== record.owner) {
 				return yield* configError(`There is no matching successful destroy for "${stage}".`)
 			}

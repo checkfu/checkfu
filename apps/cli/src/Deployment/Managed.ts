@@ -26,6 +26,7 @@ import {
 	MANAGED_DEPLOYMENT,
 	checkDeploymentRevision,
 	confirmReadiness,
+	decodeLocalJson,
 	destroySource,
 	isVerified,
 	readRevisions,
@@ -34,7 +35,9 @@ import {
 } from "./Revision.ts"
 import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 
-const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
+const decodeActive = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ stage: Schema.String })),
+)
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
 		protocol: Schema.Literal(3),
@@ -57,13 +60,17 @@ const readJson = async <A>(file: string, decode: (value: unknown) => A): Promise
 	decode(JSON.parse(await readFile(file, "utf8")))
 
 const releaseFile = (root: string) => join(root, ".checkfu", RELEASE_MANIFEST)
-const readRelease = (file: string) =>
-	readFile(file, "utf8").then(decodeRelease, (error: unknown) => {
-		if (!missing(error)) {
-			throw error
-		}
-		return undefined
-	})
+const readRelease = (file: string, stage?: string) =>
+	readFile(file, "utf8").then(
+		(contents) =>
+			decodeLocalJson(file, "recorded release manifest", contents, decodeRelease, { stage }),
+		(error: unknown) => {
+			if (!missing(error)) {
+				throw error
+			}
+			return undefined
+		},
+	)
 
 const incompatibleProtocol = (cause?: unknown) =>
 	new Error(
@@ -220,8 +227,12 @@ const resolveManagedStage = async (directory: string, request: CheckoutRequest) 
 		)
 	}
 	if (stage === undefined) {
+		const activeFile = join(base, "active.json")
 		try {
-			stage = (await readJson(join(base, "active.json"), decodeActive)).stage
+			const contents = await readFile(activeFile, "utf8")
+			stage = decodeLocalJson(activeFile, "active deployment stage file", contents, decodeActive, {
+				recovery: `Pass \`--stage <name>\` explicitly, or remove ${activeFile}.`,
+			}).stage
 		} catch (error) {
 			if (!missing(error)) {
 				throw error
@@ -233,7 +244,7 @@ const resolveManagedStage = async (directory: string, request: CheckoutRequest) 
 		throw new Error("Invalid deployment stage. Nothing was changed.")
 	}
 	const dataRoot = join(base, "stages", stagePathComponent(stage))
-	return { base, stage, dataRoot, recorded: await readRevisions(dataRoot) }
+	return { base, stage, dataRoot, recorded: await readRevisions(dataRoot, stage) }
 }
 
 const prepareSource = async (
@@ -251,10 +262,10 @@ const prepareSource = async (
 		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
 	}
 	const destroying = operation === "destroy" ? destroySource(recorded, stage) : undefined
-	const verified = operation === "deploy" ? await readVerified(dataRoot) : undefined
+	const verified = operation === "deploy" ? await readVerified(dataRoot, stage) : undefined
 	const applied = recorded.applied
 	const appliedRelease =
-		applied === null ? undefined : await readRelease(stageReleaseFile(applied.revision))
+		applied === null ? undefined : await readRelease(stageReleaseFile(applied.revision), stage)
 	const from =
 		applied !== null &&
 		appliedRelease !== undefined &&
@@ -279,7 +290,7 @@ const prepareSource = async (
 	}
 	const release =
 		retained !== null
-			? await readRelease(stageReleaseFile(retained.revision))
+			? await readRelease(stageReleaseFile(retained.revision), stage)
 			: request.edge || options.distribution.release === undefined
 				? undefined
 				: await options.distribution.release(request.release, signal)
@@ -415,7 +426,7 @@ const prepareSource = async (
 		revision,
 		image: retained?.image,
 		verifyOnly: awaitingReadiness !== null,
-		verify: () => confirmReadiness(dataRoot, revision),
+		verify: () => confirmReadiness(dataRoot, revision, stage),
 		release,
 		select: async () => {
 			if (release !== undefined && operation === "deploy") {

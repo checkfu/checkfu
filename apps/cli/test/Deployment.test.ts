@@ -841,6 +841,113 @@ describe("managed deployment lifecycle", () => {
 		expect(f.calls.filter((call) => call === "install")).toHaveLength(1)
 	})
 
+	it("explains legacy revision.json files with file path, stage, and recovery steps", async () => {
+		const directory = await temporary()
+		const f = await fixture()
+		const dataRoot = join(directory, "deploy", "stages", "staging")
+		const revisionFile = join(dataRoot, ".checkfu", "revision.json")
+		await mkdir(join(dataRoot, ".checkfu"), { recursive: true })
+		await writeFile(revisionFile, `${JSON.stringify({ revision: first }, null, "\t")}\n`)
+		for (const operation of ["deploy", "destroy"] as const) {
+			const error = await prepareManaged(
+				directory,
+				{ operation, stage: "staging" },
+				f.options,
+				signal(),
+			).catch((error_: unknown) => error_)
+			expect(error).toBeInstanceOf(Error)
+			const message = (error as Error).message
+			expect(message).toContain(revisionFile)
+			expect(message).toContain('for stage "staging"')
+			expect(message).toContain("older Checkfu CLI")
+			expect(message).toContain("deploy --stage <name>")
+			expect(message).toContain(dataRoot)
+			expect(message).not.toContain("Missing key")
+		}
+		expect(f.calls).toEqual([])
+	})
+
+	it("names the file and stage when local deployment state files are corrupt", async () => {
+		const directory = await temporary()
+		const f = await fixture()
+		const dataRoot = join(directory, "deploy", "stages", "staging")
+		const metaDir = join(dataRoot, ".checkfu")
+		await mkdir(metaDir, { recursive: true })
+
+		const revisionFile = join(metaDir, "revision.json")
+		for (const invalid of [
+			"{",
+			"{}",
+			JSON.stringify({ applied: null, candidate: { revision: first } }),
+		]) {
+			await writeFile(revisionFile, invalid)
+			const error = await prepareManaged(
+				directory,
+				{ operation: "deploy", stage: "staging" },
+				f.options,
+				signal(),
+			).catch((error_: unknown) => error_)
+			expect(error).toBeInstanceOf(Error)
+			const message = (error as Error).message
+			expect(message).toContain(revisionFile)
+			expect(message).toContain('for stage "staging"')
+			expect(message).toContain("is not a valid deployment revision journal")
+			expect(message).not.toContain("older Checkfu CLI")
+			expect(message).not.toContain("Missing key")
+		}
+		await rm(revisionFile)
+
+		const verifiedFile = join(metaDir, "verified.json")
+		await writeFile(verifiedFile, "{}")
+		await expect(
+			prepareManaged(directory, { operation: "deploy", stage: "staging" }, f.options, signal()),
+		).rejects.toThrow(
+			`${verifiedFile} for stage "staging" is not a valid verified deployment record. Remove ${verifiedFile} and re-run \`checkfu deploy --stage staging\` to re-verify readiness.`,
+		)
+		await rm(verifiedFile)
+
+		const activeFile = join(directory, "deploy", "active.json")
+		await writeFile(activeFile, "{}")
+		await expect(
+			prepareManaged(directory, { operation: "deploy" }, f.options, signal()),
+		).rejects.toThrow(
+			`${activeFile} is not a valid active deployment stage file. Pass \`--stage <name>\` explicitly, or remove ${activeFile}.`,
+		)
+		await rm(activeFile)
+
+		await beginApply(dataRoot, source(first))
+		await confirmApply(dataRoot, source(first))
+		const releasesDir = join(metaDir, "releases")
+		const releaseFile = join(releasesDir, `${first}.json`)
+		await mkdir(releasesDir, { recursive: true })
+		await writeFile(releaseFile, "{}")
+		await expect(
+			prepareManaged(directory, { operation: "deploy", stage: "staging" }, f.options, signal()),
+		).rejects.toThrow(
+			`${releaseFile} for stage "staging" is not a valid recorded release manifest.`,
+		)
+	})
+
+	it("accepts stage journals that still carry the retired nativeImage field", async () => {
+		const directory = await temporary()
+		const dataRoot = join(directory, "deploy", "stages", "staging")
+		const metaDir = join(dataRoot, ".checkfu")
+		await mkdir(metaDir, { recursive: true })
+		const legacySource = { ...source(first), nativeImage: image(second) }
+		await writeFile(
+			join(metaDir, "revision.json"),
+			JSON.stringify({ applied: legacySource, candidate: null }),
+		)
+		await writeFile(join(metaDir, "verified.json"), JSON.stringify({ current: legacySource }))
+		await expect(readRevisions(dataRoot, "staging")).resolves.toEqual({
+			applied: source(first),
+			candidate: null,
+		})
+		await expect(readVerified(dataRoot, "staging")).resolves.toEqual({
+			current: source(first),
+		})
+	})
+
 	it("bounds a silent package download in the dependency install unless the caller set a limit", async () => {
 		const root = await temporary()
 		const runtime = join(root, "runtime")

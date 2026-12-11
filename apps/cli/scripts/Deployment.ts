@@ -32,18 +32,20 @@ const journalWrite = (write: () => Promise<void>) =>
 	})
 
 export const deploymentJournal = (
-	operation: { readonly type: "deploy" } | { readonly type: "destroy"; readonly stage: string },
+	operation:
+		| { readonly type: "deploy"; readonly stage?: string }
+		| { readonly type: "destroy"; readonly stage: string },
 	dataRoot: string,
 	source: Parameters<typeof beginApply>[1],
 ): ApplyJournal => ({
 	before: journalWrite(() =>
 		operation.type === "deploy"
-			? beginApply(dataRoot, source)
+			? beginApply(dataRoot, source, operation.stage)
 			: markDestroy(dataRoot, operation.stage, source, "applying"),
 	),
 	after: journalWrite(() =>
 		operation.type === "deploy"
-			? confirmApply(dataRoot, source)
+			? confirmApply(dataRoot, source, operation.stage)
 			: markDestroy(dataRoot, operation.stage, source, "confirmed"),
 	),
 })
@@ -162,7 +164,9 @@ const operation = (name: "deploy" | "destroy") =>
 			}
 			const envFile = input.envFile.value
 			const journal = deploymentJournal(
-				name === "deploy" ? { type: "deploy" } : { type: "destroy", stage: input.stage },
+				name === "deploy"
+					? { type: "deploy", stage: input.stage }
+					: { type: "destroy", stage: input.stage },
 				dirname(envFile),
 				{
 					revision: revision.value,
