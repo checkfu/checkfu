@@ -58,6 +58,7 @@ export default Alchemy.Stack(
 			OAuthPiHarnessWorkerLive,
 			checkfuApiWorkers[2],
 			checkfuApiWorkers[3],
+			checkfuApiWorkers[4],
 		]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),

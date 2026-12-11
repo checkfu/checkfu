@@ -7,7 +7,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 
 export const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -54,6 +54,191 @@ export const sha256Hex = async (text: string): Promise<string> => {
 		out += byte.toString(16).padStart(2, "0")
 	}
 	return out
+}
+
+export interface TenantListingUpsertRow {
+	readonly kind: string
+	readonly id: string
+	readonly workspace_id: string
+	readonly created_at: number
+	readonly agent_id: string | null
+	readonly status: number
+	readonly resource_created_at: number | null
+	readonly resource_name_search: string | null
+	readonly resource_name_version: number | null
+	readonly session_agent_version: number | null
+	readonly session_title_search: string | null
+	readonly file_name_search: string | null
+	readonly file_session_id: string | null
+	readonly deployment_id: string | null
+	readonly run_trigger: string | null
+	readonly run_has_error: number | null
+	readonly run_status: string | null
+	readonly session_status: string | null
+	readonly session_status_seq: number | null
+	readonly session_requires_action: number | null
+}
+
+export interface TenantListingMemoryMount {
+	readonly session_id: string
+	readonly memory_store_id: string
+}
+
+export interface TenantListingFilter {
+	readonly kind: string
+	readonly workspace_id?: string
+	readonly include_archived: boolean
+	readonly agent_id: string | null
+	readonly agent_version?: number
+	readonly name_contains?: string
+	readonly title_contains?: string
+	readonly filename_contains?: string
+	readonly deployment_id?: string
+	readonly session_id?: string
+	readonly trigger_type?: string
+	readonly has_error?: boolean
+	readonly run_status?: string
+	readonly run_statuses?: ReadonlyArray<string>
+	readonly statuses?: ReadonlyArray<string>
+	readonly requires_action?: boolean
+	readonly memory_store_id?: string
+	readonly created_from?: number
+	readonly created_through?: number
+	readonly order: "asc" | "desc"
+}
+
+export interface TenantListingEntry {
+	readonly id: string
+	readonly created_at: number
+}
+
+export interface TenantAuditChainRow {
+	readonly id: string
+	readonly workspace_id: string
+	readonly sequence: number
+	readonly action: string
+	readonly actor_id: string
+	readonly resource_id: string
+	readonly detail_json: string
+	readonly previous_head_hash: string
+	readonly content_hash: string
+	readonly head_hash: string
+	readonly redaction_target_record_id: string
+	readonly redaction_original_hash: string
+	readonly redaction_replacement_hash: string
+	readonly occurred_at_ms: number
+}
+
+export interface TenantUsageLedgerRow {
+	readonly id: string
+	readonly workspace_id: string
+	readonly session_id: string
+	readonly agent_id: string
+	readonly model: string
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+	readonly occurred_at_ms: number
+}
+
+export interface TenantUsageLedgerFilter {
+	readonly workspace_id: string
+	readonly from_ms?: number
+	readonly to_ms?: number
+	readonly agent_id?: string
+	readonly session_id?: string
+}
+
+export interface TenantUsageTotals {
+	readonly requests: number
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+}
+
+export interface TenantAuditChainPage {
+	readonly records: ReadonlyArray<TenantAuditChainRow>
+	readonly next_page: string | null
+}
+
+export interface TenantUsageListResult {
+	readonly totals: TenantUsageTotals
+	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
+	readonly next_page: string | null
+}
+
+const escapeLikeContains = (text: string): string => `%${text.replaceAll(/[!%_]/gu, "!$&")}%`
+
+const parseUsageLedgerCursor = (
+	page: string,
+): { readonly occurred_at_ms: number; readonly id: string } | null => {
+	const sep = page.indexOf(":")
+	if (sep <= 0) {
+		return null
+	}
+	const occurred = Number(page.slice(0, sep))
+	const id = page.slice(sep + 1)
+	if (!Number.isSafeInteger(occurred) || id.length === 0) {
+		return null
+	}
+	return { occurred_at_ms: occurred, id }
+}
+
+const formatUsageLedgerCursor = (row: TenantUsageLedgerRow): string =>
+	`${row.occurred_at_ms}:${row.id}`
+
+const decodeAuditChainRow = (row: SqlRow): TenantAuditChainRow => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	sequence: rowNumber(row, "sequence"),
+	action: rowString(row, "action"),
+	actor_id: rowString(row, "actor_id"),
+	resource_id: rowString(row, "resource_id"),
+	detail_json: rowString(row, "detail_json"),
+	previous_head_hash: rowString(row, "previous_head_hash"),
+	content_hash: rowString(row, "content_hash"),
+	head_hash: rowString(row, "head_hash"),
+	redaction_target_record_id: rowString(row, "redaction_target_record_id"),
+	redaction_original_hash: rowString(row, "redaction_original_hash"),
+	redaction_replacement_hash: rowString(row, "redaction_replacement_hash"),
+	occurred_at_ms: rowNumber(row, "occurred_at_ms"),
+})
+
+const decodeUsageLedgerRow = (row: SqlRow): TenantUsageLedgerRow => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	session_id: rowString(row, "session_id"),
+	agent_id: rowString(row, "agent_id"),
+	model: rowString(row, "model"),
+	input_tokens: rowNumber(row, "input_tokens"),
+	output_tokens: rowNumber(row, "output_tokens"),
+	total_tokens: rowNumber(row, "total_tokens"),
+	cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+	occurred_at_ms: rowNumber(row, "occurred_at_ms"),
+})
+
+const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
+	const clauses: Array<string> = ["workspace_id = ?"]
+	const bindings: Array<SqlBinding> = [filter.workspace_id]
+	if (filter.from_ms !== undefined) {
+		clauses.push("occurred_at_ms >= ?")
+		bindings.push(filter.from_ms)
+	}
+	if (filter.to_ms !== undefined) {
+		clauses.push("occurred_at_ms <= ?")
+		bindings.push(filter.to_ms)
+	}
+	if (filter.agent_id !== undefined) {
+		clauses.push("agent_id = ?")
+		bindings.push(filter.agent_id)
+	}
+	if (filter.session_id !== undefined) {
+		clauses.push("session_id = ?")
+		bindings.push(filter.session_id)
+	}
+	return { clauses, bindings }
 }
 
 export interface TenantMetaRecord {
@@ -1166,6 +1351,439 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		)
 	}
 
+	const recordListingRows = (
+		rows: ReadonlyArray<TenantListingUpsertRow>,
+		memoryMounts: ReadonlyArray<TenantListingMemoryMount>,
+	): void => {
+		if (rows.length === 0 && memoryMounts.length === 0) {
+			return
+		}
+		sql.transaction(() => {
+			for (const mount of memoryMounts) {
+				sql.exec(
+					"INSERT INTO session_listing_memory (session_id, memory_store_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+					mount.session_id,
+					mount.memory_store_id,
+				)
+			}
+			for (const row of rows) {
+				sql.exec(
+					`INSERT INTO listing (
+						kind, id, workspace_id, created_at, agent_id, status,
+						resource_created_at, resource_name_search, resource_name_version,
+						session_agent_version, session_title_search, file_name_search,
+						file_session_id, deployment_id, run_trigger, run_has_error,
+						run_status, session_status, session_status_seq, session_requires_action
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (kind, id) DO UPDATE SET
+						workspace_id = CASE
+							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
+							ELSE listing.workspace_id
+						END,
+						created_at = CASE
+							WHEN excluded.resource_created_at IS NOT NULL THEN excluded.resource_created_at
+							WHEN excluded.session_agent_version IS NOT NULL THEN excluded.created_at
+							ELSE listing.created_at
+						END,
+						status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END,
+						agent_id = CASE
+							WHEN excluded.kind = 'automation' AND excluded.resource_name_version IS NOT NULL THEN CASE
+								WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0) THEN excluded.agent_id
+								ELSE listing.agent_id
+							END
+							ELSE COALESCE(excluded.agent_id, listing.agent_id)
+						END,
+						resource_created_at = COALESCE(excluded.resource_created_at, listing.resource_created_at),
+						resource_name_search = CASE
+							WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0)
+								THEN excluded.resource_name_search
+							ELSE listing.resource_name_search
+						END,
+						resource_name_version = CASE
+							WHEN excluded.resource_name_version > COALESCE(listing.resource_name_version, 0)
+								THEN excluded.resource_name_version
+							ELSE listing.resource_name_version
+						END,
+						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
+						session_title_search = COALESCE(excluded.session_title_search, listing.session_title_search),
+						file_name_search = COALESCE(excluded.file_name_search, listing.file_name_search),
+						file_session_id = COALESCE(excluded.file_session_id, listing.file_session_id),
+						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
+						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
+						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
+						run_status = CASE
+							WHEN excluded.run_status = 'queued' THEN COALESCE(listing.run_status, excluded.run_status)
+							WHEN excluded.run_status IN ('waiting', 'running') AND listing.run_status NOT IN ('queued', 'waiting', 'running') THEN listing.run_status
+							ELSE COALESCE(excluded.run_status, listing.run_status)
+						END,
+						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
+						session_requires_action = CASE
+							WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0)
+								THEN excluded.session_requires_action
+							WHEN excluded.session_status_seq = listing.session_status_seq
+								THEN COALESCE(listing.session_requires_action, excluded.session_requires_action)
+							ELSE listing.session_requires_action
+						END,
+						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
+					row.kind,
+					row.id,
+					row.workspace_id,
+					row.created_at,
+					row.agent_id,
+					row.status,
+					row.resource_created_at,
+					row.resource_name_search,
+					row.resource_name_version,
+					row.session_agent_version,
+					row.session_title_search,
+					row.file_name_search,
+					row.file_session_id,
+					row.deployment_id,
+					row.run_trigger,
+					row.run_has_error,
+					row.run_status,
+					row.session_status,
+					row.session_status_seq,
+					row.session_requires_action,
+				)
+			}
+		})
+	}
+
+	const pageListingRows = (
+		filter: TenantListingFilter,
+		after: TenantListingEntry | undefined,
+		limit: number,
+	): ReadonlyArray<TenantListingEntry> => {
+		const clauses: Array<string> = ["kind = ?"]
+		const bindings: Array<SqlBinding> = [filter.kind]
+		if (filter.workspace_id !== undefined) {
+			clauses.push("workspace_id = ?")
+			bindings.push(filter.workspace_id)
+		}
+		clauses.push(filter.include_archived ? "status <= 1" : "status = 0")
+		if (filter.agent_id !== null) {
+			clauses.push("agent_id = ?")
+			bindings.push(filter.agent_id)
+		}
+		if (filter.agent_version !== undefined) {
+			clauses.push("session_agent_version = ?")
+			bindings.push(filter.agent_version)
+		}
+		if (filter.name_contains !== undefined) {
+			clauses.push("resource_name_search LIKE ? ESCAPE '!'")
+			bindings.push(escapeLikeContains(filter.name_contains))
+		}
+		if (filter.title_contains !== undefined) {
+			clauses.push("session_title_search LIKE ? ESCAPE '!'")
+			bindings.push(escapeLikeContains(filter.title_contains))
+		}
+		if (filter.filename_contains !== undefined) {
+			clauses.push("file_name_search LIKE ? ESCAPE '!'")
+			bindings.push(escapeLikeContains(filter.filename_contains))
+		}
+		if (filter.deployment_id !== undefined) {
+			clauses.push("deployment_id = ?")
+			bindings.push(filter.deployment_id)
+		}
+		if (filter.session_id !== undefined) {
+			clauses.push("file_session_id = ?")
+			bindings.push(filter.session_id)
+		}
+		if (filter.trigger_type !== undefined) {
+			clauses.push("run_trigger = ?")
+			bindings.push(filter.trigger_type)
+		}
+		if (filter.has_error !== undefined) {
+			clauses.push("COALESCE(run_has_error, 0) = ?")
+			bindings.push(filter.has_error ? 1 : 0)
+		}
+		if (filter.run_status !== undefined) {
+			clauses.push(
+				"COALESCE(run_status, CASE run_has_error WHEN 1 THEN 'failed' WHEN 0 THEN 'started' END) = ?",
+			)
+			bindings.push(filter.run_status)
+		}
+		if (filter.run_statuses !== undefined) {
+			if (filter.run_statuses.length === 0) {
+				return []
+			}
+			clauses.push(`run_status IN (${filter.run_statuses.map(() => "?").join(", ")})`)
+			for (const status of filter.run_statuses) {
+				bindings.push(status)
+			}
+		}
+		if (filter.statuses !== undefined) {
+			if (filter.statuses.length === 0) {
+				return []
+			}
+			clauses.push(`session_status IN (${filter.statuses.map(() => "?").join(", ")})`)
+			for (const status of filter.statuses) {
+				bindings.push(status)
+			}
+		}
+		if (filter.requires_action !== undefined) {
+			clauses.push("session_requires_action = ?")
+			bindings.push(filter.requires_action ? 1 : 0)
+		}
+		if (filter.memory_store_id !== undefined) {
+			clauses.push(
+				"EXISTS (SELECT 1 FROM session_listing_memory WHERE memory_store_id = ? AND session_id = listing.id)",
+			)
+			bindings.push(filter.memory_store_id)
+		}
+		if (filter.created_from !== undefined) {
+			clauses.push("created_at >= ?")
+			bindings.push(filter.created_from)
+		}
+		if (filter.created_through !== undefined) {
+			clauses.push("created_at <= ?")
+			bindings.push(filter.created_through)
+		}
+		if (after !== undefined) {
+			const op = filter.order === "asc" ? ">" : "<"
+			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
+			bindings.push(after.created_at, after.created_at, after.id)
+		}
+		const order = filter.order === "asc" ? "ASC" : "DESC"
+		bindings.push(limit)
+		return sqlAll(
+			sql,
+			`SELECT id, created_at FROM listing WHERE ${clauses.join(" AND ")} ORDER BY created_at ${order}, id ${order} LIMIT ?`,
+			...bindings,
+		).map((row) => ({
+			id: rowString(row, "id"),
+			created_at: rowNumber(row, "created_at"),
+		}))
+	}
+
+	const getListingRow = (
+		kind: string,
+		id: string,
+		workspaceId?: string,
+	): TenantListingEntry | null => {
+		const row =
+			workspaceId === undefined
+				? sqlOne(
+						sql,
+						"SELECT id, created_at FROM listing WHERE kind = ? AND id = ? AND status = 0 LIMIT 1",
+						kind,
+						id,
+					)
+				: sqlOne(
+						sql,
+						"SELECT id, created_at FROM listing WHERE kind = ? AND id = ? AND status = 0 AND workspace_id = ? LIMIT 1",
+						kind,
+						id,
+						workspaceId,
+					)
+		return row === undefined
+			? null
+			: { id: rowString(row, "id"), created_at: rowNumber(row, "created_at") }
+	}
+
+	const insertAuditChainRow = (row: TenantAuditChainRow): void => {
+		sql.exec(
+			`INSERT INTO audit_records (
+				id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
+				previous_head_hash, content_hash, head_hash,
+				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
+				occurred_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (workspace_id, sequence) DO NOTHING`,
+			row.id,
+			row.workspace_id,
+			row.sequence,
+			row.action,
+			row.actor_id,
+			row.resource_id,
+			row.detail_json,
+			row.previous_head_hash,
+			row.content_hash,
+			row.head_hash,
+			row.redaction_target_record_id,
+			row.redaction_original_hash,
+			row.redaction_replacement_hash,
+			row.occurred_at_ms,
+		)
+	}
+
+	const listAuditChainRows = (
+		workspaceId: string,
+		options?: { readonly action?: string; readonly limit?: number; readonly page?: string },
+	): TenantAuditChainPage => {
+		const cursorSeq = options?.page === undefined ? null : Number(options.page)
+		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
+		const clauses: Array<string> = ["workspace_id = ?"]
+		const bindings: Array<SqlBinding> = [workspaceId]
+		if (options?.action !== undefined) {
+			clauses.push("action = ?")
+			bindings.push(options.action)
+		}
+		if (cursorSeq !== null && Number.isSafeInteger(cursorSeq)) {
+			clauses.push("sequence < ?")
+			bindings.push(cursorSeq)
+		}
+		bindings.push(limit + 1)
+		const fetched = sqlAll(
+			sql,
+			`SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
+				previous_head_hash, content_hash, head_hash,
+				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
+				occurred_at_ms
+			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence DESC LIMIT ?`,
+			...bindings,
+		)
+		const hasMore = fetched.length > limit
+		const records = fetched.slice(0, limit).map(decodeAuditChainRow)
+		const last = records.at(-1)
+		return {
+			records,
+			next_page: hasMore && last !== undefined ? String(last.sequence) : null,
+		}
+	}
+
+	const listAuditChainRowsChronological = (
+		workspaceId: string,
+		action?: string,
+	): ReadonlyArray<TenantAuditChainRow> => {
+		const clauses: Array<string> = ["workspace_id = ?"]
+		const bindings: Array<SqlBinding> = [workspaceId]
+		if (action !== undefined) {
+			clauses.push("action = ?")
+			bindings.push(action)
+		}
+		return sqlAll(
+			sql,
+			`SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
+				previous_head_hash, content_hash, head_hash,
+				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
+				occurred_at_ms
+			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence ASC`,
+			...bindings,
+		).map(decodeAuditChainRow)
+	}
+
+	const deleteAuditChainRowsByWorkspace = (workspaceId: string): number => {
+		const countRow = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS n FROM audit_records WHERE workspace_id = ?",
+			workspaceId,
+		)
+		sql.exec("DELETE FROM audit_records WHERE workspace_id = ?", workspaceId)
+		return countRow === undefined ? 0 : rowNumber(countRow, "n")
+	}
+
+	const recordUsageLedgerRow = (entry: TenantUsageLedgerRow): void => {
+		sql.exec(
+			`INSERT INTO usage_ledger (
+				id, workspace_id, session_id, agent_id, model,
+				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO NOTHING`,
+			entry.id,
+			entry.workspace_id,
+			entry.session_id,
+			entry.agent_id,
+			entry.model,
+			entry.input_tokens,
+			entry.output_tokens,
+			entry.total_tokens,
+			entry.cost_micro_usd,
+			entry.occurred_at_ms,
+		)
+	}
+
+	const listUsageLedgerRows = (
+		filter: TenantUsageLedgerFilter,
+		options?: { readonly limit?: number; readonly page?: string },
+	): TenantUsageListResult => {
+		const base = usageLedgerPredicates(filter)
+		const totalsRow = sqlOne(
+			sql,
+			`SELECT COUNT(*) AS requests,
+				COALESCE(SUM(input_tokens), 0) AS input_tokens,
+				COALESCE(SUM(output_tokens), 0) AS output_tokens,
+				COALESCE(SUM(total_tokens), 0) AS total_tokens,
+				COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd
+			FROM usage_ledger WHERE ${base.clauses.join(" AND ")}`,
+			...base.bindings,
+		)
+		const totals: TenantUsageTotals =
+			totalsRow === undefined
+				? { requests: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_micro_usd: 0 }
+				: {
+						requests: rowNumber(totalsRow, "requests"),
+						input_tokens: rowNumber(totalsRow, "input_tokens"),
+						output_tokens: rowNumber(totalsRow, "output_tokens"),
+						total_tokens: rowNumber(totalsRow, "total_tokens"),
+						cost_micro_usd: rowNumber(totalsRow, "cost_micro_usd"),
+					}
+		const cursor = options?.page === undefined ? null : parseUsageLedgerCursor(options.page)
+		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
+		const pageClauses = [...base.clauses]
+		const pageBindings = [...base.bindings]
+		if (cursor !== null) {
+			pageClauses.push("(occurred_at_ms < ? OR (occurred_at_ms = ? AND id < ?))")
+			pageBindings.push(cursor.occurred_at_ms, cursor.occurred_at_ms, cursor.id)
+		}
+		pageBindings.push(limit + 1)
+		const fetched = sqlAll(
+			sql,
+			`SELECT id, workspace_id, session_id, agent_id, model,
+				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+			FROM usage_ledger WHERE ${pageClauses.join(" AND ")}
+			ORDER BY occurred_at_ms DESC, id DESC LIMIT ?`,
+			...pageBindings,
+		)
+		const hasMore = fetched.length > limit
+		const entries = fetched.slice(0, limit).map(decodeUsageLedgerRow)
+		const last = entries.at(-1)
+		return {
+			totals,
+			entries,
+			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
+		}
+	}
+
+	const listUsageLedgerRowsChronological = (
+		filter: TenantUsageLedgerFilter,
+	): ReadonlyArray<TenantUsageLedgerRow> => {
+		const base = usageLedgerPredicates(filter)
+		return sqlAll(
+			sql,
+			`SELECT id, workspace_id, session_id, agent_id, model,
+				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+			FROM usage_ledger WHERE ${base.clauses.join(" AND ")} ORDER BY occurred_at_ms ASC`,
+			...base.bindings,
+		).map(decodeUsageLedgerRow)
+	}
+
+	const deleteUsageLedgerRowsBySession = (workspaceId: string, sessionId: string): number => {
+		const countRow = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS n FROM usage_ledger WHERE workspace_id = ? AND session_id = ?",
+			workspaceId,
+			sessionId,
+		)
+		sql.exec(
+			"DELETE FROM usage_ledger WHERE workspace_id = ? AND session_id = ?",
+			workspaceId,
+			sessionId,
+		)
+		return countRow === undefined ? 0 : rowNumber(countRow, "n")
+	}
+
+	const deleteUsageLedgerRowsByWorkspace = (workspaceId: string): number => {
+		const countRow = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS n FROM usage_ledger WHERE workspace_id = ?",
+			workspaceId,
+		)
+		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
+		return countRow === undefined ? 0 : rowNumber(countRow, "n")
+	}
+
 	return {
 		migrationReport,
 		ensureTenant,
@@ -1201,6 +1819,18 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		putMemoryStoreMeta,
 		putAutomationMeta,
 		putErasureJob,
+		recordListingRows,
+		pageListingRows,
+		getListingRow,
+		insertAuditChainRow,
+		listAuditChainRows,
+		listAuditChainRowsChronological,
+		deleteAuditChainRowsByWorkspace,
+		recordUsageLedgerRow,
+		listUsageLedgerRows,
+		listUsageLedgerRowsChronological,
+		deleteUsageLedgerRowsBySession,
+		deleteUsageLedgerRowsByWorkspace,
 	}
 }
 

@@ -9,6 +9,8 @@ import { COMPATIBILITY_DATE } from "./apps/api/src/Compatibility.ts"
 import { PUBLISH_DOMAIN_ENV, customDomains, publishDomain } from "./apps/api/src/CustomDomain.ts"
 import { ContentWorker } from "./apps/api/src/Content/Content.ts"
 import ContentWorkerLive from "./apps/api/src/Content/ContentWorker.ts"
+import RepoWorkerLive, { RepoWorker } from "./apps/api/src/Repo/RepoWorker.ts"
+import TenantWorkerLive, { TenantWorker } from "./apps/api/src/Tenant/TenantWorker.ts"
 import { SessionHostWorker } from "./apps/api/src/Harness/SessionHost.ts"
 import {
 	PRODUCTION_STAGE,
@@ -72,6 +74,8 @@ export const checkfuApiWorkers = [
 	SessionHostWorkerLive,
 	ContentWorkerLive,
 	ApiWorkerLive,
+	TenantWorkerLive,
+	RepoWorkerLive,
 ] as const
 
 export const checkfuStack = (baseline: Effect.Effect<void>) =>
@@ -90,6 +94,8 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 			),
 		},
 		Effect.gen(function* () {
+			yield* TenantWorker
+			yield* RepoWorker
 			yield* SessionHostWorker
 			yield* AlternateHarnessWorker
 			const content = yield* ContentWorker

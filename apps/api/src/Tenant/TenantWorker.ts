@@ -1,16 +1,13 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
+import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
+import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { TenantDO, TenantDOLive } from "./Tenant.do.ts"
+import { TenantWorker } from "./TenantWorkerDef.ts"
 
-/**
- * Lean standalone Worker hosting TenantDO (<400 KiB bundle closure).
- * Imports zero harness, LLM SDK, or legacy domain modules.
- */
-export class TenantWorker extends Cloudflare.Worker<TenantWorker, Record<never, never>>()(
-	"TenantWorker",
-) {}
+export { TenantWorker }
 
 export const TENANT_WORKER_PROPS = {
 	main: import.meta.url,
@@ -27,6 +24,6 @@ export const tenantWorkerImplementation = Effect.gen(function* () {
 	return {
 		fetch: Effect.succeed(HttpServerResponse.text("ok")),
 	}
-}).pipe(Effect.provide(TenantDOLive))
+}).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))))
 
 export default TenantWorker.make(TENANT_WORKER_PROPS, tenantWorkerImplementation)

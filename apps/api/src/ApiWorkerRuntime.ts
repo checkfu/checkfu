@@ -89,8 +89,11 @@ import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { ArtifactVersionResolver } from "./Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
 import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
-import { D1AuditStore } from "./Audit/AuditStore.ts"
-import { D1ListingStore } from "./D1ListingStore.ts"
+import {
+	TenantAuditStore,
+	TenantListingStore,
+	TenantUsageStore,
+} from "./Tenant/TenantDataStores.ts"
 import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
 import {
@@ -102,7 +105,6 @@ import {
 	vaultListingQueriesFrom,
 } from "./Http/Listing.ts"
 import {
-	D1UsageStore,
 	UsageStore,
 	enforceRunawaySpendAbort,
 	getSettlementBudgetTargets,
@@ -147,9 +149,9 @@ const ProviderCredentialRegistryLive = Layer.effect(
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
 )
 
-const ListingLive = D1ListingStore.pipe(Layer.provide(Cloudflare.D1.QueryDatabaseBinding))
-const UsageStoreLive = D1UsageStore.pipe(Layer.provide(Cloudflare.D1.QueryDatabaseBinding))
-const AuditStoreLive = D1AuditStore.pipe(Layer.provide(Cloudflare.D1.QueryDatabaseBinding))
+const ListingLive = TenantListingStore
+const UsageStoreLive = TenantUsageStore
+const AuditStoreLive = TenantAuditStore
 
 const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(ListingLive)), {
 	legacyData: false,

@@ -5,8 +5,6 @@ import {
 	Session,
 	SessionId as DomainSessionId,
 } from "@checkfu/domain/Session"
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
 import { RecordBudgetSpend, WorkspaceBudget, BudgetId } from "@checkfu/domain/Budgets"
 import { AgentId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -17,7 +15,6 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
-import { ListingDatabase } from "../D1ListingStore.ts"
 
 export interface UsageLedgerRow {
 	readonly id: string
@@ -405,16 +402,6 @@ export const SqlUsageStore = Layer.effect(
 				),
 		})
 	}),
-)
-
-export const D1UsageStore = SqlUsageStore.pipe(
-	Layer.provide(
-		Layer.unwrap(
-			Effect.gen(function* () {
-				return SQL.D1Layer(yield* Cloudflare.D1.QueryDatabase(yield* ListingDatabase))
-			}),
-		),
-	),
 )
 
 export const RUNAWAY_SPEND_ABORT_MULTIPLIER = 2

@@ -537,6 +537,7 @@ export const makeRepoStore = (
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
 		readonly leaseEpoch?: number
+		readonly orphan?: boolean
 	}): Promise<{ readonly commit: CommitRecord; readonly durationMs: number }> => {
 		const startedAt = now()
 		if (getTree(input.treeId) === null) {
@@ -550,13 +551,14 @@ export const makeRepoStore = (
 				)
 			}
 		}
-		const parentId =
+		const currentHead =
 			existingRef === null || existingRef.commitId === "" ? null : existingRef.commitId
-		if (input.expectedParentId !== undefined && input.expectedParentId !== parentId) {
+		if (input.expectedParentId !== undefined && input.expectedParentId !== currentHead) {
 			throw new Error(
-				`CAS conflict on ${input.refName}: expected parent ${input.expectedParentId}, actual ${parentId}`,
+				`CAS conflict on ${input.refName}: expected parent ${input.expectedParentId}, actual ${currentHead}`,
 			)
 		}
+		const parentId = input.orphan === true ? null : currentHead
 		const metadataJson = JSON.stringify(input.metadata ?? {})
 		const commitId = await sha256BytesHex(
 			new TextEncoder().encode(

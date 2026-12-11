@@ -27,6 +27,7 @@ export default Alchemy.Stack(
 			checkfuApiWorkers[0],
 			checkfuApiWorkers[1],
 			checkfuApiWorkers[2],
+			checkfuApiWorkers[4],
 			TurnExecutorApiWorker,
 		]),
 		publishDomainOnlyWhenRouted,

@@ -17,8 +17,9 @@ import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
 import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
-import { inPieces } from "./SavedDisk.ts"
-import type { Archive, SavedDisk } from "./SavedDisk.ts"
+import { inPieces } from "./RepoWorkspaceDisk.ts"
+import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
+import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY } from "./WorkspacePolicy.ts"
 import { COMMAND_OUTPUT_BYTES, COMMAND_OUTPUT_LINES } from "./WorkspaceTools.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
@@ -301,11 +302,25 @@ export interface MachineStore {
 	readonly delete: (key: string) => void
 }
 
+export interface WorkspaceAgentSyncConfig {
+	readonly client: WorkspaceAgentClient
+	readonly repoEndpoint: string
+	readonly refName: string
+	readonly authToken: string
+	readonly author?: string
+	readonly depCache?: {
+		readonly sessionArchiveUrl: string
+		readonly seedUrl?: string
+		readonly depDirs?: ReadonlyArray<string>
+	}
+}
+
 export const makeWorkspaceMachine = (options: {
 	readonly sandboxes: (typeof Sandboxes)["Service"]
 	readonly key: string
 	readonly store: MachineStore
-	readonly disk: SavedDisk
+	readonly disk: WorkspaceCheckpointStore
+	readonly workspaceAgent?: WorkspaceAgentSyncConfig
 	readonly directory: string
 	readonly extraDirectories?: ReadonlyArray<string>
 	readonly stored: StoredFiles
@@ -373,7 +388,23 @@ export const makeWorkspaceMachine = (options: {
 				const startedAt = clock()
 				let bytes = 0
 				const saved = options.disk.read()
-				if (saved === undefined) {
+				if (options.workspaceAgent !== undefined) {
+					const hydrated = await options.workspaceAgent.client.hydrate({
+						repoEndpoint: options.workspaceAgent.repoEndpoint,
+						ref: options.workspaceAgent.refName,
+						authToken: options.workspaceAgent.authToken,
+					})
+					bytes = hydrated.bytes_downloaded
+					if (options.workspaceAgent.depCache !== undefined) {
+						await options.workspaceAgent.client.restoreDepCache({
+							targetDir: options.directory,
+							sessionArchiveUrl: options.workspaceAgent.depCache.sessionArchiveUrl,
+							...(options.workspaceAgent.depCache.seedUrl === undefined
+								? {}
+								: { seedUrl: options.workspaceAgent.depCache.seedUrl }),
+						})
+					}
+				} else if (saved === undefined) {
 					await options.settled()
 					await unpackInto(
 						sandbox,
@@ -469,15 +500,34 @@ export const makeWorkspaceMachine = (options: {
 			const startedAt = clock()
 			let bytes = 0
 			try {
-				await options.disk.replace({
-					chunks: counted(
-						archiveOf(sandbox, options.directory, extraDirectories, mode, signal),
-						(n) => {
-							bytes += n
-						},
-					),
-					compressed: true,
-				})
+				if (options.workspaceAgent !== undefined) {
+					const committed = await options.workspaceAgent.client.commit({
+						repoEndpoint: options.workspaceAgent.repoEndpoint,
+						ref: options.workspaceAgent.refName,
+						authToken: options.workspaceAgent.authToken,
+						message: `workspace ${mode}`,
+					})
+					bytes = committed.uploaded_blobs
+					if (options.workspaceAgent.depCache !== undefined) {
+						await options.workspaceAgent.client.saveDepCache({
+							targetDir: options.directory,
+							sessionArchiveUrl: options.workspaceAgent.depCache.sessionArchiveUrl,
+							...(options.workspaceAgent.depCache.depDirs === undefined
+								? {}
+								: { depDirs: options.workspaceAgent.depCache.depDirs }),
+						})
+					}
+				} else {
+					await options.disk.replace({
+						chunks: counted(
+							archiveOf(sandbox, options.directory, extraDirectories, mode, signal),
+							(n) => {
+								bytes += n
+							},
+						),
+						compressed: true,
+					})
+				}
 				const finishedAt = clock()
 				options.store.put(SAVE_STATE, {
 					lastSavedAt: finishedAt,

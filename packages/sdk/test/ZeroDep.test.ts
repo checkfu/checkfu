@@ -177,4 +177,71 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 			}),
 		).toBe(false)
 	})
+
+	it("supports 5-line client.run() and session handle helpers (run, fork, createToken)", async () => {
+		const client = createCheckfuClient({
+			apiKey: "ck_quickstart",
+			baseURL: "https://api.example.test",
+			retryBaseDelayMs: 0,
+			fetch: async (input, init) => {
+				const url = new URL(
+					typeof input === "string" ? input : "href" in input ? input.href : input.url,
+				)
+				if (url.pathname === "/v1/sessions" && init?.method === "POST") {
+					const body = JSON.parse(String(init.body)) as {
+						readonly agent: string
+						readonly environment_id?: string
+					}
+					expect(body.agent).toBe("agent_quick")
+					expect(body.environment_id).toBeUndefined()
+					return Response.json(
+						{ id: "sess_quick", type: "session", status: "idle" },
+						{ status: 201 },
+					)
+				}
+				if (url.pathname === "/v1/sessions/sess_quick/runs" && init?.method === "POST") {
+					return Response.json(
+						{
+							type: "session_run",
+							session_id: "sess_quick",
+							status: "idle",
+							output_text: "done!",
+							stop_reason: "end_turn",
+							event_id: "evt_1",
+						},
+						{ status: 201 },
+					)
+				}
+				if (url.pathname === "/v1/sessions/sess_quick/fork" && init?.method === "POST") {
+					return Response.json(
+						{ id: "sess_forked", type: "session", status: "idle" },
+						{ status: 201 },
+					)
+				}
+				if (url.pathname === "/v1/sessions/sess_quick/token" && init?.method === "POST") {
+					return Response.json(
+						{
+							type: "session_token",
+							token: "ses_tok_abc",
+							session_id: "sess_quick",
+							scopes: ["events:read", "events:write", "actions:respond"],
+							expires_at: "2026-12-12T00:00:00.000Z",
+						},
+						{ status: 201 },
+					)
+				}
+				return new Response("not found", { status: 404 })
+			},
+		})
+
+		const { sessionId, result } = await client.run({ agent: "agent_quick", prompt: "hello" })
+		expect(sessionId).toBe("sess_quick")
+		expect("output_text" in result && result.output_text).toBe("done!")
+
+		const session = client.session(sessionId)
+		const forked = await session.fork({ atSeq: 2, title: "Branch" })
+		expect(forked.id).toBe("sess_forked")
+		const token = await session.createToken({ ttlSeconds: 300 })
+		expect(token.token).toBe("ses_tok_abc")
+	})
 })
