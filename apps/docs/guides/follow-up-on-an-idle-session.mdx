@@ -3,8 +3,10 @@ title: "Follow up on an idle Session"
 description: "Use a platform event to send one follow-up to the Session that became idle."
 ---
 
-Create the **Follow up on an idle Session** [recipe](/guides/automation-workflow-recipes). Edit the **follow_up** message to state what the Agent should check.
+In the Dashboard, open **Automations**, choose **New automation**, and select **Start with a recipe**. Choose **Follow up on an idle Session**, select **Use recipe**, and create the Automation. Edit the **follow_up** message if you want the Agent to check something specific.
 
 The platform subscription listens for `session.status_idled`. Its deduplication key is the Session ID, so later idle events from the same Session reuse the first firing. The script validates that the delivery has a Session ID, and the message step uses that ID. Sending the message can start a model turn in that Session.
 
-Run a turn in a workspace Session and wait for it to become idle. Open the Automation's run, check that **follow_up** took `out`, and confirm that one follow-up appears in the Session. You can also submit a manual input with `{ "resource": { "id": "your-session-id" } }` to exercise the same path.
+Start a Session in the same workspace and let the Agent finish its first turn. Open **Run history** on the Automation and check that **follow_up** took the `out` exit. The message and the Agent's reply appear in the original Session. Send another message to that Session and let it go idle again to verify that no second workflow run appears. A different idle Session can receive its own follow-up.
+
+To exercise the message step on demand, use **Run with input** and submit `{ "resource": { "id": "your-session-id" } }` for a Session in the same workspace.
