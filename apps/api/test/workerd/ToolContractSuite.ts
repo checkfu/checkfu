@@ -18,6 +18,9 @@ import {
 	huge,
 	largeTargets,
 	largeTools,
+	MANAGED_TOOL_CALL_LIMIT,
+	managedToolBoundaryHarnesses,
+	managedToolCallText,
 	MODEL_REQUEST_LIMIT,
 	promptOf,
 	replyOf,
@@ -29,6 +32,7 @@ import {
 } from "./ToolContract.ts"
 import type { CaseName, ContractShard } from "./ToolContract.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import type { SessionEventItem } from "./WorkerdStack.ts"
 
 const declaredTools = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) })),
@@ -155,6 +159,7 @@ export const contractSuite = (shard: ContractShard) => {
 		"large-no-codemode": { fixtures: ["large"], codemode: false },
 		"long-script": { fixtures: ["small"] },
 		"result-limit": { fixtures: ["big"] },
+		"managed-call-limit": { fixtures: ["small"], codemode: false, timeout: 300_000 },
 	}
 
 	const askPolicy = { permission_policy: { type: "always_ask" } } as const
@@ -290,8 +295,74 @@ export const contractSuite = (shard: ContractShard) => {
 			.map(({ body }) => ({ bytes: Buffer.byteLength(body), text: body }))
 	}
 
+	const managedCallLimit = async (harness: AgentHarness) => {
+		const name = "managed-call-limit"
+		const opened = await open(harness, name)
+		try {
+			await send(opened.session, userMessage(promptOf(name, harness)))
+			const { apiJson, listAllEvents } = helpers()
+			const path = `/v1/sessions/${opened.session}/events`
+			await vi.waitFor(
+				async () => {
+					const latest = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
+						`${path}?limit=10&order=desc`,
+					)
+					expect(latest.status).toBe(200)
+					expect(latest.body.data.some(({ type }) => type === "session.status_idle")).toBe(true)
+				},
+				{ timeout: 240_000, interval: 500 },
+			)
+
+			const events = await listAllEvents(opened.session)
+			expect(
+				events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
+				story(events.slice(-10)),
+			).toBe("retries_exhausted")
+			expect(events.filter(({ type }) => type === "session.error")).toMatchObject([
+				{ error: { type: "tool_limit", retry_status: { type: "exhausted" } } },
+			])
+
+			const calls = Array.from({ length: MANAGED_TOOL_CALL_LIMIT }, (_, index) => ({
+				name: "echo",
+				arguments: { text: managedToolCallText(index + 1) },
+			}))
+			expect(opened.calls("small"), story(events.slice(-10))).toEqual(calls)
+			const uses = events.filter(({ type }) => type === "agent.mcp_tool_use")
+			const results = events.filter(({ type }) => type === "agent.mcp_tool_result")
+			expect(uses).toMatchObject(
+				calls.map(({ name, arguments: input }) => ({
+					name,
+					input,
+					mcp_server_name: serverName("small"),
+				})),
+			)
+			const ids = uses.map(({ tool_use_id }) => tool_use_id)
+			expect(ids.every((id) => typeof id === "string" && id.length > 0)).toBe(true)
+			expect(new Set(ids).size).toBe(calls.length)
+			expect(results).toMatchObject(
+				uses.map(({ tool_use_id }) => ({ tool_use_id, is_error: false })),
+			)
+			for (const [index, result] of results.entries()) {
+				expect(result.content?.[0]?.text).toContain(`echo:${managedToolCallText(index + 1)}:`)
+			}
+			expect(modelRequests(harness, promptOf(name, harness))).toHaveLength(calls.length + 1)
+			const first = await apiJson<{
+				readonly data: ReadonlyArray<SessionEventItem>
+				readonly next_page: string | null
+			}>(`${path}?limit=100`)
+			expect(first.status).toBe(200)
+			expect(first.body.data).toHaveLength(100)
+			expect(first.body.next_page).toEqual(expect.any(String))
+
+			expect(new Set(events.map(({ seq }) => seq)).size).toBe(events.length)
+			expect(events.slice(0, 100).map(({ id }) => id)).toEqual(first.body.data.map(({ id }) => id))
+		} finally {
+			await opened.close()
+		}
+	}
+
 	const contract: Record<
-		Exclude<CaseName, "slow-restart">,
+		Exclude<CaseName, "slow-restart" | "managed-call-limit">,
 		(harness: AgentHarness) => Promise<void>
 	> = {
 		small: async (harness) => {
@@ -479,6 +550,19 @@ export const contractSuite = (shard: ContractShard) => {
 			for (const harness of harnesses) {
 				contractTest(harness, name, setups[name].timeout ?? 300_000, () => check(harness))
 			}
+		}
+	})
+
+	describe("managed tool call boundary", () => {
+		for (const harness of harnesses.filter((harness) =>
+			managedToolBoundaryHarnesses.includes(harness),
+		)) {
+			contractTest(
+				harness,
+				"managed-call-limit",
+				setups["managed-call-limit"].timeout ?? 300_000,
+				() => managedCallLimit(harness),
+			)
 		}
 	})
 

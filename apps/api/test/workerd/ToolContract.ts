@@ -46,6 +46,9 @@ export const harnessTable: Record<
 // Native harnesses include their built-in workspace tools and preset prompt (~65-100 KiB),
 // while inlining the 500-tool catalog exceeds 250 KiB.
 export const MODEL_REQUEST_LIMIT = 128 * 1024
+export const MANAGED_TOOL_CALL_LIMIT = 64
+export const managedToolBoundaryHarnesses: ReadonlyArray<AgentHarness> = ["deepseek", "custom"]
+export const managedToolCallText = (call: number) => `managed-${String(call).padStart(2, "0")}`
 export const HUGE_RESULT_BYTES = 4 * 1024 * 1024 + 1024
 export const LONG_SCRIPT_LENGTH = 17_000
 const longScript = `const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`
@@ -134,6 +137,7 @@ export type CaseName =
 	| "large-no-codemode"
 	| "long-script"
 	| "result-limit"
+	| "managed-call-limit"
 
 export const promptOf = (name: CaseName, harness: AgentHarness) =>
 	`Tool contract ${name} on ${harness}.`
@@ -276,6 +280,13 @@ export const contractSteps = (
 			...smallReach(harness, "small", "echo"),
 			direct("small", "echo", { text: "after" }, "echo:after"),
 		],
+	],
+	[
+		"managed-call-limit",
+		Array.from({ length: MANAGED_TOOL_CALL_LIMIT + 1 }, (_, index) => {
+			const text = managedToolCallText(index + 1)
+			return direct("small", "echo", { text }, `echo:${text}:`)
+		}),
 	],
 	[
 		"result-limit",
