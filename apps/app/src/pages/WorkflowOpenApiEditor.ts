@@ -354,7 +354,7 @@ export function workflowOpenApiFields<M>(
 					const populated =
 						original === undefined
 							? undefined
-							: withRequiredFixedOpenApiQuery(next.operation, original)
+							: withRequiredFixedOpenApiQuery(next.operation, original, target?.operation)
 					return edit(
 						retargetOpenApi(
 							draft,
