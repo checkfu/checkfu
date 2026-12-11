@@ -299,7 +299,11 @@ it.skipIf(!required && !chrome)(
 						await click("Create endpoint")
 						await contains("Linear endpoint created")
 						const linearEndpoint = await until(
-							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							() =>
+								evaluate<string | undefined>(`(() => {
+									const value = document.getElementById("created-endpoint-url")?.value;
+									return value?.startsWith(${JSON.stringify(baseUrl + "/")}) ? value : undefined;
+								})()`),
 							"the Linear endpoint URL",
 						)
 						await click("Done")
@@ -378,7 +382,11 @@ it.skipIf(!required && !chrome)(
 						await click("Create endpoint")
 						await contains("Stripe endpoint created")
 						const simpleStripeEndpoint = await until(
-							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							() =>
+								evaluate<string | undefined>(`(() => {
+									const value = document.getElementById("created-endpoint-url")?.value;
+									return value?.startsWith(${JSON.stringify(baseUrl + "/")}) ? value : undefined;
+								})()`),
 							"the Stripe endpoint URL",
 						)
 						await click("Done")
@@ -445,7 +453,11 @@ it.skipIf(!required && !chrome)(
 						await click("Create endpoint")
 						await contains("Stripe endpoint created")
 						const stripeEndpoint = await until(
-							() => evaluate<string>(`document.getElementById("created-endpoint-url")?.value`),
+							() =>
+								evaluate<string | undefined>(`(() => {
+									const value = document.getElementById("created-endpoint-url")?.value;
+									return value?.startsWith(${JSON.stringify(baseUrl + "/")}) ? value : undefined;
+								})()`),
 							"the Stripe endpoint URL",
 						)
 						await click("Done")

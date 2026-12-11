@@ -23,9 +23,9 @@ const runGroup = (group: Group, full: boolean) => {
 		...(candidate === undefined
 			? {}
 			: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),
-		...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
+		...(group.startsWith("browser") ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
 	}
-	if (group === "browser" && bun(["run", "--cwd", "apps/app", "build"]) !== 0) {
+	if (group.startsWith("browser") && bun(["run", "--cwd", "apps/app", "build"]) !== 0) {
 		return 1
 	}
 	return bun(

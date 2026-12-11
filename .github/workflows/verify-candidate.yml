@@ -28,6 +28,7 @@ on:
           - clients
           - ui
           - browser
+          - browser-rest
           - conformance
           - mcp
           - api
@@ -157,16 +158,16 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
-          machine-images: ${{ contains(fromJSON('["browser","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
           merge-multiple: true
-      - if: matrix.group == 'browser'
+      - if: startsWith(matrix.group, 'browser')
         name: Type-check the dashboard and browser tests
         run: bun run --cwd apps/app typecheck
-      - if: matrix.group == 'browser'
+      - if: startsWith(matrix.group, 'browser')
         name: Install pinned Chrome
         shell: bash
         # The same pinned Chrome for Testing as the browser journey in ci.yml.
@@ -190,7 +191,7 @@ jobs:
           restore-keys: z3-answers-checkfu-
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ matrix.journeyTimeout || matrix.group == 'harnesses' && 42 || matrix.group == 'harness-automations' && 36 || (matrix.group == 'tool-contract' || startsWith(matrix.group, 'tool-contract-native')) && 30 || matrix.group == 'browser' && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || 10 }}
+        timeout-minutes: ${{ matrix.journeyTimeout || matrix.group == 'harnesses' && 42 || matrix.group == 'harness-automations' && 36 || (matrix.group == 'tool-contract' || startsWith(matrix.group, 'tool-contract-native')) && 30 || startsWith(matrix.group, 'browser') && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
