@@ -33,4 +33,16 @@ describe("RewriteImport", () => {
 			`a.ts: import { CreateFile as Make, FileCreated } from "${from}"`,
 		])
 	})
+
+	it("joins the value imports and the type imports that now name the same module", () => {
+		const others = "@checkfu/domain/File/File.id"
+		const source = `import { CreateFile } from "${from}"\nimport { Other } from "x"\nimport type { FileCreated } from "${from}"\nimport { FileId } from "${to}"\nimport type { FileIdType } from "${others}"\n`
+		const once = rewriteImport("a.ts", source, { from, to }).source
+		expect(once).toBe(
+			`import { CreateFile, FileId } from "${to}"\nimport { Other } from "x"\nimport type { FileCreated } from "${to}"\nimport type { FileIdType } from "${others}"\n`,
+		)
+		expect(rewriteImport("a.ts", once, { from: others, to }).source).toBe(
+			`import { CreateFile, FileId } from "${to}"\nimport { Other } from "x"\nimport type { FileCreated, FileIdType } from "${to}"\n`,
+		)
+	})
 })

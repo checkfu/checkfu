@@ -55,6 +55,7 @@ export const rewriteImport = (
 	]
 	const edit = new MagicString(source)
 	const skipped: Array<string> = []
+	let rewrote = false
 	for (const declaration of declarations) {
 		if (declaration.request.value !== options.from) {
 			continue
@@ -75,6 +76,45 @@ export const rewriteImport = (
 			declaration.request.end,
 			`${quote}${options.to}${quote}`,
 		)
+		rewrote = true
 	}
-	return { source: edit.toString(), skipped }
+	return { source: rewrote ? mergeImports(path, edit.toString(), options.to) : source, skipped }
+}
+
+/** Joins the named imports of one module, values into the first value import and types into the first type import. */
+const mergeImports = (path: string, source: string, request: string): string => {
+	const imports = parseSync(path, source).program.body.flatMap((statement) =>
+		statement.type === "ImportDeclaration" &&
+		statement.source.value === request &&
+		statement.specifiers.length > 0 &&
+		statement.specifiers.every((specifier) => specifier.type === "ImportSpecifier")
+			? [statement]
+			: [],
+	)
+	const edit = new MagicString(source)
+	for (const typeOnly of [false, true]) {
+		const [first, ...rest] = imports.filter(
+			(declaration) => (declaration.importKind === "type") === typeOnly,
+		)
+		if (first === undefined || rest.length === 0) {
+			continue
+		}
+		const names = new Set(
+			[first, ...rest].flatMap((declaration) =>
+				declaration.specifiers.map((specifier) => source.slice(specifier.start, specifier.end)),
+			),
+		)
+		edit.overwrite(
+			first.start,
+			first.end,
+			`import ${typeOnly ? "type " : ""}{ ${[...names].join(", ")} } from ${source.slice(first.source.start, first.source.end)}`,
+		)
+		for (const declaration of rest) {
+			edit.remove(
+				declaration.start,
+				source[declaration.end] === "\n" ? declaration.end + 1 : declaration.end,
+			)
+		}
+	}
+	return edit.toString()
 }
