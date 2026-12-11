@@ -148,6 +148,10 @@ export type InboundBindingDiscoverMcpEventsParams = RequestBody<
 >
 /** Parameters for `inboundBindings.list`. */
 export type InboundBindingListParams = RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>
+/** Parameters for `inboundBindings.listMcpEventSubscriptions`. */
+export type InboundBindingListMcpEventSubscriptionsParams = RelaxOptionalProps<
+	EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">
+>
 /** Parameters for `inboundBindings.registerSubscription`. */
 export type InboundBindingRegisterSubscriptionParams = RequestBody<
 	"inbound_bindings",
@@ -350,6 +354,7 @@ export interface ParamsByOperation {
 	readonly "inboundBindings.createMcpEventSubscription": InboundBindingCreateMcpEventSubscriptionParams
 	readonly "inboundBindings.discoverMcpEvents": InboundBindingDiscoverMcpEventsParams
 	readonly "inboundBindings.list": InboundBindingListParams
+	readonly "inboundBindings.listMcpEventSubscriptions": InboundBindingListMcpEventSubscriptionsParams
 	readonly "inboundBindings.registerSubscription": InboundBindingRegisterSubscriptionParams
 	readonly "inboundBindings.setSigningSecret": InboundBindingSetSigningSecretParams
 	readonly "inboundBindings.update": InboundBindingUpdateParams

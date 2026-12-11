@@ -370,3 +370,29 @@ nodes:
     type: end
     result: "{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}"
 ```
+
+## React to a signed MCP event
+
+**Model use:** No model calls.
+
+Save this workflow, then attach a managed MCP event subscription in the Dashboard under **Workflow triggers -> Managed MCP events**, or through the HTTP API, SDK, CLI, or MCP tools using a workspace Vault credential scoped to an approved MCP server URL. Signing material stays in Vault custody and is never returned.
+
+```yaml
+name: React to a signed MCP event
+start: valid
+nodes:
+  valid:
+    type: if
+    cases:
+      - when:
+          all:
+            - value: "{{trigger.body.name}}"
+              op: exists
+            - value: "{{trigger.body.data.record}}"
+              op: exists
+        then: done
+    else: null
+  done:
+    type: end
+    result: "{{trigger.body.name}}: {{trigger.body.data.record}}"
+```

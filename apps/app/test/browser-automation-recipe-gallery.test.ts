@@ -72,6 +72,14 @@ const modelFreeRuns = new Map<
 			steps: ["checks", "report"],
 		},
 	],
+	[
+		"mcp_event",
+		{
+			input: { name: "first.changed", data: { record: "order-42" } },
+			result: "first.changed: order-42",
+			steps: ["valid", "done"],
+		},
+	],
 ])
 
 it.skipIf(!required && !chrome)(
@@ -144,7 +152,7 @@ it.skipIf(!required && !chrome)(
 		const snippets = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].map(
 			([, yaml]) => yaml ?? "",
 		)
-		expect(snippets).toHaveLength(8)
+		expect(snippets).toHaveLength(creationRecipeIds.length)
 		const decode = Schema.decodeUnknownSync(CreateAutomationBody)
 		await Effect.runPromise(
 			Effect.scoped(

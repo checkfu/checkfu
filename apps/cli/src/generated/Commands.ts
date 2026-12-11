@@ -5936,7 +5936,7 @@ const inboundBindingsCreateMcpEventSubscriptionCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundBindingsCreateMcpEventSubscriptionCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Subscribe a workflow to an MCP event (accepts flags and/or JSON/YAML on stdin)",
+		"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6009,6 +6009,57 @@ const inboundBindingsListCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
 ).pipe(CommandWithDescription("List incoming endpoints without credential material"))
+
+const inboundBindingsListMcpEventProfilesCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings list-mcp-event-profiles",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "list_mcp_event_profiles",
+	hasBody: false,
+	flags: [],
+}
+
+const inboundBindingsListMcpEventProfilesCommand = CommandMake(
+	"list-mcp-event-profiles",
+	{},
+	(flags) => invokeGeneratedOperation(inboundBindingsListMcpEventProfilesCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
+	),
+)
+
+const inboundBindingsListMcpEventSubscriptionsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings list-mcp-event-subscriptions",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "list_mcp_event_subscriptions",
+	hasBody: false,
+	flags: [
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsListMcpEventSubscriptionsCommand = CommandMake(
+	"list-mcp-event-subscriptions",
+	{
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Query parameter automation_id"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsListMcpEventSubscriptionsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
+	),
+)
 
 const inboundBindingsRegisterSubscriptionCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings register-subscription",
@@ -10875,6 +10926,8 @@ export const buildGeneratedResourceCommands = <
 				inboundBindingsCreateMcpEventSubscriptionCommand,
 				inboundBindingsDiscoverMcpEventsCommand,
 				inboundBindingsListCommand,
+				inboundBindingsListMcpEventProfilesCommand,
+				inboundBindingsListMcpEventSubscriptionsCommand,
 				inboundBindingsRegisterSubscriptionCommand,
 				inboundBindingsRetrieveCommand,
 				inboundBindingsRetrieveMcpEventSubscriptionCommand,

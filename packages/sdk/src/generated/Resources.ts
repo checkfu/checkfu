@@ -839,6 +839,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "list">,
 		EndpointJsonBody<"inbound_bindings", "list">
 	>
+	readonly "inboundBindings.listMcpEventProfiles": OperationShape<
+		EndpointParams<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointQuery<"inbound_bindings", "list_mcp_event_profiles">,
+		RequestBody<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointJsonBody<"inbound_bindings", "list_mcp_event_profiles">
+	>
+	readonly "inboundBindings.listMcpEventSubscriptions": OperationShape<
+		EndpointParams<"inbound_bindings", "list_mcp_event_subscriptions">,
+		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		RequestBody<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointJsonBody<"inbound_bindings", "list_mcp_event_subscriptions">
+	>
 	readonly "inboundBindings.registerSubscription": OperationShape<
 		EndpointParams<"inbound_bindings", "register_subscription">,
 		EndpointQuery<"inbound_bindings", "register_subscription">,
@@ -5916,7 +5932,7 @@ export class EffectInboundBindingsResource {
 		)
 	}
 
-	/** Subscribe a workflow to an MCP event */
+	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
 	createMcpEventSubscription(
 		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
 		options: WithResponseRequestOptions,
@@ -6066,6 +6082,87 @@ export class EffectInboundBindingsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
+	listMcpEventProfiles(
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
+		CheckfuSdkError
+	>
+	listMcpEventProfiles(
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">, CheckfuSdkError>
+	listMcpEventProfiles(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.listMcpEventProfiles", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.listMcpEventProfiles",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.list_mcp_event_profiles({
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
+	listMcpEventSubscriptions(
+		params:
+			| RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		CheckfuSdkError
+	>
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">, CheckfuSdkError>
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				forbidIdempotencyKey("inboundBindings.listMcpEventSubscriptions", options),
+				() =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.inboundBindings.listMcpEventSubscriptions",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.inbound_bindings.list_mcp_event_subscriptions({
+								query:
+									params?.["automation_id"] === undefined
+										? {}
+										: { automation_id: params?.["automation_id"] },
+								responseMode: "decoded-and-response",
+							}),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Register an incoming endpoint through a workspace credential */
@@ -11779,7 +11876,7 @@ export class InboundBindingsResource {
 		)
 	}
 
-	/** Subscribe a workflow to an MCP event */
+	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
 	createMcpEventSubscription(
 		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
 		options?: PromiseRequestOptions,
@@ -11826,6 +11923,31 @@ export class InboundBindingsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
+	listMcpEventProfiles(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_profiles">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).listMcpEventProfiles({
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_subscriptions">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).listMcpEventSubscriptions(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 

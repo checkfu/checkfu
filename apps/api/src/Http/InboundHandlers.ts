@@ -24,6 +24,7 @@ import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import type { ChannelReply } from "../Incoming/InboundChannels.ts"
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
+import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds, reusedKey } from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
@@ -182,6 +183,20 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						return yield* found(saved)
 					}),
 				)
+				.handle("list_mcp_event_profiles", () =>
+					Effect.gen(function* () {
+						const profiles = yield* McpEventProfiles
+						return {
+							profiles: profiles.list().map((entry) => ({
+								id: entry.id,
+								name: entry.name,
+								mcp_server_url: entry.address,
+								reconcile_by_subscribe: entry.reconcileBySubscribe,
+								editor_hints: entry.profile.arguments.editorHints,
+							})),
+						}
+					}),
+				)
 				.handle("discover_mcp_events", ({ payload }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
@@ -205,6 +220,17 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 									400,
 									"Choose a webhook-capable MCP server and a workspace Vault credential scoped to it.",
 								)
+						}
+					}),
+				)
+				.handle("list_mcp_event_subscriptions", ({ query }) =>
+					Effect.gen(function* () {
+						const ingress = yield* McpEventIngress
+						if (ingress === null) {
+							return { data: [] }
+						}
+						return {
+							data: yield* ingress.list(yield* CurrentWorkspace, query.automation_id),
 						}
 					}),
 				)

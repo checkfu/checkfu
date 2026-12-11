@@ -65,6 +65,7 @@ export const makeMcpEventIngress = (
 			return {
 				id,
 				automation_id: configuration.automation_id,
+				mcp_server_url: configuration.address,
 				path: new URL(configuration.callback_url).pathname,
 				event: configuration.event,
 				status: state.status,
@@ -200,11 +201,52 @@ export const makeMcpEventIngress = (
 			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id: id }))
 			return yield* retrieve(workspace, id)
 		})
+		const list = Effect.fnUntraced(function* (workspace: WorkspaceId, automationId?: string) {
+			if (listing === undefined) {
+				return []
+			}
+			const results: Array<NonNullable<Effect.Success<ReturnType<typeof retrieve>>>> = []
+			let after: string | undefined
+			for (;;) {
+				const page = yield* listing.page(
+					{
+						kind: "mcp_event_subscription",
+						workspace_id: workspace,
+						include_archived: true,
+						agent_id: automationId ?? null,
+						order: "desc",
+					},
+					{ after, take: 100 },
+				)
+				for (const entry of page.entries) {
+					const item = yield* retrieve(workspace, entry.id)
+					if (
+						item !== null &&
+						(automationId === undefined || item.automation_id === automationId)
+					) {
+						results.push(item)
+					}
+				}
+				if (page.cursor === null) {
+					break
+				}
+				after = page.cursor
+			}
+			return results
+		})
+		const listProfiles = () =>
+			profiles.list().map((entry) => ({
+				id: entry.id,
+				name: entry.name,
+				mcp_server_url: entry.address,
+				reconcile_by_subscribe: entry.reconcileBySubscribe,
+				editor_hints: entry.profile.arguments.editorHints,
+			}))
 		const receive = Effect.fnUntraced(function* (id: string, headers: Headers, bytes: Uint8Array) {
 			const { configuration } = yield* subscriptions.get(id)
 			return configuration === null ? null : yield* callbacks(id, headers, bytes)
 		})
-		return { create, retrieve, revoke, receive }
+		return { create, retrieve, list, listProfiles, revoke, receive }
 	})
 
 export const McpEventIngress = Context.Reference<Effect.Success<

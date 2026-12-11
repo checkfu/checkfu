@@ -3607,9 +3607,37 @@ export const CreateMcpEventSubscriptionBody = Schema.Struct({
 })
 export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
 
+const McpEventArgumentHint = Schema.Struct({
+	type: Schema.Literals(["string", "boolean", "integer", "number"]),
+	description: Schema.optionalKey(Schema.String),
+	required: Schema.optionalKey(Schema.Boolean),
+	enum: Schema.optionalKey(
+		Schema.Array(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
+	),
+})
+
+const McpEventEditorHint = Schema.Struct({
+	name: Schema.String,
+	summary: Schema.optionalKey(Schema.String),
+	arguments: Schema.optionalKey(Schema.Record(Schema.String, McpEventArgumentHint)),
+})
+
+const McpEventProfileResource = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	mcp_server_url: Schema.String,
+	reconcile_by_subscribe: Schema.Boolean,
+	editor_hints: Schema.Array(McpEventEditorHint),
+})
+
+const McpEventProfilesResponse = Schema.Struct({
+	profiles: Schema.Array(McpEventProfileResource),
+})
+
 const McpEventSubscriptionResource = Schema.Struct({
 	id: InboundBindingId,
 	automation_id: AutomationId,
+	mcp_server_url: Schema.String,
 	path: Schema.String,
 	event: Schema.String,
 	status: Schema.Literals([
@@ -3621,6 +3649,10 @@ const McpEventSubscriptionResource = Schema.Struct({
 		"revoked",
 	]),
 	cleanup: Schema.Literals(["unclaimed", "claimed", "removed", "uncertain"]),
+})
+
+const McpEventSubscriptionListResponse = Schema.Struct({
+	data: Schema.Array(McpEventSubscriptionResource),
 })
 
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
@@ -3740,6 +3772,23 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.get("list_mcp_event_profiles", "/v1/inbound_bindings/mcp_events/profiles", {
+			success: McpEventProfilesResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List approved managed MCP event profiles")
+			.annotate(
+				OpenApi.Description,
+				"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "listMcpEventProfiles",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list_mcp_event_profiles" },
+				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventProfiles" },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
 			payload: Schema.Struct({
 				mcp_server_url: McpServerUrlInput,
@@ -3753,7 +3802,32 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "discoverMcpEvents",
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "discover_mcp_events" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inbound_bindings_discoverMcpEvents", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"list_mcp_event_subscriptions",
+			"/v1/inbound_bindings/mcp_events/subscriptions",
+			{
+				query: Schema.Struct({ automation_id: Schema.optionalKey(AutomationId) }),
+				success: McpEventSubscriptionListResponse,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "List managed MCP event subscriptions without signing material")
+			.annotate(
+				OpenApi.Description,
+				"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "listMcpEventSubscriptions",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "list_mcp_event_subscriptions",
+				},
+				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventSubscriptions" },
 			}),
 	)
 	.add(
@@ -3768,6 +3842,10 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			},
 		)
 			.annotate(OpenApi.Summary, "Subscribe a workflow to an MCP event")
+			.annotate(
+				OpenApi.Description,
+				"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "createMcpEventSubscription",
@@ -3775,7 +3853,10 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 					group: "inbound_bindings",
 					endpoint: "create_mcp_event_subscription",
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": {
+					name: "inbound_bindings_createMcpEventSubscription",
+					destructive: false,
+				},
 			}),
 	)
 	.add(
@@ -3793,7 +3874,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-forge-group-name": "inboundBindings",
 				"x-forge-method-name": "retrieveMcpEventSubscription",
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get_mcp_event_subscription" },
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inbound_bindings_getMcpEventSubscription" },
 			}),
 	)
 	.add(
@@ -3814,7 +3895,7 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 					group: "inbound_bindings",
 					endpoint: "revoke_mcp_event_subscription",
 				},
-				"x-checkfu-mcp": false,
+				"x-checkfu-mcp": { name: "inbound_bindings_revokeMcpEventSubscription" },
 			}),
 	)
 	.add(

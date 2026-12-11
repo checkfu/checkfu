@@ -221,6 +221,14 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	],
 	["inboundBindings.discoverMcpEvents", "POST", "/v1/inbound_bindings/mcp_events", 24],
 	["inboundBindings.list", "GET", "/v1/inbound_bindings", 0, ["page"]],
+	["inboundBindings.listMcpEventProfiles", "GET", "/v1/inbound_bindings/mcp_events/profiles", 0],
+	[
+		"inboundBindings.listMcpEventSubscriptions",
+		"GET",
+		"/v1/inbound_bindings/mcp_events/subscriptions",
+		0,
+		["automation_id"],
+	],
 	[
 		"inboundBindings.registerSubscription",
 		"POST",
