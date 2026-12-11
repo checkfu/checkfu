@@ -8,6 +8,7 @@ export { MemoryId } from "./Memory/Memory.id.ts"
 export { MemoryIndex } from "./Memory/MemoryIndex.view.ts"
 export { MemoryStore } from "./Memory/MemoryStore.aggregate.ts"
 export { MemoryStoreId } from "./Memory/MemoryStore.id.ts"
+export { MemoryStoreArchivedError } from "./Memory/MemoryStoreArchived.rejection.ts"
 export { MemoryStoreNotFound } from "./Memory/MemoryStoreNotFound.rejection.ts"
 export { MemoryStoreView } from "./Memory/MemoryStoreView.view.ts"
 export type { MemoryStoreSnapshot } from "./Memory/MemoryStoreView.view.ts"
@@ -20,5 +21,15 @@ export {
 	UpdateMemoryStore,
 } from "./Memory/UpdateMemoryStore.command.ts"
 export { WriteMemory } from "./Memory/WriteMemory.command.ts"
-export type { MemoryWritePrecondition } from "./Memory/WriteMemory.command.ts"
+export type {
+	MemoryAdded,
+	MemoryAlreadyExists,
+	MemoryLayoutChanged,
+	MemoryNotFound,
+	MemoryPlacedElsewhere,
+	MemoryPreconditionFailed,
+	MemoryStoreFull,
+	MemoryWritePrecondition,
+	MemoryWritten,
+} from "./Memory/WriteMemory.command.ts"
 export { WriteMemoryDecision } from "./Memory/WriteMemory.decision.ts"

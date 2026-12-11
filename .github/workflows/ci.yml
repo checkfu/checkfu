@@ -217,6 +217,7 @@ jobs:
           - name: rest
             group: workerd-rest
             mode: --full
+            timeout: 22
           - name: harness-connections
             group: harness-connections
             mode: --full

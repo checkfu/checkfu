@@ -572,7 +572,7 @@ def hash_output(root, path, limit):
             if total != before.st_size:
                 sys.exit(${OUTPUT_CHANGED})
             check_output_state(before, after)
-            print(json.dumps({"size": before.st_size, "sha256": digest.hexdigest()}, ensure_ascii=True), end="")
+            print(json.dumps({"size": before.st_size, "sha256": digest.hexdigest()}, ensure_ascii=True, separators=(",", ":")), end="")
         finally:
             os.close(fd)
     finally:

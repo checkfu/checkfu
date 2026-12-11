@@ -1158,8 +1158,8 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			expect(systemText).toMatch(
 				/\/mnt\/session\/outputs\b[^.]*saved for the user[^.]*completed turn/u,
 			)
-			expect(systemText).toContain("A file over 1 MiB, or past 4 MiB in total, is not saved")
-			expect(systemText).toContain("With more than 64 files")
+			expect(systemText).toContain("A file over 100 MiB is not saved")
+			expect(systemText).toContain("With more than 500 files")
 		},
 	)
 

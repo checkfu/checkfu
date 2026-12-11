@@ -28,6 +28,27 @@ import { McpEventProfiles, validateMcpEventSubscriptionArgs } from "./McpEventPr
 import { McpEventSigning } from "./McpEventSigning.ts"
 import { verifyBoundMcpEventCallback } from "./VerifyMcpEventCallback.ts"
 
+export interface PortableMcpEventArgumentHint {
+	readonly type: "string" | "boolean" | "integer" | "number"
+	readonly description?: string
+	readonly required?: boolean
+	readonly enum?: ReadonlyArray<string | number | boolean>
+}
+
+export interface PortableMcpEventEditorHint {
+	readonly name: string
+	readonly summary?: string
+	readonly arguments?: Readonly<Record<string, PortableMcpEventArgumentHint>>
+}
+
+export interface McpEventProfileSummary {
+	readonly id: string
+	readonly name: string
+	readonly mcp_server_url: string
+	readonly reconcile_by_subscribe: boolean
+	readonly editor_hints: ReadonlyArray<PortableMcpEventEditorHint>
+}
+
 export const makeMcpEventIngress = (
 	authorization: (vaultId: string, credentialId: string) => Effect.Effect<string | null>,
 ) =>
@@ -234,7 +255,7 @@ export const makeMcpEventIngress = (
 			}
 			return results
 		})
-		const listProfiles = () =>
+		const listProfiles = (): ReadonlyArray<McpEventProfileSummary> =>
 			profiles.list().map((entry) => ({
 				id: entry.id,
 				name: entry.name,
