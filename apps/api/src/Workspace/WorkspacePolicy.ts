@@ -1,4 +1,4 @@
-import { MAX_OUTPUT_FILES } from "@checkfu/domain/Outputs/OutputsTypes"
+import { MAX_OUTPUT_FILES } from "@checkfu/domain/Outputs"
 
 export { MAX_OUTPUT_FILES }
 
