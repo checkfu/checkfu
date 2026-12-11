@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest"
+import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import {
+	applyMigrations,
+	assertMonotonicMigrations,
+	currentSchemaVersion,
+} from "../src/Sqlite/Migrations.ts"
+import type { DoMigration } from "../src/Sqlite/Migrations.ts"
+import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
+	it("applies append-only migrations monotonically, is idempotent, and refuses downgrades", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const v1: ReadonlyArray<DoMigration> = [
+				{
+					version: 1,
+					name: "create_items",
+					statements: ["CREATE TABLE items (id TEXT PRIMARY KEY, val TEXT NOT NULL)"],
+				},
+			]
+			const v2: ReadonlyArray<DoMigration> = [
+				...v1,
+				{
+					version: 2,
+					name: "add_items_note",
+					statements: ["ALTER TABLE items ADD COLUMN note TEXT"],
+				},
+			]
+
+			expect(applyMigrations(sql, v1, 1000)).toEqual({
+				previousVersion: 0,
+				currentVersion: 1,
+				applied: [1],
+			})
+			expect(applyMigrations(sql, v1, 2000)).toEqual({
+				previousVersion: 1,
+				currentVersion: 1,
+				applied: [],
+			})
+			expect(applyMigrations(sql, v2, 3000)).toEqual({
+				previousVersion: 1,
+				currentVersion: 2,
+				applied: [2],
+			})
+			expect(currentSchemaVersion(sql)).toBe(2)
+
+			// Refuses downgrade to older code supporting only v1.
+			expect(() => applyMigrations(sql, v1, 4000)).toThrow(/Refusing to open Durable Object SQLite/)
+
+			// Rejects non-monotonic migration numbers.
+			expect(() =>
+				assertMonotonicMigrations([
+					{ version: 1, name: "ok", statements: ["SELECT 1"] },
+					{ version: 3, name: "gap", statements: ["SELECT 1"] },
+				]),
+			).toThrow(/Non-monotonic/)
+
+			// All production Tenant migrations pass monotonicity check.
+			expect(() => assertMonotonicMigrations(TENANT_MIGRATIONS)).not.toThrow()
+		} finally {
+			close()
+		}
+	})
+
+	it("multiplexes timed tasks behind one DO alarm with exponential backoff and dead-letter telemetry", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			for (const statement of ALARM_JOBS_STATEMENTS) {
+				sql.exec(statement)
+			}
+			const armedAt: Array<number | null> = []
+			const jobs = makeAlarmJobs(sql, {
+				setAlarm: (at) => {
+					armedAt.push(at)
+				},
+				deleteAlarm: () => {
+					armedAt.push(null)
+				},
+			})
+
+			await jobs.schedule({ jobId: "later", kind: "prune", dueAt: 50_000, payload: { k: 1 } })
+			await jobs.schedule({
+				jobId: "sooner",
+				kind: "flaky",
+				dueAt: 10_000,
+				maxAttempts: 2,
+				backoffMs: 1000,
+			})
+			expect(armedAt).toEqual([50_000, 10_000])
+
+			const failures: Array<{ readonly id: string; readonly dead: boolean }> = []
+			const first = await jobs.runDue(
+				10_000,
+				{
+					flaky: () => {
+						throw new Error("transient boom")
+					},
+					prune: () => undefined,
+				},
+				{
+					onFailure: (job, _error, deadLettered) => {
+						failures.push({ id: job.jobId, dead: deadLettered })
+					},
+				},
+			)
+			expect(first).toEqual({
+				executed: 1,
+				succeeded: 0,
+				retried: 1,
+				deadLettered: 0,
+				nextDueAt: 11_000,
+			})
+			expect(failures).toEqual([{ id: "sooner", dead: false }])
+
+			// Second attempt hits maxAttempts=2 -> dead-lettered, next alarm advances to 50_000.
+			const second = await jobs.runDue(
+				11_000,
+				{
+					flaky: () => {
+						throw new Error("still failing")
+					},
+					prune: () => undefined,
+				},
+				{
+					onFailure: (job, _error, deadLettered) => {
+						failures.push({ id: job.jobId, dead: deadLettered })
+					},
+				},
+			)
+			expect(second).toEqual({
+				executed: 1,
+				succeeded: 0,
+				retried: 0,
+				deadLettered: 1,
+				nextDueAt: 50_000,
+			})
+			expect(failures).toEqual([
+				{ id: "sooner", dead: false },
+				{ id: "sooner", dead: true },
+			])
+
+			// Final job succeeds and clears the DO platform alarm.
+			const third = await jobs.runDue(50_000, { prune: () => undefined })
+			expect(third).toEqual({
+				executed: 1,
+				succeeded: 1,
+				retried: 0,
+				deadLettered: 0,
+				nextDueAt: null,
+			})
+			expect(armedAt.at(-1)).toBeNull()
+			expect(jobs.list()).toEqual([])
+		} finally {
+			close()
+		}
+	})
+})

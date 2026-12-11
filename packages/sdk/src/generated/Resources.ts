@@ -1103,6 +1103,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "create">,
 		EndpointJsonBody<"sessions", "create">
 	>
+	readonly "sessions.createRun": OperationShape<
+		EndpointParams<"sessions", "createRun">,
+		EndpointQuery<"sessions", "createRun">,
+		RequestBody<"sessions", "createRun">,
+		EndpointSuccess<"sessions", "createRun">,
+		EndpointJsonSuccess<"sessions", "createRun">,
+		EndpointJsonBody<"sessions", "createRun">
+	>
+	readonly "sessions.createToken": OperationShape<
+		EndpointParams<"sessions", "createToken">,
+		EndpointQuery<"sessions", "createToken">,
+		RequestBody<"sessions", "createToken">,
+		EndpointSuccess<"sessions", "createToken">,
+		EndpointJsonSuccess<"sessions", "createToken">,
+		EndpointJsonBody<"sessions", "createToken">
+	>
 	readonly "sessions.delete": OperationShape<
 		EndpointParams<"sessions", "delete">,
 		EndpointQuery<"sessions", "delete">,
@@ -1110,6 +1126,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "delete">,
 		EndpointJsonSuccess<"sessions", "delete">,
 		EndpointJsonBody<"sessions", "delete">
+	>
+	readonly "sessions.fork": OperationShape<
+		EndpointParams<"sessions", "fork">,
+		EndpointQuery<"sessions", "fork">,
+		RequestBody<"sessions", "fork">,
+		EndpointSuccess<"sessions", "fork">,
+		EndpointJsonSuccess<"sessions", "fork">,
+		EndpointJsonBody<"sessions", "fork">
 	>
 	readonly "sessions.list": OperationShape<
 		EndpointParams<"sessions", "list">,
@@ -8446,6 +8470,96 @@ export class EffectSessionsResource {
 		)
 	}
 
+	/** Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. */
+	createRun(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createRun">>, CheckfuSdkError>
+	createRun(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"sessions", "createRun">, CheckfuSdkError>
+	createRun(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"sessions", "createRun">
+		| WithResponse<EndpointSuccess<"sessions", "createRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "createRun", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.createRun",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.sessions.createRun({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: requestPayload("sessions", "createRun", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createRun" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set. */
+	createToken(
+		sessionId: PathParam<"sessions", "createToken", "session_id">,
+		params: RequestBody<"sessions", "createToken">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createToken">>, CheckfuSdkError>
+	createToken(
+		sessionId: PathParam<"sessions", "createToken", "session_id">,
+		params: RequestBody<"sessions", "createToken">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "createToken">, CheckfuSdkError>
+	createToken(
+		sessionId: PathParam<"sessions", "createToken", "session_id">,
+		params: RequestBody<"sessions", "createToken">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "createToken">
+		| WithResponse<EndpointSuccess<"sessions", "createToken">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "createToken", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.createToken", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.createToken",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.createToken({
+									params: pathParams,
+									payload: requestPayload("sessions", "createToken", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createToken" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API. */
 	delete(
 		sessionId: PathParam<"sessions", "delete", "session_id">,
@@ -8478,6 +8592,50 @@ export class EffectSessionsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	fork(
+		sessionId: PathParam<"sessions", "fork", "session_id">,
+		params: RequestBody<"sessions", "fork">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "fork">>, CheckfuSdkError>
+	fork(
+		sessionId: PathParam<"sessions", "fork", "session_id">,
+		params: RequestBody<"sessions", "fork">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"sessions", "fork">, CheckfuSdkError>
+	fork(
+		sessionId: PathParam<"sessions", "fork", "session_id">,
+		params: RequestBody<"sessions", "fork">,
+		options?: AnyRequestOptions,
+	): Effect<
+		EndpointSuccess<"sessions", "fork"> | WithResponse<EndpointSuccess<"sessions", "fork">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "fork", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.fork",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.sessions.fork({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: requestPayload("sessions", "fork", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "fork" }),
 						),
 					),
 			),
@@ -12745,6 +12903,34 @@ export class SessionsResource {
 		)
 	}
 
+	/** Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. */
+	createRun(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"sessions", "createRun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).createRun(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set. */
+	createToken(
+		sessionId: PathParam<"sessions", "createToken", "session_id">,
+		params: RequestBody<"sessions", "createToken">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "createToken">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).createToken(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API. */
 	delete(
 		sessionId: PathParam<"sessions", "delete", "session_id">,
@@ -12752,6 +12938,20 @@ export class SessionsResource {
 	): APIPromise<EndpointJsonResult<"sessions", "delete">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).delete(sessionId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	fork(
+		sessionId: PathParam<"sessions", "fork", "session_id">,
+		params: RequestBody<"sessions", "fork">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"sessions", "fork">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).fork(sessionId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

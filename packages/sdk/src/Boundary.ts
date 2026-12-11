@@ -288,7 +288,7 @@ export const asIsoDateTimes = <T>(json: Schema.Json | undefined): IsoDateTimes<T
 export const bytesAsIsoDateTimes = <T>(bytes: ArrayBufferView): IsoDateTimes<T> =>
 	bytes as IsoDateTimes<T>
 
-export const parseJsonAs = <T>(text: string): T => JSON.parse(text) as T
+export { parseJsonAs } from "./JsonParse.ts"
 
 export const endpointParamsCodec = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
 	schema: Schema.Top,

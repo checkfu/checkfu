@@ -1,4 +1,4 @@
-import { parseJsonAs } from "./Boundary.ts"
+import { parseJsonAs } from "./JsonParse.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"

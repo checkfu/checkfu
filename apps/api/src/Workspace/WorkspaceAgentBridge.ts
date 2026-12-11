@@ -1,0 +1,258 @@
+import * as Schema from "effect/Schema"
+import type { JournalStepSummary } from "../Session/SessionState.ts"
+
+export const WORKSPACE_AGENT_UNIX_USER = "workspace-agent"
+export const WORKSPACE_AGENT_UID = 1002
+export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
+export const WORKSPACE_AGENT_SOCKET_PATH = `${WORKSPACE_AGENT_CONTROL_DIR}/control.sock`
+
+const HealthResponseSchema = Schema.Struct({
+	ok: Schema.Boolean,
+	uid: Schema.Finite,
+	gid: Schema.Finite,
+	version: Schema.String,
+	workspace: Schema.String,
+	concurrency: Schema.Finite,
+})
+
+const HydrateResponseSchema = Schema.Struct({
+	ref: Schema.String,
+	commit_id: Schema.String,
+	tree_id: Schema.optionalKey(Schema.String),
+	target_dir: Schema.String,
+	total_files: Schema.Finite,
+	downloaded_files: Schema.Finite,
+	skipped_files: Schema.Finite,
+	removed_files: Schema.Finite,
+	bytes_downloaded: Schema.Finite,
+	duration_ms: Schema.Finite,
+})
+
+const CommitResponseSchema = Schema.Struct({
+	commit_id: Schema.String,
+	tree_id: Schema.optionalKey(Schema.String),
+	ref: Schema.String,
+	changed_files: Schema.Finite,
+	deleted_files: Schema.Finite,
+	uploaded_blobs: Schema.Finite,
+	hashed_files: Schema.Finite,
+	total_files: Schema.Finite,
+	scan_ms: Schema.Finite,
+	commit_ms: Schema.Finite,
+})
+
+const DepCacheRestoreResponseSchema = Schema.Struct({
+	source: Schema.String,
+	restored: Schema.Boolean,
+	files_extracted: Schema.optionalKey(Schema.Finite),
+	bytes_extracted: Schema.optionalKey(Schema.Finite),
+	duration_ms: Schema.optionalKey(Schema.Finite),
+})
+
+const DepCacheSaveResponseSchema = Schema.Struct({
+	saved: Schema.Boolean,
+	directories: Schema.optionalKey(Schema.Array(Schema.String)),
+	files_packed: Schema.optionalKey(Schema.Finite),
+	bytes_uploaded: Schema.optionalKey(Schema.Finite),
+	duration_ms: Schema.optionalKey(Schema.Finite),
+})
+
+const decodeHealth = Schema.decodeUnknownSync(Schema.fromJsonString(HealthResponseSchema))
+const decodeHydrate = Schema.decodeUnknownSync(Schema.fromJsonString(HydrateResponseSchema))
+const decodeCommit = Schema.decodeUnknownSync(Schema.fromJsonString(CommitResponseSchema))
+const decodeDepRestore = Schema.decodeUnknownSync(
+	Schema.fromJsonString(DepCacheRestoreResponseSchema),
+)
+const decodeDepSave = Schema.decodeUnknownSync(Schema.fromJsonString(DepCacheSaveResponseSchema))
+
+export type WorkspaceAgentHealth = typeof HealthResponseSchema.Type
+export type WorkspaceAgentHydrateResult = typeof HydrateResponseSchema.Type
+export type WorkspaceAgentCommitResult = typeof CommitResponseSchema.Type
+export type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
+export type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
+
+export interface WorkspaceAgentTransport {
+	readonly request: (input: {
+		readonly method: "GET" | "POST"
+		readonly path: string
+		readonly body?: string
+	}) => Promise<{ readonly status: number; readonly body: string }>
+}
+
+export interface WorkspaceAgentClient {
+	readonly health: () => Promise<WorkspaceAgentHealth>
+	readonly hydrate: (input: {
+		readonly repoEndpoint: string
+		readonly ref?: string
+		readonly commitId?: string
+		readonly targetDir?: string
+		readonly authToken?: string
+		readonly excludedDirs?: ReadonlyArray<string>
+		readonly allowMissingRef?: boolean
+	}) => Promise<WorkspaceAgentHydrateResult>
+	readonly commit: (input: {
+		readonly repoEndpoint: string
+		readonly ref?: string
+		readonly parentCommitId?: string
+		readonly message?: string
+		readonly targetDir?: string
+		readonly authToken?: string
+		readonly excludedDirs?: ReadonlyArray<string>
+	}) => Promise<WorkspaceAgentCommitResult>
+	readonly restoreDepCache: (input: {
+		readonly sessionArchiveUrl: string
+		readonly seedArchiveUrl?: string
+		readonly targetDir?: string
+		readonly dirs?: ReadonlyArray<string>
+	}) => Promise<DepCacheRestoreResult>
+	readonly saveDepCache: (input: {
+		readonly sessionArchiveUrl: string
+		readonly targetDir?: string
+		readonly dirs?: ReadonlyArray<string>
+	}) => Promise<DepCacheSaveResult>
+}
+
+export const makeWorkspaceAgentClient = (
+	transport: WorkspaceAgentTransport,
+): WorkspaceAgentClient => {
+	const call = async (method: "GET" | "POST", path: string, payload?: unknown): Promise<string> => {
+		const res = await transport.request({
+			method,
+			path,
+			...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+		})
+		if (res.status < 200 || res.status >= 300) {
+			throw new Error(`workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`)
+		}
+		return res.body
+	}
+
+	return {
+		health: async () => decodeHealth(await call("GET", "/health")),
+		hydrate: async (input) =>
+			decodeHydrate(
+				await call("POST", "/hydrate", {
+					repo_endpoint: input.repoEndpoint,
+					...(input.ref === undefined ? {} : { ref: input.ref }),
+					...(input.commitId === undefined ? {} : { commit_id: input.commitId }),
+					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+					...(input.authToken === undefined ? {} : { auth_token: input.authToken }),
+					...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
+					...(input.allowMissingRef === undefined
+						? {}
+						: { allow_missing_ref: input.allowMissingRef }),
+				}),
+			),
+		commit: async (input) =>
+			decodeCommit(
+				await call("POST", "/commit", {
+					repo_endpoint: input.repoEndpoint,
+					...(input.ref === undefined ? {} : { ref: input.ref }),
+					...(input.parentCommitId === undefined ? {} : { parent_commit_id: input.parentCommitId }),
+					...(input.message === undefined ? {} : { message: input.message }),
+					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+					...(input.authToken === undefined ? {} : { auth_token: input.authToken }),
+					...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
+				}),
+			),
+		restoreDepCache: async (input) =>
+			decodeDepRestore(
+				await call("POST", "/dep-cache/restore", {
+					session_archive_url: input.sessionArchiveUrl,
+					...(input.seedArchiveUrl === undefined ? {} : { seed_url: input.seedArchiveUrl }),
+					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+				}),
+			),
+		saveDepCache: async (input) => {
+			if (input.sessionArchiveUrl.includes("/seeds/")) {
+				throw new Error(
+					"Trust boundary violation: model-controlled sessions may never write shared Environment dependency cache seeds.",
+				)
+			}
+			return decodeDepSave(
+				await call("POST", "/dep-cache/save", {
+					session_archive_url: input.sessionArchiveUrl,
+					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+					...(input.dirs === undefined ? {} : { dep_dirs: input.dirs }),
+				}),
+			)
+		},
+	}
+}
+
+export interface CommitBeforeStepResult {
+	readonly commit: WorkspaceAgentCommitResult
+	readonly step: JournalStepSummary
+}
+
+/**
+ * Enforces Architecture Invariant 1 (Commit-Before-Step ordering):
+ * 1. Commits container workspace changes into RepoLineageDO via the UID-1002 workspace-agent.
+ * 2. Only after RepoLineageDO returns a durable `commit_id`, journals the step in SessionDO
+ *    pointing at `commit_id`. If the commit fails, the step is never journaled.
+ */
+export const commitWorkspaceBeforeStep = async (input: {
+	readonly agent: WorkspaceAgentClient
+	readonly repoEndpoint: string
+	readonly ref: string
+	readonly parentCommitId?: string
+	readonly authToken?: string
+	readonly targetDir?: string
+	readonly message?: string
+	readonly recordStep: (commitId: string) => Promise<JournalStepSummary> | JournalStepSummary
+}): Promise<CommitBeforeStepResult> => {
+	const commit = await input.agent.commit({
+		repoEndpoint: input.repoEndpoint,
+		ref: input.ref,
+		...(input.parentCommitId === undefined ? {} : { parentCommitId: input.parentCommitId }),
+		...(input.authToken === undefined ? {} : { authToken: input.authToken }),
+		...(input.targetDir === undefined ? {} : { targetDir: input.targetDir }),
+		...(input.message === undefined ? {} : { message: input.message }),
+	})
+	const step = await input.recordStep(commit.commit_id)
+	return { commit, step }
+}
+
+const CONTAINER_TOOL_NAMES = new Set([
+	"bash",
+	"shell",
+	"exec",
+	"run_command",
+	"execute_command",
+	"terminal",
+	"computer",
+])
+
+const shouldWakeForTool = (toolName: string): boolean =>
+	CONTAINER_TOOL_NAMES.has(toolName.trim().toLowerCase())
+
+/**
+ * Coalesced `toolcall_start` predictive container prewarmer (PR 2.3):
+ * When a model begins streaming a container-backed tool call (e.g. `bash`, `exec`), triggers a
+ * single non-blocking container wake + hydrate in flight before tool arguments finish streaming.
+ * Pure 0-VM repo file tools (`read_file`, `grep`, `glob`) never wake a container.
+ */
+export const makeToolCallPrewarmer = (wakeContainer: (sessionId: string) => Promise<void>) => {
+	const inFlight = new Map<string, Promise<void>>()
+
+	const onToolCallStart = (sessionId: string, toolName: string): Promise<boolean> => {
+		if (!shouldWakeForTool(toolName)) {
+			return Promise.resolve(false)
+		}
+		const existing = inFlight.get(sessionId)
+		if (existing !== undefined) {
+			return existing.then(() => true)
+		}
+		const promise = wakeContainer(sessionId).finally(() => {
+			inFlight.delete(sessionId)
+		})
+		inFlight.set(sessionId, promise)
+		return promise.then(() => true)
+	}
+
+	return {
+		shouldWake: shouldWakeForTool,
+		onToolCallStart,
+		pendingCount: () => inFlight.size,
+	}
+}

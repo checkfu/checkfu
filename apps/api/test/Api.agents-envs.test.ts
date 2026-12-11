@@ -1762,7 +1762,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					}>()
 					const sessionBodySchema =
 						spec.paths["/v1/sessions"]?.post?.requestBody?.content?.["application/json"]?.schema
-					expect(sessionBodySchema?.required).toEqual(["agent", "environment_id"])
+					expect(sessionBodySchema?.required).toEqual(["agent"])
 					expect(sessionBodySchema?.properties).not.toHaveProperty("agent_id")
 					expect(sessionBodySchema?.properties).not.toHaveProperty("agent_version")
 

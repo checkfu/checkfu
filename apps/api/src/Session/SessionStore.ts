@@ -1,0 +1,780 @@
+import * as Schema from "effect/Schema"
+import { applyMigrations } from "../Sqlite/Migrations.ts"
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
+import {
+	CURRENT_STEP_SCHEMA_VERSION,
+	MAX_PARALLEL_CHILDREN,
+	buildContainerRebuildSeed,
+	initialSessionCoreState,
+	isParkedHarness,
+	reduceSession,
+} from "./SessionState.ts"
+import type {
+	ContainerRebuildSeed,
+	JournalStepSummary,
+	SessionAction,
+	SessionCoreState,
+	SessionTransitionResult,
+} from "./SessionState.ts"
+
+export const MAX_INLINE_TOOL_RESULT_BYTES = 64 * 1024
+export const MAX_EVENT_PAGE_LIMIT = 200
+export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
+export const MAX_OUTBOX_FLUSH_BATCH = 100
+
+export interface SessionSpilloverR2Port {
+	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
+	readonly get: (key: string) => Promise<Uint8Array | null>
+}
+
+export interface SessionMeta {
+	readonly sessionId: string
+	readonly tenantId: string
+	readonly agentId: string
+	readonly agentVersion: number
+	readonly environmentId: string
+	readonly harness: string
+	readonly model: string
+	readonly lineageId: string
+	readonly refName: string
+	readonly harnessHomeRef: string
+	readonly parentSessionId: string | null
+	readonly createdAt: number
+	readonly updatedAt: number
+}
+
+export interface SessionEventRow {
+	readonly seq: number
+	readonly eventId: string
+	readonly turn: number
+	readonly type: string
+	readonly payloadJson: string
+	readonly spilloverR2Key: string | null
+	readonly bytes: number
+	readonly commitId: string | null
+	readonly createdAt: number
+}
+
+export interface SessionEventPage {
+	readonly data: ReadonlyArray<SessionEventRow>
+	readonly nextAfterSeq: number | null
+	readonly hasMore: boolean
+}
+
+export interface SessionOutboxItem {
+	readonly seq: number
+	readonly kind: "status_sync" | "usage_settlement"
+	readonly payloadJson: string
+	readonly queuedAt: number
+	readonly attempts: number
+}
+
+export interface ChildSessionRecord {
+	readonly childSessionId: string
+	readonly parentTurn: number
+	readonly branchRef: string
+	readonly harness: string
+	readonly status: string
+	readonly createdAt: number
+	readonly finishedAt: number | null
+}
+
+export interface SessionForkSnapshot {
+	readonly events: ReadonlyArray<SessionEventRow>
+	readonly commitIdAtSeq: string | null
+	readonly turnAtSeq: number
+	readonly lineageId: string
+}
+
+export interface OutboxFlushResult {
+	readonly attempted: number
+	readonly flushed: number
+	readonly failed: number
+	readonly remaining: number
+	readonly maxLagMs: number
+}
+
+export interface InitSessionResult {
+	readonly meta: SessionMeta
+	readonly state: SessionCoreState
+}
+
+const SessionCoreStateSchema = Schema.Struct({
+	status: Schema.Literals(["idle", "running", "paused", "terminated"]),
+	turn: Schema.Finite,
+	activeRunId: Schema.NullOr(Schema.String),
+	stepsInTurn: Schema.Finite,
+	maxSteps: Schema.optional(Schema.Finite),
+	openToolCalls: Schema.Array(
+		Schema.Struct({
+			callId: Schema.String,
+			toolName: Schema.String,
+			startedAt: Schema.Finite,
+		}),
+	),
+	pendingInputs: Schema.Array(Schema.String),
+	pendingActionCallIds: Schema.Array(Schema.String),
+	recoveryStrikes: Schema.Array(Schema.Finite),
+	spend: Schema.Struct({
+		limitMicroUsd: Schema.optional(Schema.Finite),
+		settledMicroUsd: Schema.Finite,
+		requestsStarted: Schema.Finite,
+		requestsSettled: Schema.Finite,
+		unpricedRequests: Schema.Finite,
+		tenantBudgetBlocked: Schema.Boolean,
+	}),
+	lastStopReason: Schema.NullOr(
+		Schema.Literals([
+			"end_turn",
+			"budget_reached",
+			"budget_unavailable",
+			"max_steps",
+			"interrupted",
+			"recovery_exhausted",
+			"error",
+		]),
+	),
+	headCommitId: Schema.NullOr(Schema.String),
+})
+
+const decodeRawSessionCoreState = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionCoreStateSchema),
+)
+
+const decodeSessionCoreState = (raw: string): SessionCoreState => {
+	const decoded = decodeRawSessionCoreState(raw)
+	return {
+		...decoded,
+		maxSteps: decoded.maxSteps,
+		spend: {
+			...decoded.spend,
+			limitMicroUsd: decoded.spend.limitMicroUsd,
+		},
+	}
+}
+
+const textEncoder = new TextEncoder()
+
+const decodeEventRow = (row: SqlRow): SessionEventRow => ({
+	seq: rowNumber(row, "seq"),
+	eventId: rowString(row, "event_id"),
+	turn: rowNumber(row, "turn"),
+	type: rowString(row, "type"),
+	payloadJson: rowString(row, "payload_json"),
+	spilloverR2Key: rowNullableString(row, "spillover_r2_key"),
+	bytes: rowNumber(row, "bytes"),
+	commitId: rowNullableString(row, "commit_id"),
+	createdAt: rowNumber(row, "created_at"),
+})
+
+const decodeStepSummary = (row: SqlRow): JournalStepSummary => ({
+	stepSeq: rowNumber(row, "step_seq"),
+	turn: rowNumber(row, "turn"),
+	stepSchemaVersion: rowNumber(row, "step_schema_version"),
+	kind: rowString(row, "kind"),
+	commitId: rowNullableString(row, "commit_id"),
+	payloadJson: rowString(row, "payload_json"),
+	compactionSummary: rowNullableString(row, "compaction_summary"),
+})
+
+const decodeChild = (row: SqlRow): ChildSessionRecord => ({
+	childSessionId: rowString(row, "child_session_id"),
+	parentTurn: rowNumber(row, "parent_turn"),
+	branchRef: rowString(row, "branch_ref"),
+	harness: rowString(row, "harness"),
+	status: rowString(row, "status"),
+	createdAt: rowNumber(row, "created_at"),
+	finishedAt: rowNullableNumber(row, "finished_at"),
+})
+
+export const makeSessionStore = (
+	sql: DoSql,
+	options?: {
+		readonly spillover?: SessionSpilloverR2Port
+		readonly now?: () => number
+	},
+) => {
+	const now = options?.now ?? Date.now
+	const migrationReport = applyMigrations(sql, SESSION_MIGRATIONS, now())
+
+	const initSession = (input: {
+		readonly sessionId: string
+		readonly tenantId: string
+		readonly agentId: string
+		readonly agentVersion: number
+		readonly environmentId: string
+		readonly harness: string
+		readonly model: string
+		readonly lineageId?: string
+		readonly refName?: string
+		readonly harnessHomeRef?: string
+		readonly parentSessionId?: string | null
+		readonly limitMicroUsd?: number
+		readonly maxSteps?: number
+	}): InitSessionResult => {
+		if (isParkedHarness(input.harness)) {
+			throw new Error(
+				`Harness "${input.harness}" is currently parked and unsupported in SessionDO. Active harnesses: pi, deepseek, opencode, claude-code, codex, custom.`,
+			)
+		}
+		const existing = sqlOne(sql, "SELECT session_id FROM session_meta WHERE id = 1")
+		if (existing !== undefined) {
+			return { meta: getMeta(), state: getState() }
+		}
+		const ts = now()
+		const lineageId = input.lineageId ?? input.sessionId
+		const refName = input.refName ?? "refs/heads/main"
+		const harnessHomeRef = input.harnessHomeRef ?? `refs/harness-home/${input.sessionId}`
+		const state = initialSessionCoreState({
+			...(input.limitMicroUsd === undefined ? {} : { limitMicroUsd: input.limitMicroUsd }),
+			...(input.maxSteps === undefined ? {} : { maxSteps: input.maxSteps }),
+		})
+		sql.exec(
+			"INSERT INTO session_meta (id, session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			input.sessionId,
+			input.tenantId,
+			input.agentId,
+			input.agentVersion,
+			input.environmentId,
+			input.harness,
+			input.model,
+			lineageId,
+			refName,
+			harnessHomeRef,
+			input.parentSessionId ?? null,
+			JSON.stringify(state),
+			ts,
+			ts,
+		)
+		return {
+			meta: {
+				sessionId: input.sessionId,
+				tenantId: input.tenantId,
+				agentId: input.agentId,
+				agentVersion: input.agentVersion,
+				environmentId: input.environmentId,
+				harness: input.harness,
+				model: input.model,
+				lineageId,
+				refName,
+				harnessHomeRef,
+				parentSessionId: input.parentSessionId ?? null,
+				createdAt: ts,
+				updatedAt: ts,
+			},
+			state,
+		}
+	}
+
+	const getMeta = (): SessionMeta => {
+		const row = sqlOne(
+			sql,
+			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, created_at, updated_at FROM session_meta WHERE id = 1",
+		)
+		if (row === undefined) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		return {
+			sessionId: rowString(row, "session_id"),
+			tenantId: rowString(row, "tenant_id"),
+			agentId: rowString(row, "agent_id"),
+			agentVersion: rowNumber(row, "agent_version"),
+			environmentId: rowString(row, "environment_id"),
+			harness: rowString(row, "harness"),
+			model: rowString(row, "model"),
+			lineageId: rowString(row, "lineage_id"),
+			refName: rowString(row, "ref_name"),
+			harnessHomeRef: rowString(row, "harness_home_ref"),
+			parentSessionId: rowNullableString(row, "parent_session_id"),
+			createdAt: rowNumber(row, "created_at"),
+			updatedAt: rowNumber(row, "updated_at"),
+		}
+	}
+
+	const getState = (): SessionCoreState => {
+		const row = sqlOne(sql, "SELECT state_json FROM session_meta WHERE id = 1")
+		if (row === undefined) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		return decodeSessionCoreState(rowString(row, "state_json"))
+	}
+
+	const enqueueOutbox = (kind: SessionOutboxItem["kind"], payload: unknown): void => {
+		const ts = now()
+		sql.exec(
+			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL)",
+			kind,
+			JSON.stringify(payload),
+			ts,
+			ts,
+		)
+	}
+
+	const applyAction = (action: SessionAction): SessionTransitionResult => {
+		const meta = getMeta()
+		const before = getState()
+		const transition = reduceSession(before, action)
+		const ts = now()
+		sql.transaction(() => {
+			sql.exec(
+				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+				JSON.stringify(transition.state),
+				ts,
+			)
+			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
+				enqueueOutbox("status_sync", {
+					sessionId: meta.sessionId,
+					status: transition.state.status,
+					turn: transition.state.turn,
+					syncedAt: ts,
+				})
+			}
+		})
+		return transition
+	}
+
+	const appendEvent = async (input: {
+		readonly eventId: string
+		readonly turn: number
+		readonly type: string
+		readonly payload: unknown
+		readonly commitId?: string | null
+	}): Promise<SessionEventRow> => {
+		const existing = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+			input.eventId,
+		)
+		if (existing !== undefined) {
+			return decodeEventRow(existing)
+		}
+		const meta = getMeta()
+		const rawJson = JSON.stringify(input.payload)
+		const rawBytes = textEncoder.encode(rawJson)
+		let payloadJson = rawJson
+		let spilloverR2Key: string | null = null
+		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
+			spilloverR2Key = `session-spillover/${meta.tenantId}/${meta.sessionId}/${input.eventId}.json`
+			await options.spillover.put(spilloverR2Key, rawBytes)
+			payloadJson = JSON.stringify({
+				spilled: true,
+				spillover_r2_key: spilloverR2Key,
+				original_bytes: rawBytes.byteLength,
+				preview: rawJson.slice(0, 2048),
+			})
+		}
+		const ts = now()
+		sql.exec(
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			input.eventId,
+			input.turn,
+			input.type,
+			payloadJson,
+			spilloverR2Key,
+			rawBytes.byteLength,
+			input.commitId ?? null,
+			ts,
+		)
+		const inserted = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+			input.eventId,
+		)
+		if (inserted === undefined) {
+			throw new Error(`Event ${input.eventId} missing after insert`)
+		}
+		return decodeEventRow(inserted)
+	}
+
+	/**
+	 * Strictly paginated event reader (Invariant #1: long-session bounds).
+	 * Caps both row count (<= 200) and inline byte budget (<= 4 MiB) per call.
+	 */
+	const listEvents = (options?: {
+		readonly afterSeq?: number
+		readonly limit?: number
+		readonly maxBytes?: number
+	}): SessionEventPage => {
+		const afterSeq = options?.afterSeq ?? 0
+		const limit = Math.max(1, Math.min(MAX_EVENT_PAGE_LIMIT, Math.floor(options?.limit ?? 100)))
+		const maxBytes = options?.maxBytes ?? MAX_EVENT_PAGE_BYTES
+		const rows = sqlAll(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq > ? ORDER BY seq ASC LIMIT ?",
+			afterSeq,
+			limit + 1,
+		).map(decodeEventRow)
+
+		const page: Array<SessionEventRow> = []
+		let totalBytes = 0
+		let truncatedByBytes = false
+		for (const row of rows.slice(0, limit)) {
+			const rowBytesLen = row.payloadJson.length
+			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
+				truncatedByBytes = true
+				break
+			}
+			page.push(row)
+			totalBytes += rowBytesLen
+		}
+		const hasMore = rows.length > limit || truncatedByBytes
+		const last = page.at(-1)
+		return {
+			data: page,
+			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,
+			hasMore,
+		}
+	}
+
+	/**
+	 * Records a versioned step in SessionDO AFTER committing workspace files in RepoLineageDO.
+	 */
+	const recordStep = async (input: {
+		readonly runId: string
+		readonly turn: number
+		readonly kind: string
+		readonly commitId?: string | null
+		readonly payload: unknown
+		readonly compactionSummary?: string | null
+		readonly stepSchemaVersion?: number
+	}): Promise<JournalStepSummary> => {
+		const meta = getMeta()
+		const stepSchemaVersion = input.stepSchemaVersion ?? CURRENT_STEP_SCHEMA_VERSION
+		const rawJson = JSON.stringify(input.payload)
+		const rawBytes = textEncoder.encode(rawJson)
+		let payloadJson = rawJson
+		let spilloverR2Key: string | null = null
+		const ts = now()
+		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
+			spilloverR2Key = `session-spillover/${meta.tenantId}/${meta.sessionId}/step-${input.runId}-${ts}.json`
+			await options.spillover.put(spilloverR2Key, rawBytes)
+			payloadJson = JSON.stringify({
+				spilled: true,
+				spillover_r2_key: spilloverR2Key,
+				original_bytes: rawBytes.byteLength,
+			})
+		}
+		sql.exec(
+			"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			input.runId,
+			input.turn,
+			stepSchemaVersion,
+			input.kind,
+			input.commitId ?? null,
+			payloadJson,
+			spilloverR2Key,
+			input.compactionSummary ?? null,
+			ts,
+		)
+		applyAction({ type: "step_recorded", commitId: input.commitId ?? null })
+		const row = sqlOne(
+			sql,
+			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps ORDER BY step_seq DESC LIMIT 1",
+		)
+		if (row === undefined) {
+			throw new Error("Step missing after insert")
+		}
+		return decodeStepSummary(row)
+	}
+
+	const listSteps = (options?: {
+		readonly afterStepSeq?: number
+		readonly limit?: number
+	}): ReadonlyArray<JournalStepSummary> => {
+		const after = options?.afterStepSeq ?? 0
+		const limit = Math.max(1, Math.min(500, Math.floor(options?.limit ?? 100)))
+		return sqlAll(
+			sql,
+			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE step_seq > ? ORDER BY step_seq ASC LIMIT ?",
+			after,
+			limit,
+		).map(decodeStepSummary)
+	}
+
+	/**
+	 * Builds a bounded container rebuild seed directly from SQLite without loading all 2,000+ steps.
+	 */
+	const rebuildSeedForContainer = (maxRecentSteps = 40): ContainerRebuildSeed => {
+		const latestCompaction = sqlOne(
+			sql,
+			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE compaction_summary IS NOT NULL AND length(compaction_summary) > 0 ORDER BY step_seq DESC LIMIT 1",
+		)
+		const compaction = latestCompaction === undefined ? null : decodeStepSummary(latestCompaction)
+		const headRow = sqlOne(
+			sql,
+			"SELECT commit_id FROM steps WHERE commit_id IS NOT NULL ORDER BY step_seq DESC LIMIT 1",
+		)
+		const headCommitId =
+			headRow === undefined ? getState().headCommitId : rowNullableString(headRow, "commit_id")
+		const recentRows =
+			compaction === null
+				? sqlAll(
+						sql,
+						"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps ORDER BY step_seq DESC LIMIT ?",
+						maxRecentSteps,
+					)
+				: sqlAll(
+						sql,
+						"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE step_seq > ? ORDER BY step_seq DESC LIMIT ?",
+						compaction.stepSeq,
+						maxRecentSteps,
+					)
+		const ordered = [
+			...(compaction === null ? [] : [compaction]),
+			...recentRows.map(decodeStepSummary).toReversed(),
+		]
+		const seed = buildContainerRebuildSeed(ordered, maxRecentSteps)
+		return {
+			...seed,
+			headCommitId: headCommitId ?? seed.headCommitId,
+		}
+	}
+
+	/**
+	 * Fork snapshot at `atSeq`: exports events <= atSeq AND picks the latest commit_id recorded
+	 * at or before `atSeq` (Invariant #1: commit files in RepoLineageDO first, then journal commit_id).
+	 */
+	const exportForkSnapshot = (atSeq?: number): SessionForkSnapshot => {
+		const meta = getMeta()
+		const events =
+			atSeq === undefined
+				? sqlAll(
+						sql,
+						"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events ORDER BY seq ASC",
+					).map(decodeEventRow)
+				: sqlAll(
+						sql,
+						"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq <= ? ORDER BY seq ASC",
+						atSeq,
+					).map(decodeEventRow)
+		let commitIdAtSeq: string | null = null
+		let turnAtSeq = 0
+		for (const event of events) {
+			if (event.commitId !== null) {
+				commitIdAtSeq = event.commitId
+			}
+			turnAtSeq = Math.max(turnAtSeq, event.turn)
+		}
+		if (commitIdAtSeq === null && turnAtSeq > 0) {
+			const stepCommit = sqlOne(
+				sql,
+				"SELECT commit_id FROM steps WHERE turn <= ? AND commit_id IS NOT NULL ORDER BY step_seq DESC LIMIT 1",
+				turnAtSeq,
+			)
+			commitIdAtSeq = stepCommit === undefined ? null : rowNullableString(stepCommit, "commit_id")
+		}
+		return {
+			events,
+			commitIdAtSeq,
+			turnAtSeq,
+			lineageId: meta.lineageId,
+		}
+	}
+
+	const importForkEvents = (
+		events: ReadonlyArray<SessionEventRow>,
+		headCommitId: string | null,
+	) => {
+		sql.transaction(() => {
+			for (const event of events) {
+				sql.exec(
+					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+					event.eventId,
+					event.turn,
+					event.type,
+					event.payloadJson,
+					event.spilloverR2Key,
+					event.bytes,
+					event.commitId,
+					event.createdAt,
+				)
+			}
+			const state = getState()
+			const nextTurn = events.reduce((max, e) => Math.max(max, e.turn), state.turn)
+			sql.exec(
+				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+				JSON.stringify({ ...state, turn: nextTurn, headCommitId }),
+				now(),
+			)
+		})
+	}
+
+	// --- Cross-harness Child Sessions on Isolated Lineage Branches ---
+	const registerChild = (input: {
+		readonly childSessionId: string
+		readonly parentTurn: number
+		readonly harness: string
+	}): ChildSessionRecord => {
+		const meta = getMeta()
+		if (meta.parentSessionId !== null) {
+			throw new Error("Nested child sessions are not allowed.")
+		}
+		if (isParkedHarness(input.harness)) {
+			throw new Error(`Child harness "${input.harness}" is parked and unsupported.`)
+		}
+		const activeRow = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS count FROM children WHERE status IN ('running', 'paused')",
+		)
+		const activeCount = activeRow === undefined ? 0 : rowNumber(activeRow, "count")
+		if (activeCount >= MAX_PARALLEL_CHILDREN) {
+			throw new Error(`Maximum parallel child sessions (${MAX_PARALLEL_CHILDREN}) reached.`)
+		}
+		const branchRef = `refs/heads/sub/${input.childSessionId}`
+		const ts = now()
+		sql.exec(
+			"INSERT INTO children (child_session_id, parent_turn, branch_ref, harness, status, created_at, finished_at) VALUES (?, ?, ?, ?, 'running', ?, NULL)",
+			input.childSessionId,
+			input.parentTurn,
+			branchRef,
+			input.harness,
+			ts,
+		)
+		return {
+			childSessionId: input.childSessionId,
+			parentTurn: input.parentTurn,
+			branchRef,
+			harness: input.harness,
+			status: "running",
+			createdAt: ts,
+			finishedAt: null,
+		}
+	}
+
+	const settleChild = (
+		childSessionId: string,
+		status: "completed" | "failed" | "aborted",
+	): void => {
+		sql.exec(
+			"UPDATE children SET status = ?, finished_at = ? WHERE child_session_id = ?",
+			status,
+			now(),
+			childSessionId,
+		)
+	}
+
+	const listChildren = (): ReadonlyArray<ChildSessionRecord> =>
+		sqlAll(
+			sql,
+			"SELECT child_session_id, parent_turn, branch_ref, harness, status, created_at, finished_at FROM children ORDER BY created_at ASC",
+		).map(decodeChild)
+
+	// --- Tenant Outbox ---
+	const enqueueUsageSettlement = (input: {
+		readonly requestId: string
+		readonly model: string
+		readonly inputTokens: number
+		readonly outputTokens: number
+		readonly costMicroUsd: number | null
+		readonly settledAt: number
+	}): void => {
+		const meta = getMeta()
+		enqueueOutbox("usage_settlement", {
+			requestId: input.requestId,
+			sessionId: meta.sessionId,
+			agentId: meta.agentId,
+			model: input.model,
+			inputTokens: input.inputTokens,
+			outputTokens: input.outputTokens,
+			costMicroUsd: input.costMicroUsd,
+			settledAt: input.settledAt,
+		})
+	}
+
+	const flushTenantOutbox = async (
+		deliver: (item: SessionOutboxItem) => Promise<void>,
+		nowMs: number = now(),
+	): Promise<OutboxFlushResult> => {
+		const due = sqlAll(
+			sql,
+			"SELECT seq, kind, payload_json, queued_at, attempts FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
+			nowMs,
+			MAX_OUTBOX_FLUSH_BATCH,
+		)
+		let flushed = 0
+		let failed = 0
+		let maxLagMs = 0
+		for (const row of due) {
+			const seq = rowNumber(row, "seq")
+			const kindRaw = rowString(row, "kind")
+			const item: SessionOutboxItem = {
+				seq,
+				kind: kindRaw === "usage_settlement" ? "usage_settlement" : "status_sync",
+				payloadJson: rowString(row, "payload_json"),
+				queuedAt: rowNumber(row, "queued_at"),
+				attempts: rowNumber(row, "attempts"),
+			}
+			maxLagMs = Math.max(maxLagMs, Math.max(0, nowMs - item.queuedAt))
+			try {
+				await deliver(item)
+				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
+				flushed += 1
+			} catch (error) {
+				const attempts = item.attempts + 1
+				const backoff = Math.min(300_000, 1000 * 2 ** Math.min(8, attempts - 1))
+				const msg = error instanceof Error ? error.message : String(error)
+				sql.exec(
+					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE seq = ?",
+					attempts,
+					nowMs + backoff,
+					msg.slice(0, 512),
+					seq,
+				)
+				failed += 1
+			}
+		}
+		const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
+		return {
+			attempted: due.length,
+			flushed,
+			failed,
+			remaining: remRow === undefined ? 0 : rowNumber(remRow, "count"),
+			maxLagMs,
+		}
+	}
+
+	const eraseAll = (): void => {
+		sql.transaction(() => {
+			sql.exec("DELETE FROM events")
+			sql.exec("DELETE FROM runs")
+			sql.exec("DELETE FROM steps")
+			sql.exec("DELETE FROM pending_inputs")
+			sql.exec("DELETE FROM children")
+			sql.exec("DELETE FROM tenant_outbox")
+			sql.exec("DELETE FROM alarm_jobs")
+			sql.exec("DELETE FROM session_meta")
+		})
+	}
+
+	return {
+		migrationReport,
+		initSession,
+		getMeta,
+		getState,
+		applyAction,
+		appendEvent,
+		listEvents,
+		recordStep,
+		listSteps,
+		rebuildSeedForContainer,
+		exportForkSnapshot,
+		importForkEvents,
+		registerChild,
+		settleChild,
+		listChildren,
+		enqueueUsageSettlement,
+		flushTenantOutbox,
+		eraseAll,
+	}
+}
+
+export type SessionStore = ReturnType<typeof makeSessionStore>

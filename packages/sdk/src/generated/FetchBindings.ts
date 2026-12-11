@@ -314,7 +314,10 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["providerCredentials.update", "POST", "/v1/provider_credentials/{credential_id}", 24],
 	["sessions.archive", "POST", "/v1/sessions/{session_id}/archive", 0],
 	["sessions.create", "POST", "/v1/sessions", 26],
+	["sessions.createRun", "POST", "/v1/sessions/{session_id}/runs", 26],
+	["sessions.createToken", "POST", "/v1/sessions/{session_id}/token", 24],
 	["sessions.delete", "DELETE", "/v1/sessions/{session_id}", 0],
+	["sessions.fork", "POST", "/v1/sessions/{session_id}/fork", 26],
 	[
 		"sessions.list",
 		"GET",

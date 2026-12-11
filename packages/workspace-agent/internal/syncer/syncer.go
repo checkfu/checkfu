@@ -1,0 +1,1294 @@
+// Package syncer implements the bounded-concurrency HTTP client that hydrates
+// workspaces from and commits incremental changes to Checkfu's RepoLineageDO.
+package syncer
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/checkfu/checkfu/packages/workspace-agent/internal/scanner"
+)
+
+const (
+	// DefaultRef is used when a hydrate or commit request omits ref.
+	DefaultRef = "refs/heads/main"
+	// DefaultConcurrency is the default number of parallel RepoLineageDO HTTP workers.
+	DefaultConcurrency = 6
+	// MaxConcurrency enforces Checkfu's architecture invariant bounding DO R2 concurrency
+	// to at most 6 in-flight requests per invocation.
+	MaxConcurrency = 6
+
+	stateSchemaVersion = 1
+	streamBufSize      = 32 * 1024
+)
+
+var (
+	// ErrInvalidRequest indicates a malformed or incomplete hydrate/commit request.
+	ErrInvalidRequest = errors.New("syncer: invalid request")
+	// ErrUpstream indicates a non-success HTTP status from RepoLineageDO.
+	ErrUpstream = errors.New("syncer: upstream RepoLineageDO error")
+	// ErrDigestMismatch indicates downloaded blob bytes did not match their content SHA-256.
+	ErrDigestMismatch = errors.New("syncer: blob sha256 mismatch")
+)
+
+// UpstreamError wraps an HTTP status failure from RepoLineageDO without leaking auth headers.
+type UpstreamError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *UpstreamError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("syncer: %s %s returned HTTP %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+	}
+	return fmt.Sprintf("syncer: %s %s returned HTTP %d", e.Method, e.Path, e.StatusCode)
+}
+
+func (e *UpstreamError) Unwrap() error {
+	return ErrUpstream
+}
+
+// TreeEntry describes one regular file in a RepoLineageDO tree manifest.
+type TreeEntry struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+	Mode   uint32 `json:"mode,omitempty"`
+}
+
+// TreeManifest is returned by GET {repo_endpoint}/tree.
+type TreeManifest struct {
+	Ref      string      `json:"ref"`
+	CommitID string      `json:"commit_id"`
+	TreeID   string      `json:"tree_id,omitempty"`
+	Entries  []TreeEntry `json:"entries"`
+}
+
+// HydrateRequest describes a POST /hydrate control call.
+type HydrateRequest struct {
+	RepoEndpoint    string            `json:"repo_endpoint"`
+	Ref             string            `json:"ref,omitempty"`
+	CommitID        string            `json:"commit_id,omitempty"`
+	TargetDir       string            `json:"target_dir,omitempty"`
+	AuthToken       string            `json:"auth_token,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	ExcludedDirs    []string          `json:"excluded_dirs,omitempty"`
+	Concurrency     int               `json:"concurrency,omitempty"`
+	AllowMissingRef bool              `json:"allow_missing_ref,omitempty"`
+}
+
+// HydrateResponse summarizes the outcome of a hydrate operation.
+type HydrateResponse struct {
+	Ref             string `json:"ref"`
+	CommitID        string `json:"commit_id"`
+	TreeID          string `json:"tree_id,omitempty"`
+	TargetDir       string `json:"target_dir"`
+	TotalFiles      int    `json:"total_files"`
+	DownloadedFiles int    `json:"downloaded_files"`
+	SkippedFiles    int    `json:"skipped_files"`
+	RemovedFiles    int    `json:"removed_files"`
+	BytesDownloaded int64  `json:"bytes_downloaded"`
+	DurationMS      int64  `json:"duration_ms"`
+}
+
+// CommitRequest describes a POST /commit control call.
+type CommitRequest struct {
+	RepoEndpoint   string            `json:"repo_endpoint"`
+	Ref            string            `json:"ref,omitempty"`
+	ParentCommitID string            `json:"parent_commit_id,omitempty"`
+	Message        string            `json:"message,omitempty"`
+	TargetDir      string            `json:"target_dir,omitempty"`
+	AuthToken      string            `json:"auth_token,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	ExcludedDirs   []string          `json:"excluded_dirs,omitempty"`
+	Concurrency    int               `json:"concurrency,omitempty"`
+}
+
+// CommitResponse summarizes the outcome of an incremental commit operation.
+type CommitResponse struct {
+	CommitID      string `json:"commit_id"`
+	TreeID        string `json:"tree_id,omitempty"`
+	Ref           string `json:"ref"`
+	ChangedFiles  int    `json:"changed_files"`
+	DeletedFiles  int    `json:"deleted_files"`
+	UploadedBlobs int    `json:"uploaded_blobs"`
+	HashedFiles   int    `json:"hashed_files"`
+	TotalFiles    int    `json:"total_files"`
+	ScanMS        int64  `json:"scan_ms"`
+	CommitMS      int64  `json:"commit_ms"`
+}
+
+// Config configures a Syncer instance.
+type Config struct {
+	// StateDir stores per-(targetDir, ref) index and head commit files with 0600 perms.
+	// If empty, state is kept in memory for the lifetime of the Syncer.
+	StateDir string
+	// HTTPClient is used for RepoLineageDO requests. If nil, a bounded default client is created.
+	HTTPClient *http.Client
+	// DefaultConcurrency bounds parallel RepoLineageDO requests (clamped to [1, 6]).
+	DefaultConcurrency int
+}
+
+type refState struct {
+	Version      int            `json:"version"`
+	TargetDir    string         `json:"target_dir"`
+	Ref          string         `json:"ref"`
+	HeadCommitID string         `json:"head_commit_id"`
+	Index        *scanner.Index `json:"index"`
+}
+
+// Syncer performs bounded-concurrency hydrate and incremental commit operations
+// against RepoLineageDO while maintaining a local mtime+size index per (targetDir, ref).
+type Syncer struct {
+	stateDir           string
+	client             *http.Client
+	defaultConcurrency int
+
+	memMu    sync.Mutex
+	memState map[string]*refState
+}
+
+// New creates a new Syncer.
+func New(cfg Config) *Syncer {
+	client := cfg.HTTPClient
+	if client == nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.MaxIdleConns = MaxConcurrency * 2
+		transport.MaxIdleConnsPerHost = MaxConcurrency
+		transport.MaxConnsPerHost = MaxConcurrency
+		client = &http.Client{
+			Transport: transport,
+			Timeout:   2 * time.Minute,
+		}
+	}
+	return &Syncer{
+		stateDir:           cfg.StateDir,
+		client:             client,
+		defaultConcurrency: clampConcurrency(cfg.DefaultConcurrency, DefaultConcurrency),
+		memState:           make(map[string]*refState),
+	}
+}
+
+// Hydrate materializes a RepoLineageDO tree into req.TargetDir, skipping local files whose
+// size and SHA-256 already match, downloading only missing/changed blobs with bounded concurrency
+// (<=6), and removing stale files while preserving excluded dependency directories.
+func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateResponse, error) {
+	start := time.Now()
+
+	baseURL, err := validateEndpoint(req.RepoEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	if req.TargetDir == "" {
+		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
+	}
+	absTarget, err := filepath.Abs(req.TargetDir)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: resolve target_dir: %w", err)
+	}
+
+	ref := req.Ref
+	if ref == "" {
+		ref = DefaultRef
+	}
+	concurrency := clampConcurrency(req.Concurrency, s.defaultConcurrency)
+
+	manifest, err := s.fetchTree(ctx, baseURL, ref, req.CommitID, req.AuthToken, req.Headers, req.AllowMissingRef)
+	if err != nil {
+		return nil, err
+	}
+
+	// Validate all manifest entries before mutating anything on disk.
+	wanted := make(map[string]TreeEntry, len(manifest.Entries))
+	validatedEntries := make([]TreeEntry, 0, len(manifest.Entries))
+	for _, entry := range manifest.Entries {
+		cleanPath, err := scanner.ValidateRelativePath(entry.Path)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid manifest path %q: %v", ErrInvalidRequest, entry.Path, err)
+		}
+		sha, err := validateSHA256(entry.SHA256)
+		if err != nil {
+			return nil, fmt.Errorf("%w: entry %q: %v", ErrInvalidRequest, cleanPath, err)
+		}
+		if entry.Size < 0 {
+			return nil, fmt.Errorf("%w: entry %q has negative size %d", ErrInvalidRequest, cleanPath, entry.Size)
+		}
+		if _, dup := wanted[cleanPath]; dup {
+			return nil, fmt.Errorf("%w: duplicate manifest path %q", ErrInvalidRequest, cleanPath)
+		}
+		norm := TreeEntry{
+			Path:   cleanPath,
+			SHA256: sha,
+			Size:   entry.Size,
+			Mode:   entry.Mode,
+		}
+		wanted[cleanPath] = norm
+		validatedEntries = append(validatedEntries, norm)
+	}
+
+	if err := os.MkdirAll(absTarget, 0o755); err != nil {
+		return nil, fmt.Errorf("syncer: create target_dir %q: %w", absTarget, err)
+	}
+	realTarget, err := filepath.EvalSymlinks(absTarget)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
+	}
+
+	root, err := os.OpenRoot(realTarget)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
+	}
+	defer root.Close()
+
+	nextIndex := scanner.NewIndex()
+	var indexMu sync.Mutex
+
+	var toDownload []TreeEntry
+	skippedFiles := 0
+
+	// Check local disk first: skip files whose local size + sha256 already match target tree.
+	for _, entry := range validatedEntries {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		matched, idxEntry, err := matchLocalFile(root, realTarget, entry)
+		if err != nil {
+			return nil, err
+		}
+		if matched {
+			skippedFiles++
+			nextIndex.Entries[entry.Path] = idxEntry
+			continue
+		}
+		toDownload = append(toDownload, entry)
+	}
+
+	// Ensure all required parent directories exist safely before parallel downloads begin.
+	for _, entry := range toDownload {
+		parent := path.Dir(entry.Path)
+		if parent != "." && parent != "" {
+			if err := ensureDirInRoot(root, parent); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	var bytesDownloaded atomic.Int64
+	var downloadedFiles atomic.Int32
+
+	if len(toDownload) > 0 {
+		workers := concurrency
+		if workers > len(toDownload) {
+			workers = len(toDownload)
+		}
+
+		dlCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		jobs := make(chan TreeEntry, len(toDownload))
+		for _, entry := range toDownload {
+			jobs <- entry
+		}
+		close(jobs)
+
+		var firstErr error
+		var errOnce sync.Once
+		var wg sync.WaitGroup
+
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				buf := make([]byte, streamBufSize)
+				for entry := range jobs {
+					if dlCtx.Err() != nil {
+						return
+					}
+					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, req.AuthToken, req.Headers, root, realTarget, entry, buf)
+					if err != nil {
+						errOnce.Do(func() {
+							firstErr = err
+							cancel()
+						})
+						return
+					}
+					bytesDownloaded.Add(written)
+					downloadedFiles.Add(1)
+					indexMu.Lock()
+					nextIndex.Entries[entry.Path] = idxEntry
+					indexMu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return nil, firstErr
+		}
+	}
+
+	// Remove stale files not in target tree while preserving excluded dependency directories.
+	excludedList := req.ExcludedDirs
+	if excludedList == nil {
+		excludedList = scanner.DefaultExcludedDirs()
+	}
+	removedFiles, err := removeStaleFiles(ctx, root, realTarget, wanted, excludedList)
+	if err != nil {
+		return nil, err
+	}
+
+	resolvedRef := manifest.Ref
+	if resolvedRef == "" {
+		resolvedRef = ref
+	}
+
+	state := &refState{
+		Version:      stateSchemaVersion,
+		TargetDir:    absTarget,
+		Ref:          resolvedRef,
+		HeadCommitID: manifest.CommitID,
+		Index:        nextIndex,
+	}
+	if err := s.saveState(absTarget, resolvedRef, state); err != nil {
+		return nil, err
+	}
+
+	return &HydrateResponse{
+		Ref:             resolvedRef,
+		CommitID:        manifest.CommitID,
+		TreeID:          manifest.TreeID,
+		TargetDir:       absTarget,
+		TotalFiles:      len(validatedEntries),
+		DownloadedFiles: int(downloadedFiles.Load()),
+		SkippedFiles:    skippedFiles,
+		RemovedFiles:    removedFiles,
+		BytesDownloaded: bytesDownloaded.Load(),
+		DurationMS:      time.Since(start).Milliseconds(),
+	}, nil
+}
+
+// Commit performs an incremental mtime+size scan of req.TargetDir, hashes only dirty files,
+// uploads missing blobs in bounded batches (<=6 concurrent uploads), and records a new commit
+// against RepoLineageDO.
+func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
+	baseURL, err := validateEndpoint(req.RepoEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	if req.TargetDir == "" {
+		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
+	}
+	absTarget, err := filepath.Abs(req.TargetDir)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: resolve target_dir: %w", err)
+	}
+
+	ref := req.Ref
+	if ref == "" {
+		ref = DefaultRef
+	}
+	concurrency := clampConcurrency(req.Concurrency, s.defaultConcurrency)
+
+	prevState, err := s.loadState(absTarget, ref)
+	if err != nil {
+		return nil, err
+	}
+
+	scanStart := time.Now()
+	scanRes, err := scanner.Scan(ctx, absTarget, prevState.Index, scanner.Options{
+		ExcludedDirs: req.ExcludedDirs,
+		HashWorkers:  concurrency,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("syncer: scan workspace: %w", err)
+	}
+	scanMS := time.Since(scanStart).Milliseconds()
+
+	commitStart := time.Now()
+
+	// Deduplicate changed files by content SHA-256 so identical files upload once.
+	uniqueBlobs := make(map[string]scanner.IndexEntry, len(scanRes.Changed))
+	uniqueSHAs := make([]string, 0, len(scanRes.Changed))
+	for _, entry := range scanRes.Changed {
+		if _, seen := uniqueBlobs[entry.SHA256]; !seen {
+			uniqueBlobs[entry.SHA256] = entry
+			uniqueSHAs = append(uniqueSHAs, entry.SHA256)
+		}
+	}
+	sort.Strings(uniqueSHAs)
+
+	// Ask RepoLineageDO which blobs are missing if supported; fall back to uploading all changed blobs.
+	missingSHAs := uniqueSHAs
+	if len(uniqueSHAs) > 0 {
+		checked, ok, err := s.checkMissingBlobs(ctx, baseURL, req.AuthToken, req.Headers, uniqueSHAs)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			missingSHAs = checked
+		}
+	}
+
+	uploadedBlobs := 0
+	if len(missingSHAs) > 0 {
+		realTarget, err := filepath.EvalSymlinks(absTarget)
+		if err != nil {
+			return nil, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
+		}
+		root, err := os.OpenRoot(realTarget)
+		if err != nil {
+			return nil, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
+		}
+		defer root.Close()
+
+		uploaded, err := s.uploadBlobsBounded(ctx, baseURL, req.AuthToken, req.Headers, root, uniqueBlobs, missingSHAs, concurrency)
+		if err != nil {
+			return nil, err
+		}
+		uploadedBlobs = uploaded
+	}
+
+	parentCommit := req.ParentCommitID
+	if parentCommit == "" {
+		parentCommit = prevState.HeadCommitID
+	}
+
+	sortedEntries := scanRes.NextIndex.SortedEntries()
+	treeEntries := make([]TreeEntry, len(sortedEntries))
+	for i, e := range sortedEntries {
+		treeEntries[i] = TreeEntry{
+			Path:   e.Path,
+			SHA256: e.SHA256,
+			Size:   e.Size,
+			Mode:   e.Mode,
+		}
+	}
+
+	changedPaths := make([]string, len(scanRes.Changed))
+	for i, c := range scanRes.Changed {
+		changedPaths[i] = c.Path
+	}
+
+	commitResult, err := s.createCommit(ctx, baseURL, req.AuthToken, req.Headers, createCommitPayload{
+		Ref:            ref,
+		ParentCommitID: parentCommit,
+		Message:        req.Message,
+		Entries:        treeEntries,
+		ChangedPaths:   changedPaths,
+		DeletedPaths:   scanRes.Deleted,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	nextState := &refState{
+		Version:      stateSchemaVersion,
+		TargetDir:    absTarget,
+		Ref:          ref,
+		HeadCommitID: commitResult.CommitID,
+		Index:        scanRes.NextIndex,
+	}
+	if err := s.saveState(absTarget, ref, nextState); err != nil {
+		return nil, err
+	}
+
+	commitMS := time.Since(commitStart).Milliseconds()
+
+	return &CommitResponse{
+		CommitID:      commitResult.CommitID,
+		TreeID:        commitResult.TreeID,
+		Ref:           ref,
+		ChangedFiles:  len(scanRes.Changed),
+		DeletedFiles:  len(scanRes.Deleted),
+		UploadedBlobs: uploadedBlobs,
+		HashedFiles:   scanRes.HashedFiles,
+		TotalFiles:    scanRes.TotalFiles,
+		ScanMS:        scanMS,
+		CommitMS:      commitMS,
+	}, nil
+}
+
+func (s *Syncer) fetchTree(
+	ctx context.Context,
+	baseURL *url.URL,
+	ref string,
+	commitID string,
+	authToken string,
+	headers map[string]string,
+	allowMissingRef bool,
+) (*TreeManifest, error) {
+	u := baseURL.JoinPath("tree")
+	q := u.Query()
+	if commitID != "" {
+		q.Set("commit", commitID)
+	}
+	if ref != "" {
+		q.Set("ref", ref)
+	}
+	u.RawQuery = q.Encode()
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: build tree request: %w", err)
+	}
+	applyAuthHeaders(httpReq, authToken, headers)
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: fetch tree: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound && allowMissingRef {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return &TreeManifest{
+			Ref:     ref,
+			Entries: nil,
+		}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, readUpstreamError(http.MethodGet, "/tree", resp)
+	}
+
+	var manifest TreeManifest
+	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
+		return nil, fmt.Errorf("syncer: decode tree manifest: %w", err)
+	}
+	return &manifest, nil
+}
+
+func (s *Syncer) downloadAndWriteBlob(
+	ctx context.Context,
+	baseURL *url.URL,
+	authToken string,
+	headers map[string]string,
+	root *os.Root,
+	realTarget string,
+	entry TreeEntry,
+	buf []byte,
+) (scanner.IndexEntry, int64, error) {
+	u := baseURL.JoinPath("blobs", entry.SHA256)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: build blob GET for %q: %w", entry.Path, err)
+	}
+	applyAuthHeaders(httpReq, authToken, headers)
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: download blob %q: %w", entry.Path, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return scanner.IndexEntry{}, 0, readUpstreamError(http.MethodGet, "/blobs/"+entry.SHA256, resp)
+	}
+
+	fileMode := normalizeFileMode(entry.Mode)
+
+	parentRel := path.Dir(entry.Path)
+	tmpName := randomTempName()
+	tmpRel := tmpName
+	if parentRel != "." && parentRel != "" {
+		tmpRel = parentRel + "/" + tmpName
+	}
+
+	// Open temp file via os.Root so kernel/stdlib enforces strict containment inside realTarget.
+	tmpFile, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	if err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: create temp file for %q: %w", entry.Path, err)
+	}
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = root.Remove(tmpRel)
+		}
+	}()
+
+	hasher := sha256.New()
+	writer := io.MultiWriter(tmpFile, hasher)
+	written, err := io.CopyBuffer(writer, resp.Body, buf)
+	if err != nil {
+		_ = tmpFile.Close()
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: stream blob %q: %w", entry.Path, err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: close temp file %q: %w", entry.Path, err)
+	}
+
+	gotSHA := hex.EncodeToString(hasher.Sum(nil))
+	if gotSHA != entry.SHA256 {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("%w: %q expected %s got %s", ErrDigestMismatch, entry.Path, entry.SHA256, gotSHA)
+	}
+	if written != entry.Size {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("%w: %q expected size %d got %d", ErrDigestMismatch, entry.Path, entry.Size, written)
+	}
+
+	// Remove any existing conflicting directory or symlink at the destination path.
+	if existing, err := root.Lstat(entry.Path); err == nil {
+		if existing.IsDir() {
+			if err := removeSubtreeInRoot(root, realTarget, entry.Path); err != nil {
+				return scanner.IndexEntry{}, 0, err
+			}
+		} else if existing.Mode()&os.ModeSymlink != 0 {
+			if err := root.Remove(entry.Path); err != nil {
+				return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: remove symlink at %q: %w", entry.Path, err)
+			}
+		}
+	}
+
+	// Verify parent chain has no symlinks before atomic rename inside realTarget.
+	if err := verifyNoSymlinkParents(root, entry.Path); err != nil {
+		return scanner.IndexEntry{}, 0, err
+	}
+
+	tmpFull := filepath.Join(realTarget, filepath.FromSlash(tmpRel))
+	destFull := filepath.Join(realTarget, filepath.FromSlash(entry.Path))
+
+	// Explicitly apply desired mode (ignoring process umask).
+	if err := os.Chmod(tmpFull, fileMode); err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: chmod %q: %w", entry.Path, err)
+	}
+	if err := os.Rename(tmpFull, destFull); err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: rename %q into place: %w", entry.Path, err)
+	}
+	cleanupTmp = false
+
+	info, err := root.Lstat(entry.Path)
+	if err != nil {
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: stat hydrated %q: %w", entry.Path, err)
+	}
+
+	return scanner.IndexEntry{
+		Path:        entry.Path,
+		Size:        written,
+		MtimeUnixNs: info.ModTime().UnixNano(),
+		Mode:        uint32(info.Mode().Perm()),
+		SHA256:      entry.SHA256,
+	}, written, nil
+}
+
+type checkBlobsRequest struct {
+	SHA256s []string `json:"sha256s"`
+}
+
+type checkBlobsResponse struct {
+	Missing []string `json:"missing"`
+}
+
+func (s *Syncer) checkMissingBlobs(
+	ctx context.Context,
+	baseURL *url.URL,
+	authToken string,
+	headers map[string]string,
+	shas []string,
+) ([]string, bool, error) {
+	body, err := json.Marshal(checkBlobsRequest{SHA256s: shas})
+	if err != nil {
+		return nil, false, err
+	}
+	u := baseURL.JoinPath("blobs", "check")
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, false, fmt.Errorf("syncer: build blobs/check request: %w", err)
+	}
+	applyAuthHeaders(httpReq, authToken, headers)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return nil, false, fmt.Errorf("syncer: check missing blobs: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Gracefully fall back if a RepoLineageDO implementation does not expose POST /blobs/check.
+	if resp.StatusCode == http.StatusNotFound ||
+		resp.StatusCode == http.StatusMethodNotAllowed ||
+		resp.StatusCode == http.StatusNotImplemented {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, false, readUpstreamError(http.MethodPost, "/blobs/check", resp)
+	}
+
+	var parsed checkBlobsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, false, fmt.Errorf("syncer: decode blobs/check response: %w", err)
+	}
+	return parsed.Missing, true, nil
+}
+
+func (s *Syncer) uploadBlobsBounded(
+	ctx context.Context,
+	baseURL *url.URL,
+	authToken string,
+	headers map[string]string,
+	root *os.Root,
+	uniqueBlobs map[string]scanner.IndexEntry,
+	missingSHAs []string,
+	concurrency int,
+) (int, error) {
+	workers := concurrency
+	if workers > len(missingSHAs) {
+		workers = len(missingSHAs)
+	}
+
+	uploadCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	jobs := make(chan scanner.IndexEntry, len(missingSHAs))
+	for _, sha := range missingSHAs {
+		entry, ok := uniqueBlobs[sha]
+		if !ok {
+			continue
+		}
+		jobs <- entry
+	}
+	close(jobs)
+
+	var uploaded atomic.Int32
+	var firstErr error
+	var errOnce sync.Once
+	var wg sync.WaitGroup
+
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for entry := range jobs {
+				if uploadCtx.Err() != nil {
+					return
+				}
+				didUpload, err := s.uploadSingleBlob(uploadCtx, baseURL, authToken, headers, root, entry)
+				if err != nil {
+					errOnce.Do(func() {
+						firstErr = err
+						cancel()
+					})
+					return
+				}
+				if didUpload {
+					uploaded.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if firstErr != nil {
+		return 0, firstErr
+	}
+	return int(uploaded.Load()), nil
+}
+
+func (s *Syncer) uploadSingleBlob(
+	ctx context.Context,
+	baseURL *url.URL,
+	authToken string,
+	headers map[string]string,
+	root *os.Root,
+	entry scanner.IndexEntry,
+) (bool, error) {
+	// Lstat + open via os.Root so symlinks/FIFOs cannot be read by UID 1002.
+	linfo, err := root.Lstat(entry.Path)
+	if err != nil {
+		return false, fmt.Errorf("syncer: lstat %q for upload: %w", entry.Path, err)
+	}
+	if !linfo.Mode().IsRegular() {
+		return false, fmt.Errorf("syncer: %q is not a regular file", entry.Path)
+	}
+
+	f, err := root.Open(entry.Path)
+	if err != nil {
+		return false, fmt.Errorf("syncer: open %q for upload: %w", entry.Path, err)
+	}
+	defer f.Close()
+
+	finfo, err := f.Stat()
+	if err != nil {
+		return false, fmt.Errorf("syncer: stat %q for upload: %w", entry.Path, err)
+	}
+	if !finfo.Mode().IsRegular() {
+		return false, fmt.Errorf("syncer: %q is not a regular file", entry.Path)
+	}
+
+	u := baseURL.JoinPath("blobs", entry.SHA256)
+	var bodyReader io.Reader = f
+	if finfo.Size() == 0 {
+		bodyReader = http.NoBody
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), bodyReader)
+	if err != nil {
+		return false, fmt.Errorf("syncer: build blob PUT for %q: %w", entry.Path, err)
+	}
+	httpReq.ContentLength = finfo.Size()
+	applyAuthHeaders(httpReq, authToken, headers)
+	httpReq.Header.Set("Content-Type", "application/octet-stream")
+	httpReq.Header.Set("X-Checkfu-Blob-SHA256", entry.SHA256)
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return false, fmt.Errorf("syncer: upload blob %q: %w", entry.Path, err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
+		return true, nil
+	case http.StatusConflict:
+		// Content-addressed blob already exists on server.
+		return false, nil
+	default:
+		return false, readUpstreamError(http.MethodPut, "/blobs/"+entry.SHA256, resp)
+	}
+}
+
+type createCommitPayload struct {
+	Ref            string      `json:"ref"`
+	ParentCommitID string      `json:"parent_commit_id,omitempty"`
+	Message        string      `json:"message,omitempty"`
+	Entries        []TreeEntry `json:"entries"`
+	ChangedPaths   []string    `json:"changed_paths,omitempty"`
+	DeletedPaths   []string    `json:"deleted_paths,omitempty"`
+}
+
+type createCommitResponse struct {
+	CommitID string `json:"commit_id"`
+	TreeID   string `json:"tree_id,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+}
+
+func (s *Syncer) createCommit(
+	ctx context.Context,
+	baseURL *url.URL,
+	authToken string,
+	headers map[string]string,
+	payload createCommitPayload,
+) (*createCommitResponse, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: marshal commit payload: %w", err)
+	}
+	u := baseURL.JoinPath("commits")
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("syncer: build commit request: %w", err)
+	}
+	applyAuthHeaders(httpReq, authToken, headers)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("syncer: post commit: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, readUpstreamError(http.MethodPost, "/commits", resp)
+	}
+
+	var out createCommitResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("syncer: decode commit response: %w", err)
+	}
+	if out.CommitID == "" {
+		return nil, fmt.Errorf("%w: commit response missing commit_id", ErrUpstream)
+	}
+	return &out, nil
+}
+
+func matchLocalFile(root *os.Root, realTarget string, entry TreeEntry) (bool, scanner.IndexEntry, error) {
+	linfo, err := root.Lstat(entry.Path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, scanner.IndexEntry{}, nil
+		}
+		return false, scanner.IndexEntry{}, nil
+	}
+	if !linfo.Mode().IsRegular() || linfo.Size() != entry.Size {
+		return false, scanner.IndexEntry{}, nil
+	}
+	localSHA, localSize, err := scanner.HashFileInRoot(root, entry.Path)
+	if err != nil || localSize != entry.Size || localSHA != entry.SHA256 {
+		return false, scanner.IndexEntry{}, nil
+	}
+
+	// Ensure mode matches manifest if explicitly specified, without re-downloading content.
+	if entry.Mode != 0 {
+		wantMode := normalizeFileMode(entry.Mode)
+		if linfo.Mode().Perm() != wantMode {
+			if err := verifyNoSymlinkParents(root, entry.Path); err != nil {
+				return false, scanner.IndexEntry{}, err
+			}
+			fullPath := filepath.Join(realTarget, filepath.FromSlash(entry.Path))
+			if err := os.Chmod(fullPath, wantMode); err != nil {
+				return false, scanner.IndexEntry{}, fmt.Errorf("syncer: chmod matched file %q: %w", entry.Path, err)
+			}
+			if updated, err := root.Lstat(entry.Path); err == nil {
+				linfo = updated
+			}
+		}
+	}
+
+	return true, scanner.IndexEntry{
+		Path:        entry.Path,
+		Size:        entry.Size,
+		MtimeUnixNs: linfo.ModTime().UnixNano(),
+		Mode:        uint32(linfo.Mode().Perm()),
+		SHA256:      entry.SHA256,
+	}, nil
+}
+
+func removeStaleFiles(
+	ctx context.Context,
+	root *os.Root,
+	realTarget string,
+	wanted map[string]TreeEntry,
+	excludedList []string,
+) (int, error) {
+	excluded := make(map[string]struct{}, len(excludedList))
+	for _, name := range excludedList {
+		if name != "" {
+			excluded[name] = struct{}{}
+		}
+	}
+
+	var dirs []string
+	removed := 0
+
+	walkErr := filepath.WalkDir(realTarget, func(fullPath string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		rel, err := filepath.Rel(realTarget, fullPath)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+
+		if d.IsDir() {
+			if _, skip := excluded[d.Name()]; skip {
+				return filepath.SkipDir
+			}
+			dirs = append(dirs, filepath.ToSlash(rel))
+			return nil
+		}
+
+		relSlash := filepath.ToSlash(rel)
+		if _, keep := wanted[relSlash]; keep {
+			return nil
+		}
+
+		if err := root.Remove(relSlash); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("syncer: remove stale file %q: %w", relSlash, err)
+		}
+		removed++
+		return nil
+	})
+	if walkErr != nil {
+		return removed, fmt.Errorf("syncer: walk stale files: %w", walkErr)
+	}
+
+	// Best-effort cleanup of empty directories left behind (deepest first).
+	sort.Slice(dirs, func(i, j int) bool {
+		return len(dirs[i]) > len(dirs[j])
+	})
+	for _, relDir := range dirs {
+		_ = root.Remove(relDir)
+	}
+
+	return removed, nil
+}
+
+func ensureDirInRoot(root *os.Root, relDir string) error {
+	parts := strings.Split(relDir, "/")
+	cur := ""
+	for _, part := range parts {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = cur + "/" + part
+		}
+		info, err := root.Lstat(cur)
+		if err == nil {
+			if info.IsDir() {
+				continue
+			}
+			// Replace a conflicting regular file or symlink with the required directory.
+			if err := root.Remove(cur); err != nil {
+				return fmt.Errorf("syncer: remove conflicting non-dir %q: %w", cur, err)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("syncer: lstat dir %q: %w", cur, err)
+		}
+		if err := root.Mkdir(cur, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("syncer: mkdir %q: %w", cur, err)
+		}
+	}
+	return nil
+}
+
+func verifyNoSymlinkParents(root *os.Root, relPath string) error {
+	parent := path.Dir(relPath)
+	if parent == "." || parent == "" {
+		return nil
+	}
+	parts := strings.Split(parent, "/")
+	cur := ""
+	for _, part := range parts {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = cur + "/" + part
+		}
+		info, err := root.Lstat(cur)
+		if err != nil {
+			return fmt.Errorf("syncer: verify parent %q: %w", cur, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("syncer: unsafe non-directory parent %q", cur)
+		}
+	}
+	return nil
+}
+
+func removeSubtreeInRoot(root *os.Root, realTarget, relDir string) error {
+	if err := verifyNoSymlinkParents(root, relDir); err != nil {
+		return err
+	}
+	info, err := root.Lstat(relDir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return root.Remove(relDir)
+	}
+	fullDir := filepath.Join(realTarget, filepath.FromSlash(relDir))
+	return os.RemoveAll(fullDir)
+}
+
+func (s *Syncer) stateKey(absTarget, ref string) string {
+	h := sha256.Sum256([]byte(filepath.Clean(absTarget) + "\x00" + ref))
+	return hex.EncodeToString(h[:])
+}
+
+func (s *Syncer) loadState(absTarget, ref string) (*refState, error) {
+	key := s.stateKey(absTarget, ref)
+	if s.stateDir == "" {
+		s.memMu.Lock()
+		defer s.memMu.Unlock()
+		if st, ok := s.memState[key]; ok {
+			return &refState{
+				Version:      st.Version,
+				TargetDir:    st.TargetDir,
+				Ref:          st.Ref,
+				HeadCommitID: st.HeadCommitID,
+				Index:        st.Index.Clone(),
+			}, nil
+		}
+		return &refState{
+			Version:   stateSchemaVersion,
+			TargetDir: absTarget,
+			Ref:       ref,
+			Index:     scanner.NewIndex(),
+		}, nil
+	}
+
+	statePath := filepath.Join(s.stateDir, key+".json")
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return &refState{
+				Version:   stateSchemaVersion,
+				TargetDir: absTarget,
+				Ref:       ref,
+				Index:     scanner.NewIndex(),
+			}, nil
+		}
+		return nil, fmt.Errorf("syncer: read state: %w", err)
+	}
+
+	var st refState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return &refState{
+			Version:   stateSchemaVersion,
+			TargetDir: absTarget,
+			Ref:       ref,
+			Index:     scanner.NewIndex(),
+		}, nil
+	}
+	if st.Version != stateSchemaVersion || st.Index == nil {
+		st.Version = stateSchemaVersion
+		st.Index = scanner.NewIndex()
+	}
+	if st.Index.Entries == nil {
+		st.Index.Entries = make(map[string]scanner.IndexEntry)
+	}
+	return &st, nil
+}
+
+func (s *Syncer) saveState(absTarget, ref string, st *refState) error {
+	key := s.stateKey(absTarget, ref)
+	if s.stateDir == "" {
+		s.memMu.Lock()
+		defer s.memMu.Unlock()
+		s.memState[key] = &refState{
+			Version:      st.Version,
+			TargetDir:    st.TargetDir,
+			Ref:          st.Ref,
+			HeadCommitID: st.HeadCommitID,
+			Index:        st.Index.Clone(),
+		}
+		return nil
+	}
+
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
+		return fmt.Errorf("syncer: create state dir: %w", err)
+	}
+	statePath := filepath.Join(s.stateDir, key+".json")
+
+	tmp, err := os.CreateTemp(s.stateDir, ".state-*.tmp")
+	if err != nil {
+		return fmt.Errorf("syncer: create temp state file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("syncer: chmod temp state: %w", err)
+	}
+	if err := json.NewEncoder(tmp).Encode(st); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("syncer: encode state: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("syncer: sync temp state: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("syncer: close temp state: %w", err)
+	}
+	if err := os.Rename(tmpPath, statePath); err != nil {
+		return fmt.Errorf("syncer: commit state file: %w", err)
+	}
+	cleanup = false
+	return nil
+}
+
+func clampConcurrency(requested, fallback int) int {
+	n := requested
+	if n <= 0 {
+		n = fallback
+	}
+	if n <= 0 {
+		n = DefaultConcurrency
+	}
+	if n > MaxConcurrency {
+		n = MaxConcurrency
+	}
+	return n
+}
+
+func validateEndpoint(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, errors.New("repo_endpoint is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid repo_endpoint: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("repo_endpoint must use http or https scheme, got %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return nil, errors.New("repo_endpoint host is required")
+	}
+	return u, nil
+}
+
+func validateSHA256(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) != 64 {
+		return "", fmt.Errorf("invalid sha256 length %d", len(s))
+	}
+	if _, err := hex.DecodeString(s); err != nil {
+		return "", fmt.Errorf("invalid sha256 hex: %w", err)
+	}
+	return s, nil
+}
+
+func normalizeFileMode(raw uint32) fs.FileMode {
+	if raw == 0 {
+		return 0o644
+	}
+	// Strip setuid/setgid/sticky bits; keep standard rwx bits only.
+	return fs.FileMode(raw & 0o777)
+}
+
+func applyAuthHeaders(req *http.Request, authToken string, headers map[string]string) {
+	for k, v := range headers {
+		if k != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	if authToken != "" {
+		req.Header.Set("Authorization", "Bearer "+authToken)
+	}
+}
+
+func readUpstreamError(method, endpointPath string, resp *http.Response) error {
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	return &UpstreamError{
+		Method:     method,
+		Path:       endpointPath,
+		StatusCode: resp.StatusCode,
+		Body:       strings.TrimSpace(string(snippet)),
+	}
+}
+
+func randomTempName() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return ".checkfu-tmp-" + hex.EncodeToString(b[:])
+}

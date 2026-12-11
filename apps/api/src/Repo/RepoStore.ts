@@ -1,0 +1,974 @@
+import * as Schema from "effect/Schema"
+import { applyMigrations } from "../Sqlite/Migrations.ts"
+import {
+	rowBytes,
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { REPO_MIGRATIONS } from "./RepoMigrations.ts"
+
+export const MAX_CACHED_BLOB_BYTES = 256 * 1024
+export const DEFAULT_MAX_SQLITE_CACHE_BYTES = 256 * 1024 * 1024
+export const MAX_R2_CONCURRENCY = 6
+export const MAX_R2_OUTBOX_BATCH = 500
+export const DEFAULT_GREP_MAX_R2_FETCHES = 24
+export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
+export const DEFAULT_GREP_MAX_MATCHES = 200
+
+const SHA256_RE = /^[0-9a-f]{64}$/
+
+export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
+	`blobs/${tenantId}/${lineageId}/${sha256}`
+
+export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
+	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
+
+export const environmentSeedDepCacheKey = (input: {
+	readonly tenantId: string
+	readonly environmentId: string
+	readonly imageDigest: string
+	readonly arch: string
+	readonly lockfileHash: string
+}): string =>
+	`dep-cache/${input.tenantId}/seeds/${input.environmentId}/${input.imageDigest}/${input.arch}/${input.lockfileHash}.tar.gz`
+
+export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
+	const copy = new Uint8Array(bytes.byteLength)
+	copy.set(bytes)
+	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", copy))
+	let out = ""
+	for (const byte of digest) {
+		out += byte.toString(16).padStart(2, "0")
+	}
+	return out
+}
+
+export interface RepoR2Port {
+	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
+	readonly get: (key: string) => Promise<Uint8Array | null>
+	readonly deleteMany: (keys: ReadonlyArray<string>) => Promise<void>
+}
+
+export interface TreeEntry {
+	readonly path: string
+	readonly sha256: string
+	readonly size: number
+	readonly mode: number
+}
+
+export interface CommitRecord {
+	readonly commitId: string
+	readonly parentId: string | null
+	readonly treeId: string
+	readonly author: string
+	readonly message: string
+	readonly metadataJson: string
+	readonly createdAt: number
+}
+
+export interface RefRecord {
+	readonly refName: string
+	readonly commitId: string
+	readonly leaseHolder: string | null
+	readonly leaseEpoch: number
+	readonly leaseExpiresAt: number | null
+	readonly updatedAt: number
+}
+
+export interface GrepMatch {
+	readonly path: string
+	readonly line: number
+	readonly text: string
+}
+
+export interface GrepResult {
+	readonly matches: ReadonlyArray<GrepMatch>
+	readonly scannedFiles: number
+	readonly scannedBytes: number
+	readonly r2Fetches: number
+	readonly truncated: boolean
+	readonly wakeContainerRecommended: boolean
+}
+
+export interface DiffEntry {
+	readonly path: string
+	readonly status: "added" | "modified" | "deleted"
+	readonly beforeSha256: string | null
+	readonly afterSha256: string | null
+}
+
+export interface GcReport {
+	readonly liveRefs: number
+	readonly liveCommits: number
+	readonly deletedBlobs: number
+	readonly deletedTrees: number
+	readonly deletedCommits: number
+}
+
+export interface OutboxFlushReport {
+	readonly attempted: number
+	readonly flushed: number
+	readonly failed: number
+	readonly remaining: number
+	readonly maxLagMs: number
+}
+
+export const runBoundedConcurrency = async <T, R>(
+	items: ReadonlyArray<T>,
+	limit: number,
+	worker: (item: T) => Promise<R>,
+): Promise<ReadonlyArray<R>> => {
+	const concurrency = Math.max(1, Math.min(limit, MAX_R2_CONCURRENCY))
+	const results = new Array<R>(items.length)
+	let cursor = 0
+	const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+		while (cursor < items.length) {
+			const index = cursor
+			cursor += 1
+			const item = items[index]
+			if (item !== undefined) {
+				results[index] = await worker(item)
+			}
+		}
+	})
+	await Promise.all(runners)
+	return results
+}
+
+const normalizeTreePath = (raw: string): string => {
+	const trimmed = raw.replace(/^\/+/, "").replace(/\/+$/, "")
+	if (trimmed.length === 0 || trimmed.includes("\0")) {
+		throw new Error(`Invalid repository path: ${JSON.stringify(raw)}`)
+	}
+	const parts = trimmed.split("/")
+	if (parts.some((part) => part === "" || part === "." || part === "..")) {
+		throw new Error(`Path traversal not allowed in repository path: ${JSON.stringify(raw)}`)
+	}
+	return trimmed
+}
+
+const assertSha256 = (sha256: string): void => {
+	if (!SHA256_RE.test(sha256)) {
+		throw new Error(`Invalid SHA-256 hex digest: ${sha256}`)
+	}
+}
+
+const decodeCommit = (row: SqlRow): CommitRecord => ({
+	commitId: rowString(row, "commit_id"),
+	parentId: rowNullableString(row, "parent_id"),
+	treeId: rowString(row, "tree_id"),
+	author: rowString(row, "author"),
+	message: rowString(row, "message"),
+	metadataJson: rowString(row, "metadata_json"),
+	createdAt: rowNumber(row, "created_at"),
+})
+
+const decodeRef = (row: SqlRow): RefRecord => ({
+	refName: rowString(row, "ref_name"),
+	commitId: rowString(row, "commit_id"),
+	leaseHolder: rowNullableString(row, "lease_holder"),
+	leaseEpoch: rowNumber(row, "lease_epoch"),
+	leaseExpiresAt: rowNullableNumber(row, "lease_expires_at"),
+	updatedAt: rowNumber(row, "updated_at"),
+})
+
+const TreeEntrySchema = Schema.Struct({
+	path: Schema.String,
+	sha256: Schema.String,
+	mode: Schema.Int,
+	size: Schema.Finite,
+})
+
+const parseTreeEntries: (raw: string) => ReadonlyArray<TreeEntry> = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Array(TreeEntrySchema)),
+)
+
+export const makeRepoStore = (
+	sql: DoSql,
+	r2: RepoR2Port,
+	options?: {
+		readonly maxSqliteCacheBytes?: number
+		readonly now?: () => number
+	},
+) => {
+	const now = options?.now ?? Date.now
+	const maxCacheBytes = options?.maxSqliteCacheBytes ?? DEFAULT_MAX_SQLITE_CACHE_BYTES
+	const migrationReport = applyMigrations(sql, REPO_MIGRATIONS, now())
+
+	const ensureLineage = (tenantId: string, lineageId: string) => {
+		const existing = sqlOne(
+			sql,
+			"SELECT tenant_id, lineage_id, created_at FROM lineage_meta WHERE id = 1",
+		)
+		if (existing !== undefined) {
+			return {
+				tenantId: rowString(existing, "tenant_id"),
+				lineageId: rowString(existing, "lineage_id"),
+				createdAt: rowNumber(existing, "created_at"),
+			}
+		}
+		const ts = now()
+		sql.exec(
+			"INSERT INTO lineage_meta (id, tenant_id, lineage_id, created_at) VALUES (1, ?, ?, ?)",
+			tenantId,
+			lineageId,
+			ts,
+		)
+		return { tenantId, lineageId, createdAt: ts }
+	}
+
+	const getLineage = () => {
+		const row = sqlOne(sql, "SELECT tenant_id, lineage_id FROM lineage_meta WHERE id = 1")
+		if (row === undefined) {
+			throw new Error("RepoLineageDO has not been initialized with tenant_id and lineage_id")
+		}
+		return {
+			tenantId: rowString(row, "tenant_id"),
+			lineageId: rowString(row, "lineage_id"),
+		}
+	}
+
+	const sqliteCacheBytes = (): number => {
+		const row = sqlOne(sql, "SELECT COALESCE(SUM(size), 0) AS total FROM blobs_cache")
+		return row === undefined ? 0 : rowNumber(row, "total")
+	}
+
+	const pruneBlobCache = (budget = maxCacheBytes): number => {
+		let total = sqliteCacheBytes()
+		if (total <= budget) {
+			return 0
+		}
+		let evicted = 0
+		// Only evict blobs that are already safely synced to R2.
+		const candidates = sqlAll(
+			sql,
+			"SELECT c.sha256, c.size FROM blobs_cache c INNER JOIN blobs_index i ON i.sha256 = c.sha256 WHERE i.r2_synced = 1 ORDER BY c.last_accessed_at ASC, c.sha256 ASC LIMIT 500",
+		)
+		for (const row of candidates) {
+			if (total <= budget) {
+				break
+			}
+			const sha = rowString(row, "sha256")
+			const size = rowNumber(row, "size")
+			sql.exec("DELETE FROM blobs_cache WHERE sha256 = ?", sha)
+			total -= size
+			evicted += 1
+		}
+		return evicted
+	}
+
+	const putBlob = async (
+		bytes: Uint8Array,
+		expectedSha256?: string,
+	): Promise<{
+		readonly sha256: string
+		readonly size: number
+		readonly deduplicated: boolean
+	}> => {
+		const sha256 = await sha256BytesHex(bytes)
+		if (expectedSha256 !== undefined) {
+			assertSha256(expectedSha256)
+			if (expectedSha256 !== sha256) {
+				throw new Error(`Blob SHA-256 mismatch: expected ${expectedSha256}, computed ${sha256}`)
+			}
+		}
+		const existing = sqlOne(sql, "SELECT size, r2_synced FROM blobs_index WHERE sha256 = ?", sha256)
+		if (existing !== undefined && rowNumber(existing, "r2_synced") === 1) {
+			return { sha256, size: rowNumber(existing, "size"), deduplicated: true }
+		}
+		const ts = now()
+		const lineage = getLineage()
+		// Large blobs (>256 KiB) stream directly to R2 and NEVER enter SQLite blobs_cache.
+		if (bytes.byteLength > MAX_CACHED_BLOB_BYTES) {
+			await r2.put(lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256), bytes)
+			sql.exec(
+				"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 1, ?) ON CONFLICT(sha256) DO UPDATE SET r2_synced = 1",
+				sha256,
+				bytes.byteLength,
+				ts,
+			)
+			sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha256)
+			return { sha256, size: bytes.byteLength, deduplicated: existing !== undefined }
+		}
+
+		// Small blobs (<=256 KiB) write synchronously to SQLite cache + outbox, then flush to R2.
+		sql.transaction(() => {
+			sql.exec(
+				"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 0, ?) ON CONFLICT(sha256) DO NOTHING",
+				sha256,
+				bytes.byteLength,
+				ts,
+			)
+			sql.exec(
+				"INSERT INTO blobs_cache (sha256, bytes, size, last_accessed_at) VALUES (?, ?, ?, ?) ON CONFLICT(sha256) DO UPDATE SET last_accessed_at = excluded.last_accessed_at",
+				sha256,
+				bytes,
+				bytes.byteLength,
+				ts,
+			)
+			sql.exec(
+				"INSERT INTO r2_outbox (sha256, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, 0, ?, NULL) ON CONFLICT(sha256) DO NOTHING",
+				sha256,
+				ts,
+				ts,
+			)
+		})
+		pruneBlobCache()
+		return { sha256, size: bytes.byteLength, deduplicated: existing !== undefined }
+	}
+
+	const getBlob = async (
+		sha256: string,
+	): Promise<{ readonly bytes: Uint8Array; readonly fromR2: boolean } | null> => {
+		assertSha256(sha256)
+		const cached = sqlOne(sql, "SELECT bytes FROM blobs_cache WHERE sha256 = ?", sha256)
+		if (cached !== undefined) {
+			sql.exec("UPDATE blobs_cache SET last_accessed_at = ? WHERE sha256 = ?", now(), sha256)
+			return { bytes: rowBytes(cached, "bytes"), fromR2: false }
+		}
+		const indexed = sqlOne(sql, "SELECT size FROM blobs_index WHERE sha256 = ?", sha256)
+		if (indexed === undefined) {
+			return null
+		}
+		const lineage = getLineage()
+		const fetched = await r2.get(lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256))
+		if (fetched === null) {
+			return null
+		}
+		if (fetched.byteLength <= MAX_CACHED_BLOB_BYTES) {
+			sql.exec(
+				"INSERT INTO blobs_cache (sha256, bytes, size, last_accessed_at) VALUES (?, ?, ?, ?) ON CONFLICT(sha256) DO UPDATE SET last_accessed_at = excluded.last_accessed_at",
+				sha256,
+				fetched,
+				fetched.byteLength,
+				now(),
+			)
+			pruneBlobCache()
+		}
+		return { bytes: fetched, fromR2: true }
+	}
+
+	const hasBlobs = (shas: ReadonlyArray<string>): ReadonlyArray<string> => {
+		const missing: Array<string> = []
+		for (const sha of shas) {
+			assertSha256(sha)
+			if (sqlOne(sql, "SELECT sha256 FROM blobs_index WHERE sha256 = ?", sha) === undefined) {
+				missing.push(sha)
+			}
+		}
+		return missing
+	}
+
+	const flushR2Outbox = async (nowMs: number = now()): Promise<OutboxFlushReport> => {
+		const lineage = getLineage()
+		const pending = sqlAll(
+			sql,
+			"SELECT sha256, queued_at, attempts FROM r2_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, sha256 ASC LIMIT ?",
+			nowMs,
+			MAX_R2_OUTBOX_BATCH,
+		)
+		let flushed = 0
+		let failed = 0
+		let maxLagMs = 0
+
+		await runBoundedConcurrency(pending, MAX_R2_CONCURRENCY, async (row) => {
+			const sha = rowString(row, "sha256")
+			const queuedAt = rowNumber(row, "queued_at")
+			const attempts = rowNumber(row, "attempts")
+			maxLagMs = Math.max(maxLagMs, Math.max(0, nowMs - queuedAt))
+			const cached = sqlOne(sql, "SELECT bytes FROM blobs_cache WHERE sha256 = ?", sha)
+			if (cached === undefined) {
+				sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
+				return
+			}
+			try {
+				await r2.put(
+					lineageBlobKey(lineage.tenantId, lineage.lineageId, sha),
+					rowBytes(cached, "bytes"),
+				)
+				sql.transaction(() => {
+					sql.exec("UPDATE blobs_index SET r2_synced = 1 WHERE sha256 = ?", sha)
+					sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
+				})
+				flushed += 1
+			} catch (error) {
+				const nextAttempts = attempts + 1
+				const backoff = Math.min(300_000, 1000 * 2 ** Math.min(8, nextAttempts - 1))
+				const message = error instanceof Error ? error.message : String(error)
+				sql.exec(
+					"UPDATE r2_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE sha256 = ?",
+					nextAttempts,
+					nowMs + backoff,
+					message.slice(0, 512),
+					sha,
+				)
+				failed += 1
+			}
+		})
+
+		pruneBlobCache()
+		const remainingRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM r2_outbox")
+		return {
+			attempted: pending.length,
+			flushed,
+			failed,
+			remaining: remainingRow === undefined ? 0 : rowNumber(remainingRow, "count"),
+			maxLagMs,
+		}
+	}
+
+	// --- Trees, Commits & Single-Writer CAS Ref Leases ---
+	const createTree = async (entries: ReadonlyArray<TreeEntry>): Promise<string> => {
+		const normalized = entries
+			.map((entry) => {
+				assertSha256(entry.sha256)
+				return {
+					path: normalizeTreePath(entry.path),
+					sha256: entry.sha256,
+					size: entry.size,
+					mode: entry.mode,
+				}
+			})
+			.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+		for (let i = 1; i < normalized.length; i += 1) {
+			if (normalized[i]?.path === normalized[i - 1]?.path) {
+				throw new Error(`Duplicate path in tree: ${normalized[i]?.path}`)
+			}
+		}
+		const entriesJson = JSON.stringify(normalized)
+		const treeId = await sha256BytesHex(new TextEncoder().encode(`tree\0${entriesJson}`))
+		const totalBytes = normalized.reduce((sum, entry) => sum + entry.size, 0)
+		sql.exec(
+			"INSERT INTO trees (tree_id, entries_json, file_count, total_bytes, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
+			treeId,
+			entriesJson,
+			normalized.length,
+			totalBytes,
+			now(),
+		)
+		return treeId
+	}
+
+	const getTree = (treeId: string): ReadonlyArray<TreeEntry> | null => {
+		const row = sqlOne(sql, "SELECT entries_json FROM trees WHERE tree_id = ?", treeId)
+		return row === undefined ? null : parseTreeEntries(rowString(row, "entries_json"))
+	}
+
+	const getCommit = (commitId: string): CommitRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT commit_id, parent_id, tree_id, author, message, metadata_json, created_at FROM commits WHERE commit_id = ?",
+			commitId,
+		)
+		return row === undefined ? null : decodeCommit(row)
+	}
+
+	const getRef = (refName: string): RefRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at FROM refs WHERE ref_name = ?",
+			refName,
+		)
+		return row === undefined ? null : decodeRef(row)
+	}
+
+	const listRefs = (): ReadonlyArray<RefRecord> =>
+		sqlAll(
+			sql,
+			"SELECT ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at FROM refs ORDER BY ref_name ASC",
+		).map(decodeRef)
+
+	const acquireRefLease = (input: {
+		readonly refName: string
+		readonly holder: string
+		readonly ttlMs: number
+	}):
+		| { readonly ok: true; readonly epoch: number; readonly expiresAt: number }
+		| { readonly ok: false; readonly holder: string; readonly expiresAt: number } => {
+		const ts = now()
+		const existing = getRef(input.refName)
+		if (
+			existing !== null &&
+			existing.leaseHolder !== null &&
+			existing.leaseHolder !== input.holder &&
+			existing.leaseExpiresAt !== null &&
+			existing.leaseExpiresAt > ts
+		) {
+			return {
+				ok: false,
+				holder: existing.leaseHolder,
+				expiresAt: existing.leaseExpiresAt,
+			}
+		}
+		const nextEpoch = (existing?.leaseEpoch ?? 0) + 1
+		const expiresAt = ts + input.ttlMs
+		if (existing === null) {
+			sql.exec(
+				"INSERT INTO refs (ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at) VALUES (?, '', ?, ?, ?, ?)",
+				input.refName,
+				input.holder,
+				nextEpoch,
+				expiresAt,
+				ts,
+			)
+		} else {
+			sql.exec(
+				"UPDATE refs SET lease_holder = ?, lease_epoch = ?, lease_expires_at = ?, updated_at = ? WHERE ref_name = ?",
+				input.holder,
+				nextEpoch,
+				expiresAt,
+				ts,
+				input.refName,
+			)
+		}
+		return { ok: true, epoch: nextEpoch, expiresAt }
+	}
+
+	const commitRef = async (input: {
+		readonly refName: string
+		readonly treeId: string
+		readonly author: string
+		readonly message: string
+		readonly metadata?: unknown
+		readonly expectedParentId?: string | null
+		readonly leaseEpoch?: number
+	}): Promise<{ readonly commit: CommitRecord; readonly durationMs: number }> => {
+		const startedAt = now()
+		if (getTree(input.treeId) === null) {
+			throw new Error(`Unknown tree ${input.treeId}`)
+		}
+		const existingRef = getRef(input.refName)
+		if (input.leaseEpoch !== undefined) {
+			if (existingRef === null || existingRef.leaseEpoch !== input.leaseEpoch) {
+				throw new Error(
+					`Stale lease epoch for ${input.refName}: expected ${existingRef?.leaseEpoch ?? 0}, got ${input.leaseEpoch}`,
+				)
+			}
+		}
+		const parentId =
+			existingRef === null || existingRef.commitId === "" ? null : existingRef.commitId
+		if (input.expectedParentId !== undefined && input.expectedParentId !== parentId) {
+			throw new Error(
+				`CAS conflict on ${input.refName}: expected parent ${input.expectedParentId}, actual ${parentId}`,
+			)
+		}
+		const metadataJson = JSON.stringify(input.metadata ?? {})
+		const commitId = await sha256BytesHex(
+			new TextEncoder().encode(
+				JSON.stringify([
+					parentId,
+					input.treeId,
+					input.author,
+					input.message,
+					metadataJson,
+					startedAt,
+				]),
+			),
+		)
+		sql.transaction(() => {
+			sql.exec(
+				"INSERT INTO commits (commit_id, parent_id, tree_id, author, message, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				commitId,
+				parentId,
+				input.treeId,
+				input.author,
+				input.message,
+				metadataJson,
+				startedAt,
+			)
+			sql.exec(
+				"INSERT INTO refs (ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at) VALUES (?, ?, NULL, 0, NULL, ?) ON CONFLICT(ref_name) DO UPDATE SET commit_id = excluded.commit_id, updated_at = excluded.updated_at",
+				input.refName,
+				commitId,
+				startedAt,
+			)
+		})
+		return {
+			commit: {
+				commitId,
+				parentId,
+				treeId: input.treeId,
+				author: input.author,
+				message: input.message,
+				metadataJson,
+				createdAt: startedAt,
+			},
+			durationMs: Math.max(0, now() - startedAt),
+		}
+	}
+
+	const forkRef = (input: {
+		readonly sourceCommitId: string
+		readonly newRefName: string
+	}): RefRecord => {
+		if (input.sourceCommitId !== "" && getCommit(input.sourceCommitId) === null) {
+			throw new Error(`Cannot fork unknown commit ${input.sourceCommitId}`)
+		}
+		const ts = now()
+		sql.exec(
+			"INSERT INTO refs (ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at) VALUES (?, ?, NULL, 0, NULL, ?) ON CONFLICT(ref_name) DO UPDATE SET commit_id = excluded.commit_id, updated_at = excluded.updated_at",
+			input.newRefName,
+			input.sourceCommitId,
+			ts,
+		)
+		const forked = getRef(input.newRefName)
+		if (forked === null) {
+			throw new Error(`Failed to materialize forked ref ${input.newRefName}`)
+		}
+		return forked
+	}
+
+	const deleteRef = (refName: string): boolean => {
+		const existed = getRef(refName) !== null
+		if (existed) {
+			sql.exec("DELETE FROM refs WHERE ref_name = ?", refName)
+		}
+		return existed
+	}
+
+	const listCommitHistory = (refName: string, limit = 50): ReadonlyArray<CommitRecord> => {
+		const ref = getRef(refName)
+		if (ref === null || ref.commitId === "") {
+			return []
+		}
+		const history: Array<CommitRecord> = []
+		let cursor: string | null = ref.commitId
+		while (cursor !== null && history.length < limit) {
+			const commit = getCommit(cursor)
+			if (commit === null) {
+				break
+			}
+			history.push(commit)
+			cursor = commit.parentId
+		}
+		return history
+	}
+
+	// --- Direct 0-VM File Tools ---
+	const entriesOfRef = (refName: string): ReadonlyArray<TreeEntry> => {
+		const ref = getRef(refName)
+		if (ref === null || ref.commitId === "") {
+			return []
+		}
+		const commit = getCommit(ref.commitId)
+		if (commit === null) {
+			return []
+		}
+		return getTree(commit.treeId) ?? []
+	}
+
+	const readFileAtRef = async (
+		refName: string,
+		rawPath: string,
+	): Promise<{ readonly entry: TreeEntry; readonly bytes: Uint8Array } | null> => {
+		const path = normalizeTreePath(rawPath)
+		const entry = entriesOfRef(refName).find((item) => item.path === path)
+		if (entry === undefined) {
+			return null
+		}
+		const blob = await getBlob(entry.sha256)
+		return blob === null ? null : { entry, bytes: blob.bytes }
+	}
+
+	const applyFileChanges = async (input: {
+		readonly refName: string
+		readonly author: string
+		readonly message: string
+		readonly writes?: ReadonlyArray<{
+			readonly path: string
+			readonly bytes: Uint8Array
+			readonly mode?: number
+		}>
+		readonly deletes?: ReadonlyArray<string>
+		readonly leaseEpoch?: number
+		readonly metadata?: unknown
+	}) => {
+		const map = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
+		for (const rawPath of input.deletes ?? []) {
+			map.delete(normalizeTreePath(rawPath))
+		}
+		for (const write of input.writes ?? []) {
+			const path = normalizeTreePath(write.path)
+			const stored = await putBlob(write.bytes)
+			map.set(path, {
+				path,
+				sha256: stored.sha256,
+				size: stored.size,
+				mode: write.mode ?? 0o644,
+			})
+		}
+		const treeId = await createTree([...map.values()])
+		return commitRef({
+			refName: input.refName,
+			treeId,
+			author: input.author,
+			message: input.message,
+			...(input.leaseEpoch === undefined ? {} : { leaseEpoch: input.leaseEpoch }),
+			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+		})
+	}
+
+	const editFileAtRef = async (input: {
+		readonly refName: string
+		readonly path: string
+		readonly oldText: string
+		readonly newText: string
+		readonly author: string
+	}) => {
+		const existing = await readFileAtRef(input.refName, input.path)
+		if (existing === null) {
+			throw new Error(`File not found: ${input.path}`)
+		}
+		const content = new TextDecoder().decode(existing.bytes)
+		if (!content.includes(input.oldText)) {
+			throw new Error(`Target text not found in ${input.path}`)
+		}
+		const updated = content.replace(input.oldText, input.newText)
+		return applyFileChanges({
+			refName: input.refName,
+			author: input.author,
+			message: `edit ${input.path}`,
+			writes: [
+				{ path: input.path, bytes: new TextEncoder().encode(updated), mode: existing.entry.mode },
+			],
+		})
+	}
+
+	const diffCommits = (
+		fromCommitId: string | null,
+		toCommitId: string,
+	): ReadonlyArray<DiffEntry> => {
+		const fromCommit = fromCommitId === null ? null : getCommit(fromCommitId)
+		const toCommit = getCommit(toCommitId)
+		const before = new Map(
+			(fromCommit === null ? [] : (getTree(fromCommit.treeId) ?? [])).map((e) => [
+				e.path,
+				e.sha256,
+			]),
+		)
+		const after = new Map(
+			(toCommit === null ? [] : (getTree(toCommit.treeId) ?? [])).map((e) => [e.path, e.sha256]),
+		)
+		const paths = [...new Set([...before.keys(), ...after.keys()])].toSorted()
+		const diffs: Array<DiffEntry> = []
+		for (const path of paths) {
+			const b = before.get(path) ?? null
+			const a = after.get(path) ?? null
+			if (b === a) {
+				continue
+			}
+			diffs.push({
+				path,
+				status: b === null ? "added" : a === null ? "deleted" : "modified",
+				beforeSha256: b,
+				afterSha256: a,
+			})
+		}
+		return diffs
+	}
+
+	const restoreCommit = async (input: {
+		readonly refName: string
+		readonly targetCommitId: string
+		readonly author: string
+	}) => {
+		const target = getCommit(input.targetCommitId)
+		if (target === null) {
+			throw new Error(`Cannot restore unknown commit ${input.targetCommitId}`)
+		}
+		return commitRef({
+			refName: input.refName,
+			treeId: target.treeId,
+			author: input.author,
+			message: `restore ${input.targetCommitId.slice(0, 12)}`,
+			metadata: { restored_from: input.targetCommitId },
+		})
+	}
+
+	/**
+	 * Bounded 0-VM grep over a ref's tree. Enforces strict caps on R2 blob fetches, bytes scanned,
+	 * and match count, recommending a container wake when a search exceeds DO bounds.
+	 */
+	const grepRef = async (input: {
+		readonly refName: string
+		readonly pattern: string
+		readonly pathPrefix?: string
+		readonly maxR2Fetches?: number
+		readonly maxScanBytes?: number
+		readonly maxMatches?: number
+	}): Promise<GrepResult> => {
+		const maxR2Fetches = input.maxR2Fetches ?? DEFAULT_GREP_MAX_R2_FETCHES
+		const maxScanBytes = input.maxScanBytes ?? DEFAULT_GREP_MAX_SCAN_BYTES
+		const maxMatches = input.maxMatches ?? DEFAULT_GREP_MAX_MATCHES
+		const regex = new RegExp(input.pattern)
+		const prefix = input.pathPrefix === undefined ? "" : normalizeTreePath(input.pathPrefix)
+		const entries = entriesOfRef(input.refName).filter(
+			(entry) => prefix === "" || entry.path === prefix || entry.path.startsWith(`${prefix}/`),
+		)
+
+		const matches: Array<GrepMatch> = []
+		let scannedFiles = 0
+		let scannedBytes = 0
+		let r2Fetches = 0
+		let truncated = false
+		let wakeContainerRecommended = false
+		const decoder = new TextDecoder()
+
+		for (const entry of entries) {
+			if (matches.length >= maxMatches) {
+				truncated = true
+				break
+			}
+			if (scannedBytes + entry.size > maxScanBytes) {
+				truncated = true
+				wakeContainerRecommended = true
+				break
+			}
+			const isCached =
+				sqlOne(sql, "SELECT sha256 FROM blobs_cache WHERE sha256 = ?", entry.sha256) !== undefined
+			if (!isCached && r2Fetches >= maxR2Fetches) {
+				truncated = true
+				wakeContainerRecommended = true
+				break
+			}
+			const loaded = await getBlob(entry.sha256)
+			if (loaded === null) {
+				continue
+			}
+			if (loaded.fromR2) {
+				r2Fetches += 1
+			}
+			scannedFiles += 1
+			scannedBytes += loaded.bytes.byteLength
+			// Skip binary files containing NUL bytes.
+			if (loaded.bytes.includes(0)) {
+				continue
+			}
+			const lines = decoder.decode(loaded.bytes).split("\n")
+			for (let i = 0; i < lines.length; i += 1) {
+				const lineText = lines[i] ?? ""
+				if (regex.test(lineText)) {
+					matches.push({ path: entry.path, line: i + 1, text: lineText.slice(0, 500) })
+					if (matches.length >= maxMatches) {
+						truncated = true
+						break
+					}
+				}
+			}
+		}
+
+		return {
+			matches,
+			scannedFiles,
+			scannedBytes,
+			r2Fetches,
+			truncated,
+			wakeContainerRecommended,
+		}
+	}
+
+	// --- Exact Single-DO Reachability Garbage Collection ---
+	const collectGarbage = async (): Promise<GcReport> => {
+		const lineage = getLineage()
+		const refs = listRefs()
+		const liveCommits = new Set<string>()
+		const liveTrees = new Set<string>()
+		const liveBlobs = new Set<string>()
+
+		for (const ref of refs) {
+			let cursor: string | null = ref.commitId === "" ? null : ref.commitId
+			while (cursor !== null && !liveCommits.has(cursor)) {
+				const commit = getCommit(cursor)
+				if (commit === null) {
+					break
+				}
+				liveCommits.add(commit.commitId)
+				liveTrees.add(commit.treeId)
+				const entries = getTree(commit.treeId) ?? []
+				for (const entry of entries) {
+					liveBlobs.add(entry.sha256)
+				}
+				cursor = commit.parentId
+			}
+		}
+
+		const deadBlobs = sqlAll(sql, "SELECT sha256 FROM blobs_index")
+			.map((row) => rowString(row, "sha256"))
+			.filter((sha) => !liveBlobs.has(sha))
+		const deadTrees = sqlAll(sql, "SELECT tree_id FROM trees")
+			.map((row) => rowString(row, "tree_id"))
+			.filter((id) => !liveTrees.has(id))
+		const deadCommits = sqlAll(sql, "SELECT commit_id FROM commits")
+			.map((row) => rowString(row, "commit_id"))
+			.filter((id) => !liveCommits.has(id))
+
+		// Delete unreachable R2 blobs in bounded chunks (<=6 concurrent requests).
+		const chunks: Array<ReadonlyArray<string>> = []
+		for (let i = 0; i < deadBlobs.length; i += 100) {
+			chunks.push(
+				deadBlobs
+					.slice(i, i + 100)
+					.map((sha) => lineageBlobKey(lineage.tenantId, lineage.lineageId, sha)),
+			)
+		}
+		await runBoundedConcurrency(chunks, MAX_R2_CONCURRENCY, (keys) => r2.deleteMany(keys))
+
+		sql.transaction(() => {
+			for (const sha of deadBlobs) {
+				sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
+				sql.exec("DELETE FROM blobs_cache WHERE sha256 = ?", sha)
+				sql.exec("DELETE FROM blobs_index WHERE sha256 = ?", sha)
+			}
+			for (const id of deadTrees) {
+				sql.exec("DELETE FROM trees WHERE tree_id = ?", id)
+			}
+			for (const id of deadCommits) {
+				sql.exec("DELETE FROM commits WHERE commit_id = ?", id)
+			}
+		})
+
+		return {
+			liveRefs: refs.length,
+			liveCommits: liveCommits.size,
+			deletedBlobs: deadBlobs.length,
+			deletedTrees: deadTrees.length,
+			deletedCommits: deadCommits.length,
+		}
+	}
+
+	return {
+		migrationReport,
+		ensureLineage,
+		sqliteCacheBytes,
+		pruneBlobCache,
+		putBlob,
+		getBlob,
+		hasBlobs,
+		flushR2Outbox,
+		createTree,
+		getTree,
+		getCommit,
+		getRef,
+		listRefs,
+		acquireRefLease,
+		commitRef,
+		forkRef,
+		deleteRef,
+		listCommitHistory,
+		entriesOfRef,
+		readFileAtRef,
+		applyFileChanges,
+		editFileAtRef,
+		diffCommits,
+		restoreCommit,
+		grepRef,
+		collectGarbage,
+	}
+}
+
+export type RepoStore = ReturnType<typeof makeRepoStore>

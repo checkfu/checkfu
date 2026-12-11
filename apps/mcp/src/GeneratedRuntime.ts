@@ -76,13 +76,13 @@ const Envelope = Schema.Struct({
 	idempotency_key: Schema.optionalKey(Schema.String),
 })
 
-const MAX_TOOL_RESULT_CHARACTERS = 200_000
+export const MAX_TOOL_RESULT_CHARACTERS = 200_000
 const DECODE_SLICE_BYTES = 16_384
-const TOOL_RESPONSE_TIMEOUT = "60 seconds"
-const oversizedToolResult = Symbol("oversized tool result")
+export const TOOL_RESPONSE_TIMEOUT = "60 seconds"
+export const oversizedToolResult = Symbol("oversized tool result")
 const unreadableToolResult = Symbol("unreadable tool result")
 
-const readToolBody = Effect.fn(function* (response: HttpClientResponse.HttpClientResponse) {
+export const readToolBody = Effect.fn(function* (response: HttpClientResponse.HttpClientResponse) {
 	const reader = yield* Effect.acquireRelease(
 		Effect.try({
 			try: () => Option.getOrUndefined(HttpClientResponse.toWeb(response))?.body?.getReader(),
@@ -140,25 +140,25 @@ const hasLimitQuery = Schema.is(
 
 const decodeEnvelope = Schema.decodeUnknownEffect(Envelope)
 
-const decodeJsonObject = Schema.decodeUnknownOption(
+export const decodeJsonObject = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
 )
 
-const isApiError = Schema.is(
+export const isApiError = Schema.is(
 	Schema.Struct({
 		type: Schema.Literal("error"),
 		error: Schema.Struct({ type: Schema.String, message: Schema.String }),
 	}),
 )
 
-const toolError = (type: string, message: string) => ({
+export const toolError = (type: string, message: string) => ({
 	type: "error" as const,
 	error: { type, message },
 })
 
 const sameKeyRetry = "Retry this tool with the same arguments and idempotency_key."
 
-const noUsableReply = (readOnly: boolean, hasRetryKey: boolean) =>
+export const noUsableReply = (readOnly: boolean, hasRetryKey: boolean) =>
 	toolError(
 		"service_unavailable",
 		readOnly
@@ -166,7 +166,7 @@ const noUsableReply = (readOnly: boolean, hasRetryKey: boolean) =>
 			: `The Checkfu API did not return a usable response, so whether this call took effect is unknown. ${hasRetryKey ? sameKeyRetry : "Check the resource before retrying."}`,
 	)
 
-const callerCredentials = Effect.map(
+export const callerCredentials = Effect.map(
 	Effect.serviceOption(HttpServerRequest.HttpServerRequest),
 	Option.match({ onNone: () => ({}), onSome: (request) => credentialHeaders(request.headers) }),
 )

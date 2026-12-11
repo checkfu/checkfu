@@ -204,6 +204,12 @@ export type ProviderCredentialListParams = RelaxOptionalProps<
 export type ProviderCredentialUpdateParams = RequestBody<"provider_credentials", "update">
 /** Parameters for `sessions.create`. */
 export type SessionCreateParams = RequestBody<"sessions", "create">
+/** Parameters for `sessions.createRun`. */
+export type SessionCreateRunParams = RequestBody<"sessions", "createRun">
+/** Parameters for `sessions.createToken`. */
+export type SessionCreateTokenParams = RequestBody<"sessions", "createToken">
+/** Parameters for `sessions.fork`. */
+export type SessionForkParams = RequestBody<"sessions", "fork">
 /** Parameters for `sessions.list`. */
 export type SessionListParams = RelaxOptionalProps<EndpointQuery<"sessions", "list">>
 /** Parameters for `sessions.selectRuntime`. */
@@ -372,6 +378,9 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
 	readonly "sessions.create": SessionCreateParams
+	readonly "sessions.createRun": SessionCreateRunParams
+	readonly "sessions.createToken": SessionCreateTokenParams
+	readonly "sessions.fork": SessionForkParams
 	readonly "sessions.list": SessionListParams
 	readonly "sessions.selectRuntime": SessionSelectRuntimeParams
 	readonly "sessions.update": SessionUpdateParams

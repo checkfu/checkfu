@@ -24351,6 +24351,70 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "sessions_createRun",
+		title: "Run a prompt on a session",
+		description:
+			"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/runs",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						prompt: {
+							type: "string",
+							minLength: 1,
+							maxLength: 16384,
+							description: "User prompt to submit to the session.",
+						},
+						wait: {
+							type: "boolean",
+							description:
+								"When true, waits synchronously for the turn to settle (up to timeout_ms) and returns the assistant response.",
+						},
+						timeout_ms: {
+							type: "integer",
+							minimum: 100,
+							maximum: 120000,
+							description: "Maximum wait time in milliseconds when wait is true (default 30000).",
+						},
+					},
+					required: ["prompt"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "sessions_createSession",
 		title: "Create a session",
 		description:
@@ -25421,7 +25485,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							minLength: 1,
 							maxLength: 256,
-							description: "Environment ID for the session",
+							description:
+								"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
 						},
 						title: {
 							anyOf: [
@@ -25725,7 +25790,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description: "Key-value metadata for the session.",
 						},
 					},
-					required: ["agent", "environment_id"],
+					required: ["agent"],
 					additionalProperties: false,
 				},
 				idempotency_key: {
@@ -25738,6 +25803,59 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 			},
 			required: ["body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "sessions_createToken",
+		title: "Mint a scoped session token",
+		description:
+			"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/token",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						scopes: {
+							type: "array",
+							items: {
+								type: "string",
+								enum: ["events:read", "events:write", "actions:respond"],
+							},
+							description:
+								"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes.",
+						},
+						ttl_seconds: {
+							type: "integer",
+							minimum: 60,
+							maximum: 86400,
+							description: "Token lifetime in seconds (60 to 86400, default 3600).",
+						},
+					},
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
 			additionalProperties: false,
 		},
 	},
@@ -25809,6 +25927,70 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 			},
 			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "sessions_forkSession",
+		title: "Fork a session",
+		description:
+			"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/fork",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						at_seq: {
+							type: "integer",
+							minimum: 0,
+							maximum: 9007199254740991,
+							description: "Optional event sequence number at which to branch the forked session.",
+						},
+						title: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 1024,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Optional title for the forked session.",
+						},
+					},
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path", "body"],
 			additionalProperties: false,
 		},
 	},

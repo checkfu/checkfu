@@ -6,6 +6,7 @@ import * as Toolkit from "effect/ai/Toolkit"
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import type * as HttpMethod from "effect/http/HttpMethod"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -14,26 +15,36 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { CODE_MODE_TOOLS, normalizeApiPath } from "./CodeMode.ts"
+import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
 	ApiBinding,
 	CheckfuApiClient,
+	MAX_TOOL_RESULT_CHARACTERS,
+	TOOL_RESPONSE_TIMEOUT,
+	callerCredentials,
 	credentialHeaders,
+	decodeJsonObject,
 	hasCredential,
-	makeToolHandler,
+	isApiError,
+	noUsableReply,
+	oversizedToolResult,
+	readToolBody,
+	toolError,
 } from "./GeneratedRuntime.ts"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
 export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
-	"Create an agent and an environment, then create a session that references both.",
-	"Send a user.message event to start or resume work and list session events to read the agent's responses.",
-	"Use an Automation to run a workflow on a schedule, in response to an event, or on demand. Include an Agent step when the workflow needs a Session. Each tool calls a Checkfu API operation and returns its JSON response.",
+	"Discover Checkfu API endpoints with search, execute strictly read-only GET/HEAD calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
+	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
 ].join(" ")
 
-const toTool = (descriptor: GeneratedToolDescriptor) =>
+const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 	Tool.dynamic(descriptor.name, {
 		description: descriptor.description,
 		parameters: descriptor.inputSchema,
@@ -44,19 +55,374 @@ const toTool = (descriptor: GeneratedToolDescriptor) =>
 		.annotate(Tool.Destructive, descriptor.destructive)
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
+const QueryPrimitiveSchema = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
+const QueryMapSchema = Schema.Record(
+	Schema.String,
+	Schema.Union([QueryPrimitiveSchema, Schema.Array(QueryPrimitiveSchema)]),
+)
+
+const SearchInputSchema = Schema.Struct({
+	query: Schema.optionalKey(Schema.String),
+	method: Schema.optionalKey(Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])),
+	path_prefix: Schema.optionalKey(Schema.String),
+	limit: Schema.optionalKey(Schema.Int),
+})
+
+const ReadCallSchema = Schema.Struct({
+	method: Schema.String,
+	path: Schema.String,
+	query: Schema.optionalKey(QueryMapSchema),
+})
+
+const ExecuteReadInputSchema = Schema.Struct({
+	calls: Schema.Array(ReadCallSchema),
+})
+
+const EndpointManifestEntrySchema = Schema.Struct({
+	method: Schema.String,
+	path: Schema.String,
+})
+
+const WriteCallSchema = Schema.Struct({
+	method: Schema.String,
+	path: Schema.String,
+	query: Schema.optionalKey(QueryMapSchema),
+	body: Schema.optionalKey(Schema.Json),
+	idempotency_key: Schema.optionalKey(Schema.String),
+})
+
+const ExecuteWriteInputSchema = Schema.Struct({
+	endpoints: Schema.Array(EndpointManifestEntrySchema),
+	calls: Schema.Array(WriteCallSchema),
+})
+
+const decodeSearchInput = Schema.decodeUnknownEffect(SearchInputSchema)
+const decodeExecuteReadInput = Schema.decodeUnknownEffect(ExecuteReadInputSchema)
+const decodeExecuteWriteInput = Schema.decodeUnknownEffect(ExecuteWriteInputSchema)
+
+const READ_METHODS = new Set(["GET", "HEAD"])
+const parseHttpMethod = (raw: string): HttpMethod.HttpMethod | undefined => {
+	switch (raw.toUpperCase()) {
+		case "GET":
+			return "GET"
+		case "HEAD":
+			return "HEAD"
+		case "POST":
+			return "POST"
+		case "PUT":
+			return "PUT"
+		case "PATCH":
+			return "PATCH"
+		case "DELETE":
+			return "DELETE"
+		default:
+			return undefined
+	}
+}
+
+const parseCanonicalApiPath = (raw: string) =>
+	Effect.try({
+		try: () => normalizeApiPath(raw),
+		catch: (error) =>
+			toolError("invalid_request_error", error instanceof Error ? error.message : String(error)),
+	})
+
+const executeOneCall = (
+	client: HttpClient.HttpClient,
+	call: {
+		readonly method: HttpMethod.HttpMethod
+		readonly path: string
+		readonly query?:
+			| Readonly<
+					Record<string, string | number | boolean | ReadonlyArray<string | number | boolean>>
+			  >
+			| undefined
+		readonly body?: Schema.Json | undefined
+		readonly idempotencyKey?: string | undefined
+	},
+	readOnly: boolean,
+): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+	Effect.gen(function* () {
+		const scopedClient = HttpClient.withScope(client)
+		const request = HttpClientRequest.make(call.method)(call.path).pipe(
+			HttpClientRequest.setUrlParams(
+				Object.entries(call.query ?? {}).flatMap(([name, value]) =>
+					(Array.isArray(value) ? value : [value]).map((item) => [name, String(item)] as const),
+				),
+			),
+			HttpClientRequest.setHeaders(yield* callerCredentials),
+			call.idempotencyKey === undefined
+				? (self) => self
+				: HttpClientRequest.setHeader("idempotency-key", call.idempotencyKey),
+			call.body === undefined ? (self) => self : HttpClientRequest.bodyJsonUnsafe(call.body),
+		)
+		const hasRetryKey = call.idempotencyKey !== undefined
+		const unknownOutcome = () => noUsableReply(readOnly, hasRetryKey)
+		let successful = false
+		return yield* Effect.gen(function* () {
+			const response = yield* Effect.mapError(scopedClient.execute(request), unknownOutcome)
+			successful = response.status >= 200 && response.status < 300
+			const text = yield* readToolBody(response).pipe(
+				Effect.catch((error) => Effect.succeed(error === oversizedToolResult ? error : undefined)),
+			)
+			if (text === oversizedToolResult) {
+				const fileQuery = call.query?.["file"]
+				const hint =
+					call.path.startsWith("/v1/artifacts/") &&
+					call.path.endsWith("/file") &&
+					typeof fileQuery === "string"
+						? `Download the original bytes from the Checkfu API with authenticated GET ${call.path.replace(/\/file$/u, "/content")}?file=${encodeURIComponent(fileQuery)}.`
+						: readOnly
+							? "Use a narrower request or smaller limit."
+							: "The API accepted the request. Read the resource to confirm the result before retrying."
+				return yield* Effect.fail(
+					successful
+						? toolError(
+								readOnly ? "invalid_request_error" : "response_too_large",
+								`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${hint}`,
+							)
+						: unknownOutcome(),
+				)
+			}
+			const parsed =
+				typeof text !== "string" || text.length === 0
+					? {}
+					: Option.getOrUndefined(decodeJsonObject(text))
+			if (successful && parsed !== undefined) {
+				return {
+					method: call.method,
+					path: call.path,
+					status: response.status,
+					body: parsed,
+				}
+			}
+			return yield* Effect.fail(isApiError(parsed) ? parsed : unknownOutcome())
+		}).pipe(
+			Effect.scoped,
+			Effect.timeoutOrElse({
+				duration: TOOL_RESPONSE_TIMEOUT,
+				orElse: () =>
+					Effect.fail(
+						successful && !readOnly
+							? toolError(
+									"service_unavailable",
+									`The Checkfu API accepted this call, but the response data did not arrive before the deadline. ${hasRetryKey ? "Retry this tool with the same arguments and idempotency_key." : "Read the resource to confirm the result before retrying."}`,
+								)
+							: unknownOutcome(),
+					),
+			}),
+			Effect.interruptible,
+		)
+	})
+
+const matchesPathTemplate = (template: string, concretePath: string): boolean => {
+	const templateSegments = template.split("/").slice(1)
+	const pathSegments = concretePath.split("/").slice(1)
+	if (templateSegments.length !== pathSegments.length) {
+		return false
+	}
+	return templateSegments.every((segment, index) => {
+		if (segment.startsWith("{") && segment.endsWith("}")) {
+			return (pathSegments[index] ?? "").length > 0
+		}
+		return segment === pathSegments[index]
+	})
+}
+
 const HEALTH_PATH = "/health"
 
 const HealthLive = HttpRouter.add("GET", HEALTH_PATH, HttpServerResponse.json({ status: "ok" }))
 
-const makeMcpLayer = (descriptors: ReadonlyArray<GeneratedToolDescriptor>) => {
-	const toolkit = Toolkit.make(...descriptors.map(toTool))
+const makeCodeModeLayer = (
+	catalog: ReadonlyArray<GeneratedToolDescriptor>,
+	includesOperation?: (operation: Pick<GeneratedToolDescriptor, "method" | "path">) => boolean,
+) => {
+	const toolkit = Toolkit.make(...CODE_MODE_TOOLS.map(toCodeModeTool))
+
+	const isOperationAllowed = (method: HttpMethod.HttpMethod, path: string): boolean => {
+		if (includesOperation === undefined) {
+			return true
+		}
+		const matched = catalog.find(
+			(descriptor) => descriptor.method === method && matchesPathTemplate(descriptor.path, path),
+		)
+		if (matched !== undefined) {
+			return includesOperation(matched)
+		}
+		return includesOperation({ method, path })
+	}
+
 	const handlers = toolkit.toLayer(
-		Effect.map(CheckfuApiClient, (client) =>
-			Object.fromEntries(
-				descriptors.map((descriptor) => [descriptor.name, makeToolHandler(client, descriptor)]),
-			),
-		),
+		Effect.map(CheckfuApiClient, (client) => ({
+			search: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const args = yield* decodeSearchInput(input, { onExcessProperty: "error" }).pipe(
+						Effect.mapError((error) => toolError("invalid_request_error", error.message)),
+					)
+					const terms = (args.query ?? "")
+						.toLowerCase()
+						.split(/\s+/u)
+						.filter((term) => term.length > 0)
+					const methodFilter = args.method?.toUpperCase()
+					const prefix = args.path_prefix
+					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
+					const endpoints: Array<Schema.JsonObject> = catalog
+						.filter((tool) => {
+							if (methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) {
+								return false
+							}
+							if (prefix !== undefined && !tool.path.startsWith(prefix)) {
+								return false
+							}
+							if (terms.length === 0) {
+								return true
+							}
+							const haystack =
+								`${tool.name} ${tool.title} ${tool.method} ${tool.path} ${tool.description}`.toLowerCase()
+							return terms.every((term) => haystack.includes(term))
+						})
+						.slice(0, limit)
+						.map((tool) => ({
+							name: tool.name,
+							method: tool.method,
+							path: tool.path,
+							title: tool.title,
+							description: tool.description,
+							readOnly: tool.readOnly,
+						}))
+					return { total: endpoints.length, endpoints }
+				}),
+
+			execute_read: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const args = yield* decodeExecuteReadInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
+					if (args.calls.length === 0 || args.calls.length > 20) {
+						return yield* Effect.fail(
+							toolError("invalid_request_error", "execute_read requires between 1 and 20 calls."),
+						)
+					}
+					const validated: Array<{
+						readonly method: HttpMethod.HttpMethod
+						readonly path: string
+						readonly query?: (typeof args.calls)[number]["query"]
+					}> = []
+					for (const call of args.calls) {
+						const method = parseHttpMethod(call.method)
+						if (method === undefined || !READ_METHODS.has(method)) {
+							return yield* Effect.fail(
+								toolError(
+									"invalid_request_error",
+									`execute_read refuses non-read method "${call.method}" on ${call.path}. Use execute_write with an explicit endpoints manifest.`,
+								),
+							)
+						}
+						const normalizedPath = yield* parseCanonicalApiPath(call.path)
+						if (!isOperationAllowed(method, normalizedPath)) {
+							return yield* Effect.fail(
+								toolError(
+									"permission_error",
+									`Operation ${method} ${normalizedPath} is not enabled on this MCP endpoint.`,
+								),
+							)
+						}
+						validated.push({
+							method,
+							path: normalizedPath,
+							...(call.query === undefined ? {} : { query: call.query }),
+						})
+					}
+					const results: Array<Schema.JsonObject> = []
+					for (const call of validated) {
+						results.push(yield* executeOneCall(client, call, true))
+					}
+					return { results }
+				}),
+
+			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const args = yield* decodeExecuteWriteInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError((error) => toolError("invalid_request_error", error.message)))
+					if (
+						args.endpoints.length === 0 ||
+						args.endpoints.length > 20 ||
+						args.calls.length === 0 ||
+						args.calls.length > 20
+					) {
+						return yield* Effect.fail(
+							toolError(
+								"invalid_request_error",
+								"execute_write requires 1..20 endpoints in the manifest and 1..20 calls.",
+							),
+						)
+					}
+					const declared = new Set<string>()
+					for (const entry of args.endpoints) {
+						const method = parseHttpMethod(entry.method)
+						if (method === undefined) {
+							return yield* Effect.fail(
+								toolError(
+									"invalid_request_error",
+									`Unsupported HTTP method in endpoints manifest: ${entry.method}`,
+								),
+							)
+						}
+						const normalizedEntryPath = yield* parseCanonicalApiPath(entry.path)
+						declared.add(`${method} ${normalizedEntryPath}`)
+					}
+					const validated: Array<{
+						readonly method: HttpMethod.HttpMethod
+						readonly path: string
+						readonly query?: (typeof args.calls)[number]["query"]
+						readonly body?: Schema.Json
+						readonly idempotencyKey?: string
+					}> = []
+					for (const call of args.calls) {
+						const method = parseHttpMethod(call.method)
+						if (method === undefined) {
+							return yield* Effect.fail(
+								toolError("invalid_request_error", `Unsupported HTTP method: ${call.method}`),
+							)
+						}
+						const normalizedPath = yield* parseCanonicalApiPath(call.path)
+						const manifestKey = `${method} ${normalizedPath}`
+						if (!declared.has(manifestKey)) {
+							return yield* Effect.fail(
+								toolError(
+									"invalid_request_error",
+									`Undeclared write call blocked by runtime manifest: "${manifestKey}" was not declared in endpoints.`,
+								),
+							)
+						}
+						if (!isOperationAllowed(method, normalizedPath)) {
+							return yield* Effect.fail(
+								toolError(
+									"permission_error",
+									`Operation ${manifestKey} is not enabled on this MCP endpoint.`,
+								),
+							)
+						}
+						validated.push({
+							method,
+							path: normalizedPath,
+							...(call.query === undefined ? {} : { query: call.query }),
+							...(call.body === undefined ? {} : { body: call.body }),
+							...(call.idempotency_key === undefined
+								? {}
+								: { idempotencyKey: call.idempotency_key }),
+						})
+					}
+					const results: Array<Schema.JsonObject> = []
+					for (const call of validated) {
+						results.push(yield* executeOneCall(client, call, false))
+					}
+					return { results }
+				}),
+		})),
 	)
+
 	return Layer.mergeAll(
 		McpServer.layerHttpRequestScoped({
 			name: "checkfu",
@@ -239,7 +605,10 @@ export const makeMcpWebHandler = (options?: {
 	) => boolean
 }) =>
 	HttpRouter.toWebHandler(
-		makeMcpLayer(GENERATED_TOOLS.filter(options?.includesOperation ?? (() => true))).pipe(
+		makeCodeModeLayer(
+			GENERATED_TOOLS.filter(options?.includesOperation ?? (() => true)),
+			options?.includesOperation,
+		).pipe(
 			Layer.provide(
 				Layer.effect(
 					CheckfuApiClient,

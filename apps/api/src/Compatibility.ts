@@ -6,7 +6,7 @@ export const TRACE_SAMPLING_RATE = 1
 
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
-	maxDelay: "12 minutes",
+	maxDelay: "24 hours",
 } as const
 
 export const TURN_WORKER_PROPS = {

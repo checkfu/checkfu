@@ -11,6 +11,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
+import { GENERATED_TOOLS } from "../../../mcp/src/generated/Tools.ts"
 import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 
@@ -64,10 +65,45 @@ export const authoredProjectJourney = async (options: {
 		const result = await running
 		return JSON.parse(result.stdout) as T
 	}
+	const descriptorByName = new Map(GENERATED_TOOLS.map((tool) => [tool.name, tool]))
+	const toCodeModeParams = (params: CallToolRequestParams): CallToolRequestParams => {
+		const descriptor = descriptorByName.get(params.name)
+		if (descriptor === undefined) {
+			return params
+		}
+		const record = (params.arguments ?? {}) as {
+			readonly path?: Readonly<Record<string, string | number>>
+			readonly query?: Readonly<Record<string, string | number | boolean>>
+			readonly body?: unknown
+			readonly idempotency_key?: string
+		}
+		const resolvedPath = Object.entries(record.path ?? {}).reduce(
+			(acc, [param, val]) => acc.replace(`{${param}}`, () => encodeURIComponent(String(val))),
+			descriptor.path,
+		)
+		const method = descriptor.method.toUpperCase()
+		const isRead = method === "GET" || method === "HEAD"
+		const singleCall = {
+			method,
+			path: resolvedPath,
+			...(record.query === undefined ? {} : { query: record.query }),
+			...(record.body === undefined ? {} : { body: record.body }),
+			...(record.idempotency_key === undefined ? {} : { idempotency_key: record.idempotency_key }),
+		}
+		return {
+			name: isRead ? "execute_read" : "execute_write",
+			arguments: isRead
+				? { calls: [singleCall] }
+				: { endpoints: [{ method, path: resolvedPath }], calls: [singleCall] },
+		}
+	}
 	const call = async (params: CallToolRequestParams) => {
-		const result = await mcp.callTool(params)
+		const result = await mcp.callTool(toCodeModeParams(params))
 		expect(result.isError).not.toBe(true)
-		return result.structuredContent
+		const structured = result.structuredContent as {
+			readonly results?: ReadonlyArray<{ readonly body: unknown }>
+		}
+		return structured.results !== undefined ? structured.results[0]?.body : result.structuredContent
 	}
 	const installedSdk = async (
 		operation:
@@ -399,10 +435,12 @@ export const authoredProjectJourney = async (options: {
 				(value) => ({ ok: true as const, value }),
 				(error: unknown) => ({ ok: false as const, error }),
 			),
-			mcp.callTool({
-				name: "agents_updateAgent",
-				arguments: { path: agentPath, body: { version: before.version, description: "MCP won" } },
-			}),
+			mcp.callTool(
+				toCodeModeParams({
+					name: "agents_updateAgent",
+					arguments: { path: agentPath, body: { version: before.version, description: "MCP won" } },
+				}),
+			),
 		])
 		if (fromCli.ok) {
 			expect(fromMcp.isError).toBe(true)

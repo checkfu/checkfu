@@ -693,9 +693,27 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "sessions", name: "create", httpMethod: "POST", path: "/v1/sessions" },
 			{
 				group: "sessions",
+				name: "create-run",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/runs",
+			},
+			{
+				group: "sessions",
+				name: "create-token",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/token",
+			},
+			{
+				group: "sessions",
 				name: "delete",
 				httpMethod: "DELETE",
 				path: "/v1/sessions/{session_id}",
+			},
+			{
+				group: "sessions",
+				name: "fork",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/fork",
 			},
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
 			{ group: "sessions", name: "retrieve", httpMethod: "GET", path: "/v1/sessions/{session_id}" },

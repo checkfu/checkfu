@@ -310,6 +310,7 @@ export default defineConfig({
 				"apps/app/src/json-boundary.ts",
 				"apps/mcp/src/JsonSchemaCodec.ts",
 				"packages/sdk/src/Boundary.ts",
+				"packages/sdk/src/JsonParse.ts",
 			],
 			rules: {
 				"typescript/no-unsafe-type-assertion": "off",
