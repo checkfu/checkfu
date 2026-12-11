@@ -20,8 +20,8 @@ import {
 	CompleteErasureJob,
 	ErasureJob,
 	MarkErasureBlocked,
-} from "@checkfu/domain/Erasure/ErasureJob.aggregate"
-import type { ErasureJobId } from "@checkfu/domain/Erasure/ErasureJob.id"
+} from "@checkfu/domain/Erasure"
+import type { ErasureJobId } from "@checkfu/domain/Erasure"
 import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"

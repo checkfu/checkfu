@@ -4,7 +4,7 @@ import { ListingEntry, listingCursor, listingSearchKey } from "@checkfu/domain/L
 import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { ListApiKeys } from "@checkfu/domain/ApiKeys/ListApiKeys.query"
 import { ListBudgets } from "@checkfu/domain/Budgets/BudgetListing.projection"
-import { ListErasureJobs } from "@checkfu/domain/Erasure/ErasureJobListing.projection"
+import { ListErasureJobs } from "@checkfu/domain/Erasure"
 import { ListResources } from "@checkfu/domain/Listing/ListResources.query"
 import { ListCredentials } from "@checkfu/domain/Vault/ListCredentials.query"
 import { ListVaults } from "@checkfu/domain/Vault/ListVaults.query"
