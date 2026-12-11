@@ -31,6 +31,7 @@ type ModelAnswer =
 			| {
 					readonly text: string
 					readonly reasoning?: string
+					readonly reasoningSignature?: string
 					readonly stop?: "max_tokens" | "refusal"
 					readonly closeChatAtEof?: boolean
 					readonly waitForChatUsage?: Promise<void>
@@ -154,6 +155,8 @@ export const startScriptedMessagesServer = async (
 				await answerChat(res, model, callNumber, reply)
 				return
 			}
+			const hasReasoning = !("tool" in reply) && reply.reasoning !== undefined
+			const bodyIndex = hasReasoning ? 1 : 0
 			const events = [
 				{
 					type: "message_start",
@@ -173,9 +176,33 @@ export const startScriptedMessagesServer = async (
 						},
 					},
 				},
+				...(hasReasoning
+					? [
+							{
+								type: "content_block_start",
+								index: 0,
+								content_block: { type: "thinking", thinking: "" },
+							},
+							{
+								type: "content_block_delta",
+								index: 0,
+								delta: { type: "thinking_delta", thinking: reply.reasoning },
+							},
+							...(reply.reasoningSignature === undefined
+								? []
+								: [
+										{
+											type: "content_block_delta",
+											index: 0,
+											delta: { type: "signature_delta", signature: reply.reasoningSignature },
+										},
+									]),
+							{ type: "content_block_stop", index: 0 },
+						]
+					: []),
 				{
 					type: "content_block_start",
-					index: 0,
+					index: bodyIndex,
 					content_block:
 						"tool" in reply
 							? { type: "tool_use", id: reply.id, name: reply.tool, input: {} }
@@ -183,13 +210,13 @@ export const startScriptedMessagesServer = async (
 				},
 				{
 					type: "content_block_delta",
-					index: 0,
+					index: bodyIndex,
 					delta:
 						"tool" in reply
 							? { type: "input_json_delta", partial_json: JSON.stringify(reply.input) }
 							: { type: "text_delta", text: reply.text },
 				},
-				{ type: "content_block_stop", index: 0 },
+				{ type: "content_block_stop", index: bodyIndex },
 				{
 					type: "message_delta",
 					delta: {

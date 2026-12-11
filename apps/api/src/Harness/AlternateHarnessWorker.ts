@@ -1,3 +1,4 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { TURN_WORKER_PROPS } from "../Compatibility.ts"
@@ -18,7 +19,12 @@ export default AlternateHarnessWorker.make(
 			},
 			workersDev: false,
 			observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-			env: { ...(yield* alternateCustomHarnessEnv), ...ai.env, ...(yield* mcpLocalRuntimeEnv) },
+			env: {
+				...(yield* alternateCustomHarnessEnv),
+				...ai.env,
+				...(yield* mcpLocalRuntimeEnv),
+				IMAGES: Cloudflare.Images.Images("IMAGES"),
+			},
 		}
 	}),
 	alternateHarnessRoutes.pipe(Effect.provide(DurableHarnessSessionLive)),

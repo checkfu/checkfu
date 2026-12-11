@@ -41,6 +41,8 @@ export type FakeOpenAIAction =
 	| {
 			readonly kind: "reply"
 			readonly text: string
+			readonly reasoning?: string
+			readonly encryptedReasoning?: string
 			readonly messages?: ReadonlyArray<ScriptedMessage>
 			readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
 			readonly inputTokens?: number
@@ -53,6 +55,14 @@ export type FakeOpenAIAction =
 			readonly callId?: string
 			readonly name: string
 			readonly arguments: Schema.JsonObject
+	  }
+	| {
+			readonly kind: "tool_calls"
+			readonly calls: ReadonlyArray<{
+				readonly callId?: string
+				readonly name: string
+				readonly arguments: Schema.JsonObject
+			}>
 	  }
 	| {
 			readonly kind: "hold"
@@ -165,12 +175,61 @@ const writeTextReplyEvents = async (
 	holdAfter?: { readonly splitAt: number; readonly release: Promise<void> },
 	incomplete?: "max_output_tokens",
 	refusal?: true,
+	reasoning?: string,
+	encryptedReasoning?: string,
 ): Promise<void> => {
 	if (!alreadyCreated) {
 		res.write(
 			sseEvent("response.created", {
 				type: "response.created",
 				response: { id: responseId, status: "in_progress" },
+			}),
+		)
+	}
+	const reasoningItemId = `rs_${responseId}`
+	const hasReasoning = reasoning !== undefined
+	const indexOffset = hasReasoning ? 1 : 0
+	if (hasReasoning) {
+		res.write(
+			sseEvent("response.output_item.added", {
+				type: "response.output_item.added",
+				output_index: 0,
+				item: {
+					id: reasoningItemId,
+					type: "reasoning",
+					summary: [],
+					...(encryptedReasoning === undefined ? {} : { encrypted_content: encryptedReasoning }),
+				},
+			}),
+		)
+		res.write(
+			sseEvent("response.reasoning_summary_part.added", {
+				type: "response.reasoning_summary_part.added",
+				item_id: reasoningItemId,
+				output_index: 0,
+				summary_index: 0,
+				part: { type: "summary_text", text: "" },
+			}),
+		)
+		res.write(
+			sseEvent("response.reasoning_summary_text.delta", {
+				type: "response.reasoning_summary_text.delta",
+				item_id: reasoningItemId,
+				output_index: 0,
+				summary_index: 0,
+				delta: reasoning,
+			}),
+		)
+		res.write(
+			sseEvent("response.output_item.done", {
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					id: reasoningItemId,
+					type: "reasoning",
+					summary: [{ type: "summary_text", text: reasoning }],
+					...(encryptedReasoning === undefined ? {} : { encrypted_content: encryptedReasoning }),
+				},
 			}),
 		)
 	}
@@ -187,10 +246,11 @@ const writeTextReplyEvents = async (
 	const deltaType = refusal === true ? "response.refusal.delta" : "response.output_text.delta"
 	let pendingHold = holdAfter
 	for (const [index, { id, text, phase }] of messages.entries()) {
+		const outputIndex = index + indexOffset
 		res.write(
 			sseEvent("response.output_item.added", {
 				type: "response.output_item.added",
-				output_index: index,
+				output_index: outputIndex,
 				item: {
 					id,
 					type: "message",
@@ -205,7 +265,7 @@ const writeTextReplyEvents = async (
 			sseEvent("response.content_part.added", {
 				type: "response.content_part.added",
 				item_id: id,
-				output_index: index,
+				output_index: outputIndex,
 				content_index: 0,
 				part: contentPart(""),
 			}),
@@ -219,7 +279,7 @@ const writeTextReplyEvents = async (
 				sseEvent(deltaType, {
 					type: deltaType,
 					item_id: id,
-					output_index: index,
+					output_index: outputIndex,
 					content_index: 0,
 					delta,
 				}),
@@ -235,7 +295,7 @@ const writeTextReplyEvents = async (
 		res.write(
 			sseEvent("response.output_item.done", {
 				type: "response.output_item.done",
-				output_index: index,
+				output_index: outputIndex,
 				item: {
 					id,
 					type: "message",
@@ -254,14 +314,28 @@ const writeTextReplyEvents = async (
 				id: responseId,
 				status,
 				...(incomplete === undefined ? {} : { incomplete_details: { reason: incomplete } }),
-				output: messages.map(({ id, text, phase }) => ({
-					id,
-					type: "message",
-					role: "assistant",
-					status,
-					...(phase === undefined ? {} : { phase }),
-					content: [contentPart(text)],
-				})),
+				output: [
+					...(hasReasoning
+						? [
+								{
+									id: reasoningItemId,
+									type: "reasoning",
+									summary: [{ type: "summary_text", text: reasoning }],
+									...(encryptedReasoning === undefined
+										? {}
+										: { encrypted_content: encryptedReasoning }),
+								},
+							]
+						: []),
+					...messages.map(({ id, text, phase }) => ({
+						id,
+						type: "message",
+						role: "assistant",
+						status,
+						...(phase === undefined ? {} : { phase }),
+						content: [contentPart(text)],
+					})),
+				],
 				usage: {
 					input_tokens: inputTokens,
 					output_tokens: outputTokens,
@@ -458,6 +532,8 @@ export const startFakeOpenAIResponsesServer = async (
 					action.holdAfter,
 					action.incomplete,
 					action.refusal,
+					action.reasoning,
+					action.encryptedReasoning,
 				)
 				return
 			}
@@ -470,6 +546,77 @@ export const startFakeOpenAIResponsesServer = async (
 					action.name,
 					action.arguments,
 				)
+				return
+			}
+
+			if (action.kind === "tool_calls") {
+				res.write(
+					sseEvent("response.created", {
+						type: "response.created",
+						response: { id: responseId, status: "in_progress" },
+					}),
+				)
+				const outputs: Array<JsonObject> = []
+				for (const [index, call] of action.calls.entries()) {
+					const callId = call.callId ?? `call_fake_${id}_${index}`
+					const itemId = `fc_${callId}`
+					const serialized = JSON.stringify(call.arguments)
+					res.write(
+						sseEvent("response.output_item.added", {
+							type: "response.output_item.added",
+							output_index: index,
+							item: {
+								id: itemId,
+								type: "function_call",
+								call_id: callId,
+								name: call.name,
+								arguments: "",
+								status: "in_progress",
+							},
+						}),
+					)
+					res.write(
+						sseEvent("response.function_call_arguments.delta", {
+							type: "response.function_call_arguments.delta",
+							item_id: itemId,
+							output_index: index,
+							delta: serialized,
+						}),
+					)
+					const completed: JsonObject = {
+						id: itemId,
+						type: "function_call",
+						call_id: callId,
+						name: call.name,
+						arguments: serialized,
+						status: "completed",
+					}
+					outputs.push(completed)
+					res.write(
+						sseEvent("response.output_item.done", {
+							type: "response.output_item.done",
+							output_index: index,
+							item: completed,
+						}),
+					)
+				}
+				res.write(
+					sseEvent("response.completed", {
+						type: "response.completed",
+						response: {
+							id: responseId,
+							status: "completed",
+							output: outputs,
+							usage: {
+								input_tokens: 15,
+								output_tokens: 10,
+								total_tokens: 25,
+								input_tokens_details: { cached_tokens: 0 },
+							},
+						},
+					}),
+				)
+				res.end()
 				return
 			}
 

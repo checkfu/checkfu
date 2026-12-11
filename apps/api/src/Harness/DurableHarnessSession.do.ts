@@ -38,11 +38,27 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 >()("DurableHarnessSession") {}
 
 type AlternateSessionOptions = Parameters<typeof makeAlternateSession>[0]
+type DeepSeekImagesBinding = NonNullable<AlternateSessionOptions["deepSeekImages"]>["binding"]
 type SessionModelOptions = Pick<
 	AlternateSessionOptions,
 	"deepSeek" | "openRouter" | "custom" | "modelCredentials"
 > &
-	Partial<Pick<AlternateSessionOptions, "providerConfig" | "usage">>
+	Partial<Pick<AlternateSessionOptions, "providerConfig" | "usage" | "deepSeekImages">>
+
+const isDeepSeekImagesBinding = (value: unknown): value is DeepSeekImagesBinding =>
+	typeof value === "object" &&
+	value !== null &&
+	"info" in value &&
+	typeof value.info === "function" &&
+	"input" in value &&
+	typeof value.input === "function"
+
+const extractDeepSeekImagesBinding = (workerEnv: unknown): DeepSeekImagesBinding | undefined => {
+	if (typeof workerEnv !== "object" || workerEnv === null || !("IMAGES" in workerEnv)) {
+		return undefined
+	}
+	return isDeepSeekImagesBinding(workerEnv.IMAGES) ? workerEnv.IMAGES : undefined
+}
 
 type DurableHarnessRuntime = DurableHarnessSessionShape & {
 	readonly fetch: Effect.Effect<
@@ -100,10 +116,12 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 								return wrapped
 							},
 						}
+			const deepSeekImages = extractDeepSeekImagesBinding(workerEnv)
 			const { fetch: relayFetch, ...runtime } = yield* makeAlternateSession({
 				state: raw,
 				providerConfig,
 				usage,
+				...(deepSeekImages === undefined ? {} : { deepSeekImages: { binding: deepSeekImages } }),
 				...rawModelOptions,
 				...(observedModelCredentials === undefined
 					? {}
