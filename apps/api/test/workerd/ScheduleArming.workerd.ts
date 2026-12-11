@@ -1,4 +1,5 @@
 import { serve } from "@emulators/core"
+import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -85,12 +86,13 @@ it(
 )
 
 it(
-	"reconciles an MCP lease with a lost receipt across a Worker restart and removes it once",
+	"reconciles an MCP lease and replays a signed callback across Worker restarts",
 	{ timeout: 900_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		const calls: Array<Schema.JsonObject> = []
 		const bindings = new Map<string, string>()
 		const withhold = Promise.withResolvers<void>()
+		let callbackSecret: string | undefined
 		const decodeObject = Schema.decodeUnknownSync(Schema.JsonObject)
 		const provider = serve({
 			hostname: "127.0.0.1",
@@ -116,6 +118,10 @@ it(
 					return new Response(null, { status: 400 })
 				}
 				const id = bindings.get(tuple) ?? `lease-${bindings.size + 1}`
+				if (typeof delivery.secret !== "string" || !delivery.secret.startsWith("whsec_")) {
+					return new Response(null, { status: 400 })
+				}
+				callbackSecret = delivery.secret
 				bindings.set(tuple, id)
 				if (calls.length === 1) {
 					await withhold.promise
@@ -172,6 +178,53 @@ it(
 			expect(calls[0]?.params).toEqual(calls[1]?.params)
 			expect([...bindings.values()]).toEqual(["lease-1"])
 
+			if (callbackSecret === undefined) {
+				throw new Error("The provider fixture did not receive the callback signing secret.")
+			}
+			const key = Buffer.from(callbackSecret.slice("whsec_".length), "base64")
+			const callback = (eventId: string, path = "callback", valid = true) => {
+				const timestamp = Math.floor(Date.now() / 1000)
+				const body = JSON.stringify({
+					eventId,
+					name: "record.changed",
+					timestamp: "2026-12-11T00:00:00Z",
+					data: { record: "updated" },
+					cursor: null,
+				})
+				const signature = createHmac("sha256", key)
+					.update(`${eventId}.${timestamp}.${body}`)
+					.digest("base64")
+				return fetch(`${worker?.baseUrl}/mcp/${path}`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"webhook-id": eventId,
+						"webhook-timestamp": String(timestamp),
+						"webhook-signature": valid ? `v1,${signature}` : "v1,invalid",
+						"x-mcp-subscription-id": "lease-1",
+					},
+					body,
+					signal,
+				})
+			}
+			const runs = async () => {
+				const body: unknown = await (await call("run-count")).json()
+				return body
+			}
+			expect((await callback("delivery-one", "callback", false)).status).toBe(401)
+			expect(await runs()).toEqual({ runs: 0 })
+			const withheldCallback = callback("delivery-one", "callback-lost").catch(() => null)
+			await expect.poll(runs, { timeout: 20_000 }).toEqual({ runs: 1 })
+			await worker.crash()
+			expect(await withheldCallback).toBeNull()
+			worker = await start(signal, stage, upstream)
+
+			const replay = await callback("delivery-one")
+			expect(replay.status).toBe(200)
+			expect(await replay.json()).toEqual({ run_id: "arun_auto_fixture_mcp_1" })
+			expect(await runs()).toEqual({ runs: 1 })
+			expect(calls.map(({ method }) => method)).toEqual(["events/subscribe", "events/subscribe"])
+
 			expect((await call("revoke", "POST")).status).toBe(202)
 			expect((await call("revoke", "POST")).status).toBe(202)
 			await expect
@@ -190,6 +243,10 @@ it(
 				name: "record.changed",
 			})
 			expect(bindings.size).toBe(0)
+			expect((await callback("delivery-one")).status).toBe(404)
+			expect((await callback("delivery-two")).status).toBe(404)
+			expect(await runs()).toEqual({ runs: 1 })
+			expect(calls).toHaveLength(3)
 		} finally {
 			withhold.resolve()
 			try {
