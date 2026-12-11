@@ -1,4 +1,4 @@
-import { AuditChain } from "@checkfu/domain/Audit/AuditChain.aggregate"
+import { AuditChain } from "@checkfu/domain/Audit"
 import { AuditRecordId } from "@checkfu/sdk/Schemas"
 import type { AuditRecord } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
