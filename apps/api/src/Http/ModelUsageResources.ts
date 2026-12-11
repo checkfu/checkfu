@@ -1,5 +1,4 @@
-import type { SessionUsageState } from "@checkfu/domain/Usage/SessionUsage.aggregate"
-import type { ModelRequestState } from "@checkfu/domain/Usage/ModelRequest.aggregate"
+import type { SessionUsageState, ModelRequestState } from "@checkfu/domain/Usage"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { ModelUsage, SessionId } from "@checkfu/sdk/Schemas"

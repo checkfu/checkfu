@@ -129,9 +129,7 @@ import {
 	SessionOutputs,
 	SessionOutputHistory,
 } from "@checkfu/domain/Outputs"
-import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
-import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
-import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
+import { SessionUsage, ModelRequest, ModelUsageHistory } from "@checkfu/domain/Usage"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import {
 	AdmitSession,

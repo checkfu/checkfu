@@ -1,14 +1,15 @@
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
-import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
-import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
-import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
+	ModelUsageHistory,
+	SessionUsage,
+	BeginModelUsage,
+	SettleModelUsage,
 	BeginModelUsageDecision,
 	SettleModelUsageDecision,
-} from "@checkfu/domain/Usage/RecordModelUsage.decision"
-import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+	emptyTokenCounts,
+} from "@checkfu/domain/Usage"
 import { ModelUsageCalls } from "@checkfu/harnesses/usage"
 import { Checkfu } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
