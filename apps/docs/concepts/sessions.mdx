@@ -90,7 +90,7 @@ checkfu sessions update --session-id "$SESSION_ID" --title "Refund request" --me
 
 ## Turns
 
-A `user.message` starts a turn. Each turn ends with a `session.status_idle` event whose `stop_reason` explains why: the agent finished, you interrupted it, or it is paused waiting for tool answers (`requires_action`). See [Tools](/concepts/tools#answer-a-paused-turn) and [Session events](/reference/events).
+A `user.message` starts a turn. Each turn ends with either a `session.status_idle` event whose `stop_reason` explains why — finished (`end_turn`), interrupted (`interrupted`), paused waiting for tool answers (`requires_action`), or failed (`retries_exhausted`, preceded by a `session.error`) — or a `session.status_terminated` event when a terminal error closes the Session permanently. Clients waiting for a turn should inspect `stop_reason.type` on `session.status_idle` rather than assuming every `idle` transition succeeded. See [Tools](/concepts/tools#answer-a-paused-turn) and [Session events](/reference/events#session-state-after-an-error-idle-vs-terminated).
 
 Send `user.interrupt` to stop a running turn. Every event carries a monotonic `seq` you can use to [resume a stream](/guides/resume-a-stream).
 

@@ -12,6 +12,7 @@ import { agentCommand } from "./Commands/Agent.ts"
 import { applyCommand } from "./Commands/Apply.ts"
 import { artifactsDownloadCommand } from "./Commands/Artifacts.ts"
 import { deployCommand, destroyCommand } from "./Commands/Deploy.ts"
+import { doctorCommand } from "./Commands/Doctor.ts"
 import { filesCommands } from "./Commands/Files.ts"
 import { loginCommand, logoutCommand } from "./Commands/Login.ts"
 import { runnerCommand } from "./Commands/Runner.ts"
@@ -29,6 +30,7 @@ export const CheckfuCli = RootCommand.pipe(
 		applyCommand,
 		agentCommand,
 		deployCommand,
+		doctorCommand,
 		loginCommand,
 		logoutCommand,
 		destroyCommand,

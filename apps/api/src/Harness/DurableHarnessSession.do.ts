@@ -27,6 +27,7 @@ import {
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { eraseObjectStorage } from "./ErasableSession.ts"
 import type { ErasableHarnessSession } from "./ErasableSession.ts"
+import { makeNativeTurnDiagnostics, readBoundedErrorBody } from "./NativeDiagnostics.ts"
 import { G2_WORKSPACE_DIR } from "../Workspace/G2Bootstrap.ts"
 
 export type DurableHarnessSessionShape = ErasableHarnessSession
@@ -74,11 +75,44 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const run = Effect.runPromiseWith(yield* Effect.context<never>())
 			const usage = recordHarnessUsage(api, run)
-			const { fetch, ...runtime } = yield* makeAlternateSession({
+			const diagnostics = makeNativeTurnDiagnostics()
+			const rawModelOptions = modelOptions(run, usage)
+			const baseCredentials = rawModelOptions.modelCredentials
+			const observedModelCredentials: SessionModelOptions["modelCredentials"] =
+				baseCredentials === undefined
+					? undefined
+					: {
+							...baseCredentials,
+							fetch: (id, provider, active): typeof fetch => {
+								const inner = baseCredentials.fetch(id, provider, active)
+								const wrapped: typeof fetch = async (input, init) => {
+									const response = await inner(input, init)
+									if (!response.ok) {
+										const body = await readBoundedErrorBody(response)
+										const summary = diagnostics.noteUpstreamFailure(provider, response.status, body)
+										void run(
+											Effect.logWarning("Native harness upstream provider error", {
+												conversation: raw.id.name ?? raw.id.toString(),
+												operationId: diagnostics.currentOperationId(),
+												provider,
+												status: response.status,
+												summary,
+											}),
+										).catch(() => undefined)
+									}
+									return response
+								}
+								return wrapped
+							},
+						}
+			const { fetch: relayFetch, ...runtime } = yield* makeAlternateSession({
 				state: raw,
 				providerConfig,
 				usage,
-				...modelOptions(run, usage),
+				...rawModelOptions,
+				...(observedModelCredentials === undefined
+					? {}
+					: { modelCredentials: observedModelCredentials }),
 				codeModeLoader: () => workspaceScriptLoader(workerEnv),
 				nativeStep: async (step, signal) => {
 					const sessionId = canonicalSessionOf(raw.id.name)
@@ -86,20 +120,36 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 						throw new Error("Missing session id for native harness step.")
 					}
 					const { [nativeStepReceiptToken]: receiptToken, ...request } = step
-					const result = await run(
-						host.runColocatedNativeStep(
-							sessionId,
-							request,
-							{ turn: request.turn },
-							receiptToken,
-							raw.id.name,
-						),
-						{ signal },
-					)
-					if (result === null) {
-						throw new Error("This turn has ended; the workspace no longer accepts its calls.")
+					try {
+						const result = await run(
+							host.runColocatedNativeStep(
+								sessionId,
+								request,
+								{ turn: request.turn },
+								receiptToken,
+								raw.id.name,
+							),
+							{ signal },
+						)
+						if (result === null) {
+							throw new Error("This turn has ended; the workspace no longer accepts its calls.")
+						}
+						return result
+					} catch (error) {
+						if (!signal.aborted) {
+							const summary = diagnostics.noteStepFailure(error)
+							void run(
+								Effect.logWarning("Native harness step failed", {
+									conversation: raw.id.name ?? raw.id.toString(),
+									operationId: diagnostics.currentOperationId(),
+									harness: request.harness,
+									turn: request.turn,
+									summary,
+								}),
+							).catch(() => undefined)
+						}
+						throw error
 					}
-					return result
 				},
 				nativeWorkspaceDir: G2_WORKSPACE_DIR,
 				workspace: workspaceOver(host, run),
@@ -113,12 +163,56 @@ export const prepareDurableHarnessSession = Effect.gen(function* () {
 						run(api.sessionAutomationMcp(session, turn, body), { signal }),
 				),
 			})
+			const annotateOutcome = <T extends Parameters<typeof diagnostics.enrichOutcome>[1]>(
+				operationId: string,
+				outcome: T,
+			) =>
+				Effect.gen(function* () {
+					const enriched = diagnostics.enrichOutcome(operationId, outcome)
+					if (
+						enriched !== null &&
+						enriched.ok === false &&
+						enriched.error._tag === "TurnFailed" &&
+						enriched.error.error_type === "native_harness_unavailable"
+					) {
+						yield* Effect.logWarning("Native harness turn failed", {
+							conversation: raw.id.name ?? raw.id.toString(),
+							operationId,
+							message: enriched.error.message,
+						})
+					}
+					return enriched
+				})
 			return {
 				...runtime,
+				runTurn: (request) =>
+					Effect.sync(() => {
+						diagnostics.beginTurn(request.operationId)
+					}).pipe(
+						Effect.andThen(runtime.runTurn(request)),
+						Effect.flatMap((outcome) => annotateOutcome(request.operationId, outcome)),
+					),
+				recoverTurn: (operation, segment) =>
+					runtime
+						.recoverTurn(operation, segment)
+						.pipe(Effect.flatMap((outcome) => annotateOutcome(operation, outcome))),
 				eraseConversation: () => eraseObjectStorage(raw),
 				fetch: Effect.gen(function* () {
 					const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
-					return HttpServerResponse.fromWeb(yield* Effect.promise(() => fetch(request)))
+					const response = yield* Effect.promise(() => relayFetch(request))
+					if (response.status >= 400) {
+						const pathname = new URL(request.url).pathname
+						const summary = diagnostics.noteRelayFailure(request.method, pathname, response.status)
+						yield* Effect.logWarning("Native harness relay returned error", {
+							conversation: raw.id.name ?? raw.id.toString(),
+							operationId: diagnostics.currentOperationId(),
+							method: request.method,
+							pathname,
+							status: response.status,
+							summary,
+						})
+					}
+					return HttpServerResponse.fromWeb(response)
 				}).pipe(Effect.orDie),
 			}
 		})
