@@ -2886,7 +2886,7 @@ it(
 		const nonVisionAgent = await createResource("/v1/agents", {
 			name: "Antigravity text-only model",
 			harness: "antigravity",
-			model: productModels.antigravity,
+			model: "openrouter/deepseek/deepseek-v3.2",
 		})
 		const rejected = await apiFetch("/v1/sessions", {
 			method: "POST",
