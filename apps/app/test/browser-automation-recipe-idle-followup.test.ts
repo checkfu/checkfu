@@ -31,6 +31,7 @@ it.skipIf(!required && !chrome)(
 		})
 		try {
 			const worker = await startAlchemyDev(model.baseUrl, model.baseUrl, undefined, {
+				oauthProviderUrl: "http://127.0.0.1:1",
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
