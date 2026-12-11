@@ -37,8 +37,8 @@ import { AgentNotFound } from "@checkfu/domain/Agent/AgentNotFound.rejection"
 import { AgentVersionConflict, UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
 import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
 import type { AgentModel } from "@checkfu/domain/Agent/AgentTypes"
-import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp/McpServers"
-import type { AgentTool } from "@checkfu/domain/Mcp/McpServers"
+import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
+import type { AgentTool } from "@checkfu/domain/Mcp"
 import {
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	decodeAgentSkills,

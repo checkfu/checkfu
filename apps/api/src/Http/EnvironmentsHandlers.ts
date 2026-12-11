@@ -4,21 +4,21 @@ import {
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { ArchiveEnvironment } from "@checkfu/domain/Environment/ArchiveEnvironment.command"
-import { CreateEnvironment } from "@checkfu/domain/Environment/CreateEnvironment.command"
-import { DeleteEnvironment } from "@checkfu/domain/Environment/DeleteEnvironment.command"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentArchivedError } from "@checkfu/domain/Environment/EnvironmentArchived.rejection"
-import { EnvironmentNotFound } from "@checkfu/domain/Environment/EnvironmentNotFound.rejection"
-import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
-import { SetRunnerKey } from "@checkfu/domain/Environment/SetRunnerKey.command"
-import type { EnvironmentSnapshot } from "@checkfu/domain/Environment/EnvironmentView.view"
-import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
 import {
+	ArchiveEnvironment,
+	DeleteEnvironment,
+	Environment,
+	EnvironmentId,
+	EnvironmentNotFound,
+	EnvironmentArchivedError,
+	CreateEnvironment,
+	SetRunnerKey,
+	EnvironmentView,
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
-} from "@checkfu/domain/Environment/UpdateEnvironment.command"
+} from "@checkfu/domain/Environment"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
+import type { EnvironmentSnapshot } from "@checkfu/domain/Environment"
 import type { EnvironmentConfig, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"

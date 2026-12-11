@@ -11,7 +11,7 @@ import {
 	ArchiveEnvironmentIfCurrent,
 	ArchiveEnvironmentIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Internals } from "@alchemy.run/domain/Model"
 import { Platform } from "@alchemy.run/domain/Platform"
@@ -82,8 +82,8 @@ import {
 	SESSION_AUTOMATION_MCP_URL,
 } from "../src/Workflow/SessionAutomationConnector.ts"
 import { makePlatformAutomationDispatch } from "@checkfu/domain/Automation/DispatchPlatformAutomations"
-import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
-import type { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing"
+import type { ListingStore } from "@checkfu/domain/Listing"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import {

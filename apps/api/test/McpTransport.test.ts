@@ -1,4 +1,4 @@
-import type { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
+import type { EnvironmentNetworking } from "@checkfu/domain/Environment"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import fc from "fast-check"

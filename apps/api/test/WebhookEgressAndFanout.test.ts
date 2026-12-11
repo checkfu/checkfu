@@ -1,6 +1,6 @@
 import * as http from "node:http"
 import * as Domain from "@alchemy.run/domain"
-import { makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
+import { makeListingStoreMemory } from "@checkfu/domain/Listing"
 import {
 	CreateWebhookEndpoint,
 	WebhookEndpointCreated,

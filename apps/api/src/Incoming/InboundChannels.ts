@@ -1,7 +1,6 @@
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { FileId } from "@checkfu/domain/File/File.id"

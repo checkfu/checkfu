@@ -1,6 +1,4 @@
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
-import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
+import { Environment, EnvironmentId, EnvironmentView } from "@checkfu/domain/Environment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"

@@ -1,5 +1,5 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { ARCHIVED, LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
+import { ARCHIVED, LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"

@@ -1,6 +1,6 @@
 import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
-import type { openApiToolsets } from "@checkfu/domain/Mcp/McpServers"
-import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
+import type { openApiToolsets } from "@checkfu/domain/Mcp"
+import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp"
 import { describe, expect, it } from "@effect/vitest"
 import { compile } from "@earendil-works/pi-schema"
 import { formats } from "@earendil-works/pi-schema/formats"

@@ -1,4 +1,4 @@
-import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { ListingStore } from "@checkfu/domain/Listing"
 import * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
 import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"

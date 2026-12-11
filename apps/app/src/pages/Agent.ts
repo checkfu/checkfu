@@ -1,5 +1,5 @@
 import { agentWrites } from "../resource-writes-api.ts"
-import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
+import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"

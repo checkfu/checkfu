@@ -7,7 +7,7 @@ import type { AutomationCapacityId } from "@checkfu/domain/Automation/Automation
 import { AutomationDependencyInUse } from "@checkfu/domain/Automation/GuardedArchives"
 import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArchives"
 import { decodeGraph } from "@checkfu/domain/Automation/Graph"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"

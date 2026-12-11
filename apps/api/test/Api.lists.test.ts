@@ -6,7 +6,7 @@ import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/sdk/Schemas"
 import { apiError, RequestId } from "@checkfu/sdk/Api"
-import { ARCHIVED } from "@checkfu/domain/Listing/ListingStore"
+import { ARCHIVED } from "@checkfu/domain/Listing"
 import { LIST_PAGE_BYTES, makeLister, pageBytesWith } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {

@@ -4,7 +4,7 @@ import type {
 	WorkflowResourceRefused,
 	WorkflowResourceResult,
 } from "@checkfu/domain/Automation/WorkflowResources.external"
-import { ListingStore, listingCursor } from "@checkfu/domain/Listing/ListingStore"
+import { ListingStore, listingCursor } from "@checkfu/domain/Listing"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"

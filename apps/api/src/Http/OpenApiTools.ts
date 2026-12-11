@@ -1,5 +1,5 @@
 import { inputEnvelope } from "@checkfu/authoring/openapi"
-import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
+import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp"
 import {
 	AgentToolInput,
 	MAX_OPENAPI_DOCUMENT_BYTES,

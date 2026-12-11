@@ -1,6 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { InMemory } from "@alchemy.run/domain/InMemory"
-import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { ListingStore } from "@checkfu/domain/Listing"
 import { CreateWebhookEndpoint } from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
