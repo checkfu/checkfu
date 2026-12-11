@@ -1,0 +1,41 @@
+import { ALARM_JOBS_STATEMENTS } from "../Sqlite/AlarmJobs.ts"
+import type { DoMigration } from "../Sqlite/Migrations.ts"
+
+export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
+	{
+		version: 1,
+		name: "initial_tenant_schema",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS tenant_meta (id INTEGER PRIMARY KEY CHECK (id = 1), tenant_id TEXT NOT NULL, name TEXT NOT NULL, default_environment_id TEXT, settings_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, harness TEXT NOT NULL, model TEXT NOT NULL, latest_version INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS agents_list_idx ON agents (archived, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS agent_versions (agent_id TEXT NOT NULL, version INTEGER NOT NULL, harness TEXT NOT NULL, model TEXT NOT NULL, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (agent_id, version))",
+			"CREATE TABLE IF NOT EXISTS environments (id TEXT PRIMARY KEY, name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS environments_list_idx ON environments (archived, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS sessions_index (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, environment_id TEXT NOT NULL, status TEXT NOT NULL, turn INTEGER NOT NULL DEFAULT 0, title TEXT, archived INTEGER NOT NULL DEFAULT 0, reuse_key TEXT, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_status_sync_at INTEGER NOT NULL DEFAULT 0)",
+			"CREATE INDEX IF NOT EXISTS sessions_list_idx ON sessions_index (archived, created_at, id)",
+			"CREATE INDEX IF NOT EXISTS sessions_agent_idx ON sessions_index (agent_id, archived, created_at, id)",
+			"CREATE UNIQUE INDEX IF NOT EXISTS sessions_reuse_key_idx ON sessions_index (reuse_key) WHERE reuse_key IS NOT NULL AND archived = 0",
+			"CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, scopes_json TEXT NOT NULL, expires_at INTEGER, revoked_at INTEGER, last_used_at INTEGER, created_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS api_keys_active_idx ON api_keys (revoked_at, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS usage_settled_ids (request_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, settled_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS usage_daily (date_key TEXT NOT NULL, agent_id TEXT NOT NULL, model TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_micro_usd INTEGER NOT NULL DEFAULT 0, unpriced_requests INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (date_key, agent_id, model))",
+			"CREATE TABLE IF NOT EXISTS usage_session_daily (date_key TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_micro_usd INTEGER NOT NULL DEFAULT 0, unpriced_requests INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (date_key, session_id))",
+			"CREATE TABLE IF NOT EXISTS budgets (id TEXT PRIMARY KEY, scope_kind TEXT NOT NULL, scope_resource_id TEXT NOT NULL, metric TEXT NOT NULL, window_kind TEXT NOT NULL, period_key TEXT NOT NULL, period_order INTEGER NOT NULL DEFAULT 0, hard_limit INTEGER NOT NULL, spent_units INTEGER NOT NULL DEFAULT 0, action TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS budgets_active_idx ON budgets (status, scope_kind, scope_resource_id)",
+			"CREATE TABLE IF NOT EXISTS audit_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, actor TEXT NOT NULL, action TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_id TEXT NOT NULL, details_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS audit_created_idx ON audit_events (created_at, seq)",
+			"CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events_json TEXT NOT NULL, secret_hash TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automations_meta (id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, latest_version INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS vaults_meta (id TEXT PRIMARY KEY, name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS memory_stores_meta (id TEXT PRIMARY KEY, name TEXT NOT NULL, lineage_id TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS files_meta (id TEXT PRIMARY KEY, filename TEXT NOT NULL, content_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, origin_json TEXT, expires_at INTEGER, internal INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS files_list_idx ON files_meta (deleted, created_at, id)",
+			"CREATE TABLE IF NOT EXISTS artifacts_meta (id TEXT PRIMARY KEY, name TEXT NOT NULL, latest_version INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, config_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS artifact_versions (artifact_id TEXT NOT NULL, version INTEGER NOT NULL, manifest_json TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (artifact_id, version))",
+			"CREATE TABLE IF NOT EXISTS site_access (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, policy_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS erasure_jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL, targets_json TEXT NOT NULL, progress_json TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
+			...ALARM_JOBS_STATEMENTS,
+		],
+	},
+]

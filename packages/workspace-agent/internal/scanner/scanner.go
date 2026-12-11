@@ -1,0 +1,521 @@
+// Package scanner implements a fast, incremental mtime+size workspace file scanner
+// with streaming SHA-256 hashing and atomic index persistence.
+package scanner
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// IndexSchemaVersion is bumped whenever the on-disk index JSON layout changes incompatibly.
+const IndexSchemaVersion = 1
+
+const defaultHashBufferSize = 32 * 1024
+
+// DefaultExcludedDirs returns a fresh copy of the directory names excluded from
+// repository scanning and syncing. Dependency directories are handled separately
+// via presigned R2 dependency archives, and .git is never uploaded as workspace blobs.
+func DefaultExcludedDirs() []string {
+	return []string{
+		"node_modules",
+		".venv",
+		".git",
+		"target",
+		".next",
+		"__pycache__",
+	}
+}
+
+// IndexEntry records stat metadata and content hash for a single tracked regular file.
+type IndexEntry struct {
+	Path        string `json:"path"`
+	Size        int64  `json:"size"`
+	MtimeUnixNs int64  `json:"mtime_ns"`
+	Mode        uint32 `json:"mode"`
+	SHA256      string `json:"sha256"`
+}
+
+// Index stores the cached metadata of tracked workspace files keyed by slash-separated relative path.
+type Index struct {
+	Version int                   `json:"version"`
+	Entries map[string]IndexEntry `json:"entries"`
+}
+
+// NewIndex returns an empty initialized Index.
+func NewIndex() *Index {
+	return &Index{
+		Version: IndexSchemaVersion,
+		Entries: make(map[string]IndexEntry),
+	}
+}
+
+// Clone returns a shallow copy of the index and its entries map.
+func (idx *Index) Clone() *Index {
+	out := NewIndex()
+	if idx == nil {
+		return out
+	}
+	for k, v := range idx.Entries {
+		out.Entries[k] = v
+	}
+	return out
+}
+
+// SortedEntries returns all entries sorted lexicographically by Path.
+func (idx *Index) SortedEntries() []IndexEntry {
+	if idx == nil || len(idx.Entries) == 0 {
+		return nil
+	}
+	entries := make([]IndexEntry, 0, len(idx.Entries))
+	for _, entry := range idx.Entries {
+		entries = append(entries, entry)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Path < entries[j].Path
+	})
+	return entries
+}
+
+// Options configures a workspace scan.
+type Options struct {
+	// ExcludedDirs lists directory base names to skip completely.
+	// When nil, DefaultExcludedDirs() is used. Pass an explicit empty slice
+	// ([]string{}) to disable all exclusions.
+	ExcludedDirs []string
+	// HashWorkers controls how many dirty files are hashed concurrently.
+	// Defaults to min(runtime.NumCPU(), 6), at least 1.
+	HashWorkers int
+}
+
+// ScanResult describes the outcome of scanning a workspace root against a prior index.
+type ScanResult struct {
+	NextIndex   *Index
+	Changed     []IndexEntry
+	Deleted     []string
+	TotalFiles  int
+	HashedFiles int
+	SkippedDirs int
+	Duration    time.Duration
+}
+
+type dirtyCandidate struct {
+	relPath string
+	size    int64
+	mtimeNs int64
+	mode    uint32
+	hadPrev bool
+	prev    IndexEntry
+}
+
+type hashOutcome struct {
+	entry   IndexEntry
+	changed bool
+	missing bool
+	err     error
+}
+
+// Scan walks rootDir, compares regular files against prev using mtime+size+mode,
+// streams SHA-256 ONLY for dirty candidates, and reports additions, modifications, and deletions.
+// Non-regular files (symlinks, FIFOs, Unix sockets, device nodes) are skipped so an unprivileged
+// workspace process cannot trick the workspace agent into reading files outside rootDir or
+// hanging on a named pipe.
+func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*ScanResult, error) {
+	start := time.Now()
+	if rootDir == "" {
+		return nil, errors.New("scanner: rootDir is required")
+	}
+
+	absRoot, err := filepath.Abs(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("scanner: resolve rootDir: %w", err)
+	}
+
+	root, err := os.OpenRoot(absRoot)
+	if err != nil {
+		return nil, fmt.Errorf("scanner: open root %q: %w", absRoot, err)
+	}
+	defer root.Close()
+
+	excludedList := opts.ExcludedDirs
+	if excludedList == nil {
+		excludedList = DefaultExcludedDirs()
+	}
+	excluded := make(map[string]struct{}, len(excludedList))
+	for _, name := range excludedList {
+		if name != "" {
+			excluded[name] = struct{}{}
+		}
+	}
+
+	var prevEntries map[string]IndexEntry
+	if prev != nil {
+		prevEntries = prev.Entries
+	}
+
+	nextIndex := NewIndex()
+	if len(prevEntries) > 0 {
+		nextIndex.Entries = make(map[string]IndexEntry, len(prevEntries))
+	}
+
+	var dirty []dirtyCandidate
+	skippedDirs := 0
+
+	walkErr := filepath.WalkDir(absRoot, func(fullPath string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+
+		rel, err := filepath.Rel(absRoot, fullPath)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+
+		if d.IsDir() {
+			if _, skip := excluded[d.Name()]; skip {
+				skippedDirs++
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		// Strictly track regular files only: never follow symlinks or open FIFOs/sockets/devices.
+		if !d.Type().IsRegular() {
+			return nil
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+
+		relSlash := filepath.ToSlash(rel)
+		size := info.Size()
+		mtimeNs := info.ModTime().UnixNano()
+		mode := uint32(info.Mode().Perm())
+
+		prevEntry, hadPrev := prevEntries[relSlash]
+		if hadPrev &&
+			prevEntry.Size == size &&
+			prevEntry.MtimeUnixNs == mtimeNs &&
+			prevEntry.Mode == mode &&
+			prevEntry.SHA256 != "" {
+			nextIndex.Entries[relSlash] = prevEntry
+			return nil
+		}
+
+		dirty = append(dirty, dirtyCandidate{
+			relPath: relSlash,
+			size:    size,
+			mtimeNs: mtimeNs,
+			mode:    mode,
+			hadPrev: hadPrev,
+			prev:    prevEntry,
+		})
+		return nil
+	})
+	if walkErr != nil {
+		return nil, fmt.Errorf("scanner: walk %q: %w", absRoot, walkErr)
+	}
+
+	var changed []IndexEntry
+	hashedFiles := 0
+
+	if len(dirty) > 0 {
+		workers := opts.HashWorkers
+		if workers <= 0 {
+			workers = min(runtime.NumCPU(), 6)
+			if workers < 1 {
+				workers = 1
+			}
+		}
+		if workers > len(dirty) {
+			workers = len(dirty)
+		}
+
+		outcomes := make([]hashOutcome, len(dirty))
+		jobs := make(chan int, len(dirty))
+		for i := range dirty {
+			jobs <- i
+		}
+		close(jobs)
+
+		hashCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				buf := make([]byte, defaultHashBufferSize)
+				for idx := range jobs {
+					if hashCtx.Err() != nil {
+						outcomes[idx] = hashOutcome{err: hashCtx.Err()}
+						continue
+					}
+					cand := dirty[idx]
+					outcome := hashCandidate(root, cand, buf)
+					outcomes[idx] = outcome
+					if outcome.err != nil {
+						cancel()
+					}
+				}
+			}()
+		}
+		wg.Wait()
+
+		for _, outcome := range outcomes {
+			if outcome.err != nil {
+				return nil, outcome.err
+			}
+			if outcome.missing {
+				continue
+			}
+			hashedFiles++
+			nextIndex.Entries[outcome.entry.Path] = outcome.entry
+			if outcome.changed {
+				changed = append(changed, outcome.entry)
+			}
+		}
+	}
+
+	var deleted []string
+	for prevPath := range prevEntries {
+		if _, exists := nextIndex.Entries[prevPath]; !exists {
+			deleted = append(deleted, prevPath)
+		}
+	}
+
+	sort.Slice(changed, func(i, j int) bool {
+		return changed[i].Path < changed[j].Path
+	})
+	sort.Strings(deleted)
+
+	return &ScanResult{
+		NextIndex:   nextIndex,
+		Changed:     changed,
+		Deleted:     deleted,
+		TotalFiles:  len(nextIndex.Entries),
+		HashedFiles: hashedFiles,
+		SkippedDirs: skippedDirs,
+		Duration:    time.Since(start),
+	}, nil
+}
+
+func hashCandidate(root *os.Root, cand dirtyCandidate, buf []byte) hashOutcome {
+	// Lstat via os.Root first to avoid opening a symlink or FIFO swapped in after WalkDir.
+	linfo, err := root.Lstat(cand.relPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return hashOutcome{missing: true}
+		}
+		return hashOutcome{err: fmt.Errorf("scanner: lstat %q: %w", cand.relPath, err)}
+	}
+	if !linfo.Mode().IsRegular() {
+		return hashOutcome{missing: true}
+	}
+
+	f, err := root.Open(cand.relPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return hashOutcome{missing: true}
+		}
+		return hashOutcome{err: fmt.Errorf("scanner: open %q: %w", cand.relPath, err)}
+	}
+	defer f.Close()
+
+	finfo, err := f.Stat()
+	if err != nil {
+		return hashOutcome{err: fmt.Errorf("scanner: stat %q: %w", cand.relPath, err)}
+	}
+	if !finfo.Mode().IsRegular() {
+		return hashOutcome{missing: true}
+	}
+
+	h := sha256.New()
+	n, err := io.CopyBuffer(h, f, buf)
+	if err != nil {
+		return hashOutcome{err: fmt.Errorf("scanner: hash %q: %w", cand.relPath, err)}
+	}
+
+	digest := hex.EncodeToString(h.Sum(nil))
+	mode := uint32(finfo.Mode().Perm())
+	entry := IndexEntry{
+		Path:        cand.relPath,
+		Size:        n,
+		MtimeUnixNs: finfo.ModTime().UnixNano(),
+		Mode:        mode,
+		SHA256:      digest,
+	}
+
+	isChanged := !cand.hadPrev || cand.prev.SHA256 != digest || cand.prev.Mode != mode
+	return hashOutcome{
+		entry:   entry,
+		changed: isChanged,
+	}
+}
+
+// HashReader computes the streaming SHA-256 hex digest and byte length of r.
+func HashReader(r io.Reader) (string, int64, error) {
+	h := sha256.New()
+	buf := make([]byte, defaultHashBufferSize)
+	n, err := io.CopyBuffer(h, r, buf)
+	if err != nil {
+		return "", n, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// HashFileInRoot computes the streaming SHA-256 hex digest and byte length of relPath
+// inside root, verifying that the target is a regular file.
+func HashFileInRoot(root *os.Root, relPath string) (string, int64, error) {
+	linfo, err := root.Lstat(relPath)
+	if err != nil {
+		return "", 0, err
+	}
+	if !linfo.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("scanner: %q is not a regular file", relPath)
+	}
+	f, err := root.Open(relPath)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+
+	finfo, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	if !finfo.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("scanner: %q is not a regular file", relPath)
+	}
+	return HashReader(f)
+}
+
+// LoadIndex reads a persisted JSON index from path.
+// If the file does not exist, an empty initialized Index is returned with a nil error.
+func LoadIndex(path string) (*Index, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return NewIndex(), nil
+		}
+		return nil, fmt.Errorf("scanner: read index %q: %w", path, err)
+	}
+	var idx Index
+	if err := json.Unmarshal(data, &idx); err != nil {
+		return nil, fmt.Errorf("scanner: decode index %q: %w", path, err)
+	}
+	if idx.Version != IndexSchemaVersion {
+		return NewIndex(), nil
+	}
+	if idx.Entries == nil {
+		idx.Entries = make(map[string]IndexEntry)
+	}
+	return &idx, nil
+}
+
+// SaveIndexAtomic writes idx as JSON to a temporary file in path's parent directory
+// with 0600 permissions, fsyncs it, and atomically renames it into place.
+func SaveIndexAtomic(path string, idx *Index) error {
+	if idx == nil {
+		idx = NewIndex()
+	}
+	if idx.Version == 0 {
+		idx.Version = IndexSchemaVersion
+	}
+	if idx.Entries == nil {
+		idx.Entries = make(map[string]IndexEntry)
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("scanner: create index dir %q: %w", dir, err)
+	}
+
+	tmp, err := os.CreateTemp(dir, ".index-*.tmp")
+	if err != nil {
+		return fmt.Errorf("scanner: create temp index in %q: %w", dir, err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("scanner: chmod temp index: %w", err)
+	}
+
+	enc := json.NewEncoder(tmp)
+	if err := enc.Encode(idx); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("scanner: encode index: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("scanner: sync temp index: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("scanner: close temp index: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("scanner: rename index into place: %w", err)
+	}
+	cleanup = false
+	return nil
+}
+
+// ValidateRelativePath verifies that p is a clean, non-empty, slash-separated relative path
+// without NUL bytes, leading slashes, Windows volume prefixes, or ".." traversal segments.
+func ValidateRelativePath(p string) (string, error) {
+	if p == "" {
+		return "", errors.New("empty path")
+	}
+	if strings.ContainsRune(p, 0) {
+		return "", fmt.Errorf("invalid NUL byte in path %q", p)
+	}
+	if strings.ContainsRune(p, '\\') {
+		return "", fmt.Errorf("backslash not allowed in repo path %q", p)
+	}
+	if strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("absolute path not allowed: %q", p)
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid path segment %q in %q", seg, p)
+		}
+	}
+	return p, nil
+}

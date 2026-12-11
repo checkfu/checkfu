@@ -44,6 +44,15 @@ export { Webhooks } from "./Webhooks.ts"
 export { secret } from "./Secret.ts"
 export type { Secret } from "./Secret.ts"
 export type { Uploadable, UploadFileParams } from "./FileTransfer.ts"
+export { defineTool, runWithLocalTools } from "./LocalTools.ts"
+export type {
+	LocalToolContext,
+	LocalToolDefinition,
+	LocalToolEvent,
+	LocalToolRunRecord,
+	LocalToolSessionClient,
+	RunWithLocalToolsResult,
+} from "./LocalTools.ts"
 export { resumeToolCalls } from "./ToolCallRecovery.ts"
 export type {
 	ApplicationToolContext,

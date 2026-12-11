@@ -1,0 +1,197 @@
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "./SqlStorage.ts"
+import type { DoSql, SqlRow } from "./SqlStorage.ts"
+
+export const ALARM_JOBS_STATEMENTS: ReadonlyArray<string> = [
+	"CREATE TABLE IF NOT EXISTS alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
+	"CREATE INDEX IF NOT EXISTS alarm_jobs_due_idx ON alarm_jobs (due_at, job_id)",
+	"CREATE INDEX IF NOT EXISTS alarm_jobs_kind_idx ON alarm_jobs (kind)",
+]
+
+export interface AlarmJobRecord {
+	readonly jobId: string
+	readonly kind: string
+	readonly dueAt: number
+	readonly payloadJson: string
+	readonly attempts: number
+	readonly maxAttempts: number
+	readonly backoffMs: number
+	readonly lastError: string | null
+}
+
+export interface ScheduleAlarmJobInput {
+	readonly jobId: string
+	readonly kind: string
+	readonly dueAt: number
+	readonly payload?: unknown
+	readonly maxAttempts?: number
+	readonly backoffMs?: number
+}
+
+export interface AlarmPlatformPort {
+	readonly setAlarm: (atMs: number) => Promise<void> | void
+	readonly deleteAlarm?: () => Promise<void> | void
+}
+
+export interface AlarmRunReport {
+	readonly executed: number
+	readonly succeeded: number
+	readonly retried: number
+	readonly deadLettered: number
+	readonly nextDueAt: number | null
+}
+
+const DEFAULT_MAX_ATTEMPTS = 5
+const DEFAULT_BACKOFF_MS = 5000
+const MAX_BACKOFF_MS = 60 * 60 * 1000
+const DEFAULT_DUE_BATCH = 50
+
+const decodeJob = (row: SqlRow): AlarmJobRecord => ({
+	jobId: rowString(row, "job_id"),
+	kind: rowString(row, "kind"),
+	dueAt: rowNumber(row, "due_at"),
+	payloadJson: rowString(row, "payload_json"),
+	attempts: rowNumber(row, "attempts"),
+	maxAttempts: rowNumber(row, "max_attempts"),
+	backoffMs: rowNumber(row, "backoff_ms"),
+	lastError: rowNullableString(row, "last_error"),
+})
+
+export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
+	const nextDueAt = (): number | null => {
+		const row = sqlOne(sql, "SELECT MIN(due_at) AS next_due FROM alarm_jobs")
+		return row === undefined ? null : rowNullableNumber(row, "next_due")
+	}
+
+	const syncPlatformAlarm = async (): Promise<number | null> => {
+		const next = nextDueAt()
+		if (next === null) {
+			if (platform.deleteAlarm !== undefined) {
+				await platform.deleteAlarm()
+			}
+			return null
+		}
+		await platform.setAlarm(next)
+		return next
+	}
+
+	const schedule = async (input: ScheduleAlarmJobInput): Promise<number | null> => {
+		const payloadJson = JSON.stringify(input.payload ?? null)
+		const maxAttempts = Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
+		const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)
+		sql.exec(
+			"INSERT INTO alarm_jobs (job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
+			input.jobId,
+			input.kind,
+			Math.floor(input.dueAt),
+			payloadJson,
+			maxAttempts,
+			backoffMs,
+		)
+		return syncPlatformAlarm()
+	}
+
+	const cancel = async (jobId: string): Promise<boolean> => {
+		const existed =
+			sqlOne(sql, "SELECT job_id FROM alarm_jobs WHERE job_id = ?", jobId) !== undefined
+		if (existed) {
+			sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", jobId)
+			await syncPlatformAlarm()
+		}
+		return existed
+	}
+
+	const cancelByKind = async (kind: string): Promise<void> => {
+		sql.exec("DELETE FROM alarm_jobs WHERE kind = ?", kind)
+		await syncPlatformAlarm()
+	}
+
+	const list = (limit = 100): ReadonlyArray<AlarmJobRecord> =>
+		sqlAll(
+			sql,
+			"SELECT job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error FROM alarm_jobs ORDER BY due_at ASC, job_id ASC LIMIT ?",
+			limit,
+		).map(decodeJob)
+
+	const runDue = async (
+		nowMs: number,
+		handlers: Readonly<Record<string, (job: AlarmJobRecord) => Promise<void> | void>>,
+		options?: {
+			readonly batchSize?: number
+			readonly onFailure?: (job: AlarmJobRecord, error: unknown, deadLettered: boolean) => void
+		},
+	): Promise<AlarmRunReport> => {
+		const batchSize = options?.batchSize ?? DEFAULT_DUE_BATCH
+		const due = sqlAll(
+			sql,
+			"SELECT job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error FROM alarm_jobs WHERE due_at <= ? ORDER BY due_at ASC, job_id ASC LIMIT ?",
+			Math.floor(nowMs),
+			batchSize,
+		).map(decodeJob)
+
+		let succeeded = 0
+		let retried = 0
+		let deadLettered = 0
+
+		for (const job of due) {
+			const handler = handlers[job.kind]
+			try {
+				if (handler === undefined) {
+					throw new Error(`No alarm handler registered for job kind "${job.kind}"`)
+				}
+				await handler(job)
+				// Delete only if the handler didn't re-schedule this job with a later due_at.
+				sql.exec(
+					"DELETE FROM alarm_jobs WHERE job_id = ? AND due_at = ? AND attempts = ?",
+					job.jobId,
+					job.dueAt,
+					job.attempts,
+				)
+				succeeded += 1
+			} catch (error) {
+				const nextAttempt = job.attempts + 1
+				const message = error instanceof Error ? error.message : String(error)
+				if (nextAttempt >= job.maxAttempts) {
+					sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", job.jobId)
+					deadLettered += 1
+					options?.onFailure?.(job, error, true)
+				} else {
+					const delay = Math.min(MAX_BACKOFF_MS, job.backoffMs * 2 ** (nextAttempt - 1))
+					sql.exec(
+						"UPDATE alarm_jobs SET attempts = ?, due_at = ?, last_error = ? WHERE job_id = ?",
+						nextAttempt,
+						Math.floor(nowMs + delay),
+						message.slice(0, 1024),
+						job.jobId,
+					)
+					retried += 1
+					options?.onFailure?.(job, error, false)
+				}
+			}
+		}
+
+		const next = await syncPlatformAlarm()
+		return {
+			executed: due.length,
+			succeeded,
+			retried,
+			deadLettered,
+			nextDueAt: next,
+		}
+	}
+
+	return {
+		schedule,
+		cancel,
+		cancelByKind,
+		list,
+		nextDueAt,
+		runDue,
+	}
+}
