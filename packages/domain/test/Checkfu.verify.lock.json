@@ -452,7 +452,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationBranch\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"FireAuthorizedMcpEvent\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationBranch\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
@@ -1609,6 +1609,30 @@
 			"RecoverFailedAutomationBranch.TheBranchFiringAndItsSourceRecoveryClaimCommitTogether": {
 				"kind": "transition",
 				"source": "({ before, after, events }) => {\n\t\t\t\tif (events.length === 0) {\n\t\t\t\t\treturn true\n\t\t\t\t}\n\t\t\t\tconst [firing, claim] = events\n\t\t\t\treturn (\n\t\t\t\t\tfiring?._tag === \"automation.fired\" &&\n\t\t\t\t\tclaim?._tag === \"automation_run.recovery_queued\" &&\n\t\t\t\t\tBoolean.every([\n\t\t\t\t\t\tbefore.delivery.recovery_run === null,\n\t\t\t\t\t\tclaim.run === firing.run,\n\t\t\t\t\t\tafter.delivery.recovery_run === firing.run,\n\t\t\t\t\t\tafter.automation.runs === firing.run,\n\t\t\t\t\t])\n\t\t\t\t)\n\t\t\t}"
+			},
+			"McpEventFiring.SealedFiringHoldsNoReceipt": {
+				"kind": "invariant",
+				"source": "({ sealed, receipt }) => !sealed || receipt === null"
+			},
+			"McpEventFiring.SealedFiringStaysSealed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.sealed || after.sealed"
+			},
+			"McpEventFiring.ARecordedFiringKeepsItsReceipt": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.receipt === null ||\n\t\t\tafter.sealed ||\n\t\t\t(after.receipt !== null &&\n\t\t\t\tafter.receipt.workspace_id === before.receipt.workspace_id &&\n\t\t\t\tafter.receipt.automation_id === before.receipt.automation_id &&\n\t\t\t\tafter.receipt.delivery_digest === before.receipt.delivery_digest &&\n\t\t\t\tafter.receipt.run === before.receipt.run)"
+			},
+			"FireAuthorizedMcpEvent.OnlyAnUnconsumedReceiptCanStartARun": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.automation.runs === before.automation.runs ||\n\t\t\t(!before.firing.sealed && before.firing.receipt === null)"
+			},
+			"FireAuthorizedMcpEvent.ARunAndItsReceiptCommitTogether": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\t(after.automation.runs === before.automation.runs) ===\n\t\t\t\t(before.firing.receipt !== null || after.firing.receipt === null) &&\n\t\t\t(after.automation.runs === before.automation.runs ||\n\t\t\t\t(after.firing.receipt?.run === after.automation.runs &&\n\t\t\t\t\tafter.firing.receipt?.automation_id === command.automation_id &&\n\t\t\t\t\tafter.firing.receipt?.delivery_digest === command.delivery_digest))"
+			},
+			"FireAuthorizedMcpEvent.AConsumedReceiptFiresOnlyAnEligibleAutomationOfItsWorkspace": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.runs === before.automation.runs ||\n\t\t\t(before.automation.workspace_id === command.workspace_id &&\n\t\t\t\tbefore.automation.status !== \"\" &&\n\t\t\t\tbefore.automation.status !== \"archived\" &&\n\t\t\t\tbefore.automation.awaiting_session_receipt !== true)"
 			}
 		}
 	}

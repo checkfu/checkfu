@@ -80,6 +80,10 @@ import {
 import { VaultView } from "../src/Vault/VaultView.view.ts"
 import { ListVaultsLive } from "../src/Vault/ListVaults.query.ts"
 import { ListCredentialsLive } from "../src/Vault/ListCredentials.query.ts"
+import { ArmMcpEventSubscriptionLive } from "../src/Automation/ArmMcpEventSubscription.policy.ts"
+import { McpEventRegistration } from "../src/Automation/McpEventRegistration.external.ts"
+import { McpEventSubscriptionListingLive } from "../src/Automation/McpEventSubscriptionListing.projection.ts"
+import { RunMcpEventSubscriptionLive } from "../src/Automation/RunMcpEventSubscription.policy.ts"
 import { CredentialListingLive } from "../src/Vault/CredentialListing.projection.ts"
 import { VaultListingLive } from "../src/Vault/VaultListing.projection.ts"
 import { Vaults, VaultsHandlersLive } from "../src/Vaults.model.ts"
@@ -89,11 +93,13 @@ import { urlClaimOf } from "./UrlClaim.ts"
 
 const story = Story.make(Vaults, {
 	layer: VaultsHandlersLive.pipe(Layer.provide([ListingStore.memory, WebhookEventsNoop])),
-	stub: [CredentialSecrets],
+	stub: [CredentialSecrets, McpEventRegistration],
 })
 
 const redeliveryStory = Story.make(Vaults, {
 	layer: Layer.mergeAll(
+		ArmMcpEventSubscriptionLive,
+		RunMcpEventSubscriptionLive,
 		RetireReleasedCredentialsLive,
 		SealEndedVaultLive,
 		PublishVaultWebhookEventsLive.pipe(Layer.provide(WebhookEventsNoop)),
@@ -104,8 +110,9 @@ const redeliveryStory = Story.make(Vaults, {
 		ListVaultsLive,
 		CredentialListingLive,
 		ListCredentialsLive,
+		McpEventSubscriptionListingLive,
 	).pipe(Layer.provide(ListingStore.memory)),
-	stub: [CredentialSecrets],
+	stub: [CredentialSecrets, McpEventRegistration],
 })
 
 const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
