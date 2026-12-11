@@ -214,6 +214,10 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 })
 
 const DEFAULT_NATIVE_RUNNER_ENTRY = "/srv/container/src/Serve.ts"
+const NATIVE_STEP_ID_HEADER = "x-checkfu-native-step-id"
+const NATIVE_STEP_REATTACH = "step-reattach"
+const NATIVE_REATTACH_MISSING_EXIT = 44
+const NATIVE_REATTACH_WAIT_MS = 60_000
 
 const STEP_BRIDGE_SCRIPT = [
 	'const fs = require("node:fs");',
@@ -299,11 +303,12 @@ const STEP_BRIDGE_SCRIPT = [
 ].join("\n")
 
 const ABORT_BRIDGE_SCRIPT = [
-	"const [port] = process.argv.slice(1);",
+	"const [port, stepId] = process.argv.slice(1);",
 	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
 	"(async () => {",
 	"  if (!token) return;",
-	"  await fetch(`http://127.0.0.1:${port}/abort`, {",
+	"  const query = stepId ? `?stepId=${encodeURIComponent(stepId)}` : '';",
+	"  await fetch(`http://127.0.0.1:${port}/abort${query}`, {",
 	'    method: "POST",',
 	"    headers: { authorization: `Bearer ${token}` },",
 	"    signal: AbortSignal.timeout(5000),",
@@ -311,12 +316,86 @@ const ABORT_BRIDGE_SCRIPT = [
 	"})();",
 ].join("\n")
 
+const REATTACH_BRIDGE_SCRIPT = [
+	"const [stepId, port, waitMs] = process.argv.slice(1);",
+	"const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN;",
+	"(async () => {",
+	"  if (!token || !stepId) {",
+	'    process.stderr.write("Missing token or stepId for colocated native harness reattach.");',
+	"    process.exit(1);",
+	"  }",
+	"  const baseUrl = `http://127.0.0.1:${port}`;",
+	"  const auth = { authorization: `Bearer ${token}` };",
+	"  let capRes;",
+	"  try {",
+	"    capRes = await fetch(`${baseUrl}/capabilities`, { headers: auth, signal: AbortSignal.timeout(2000) });",
+	"  } catch {",
+	`    process.exit(${NATIVE_REATTACH_MISSING_EXIT});`,
+	"  }",
+	"  if (capRes.status !== 200) {",
+	`    process.exit(${NATIVE_REATTACH_MISSING_EXIT});`,
+	"  }",
+	"  const caps = await capRes.json().catch(() => null);",
+	`  if (!caps || !Array.isArray(caps.features) || !caps.features.includes(${JSON.stringify(NATIVE_STEP_REATTACH)})) {`,
+	`    process.exit(${NATIVE_REATTACH_MISSING_EXIT});`,
+	"  }",
+	"  const stepPath = `${baseUrl}/step/${encodeURIComponent(stepId)}?wait_ms=${encodeURIComponent(waitMs)}`;",
+	"  for (;;) {",
+	"    const res = await fetch(stepPath, { headers: auth });",
+	"    if (res.status === 202) {",
+	"      await res.body?.cancel().catch(() => undefined);",
+	"      continue;",
+	"    }",
+	"    if (res.status === 404) {",
+	`      process.exit(${NATIVE_REATTACH_MISSING_EXIT});`,
+	"    }",
+	"    const text = await res.text();",
+	"    if (res.status >= 200 && res.status < 300) {",
+	"      process.stdout.write(text);",
+	"      return;",
+	"    }",
+	'    const reason = res.headers.get("x-checkfu-native-failure");',
+	"    process.stderr.write(text || (reason ? `status ${res.status} (${reason})` : `status ${res.status}`));",
+	"    process.exit(1);",
+	"  }",
+	"})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
+].join("\n")
+
+export const abortColocatedNativeStepInsideSandbox = (
+	sandbox: Sandbox,
+	controlToken: string,
+	options?: {
+		readonly stepId?: string
+		readonly runnerPort?: number
+	},
+): Effect.Effect<void, SandboxError> =>
+	sandbox
+		.exec(
+			[
+				"node",
+				"-e",
+				ABORT_BRIDGE_SCRIPT,
+				String(options?.runnerPort ?? NATIVE_HARNESS_PORT),
+				...(options?.stepId === undefined ? [] : [options.stepId]),
+			],
+			{
+				user: HARNESS_UNIX_USER,
+				timeout: 5000,
+				env: {
+					HOME: HARNESS_HOME_DIR,
+					CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
+				},
+			},
+		)
+		.pipe(Effect.asVoid)
+
 const runStepInsideSandbox = (
 	sandbox: Sandbox,
 	step: NativeStepRequest,
 	controlToken: string,
 	options?: {
 		readonly receiptToken?: string
+		readonly stepId?: string
 		readonly runnerPort?: number
 		readonly runnerEntry?: string
 		readonly requestDir?: string
@@ -345,6 +424,9 @@ const runStepInsideSandbox = (
 		const extraHeaders: Record<string, string> = {}
 		if (options?.receiptToken !== undefined) {
 			extraHeaders[NATIVE_STEP_RECEIPT_HEADER] = options.receiptToken
+		}
+		if (options?.stepId !== undefined) {
+			extraHeaders[NATIVE_STEP_ID_HEADER] = options.stepId
 		}
 		if (step.harness === "antigravity" && toolDeclarationsExceedBudget(step.tools)) {
 			extraHeaders[NATIVE_ANTIGRAVITY_LAZY_HEADER] = "1"
@@ -416,13 +498,9 @@ const runStepInsideSandbox = (
 				.pipe(
 					Effect.onInterrupt(() =>
 						Effect.ignore(
-							sandbox.exec(["node", "-e", ABORT_BRIDGE_SCRIPT, String(port)], {
-								user: HARNESS_UNIX_USER,
-								timeout: 5000,
-								env: {
-									HOME: HARNESS_HOME_DIR,
-									CHECKFU_NATIVE_CONTROL_TOKEN: controlToken,
-								},
+							abortColocatedNativeStepInsideSandbox(sandbox, controlToken, {
+								runnerPort: port,
+								...(options?.stepId === undefined ? {} : { stepId: options.stepId }),
 							}),
 						),
 					),
@@ -473,6 +551,7 @@ export const executeColocatedNativeStep = (options: {
 	readonly memory: SessionMemory
 	readonly controlToken: string
 	readonly receiptToken?: string
+	readonly stepId?: string
 	readonly runnerPort?: number
 	readonly runnerEntry?: string
 	readonly requestDir?: string
@@ -504,6 +583,7 @@ export const executeColocatedNativeStep = (options: {
 			((sandbox: Sandbox, step: NativeStepRequest) =>
 				runStepInsideSandbox(sandbox, step, options.controlToken, {
 					...(options.receiptToken === undefined ? {} : { receiptToken: options.receiptToken }),
+					...(options.stepId === undefined ? {} : { stepId: options.stepId }),
 					...(options.runnerPort === undefined ? {} : { runnerPort: options.runnerPort }),
 					...(options.runnerEntry === undefined ? {} : { runnerEntry: options.runnerEntry }),
 					...(options.requestDir === undefined ? {} : { requestDir: options.requestDir }),
@@ -529,4 +609,87 @@ export const executeColocatedNativeStep = (options: {
 		)
 		options.onSnapshot?.(memorySync.nextSnapshot)
 		return { result: stepOutcome.value, mounts, memorySync }
+	})
+
+export type ColocatedNativeStepReattach =
+	| {
+			readonly status: "completed"
+			readonly result: NativeStepResult
+			readonly memorySync?: MemorySyncReport
+	  }
+	| { readonly status: "missing" }
+
+/**
+ * Reattaches to an already-running or recently-completed colocated native step without
+ * cold-booting a runner daemon or re-materializing mounts, then syncs writable `/mnt/memory`
+ * changes back using the persisted mount snapshot from the original step launch.
+ */
+export const reattachColocatedNativeStep = (options: {
+	readonly sandbox: Sandbox
+	readonly stepId: string
+	readonly memory: SessionMemory
+	readonly controlToken: string
+	readonly snapshot?: SandboxMountSnapshot
+	readonly runnerPort?: number
+	readonly waitMs?: number
+	readonly onSnapshot?: (snapshot: SandboxMountSnapshot) => void
+}): Effect.Effect<ColocatedNativeStepReattach, SandboxError> =>
+	Effect.gen(function* () {
+		const port = options.runnerPort ?? NATIVE_HARNESS_PORT
+		const waitMs = options.waitMs ?? NATIVE_REATTACH_WAIT_MS
+		const outcome = yield* options.sandbox.exec(
+			["node", "-e", REATTACH_BRIDGE_SCRIPT, options.stepId, String(port), String(waitMs)],
+			{
+				user: HARNESS_UNIX_USER,
+				timeout: SANDBOX_TURN_TIMEOUT_MS,
+				env: {
+					HOME: HARNESS_HOME_DIR,
+					CHECKFU_NATIVE_CONTROL_TOKEN: options.controlToken,
+				},
+			},
+		)
+		if (outcome.exitCode === NATIVE_REATTACH_MISSING_EXIT) {
+			return { status: "missing" as const }
+		}
+		if (outcome.exitCode !== 0) {
+			const detail = outcome.stderr || `exit ${outcome.exitCode}`
+			if (options.snapshot !== undefined) {
+				yield* syncMemoryMountsBack(
+					options.sandbox,
+					options.snapshot,
+					makeSessionMemoryWriteBack(options.memory),
+				).pipe(
+					Effect.tap((report) => Effect.sync(() => options.onSnapshot?.(report.nextSnapshot))),
+					Effect.ignore,
+				)
+			}
+			yield* Effect.logWarning("Colocated native harness reattach failed", {
+				stepId: options.stepId,
+				exitCode: outcome.exitCode,
+				detail: detail.slice(0, 500),
+			})
+			return yield* new SandboxError({
+				message: `Colocated native harness reattach failed: ${detail}`,
+			})
+		}
+		const result = yield* Effect.try({
+			try: () => {
+				const { protocol: _protocol, ...decoded } = decodeWireResult(outcome.stdout)
+				return decoded satisfies NativeStepResult
+			},
+			catch: (cause) =>
+				new SandboxError({
+					message: `Colocated native harness returned an invalid reattached result: ${String(cause)}`,
+				}),
+		})
+		if (options.snapshot === undefined) {
+			return { status: "completed" as const, result }
+		}
+		const memorySync = yield* syncMemoryMountsBack(
+			options.sandbox,
+			options.snapshot,
+			makeSessionMemoryWriteBack(options.memory),
+		)
+		options.onSnapshot?.(memorySync.nextSnapshot)
+		return { status: "completed" as const, result, memorySync }
 	})

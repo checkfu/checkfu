@@ -671,6 +671,26 @@ export const makeWorkspaceMachine = (options: {
 	return {
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
 			inMachine(call, signal, access)) satisfies InSandbox,
+		inRunningMachine: async <A, E>(
+			call: (sandbox: Sandbox) => Effect.Effect<A, E>,
+			signal?: AbortSignal,
+		): Promise<{ readonly running: true; readonly value: A } | { readonly running: false }> => {
+			const before = record()
+			if (before.phase !== "awake" || before.incarnation === "") {
+				return { running: false }
+			}
+			return inMachine<
+				{ readonly running: true; readonly value: A } | { readonly running: false },
+				E
+			>(
+				(sandbox) =>
+					sandbox.incarnation !== before.incarnation
+						? Effect.succeed({ running: false as const })
+						: call(sandbox).pipe(Effect.map((value) => ({ running: true as const, value }))),
+				signal,
+				{ internal: true },
+			)
+		},
 		setUp,
 		settledSetup: async (): Promise<void> => {
 			await setupTurn
