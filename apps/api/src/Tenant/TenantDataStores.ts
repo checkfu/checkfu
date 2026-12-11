@@ -1,4 +1,3 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AuditRecordId } from "@checkfu/domain/Audit"
 import {
 	ListingStore,
@@ -8,22 +7,19 @@ import {
 } from "@checkfu/domain/Listing"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { UsageSeriesGranularity } from "@checkfu/sdk/Schemas"
-import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { AuditStore } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
-import { placedStub, placement } from "../Placement.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
 import type { UsageLedgerRow, UsageSeriesBucket, UsageSeriesResult } from "../Usage/UsageStore.ts"
-import { TenantDO } from "./Tenant.do.ts"
+import { TenantClient } from "./TenantClient.ts"
 import type {
 	TenantAuditChainRow,
 	TenantListingMemoryMount,
 	TenantListingUpsertRow,
 	TenantUsageLedgerRow,
 } from "./TenantStore.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
 
 const GLOBAL_DIRECTORY_KINDS = new Set(["workspace", "api_key", "mcp_event_subscription"])
 
@@ -112,23 +108,13 @@ const buildUsageSeries = (
 	}
 }
 
-const bindTenantStubs = Effect.gen(function* () {
-	const namespace = yield* TenantDO.from(Cloudflare.Worker.ref(TenantWorker))
-	const where = yield* Effect.orDie(placement)
-	const runtime = yield* Cloudflare.Worker
-	const stubs = placedStub(namespace, where)
-	const run = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A> =>
-		effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-	return { stubs, run }
-})
-
 /**
- * Direct SQLite Durable Object `ListingStore` backed by `TenantDO` (zero D1 on the request path).
+ * Direct SQLite Durable Object `ListingStore` backed by `TenantClient` (zero D1 on the request path).
  */
 export const TenantListingStore = Layer.effect(
 	ListingStore,
 	Effect.gen(function* () {
-		const { stubs, run } = yield* bindTenantStubs
+		const tenants = yield* TenantClient
 		return ListingStore.of({
 			record: (changes) =>
 				Effect.gen(function* () {
@@ -189,81 +175,93 @@ export const TenantListingStore = Layer.effect(
 					}
 					yield* Effect.forEach(
 						grouped.entries(),
-						([tenantId, batch]) => run(stubs(tenantId).recordListingRows(batch.rows, batch.mounts)),
+						([tenantId, batch]) =>
+							tenants.forTenant(tenantId).recordListingRows(batch.rows, batch.mounts),
 						{ discard: true },
 					)
 				}),
 			page: (filter, { after, take }) => {
 				const tenantId = filter.workspace_id ?? DEFAULT_WORKSPACE_ID
 				const cursor = after === undefined ? undefined : parseListingCursor(after)
-				return run(stubs(tenantId).pageListingRows(filter, cursor, take + 1)).pipe(
-					Effect.map((rows) => {
-						const entries = rows.slice(0, take)
-						const last = entries.at(-1)
-						return {
-							entries,
-							cursor: rows.length > take && last !== undefined ? listingCursor(last) : null,
-						}
-					}),
-				)
+				return tenants
+					.forTenant(tenantId)
+					.pageListingRows(filter, cursor, take + 1)
+					.pipe(
+						Effect.map((rows) => {
+							const entries = rows.slice(0, take)
+							const last = entries.at(-1)
+							return {
+								entries,
+								cursor: rows.length > take && last !== undefined ? listingCursor(last) : null,
+							}
+						}),
+					)
 			},
 			get: (kind, id, workspaceId) =>
-				run(stubs(workspaceId ?? DEFAULT_WORKSPACE_ID).getListingRow(kind, id, workspaceId)),
+				tenants.forTenant(workspaceId ?? DEFAULT_WORKSPACE_ID).getListingRow(kind, id, workspaceId),
 		})
 	}),
 )
 
 /**
- * Direct SQLite Durable Object `AuditStore` backed by `TenantDO` (zero D1 on the request path).
+ * Direct SQLite Durable Object `AuditStore` backed by `TenantClient` (zero D1 on the request path).
  */
 export const TenantAuditStore = Layer.effect(
 	AuditStore,
 	Effect.gen(function* () {
-		const { stubs, run } = yield* bindTenantStubs
+		const tenants = yield* TenantClient
 		return AuditStore.of({
-			insert: (row) => run(stubs(row.workspace_id).insertAuditChainRow(row)),
+			insert: (row) => tenants.forTenant(row.workspace_id).insertAuditChainRow(row),
 			list: (workspaceId, options) =>
-				run(stubs(workspaceId).listAuditChainRows(workspaceId, options)).pipe(
-					Effect.map((result) => ({
-						records: result.records.map(toStoredAuditRow),
-						next_page: result.next_page,
-					})),
-				),
+				tenants
+					.forTenant(workspaceId)
+					.listAuditChainRows(workspaceId, options)
+					.pipe(
+						Effect.map((result) => ({
+							records: result.records.map(toStoredAuditRow),
+							next_page: result.next_page,
+						})),
+					),
 			listChronological: (workspaceId, action) =>
-				run(stubs(workspaceId).listAuditChainRowsChronological(workspaceId, action)).pipe(
-					Effect.map((rows) => rows.map(toStoredAuditRow)),
-				),
+				tenants
+					.forTenant(workspaceId)
+					.listAuditChainRowsChronological(workspaceId, action)
+					.pipe(Effect.map((rows) => rows.map(toStoredAuditRow))),
 			deleteByWorkspace: (workspaceId) =>
-				run(stubs(workspaceId).deleteAuditChainRowsByWorkspace(workspaceId)),
+				tenants.forTenant(workspaceId).deleteAuditChainRowsByWorkspace(workspaceId),
 		})
 	}),
 )
 
 /**
- * Direct SQLite Durable Object `UsageStore` backed by `TenantDO` (zero D1 on the request path).
+ * Direct SQLite Durable Object `UsageStore` backed by `TenantClient` (zero D1 on the request path).
  */
 export const TenantUsageStore = Layer.effect(
 	UsageStore,
 	Effect.gen(function* () {
-		const { stubs, run } = yield* bindTenantStubs
+		const tenants = yield* TenantClient
 		return UsageStore.of({
-			record: (entry) => run(stubs(entry.workspace_id).recordUsageLedgerRow(entry)),
+			record: (entry) => tenants.forTenant(entry.workspace_id).recordUsageLedgerRow(entry),
 			list: (filter, options) =>
-				run(stubs(filter.workspace_id).listUsageLedgerRows(filter, options)).pipe(
-					Effect.map((result) => ({
-						totals: result.totals,
-						entries: result.entries.map(toUsageLedgerRow),
-						next_page: result.next_page,
-					})),
-				),
+				tenants
+					.forTenant(filter.workspace_id)
+					.listUsageLedgerRows(filter, options)
+					.pipe(
+						Effect.map((result) => ({
+							totals: result.totals,
+							entries: result.entries.map(toUsageLedgerRow),
+							next_page: result.next_page,
+						})),
+					),
 			series: (filter, granularity) =>
-				run(stubs(filter.workspace_id).listUsageLedgerRowsChronological(filter)).pipe(
-					Effect.map((rows) => buildUsageSeries(rows.map(toUsageLedgerRow), granularity)),
-				),
+				tenants
+					.forTenant(filter.workspace_id)
+					.listUsageLedgerRowsChronological(filter)
+					.pipe(Effect.map((rows) => buildUsageSeries(rows.map(toUsageLedgerRow), granularity))),
 			deleteBySession: (workspaceId, sessionId) =>
-				run(stubs(workspaceId).deleteUsageLedgerRowsBySession(workspaceId, sessionId)),
+				tenants.forTenant(workspaceId).deleteUsageLedgerRowsBySession(workspaceId, sessionId),
 			deleteByWorkspace: (workspaceId) =>
-				run(stubs(workspaceId).deleteUsageLedgerRowsByWorkspace(workspaceId)),
+				tenants.forTenant(workspaceId).deleteUsageLedgerRowsByWorkspace(workspaceId),
 		})
 	}),
 )

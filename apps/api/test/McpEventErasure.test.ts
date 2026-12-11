@@ -1,7 +1,6 @@
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import {
 	Automation,
@@ -12,10 +11,7 @@ import {
 	McpEventSubscription,
 	SessionInputsUnresolved,
 } from "@checkfu/domain/Automation"
-import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ErasureJob, ErasureJobId, OpenErasureJob } from "@checkfu/domain/Erasure"
-import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { makeListingStoreMemory } from "@checkfu/domain/Listing"
 import { Harness, OutputsUnsaved } from "@checkfu/domain/Session"
@@ -33,10 +29,7 @@ import {
 } from "@checkfu/domain/Vault"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { CreateWorkspace, Workspace } from "@checkfu/domain/Workspaces"
-import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ErasureJobId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
@@ -61,6 +54,8 @@ import {
 	McpEventProfiles,
 } from "../src/Incoming/McpEventProfile.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
 
@@ -226,13 +221,8 @@ it.live(
 			),
 		).pipe(Layer.provide(storage.layer))
 
-		const otherModels = Layer.mergeAll(
-			Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(listing.layer))),
-			Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(listing.layer))),
-			Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listing.layer))),
-			Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(listing.layer))),
-			ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(listing.layer))),
-		).pipe(Layer.provide(storage.layer))
+		const tenantClient = makeTenantClientMemory(() => now)
+		const otherModels = tenantClient.layer
 
 		const captureInternals = Layer.mergeAll(
 			Layer.effectDiscard(
@@ -279,8 +269,7 @@ it.live(
 		)
 
 		return Effect.gen(function* () {
-			const workspaces = yield* Workspace
-			const erasureJobs = yield* ErasureJob
+			const tenants = yield* TenantClient
 			const vaults = yield* Vault
 			const createCredential = yield* CreateCredentialDecision
 			const confirmStored = yield* ConfirmCredentialStoredDecision
@@ -306,13 +295,12 @@ it.live(
 					const credentialId = CredentialId.make(`vcrd_00000000000000000000000${suffix}`)
 					const automationId = AutomationId.make(`auto_00000000000000000000000${suffix}`)
 					const subscriptionId = `inb_mcp_erasure_${suffix}`
-					yield* workspaces.send(
-						new CreateWorkspace({
-							workspace_id: workspaceId,
-							name: `Workspace ${suffix}`,
-							description: "",
-						}),
-					)
+					yield* tenants.directory.createWorkspace({
+						id: workspaceId,
+						name: `Workspace ${suffix}`,
+						description: "",
+						metadata_json: "{}",
+					})
 					yield* vaults.send(
 						new CreateVault({
 							vault_id: vaultId,
@@ -410,16 +398,14 @@ it.live(
 
 			// Trigger full workspace erasure for wsA
 			const jobId = ErasureJobId.make("era_00000000000000000000000a")
-			yield* erasureJobs.send(
-				new OpenErasureJob({
-					erasure_job_id: jobId,
-					workspace_id: wsA,
-					scope_kind: "workspace",
-					target_session_id: "",
-				}),
-			)
-			const completed = yield* runErasure(jobId)
-			expect(completed.status).toBe("completed")
+			yield* tenants.forTenant(wsA).openErasureJob({
+				id: jobId,
+				workspace_id: wsA,
+				scope_kind: "workspace",
+				target_session_id: "",
+			})
+			const completed = yield* runErasure(wsA, jobId)
+			expect(completed?.status).toBe("completed")
 			yield* storage.control.drain
 
 			// 1. State is erased in both Vaults and Checkfu
@@ -525,6 +511,7 @@ it.live(
 			).toMatchObject({ status: 200 })
 			expect((yield* automations.get(b.automationId)).runs).toBe(2)
 		}).pipe(
+			Effect.ensuring(Effect.sync(() => tenantClient.close())),
 			Effect.provide([
 				vaultsModel,
 				checkfuModel,

@@ -1,10 +1,12 @@
-import { RecordWebhookOutcome, WebhookEndpoint } from "@checkfu/domain/Webhook"
 import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { makeMemoryObjectStorage } from "../MemoryObjectStorage.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { toWebhookEndpointState } from "./WebhookDeliverer.ts"
 import { WEBHOOK_DELIVERY_KEY_PREFIX, makeWebhookDeliveryEngine } from "./WebhookDeliveryEngine.ts"
 import type {
 	WebhookDeliveryEngine,
@@ -67,7 +69,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 
 	const drainEndpoint = (
 		webhookId: WebhookId,
-		webhooks: WebhookEndpoint["Service"],
+		tenants: TenantClientService,
 		mac: Mac.Mac["Service"],
 		masterKeyService: WebhookSigningMasterKey["Service"],
 	): Effect.Effect<number> =>
@@ -80,21 +82,17 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 			const sendAttempt = yield* WebhookAttemptSend
 			const result = yield* entry.engine
 				.drainDue({
-					readEndpoint: webhooks.get(webhookId),
+					readEndpoint: Effect.map(tenants.getWebhookById(webhookId), toWebhookEndpointState),
 					recordOutcome: (input) =>
-						Effect.andThen(
-							webhooks
-								.send(
-									new RecordWebhookOutcome({
-										webhook_id: webhookId,
-										definition_revision: input.definition_revision,
-										outcome: input.outcome,
-										observed_at: input.observed_at,
-									}),
-									{ commandId: `webhook-health:${input.outcome_id}` },
-								)
-								.pipe(Effect.catchTag("CommandIdReused", Effect.die)),
-							webhooks.get(webhookId),
+						Effect.map(
+							tenants.recordWebhookOutcomeById({
+								id: webhookId,
+								outcome_id: input.outcome_id,
+								definition_revision: input.definition_revision,
+								outcome: input.outcome,
+								observed_at: input.observed_at,
+							}),
+							toWebhookEndpointState,
 						),
 					mac,
 					masterKey: masterKeyService.key,
@@ -113,7 +111,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 	const enqueueImpl = (
 		webhookId: WebhookId,
 		input: EnqueueWebhookDeliveryInput,
-		webhooks: WebhookEndpoint["Service"],
+		tenants: TenantClientService,
 		mac: Mac.Mac["Service"],
 		masterKeyService: WebhookSigningMasterKey["Service"],
 	): Effect.Effect<WebhookDeliveryRecord, WebhookDeliveryStoreError> =>
@@ -122,7 +120,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 			const { engine, storage } = entryFor(webhookId)
 			const { record } = yield* storage.transaction(engine.enqueue(input, nowMillis))
 			if (autoDrain) {
-				yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
+				yield* drainEndpoint(webhookId, tenants, mac, masterKeyService)
 			}
 			const latest = engines.get(webhookId)?.engine
 			return latest === undefined
@@ -133,12 +131,12 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 	const layer = Layer.effect(
 		WebhookDeliveryStore,
 		Effect.gen(function* () {
-			const webhooks = yield* WebhookEndpoint
+			const tenants = yield* TenantClient
 			const mac = yield* Mac.Mac
 			const masterKeyService = yield* WebhookSigningMasterKey
 			return {
 				enqueue: (webhookId, input) =>
-					enqueueImpl(webhookId, input, webhooks, mac, masterKeyService),
+					enqueueImpl(webhookId, input, tenants, mac, masterKeyService),
 				listDeliveries: (webhookId, query) =>
 					Effect.gen(function* () {
 						const entry = engines.get(webhookId)
@@ -171,7 +169,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 							return null
 						}
 						if (autoDrain) {
-							yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
+							yield* drainEndpoint(webhookId, tenants, mac, masterKeyService)
 						}
 						const latest = engines.get(webhookId)?.engine
 						return latest === undefined
@@ -193,19 +191,19 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 		sentRequests,
 		drain: (webhookId: WebhookId) =>
 			Effect.gen(function* () {
-				const webhooks = yield* WebhookEndpoint
+				const tenants = yield* TenantClient
 				const mac = yield* Mac.Mac
 				const masterKeyService = yield* WebhookSigningMasterKey
-				return yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
+				return yield* drainEndpoint(webhookId, tenants, mac, masterKeyService)
 			}),
 		drainAll: () =>
 			Effect.gen(function* () {
-				const webhooks = yield* WebhookEndpoint
+				const tenants = yield* TenantClient
 				const mac = yield* Mac.Mac
 				const masterKeyService = yield* WebhookSigningMasterKey
 				let total = 0
 				for (const id of Array.from(engines.keys())) {
-					total += yield* drainEndpoint(WebhookId.make(id), webhooks, mac, masterKeyService)
+					total += yield* drainEndpoint(WebhookId.make(id), tenants, mac, masterKeyService)
 				}
 				return total
 			}),

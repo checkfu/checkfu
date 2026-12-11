@@ -1,30 +1,25 @@
-import { ListingStore } from "@checkfu/domain/Listing"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import * as Mac from "effect/crypto/Mac"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Layer from "effect/Layer"
+import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
+import type { TenantClient } from "../../src/Tenant/TenantClient.ts"
 import { makeWebhookDeliveryStoreMemory } from "../../src/Webhooks/WebhookDeliveryStoreMemory.ts"
 import type { MemoryWebhookDeliveryOptions } from "../../src/Webhooks/WebhookDeliveryStoreMemory.ts"
-import { WebhookListingQueryLive } from "../../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../../src/Webhooks/WebhookSigning.ts"
 
 export const makeWebhooksTestSupport = (
-	listingLayer: Layer.Layer<ListingStore> = ListingStore.memory,
+	tenantClientLayer?: Layer.Layer<TenantClient>,
 	options: MemoryWebhookDeliveryOptions = {},
 ) => {
-	const webhooksLayer = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(listingLayer)))
-	const listingQueryLayer = WebhookListingQueryLive.pipe(Layer.provide(webhooksLayer))
+	const ownTenantClient = tenantClientLayer === undefined ? makeTenantClientMemory() : undefined
+	const tenantsLayer = tenantClientLayer ?? ownTenantClient?.layer ?? makeTenantClientMemory().layer
+	const macLayer = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 	const deliveries = makeWebhookDeliveryStoreMemory(options)
 	const deliveriesLayer = deliveries.layer.pipe(
-		Layer.provide(webhooksLayer),
+		Layer.provide(tenantsLayer),
 		Layer.provide(WebhookSigningMasterKeyTest),
-		Layer.provide(Mac.layerWebCrypto),
+		Layer.provide(macLayer),
 	)
-	const layer = Layer.mergeAll(
-		webhooksLayer,
-		listingQueryLayer,
-		deliveriesLayer,
-		WebhookSigningMasterKeyTest,
-		Mac.layerWebCrypto,
-	)
-	return { layer, webhooksLayer, listingQueryLayer, deliveriesLayer, deliveries }
+	const layer = Layer.mergeAll(tenantsLayer, deliveriesLayer, WebhookSigningMasterKeyTest, macLayer)
+	return { layer, tenantsLayer, tenantClient: ownTenantClient, deliveriesLayer, deliveries }
 }

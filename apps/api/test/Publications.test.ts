@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
-import { Artifact, ArtifactId, ArtifactVersionView } from "@checkfu/domain/Artifact"
-import { SetSiteVisibility, SiteVisibility } from "@checkfu/domain/SiteAccess"
+import { Artifact, ArtifactVersionView } from "@checkfu/domain/Artifact"
 import * as Clock from "effect/Clock"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -19,7 +17,10 @@ import * as Struct from "effect/Struct"
 import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
 import { VisitorData } from "../src/ArtifactData/VisitorData.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
-import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
+import {
+	PublicationResolver,
+	PublicationVisibilityEnabled,
+} from "../src/Artifacts/ResolvePublication.ts"
 import { linkKey, parsePublicationAddress } from "../src/Content/ArtifactLink.ts"
 import {
 	TEST_CONTENT_ORIGIN,
@@ -83,9 +84,7 @@ type Api = (
 ) => Effect.Effect<Response>
 
 type Handler = Effect.Success<typeof makeApiHandler>
-type PublishingServices =
-	| Effect.Services<typeof makeApiHandler>
-	| Effect.Services<typeof SiteVisibility>
+type PublishingServices = Effect.Services<typeof makeApiHandler>
 
 const withPublishing = <A>(
 	run: (tools: {
@@ -312,9 +311,7 @@ describe("Publishing an artifact", () => {
 					)
 					expect(current.publication).toEqual(publication)
 				}).pipe(
-					Effect.updateContext((context: Context.Context<Effect.Services<typeof makeApiHandler>>) =>
-						Context.omit(SiteVisibility)(context),
-					),
+					Effect.provideService(PublicationVisibilityEnabled, false),
 					Effect.provideService(WorkspaceContext, { workspaceId: DEFAULT_WORKSPACE_ID }),
 				),
 			),
@@ -429,21 +426,11 @@ describe("Publishing an artifact", () => {
 			}),
 		))
 
-	it("keeps a previously stored private site until a reviewed publication explicitly opens it", () =>
-		withPublishing(({ api, open, provided }) =>
+	it("keeps a private site private across repinning until a reviewed publication explicitly opens it", () =>
+		withPublishing(({ api, open }) =>
 			Effect.gen(function* () {
 				const id = yield* createArtifact(api, "one")
-				const original = yield* publish(api, id)
-				const legacy = yield* provided(SiteVisibility)
-				yield* Effect.orDie(
-					legacy.send(
-						new SetSiteVisibility({
-							artifact_id: ArtifactId.make(id),
-							workspace_id: DEFAULT_WORKSPACE_ID,
-							visibility: "private",
-						}),
-					),
-				)
+				const original = yield* publish(api, id, { visibility: "private" })
 
 				expect((yield* open(original.url)).status).toBe(401)
 				const pinned = yield* publish(api, id, { version: 1 })

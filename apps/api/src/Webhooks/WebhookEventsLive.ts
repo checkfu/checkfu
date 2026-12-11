@@ -1,13 +1,7 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import type * as Query from "@alchemy.run/domain/Query"
-import { ListingStore } from "@checkfu/domain/Listing"
-import type { ListingEntry, ListingFilter } from "@checkfu/domain/Listing"
 import {
-	WebhookEndpoint,
 	WebhookEvents,
 	decodeWebhookEventTypes,
 	matchesWebhookSubscription,
-	WebhookSubscriptionHistory,
 } from "@checkfu/domain/Webhook"
 import type {
 	CustomWebhookEventPublication,
@@ -20,7 +14,6 @@ import {
 	WebhookId,
 } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
-import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -28,6 +21,8 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
@@ -68,14 +63,23 @@ export class WebhookFanoutContinuation extends Context.Service<
 	WebhookFanoutContinuationService
 >()("@checkfu/api/WebhookFanoutContinuation") {}
 
-export type ReadWebhookListingPage = (
-	filter: ListingFilter,
-	page: Query.PageRequest,
-) => Effect.Effect<Query.Page<ListingEntry>>
+export interface WebhookFanoutEntry {
+	readonly id: string
+	readonly created_at: number
+}
+
+export interface WebhookFanoutPage {
+	readonly entries: ReadonlyArray<WebhookFanoutEntry>
+	readonly cursor: string | null
+}
+
+export type ReadWebhookFanoutPage = (
+	workspaceId: WorkspaceId,
+	page: { readonly take: number; readonly after: string | undefined },
+) => Effect.Effect<WebhookFanoutPage>
 
 export interface FanoutWebhookPageDeps {
-	readonly webhooks: WebhookEndpoint["Service"]
-	readonly subscriptions: WebhookSubscriptionHistory["Service"]
+	readonly tenants: TenantClientService
 	readonly deliveries: WebhookDeliveryStore["Service"]
 	readonly digest: Digest.Digest["Service"]
 }
@@ -85,19 +89,23 @@ export interface FanoutWebhookPageResult {
 	readonly reachedEventTimeBound: boolean
 }
 
-export const WEBHOOK_FANOUT_LISTING_FILTER: ListingFilter = {
-	kind: "webhook",
-	include_archived: false,
-	agent_id: null,
-	order: "asc",
-}
-
-export const webhookFanoutListingFilter = (
-	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-): ListingFilter => ({
-	...WEBHOOK_FANOUT_LISTING_FILTER,
-	workspace_id: workspaceId,
-})
+export const readTenantWebhookPage = (
+	tenants: TenantClientService,
+	workspaceId: WorkspaceId,
+	page: { readonly take: number; readonly after: string | undefined },
+): Effect.Effect<WebhookFanoutPage> =>
+	Effect.map(
+		tenants.forTenant(workspaceId).listWebhookEndpoints({
+			workspace_id: workspaceId,
+			order: "asc",
+			limit: page.take,
+			...(page.after === undefined ? {} : { cursor: page.after }),
+		}),
+		(res) => ({
+			entries: res.data.map((wh) => ({ id: wh.id, created_at: wh.created_at })),
+			cursor: res.next_cursor,
+		}),
+	)
 
 export const enqueueWebhookSubscriber = (
 	event: AnyWebhookEventPublication,
@@ -106,9 +114,11 @@ export const enqueueWebhookSubscriber = (
 	deps: FanoutWebhookPageDeps,
 ): Effect.Effect<void, WebhookDeliveryStoreError> =>
 	Effect.gen(function* () {
-		const endpoint = yield* deps.webhooks.get(webhookId)
 		const eventWorkspace = event.workspace_id ?? DEFAULT_WORKSPACE_ID
+		const tenant = deps.tenants.forTenant(eventWorkspace)
+		const endpoint = yield* tenant.getWebhookEndpoint(webhookId)
 		if (
+			endpoint === null ||
 			endpoint.status !== "active" ||
 			endpoint.workspace_id !== eventWorkspace ||
 			endpoint.created_at > event.occurred_at ||
@@ -116,30 +126,11 @@ export const enqueueWebhookSubscriber = (
 		) {
 			return
 		}
-		const ref = WebhookEndpoint.ref(webhookId)
-		const latest = yield* deps.subscriptions
-			.snapshot(ref)
-			.pipe(Effect.mapError((cause) => new WebhookDeliveryStoreError({ cause })))
-		if (
-			latest.state === null ||
-			latest.state.definition_revision !== endpoint.definition_revision ||
-			!latest.state.active
-		) {
-			return yield* new WebhookDeliveryStoreError({
-				cause: "Subscription history is behind the endpoint.",
-			})
-		}
-		const {
-			entries: [subscription],
-		} = yield* deps.subscriptions.list(ref, {
-			where: { occurred_at: { lte: event.occurred_at } },
-			order: "desc",
-			take: 1,
-		})
-		if (subscription === undefined || !subscription.event.active) {
+		const subscription = yield* tenant.getWebhookSubscriptionAt(webhookId, event.occurred_at)
+		if (subscription === null || !subscription.active) {
 			return
 		}
-		const subscribed = decodeWebhookEventTypes(subscription.event.event_types)
+		const subscribed = decodeWebhookEventTypes(subscription.event_types)
 		if (
 			!matchesWebhookSubscription(subscribed, event.event_type) ||
 			!matchesWebhookSubscription(endpoint.event_types, event.event_type)
@@ -158,7 +149,7 @@ export const enqueueWebhookSubscriber = (
 
 export const fanoutWebhookPage = (
 	event: AnyWebhookEventPublication,
-	entries: ReadonlyArray<ListingEntry>,
+	entries: ReadonlyArray<WebhookFanoutEntry>,
 	deps: FanoutWebhookPageDeps,
 ): Effect.Effect<FanoutWebhookPageResult> => {
 	if (entries.length === 0) {
@@ -202,30 +193,29 @@ export const fanoutWebhookPage = (
 }
 
 export const makeInlineWebhookFanoutContinuation = (
-	readPage: ReadWebhookListingPage,
+	readPage?: ReadWebhookFanoutPage,
 	pageSize: number = WEBHOOK_FANOUT_PAGE_SIZE,
 ) =>
 	Layer.effect(
 		WebhookFanoutContinuation,
 		Effect.gen(function* () {
-			const webhooks = yield* WebhookEndpoint
-			const subscriptions = yield* WebhookSubscriptionHistory
+			const tenants = yield* TenantClient
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
-			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { tenants, deliveries, digest }
+			const pageReader: ReadWebhookFanoutPage =
+				readPage ?? ((wsId, page) => readTenantWebhookPage(tenants, wsId, page))
 			return {
 				continueFanout: (event, work) =>
 					Effect.gen(function* () {
 						const failed = new Set<WebhookId>(work.retryWebhookIds)
 						let after: string | null = work.afterCursor
+						const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
 						while (after !== null) {
-							const page: Query.Page<ListingEntry> = yield* readPage(
-								webhookFanoutListingFilter(event.workspace_id),
-								{
-									take: pageSize,
-									after,
-								},
-							)
+							const page = yield* pageReader(workspaceId, {
+								take: pageSize,
+								after,
+							})
 							const result = yield* fanoutWebhookPage(event, page.entries, deps)
 							for (const id of result.failedWebhookIds) {
 								failed.add(id)
@@ -258,26 +248,28 @@ export const makeInlineWebhookFanoutContinuation = (
 	)
 
 export const makeWebhookEventsLive = (
-	readPage: ReadWebhookListingPage,
+	readPage?: ReadWebhookFanoutPage,
 	options?: { readonly pageSize?: number },
 ) => {
 	const pageSize = options?.pageSize ?? WEBHOOK_FANOUT_PAGE_SIZE
 	return Layer.effect(
 		WebhookEvents,
 		Effect.gen(function* () {
-			const webhooks = yield* WebhookEndpoint
-			const subscriptions = yield* WebhookSubscriptionHistory
+			const tenants = yield* TenantClient
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const continuation = yield* WebhookFanoutContinuation
 			const dispatchGuard = yield* WebhookDispatchGuard
-			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { tenants, deliveries, digest }
+			const pageReader: ReadWebhookFanoutPage =
+				readPage ?? ((wsId, page) => readTenantWebhookPage(tenants, wsId, page))
 			const publishAny = (event: AnyWebhookEventPublication) =>
 				Effect.gen(function* () {
-					if (!(yield* dispatchGuard(event.workspace_id ?? DEFAULT_WORKSPACE_ID))) {
+					const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
+					if (!(yield* dispatchGuard(workspaceId))) {
 						return
 					}
-					const firstPage = yield* readPage(webhookFanoutListingFilter(event.workspace_id), {
+					const firstPage = yield* pageReader(workspaceId, {
 						take: pageSize,
 						after: undefined,
 					})
@@ -301,12 +293,4 @@ export const makeWebhookEventsLive = (
 	)
 }
 
-export const WebhookEventsLive = Layer.unwrap(
-	Effect.gen(function* () {
-		const listing = yield* ListingStore
-		const runtime = yield* Cloudflare.Worker
-		return makeWebhookEventsLive((filter, page) =>
-			listing.page(filter, page).pipe(Effect.provideService(RuntimeContext, runtime)),
-		)
-	}),
-)
+export const WebhookEventsLive = makeWebhookEventsLive()

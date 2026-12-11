@@ -1,5 +1,4 @@
 import { Agent, AgentId, ArchiveAgent } from "@checkfu/domain/Agent"
-import { ApiKey, ApiKeyId, ArchiveApiKey } from "@checkfu/domain/ApiKeys"
 import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
 import {
 	ArchiveAutomation,
@@ -13,15 +12,7 @@ import {
 	RedactMcpEventSubscription,
 	makeCloseAndArchiveSessionAutomations,
 } from "@checkfu/domain/Automation"
-import { BudgetId, ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import {
-	AdvanceErasureStage,
-	CompleteErasureJob,
-	ErasureJob,
-	MarkErasureBlocked,
-} from "@checkfu/domain/Erasure"
-import type { ErasureJobId } from "@checkfu/domain/Erasure"
 import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { DELETED, ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange, ListingKind } from "@checkfu/domain/Listing"
@@ -35,18 +26,9 @@ import {
 	SessionView,
 } from "@checkfu/domain/Session"
 import { DeleteVault, Vault, VaultId } from "@checkfu/domain/Vault"
-import {
-	DeleteWebhookEndpoint,
-	WebhookEndpoint,
-	WebhookEvents,
-	WebhookId,
-} from "@checkfu/domain/Webhook"
-import {
-	BeginWorkspaceErasure,
-	CompleteWorkspaceErasure,
-	Workspace,
-} from "@checkfu/domain/Workspaces"
-import { SessionId as SdkSessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { SessionId as SdkSessionId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Data from "effect/Data"
@@ -55,6 +37,7 @@ import * as Option from "effect/Option"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
 import { makeAutomationStorageErasure } from "./AutomationStorage.ts"
 
@@ -106,8 +89,7 @@ const truncateReason = (error: unknown): string => {
 }
 
 export const makeErasureExecutor = Effect.gen(function* () {
-	const jobs = yield* ErasureJob
-	const workspaces = yield* Workspace
+	const tenants = yield* TenantClient
 	const sessions = yield* Session
 	const sessionViews = yield* SessionView
 	const harness = yield* Harness
@@ -122,9 +104,6 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const files = yield* File
 	const memoryStores = yield* MemoryStore
 	const vaults = yield* Vault
-	const webhooks = yield* WebhookEndpoint
-	const budgets = yield* WorkspaceBudget
-	const apiKeys = yield* ApiKey
 	const listing = yield* ListingStore
 	const artifactStore = yield* ArtifactStore
 	const fileStore = yield* FileStore
@@ -199,42 +178,38 @@ export const makeErasureExecutor = Effect.gen(function* () {
 			}
 		})
 
-	return (erasureJobId: ErasureJobId) =>
+	return (workspaceId: WorkspaceId, erasureJobId: string) =>
 		Effect.gen(function* () {
-			const initial = yield* jobs.get(erasureJobId)
-			if (initial.status === "" || initial.status === "completed") {
+			const tenant = tenants.forTenant(workspaceId)
+			const initial = yield* tenant.getErasureJob(erasureJobId)
+			if (initial === null || initial.status === "completed") {
 				return initial
 			}
-			const workspaceId = WorkspaceId.make(initial.workspace_id)
 			let objectsPurged = initial.objects_purged
 			let storagePurged = initial.storage_purged
 			let indexPurged = initial.index_purged
 
 			const run = Effect.gen(function* () {
-				yield* jobs.send(
-					new AdvanceErasureStage({
-						erasure_job_id: erasureJobId,
-						stage: "fencing",
-						objects_purged: objectsPurged,
-						storage_purged: storagePurged,
-						index_purged: indexPurged,
-					}),
-				)
+				yield* tenant.advanceErasureJobStage({
+					id: erasureJobId,
+					stage: "fencing",
+					objects_purged: objectsPurged,
+					storage_purged: storagePurged,
+					index_purged: indexPurged,
+				})
 
 				if (initial.scope_kind === "session") {
 					const sessionId = SessionId.make(initial.target_session_id)
 					const fencedSession = yield* fenceSession(sessionId)
 					objectsPurged += 1
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_objects",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_objects",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					const sessionFileIds = yield* listAllIds(listing, "file", workspaceId, {
 						sessionId: initial.target_session_id,
@@ -244,15 +219,13 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						objectsPurged += 1
 					}
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_storage",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_storage",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					if (fencedSession !== null) {
 						yield* purgeSessionRuntime(fencedSession, `session-erasure/${erasureJobId}`)
@@ -263,15 +236,13 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						storagePurged += 1
 					}
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_index",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_index",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					const deletedUsage = yield* usageStore.deleteBySession(
 						workspaceId,
@@ -291,25 +262,18 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					])
 					indexPurged += 1
 				} else {
-					const wsState = yield* workspaces.get(workspaceId)
-					if (wsState.status !== "erasing" && wsState.status !== "erased") {
-						yield* workspaces.send(
-							new BeginWorkspaceErasure({
-								workspace_id: workspaceId,
-								allow_default: false,
-							}),
-						)
+					const wsState = yield* tenants.directory.getWorkspace(workspaceId)
+					if (wsState !== null && wsState.status !== "erasing" && wsState.status !== "erased") {
+						yield* tenants.directory.beginWorkspaceErasure(workspaceId, false)
 					}
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_objects",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_objects",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					const sessionIds = yield* listAllIds(listing, "session", workspaceId)
 					const agentIds = yield* listAllIds(listing, "agent", workspaceId)
@@ -325,10 +289,23 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					const fileIds = yield* listAllIds(listing, "file", workspaceId)
 					const memoryStoreIds = yield* listAllIds(listing, "memory_store", workspaceId)
 					const vaultIds = yield* listAllIds(listing, "vault", workspaceId)
-					const webhookIds = yield* listAllIds(listing, "webhook", workspaceId)
-					const budgetIds = yield* listAllIds(listing, "budget", workspaceId)
-					const apiKeyIds = yield* listAllIds(listing, "api_key", workspaceId, {
-						agentId: workspaceId,
+
+					const webhookPage = yield* tenant.listWebhookEndpoints({
+						workspace_id: workspaceId,
+						order: "asc",
+						limit: 200,
+					})
+					const budgetPage = yield* tenant.listWorkspaceBudgets({
+						workspace_id: workspaceId,
+						include_archived: true,
+						order: "asc",
+						limit: 200,
+					})
+					const apiKeyPage = yield* tenants.directory.listNamedApiKeys({
+						workspace_id: workspaceId,
+						include_archived: true,
+						order: "asc",
+						limit: 200,
 					})
 
 					const fencedSessions: Array<{
@@ -394,34 +371,26 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						yield* vaults.send(new DeleteVault({ vault_id: VaultId.make(id) })).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const id of webhookIds) {
-						yield* webhooks
-							.send(new DeleteWebhookEndpoint({ webhook_id: WebhookId.make(id) }))
-							.pipe(Effect.ignore)
+					for (const wh of webhookPage.data) {
+						yield* tenant.deleteWebhookEndpoint(wh.id, workspaceId).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const id of budgetIds) {
-						yield* budgets
-							.send(new ArchiveBudget({ budget_id: BudgetId.make(id), workspace_id: workspaceId }))
-							.pipe(Effect.ignore)
+					for (const budget of budgetPage.data) {
+						yield* tenant.archiveWorkspaceBudget(budget.id, workspaceId).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const id of apiKeyIds) {
-						yield* apiKeys
-							.send(new ArchiveApiKey({ api_key_id: ApiKeyId.make(id) }))
-							.pipe(Effect.ignore)
+					for (const key of apiKeyPage.data) {
+						yield* tenants.directory.archiveNamedApiKey(key.id).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_storage",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_storage",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					for (const fenced of fencedSessions) {
 						yield* purgeSessionRuntime(fenced, `workspace-erasure/${erasureJobId}`)
@@ -460,15 +429,13 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						storagePurged += 1
 					}
 
-					yield* jobs.send(
-						new AdvanceErasureStage({
-							erasure_job_id: erasureJobId,
-							stage: "purging_index",
-							objects_purged: objectsPurged,
-							storage_purged: storagePurged,
-							index_purged: indexPurged,
-						}),
-					)
+					yield* tenant.advanceErasureJobStage({
+						id: erasureJobId,
+						stage: "purging_index",
+						objects_purged: objectsPurged,
+						storage_purged: storagePurged,
+						index_purged: indexPurged,
+					})
 
 					const deletedUsage = yield* usageStore.deleteByWorkspace(workspaceId)
 					indexPurged += deletedUsage
@@ -528,19 +495,15 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						indexPurged += listingPurges.length
 					}
 
-					yield* workspaces
-						.send(new CompleteWorkspaceErasure({ workspace_id: workspaceId }))
-						.pipe(Effect.ignore)
+					yield* tenants.directory.completeWorkspaceErasure(workspaceId).pipe(Effect.ignore)
 				}
 
-				yield* jobs.send(
-					new CompleteErasureJob({
-						erasure_job_id: erasureJobId,
-						objects_purged: objectsPurged,
-						storage_purged: storagePurged,
-						index_purged: indexPurged,
-					}),
-				)
+				yield* tenant.completeErasureJob({
+					id: erasureJobId,
+					objects_purged: objectsPurged,
+					storage_purged: storagePurged,
+					index_purged: indexPurged,
+				})
 				yield* appendWorkspaceAudit({
 					workspace_id: workspaceId,
 					action: "erasure_job.completed",
@@ -579,14 +542,12 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						return Effect.interrupt
 					}
 					const reason = truncateReason(Cause.squash(cause))
-					return jobs
-						.send(new MarkErasureBlocked({ erasure_job_id: erasureJobId, reason }))
-						.pipe(Effect.ignore)
+					return tenant.markErasureJobBlocked({ id: erasureJobId, reason }).pipe(Effect.ignore)
 				}),
 			)
-			return yield* jobs.get(erasureJobId)
+			return yield* tenant.getErasureJob(erasureJobId)
 		})
 })
 
-export const executeErasureJob = (erasureJobId: ErasureJobId) =>
-	Effect.flatMap(makeErasureExecutor, (run) => run(erasureJobId))
+export const executeErasureJob = (workspaceId: WorkspaceId, erasureJobId: string) =>
+	Effect.flatMap(makeErasureExecutor, (run) => run(workspaceId, erasureJobId))

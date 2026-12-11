@@ -3,45 +3,32 @@ import {
 	encodeResourceMetadata,
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
-import {
-	ArchiveWorkspace,
-	BeginWorkspaceErasure,
-	CompleteWorkspaceErasure,
-	Workspace,
-	CreateWorkspace,
-	RestoreWorkspace,
-	UpdateWorkspace,
-	DEFAULT_WORKSPACE_NAME,
-} from "@checkfu/domain/Workspaces"
-import type { WorkspaceState } from "@checkfu/domain/Workspaces"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { Workspace as WorkspaceResource } from "@checkfu/sdk/Schemas"
-import * as Cause from "effect/Cause"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, idempotentCommandId, randomId, reject, sha256Json } from "./HttpHelpers.ts"
-import { WorkspaceListingQuery, byResourceName, hydrateListingPage } from "./Listing.ts"
+import { handled, randomId, reject, reusedKey, sha256Json } from "./HttpHelpers.ts"
+import { byResourceName } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 
-const workspaceResource = (id: WorkspaceId, state: WorkspaceState): WorkspaceResource => ({
-	id,
+const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
+	id: WorkspaceId.make(ws.id),
 	type: "workspace",
-	name: state.name,
-	description: state.description === "" ? null : state.description,
-	status:
-		state.status === "archived" || state.status === "erasing" || state.status === "erased"
-			? state.status
-			: "active",
-	is_default: state.is_default,
-	...resourceMetadataFields(state.metadata),
-	created_at: DateTime.makeUnsafe(state.created_at),
-	updated_at: DateTime.makeUnsafe(state.updated_at),
-	archived_at: state.status === "archived" ? DateTime.makeUnsafe(state.archived_at) : null,
+	name: ws.name,
+	description: ws.description === "" ? null : ws.description,
+	status: ws.status,
+	is_default: ws.is_default,
+	...resourceMetadataFields(ws.metadata_json),
+	created_at: DateTime.makeUnsafe(ws.created_at),
+	updated_at: DateTime.makeUnsafe(ws.updated_at),
+	archived_at: ws.status === "archived" ? DateTime.makeUnsafe(ws.archived_at) : null,
 })
 
 const keyedWorkspaceId = (digest: Digest.Digest["Service"], idempotencyKey: string) =>
@@ -49,65 +36,39 @@ const keyedWorkspaceId = (digest: Digest.Digest["Service"], idempotencyKey: stri
 		WorkspaceId.make(`ws_${hex.slice(0, 24)}`),
 	)
 
-const reusedKey = reject(409, "Idempotency-Key was already used with a different request.")
+const rejectWorkspaceMutation = (id: WorkspaceId, error: TenantWorkspaceMutationError) => {
+	switch (error) {
+		case "not_found":
+			return reject(404, `Workspace ${id} not found.`)
+		case "erasing":
+			return reject(409, `Workspace ${id} is being erased.`)
+		case "archived":
+			return reject(409, `Workspace ${id} is archived and cannot be modified.`)
+		case "default_protected":
+			return reject(409, "The default workspace cannot be archived or deleted.")
+	}
+}
 
 export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (handlers) =>
 	Effect.gen(function* () {
-		const workspaces = yield* Workspace
-		const workspaceListing = yield* WorkspaceListingQuery
+		const tenants = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-
-		const waitForListing = (
-			receipt: Parameters<typeof workspaceListing.waitFor>[0],
-			id: WorkspaceId,
-		) =>
-			workspaceListing.waitFor(receipt).pipe(
-				Effect.catchTag("WorkspaceListingTimeout", () => Effect.void),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("Workspace listing wait failed after mutation committed", {
-								workspace_id: id,
-								cause: Cause.pretty(cause),
-							}),
-				),
-			)
-
-		const ensureDefaultWorkspace = Effect.gen(function* () {
-			const existing = yield* workspaces.get(DEFAULT_WORKSPACE_ID)
-			if (existing.status !== "") {
-				return existing
-			}
-			const receipt = yield* workspaces
-				.send(
-					new CreateWorkspace({
-						workspace_id: DEFAULT_WORKSPACE_ID,
-						name: DEFAULT_WORKSPACE_NAME,
-						description: "",
-						metadata: EMPTY_RESOURCE_METADATA,
-					}),
-					{ commandId: `bootstrap-default-workspace:${DEFAULT_WORKSPACE_ID}` },
-				)
-				.pipe(Effect.catchTag("WorkspaceAlreadyExists", () => Effect.undefined))
-			if (receipt !== undefined) {
-				yield* waitForListing(receipt, DEFAULT_WORKSPACE_ID)
-			}
-			return yield* workspaces.get(DEFAULT_WORKSPACE_ID)
-		})
+		const directory = tenants.directory
 
 		const requireLive = (id: WorkspaceId) =>
 			Effect.gen(function* () {
 				const state =
-					id === DEFAULT_WORKSPACE_ID ? yield* ensureDefaultWorkspace : yield* workspaces.get(id)
-				if (state.status === "" || state.status === "erased") {
+					id === DEFAULT_WORKSPACE_ID
+						? yield* directory.ensureDefaultWorkspace()
+						: yield* directory.getWorkspace(id)
+				if (state === null || state.status === "erased") {
 					return yield* reject(404, `Workspace ${id} not found.`)
 				}
 				return state
 			})
 
-		const retrieve = (id: WorkspaceId) =>
-			Effect.map(requireLive(id), (state) => workspaceResource(id, state))
+		const retrieve = (id: WorkspaceId) => Effect.map(requireLive(id), workspaceResource)
 
 		return handlers
 			.handle("create", ({ headers, payload }) =>
@@ -127,75 +88,63 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							idempotencyKey === undefined
 								? WorkspaceId.make(yield* randomId(random, "ws"))
 								: yield* keyedWorkspaceId(digest, idempotencyKey)
-						const commandId =
+						const keyHash =
 							idempotencyKey === undefined
-								? `create-workspace:${workspaceId}`
-								: yield* idempotentCommandId(digest, "create-workspace", [
-										"create",
-										"workspace",
-										workspaceId,
-										idempotencyKey,
-										yield* sha256Json(digest, {
-											operation: "create",
-											name,
-											description,
-											metadata,
-										}),
-									])
+								? undefined
+								: yield* sha256Json(digest, ["workspace-create-key", idempotencyKey])
+						const fingerprint =
+							idempotencyKey === undefined
+								? undefined
+								: yield* sha256Json(digest, {
+										operation: "create",
+										name,
+										description,
+										metadata,
+									})
 
-						const receipt = yield* workspaces
-							.send(
-								new CreateWorkspace({
-									workspace_id: workspaceId,
-									name,
-									description,
-									metadata,
-								}),
-								{ commandId },
-							)
-							.pipe(Effect.catchTag("WorkspaceAlreadyExists", () => reusedKey))
-
-						const state = yield* requireLive(workspaceId)
-						yield* waitForListing(receipt, workspaceId)
-						yield* appendWorkspaceAudit({
-							workspace_id: workspaceId,
-							action: "workspace.created",
-							resource_id: workspaceId,
-							detail: { name },
+						const result = yield* directory.createWorkspace({
+							id: workspaceId,
+							name,
+							description,
+							metadata_json: metadata,
+							...(keyHash === undefined ? {} : { idempotency_key_hash: keyHash }),
+							...(fingerprint === undefined ? {} : { fingerprint }),
 						})
-						return workspaceResource(workspaceId, state)
+						if (!result.ok) {
+							return yield* reusedKey
+						}
+						if (result.workspace.status === "erased") {
+							return yield* reject(404, `Workspace ${workspaceId} not found.`)
+						}
+						if (result.created) {
+							yield* appendWorkspaceAudit({
+								workspace_id: WorkspaceId.make(result.workspace.id),
+								action: "workspace.created",
+								resource_id: result.workspace.id,
+								detail: { name },
+							})
+						}
+						return workspaceResource(result.workspace)
 					}),
 				),
 			)
 			.handle("list", ({ query }) =>
 				handled(
 					Effect.gen(function* () {
-						yield* ensureDefaultWorkspace
 						const filter = byResourceName(query)
-						const order = filter.order ?? "desc"
-						const includeArchived = filter.include_archived ?? false
-						const page = yield* workspaceListing
-							.page(
-								{
-									order,
-									include_archived: includeArchived,
-									...(filter.name_contains === undefined
-										? {}
-										: { name_contains: filter.name_contains }),
-								},
-								{
-									take: filter.limit ?? 50,
-									...(filter.page === undefined ? {} : { after: filter.page }),
-								},
-							)
-							.pipe(
-								Effect.catchTag("WorkspaceListingTimeout", () =>
-									reject(503, "Workspace listing is catching up; retry shortly."),
-								),
-							)
-						return yield* hydrateListingPage(page, { include_archived: includeArchived }, (id) =>
-							retrieve(WorkspaceId.make(id)),
-						)
+						const page = yield* directory.listWorkspaces({
+							order: filter.order ?? "desc",
+							include_archived: filter.include_archived ?? false,
+							limit: filter.limit ?? 50,
+							...(filter.name_contains === undefined
+								? {}
+								: { name_contains: filter.name_contains }),
+							...(filter.page === undefined ? {} : { cursor: filter.page }),
+						})
+						return {
+							data: page.data.map(workspaceResource),
+							next_page: page.next_cursor,
+						}
 					}),
 				),
 			)
@@ -217,42 +166,40 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						const nextMetadata =
 							payload.metadata === undefined
 								? null
-								: yield* applyMetadataPatch(state.metadata, payload.metadata)
+								: yield* applyMetadataPatch(state.metadata_json, payload.metadata)
 
-						const receipt = yield* workspaces.send(
-							new UpdateWorkspace({
-								workspace_id: params.workspace_id,
-								name: nextName,
-								description: nextDescription,
-								metadata: nextMetadata,
-							}),
-						)
-						yield* waitForListing(receipt, params.workspace_id)
-						return yield* retrieve(params.workspace_id)
+						const updated = yield* directory.updateWorkspace({
+							id: params.workspace_id,
+							name: nextName,
+							description: nextDescription,
+							metadata_json: nextMetadata,
+						})
+						if (!updated.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)
+						}
+						return workspaceResource(updated.workspace)
 					}),
 				),
 			)
 			.handle("archive", ({ params }) =>
 				handled(
 					Effect.gen(function* () {
-						yield* requireLive(params.workspace_id)
-						const receipt = yield* workspaces.send(
-							new ArchiveWorkspace({ workspace_id: params.workspace_id }),
-						)
-						yield* waitForListing(receipt, params.workspace_id)
-						return yield* retrieve(params.workspace_id)
+						const result = yield* directory.archiveWorkspace(params.workspace_id)
+						if (!result.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
+						}
+						return workspaceResource(result.workspace)
 					}),
 				),
 			)
 			.handle("restore", ({ params }) =>
 				handled(
 					Effect.gen(function* () {
-						yield* requireLive(params.workspace_id)
-						const receipt = yield* workspaces.send(
-							new RestoreWorkspace({ workspace_id: params.workspace_id }),
-						)
-						yield* waitForListing(receipt, params.workspace_id)
-						return yield* retrieve(params.workspace_id)
+						const result = yield* directory.restoreWorkspace(params.workspace_id)
+						if (!result.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, result.error)
+						}
+						return workspaceResource(result.workspace)
 					}),
 				),
 			)
@@ -261,24 +208,22 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					Effect.gen(function* () {
 						const existing =
 							params.workspace_id === DEFAULT_WORKSPACE_ID
-								? yield* ensureDefaultWorkspace
-								: yield* workspaces.get(params.workspace_id)
-						if (existing.status === "" || existing.status === "erased") {
+								? yield* directory.ensureDefaultWorkspace()
+								: yield* directory.getWorkspace(params.workspace_id)
+						if (existing === null || existing.status === "erased") {
 							return {
 								id: params.workspace_id,
 								type: "workspace_deleted" as const,
 							}
 						}
-						yield* workspaces.send(
-							new BeginWorkspaceErasure({
-								workspace_id: params.workspace_id,
-								allow_default: false,
-							}),
-						)
-						const receipt = yield* workspaces.send(
-							new CompleteWorkspaceErasure({ workspace_id: params.workspace_id }),
-						)
-						yield* waitForListing(receipt, params.workspace_id)
+						const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
+						if (!begun.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
+						}
+						const completed = yield* directory.completeWorkspaceErasure(params.workspace_id)
+						if (!completed.ok) {
+							return yield* rejectWorkspaceMutation(params.workspace_id, completed.error)
+						}
 						return {
 							id: params.workspace_id,
 							type: "workspace_deleted" as const,

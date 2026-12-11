@@ -22,10 +22,6 @@ import {
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Audit, AuditHandlersLive } from "@checkfu/domain/Audit.model"
-import { Budgets, BudgetsHandlersLive } from "@checkfu/domain/Budgets.model"
-import { Erasure, ErasureHandlersLive } from "@checkfu/domain/Erasure.model"
-import { SiteAccess, SiteAccessHandlersLive } from "@checkfu/domain/SiteAccess.model"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -40,9 +36,6 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
-import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
-import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
 import { MetricsLive } from "./Metrics.ts"
 import {
@@ -89,6 +82,7 @@ import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { ArtifactVersionResolver } from "./Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
 import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
+import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
@@ -96,14 +90,7 @@ import {
 } from "./Tenant/TenantDataStores.ts"
 import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
-import {
-	ApiKeyListingQueryLive,
-	BudgetListingQueryLive,
-	ErasureJobListingQueryLive,
-	WebhookListingQueryLive,
-	WorkspaceListingQueryLive,
-	vaultListingQueriesFrom,
-} from "./Http/Listing.ts"
+import { vaultListingQueriesFrom } from "./Http/Listing.ts"
 import {
 	UsageStore,
 	enforceRunawaySpendAbort,
@@ -149,47 +136,9 @@ const ProviderCredentialRegistryLive = Layer.effect(
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
 )
 
-const ListingLive = TenantListingStore
-const UsageStoreLive = TenantUsageStore
-const AuditStoreLive = TenantAuditStore
-
-const WorkspacesLive = Workspaces.layer(WorkspacesHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const WorkspaceListingLive = WorkspaceListingQueryLive.pipe(Layer.provide(WorkspacesLive))
-
-const ApiKeysLive = ApiKeys.layer(ApiKeysHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ApiKeyListingLive = ApiKeyListingQueryLive.pipe(Layer.provide(ApiKeysLive))
-
-const SiteAccessLive = SiteAccess.layer(SiteAccessHandlersLive, {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const BudgetsModelLive = Budgets.layer(BudgetsHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const BudgetListingLive = BudgetListingQueryLive.pipe(Layer.provide(BudgetsModelLive))
-
-const AuditModelLive = Audit.layer(AuditHandlersLive, {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ErasureModelLive = Erasure.layer(ErasureHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const ErasureJobListingLive = ErasureJobListingQueryLive.pipe(Layer.provide(ErasureModelLive))
-
-const WebhooksLive = Webhooks.layer(WebhooksHandlersLive.pipe(Layer.provide(ListingLive)), {
-	legacyData: false,
-}).pipe(Layer.provide(PlacedDurableObjects))
-
-const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLive))
+const ListingLive = TenantListingStore.pipe(Layer.provide(TenantClientLive))
+const UsageStoreLive = TenantUsageStore.pipe(Layer.provide(TenantClientLive))
+const AuditStoreLive = TenantAuditStore.pipe(Layer.provide(TenantClientLive))
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
@@ -200,23 +149,21 @@ const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 		),
 	),
 ).pipe(
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),
 	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
-	Layer.provide(ListingLive),
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(Digest.layerWebCrypto),
 	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
-	Layer.provide(ListingLive),
-	Layer.provide(WebhooksLive),
+	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(WebhookFanoutRuntimeLive),
 	Layer.provide(Digest.layerWebCrypto),
@@ -302,21 +249,10 @@ const HarnessLive = SessionHarnessLive.pipe(
 )
 
 export const ApiWorkerLive = Layer.mergeAll(
+	TenantClientLive,
 	ListingLive,
 	UsageStoreLive,
 	AuditStoreLive,
-	WorkspacesLive,
-	WorkspaceListingLive,
-	ApiKeysLive,
-	ApiKeyListingLive,
-	SiteAccessLive,
-	BudgetsModelLive,
-	BudgetListingLive,
-	AuditModelLive,
-	ErasureModelLive,
-	ErasureJobListingLive,
-	WebhooksLive,
-	WebhookListingLive,
 	WebhookDeliveriesLive,
 	WebhookEventsRuntimeLive,
 	WebhookMasterKeyLive,

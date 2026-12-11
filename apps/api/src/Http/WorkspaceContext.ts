@@ -1,4 +1,3 @@
-import { Workspace } from "@checkfu/domain/Workspaces"
 import {
 	DEFAULT_WORKSPACE_ID,
 	SINGLE_PATH_SEGMENT_MESSAGE,
@@ -11,6 +10,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { WorkspaceScope } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
 import { reject, requestPath } from "./HttpHelpers.ts"
@@ -46,7 +46,7 @@ const isWorkspaceLifecyclePath = (path: string, workspaceId: WorkspaceId): boole
 export const WorkspaceScopeLive = Layer.effect(
 	WorkspaceScope,
 	Effect.gen(function* () {
-		const workspaces = yield* Effect.serviceOption(Workspace)
+		const tenants = yield* Effect.serviceOption(TenantClient)
 		return (httpEffect) =>
 			Effect.gen(function* () {
 				const injected = yield* Effect.serviceOption(WorkspaceContext)
@@ -57,9 +57,10 @@ export const WorkspaceScopeLive = Layer.effect(
 						injected.value.workspaceId,
 					)
 				}
-				if (Option.isNone(workspaces)) {
+				if (Option.isNone(tenants)) {
 					return yield* reject(404, "Workspace not found.")
 				}
+				const directory = tenants.value.directory
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const raw = request.headers[WORKSPACE_HEADER]
 				const trimmed = raw?.trim() ?? ""
@@ -74,8 +75,8 @@ export const WorkspaceScopeLive = Layer.effect(
 					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
 						return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
 					}
-					const state = yield* workspaces.value.get(keyWorkspace)
-					if (state.status === "" || state.status === "erased") {
+					const state = yield* directory.getWorkspace(keyWorkspace)
+					if (state === null || state.status === "erased") {
 						return yield* reject(404, `Workspace ${keyWorkspace} not found.`)
 					}
 					if (state.status === "erasing") {
@@ -107,8 +108,8 @@ export const WorkspaceScopeLive = Layer.effect(
 				if (workspaceId === DEFAULT_WORKSPACE_ID) {
 					return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
 				}
-				const state = yield* workspaces.value.get(workspaceId)
-				if (state.status === "" || state.status === "erased") {
+				const state = yield* directory.getWorkspace(workspaceId)
+				if (state === null || state.status === "erased") {
 					return yield* reject(404, `Workspace ${workspaceId} not found.`)
 				}
 				if (state.status === "erasing") {

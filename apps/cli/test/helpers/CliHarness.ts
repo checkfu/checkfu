@@ -272,8 +272,8 @@ export const makeTestServer = (
 			}),
 		)
 		const listingStore = ListingStore.memory
-		const webhooksTest = makeWebhooksTestSupport(listingStore)
 		const workspacesTest = makeWorkspacesTestSupport(listingStore)
+		const webhooksTest = makeWebhooksTestSupport(workspacesTest.tenantClient.layer)
 		const CheckfuLive = Checkfu.layer(
 			CheckfuHandlersLive.pipe(
 				Layer.provide(ArtifactBytesKept),

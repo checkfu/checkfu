@@ -1,4 +1,4 @@
-import { RecordWebhookOutcome, WebhookEndpoint } from "@checkfu/domain/Webhook"
+import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
@@ -12,6 +12,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { callPlacedObject } from "../Placement.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantWebhookEndpointRecord } from "../Tenant/TenantStore.ts"
 import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
 import type * as WebhookDeliveryEngineModule from "./WebhookDeliveryEngine.ts"
 import type { WebhookDeliveryEngine, WebhookHttpSender } from "./WebhookDeliveryEngine.ts"
@@ -26,11 +28,11 @@ import type {
 	ListWebhookDeliveriesQuery,
 	WebhookDispatchGuardFn,
 } from "./WebhookDeliveryStore.ts"
+import type * as WebhookEgressModule from "./WebhookEgress.ts"
+import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 export { WebhookDispatchGuard }
 export type { WebhookDispatchGuardFn }
-import type * as WebhookEgressModule from "./WebhookEgress.ts"
-import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 export const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
 
@@ -38,6 +40,49 @@ export const WebhookDeliveryRequiresProxy = Context.Reference(
 	"@checkfu/api/Webhooks/DeliveryRequiresProxy",
 	{ defaultValue: () => false },
 )
+
+const EMPTY_WEBHOOK_ENDPOINT_STATE: WebhookEndpointState = {
+	status: "",
+	workspace_id: "",
+	url: "",
+	description: "",
+	event_types: "",
+	definition_revision: 0,
+	secret_revision: 0,
+	secret_salt: "",
+	previous_secret_revision: 0,
+	previous_secret_salt: "",
+	previous_secret_expires_at: 0,
+	failure_window_started_at: 0,
+	last_failure_at: 0,
+	consecutive_failures: 0,
+	created_at: 0,
+	updated_at: 0,
+}
+
+export const toWebhookEndpointState = (
+	record: TenantWebhookEndpointRecord | null,
+): WebhookEndpointState =>
+	record === null
+		? EMPTY_WEBHOOK_ENDPOINT_STATE
+		: {
+				status: record.status,
+				workspace_id: record.workspace_id,
+				url: record.url,
+				description: record.description,
+				event_types: record.event_types,
+				definition_revision: record.definition_revision,
+				secret_revision: record.secret_revision,
+				secret_salt: record.secret_salt,
+				previous_secret_revision: record.previous_secret_revision,
+				previous_secret_salt: record.previous_secret_salt,
+				previous_secret_expires_at: record.previous_secret_expires_at,
+				failure_window_started_at: record.failure_window_started_at,
+				last_failure_at: record.last_failure_at,
+				consecutive_failures: record.consecutive_failures,
+				created_at: record.created_at,
+				updated_at: record.updated_at,
+			}
 
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
@@ -65,16 +110,16 @@ const RetainedQueue = Context.Reference<(() => RetainedWebhookRows) | undefined>
 
 const webhookDelivererObject = Effect.map(
 	Effect.gen(function* () {
-		const webhooks = yield* WebhookEndpoint
+		const tenants = yield* TenantClient
 		const mac = yield* Mac.Mac
 		const random = yield* SecureRandom.SecureRandom
 		const masterKey = yield* WebhookSigningMasterKey
 		const requireProxy = yield* WebhookDeliveryRequiresProxy
 		const dispatchGuard = yield* WebhookDispatchGuard
 		const sendAttempt = yield* WebhookAttemptSend
-		return { webhooks, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }
+		return { tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }
 	}),
-	({ webhooks, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }) =>
+	({ tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const readRetained = yield* RetainedQueue
@@ -134,21 +179,17 @@ const webhookDelivererObject = Effect.map(
 					const engine = yield* readyEngine(webhookId, () => Effect.void)
 					const result = yield* engine
 						.drainDue({
-							readEndpoint: webhooks.get(webhookId),
+							readEndpoint: Effect.map(tenants.getWebhookById(webhookId), toWebhookEndpointState),
 							recordOutcome: (input) =>
-								Effect.andThen(
-									webhooks
-										.send(
-											new RecordWebhookOutcome({
-												webhook_id: webhookId,
-												definition_revision: input.definition_revision,
-												outcome: input.outcome,
-												observed_at: input.observed_at,
-											}),
-											{ commandId: `webhook-health:${input.outcome_id}` },
-										)
-										.pipe(Effect.catchTag("CommandIdReused", Effect.die)),
-									webhooks.get(webhookId),
+								Effect.map(
+									tenants.recordWebhookOutcomeById({
+										id: webhookId,
+										outcome_id: input.outcome_id,
+										definition_revision: input.definition_revision,
+										outcome: input.outcome,
+										observed_at: input.observed_at,
+									}),
+									toWebhookEndpointState,
 								),
 							mac,
 							masterKey: masterKey.key,
