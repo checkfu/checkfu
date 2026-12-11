@@ -60,19 +60,26 @@ const requiredFixedQuery = (
 export const withRequiredFixedOpenApiQuery = (
 	operation: typeof OpenApiOperation.Encoded,
 	args: Schema.JsonObject,
+	previousOperation?: typeof OpenApiOperation.Encoded,
 ): Schema.JsonObject => {
 	const query = args["query"]
 	if (query !== undefined && !isGroup(query)) {
 		return args
 	}
-	const missing = Object.entries(requiredFixedQuery(operation)).filter(
-		([name]) => query === undefined || !Object.hasOwn(query, name),
-	)
-	return missing.length === 0
+	const previous =
+		previousOperation === undefined ? undefined : requiredFixedQuery(previousOperation)
+	const updates = Object.entries(requiredFixedQuery(operation)).filter(([name, value]) => {
+		if (query === undefined || !Object.hasOwn(query, name)) {
+			return true
+		}
+		const inherited = schemaChild(previous, name)
+		return query[name] === inherited && inherited !== value
+	})
+	return updates.length === 0
 		? args
 		: Object.fromEntries([
 				...Object.entries(args),
-				["query", Object.fromEntries([...Object.entries(query ?? {}), ...missing])],
+				["query", Object.fromEntries([...Object.entries(query ?? {}), ...updates])],
 			])
 }
 

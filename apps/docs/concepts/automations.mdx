@@ -287,7 +287,7 @@ In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps*
 
 Choose a Vault credential again when you change the server URL or operation path. Review **Repeat after interruption** before saving a step with a different OpenAPI operation.
 
-Enter a literal value in the OpenAPI argument field for text, numbers, or booleans. To map an input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery. Where the operation declares a JSON type, the picker offers matching sample values. Existing mappings stay editable if a later sample supplies a different type. The OpenAPI and MCP pickers show saved references even when the current sample is missing those fields.
+Enter a literal value in the OpenAPI argument field for text, numbers, or booleans. To map an input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery. Where the operation declares a JSON type, the picker offers matching sample values. Existing mappings stay editable if a later sample supplies a different type. The OpenAPI and MCP pickers show saved references even when the current sample is missing those fields. Selecting a different OpenAPI operation updates fixed query values inherited from the previous operation.
 
 Changing an MCP tool restores write protection and clears its retry policy. Choose a Vault credential again when you change the MCP server URL.
 

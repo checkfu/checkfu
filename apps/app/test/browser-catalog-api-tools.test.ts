@@ -659,6 +659,114 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 )
 
 it.skipIf(!required && !chrome)(
+	"uses the newly selected operation's fixed query while retaining mapped inputs",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const baseUrl = "https://inventory.example.com/"
+		const operation = (name: string, view: string) => ({
+			operationId: name,
+			parameters: [
+				{ in: "query", name: "view", required: true, schema: { type: "string", const: view } },
+				{ in: "query", name: "format", required: true, schema: { type: "string" } },
+			],
+			responses: { "200": { description: "Found entries" } },
+		})
+		const document = {
+			openapi: "3.1.0",
+			info: { title: "Inventory", version: "1" },
+			servers: [{ url: baseUrl }],
+			paths: {
+				"/public": { get: operation("public_entries", "public") },
+				"/private": { get: operation("private_entries", "private") },
+			},
+		}
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						dangerouslyAllowBrowser: true,
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const vault = await client.vaults.create({ display_name: "Inventory" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("inventory-fixture-key"),
+								scope: { match: "prefix", targets: [baseUrl] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						})
+						const automation = await client.automations.create({
+							name: "List inventory",
+							start: "done",
+							nodes: { done: { type: "end" } },
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await fill("#workflow-sample", '{"format":"compact"}')
+									await click("Add step", "summary")
+									await choose("workflow-step-kind", "openapi")
+									await choose("workflow-step-position", "entry")
+									await click("Import an OpenAPI document", "summary")
+									await fill("#workflow-openapi-add-json", JSON.stringify(document))
+									await click("List operations")
+									await choose("workflow-openapi-add-operation", "public_entries")
+									await choose("workflow-openapi-add-map-query-format", "trigger.body.format")
+									await choose("workflow-openapi-add-operation", "private_entries")
+									await text("view = private")
+									expect(
+										await browser.evaluate(
+											'JSON.parse(document.querySelector("#workflow-openapi-add-arguments").value).query',
+										),
+									).toEqual({ view: "private", format: "{{trigger.body.format}}" })
+									await click("Choose Vault credential")
+									await choose("workflow-openapi-add-vault", vault.id)
+									await choose("workflow-openapi-add-credential", credential.id)
+									await click("Insert step")
+									await click("Preview selected step")
+									await text("Would call OpenAPI operation")
+									await text("view=private")
+									await text("format=compact")
+									await click("Save workflow")
+									await expect
+										.poll(
+											async () => (await client.automations.retrieve(automation.id)).nodes?.tool_1,
+										)
+										.toMatchObject({
+											target: { operation: { name: "private_entries" } },
+											arguments: { query: { view: "private", format: "{{trigger.body.format}}" } },
+										})
+									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{ previewOpenApi },
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"requires a new credential and repeatability decision when changing a script's OpenAPI tool",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
