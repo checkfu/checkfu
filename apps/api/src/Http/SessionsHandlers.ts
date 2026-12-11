@@ -2602,28 +2602,38 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						},
 					})
 					const newId = SessionId.make(identity.id)
-					const receipt = yield* admitSession.send(
-						new AdmitSession({
-							session_id: newId,
-							workspace_id: workspaceId,
-							agent_id: agentId,
-							agent_version: source.agent_version,
-							environment_id: environmentId,
-							title,
-							...(source.overrides === null ? {} : { overrides: source.overrides }),
-							vault_ids: source.vault_ids,
-							mcp_server_credentials: JSON.stringify(source.mcp_server_credentials),
-							...(source.machine_credentials.length === 0
-								? {}
-								: { machine_credentials: JSON.stringify(source.machine_credentials) }),
-							resources: source.resources,
-							metadata: forkedMetadata,
-							...(typeof source.model_spend_limit_micro_usd === "number"
-								? { model_spend_limit_micro_usd: source.model_spend_limit_micro_usd }
-								: {}),
-						}),
-						identity.options,
-					)
+					const forkAdmission = {
+						session_id: newId,
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						agent_version: source.agent_version,
+						environment_id: environmentId,
+						title,
+						vault_ids: source.vault_ids,
+						mcp_server_credentials: JSON.stringify(source.mcp_server_credentials),
+						...(source.machine_credentials.length === 0
+							? {}
+							: { machine_credentials: JSON.stringify(source.machine_credentials) }),
+						resources: source.resources,
+						...repositoryTokensOf(source.resources),
+						metadata: forkedMetadata,
+						...(typeof source.model_spend_limit_micro_usd === "number"
+							? { model_spend_limit_micro_usd: source.model_spend_limit_micro_usd }
+							: {}),
+					}
+					const needsMounted =
+						source.overrides !== undefined ||
+						source.resources.some((resource) => resource.type !== "github_repository")
+					const receipt = yield* needsMounted
+						? admitMounted.send(
+								new AdmitMountedSession({
+									...forkAdmission,
+									...(source.overrides === undefined ? {} : { overrides: source.overrides }),
+									initial: { type: "idle" },
+								}),
+								identity.options,
+							)
+						: admitSession.send(new AdmitSession(forkAdmission), identity.options)
 					const commit = commitForStream(receipt.commits, `Session/${newId}`)
 					const agent = yield* resolvePinnedAgent(agentId, source.agent_version)
 					const projected = yield* sessionViews.get(

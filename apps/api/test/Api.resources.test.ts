@@ -879,18 +879,21 @@ describe("machine egress", () => {
 			mount.mount_path,
 			"default",
 			"",
+			"1",
 		])
 		expect(cloneCommand({ ...mount, checkout: { type: "branch", name: "v2" } }).slice(4)).toEqual([
 			mount.url,
 			mount.mount_path,
 			"branch",
 			"v2",
+			"1",
 		])
 		expect(cloneCommand({ ...mount, checkout: { type: "commit", sha } }).slice(4)).toEqual([
 			mount.url,
 			mount.mount_path,
 			"commit",
 			sha,
+			"1",
 		])
 		expect(repositoryOf("https://github.com/Acme/API.git/info/refs")).toBe("acme/api")
 		expect(repositoryOf("https://github.com/acme")).toBeUndefined()
