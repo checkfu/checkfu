@@ -1,6 +1,6 @@
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import { SessionTerminated } from "@checkfu/domain/Session/SessionTerminated.rejection"
-import { AgentArchivedError } from "@checkfu/domain/Agent/AgentArchived.rejection"
+import { AgentArchivedError } from "@checkfu/domain/Agent"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
