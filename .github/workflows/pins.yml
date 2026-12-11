@@ -36,7 +36,12 @@ jobs:
         run: |
           case "$PIN" in
             harnesses) next="$(npm view @checkfu/harnesses version)" ;;
-            integrations) next="github:checkfu/integrations#$(git ls-remote https://github.com/checkfu/integrations.git refs/heads/main | cut -f1)" ;;
+            # Every integrations main commit is published under next; a release only under latest.
+            integrations)
+              latest="$(npm view @checkfu/integrations@latest version)"
+              main="$(npm view @checkfu/integrations@next version)"
+              next="$(bun -e 'const [a, b] = process.argv.slice(1); console.log(Bun.semver.order(a, b) >= 0 ? a : b)' "$latest" "$main")"
+              ;;
           esac
           jq --tab --arg pin "@checkfu/$PIN" --arg next "$next" '.workspaces.catalog[$pin] = $next' package.json > package.next.json
           mv package.next.json package.json
