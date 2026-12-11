@@ -5,7 +5,7 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import { FileStore } from "./FileStore.ts"
-import type { FileStoreError } from "./FileStore.ts"
+import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
 export interface FileOrigin {
 	readonly session_id: string
@@ -43,6 +43,7 @@ export const makeStoreFile = Effect.gen(function* () {
 		options?: {
 			readonly beforeCommit?: Effect.Effect<void, E>
 			readonly contentAddressed?: true
+			readonly verify?: (bytes: StoredBytes) => Effect.Effect<void, E>
 		},
 	) {
 		const { id, origin } = file
@@ -82,12 +83,24 @@ export const makeStoreFile = Effect.gen(function* () {
 		}
 		const { bytes } = written
 		if (bytes.size !== file.size) {
+			if (reservation !== null) {
+				yield* store.release(id, reservation).pipe(Effect.ignore)
+			}
 			const mismatch: StoreFileOutcome = {
 				_tag: "SizeMismatch",
 				declared: file.size,
 				received: bytes.size,
 			}
 			return mismatch
+		}
+		if (options?.verify !== undefined) {
+			yield* options
+				.verify(bytes)
+				.pipe(
+					Effect.tapError(() =>
+						reservation === null ? Effect.void : store.release(id, reservation).pipe(Effect.ignore),
+					),
+				)
 		}
 		if (reservation !== null) {
 			yield* options?.beforeCommit ?? Effect.void

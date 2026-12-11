@@ -481,28 +481,45 @@ export const makePiDurableTestLayer = (
 		workspaces.set(sessionId, files)
 		return files
 	}
+	const binaryWorkspaces = new Map<string, Map<string, Uint8Array<ArrayBuffer>>>()
+	const workspaceBinaryFiles = (sessionId: string) => {
+		const existing = binaryWorkspaces.get(sessionId)
+		if (existing !== undefined) {
+			return existing
+		}
+		const files = new Map<string, Uint8Array<ArrayBuffer>>()
+		binaryWorkspaces.set(sessionId, files)
+		return files
+	}
 	const encoder = new TextEncoder()
+	const toBytes = (content: string | Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
+		typeof content === "string" ? encoder.encode(content) : content
 	const outputWalks: Array<{ readonly limit: number; readonly found: number }> = []
 	const failingOutputReads = new Set<string>()
 	const sessionOutputs = (sessionId: string, onRead?: (file: string) => void) => {
 		const files = workspaceFiles(sessionId)
+		const binaryFiles = workspaceBinaryFiles(sessionId)
 		const bytesOf = (file: string) => {
+			const binary = binaryFiles.get(file)
+			if (binary !== undefined) {
+				return Promise.resolve(binary)
+			}
 			const content = files.get(file)
 			return content === undefined
 				? Promise.reject(Object.assign(new Error(`no such file: ${file}`), { code: "ENOENT" }))
-				: Promise.resolve(encoder.encode(content))
+				: Promise.resolve(toBytes(content))
 		}
 		return makeSessionOutputs({
 			list: (limit) => {
 				const directory = SESSION_OUTPUTS_PATH
-				if (files.has(directory)) {
+				if (files.has(directory) || binaryFiles.has(directory)) {
 					outputWalks.push({ limit, found: 0 })
 					return Promise.reject(
 						Object.assign(new Error(`not a directory: ${directory}`), { code: "ENOTDIR" }),
 					)
 				}
 				const found = new Map<string, "file" | "dir">()
-				for (const file of files.keys()) {
+				for (const file of [...files.keys(), ...binaryFiles.keys()]) {
 					if (file.startsWith(`${directory}/`)) {
 						found.set(file, "file")
 						for (
@@ -529,6 +546,27 @@ export const makePiDurableTestLayer = (
 				return failingOutputReads.has(file)
 					? Promise.reject(Object.assign(new Error(`cannot read ${file}`), { code: "EIO" }))
 					: bytesOf(file).then((bytes) => bytes.subarray(0, limit))
+			},
+			hash: async (path, limit) => {
+				const file = `${SESSION_OUTPUTS_PATH}/${path}`
+				onRead?.(file)
+				if (failingOutputReads.has(file)) {
+					throw Object.assign(new Error(`cannot read ${file}`), { code: "EIO" })
+				}
+				const bytes = await bytesOf(file)
+				if (bytes.byteLength > limit) {
+					return "too_large"
+				}
+				const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+				const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
+				return { size: bytes.byteLength, sha256 }
+			},
+			readRange: (path, offset, length) => {
+				const file = `${SESSION_OUTPUTS_PATH}/${path}`
+				onRead?.(file)
+				return failingOutputReads.has(file)
+					? Promise.reject(Object.assign(new Error(`cannot read ${file}`), { code: "EIO" }))
+					: bytesOf(file).then((bytes) => bytes.subarray(offset, offset + length))
 			},
 		})
 	}
@@ -631,7 +669,6 @@ export const makePiDurableTestLayer = (
 		madeFrom?: string,
 	) => {
 		const files = workspaceFiles(sessionId)
-		const encoder = new TextEncoder()
 		return saveArtifact(
 			madeFrom === undefined ? { name, directory } : { name, directory, made_from: madeFrom },
 			{
@@ -644,11 +681,11 @@ export const makePiDurableTestLayer = (
 						return inside.map((path) => ({
 							path: path.slice(root.length + 1),
 							type: "file",
-							size: encoder.encode(files.get(path) ?? "").byteLength,
+							size: toBytes(files.get(path) ?? "").byteLength,
 						}))
 					},
 					read: async (path, limit) =>
-						encoder.encode(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
+						toBytes(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
 				}),
 				checkSource: (mount, paths) =>
 					built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
@@ -1073,6 +1110,7 @@ export const makePiDurableTestLayer = (
 		recordListing: listingMemory.record,
 		discardedWorkspaces,
 		workspaceFiles,
+		workspaceBinaryFiles,
 		outputReads,
 		outputListReads,
 		outputWalks,

@@ -47,16 +47,102 @@ interface Started {
 	readonly incarnation: string
 }
 
-const TRUST_EGRESS = [
-	"sh",
-	"-c",
-	"cp /etc/cloudflare/certs/cloudflare-containers-ca.crt /usr/local/share/ca-certificates/ && update-ca-certificates",
-]
+export const TRUST_EGRESS_SCRIPT = [
+	"set -eu",
+	'src="${CHECKFU_EGRESS_CA_SRC:-/etc/cloudflare/certs/cloudflare-containers-ca.crt}"',
+	'local_dir="${CHECKFU_LOCAL_CA_DIR:-/usr/local/share/ca-certificates}"',
+	'certs_dir="${CHECKFU_SSL_CERTS_DIR:-/etc/ssl/certs}"',
+	'bundle="${CHECKFU_CA_BUNDLE:-$certs_dir/ca-certificates.crt}"',
+	'[ -s "$src" ] || { echo "missing egress CA cert: $src" >&2; exit 1; }',
+	'mkdir -p "$local_dir" "$certs_dir"',
+	'if ! cmp -s "$src" "$certs_dir/cloudflare-containers-ca.pem" 2>/dev/null; then',
+	'	cp "$src" "$local_dir/cloudflare-containers-ca.crt"',
+	'	cp "$src" "$certs_dir/cloudflare-containers-ca.pem"',
+	String.raw`	printf "\n" >> "$bundle"`,
+	'	cat "$src" >> "$bundle"',
+	"	if command -v openssl >/dev/null 2>&1; then",
+	'		hash=$(openssl x509 -hash -noout -in "$src")',
+	'		ln -sf cloudflare-containers-ca.pem "$certs_dir/$hash.0"',
+	"	fi",
+	"fi",
+].join("\n")
+
+const TRUST_EGRESS = ["sh", "-c", TRUST_EGRESS_SCRIPT]
 const CERTIFICATES = "/etc/ssl/certs/ca-certificates.crt"
 const TRUSTED = {
 	NODE_EXTRA_CA_CERTS: CERTIFICATES,
 	SSL_CERT_FILE: CERTIFICATES,
 	REQUESTS_CA_BUNDLE: CERTIFICATES,
+}
+
+export const CONTAINER_DESTROY_DEADLINE_MS = 15_000
+export const ORPHAN_DESTROY_RETRY_MS = 30_000
+const ORPHAN_DESTROY = "orphan-destroy"
+
+export interface BoundedDestroyTarget<E = never, R = never> {
+	readonly running: Effect.Effect<boolean, E, R>
+	readonly destroy: Effect.Effect<void, E, R>
+	readonly isOrphan: () => boolean
+	readonly markOrphan: () => void
+	readonly clearOrphan: () => void
+	readonly scheduleAlarm: (at: number) => Effect.Effect<void, E, R>
+	readonly now?: () => number
+	readonly deadlineMs?: number
+	readonly retryDelayMs?: number
+}
+
+export type BoundedDestroyResult =
+	| { readonly status: "destroyed" }
+	| { readonly status: "timed_out" }
+	| { readonly status: "failed"; readonly message: string }
+
+export const makeBoundedDestroy = <E, R>(target: BoundedDestroyTarget<E, R>) => {
+	const deadlineMs = target.deadlineMs ?? CONTAINER_DESTROY_DEADLINE_MS
+	const retryDelayMs = target.retryDelayMs ?? ORPHAN_DESTROY_RETRY_MS
+	const now = target.now ?? Date.now
+
+	const scheduleOrphan = Effect.gen(function* () {
+		target.markOrphan()
+		yield* Effect.ignore(target.scheduleAlarm(now() + retryDelayMs))
+	})
+
+	const destroy = (): Effect.Effect<BoundedDestroyResult, never, R> =>
+		Effect.matchEffect(Effect.timeoutOption(target.destroy, deadlineMs), {
+			onFailure: (error): Effect.Effect<BoundedDestroyResult, never, R> =>
+				Effect.as(scheduleOrphan, {
+					status: "failed" as const,
+					message: error instanceof Error ? error.message : String(error),
+				}),
+			onSuccess: (finished): Effect.Effect<BoundedDestroyResult, never, R> => {
+				if (Option.isSome(finished)) {
+					target.clearOrphan()
+					return Effect.succeed({ status: "destroyed" as const })
+				}
+				return Effect.as(scheduleOrphan, { status: "timed_out" as const })
+			},
+		})
+
+	const reapOrphan = (): Effect.Effect<
+		BoundedDestroyResult | { readonly status: "idle" },
+		never,
+		R
+	> =>
+		Effect.gen(function* () {
+			if (!target.isOrphan()) {
+				return { status: "idle" as const }
+			}
+			const stillRunning = yield* Effect.match(Effect.timeoutOption(target.running, deadlineMs), {
+				onFailure: () => true,
+				onSuccess: (checked) => Option.getOrElse(checked, () => true),
+			})
+			if (!stillRunning) {
+				target.clearOrphan()
+				return { status: "destroyed" as const }
+			}
+			return yield* destroy()
+		})
+
+	return { destroy, reapOrphan }
 }
 
 const EVERY_PERMIT = Number.MAX_SAFE_INTEGER
@@ -157,23 +243,60 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 				})
 
 				const started = (): Started | undefined => storage.kv.get<Started>(MACHINE)
+				const destroyer = makeBoundedDestroy({
+					running: machine.running,
+					destroy: Effect.suspend(() => machine.destroy()),
+					isOrphan: () => storage.kv.get<boolean>(ORPHAN_DESTROY) === true,
+					markOrphan: () => storage.kv.put(ORPHAN_DESTROY, true),
+					clearOrphan: () => {
+						storage.kv.delete(ORPHAN_DESTROY)
+					},
+					scheduleAlarm: (at) => Effect.promise(() => storage.setAlarm(at)),
+				})
+
+				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+					Effect.gen(function* () {
+						if (started() !== undefined) {
+							storage.kv.delete(ORPHAN_DESTROY)
+							return
+						}
+						const outcome = yield* destroyer.reapOrphan()
+						if (outcome.status === "timed_out" || outcome.status === "failed") {
+							yield* Effect.logWarning("Sandbox orphan container destroy deferred", {
+								sandbox,
+								status: outcome.status,
+							})
+						}
+					}).pipe(alone, Effect.orDie)
 
 				return {
+					alarm,
 					open: () =>
 						Effect.gen(function* () {
 							const running = yield* machine.running
 							const now = started()
 							if (running && now !== undefined) {
+								storage.kv.delete(ORPHAN_DESTROY)
 								yield* keepAlive
 								return now.incarnation
 							}
 							storage.kv.delete(MACHINE)
 							if (running) {
-								yield* machine.destroy()
+								const cleaned = yield* destroyer.destroy()
+								if (cleaned.status !== "destroyed") {
+									return yield* Effect.die(
+										new Error(
+											cleaned.status === "timed_out"
+												? `Timed out destroying stale sandbox container after ${CONTAINER_DESTROY_DEADLINE_MS} ms; scheduled orphan cleanup.`
+												: `Failed to destroy stale sandbox container: ${cleaned.message}`,
+										),
+									)
+								}
 							}
 							yield* Effect.onError(Effect.andThen(start, keepAlive), () =>
-								Effect.ignore(machine.destroy()),
+								Effect.ignore(destroyer.destroy()),
 							)
+							storage.kv.delete(ORPHAN_DESTROY)
 							const starts = (storage.kv.get<number>(STARTS) ?? 0) + 1
 							const incarnation = String(starts)
 							storage.kv.put(STARTS, starts)
@@ -191,7 +314,18 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 						Effect.gen(function* () {
 							storage.kv.delete(MACHINE)
 							if (yield* machine.running) {
-								yield* machine.destroy()
+								const outcome = yield* destroyer.destroy()
+								if (outcome.status !== "destroyed") {
+									yield* Effect.logWarning(
+										"Sandbox container destroy timed out; orphan alarm armed",
+										{
+											sandbox,
+											status: outcome.status,
+										},
+									)
+								}
+							} else {
+								storage.kv.delete(ORPHAN_DESTROY)
 							}
 						}).pipe(alone, Effect.orDie),
 				}

@@ -1,0 +1,167 @@
+import { execFileSync } from "node:child_process"
+import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import * as Effect from "effect/Effect"
+import { describe, expect, it } from "vitest"
+import {
+	makeBoundedDestroy,
+	ORPHAN_DESTROY_RETRY_MS,
+	TRUST_EGRESS_SCRIPT,
+} from "../src/Sandbox/CloudflareSandboxes.do.ts"
+
+const createSelfSignedCert = (dir: string) => {
+	const cert = join(dir, "ca.crt")
+	const key = join(dir, "ca.key")
+	execFileSync("openssl", [
+		"req",
+		"-x509",
+		"-newkey",
+		"rsa:2048",
+		"-nodes",
+		"-subj",
+		"/CN=Checkfu Test Egress CA",
+		"-days",
+		"1",
+		"-keyout",
+		key,
+		"-out",
+		cert,
+	])
+	const hash = execFileSync("openssl", ["x509", "-hash", "-noout", "-in", cert], {
+		encoding: "utf8",
+	}).trim()
+	return { path: cert, hash }
+}
+
+describe("CloudflareSandboxes direct CA setup and bounded destroy", () => {
+	it("installs the egress CA cert idempotently without update-ca-certificates", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-ca-"))
+		try {
+			const { path: src, hash } = createSelfSignedCert(root)
+			const localDir = join(root, "local-ca")
+			const certsDir = join(root, "ssl-certs")
+			const bundle = join(certsDir, "ca-certificates.crt")
+			const env = {
+				...process.env,
+				CHECKFU_EGRESS_CA_SRC: src,
+				CHECKFU_LOCAL_CA_DIR: localDir,
+				CHECKFU_SSL_CERTS_DIR: certsDir,
+				CHECKFU_CA_BUNDLE: bundle,
+			}
+
+			execFileSync("sh", ["-c", TRUST_EGRESS_SCRIPT], { env })
+			const pem = readFileSync(src, "utf8")
+			expect(readFileSync(join(localDir, "cloudflare-containers-ca.crt"), "utf8")).toBe(pem)
+			expect(readFileSync(join(certsDir, "cloudflare-containers-ca.pem"), "utf8")).toBe(pem)
+			const firstBundle = readFileSync(bundle, "utf8")
+			expect(firstBundle).toContain(pem)
+			expect(lstatSync(join(certsDir, `${hash}.0`)).isSymbolicLink()).toBe(true)
+
+			// Re-running with the same certificate is an idempotent no-op.
+			execFileSync("sh", ["-c", TRUST_EGRESS_SCRIPT], { env })
+			expect(readFileSync(bundle, "utf8")).toBe(firstBundle)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("fails cleanly when the egress CA certificate is missing", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-ca-missing-"))
+		try {
+			expect(() =>
+				execFileSync("sh", ["-c", TRUST_EGRESS_SCRIPT], {
+					env: {
+						...process.env,
+						CHECKFU_EGRESS_CA_SRC: join(root, "missing.crt"),
+						CHECKFU_LOCAL_CA_DIR: join(root, "local-ca"),
+						CHECKFU_SSL_CERTS_DIR: join(root, "ssl-certs"),
+					},
+					stdio: "pipe",
+				}),
+			).toThrow()
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("bounds hanging container destroys and retries cleanup through the orphan alarm", async () => {
+		let orphan = false
+		let running = true
+		let hangDestroy = true
+		const alarms: Array<number> = []
+		let clock = 1000
+
+		const destroyer = makeBoundedDestroy({
+			running: Effect.sync(() => running),
+			destroy: Effect.suspend(() =>
+				hangDestroy
+					? Effect.never
+					: Effect.sync(() => {
+							running = false
+						}),
+			),
+			isOrphan: () => orphan,
+			markOrphan: () => {
+				orphan = true
+			},
+			clearOrphan: () => {
+				orphan = false
+			},
+			scheduleAlarm: (at) =>
+				Effect.sync(() => {
+					alarms.push(at)
+				}),
+			now: () => clock,
+			deadlineMs: 25,
+			retryDelayMs: ORPHAN_DESTROY_RETRY_MS,
+		})
+
+		const first = await Effect.runPromise(destroyer.destroy())
+		expect(first).toEqual({ status: "timed_out" })
+		expect(orphan).toBe(true)
+		expect(alarms).toEqual([1000 + ORPHAN_DESTROY_RETRY_MS])
+
+		// Alarm retries while destroy still hangs: re-arms for later without throwing.
+		clock = 31_000
+		const second = await Effect.runPromise(destroyer.reapOrphan())
+		expect(second).toEqual({ status: "timed_out" })
+		expect(orphan).toBe(true)
+		expect(alarms).toEqual([1000 + ORPHAN_DESTROY_RETRY_MS, 31_000 + ORPHAN_DESTROY_RETRY_MS])
+
+		// Next alarm succeeds and clears orphan state.
+		hangDestroy = false
+		const third = await Effect.runPromise(destroyer.reapOrphan())
+		expect(third).toEqual({ status: "destroyed" })
+		expect(orphan).toBe(false)
+		expect(running).toBe(false)
+
+		const idle = await Effect.runPromise(destroyer.reapOrphan())
+		expect(idle).toEqual({ status: "idle" })
+	})
+
+	it("clears orphan state without calling destroy when the container already stopped", async () => {
+		let orphan = true
+		let destroyed = 0
+		const destroyer = makeBoundedDestroy({
+			running: Effect.succeed(false),
+			destroy: Effect.sync(() => {
+				destroyed += 1
+			}),
+			isOrphan: () => orphan,
+			markOrphan: () => {
+				orphan = true
+			},
+			clearOrphan: () => {
+				orphan = false
+			},
+			scheduleAlarm: () => Effect.void,
+			deadlineMs: 25,
+		})
+
+		const outcome = await Effect.runPromise(destroyer.reapOrphan())
+		expect(outcome).toEqual({ status: "destroyed" })
+		expect(orphan).toBe(false)
+		expect(destroyed).toBe(0)
+	})
+})

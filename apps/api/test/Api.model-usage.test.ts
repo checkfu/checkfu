@@ -1,4 +1,11 @@
-import { Session, SessionId, messageContent, SendUserMessage } from "@checkfu/domain/Session"
+import {
+	Harness,
+	Session,
+	SessionId,
+	UpdateSession,
+	messageContent,
+	SendUserMessage,
+} from "@checkfu/domain/Session"
 import {
 	ModelUsageHistory,
 	SessionUsage,
@@ -10,12 +17,18 @@ import {
 } from "@checkfu/domain/Usage"
 import { ModelUsageCalls } from "@checkfu/harnesses/usage"
 import { Checkfu } from "@checkfu/sdk/client"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { ApiCalls } from "../src/Api.ts"
 import { commitForStream } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	RUNAWAY_SPEND_ABORT_MULTIPLIER,
+	enforceRunawaySpendAbort,
+	shouldAbortRunawaySpend,
+} from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -249,3 +262,172 @@ it(
 		}
 	},
 )
+
+it("allows parallel calls under budget, refuses unpriced and >=1x starts, and aborts runaway spend at 2x", async () => {
+	expect(RUNAWAY_SPEND_ABORT_MULTIPLIER).toBe(2)
+	expect(shouldAbortRunawaySpend(199, 100)).toBe(false)
+	expect(shouldAbortRunawaySpend(200, 100)).toBe(true)
+	expect(shouldAbortRunawaySpend(0, 0)).toBe(false)
+	expect(shouldAbortRunawaySpend(1, 0)).toBe(true)
+	expect(shouldAbortRunawaySpend(10_000, undefined)).toBe(false)
+
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const session_id = SessionId.make(session.id)
+				const sessions = yield* Session
+				const begin = yield* BeginModelUsageDecision
+				const settle = yield* SettleModelUsageDecision
+				const limit = 100
+
+				yield* sessions.send(
+					new UpdateSession({
+						session_id,
+						changes: { model_spend_limit_micro_usd: limit },
+					}),
+				)
+				yield* sessions.send(
+					new SendUserMessage({ session_id, content: messageContent("Run parallel calls") }),
+				)
+				yield* Effect.promise(() => entered.promise)
+
+				const startRequest = (request_id: string) =>
+					begin.send(
+						new BeginModelUsage({
+							session_id,
+							request_id,
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+							pricing_json: '{"type":"unknown"}',
+						}),
+					)
+
+				// 1. Parallel calls under budget both start while neither has settled.
+				yield* startRequest("par-1")
+				yield* startRequest("par-2")
+				yield* startRequest("par-3")
+
+				// 2. Settling par-1 at >= 1x refuses starting par-4, but does NOT abort at < 2x.
+				yield* settle.send(
+					new SettleModelUsage({
+						session_id,
+						request_id: "par-1",
+						usage_known: true,
+						...emptyTokenCounts,
+						cost: { type: "provider_reported", micro_usd: 110 },
+					}),
+				)
+				expect(yield* Effect.result(startRequest("par-4"))).toMatchObject({
+					_tag: "Failure",
+					failure: { _tag: "ModelSpendLimitReached" },
+				})
+				const interrupted: Array<{ readonly session_id: string; readonly turn: number }> = []
+				const baseHarness = yield* Harness
+				const checkRunaway = () =>
+					enforceRunawaySpendAbort({
+						sessionId: session_id,
+						workspaceId: DEFAULT_WORKSPACE_ID,
+						agentId: "agnt_test",
+						nowMs: Date.now(),
+					}).pipe(
+						Effect.provideService(Harness, {
+							...baseHarness,
+							interrupt: (args) =>
+								Effect.sync(() => {
+									interrupted.push({ session_id: args.session_id, turn: args.turn })
+								}),
+						}),
+					)
+				expect(yield* checkRunaway()).toBe(false)
+				expect(interrupted).toEqual([])
+
+				// 3. Settling par-2 pushes settled spend to 210 >= 2x (200) -> aborts in-flight turn!
+				yield* settle.send(
+					new SettleModelUsage({
+						session_id,
+						request_id: "par-2",
+						usage_known: true,
+						...emptyTokenCounts,
+						cost: { type: "provider_reported", micro_usd: 100 },
+					}),
+				)
+				expect(yield* checkRunaway()).toBe(true)
+				expect(interrupted).toEqual([{ session_id, turn: 1 }])
+				const blockedState = yield* sessions.get(session_id)
+				expect(blockedState._tag === "Running" && blockedState.model_spend_stop).toBe(
+					"budget_reached",
+				)
+
+				// 4. Separate session: unpriced request under limit still refuses starts.
+				const session2 = yield* createIdleSession(fetch)
+				const session2Id = SessionId.make(session2.id)
+				yield* sessions.send(
+					new UpdateSession({
+						session_id: session2Id,
+						changes: { model_spend_limit_micro_usd: 1000 },
+					}),
+				)
+				yield* sessions.send(
+					new SendUserMessage({
+						session_id: session2Id,
+						content: messageContent("Check unpriced"),
+					}),
+				)
+				yield* begin.send(
+					new BeginModelUsage({
+						session_id: session2Id,
+						request_id: "unpriced-1",
+						turn: 1,
+						provider: "openai",
+						model: "unknown-model",
+						pricing_json: '{"type":"unknown"}',
+					}),
+				)
+				yield* settle.send(
+					new SettleModelUsage({
+						session_id: session2Id,
+						request_id: "unpriced-1",
+						usage_known: false,
+						...emptyTokenCounts,
+						cost: { type: "unknown", micro_usd: null },
+					}),
+				)
+				expect(
+					yield* Effect.result(
+						begin.send(
+							new BeginModelUsage({
+								session_id: session2Id,
+								request_id: "unpriced-2",
+								turn: 1,
+								provider: "openai",
+								model: "gpt-4o-mini",
+								pricing_json: '{"type":"unknown"}',
+							}),
+						),
+					),
+				).toMatchObject({
+					_tag: "Failure",
+					failure: { _tag: "ModelSpendUnconfirmed", reason: "unknown" },
+				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		resume.resolve()
+		await world.closeAll()
+	}
+})

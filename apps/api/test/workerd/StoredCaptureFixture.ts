@@ -13,7 +13,6 @@ import type { MemoryByteRange, PendingReceipts } from "../../src/Workspace/Sessi
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
-	MAX_OUTPUT_FILE_BYTES,
 	makeSessionOutputs,
 	makeStoredOutputFiles,
 } from "../../src/Workspace/SessionOutputs.ts"
@@ -87,6 +86,8 @@ const measure = async (
 }
 export type StoredCaptureSample = Awaited<ReturnType<typeof measure>>
 
+export const TEST_OUTPUT_BUDGET_BYTES = 1024 * 1024
+
 const inspectBudget = async (
 	storage: Context.Service.Shape<typeof Cloudflare.DurableObjectState>["raw"]["storage"],
 ) => {
@@ -95,7 +96,7 @@ const inspectBudget = async (
 	const provider = workspace.provider()
 	const root = "/budget"
 	provider.mkdirSync(root)
-	const oversized = Buffer.alloc(MAX_OUTPUT_FILE_BYTES + 1)
+	const oversized = Buffer.alloc(TEST_OUTPUT_BUDGET_BYTES + 1)
 	provider.writeFileSync(root + "/grown.txt", "small")
 	provider.writeFileSync(root + "/large.txt", oversized)
 	provider.writeFileSync(root + "/shrunk.txt", oversized)
@@ -113,7 +114,10 @@ const inspectBudget = async (
 		reads.push({ path, bytes: bytes.byteLength })
 		return bytes
 	}
-	const outputs = makeSessionOutputs({ ...files, list: async () => enumerated })
+	const outputs = makeSessionOutputs(
+		{ ...files, list: async () => enumerated },
+		{ maxFileBytes: TEST_OUTPUT_BUDGET_BYTES },
+	)
 	return { listing: await outputs.list(), reads }
 }
 export type StoredBudgetSample = Awaited<ReturnType<typeof inspectBudget>>

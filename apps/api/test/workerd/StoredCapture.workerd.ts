@@ -1,7 +1,8 @@
 import { expect, it } from "vitest"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
-import { MAX_OUTPUT_ENTRIES, MAX_OUTPUT_FILE_BYTES } from "../../src/Workspace/SessionOutputs.ts"
+import { MAX_OUTPUT_ENTRIES } from "../../src/Workspace/SessionOutputs.ts"
+import { TEST_OUTPUT_BUDGET_BYTES } from "./StoredCaptureFixture.ts"
 import type {
 	MemoryDirectoriesSample,
 	MemoryRangeSample,
@@ -166,17 +167,17 @@ it("skips stored files using their current size before transferring bytes", asyn
 			ok: true,
 			files: [
 				{ path: "empty.txt", size: 0 },
-				{ path: "exact.txt", size: MAX_OUTPUT_FILE_BYTES },
+				{ path: "exact.txt", size: TEST_OUTPUT_BUDGET_BYTES },
 				{ path: "shrunk.txt", size: 5 },
 			],
 			skipped: [
-				{ path: "grown.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
-				{ path: "large.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
+				{ path: "grown.txt", reason: "Larger than " + TEST_OUTPUT_BUDGET_BYTES + " bytes." },
+				{ path: "large.txt", reason: "Larger than " + TEST_OUTPUT_BUDGET_BYTES + " bytes." },
 			],
 		})
 		expect(result.reads).toEqual([
 			{ path: "/budget/empty.txt", bytes: 0 },
-			{ path: "/budget/exact.txt", bytes: MAX_OUTPUT_FILE_BYTES },
+			{ path: "/budget/exact.txt", bytes: TEST_OUTPUT_BUDGET_BYTES },
 			{ path: "/budget/shrunk.txt", bytes: 5 },
 		])
 	} finally {
