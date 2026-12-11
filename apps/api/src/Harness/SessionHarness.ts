@@ -101,6 +101,7 @@ import type {
 	McpServerError,
 } from "@checkfu/harnesses/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
+import { Metrics, toolFailuresOf } from "../Metrics.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { readTurnImages, storedImages } from "./TurnImages.ts"
 import { subagentAgentOf } from "./Subagents.ts"
@@ -344,6 +345,7 @@ export const SessionHarnessLive = boundedHarness(
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
 		const publishMcpResult = yield* PublishMcpToolResultDecision
+		const metrics = yield* Metrics
 
 		const pinnedVersion = Effect.fn("TurnExecutor.pinnedVersion")(function* (
 			agentId: string,
@@ -443,6 +445,11 @@ export const SessionHarnessLive = boundedHarness(
 				Effect.provideService(Session, sessions),
 				Effect.provideService(ToolConfirmation, confirmations),
 				Effect.provideService(PublishMcpToolResultDecision, publishMcpResult),
+				Effect.ensuring(
+					Effect.forEach(toolFailuresOf(outcome.tool_events ?? []), metrics.toolCallFailed, {
+						discard: true,
+					}),
+				),
 			)
 
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>

@@ -211,6 +211,7 @@ import {
 	settled,
 	sha256Json,
 	toApiError,
+	recordCommandRejection,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
@@ -2379,6 +2380,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												)
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
+							yield* recordCommandRejection(error)
 							const mapped = toApiError(error, yield* currentRequestId)
 							const isUnconfirmed = !confirmed || statusOf(mapped) >= 500
 							if (isUnconfirmed) {

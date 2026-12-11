@@ -2,13 +2,18 @@ import * as Workers from "@alchemy.run/cloudflare/Workers"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
+import { Metrics, turnOutcomeKind } from "../Metrics.ts"
+import type { MetricsService } from "../Metrics.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import type {
 	HarnessActionAnswer,
@@ -66,6 +71,7 @@ export class TurnExecutor extends Context.Service<TurnExecutor, TurnExecutorServ
 export const makeTurnExecutor = (
 	pi: HarnessTurnWorker,
 	alternate: HarnessTurnWorker,
+	metrics: MetricsService,
 ): TurnExecutorService => {
 	const runtimes = { pi, alternate }
 	const owner = (route: TurnControlRoute) => (route === DEFAULT_AGENT_HARNESS ? pi : alternate)
@@ -81,9 +87,21 @@ export const makeTurnExecutor = (
 					),
 				)
 			}
-			return harnessCall(Effect.suspend(() => owner(harness).runTurn(conversation, request))).pipe(
-				Effect.withSpan("TurnExecutor.runTurn"),
-			)
+			return Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
+				harnessCall(Effect.suspend(() => owner(harness).runTurn(conversation, request))).pipe(
+					Effect.onExit((exit) =>
+						Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+							? Effect.void
+							: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+									metrics.turnFinished({
+										harness,
+										outcome: Exit.isSuccess(exit) ? turnOutcomeKind(exit.value) : "unreachable",
+										durationMs: now - startedAt,
+									}),
+								),
+					),
+				),
+			).pipe(Effect.withSpan("TurnExecutor.runTurn"))
 		},
 		recoverTurn: (conversation, operationId, route, segment) => {
 			const recover = (worker: HarnessTurnWorker) =>
@@ -177,6 +195,6 @@ export const TurnExecutorLive = Layer.effect(
 	Effect.gen(function* () {
 		const pi = yield* Workers.bindWorker(SessionHostWorker)
 		const alternate = yield* Workers.bindWorker(Workers.Worker.ref(AlternateHarnessWorker))
-		return makeTurnExecutor(pi, alternate)
+		return makeTurnExecutor(pi, alternate, yield* Metrics)
 	}),
 )

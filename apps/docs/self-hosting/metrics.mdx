@@ -1,0 +1,90 @@
+---
+title: "Read deployment metrics"
+sidebarTitle: "Metrics"
+description: "The counts a Checkfu deployment writes to Workers Analytics Engine, and how to query them."
+---
+
+The API Worker writes three metrics to a [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/) dataset named `checkfu_<stage>_metrics`, such as `checkfu_production_metrics`. Any character of the stage name other than a letter, digit, or underscore becomes `_`. Cloudflare keeps the data for three months.
+
+Writing a metric never fails a request. If the write fails, the Worker logs a warning and carries on.
+
+## The metrics
+
+Every data point has the same columns:
+
+| Column    | Holds                                                     |
+| :-------- | :-------------------------------------------------------- |
+| `index1`  | The metric name.                                          |
+| `blob1`   | The metric name again.                                    |
+| `blob2`   | The first tag.                                            |
+| `blob3`   | The second tag.                                           |
+| `double1` | The turn duration in milliseconds, or `1` for the counts. |
+
+Tags only take values from the fixed sets below. No metric carries an ID, a workspace name, or text from a user or a model.
+
+| Metric             | `blob2`     | `blob3`     | `double1`     |
+| :----------------- | :---------- | :---------- | :------------ |
+| `turn_finished`    | `harness`   | `outcome`   | Duration (ms) |
+| `tool_call_failed` | `tool`      | `reason`    | `1`           |
+| `command_rejected` | `aggregate` | `rejection` | `1`           |
+
+### `turn_finished`
+
+Written once for each call to a harness to run a turn, so a turn that is retried counts once for each attempt.
+
+- `harness`: the agent's harness: `pi`, `deepseek`, `opencode`, `custom`, `codex`, `claude-code`, `antigravity` or `grok-build`.
+- `outcome`: `completed`, `paused` (stopped to wait for a tool confirmation or a custom tool result), `failed`, `interrupted`, or `unreachable` (the harness Worker did not answer).
+
+### `tool_call_failed`
+
+Written for each tool call whose result was an error.
+
+- `tool`: a built-in tool's name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `artifact_data` or `codemode`), `mcp` for any tool from an MCP server, or `custom` for any other tool.
+- `reason`: `blocked`, `unavailable` or `invalid_arguments` when Checkfu refused the call; `unconfirmed` when the result could not be confirmed; otherwise `error`.
+
+### `command_rejected`
+
+Written when the API answers a request with an error because the domain rejected a command, for example a message sent to a terminated session.
+
+- `rejection`: the rejection's type name, such as `SessionTerminated` or `AgentArchivedError`.
+- `aggregate`: the aggregate whose command declares that rejection, such as `Session`. It is `decision` when only a decision that spans several aggregates declares it.
+
+## Query the dataset
+
+Create an API token with the **Account** | **Account Analytics** | **Read** permission, then send SQL in the body of a `POST` to the account's Analytics Engine SQL endpoint:
+
+```sh
+curl "https://api.cloudflare.com/client/v4/accounts/{account_id}/analytics_engine/sql" \
+--header "Authorization: Bearer <API_TOKEN>" \
+--data "SHOW TABLES"
+```
+
+Analytics Engine samples data points, and each row's `_sample_interval` says how many points it stands for. Count with `SUM(_sample_interval)` rather than `COUNT()`, and average with `SUM(_sample_interval * double1) / SUM(_sample_interval)`.
+
+Turns by harness and outcome over the last day, with their average duration:
+
+```sql
+SELECT
+    blob2 AS harness,
+    blob3 AS outcome,
+    SUM(_sample_interval) AS turns,
+    SUM(_sample_interval * double1) / SUM(_sample_interval) AS avg_duration_ms
+FROM checkfu_production_metrics
+WHERE index1 = 'turn_finished'
+  AND timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY harness, outcome
+```
+
+The most common rejections this week:
+
+```sql
+SELECT
+    blob2 AS aggregate,
+    blob3 AS rejection,
+    SUM(_sample_interval) AS rejections
+FROM checkfu_production_metrics
+WHERE index1 = 'command_rejected'
+  AND timestamp > NOW() - INTERVAL '7' DAY
+GROUP BY aggregate, rejection
+ORDER BY rejections DESC
+```

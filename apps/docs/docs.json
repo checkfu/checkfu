@@ -97,6 +97,7 @@
 						"pages": [
 							"self-hosting/deploy",
 							"self-hosting/configuration",
+							"self-hosting/metrics",
 							"self-hosting/architecture"
 						]
 					}

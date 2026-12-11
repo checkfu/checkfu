@@ -46,6 +46,7 @@ import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
+import { MetricsLive } from "./Metrics.ts"
 import {
 	CredentialSecretsLive,
 	credentialAccessInVault,
@@ -349,6 +350,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,
 ).pipe(
+	Layer.provideMerge(MetricsLive),
 	Layer.provideMerge(SkillReaderLive),
 	Layer.provideMerge(Digest.layerWebCrypto),
 	Layer.provideMerge(SecureRandom.layerWebCrypto),
