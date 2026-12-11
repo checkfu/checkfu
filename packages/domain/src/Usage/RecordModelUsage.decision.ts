@@ -76,9 +76,6 @@ export class BeginModelUsageDecision extends Domain.Decision(BeginModelUsage, {
 			if (usage.state.unpriced_requests > 0) {
 				return new ModelSpendUnconfirmed({ session_id: session.id, reason: "unknown" })
 			}
-			if (usage.state.requests_started > usage.state.requests_settled) {
-				return new ModelSpendUnconfirmed({ session_id: session.id, reason: "pending" })
-			}
 		}
 		if (usage.state.requests_started >= MAX_QUERY_INTEGER) {
 			return new ModelUsageCapacityReached({ session_id: session.id })
@@ -116,7 +113,6 @@ export class BeginModelUsageDecision extends Domain.Decision(BeginModelUsage, {
 				before.session.model_spend_stop === undefined &&
 				(before.session.model_spend_limit_micro_usd === undefined ||
 					(before.usage.known_cost_micro_usd < before.session.model_spend_limit_micro_usd &&
-						before.usage.requests_started === before.usage.requests_settled &&
 						before.usage.unpriced_requests === 0))),
 		TheRecordedPriceIsTheAdmittedPrice: ({ after, command }) =>
 			after.request.pricing_json === command.pricing_json,

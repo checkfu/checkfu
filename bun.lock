@@ -47,6 +47,8 @@
         "agents": "catalog:",
         "alchemy": "catalog:",
         "effect": "catalog:",
+        "fast-sha256": "1.3.0",
+        "graphql": "^17.1.0",
         "modern-tar": "catalog:",
         "zod": "catalog:",
       },
@@ -220,6 +222,15 @@
         "effect": "catalog:",
       },
       "devDependencies": {
+        "vitest": "catalog:",
+      },
+    },
+    "tools/bench": {
+      "name": "@checkfu/bench",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "effect": "catalog:",
         "vitest": "catalog:",
       },
     },
@@ -506,6 +517,8 @@
     "@checkfu/app": ["@checkfu/app@workspace:apps/app"],
 
     "@checkfu/authoring": ["@checkfu/authoring@workspace:packages/authoring"],
+
+    "@checkfu/bench": ["@checkfu/bench@workspace:tools/bench"],
 
     "@checkfu/cli": ["@checkfu/cli@workspace:apps/cli"],
 

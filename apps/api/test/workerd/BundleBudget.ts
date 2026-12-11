@@ -175,6 +175,8 @@ export const WORKER_LIMITS = {
 	apiEagerBytes: 1024 * 1024,
 	totalBytes: 16 * 1024 * 1024,
 	startupCpuMs: 650,
+	tenantWorkerBytes: 400 * 1024,
+	repoWorkerBytes: 300 * 1024,
 } as const
 
 export const HARNESS_SOURCES_HELP =

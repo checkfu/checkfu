@@ -32,7 +32,9 @@ import { bindAlternateRelay } from "../Harness/AlternateHarness.ts"
 import {
 	GITHUB_HOST,
 	cloneRepository,
+	githubApiBaseUrl,
 	githubBaseUrl,
+	repositoryEnvironment,
 	repositoryTokenGate,
 	enforceRepositoryAccess,
 	ownTokenRepository,
@@ -374,6 +376,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			selfHosted: Effect.serviceOption(SelfHostedSandboxes),
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
+			apiBaseUrl: githubApiBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
 			relay: bindAlternateRelay,
 			connections: Connection,
@@ -387,6 +390,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			selfHosted,
 			idleAfter,
 			baseUrl,
+			apiBaseUrl,
 			api,
 			relay,
 			connections,
@@ -571,6 +575,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						stored.delete(done)
 					}
 				}
+				const mounted = (): ReadonlyArray<RepositoryMount> =>
+					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
+				const hasRepoToken = (id: string): boolean => storage.kv.get(tokenKey(id)) !== undefined
+				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
+					repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
 				const machine = makeWorkspaceMachine({
 					sandboxes,
 					key: sessionId,
@@ -600,7 +609,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						fork(stayAwake)
 					},
 					setup: () => machineSetupOf(environmentConfig()),
-					environment: () => machineEnvironment(machineCredentials()),
+					environment: sandboxEnvironment,
 					onEvent: ({ level, event, fields }) => {
 						fork(
 							(level === "warning" ? Effect.logWarning(event) : Effect.logInfo(event)).pipe(
@@ -609,18 +618,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					},
 				})
-				const mounted = (): ReadonlyArray<RepositoryMount> =>
-					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
 					allowedHosts,
 					fetch: enforceRepositoryAccess({
 						repositories: mounted,
+						hasToken: hasRepoToken,
 						fetch: withMachineCredentials({
 							bindings: machineCredentials,
-							reserved: ownTokenRepository(
-								mounted,
-								(id) => storage.kv.get(tokenKey(id)) !== undefined,
-							),
+							reserved: ownTokenRepository(mounted, hasRepoToken),
 							viaVault: async (binding, request) => {
 								const access = await call(
 									api.credentialAccess(binding.vault_id, binding.credential_id),
@@ -651,6 +656,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									return opened.ok ? opened.value : { locked: true }
 								},
 								baseUrl,
+								apiBaseUrl,
 								fetch: (request) => fetch(request),
 							}),
 						}),
@@ -1180,7 +1186,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 															artifacts,
 															memory,
 															controlToken: colocatedControlToken(),
-															env: machineEnvironment(machineCredentials()),
+															env: sandboxEnvironment(),
 															onSnapshot: (snapshot) => {
 																writePersistedMountState(storage.kv, true, snapshot)
 															},

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import {
 	MAX_OUTPUT_FILE_BYTES,
 	MAX_OUTPUT_FILES,
-	MAX_OUTPUT_TOTAL_BYTES,
+	MAX_OUTPUT_READ_BATCH_BYTES,
 	makeSessionOutputs,
 } from "../src/Workspace/SessionOutputs.ts"
 
@@ -67,30 +67,40 @@ describe("A session's outputs reader", () => {
 		expect(reads).toEqual(["report.md"])
 	})
 
-	it("skips only the file over the limit, the one that changed, and those past the total", async () => {
+	it("skips only the file over the per-file limit and the one that changed, with no aggregate cap", async () => {
+		const maxFileBytes = 1024
 		const sizes = new Map(
 			Object.entries({
-				a: MAX_OUTPUT_FILE_BYTES,
-				b: MAX_OUTPUT_FILE_BYTES + 1,
-				c: MAX_OUTPUT_FILE_BYTES,
-				d: MAX_OUTPUT_FILE_BYTES,
-				e: MAX_OUTPUT_FILE_BYTES,
-				f: 1,
+				a: maxFileBytes,
+				b: maxFileBytes + 1,
+				c: maxFileBytes,
+				d: maxFileBytes,
+				e: maxFileBytes,
+				f: maxFileBytes,
 				g: 0,
 			}),
 		)
-		const outputs = makeSessionOutputs({
-			list: async () => [...sizes.keys(), "gone"].map((path) => ({ path, type: "file" })),
-			read: async (path, limit) =>
-				path === "gone"
-					? Promise.reject(Object.assign(new Error("gone"), { code: "ENOENT" }))
-					: new Uint8Array(Math.min(sizes.get(path) ?? 0, limit)),
-		})
+		const outputs = makeSessionOutputs(
+			{
+				list: async () => [...sizes.keys(), "gone"].map((path) => ({ path, type: "file" })),
+				read: async (path, limit) =>
+					path === "gone"
+						? Promise.reject(Object.assign(new Error("gone"), { code: "ENOENT" }))
+						: new Uint8Array(Math.min(sizes.get(path) ?? 0, limit)),
+			},
+			{ maxFileBytes },
+		)
 		const result = await outputs.list()
-		expect(result.ok && result.files.map(({ path }) => path)).toEqual(["a", "c", "d", "e", "g"])
+		expect(result.ok && result.files.map(({ path }) => path)).toEqual([
+			"a",
+			"c",
+			"d",
+			"e",
+			"f",
+			"g",
+		])
 		expect(result.ok && result.skipped).toEqual([
-			{ path: "b", reason: `Larger than ${MAX_OUTPUT_FILE_BYTES} bytes.` },
-			{ path: "f", reason: `The outputs total more than ${MAX_OUTPUT_TOTAL_BYTES} bytes.` },
+			{ path: "b", reason: `Larger than ${maxFileBytes} bytes.` },
 			{ path: "gone", reason: "Changed while it was being read." },
 		])
 	})
@@ -98,12 +108,12 @@ describe("A session's outputs reader", () => {
 	it("copies no file bytes when every inspected output exceeds its budget", async () => {
 		const paths = Array.from(
 			{ length: MAX_OUTPUT_FILES },
-			(_, index) => "oversized-" + index.toString().padStart(2, "0"),
+			(_, index) => "oversized-" + index.toString().padStart(3, "0"),
 		)
 		const observed: Array<string> = []
 		const outputs = makeSessionOutputs({
 			list: async () => paths.map((path) => ({ path, type: "file" })),
-			inspect: async (path, limit) => {
+			hash: async (path, limit) => {
 				observed.push(path)
 				expect(limit).toBe(MAX_OUTPUT_FILE_BYTES)
 				return "too_large"
@@ -138,21 +148,48 @@ describe("A session's outputs reader", () => {
 		})
 	})
 
-	it("allows the exact file and aggregate limits and requests only one detection byte", async () => {
-		const limits: Array<number> = []
-		const paths = ["a", "b", "c", "d", "empty"]
+	it("allows files up to the 100 MiB per-file limit via hash and streams byte ranges within the batch cap", async () => {
+		const observedRanges: Array<{ path: string; offset: number; length: number }> = []
 		const outputs = makeSessionOutputs({
-			list: async () => paths.map((path) => ({ path, type: "file" })),
-			read: async (path, limit) => {
-				limits.push(limit)
-				return new Uint8Array(path === "empty" ? 0 : MAX_OUTPUT_FILE_BYTES)
+			list: async () => [
+				{ path: "huge.bin", type: "file" },
+				{ path: "too-big.bin", type: "file" },
+			],
+			hash: async (path, limit) =>
+				path === "too-big.bin" ? "too_large" : { size: limit, sha256: "a".repeat(64) },
+			read: async () => {
+				throw new Error("Should use readRange for ranged reads.")
+			},
+			readRange: async (path, offset, length) => {
+				observedRanges.push({ path, offset, length })
+				return new Uint8Array(length).fill(offset & 0xff)
 			},
 		})
 		const result = await outputs.list()
-		expect(result.ok && result.files.reduce((sum, { size }) => sum + size, 0)).toBe(
-			MAX_OUTPUT_TOTAL_BYTES,
-		)
-		expect(limits).toEqual([...Array(4).fill(MAX_OUTPUT_FILE_BYTES + 1), 1])
+		expect(result).toEqual({
+			ok: true,
+			files: [{ path: "huge.bin", size: MAX_OUTPUT_FILE_BYTES, sha256: "a".repeat(64) }],
+			skipped: [{ path: "too-big.bin", reason: `Larger than ${MAX_OUTPUT_FILE_BYTES} bytes.` }],
+		})
+		const chunks = await outputs.read([
+			{ path: "huge.bin", size: MAX_OUTPUT_FILE_BYTES, offset: 0, length: 1024 },
+			{ path: "huge.bin", size: MAX_OUTPUT_FILE_BYTES, offset: 1024, length: 2048 },
+		])
+		expect(chunks.map(({ bytes }) => bytes.byteLength)).toEqual([1024, 2048])
+		expect(observedRanges).toEqual([
+			{ path: "huge.bin", offset: 0, length: 1024 },
+			{ path: "huge.bin", offset: 1024, length: 2048 },
+		])
+		await expect(
+			outputs.read([
+				{
+					path: "huge.bin",
+					size: MAX_OUTPUT_FILE_BYTES,
+					offset: 0,
+					length: MAX_OUTPUT_READ_BATCH_BYTES + 1,
+				},
+			]),
+		).rejects.toThrow("Output read exceeds the capture limits.")
 	})
 
 	it("shows a path it cannot allow in a short printable form", async () => {

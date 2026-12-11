@@ -1,4 +1,10 @@
-import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
+import { MAX_SETTLEMENT_BUDGETS, SessionUsage } from "@checkfu/domain/Usage"
+import {
+	Harness,
+	MarkSessionModelSpendBlocked,
+	Session,
+	SessionId as DomainSessionId,
+} from "@checkfu/domain/Session"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
@@ -411,16 +417,28 @@ export const D1UsageStore = SqlUsageStore.pipe(
 	),
 )
 
+export const RUNAWAY_SPEND_ABORT_MULTIPLIER = 2
+
+export const shouldAbortRunawaySpend = (
+	settledUnits: number,
+	limitUnits: number | undefined,
+): boolean =>
+	limitUnits !== undefined &&
+	(limitUnits <= 0 ? settledUnits > 0 : settledUnits >= limitUnits * RUNAWAY_SPEND_ABORT_MULTIPLIER)
+
 /**
  * Checks whether any active `action === "block"` budget covering this workspace/agent/session
  * has already reached its hard limit in the current window.
  */
-export const isBlockedByWorkspaceBudget = (input: {
-	readonly workspaceId: WorkspaceId
-	readonly agentId: string
-	readonly sessionId: string
-	readonly nowMs: number
-}) =>
+const matchesBlockingBudget = (
+	input: {
+		readonly workspaceId: WorkspaceId
+		readonly agentId: string
+		readonly sessionId: string
+		readonly nowMs: number
+	},
+	exceeds: (effectiveSpent: number, hardLimit: number) => boolean,
+) =>
 	Effect.gen(function* () {
 		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 		const budgets = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceBudget))
@@ -454,11 +472,73 @@ export const isBlockedByWorkspaceBudget = (input: {
 				state.window_kind === "lifetime" || state.period_key === currentPeriod
 					? state.spent_units
 					: 0
-			if (effectiveSpent >= state.hard_limit) {
+			if (exceeds(effectiveSpent, state.hard_limit)) {
 				return true
 			}
 		}
 		return false
+	}).pipe(Effect.orElseSucceed(() => false))
+
+export const isBlockedByWorkspaceBudget = (input: {
+	readonly workspaceId: WorkspaceId
+	readonly agentId: string
+	readonly sessionId: string
+	readonly nowMs: number
+}) => matchesBlockingBudget(input, (spent, limit) => spent >= limit)
+
+export const isRunawayOverWorkspaceBudget = (input: {
+	readonly workspaceId: WorkspaceId
+	readonly agentId: string
+	readonly sessionId: string
+	readonly nowMs: number
+}) => matchesBlockingBudget(input, (spent, limit) => shouldAbortRunawaySpend(spent, limit))
+
+export const enforceRunawaySpendAbort = (input: {
+	readonly sessionId: SessionId
+	readonly workspaceId: WorkspaceId
+	readonly agentId: string
+	readonly nowMs: number
+}) =>
+	Effect.gen(function* () {
+		const sessions = yield* Session
+		const usage = yield* SessionUsage
+		const domainSessionId = DomainSessionId.make(input.sessionId)
+		const sessionState = yield* sessions.get(domainSessionId)
+		if (sessionState._tag !== "Running") {
+			return false
+		}
+		const usageState = yield* usage.get(domainSessionId)
+		const runawaySession = shouldAbortRunawaySpend(
+			usageState.known_cost_micro_usd,
+			sessionState.model_spend_limit_micro_usd,
+		)
+		const runawayBudget = runawaySession
+			? true
+			: yield* isRunawayOverWorkspaceBudget({
+					workspaceId: input.workspaceId,
+					agentId: input.agentId,
+					sessionId: input.sessionId,
+					nowMs: input.nowMs,
+				})
+		if (!runawayBudget) {
+			return false
+		}
+		yield* sessions
+			.send(
+				new MarkSessionModelSpendBlocked({
+					session_id: domainSessionId,
+					turn: sessionState.turn,
+					reason: "budget_reached",
+				}),
+			)
+			.pipe(Effect.ignore)
+		const harness = Option.getOrUndefined(yield* Effect.serviceOption(Harness))
+		if (harness !== undefined) {
+			yield* harness
+				.interrupt({ session_id: domainSessionId, turn: sessionState.turn })
+				.pipe(Effect.ignore)
+		}
+		return true
 	}).pipe(Effect.orElseSucceed(() => false))
 
 /** Capture the eligible accounts once, before the first settlement is recorded. */

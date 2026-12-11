@@ -12,11 +12,7 @@ import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WRITE_FILE } from "../../src/Sandbox/WriteFile.ts"
 import { saveArtifact } from "../../src/Workspace/ArtifactTool.ts"
 import { makeSandboxMount, makeSandboxOutputFiles } from "../../src/Workspace/SandboxMount.ts"
-import {
-	MAX_OUTPUT_FILE_BYTES,
-	MAX_OUTPUT_TOTAL_BYTES,
-	makeSessionOutputs,
-} from "../../src/Workspace/SessionOutputs.ts"
+import { MAX_OUTPUT_FILE_BYTES, makeSessionOutputs } from "../../src/Workspace/SessionOutputs.ts"
 import type { InSandbox } from "../../src/Workspace/SandboxMount.ts"
 import {
 	archiveOf,
@@ -428,39 +424,35 @@ describe("a session's machine, in a container of its image", () => {
 		await sh("rm -rf /workspace/gone")
 	}, 120_000)
 
-	it("lists outputs at the exact limits from the machine's output directory, and skips what is past them", async () => {
+	it("hashes and streams outputs beyond the old 4 MiB total cap and skips symlinks", async () => {
 		const root = "/mnt/session/outputs/bounded-capture"
 		const outputs = makeSessionOutputs(makeSandboxOutputFiles(root, inContainer))
-		const full = patterned(MAX_OUTPUT_FILE_BYTES)
+		const oneMiB = patterned(1024 * 1024)
 		try {
 			await sh(`mkdir -p -- ${root}/reports`)
-			for (const name of ["a", "b", "c", "d"]) {
-				await Effect.runPromise(sandbox.writeFile(`${root}/reports/${name}.txt`, full))
+			for (const name of ["a", "b", "c", "d", "e"]) {
+				await Effect.runPromise(sandbox.writeFile(`${root}/reports/${name}.txt`, oneMiB))
 			}
 			const listing = await outputs.list()
 			expect(listing.ok && listing.files.reduce((sum, { size }) => sum + size, 0)).toBe(
-				MAX_OUTPUT_TOTAL_BYTES,
+				5 * 1024 * 1024,
 			)
 			if (!listing.ok) {
 				throw new Error(listing.reason)
 			}
-			const read = await outputs.read(listing.files)
-			expect(read.map(({ bytes }) => sha256(bytes))).toEqual(Array(4).fill(sha256(full)))
+			const read = await outputs.read(
+				listing.files.slice(0, 2).map((file) => ({ path: file.path, size: file.size })),
+			)
+			expect(read.map(({ bytes }) => sha256(bytes))).toEqual(Array(2).fill(sha256(oneMiB)))
 
-			const reports = ["a", "b", "c", "d"].map((name) => `reports/${name}.txt`)
-			await Effect.runPromise(sandbox.writeFile(`${root}/extra.txt`, "one more file"))
-			const withExtra = await outputs.list()
-			expect(withExtra.ok && withExtra.files.map(({ path }) => path)).toEqual([
-				"extra.txt",
-				...reports.slice(0, 3),
+			const chunk = await outputs.read([
+				{ path: "reports/e.txt", size: oneMiB.byteLength, offset: 512 * 1024, length: 4096 },
 			])
-			expect(withExtra.ok && withExtra.skipped).toEqual([
-				{
-					path: "reports/d.txt",
-					reason: `The outputs total more than ${MAX_OUTPUT_TOTAL_BYTES} bytes.`,
-				},
-			])
-			await sh(`rm -- ${root}/extra.txt; ln -s reports/a.txt ${root}/alias.txt`)
+			expect(chunk).toHaveLength(1)
+			expect(chunk[0]?.bytes).toEqual(oneMiB.subarray(512 * 1024, 512 * 1024 + 4096))
+
+			const reports = ["a", "b", "c", "d", "e"].map((name) => `reports/${name}.txt`)
+			await sh(`ln -s reports/a.txt ${root}/alias.txt`)
 			const withAlias = await outputs.list()
 			expect(withAlias.ok && withAlias.files.map(({ path }) => path)).toEqual(reports)
 			expect(withAlias.ok && withAlias.skipped).toEqual([
@@ -482,7 +474,7 @@ describe("a session's machine, in a container of its image", () => {
 						inside.exec(args, options).pipe(
 							Effect.tap(({ stdout }) =>
 								Effect.sync(() => {
-									if (typeof args !== "string" && args.at(4) === "inspect") {
+									if (typeof args !== "string" && args.at(4) === "hash") {
 										observed.push({ path: args.at(-1), stdout })
 									}
 								}),
@@ -514,11 +506,17 @@ describe("a session's machine, in a container of its image", () => {
 				],
 			})
 			expect(observed).toEqual([
-				{ path: "empty.txt", stdout: "" },
+				{
+					path: "empty.txt",
+					stdout: JSON.stringify({ size: 0, sha256: sha256(new Uint8Array(0)) }),
+				},
 				{ path: "gone.txt", stdout: "" },
 				{ path: "grown.txt", stdout: "too_large" },
 				{ path: "large.txt", stdout: "too_large" },
-				{ path: "shrunk.txt", stdout: btoa("small") },
+				{
+					path: "shrunk.txt",
+					stdout: JSON.stringify({ size: 5, sha256: sha256(new TextEncoder().encode("small")) }),
+				},
 			])
 		} finally {
 			await sh("rm -rf -- " + root)

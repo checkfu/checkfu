@@ -1,0 +1,58 @@
+import * as Schema from "effect/Schema"
+
+const NonNegativeNumber = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
+const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const WorkerBundleMetric = Schema.Struct({
+	name: Schema.String,
+	total_bytes: NonNegativeInt,
+	eager_bytes: NonNegativeInt,
+	startup_cpu_ms: NonNegativeNumber,
+})
+
+const StatWalkMetric = Schema.Struct({
+	file_count: NonNegativeInt,
+	excluded_dir_files: NonNegativeInt,
+	cold_ms: NonNegativeNumber,
+	warm_ms: NonNegativeNumber,
+	dirty_detected: NonNegativeInt,
+	budget_ms: NonNegativeNumber,
+})
+
+const FanInMetric = Schema.Struct({
+	sessions: NonNegativeInt,
+	p50_ms: NonNegativeNumber,
+	p95_ms: NonNegativeNumber,
+	max_ms: NonNegativeNumber,
+	total_ms: NonNegativeNumber,
+})
+
+const LiveStageMetrics = Schema.Struct({
+	stage: Schema.String,
+	cold_do_activation_ms: Schema.NullOr(NonNegativeNumber),
+	long_turn_steps: Schema.NullOr(NonNegativeInt),
+	long_turn_duration_ms: Schema.NullOr(NonNegativeNumber),
+	checkpoint_ms: Schema.NullOr(NonNegativeNumber),
+	wake_ms: Schema.NullOr(NonNegativeNumber),
+	kill_mid_turn_recovery_ms: Schema.NullOr(NonNegativeNumber),
+	idle_24h_sqlite_bytes: Schema.NullOr(NonNegativeInt),
+})
+
+export const BenchmarkBaseline = Schema.Struct({
+	schema_version: Schema.Literal(1),
+	phase: Schema.String,
+	git_sha: Schema.String,
+	measured_at: Schema.String,
+	host: Schema.Struct({
+		platform: Schema.String,
+		arch: Schema.String,
+		runtime: Schema.String,
+	}),
+	workers: Schema.Array(WorkerBundleMetric),
+	stat_walk_50k: StatWalkMetric,
+	fan_in_50_sessions: FanInMetric,
+	live_stage: Schema.NullOr(LiveStageMetrics),
+})
+
+export type BenchmarkBaseline = typeof BenchmarkBaseline.Type
+export const BenchmarkBaselineJson = Schema.fromJsonString(BenchmarkBaseline, { space: "\t" })

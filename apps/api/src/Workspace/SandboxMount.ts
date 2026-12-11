@@ -444,11 +444,19 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 
 const OUTPUT_CHANGED = 47
 const decodeOutputs = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(OutputEntry)))
+const decodeOutputHash = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			size: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+			sha256: Schema.String,
+		}),
+	),
+)
 
 // The machine uses Linux. openat2 resolves the whole path underneath the held directory,
 // even while another process changes names. Open only regular, singly linked files for reading.
 const CAPTURE_OUTPUT = `
-import base64, ctypes, errno, json, os, stat, sys
+import base64, ctypes, errno, hashlib, json, os, stat, sys
 
 class OpenHow(ctypes.Structure):
     _fields_ = [(name, ctypes.c_uint64) for name in ("flags", "mode", "resolve")]
@@ -538,6 +546,63 @@ def read_output(root, path, limit, inspect):
     finally:
         os.close(handle)
 
+def hash_output(root, path, limit):
+    handle = under(root, path, os.O_PATH | os.O_CLOEXEC, beneath | no_symlinks | no_xdev)
+    try:
+        before = os.fstat(handle)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            sys.exit(${WRONG_KIND})
+        fd = os.open("/proc/self/fd/" + str(handle), os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            if before.st_size > limit:
+                check_output_state(before, os.fstat(fd))
+                print("too_large", end="")
+                return
+            digest = hashlib.sha256()
+            total = 0
+            while True:
+                chunk = os.read(fd, 1048576)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    sys.exit(${OUTPUT_CHANGED})
+                digest.update(chunk)
+            after = os.fstat(fd)
+            if total != before.st_size:
+                sys.exit(${OUTPUT_CHANGED})
+            check_output_state(before, after)
+            print(json.dumps({"size": before.st_size, "sha256": digest.hexdigest()}, ensure_ascii=True), end="")
+        finally:
+            os.close(fd)
+    finally:
+        os.close(handle)
+
+def read_output_range(root, path, offset, length):
+    handle = under(root, path, os.O_PATH | os.O_CLOEXEC, beneath | no_symlinks | no_xdev)
+    try:
+        before = os.fstat(handle)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            sys.exit(${WRONG_KIND})
+        fd = os.open("/proc/self/fd/" + str(handle), os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            expected = min(length, max(0, before.st_size - offset))
+            content = bytearray()
+            while len(content) < expected:
+                chunk = os.pread(fd, expected - len(content), offset + len(content))
+                if not chunk:
+                    sys.exit(${OUTPUT_CHANGED})
+                content.extend(chunk)
+            after = os.fstat(fd)
+            if len(content) != expected:
+                sys.exit(${OUTPUT_CHANGED})
+            check_output_state(before, after)
+            sys.stdout.buffer.write(base64.b64encode(content))
+        finally:
+            os.close(fd)
+    finally:
+        os.close(handle)
+
 if os.uname().machine not in ("x86_64", "aarch64"):
     raise RuntimeError("Output capture requires Linux x86-64 or arm64.")
 mode, path, limit, arg = sys.argv[1:]
@@ -555,6 +620,11 @@ finally:
 try:
     if mode == "list":
         list_outputs(root, int(limit), int(arg))
+    elif mode == "hash":
+        hash_output(root, arg, int(limit))
+    elif mode == "range":
+        offset_s, length_s = limit.split(":", 1)
+        read_output_range(root, arg, int(offset_s), int(length_s))
     else:
         read_output(root, arg, int(limit), mode == "inspect")
 except OSError as error:
@@ -566,7 +636,11 @@ finally:
 `
 
 export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): OutputFiles => {
-	const capture = async (mode: "list" | "read" | "inspect", limit: number, argument: string) => {
+	const capture = async (
+		mode: "list" | "read" | "inspect" | "hash" | "range",
+		limit: string | number,
+		argument: string,
+	) => {
 		const { exitCode, stdout, stderr } = await inSandbox((sandbox) =>
 			sandbox.exec([
 				"/usr/bin/python3",
@@ -600,5 +674,11 @@ export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): Outp
 			const result = await capture("inspect", limit, path)
 			return result === "too_large" ? result : fromBase64(result)
 		},
+		hash: async (path, limit) => {
+			const result = await capture("hash", limit, path)
+			return result === "too_large" ? result : decodeOutputHash(result)
+		},
+		readRange: async (path, offset, length) =>
+			fromBase64(await capture("range", `${offset}:${length}`, path)),
 	}
 }

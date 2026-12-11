@@ -13,11 +13,7 @@ import * as TestClock from "effect/testing/TestClock"
 import { FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	MAX_OUTPUT_FILES,
-	MAX_OUTPUT_FILE_BYTES,
-	MAX_OUTPUT_TOTAL_BYTES,
-} from "../src/Workspace/SessionOutputs.ts"
+import { MAX_OUTPUT_FILES, MAX_OUTPUT_FILE_BYTES } from "../src/Workspace/SessionOutputs.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -105,6 +101,7 @@ const withSessions = async (
 			World,
 			| "executorLayer"
 			| "workspaceFiles"
+			| "workspaceBinaryFiles"
 			| "fileStore"
 			| "outputReads"
 			| "outputWalks"
@@ -125,7 +122,7 @@ const withSessions = async (
 			readonly textOf: (fileId: string) => Effect.Effect<string>
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<World["layer"]>>,
-	saveTimeout: Duration.Input = "30 seconds",
+	saveTimeout: Duration.Input = "180 seconds",
 ) => {
 	let edit: Edit = () => undefined
 	const { layer, closeAll, ...world } = makePiDurableTestLayer(async (model, _context, signal) =>
@@ -378,44 +375,61 @@ describe("A session's outputs", () => {
 			),
 	)
 
-	it("skips, by name, a file over the limit and the ones past the total, and saves the rest", () =>
-		withSessions((apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession, outputs }) =>
-			Effect.gen(function* () {
-				const session = yield* createSession
-				const files = workspaceFiles(session.id)
-				onTurn(() => {
-					files.set(`${OUTPUTS}/big.bin`, "x".repeat(MAX_OUTPUT_FILE_BYTES + 1))
-					files.set(`${OUTPUTS}/small.txt`, "fits")
-				})
-				yield* replyAndSave(session.id, ["Write them."], 1)
-				expect(yield* outputs(session.id)).toMatchObject({
-					turn: 1,
-					status: "saved",
-					files: [saved(session.id, 1, "small.txt", "fits", "text/plain")],
-					skipped: [{ path: "big.bin", reason: `Larger than ${MAX_OUTPUT_FILE_BYTES} bytes.` }],
-				})
-
-				onTurn(() => {
-					files.delete(`${OUTPUTS}/big.bin`)
-					for (const name of ["a", "b", "c", "d"]) {
-						files.set(`${OUTPUTS}/${name}.bin`, name.repeat(MAX_OUTPUT_FILE_BYTES))
+	it("streams a 50 MiB output file directly to storage and rejects files over 100 MiB", () =>
+		withSessions(
+			(
+				apiFetch,
+				{
+					replyAndSave,
+					workspaceFiles,
+					workspaceBinaryFiles,
+					outputReads,
+					onTurn,
+					createSession,
+					outputs,
+				},
+			) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					const files = workspaceFiles(session.id)
+					const binaryFiles = workspaceBinaryFiles(session.id)
+					const fiftyMiB = new Uint8Array(50 * 1024 * 1024)
+					for (let index = 0; index < fiftyMiB.byteLength; index += 4096) {
+						fiftyMiB[index] = (index >> 12) & 0xff
 					}
-				})
-				yield* replyAndSave(session.id, ["More."], 2)
-				const second = yield* outputs(session.id)
-				expect(second.files.map((file) => file.origin.path)).toEqual([
-					"a.bin",
-					"b.bin",
-					"c.bin",
-					"d.bin",
-				])
-				expect(second.skipped).toEqual([
-					{
-						path: "small.txt",
-						reason: `The outputs total more than ${MAX_OUTPUT_TOTAL_BYTES} bytes.`,
-					},
-				])
-			}),
+					const overCap = new Uint8Array(MAX_OUTPUT_FILE_BYTES + 1)
+					onTurn(() => {
+						binaryFiles.set(`${OUTPUTS}/archive.bin`, fiftyMiB)
+						binaryFiles.set(`${OUTPUTS}/oversized.bin`, overCap)
+						files.set(`${OUTPUTS}/small.txt`, "fits")
+					})
+					yield* replyAndSave(session.id, ["Write large outputs."], 1)
+					const captured = yield* outputs(session.id)
+					expect(captured.turn).toBe(1)
+					expect(captured.status).toBe("saved")
+					expect(captured.skipped).toEqual([
+						{ path: "oversized.bin", reason: `Larger than ${MAX_OUTPUT_FILE_BYTES} bytes.` },
+					])
+					expect(captured.files.map((file) => [file.origin.path, file.size])).toEqual([
+						["archive.bin", fiftyMiB.byteLength],
+						["small.txt", 4],
+					])
+					const archiveReads = outputReads.filter((entry) => entry.paths.includes("archive.bin"))
+					expect(archiveReads).toHaveLength(25)
+					const archiveFile = captured.files.find((file) => file.origin.path === "archive.bin")
+					expect(archiveFile).toBeDefined()
+					const downloaded = yield* request(apiFetch, "GET", `/v1/files/${archiveFile!.id}/content`)
+					expect(downloaded.status).toBe(200)
+					const downloadedBytes = new Uint8Array(
+						yield* Effect.promise(() => downloaded.arrayBuffer()),
+					)
+					expect(downloadedBytes.byteLength).toBe(fiftyMiB.byteLength)
+					expect(downloadedBytes[0]).toBe(fiftyMiB[0])
+					expect(downloadedBytes[4096 * 17]).toBe(fiftyMiB[4096 * 17])
+					expect(downloadedBytes[fiftyMiB.byteLength - 4096]).toBe(
+						fiftyMiB[fiftyMiB.byteLength - 4096],
+					)
+				}),
 		))
 
 	it("retries the same captured output record and leaves exhausted writes to the policy", () =>
@@ -480,7 +494,7 @@ describe("A session's outputs", () => {
 					const workspace = workspaceFiles(session.id)
 					const names = Array.from(
 						{ length: MAX_OUTPUT_FILES },
-						(_, index) => `file-${String(index).padStart(2, "0")}.txt`,
+						(_, index) => `file-${String(index).padStart(3, "0")}.txt`,
 					)
 					for (const name of names) {
 						workspace.set(`${OUTPUTS}/${name}`, name)
@@ -530,8 +544,8 @@ describe("A session's outputs", () => {
 						)
 					yield* Effect.gen(function* () {
 						const capture = yield* Effect.forkChild(delayed.save({ ...args, turn: 2 }))
-						for (let expected = 8; expected <= MAX_OUTPUT_FILES; expected += 8) {
-							yield* waitForLookups(expected)
+						for (let expected = 8; expected < MAX_OUTPUT_FILES + 8; expected += 8) {
+							yield* waitForLookups(Math.min(expected, MAX_OUTPUT_FILES))
 							expect(outputReads).toHaveLength(bodyReads)
 							expect(fileStore.writes()).toBe(writes)
 							yield* TestClock.adjust("2 seconds")
@@ -557,7 +571,7 @@ describe("A session's outputs", () => {
 					yield* Effect.gen(function* () {
 						const capture = yield* Effect.forkChild(delayed.save({ ...args, turn: 3 }))
 						yield* waitForLookups(MAX_OUTPUT_FILES + 8)
-						yield* TestClock.adjust("30 seconds")
+						yield* TestClock.adjust("180 seconds")
 						yield* TestClock.withLive(
 							Fiber.join(capture).pipe(Effect.timeout("4 seconds"), Effect.orDie),
 						)

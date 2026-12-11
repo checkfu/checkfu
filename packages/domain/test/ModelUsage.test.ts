@@ -400,7 +400,9 @@ it.effect.each(["failure", "late reply"] as const)(
 					pricing_json: '{"type":"unknown","reason":"unlisted_model"}',
 				})
 			const first = request("limited_first")
-			const second = request("limited_second")
+			const parallel = request("limited_parallel")
+			const blocked = request("limited_blocked")
+			const second = request("limited_second", 2)
 			const third = request("limited_third", 2)
 			const clearOrChangeLimit = (limit_micro_usd: number | null) =>
 				sessions.send(
@@ -411,13 +413,14 @@ it.effect.each(["failure", "late reply"] as const)(
 				)
 			yield* begin.send(first)
 			yield* begin.send(first)
-			expect(yield* Effect.result(begin.send(second))).toMatchObject({
-				_tag: "Failure",
-				failure: { _tag: "ModelSpendUnconfirmed", reason: "pending" },
+			// Parallel calls start while earlier calls are unsettled and settled spend < limit.
+			yield* begin.send(parallel)
+			expect(yield* requests.get(parallel.request_id)).toMatchObject({
+				status: "pending",
+				sequence: 2,
 			})
-			expect(yield* requests.get(second.request_id)).toMatchObject({ status: "", sequence: 0 })
 			expect(yield* usage.get(session_id)).toMatchObject({
-				requests_started: 1,
+				requests_started: 2,
 				requests_settled: 0,
 			})
 
@@ -430,13 +433,13 @@ it.effect.each(["failure", "late reply"] as const)(
 					...emptyTokenCounts,
 				}),
 			)
-			expect(yield* Effect.result(begin.send(second))).toMatchObject({
+			expect(yield* Effect.result(begin.send(blocked))).toMatchObject({
 				_tag: "Failure",
 				failure: { _tag: "ModelSpendLimitReached" },
 			})
-			expect(yield* requests.get(second.request_id)).toMatchObject({ status: "", sequence: 0 })
+			expect(yield* requests.get(blocked.request_id)).toMatchObject({ status: "", sequence: 0 })
 			expect(yield* usage.get(session_id)).toMatchObject({
-				requests_started: 1,
+				requests_started: 2,
 				requests_settled: 1,
 				known_cost_micro_usd: 42,
 			})
@@ -449,7 +452,7 @@ it.effect.each(["failure", "late reply"] as const)(
 				}),
 			)
 			yield* clearOrChangeLimit(43)
-			expect(yield* Effect.result(begin.send(second))).toMatchObject({
+			expect(yield* Effect.result(begin.send(blocked))).toMatchObject({
 				_tag: "Failure",
 				failure: { _tag: "ModelSpendLimitReached" },
 			})
@@ -496,7 +499,7 @@ it.effect.each(["failure", "late reply"] as const)(
 					reason: "budget_unavailable",
 				}),
 			)
-			yield* begin.send(request(second.request_id, 2))
+			yield* begin.send(second)
 			yield* settle.send(
 				new SettleModelUsage({
 					session_id,
@@ -512,7 +515,7 @@ it.effect.each(["failure", "late reply"] as const)(
 			})
 			expect(yield* requests.get(third.request_id)).toMatchObject({ status: "", sequence: 0 })
 			expect(yield* usage.get(session_id)).toMatchObject({
-				requests_started: 2,
+				requests_started: 3,
 				requests_settled: 2,
 				known_cost_micro_usd: 42,
 				unpriced_requests: 1,
@@ -522,7 +525,7 @@ it.effect.each(["failure", "late reply"] as const)(
 			yield* begin.send(third)
 			expect(yield* requests.get(third.request_id)).toMatchObject({
 				status: "pending",
-				sequence: 3,
+				sequence: 4,
 			})
 		}).pipe(
 			Effect.provide(AccountingModel.layer(Layer.empty).pipe(Layer.provide(Domain.InMemory))),

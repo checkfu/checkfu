@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest"
+import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
+import {
+	enforceRepositoryAccess,
+	isReadOnlyGraphqlBody,
+	ownTokenRepository,
+	REPOSITORY_GH_TOKEN_PLACEHOLDER,
+	repositoryEnvironment,
+	withRepositoryCredentials,
+} from "../src/Workspace/Repositories.ts"
+
+const TOKEN = "ghp_repo_secret_123"
+
+describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement", () => {
+	const makeEgress = (
+		mounts: ReadonlyArray<{
+			readonly id: string
+			readonly url: string
+			readonly access: "read_only" | "read_write"
+			readonly requires_token?: true
+		}>,
+		tokens: Readonly<Record<string, string>>,
+		apiBaseUrl: string | null = null,
+	) => {
+		const calls: Array<{
+			readonly method: string
+			readonly url: string
+			readonly authorization: string | null
+			readonly body: string
+		}> = []
+		const hasToken = (id: string) => tokens[id] !== undefined
+		const egress = createMachineEgress({
+			allowedHosts: () => null,
+			fetch: enforceRepositoryAccess({
+				repositories: () => mounts,
+				hasToken,
+				fetch: withRepositoryCredentials({
+					repositories: () => mounts,
+					token: (id) => tokens[id],
+					baseUrl: null,
+					apiBaseUrl,
+					fetch: async (request) => {
+						calls.push({
+							method: request.method,
+							url: request.url,
+							authorization: request.headers.get("authorization"),
+							body:
+								request.method === "GET" || request.method === "HEAD" ? "" : await request.text(),
+						})
+						return new Response(JSON.stringify({ ok: true }), {
+							status: 200,
+							headers: { "content-type": "application/json" },
+						})
+					},
+				}),
+			}),
+		})
+		return { calls, egress }
+	}
+
+	it("attaches Bearer token for api.github.com PR creation and rewrites apiBaseUrl", async () => {
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_api", url: "https://github.com/acme/api", access: "read_write" }],
+			{ sesrsc_api: TOKEN },
+			"http://127.0.0.1:9999",
+		)
+		const prResponse = await egress(
+			new Request("https://api.github.com/repos/Acme/API/pulls", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					authorization: `Bearer ${REPOSITORY_GH_TOKEN_PLACEHOLDER}`,
+				},
+				body: JSON.stringify({ title: "Fix bug", head: "fix", base: "main" }),
+			}),
+		)
+		expect(prResponse.status).toBe(200)
+
+		const gqlMutation = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					query: 'mutation { createPullRequest(input: { title: "Fix" }) { pullRequest { url } } }',
+				}),
+			}),
+		)
+		expect(gqlMutation.status).toBe(200)
+
+		// Unmounted repo receives no token and is not rewritten.
+		await egress(new Request("https://api.github.com/repos/other/repo/pulls"))
+
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				url: "http://127.0.0.1:9999/repos/Acme/API/pulls",
+				authorization: `Bearer ${TOKEN}`,
+				body: JSON.stringify({ title: "Fix bug", head: "fix", base: "main" }),
+			},
+			{
+				method: "POST",
+				url: "http://127.0.0.1:9999/graphql",
+				authorization: `Bearer ${TOKEN}`,
+				body: JSON.stringify({
+					query: 'mutation { createPullRequest(input: { title: "Fix" }) { pullRequest { url } } }',
+				}),
+			},
+			{
+				method: "GET",
+				url: "https://api.github.com/repos/other/repo/pulls",
+				authorization: null,
+				body: "",
+			},
+		])
+	})
+
+	it("allows REST reads and GraphQL queries on read_only mounts while refusing REST writes and GraphQL mutations/subscriptions", async () => {
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_ro", url: "https://github.com/acme/api", access: "read_only" }],
+			{ sesrsc_ro: TOKEN },
+		)
+
+		// REST GET allowed
+		expect((await egress(new Request("https://api.github.com/repos/acme/api/pulls"))).status).toBe(
+			200,
+		)
+		// REST POST/PATCH/DELETE refused
+		for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+			const res = await egress(
+				new Request("https://api.github.com/repos/acme/api/pulls", {
+					method,
+					...(method === "DELETE" ? {} : { body: "{}" }),
+				}),
+			)
+			expect(res.status, method).toBe(403)
+		}
+
+		// GraphQL query (e.g. `gh pr view`) allowed, including fragments and block strings mentioning "mutation"
+		const queryBody = JSON.stringify({
+			query: `
+				fragment PrFields on PullRequest { title body }
+				query PullRequestView($note: String = """mutation createPullRequest""") {
+					repository(owner: "acme", name: "api") {
+						pullRequest(number: 1) { ...PrFields }
+					}
+				}
+			`,
+		})
+		const okQuery = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: queryBody,
+			}),
+		)
+		expect(okQuery.status).toBe(200)
+
+		// Shorthand anonymous query and batched queries allowed
+		const okBatch = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify([
+					{ query: "{ viewer { login } }" },
+					{ query: "query { rateLimit { remaining } }" },
+				]),
+			}),
+		)
+		expect(okBatch.status).toBe(200)
+
+		// Mutations, subscriptions, mixed documents, batched mutations, malformed bodies all refused
+		const forbiddenBodies = [
+			JSON.stringify({ query: "mutation { createPullRequest(input: {}) { clientMutationId } }" }),
+			JSON.stringify({ query: "subscription { pullRequestUpdated { id } }" }),
+			JSON.stringify({
+				query:
+					"query Read { viewer { login } } mutation Write { addComment(input: {}) { clientMutationId } }",
+			}),
+			JSON.stringify([
+				{ query: "query { viewer { login } }" },
+				{ query: "mutation { closeIssue(input: {}) { clientMutationId } }" },
+			]),
+			JSON.stringify({ query: "fragment OnlyFragment on User { login }" }),
+			JSON.stringify({ query: "type Injected { id: ID }" }),
+			JSON.stringify({ query: "query { broken(" }),
+			JSON.stringify({}),
+			JSON.stringify([]),
+			"not json at all",
+			"",
+		]
+		for (const body of forbiddenBodies) {
+			const res = await egress(
+				new Request("https://api.github.com/graphql", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body,
+				}),
+			)
+			expect(res.status, body).toBe(403)
+		}
+
+		expect(calls).toHaveLength(3)
+		expect(calls.every((call) => call.authorization === `Bearer ${TOKEN}`)).toBe(true)
+	})
+
+	it("does not attach an ambiguous token to /graphql when two mounted repos have different tokens", async () => {
+		const mounts = [
+			{ id: "sesrsc_a", url: "https://github.com/acme/a", access: "read_write" as const },
+			{ id: "sesrsc_b", url: "https://github.com/acme/b", access: "read_write" as const },
+		]
+		const tokens = { sesrsc_a: "ghp_a", sesrsc_b: "ghp_b" }
+		const { calls, egress } = makeEgress(mounts, tokens)
+
+		await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				body: JSON.stringify({ query: "{ viewer { login } }" }),
+			}),
+		)
+		await egress(new Request("https://api.github.com/repos/acme/b/pulls"))
+
+		expect(calls[0]?.authorization).toBeNull()
+		expect(calls[1]?.authorization).toBe("Bearer ghp_b")
+		expect(
+			ownTokenRepository(
+				() => mounts,
+				(id) => tokens[id as keyof typeof tokens] !== undefined,
+			)(new Request("https://api.github.com/graphql", { method: "POST" })),
+		).toBe(false)
+	})
+
+	it("sets placeholder GH_TOKEN when a mounted repo has a token without overriding vault GH_TOKEN", () => {
+		const repo = {
+			id: "sesrsc_api",
+			url: "https://github.com/acme/api",
+			access: "read_write" as const,
+		}
+		expect(repositoryEnvironment([repo], (id) => id === "sesrsc_api", {})).toEqual({
+			GH_TOKEN: REPOSITORY_GH_TOKEN_PLACEHOLDER,
+		})
+		expect(repositoryEnvironment([repo], () => false, {})).toEqual({})
+		expect(
+			repositoryEnvironment([repo], (id) => id === "sesrsc_api", {
+				GH_TOKEN: "checkfu-credential-vcrd_vault",
+			}),
+		).toEqual({
+			GH_TOKEN: "checkfu-credential-vcrd_vault",
+		})
+	})
+
+	it("rejects oversized GraphQL payloads", async () => {
+		const oversized = new TextEncoder().encode(
+			JSON.stringify({ query: `{ viewer { ${"a".repeat(300 * 1024)} } }` }),
+		)
+		expect(await isReadOnlyGraphqlBody(oversized)).toBe(false)
+	})
+})

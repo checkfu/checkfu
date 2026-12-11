@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import * as Schema from "effect/Schema"
+import { describe, expect, it } from "vitest"
+import { benchmarkFanInSettlement, benchmarkStatWalk } from "./Run.ts"
+import { BenchmarkBaselineJson } from "./Schema.ts"
+
+describe("Checkfu benchmark suite", () => {
+	it("walks files while skipping dependency caches and detects single-file edits", () => {
+		const sample = benchmarkStatWalk(200, 40)
+		expect(sample.file_count).toBe(200)
+		expect(sample.excluded_dir_files).toBe(40)
+		expect(sample.dirty_detected).toBe(1)
+		expect(sample.cold_ms).toBeGreaterThanOrEqual(0)
+		expect(sample.warm_ms).toBeGreaterThanOrEqual(0)
+	})
+
+	it("measures 50-session settlement fan-in cleanly", async () => {
+		const fanIn = await benchmarkFanInSettlement(50)
+		expect(fanIn.sessions).toBe(50)
+		expect(fanIn.p95_ms).toBeGreaterThanOrEqual(fanIn.p50_ms)
+		expect(fanIn.max_ms).toBeGreaterThanOrEqual(fanIn.p95_ms)
+	})
+
+	it("validates benchmarks/baseline.json against BenchmarkBaseline schema", () => {
+		const raw = readFileSync(resolve(import.meta.dirname, "../../benchmarks/baseline.json"), "utf8")
+		const parsed = Schema.decodeSync(BenchmarkBaselineJson)(raw)
+		expect(parsed.schema_version).toBe(1)
+		expect(parsed.stat_walk_50k.file_count).toBe(50_000)
+		expect(parsed.stat_walk_50k.dirty_detected).toBe(1)
+		expect(parsed.fan_in_50_sessions.sessions).toBe(50)
+	})
+})

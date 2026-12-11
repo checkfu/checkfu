@@ -1,3 +1,4 @@
+import githubIntegration from "@checkfu/integrations/services/github"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
@@ -8,11 +9,17 @@ import { localDevBaseUrl } from "../Pi/PiModels.ts"
 
 export const GITHUB_ORIGIN = "https://github.com"
 export const GITHUB_HOST = "github.com"
+export const GITHUB_API_ORIGIN = githubIntegration.reference.surfaces.api.base_url
+export const GITHUB_API_HOST = new URL(GITHUB_API_ORIGIN).hostname
 export const GITHUB_BASE_URL_ENV = "CHECKFU_GITHUB_BASE_URL"
+export const GITHUB_API_BASE_URL_ENV = "CHECKFU_GITHUB_API_BASE_URL"
+export const GITHUB_TOKEN_ENV = "GH_TOKEN"
+export const REPOSITORY_GH_TOKEN_PLACEHOLDER = "checkfu-repository-token"
 
 export type { RepositoryMount, WorkspacePreparation } from "./WorkspaceShapes.ts"
 
 export const githubBaseUrl = localDevBaseUrl(GITHUB_BASE_URL_ENV)
+export const githubApiBaseUrl = localDevBaseUrl(GITHUB_API_BASE_URL_ENV)
 
 export const repositoryTokenGate = (hasToken: (id: string) => boolean) =>
 	Effect.map(PubSub.unbounded<string>(), (tokens) => ({
@@ -29,18 +36,43 @@ export const repositoryTokenGate = (hasToken: (id: string) => boolean) =>
 type Mounted = Pick<RepositoryMount, "id" | "url" | "access" | "requires_token">
 
 const GIT_SUFFIX = ".git"
+const MAX_GRAPHQL_BODY_BYTES = 256 * 1024
+const MAX_GRAPHQL_TOKENS = 10_000
 
 export const repositoryOf = (href: string): string | undefined => {
 	const url = URL.parse(href)
-	if (url === null || url.origin !== GITHUB_ORIGIN) {
+	if (url === null) {
 		return undefined
 	}
-	const [, owner, name] = url.pathname.split("/")
-	if (!owner || !name) {
-		return undefined
+	if (url.origin === GITHUB_ORIGIN) {
+		const [, owner, name] = url.pathname.split("/")
+		if (!owner || !name) {
+			return undefined
+		}
+		const repository = name.endsWith(GIT_SUFFIX) ? name.slice(0, -GIT_SUFFIX.length) : name
+		return `${owner}/${repository}`.toLowerCase()
 	}
-	const repository = name.endsWith(GIT_SUFFIX) ? name.slice(0, -GIT_SUFFIX.length) : name
-	return `${owner}/${repository}`.toLowerCase()
+	if (url.origin === GITHUB_API_ORIGIN) {
+		const [, prefix, owner, name] = url.pathname.split("/")
+		if (prefix !== "repos" || !owner || !name) {
+			return undefined
+		}
+		const repository = name.endsWith(GIT_SUFFIX) ? name.slice(0, -GIT_SUFFIX.length) : name
+		return `${owner}/${repository}`.toLowerCase()
+	}
+	return undefined
+}
+
+const isGitHubApiRequest = (href: string): boolean => URL.parse(href)?.origin === GITHUB_API_ORIGIN
+
+const isGitHubApiGraphql = (href: string): boolean => {
+	const url = URL.parse(href)
+	return url?.origin === GITHUB_API_ORIGIN && url.pathname === "/graphql"
+}
+
+const isGitHubApiUser = (href: string): boolean => {
+	const url = URL.parse(href)
+	return url?.origin === GITHUB_API_ORIGIN && url.pathname === "/user"
 }
 
 const isGitRead = (request: Request): boolean => {
@@ -56,10 +88,71 @@ const isGitRead = (request: Request): boolean => {
 	)
 }
 
+const graphqlQueryOf = (value: unknown): string | undefined => {
+	if (typeof value !== "object" || value === null || Array.isArray(value) || !("query" in value)) {
+		return undefined
+	}
+	const { query } = value
+	return typeof query === "string" ? query : undefined
+}
+
+/**
+ * Verifies a GitHub GraphQL request body (single object or batched JSON array) with a real
+ * GraphQL parser. Returns true strictly when every entry parses cleanly and contains only query
+ * operations (rejecting mutations, subscriptions, SDL definitions, missing queries, and parse errors).
+ */
+export const isReadOnlyGraphqlBody = async (raw: Uint8Array): Promise<boolean> => {
+	if (raw.byteLength === 0 || raw.byteLength > MAX_GRAPHQL_BODY_BYTES) {
+		return false
+	}
+	let parsed: unknown
+	try {
+		parsed = JSON.parse(new TextDecoder().decode(raw))
+	} catch {
+		return false
+	}
+	const entries = Array.isArray(parsed) ? parsed : [parsed]
+	if (entries.length === 0) {
+		return false
+	}
+	const { Kind, OperationTypeNode, parse } = await import("graphql/language")
+	for (const entry of entries) {
+		const rawQuery = graphqlQueryOf(entry)
+		if (rawQuery === undefined) {
+			return false
+		}
+		const query = rawQuery.trim()
+		if (query.length === 0) {
+			return false
+		}
+		try {
+			const document = parse(query, { maxTokens: MAX_GRAPHQL_TOKENS })
+			let operations = 0
+			for (const definition of document.definitions) {
+				if (definition.kind === Kind.OPERATION_DEFINITION) {
+					if (definition.operation !== OperationTypeNode.QUERY) {
+						return false
+					}
+					operations += 1
+				} else if (definition.kind !== Kind.FRAGMENT_DEFINITION) {
+					return false
+				}
+			}
+			if (operations === 0) {
+				return false
+			}
+		} catch {
+			return false
+		}
+	}
+	return true
+}
+
 export interface RepositoryCredentials {
 	readonly repositories: () => ReadonlyArray<Mounted>
 	readonly token: (resourceId: string) => string | undefined | { readonly locked: true }
 	readonly baseUrl: string | null
+	readonly apiBaseUrl?: string | null
 	readonly fetch: (request: Request) => Promise<Response>
 }
 
@@ -73,35 +166,140 @@ export const mountedRepository = <M extends Mounted>(
 		: repositories.find(({ url }) => repositoryOf(url) === wanted)
 }
 
+const singleTokenRepository = <M extends Mounted>(
+	repositories: ReadonlyArray<M>,
+	hasToken: (resourceId: string) => boolean,
+): M | undefined => {
+	const withTokens = repositories.filter(
+		(repository) => repository.requires_token === true || hasToken(repository.id),
+	)
+	return withTokens.length === 1 ? withTokens[0] : undefined
+}
+
+const targetRepositoryForCredentials = <M extends Mounted>(
+	repositories: ReadonlyArray<M>,
+	href: string,
+	hasToken: (resourceId: string) => boolean,
+): M | undefined => {
+	const direct = mountedRepository(repositories, href)
+	if (direct !== undefined) {
+		return direct
+	}
+	if (isGitHubApiGraphql(href) || isGitHubApiUser(href)) {
+		return singleTokenRepository(repositories, hasToken)
+	}
+	return undefined
+}
+
+export const repositoryEnvironment = (
+	repositories: ReadonlyArray<Mounted>,
+	hasToken: (resourceId: string) => boolean,
+	existing: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> => {
+	if (Object.hasOwn(existing, GITHUB_TOKEN_ENV)) {
+		return existing
+	}
+	const hasAnyToken = repositories.some(
+		(repository) => repository.requires_token === true || hasToken(repository.id),
+	)
+	return hasAnyToken
+		? { ...existing, [GITHUB_TOKEN_ENV]: REPOSITORY_GH_TOKEN_PLACEHOLDER }
+		: existing
+}
+
 export const ownTokenRepository =
 	(repositories: () => ReadonlyArray<Mounted>, hasToken: (resourceId: string) => boolean) =>
 	(request: Request): boolean => {
-		const repository = mountedRepository(repositories(), request.url)
+		const repository = targetRepositoryForCredentials(repositories(), request.url, hasToken)
 		return (
 			repository !== undefined && (repository.requires_token === true || hasToken(repository.id))
 		)
 	}
 
+const READ_ONLY_RESPONSE = () =>
+	new Response("This repository is mounted read-only.\n", { status: 403 })
+
 export const enforceRepositoryAccess =
 	(options: {
 		readonly repositories: () => ReadonlyArray<Mounted>
+		readonly hasToken?: (resourceId: string) => boolean
 		readonly fetch: (request: Request) => Promise<Response>
 	}) =>
-	(request: Request): Promise<Response> =>
-		mountedRepository(options.repositories(), request.url)?.access === "read_only" &&
-		!isGitRead(request)
-			? Promise.resolve(new Response("This repository is mounted read-only.\n", { status: 403 }))
-			: options.fetch(request)
+	async (request: Request): Promise<Response> => {
+		const repositories = options.repositories()
+		const direct = mountedRepository(repositories, request.url)
+		if (direct !== undefined) {
+			if (direct.access !== "read_only") {
+				return options.fetch(request)
+			}
+			if (isGitHubApiRequest(request.url)) {
+				return request.method === "GET" || request.method === "HEAD"
+					? options.fetch(request)
+					: READ_ONLY_RESPONSE()
+			}
+			return isGitRead(request) ? options.fetch(request) : READ_ONLY_RESPONSE()
+		}
+		if (isGitHubApiGraphql(request.url) && repositories.length > 0) {
+			const hasToken = options.hasToken ?? (() => false)
+			const resolved = singleTokenRepository(repositories, hasToken)
+			const enforceReadOnly =
+				resolved !== undefined
+					? resolved.access === "read_only"
+					: repositories.every((repository) => repository.access === "read_only")
+			if (enforceReadOnly) {
+				if (request.method !== "POST") {
+					return request.method === "GET" || request.method === "HEAD"
+						? options.fetch(request)
+						: READ_ONLY_RESPONSE()
+				}
+				const raw = new Uint8Array(await request.arrayBuffer())
+				if (!(await isReadOnlyGraphqlBody(raw))) {
+					return READ_ONLY_RESPONSE()
+				}
+				return options.fetch(
+					new Request(request.url, {
+						method: request.method,
+						headers: request.headers,
+						body: raw,
+					}),
+				)
+			}
+		}
+		if (isGitHubApiUser(request.url) && repositories.length > 0) {
+			const hasToken = options.hasToken ?? (() => false)
+			const resolved = singleTokenRepository(repositories, hasToken)
+			const enforceReadOnly =
+				resolved !== undefined
+					? resolved.access === "read_only"
+					: repositories.every((repository) => repository.access === "read_only")
+			if (enforceReadOnly && request.method !== "GET" && request.method !== "HEAD") {
+				return READ_ONLY_RESPONSE()
+			}
+		}
+		return options.fetch(request)
+	}
 
-export const gitHubAddress = (baseUrl: string | null, href: string): string =>
-	baseUrl === null || URL.parse(href)?.origin !== GITHUB_ORIGIN
-		? href
-		: `${baseUrl}${href.slice(GITHUB_ORIGIN.length)}`
+export const gitHubAddress = (
+	baseUrl: string | null,
+	href: string,
+	apiBaseUrl: string | null = null,
+): string => {
+	const origin = URL.parse(href)?.origin
+	if (baseUrl !== null && origin === GITHUB_ORIGIN) {
+		return `${baseUrl}${href.slice(GITHUB_ORIGIN.length)}`
+	}
+	if (apiBaseUrl !== null && origin === GITHUB_API_ORIGIN) {
+		return `${apiBaseUrl}${href.slice(GITHUB_API_ORIGIN.length)}`
+	}
+	return href
+}
 
 export const withRepositoryCredentials =
 	(options: RepositoryCredentials) =>
 	(request: Request): Promise<Response> => {
-		const repository = mountedRepository(options.repositories(), request.url)
+		const repositories = options.repositories()
+		const hasToken = (resourceId: string): boolean => options.token(resourceId) !== undefined
+		const repository = targetRepositoryForCredentials(repositories, request.url, hasToken)
 		if (repository === undefined) {
 			return options.fetch(request)
 		}
@@ -112,11 +310,16 @@ export const withRepositoryCredentials =
 		}
 		if (token === undefined) {
 			headers.delete("authorization")
+		} else if (isGitHubApiRequest(request.url)) {
+			headers.set("authorization", `Bearer ${token}`)
 		} else {
 			headers.set("authorization", `Basic ${btoa(`x-access-token:${token}`)}`)
 		}
 		return options.fetch(
-			new Request(gitHubAddress(options.baseUrl, request.url), new Request(request, { headers })),
+			new Request(
+				gitHubAddress(options.baseUrl, request.url, options.apiBaseUrl ?? null),
+				new Request(request, { headers }),
+			),
 		)
 	}
 

@@ -2,14 +2,12 @@ import {
 	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
 	MAX_OUTPUT_FILE_BYTES,
-	MAX_OUTPUT_TOTAL_BYTES,
 	SESSION_OUTPUTS_PATH,
 } from "./WorkspacePolicy.ts"
 export {
 	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
 	MAX_OUTPUT_FILE_BYTES,
-	MAX_OUTPUT_TOTAL_BYTES,
 	SESSION_OUTPUTS_PATH,
 } from "./WorkspacePolicy.ts"
 import { MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
@@ -21,10 +19,21 @@ import { ArtifactPath } from "../Artifacts/ArtifactFiles.ts"
 
 import { NonNegativeInt } from "@checkfu/sdk/Schemas"
 
-export const OutputRead = Schema.Struct({ path: Schema.String, size: NonNegativeInt })
+export const MAX_OUTPUT_READ_BATCH_BYTES = 4 * 1024 * 1024
+
+export const OutputRead = Schema.Struct({
+	path: Schema.String,
+	size: NonNegativeInt,
+	offset: Schema.optionalKey(NonNegativeInt),
+	length: Schema.optionalKey(NonNegativeInt),
+})
 export type OutputRead = typeof OutputRead.Type
 
-export const OutputFile = OutputRead.mapFields((fields) => ({ ...fields, sha256: Schema.String }))
+export const OutputFile = Schema.Struct({
+	path: Schema.String,
+	size: NonNegativeInt,
+	sha256: Schema.String,
+})
 export type OutputFile = typeof OutputFile.Type
 
 export const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
@@ -49,10 +58,53 @@ export const OutputEntry = Schema.Struct({
 	size: NonNegativeInt,
 })
 
+export interface OutputHash {
+	readonly size: number
+	readonly sha256: string
+}
+
 export interface OutputFiles {
 	readonly list: (limit: number) => Promise<ReadonlyArray<typeof OutputEntry.Type>>
 	readonly read: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer>>
 	readonly inspect?: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer> | "too_large">
+	readonly hash?: (path: string, limit: number) => Promise<OutputHash | "too_large">
+	readonly readRange?: (
+		path: string,
+		offset: number,
+		length: number,
+	) => Promise<Uint8Array<ArrayBuffer>>
+}
+
+const HASH_CHUNK_BYTES = 1024 * 1024
+
+type DigestStreamConstructor = new (
+	algorithm: string,
+) => WritableStream<ArrayBufferView> & { readonly digest: Promise<ArrayBuffer> }
+
+const makeStreamingSha256 = async () => {
+	const DigestStreamCtor = (crypto as { readonly DigestStream?: DigestStreamConstructor })
+		.DigestStream
+	if (typeof DigestStreamCtor === "function") {
+		const sink = new DigestStreamCtor("SHA-256")
+		const writer = sink.getWriter()
+		return {
+			update: async (chunk: Uint8Array) => {
+				await writer.write(chunk)
+			},
+			finish: async (): Promise<string> => {
+				await writer.close()
+				return Hex.encode(new Uint8Array(await sink.digest))
+			},
+		}
+	}
+	const { Hash } = await import("fast-sha256")
+	const hasher = new Hash()
+	return {
+		update: async (chunk: Uint8Array) => {
+			hasher.update(chunk)
+		},
+		finish: async (): Promise<string> => Hex.encode(hasher.digest()),
+	}
 }
 
 const isArtifactPath = Schema.is(ArtifactPath)
@@ -100,6 +152,18 @@ export const makeStoredOutputFiles = (
 		}
 		return Uint8Array.from(bytes)
 	}
+	const readRangeOutput = (
+		{ file, size }: ReturnType<typeof locateOutput>,
+		offset: number,
+		length: number,
+	) => {
+		const expected = Math.min(Math.max(0, size - offset), length)
+		const bytes = provider.readRangeSync(file, offset, expected)
+		if (bytes.byteLength !== expected) {
+			throw Object.assign(new Error("Output size changed during capture."), { code: "EAGAIN" })
+		}
+		return Uint8Array.from(bytes)
+	}
 	return {
 		list: async (limit) => {
 			outputRoot()
@@ -138,6 +202,36 @@ export const makeStoredOutputFiles = (
 			const output = locateOutput(path)
 			return output.size > limit ? "too_large" : readOutput(output, limit)
 		},
+		hash: async (path, limit) => {
+			const output = locateOutput(path)
+			if (output.size > limit) {
+				return "too_large"
+			}
+			const hasher = await makeStreamingSha256()
+			if (output.size === 0) {
+				const empty = provider.readRangeSync(output.file, 0, 0)
+				if (empty.byteLength !== 0) {
+					throw Object.assign(new Error("Output size changed during capture."), { code: "EAGAIN" })
+				}
+			} else {
+				for (let offset = 0; offset < output.size; offset += HASH_CHUNK_BYTES) {
+					const expected = Math.min(HASH_CHUNK_BYTES, output.size - offset)
+					const chunk = provider.readRangeSync(output.file, offset, expected)
+					if (chunk.byteLength !== expected) {
+						throw Object.assign(new Error("Output size changed during capture."), {
+							code: "EAGAIN",
+						})
+					}
+					await hasher.update(chunk)
+				}
+			}
+			const after = locateOutput(path)
+			if (after.size !== output.size) {
+				throw Object.assign(new Error("Output size changed during capture."), { code: "EAGAIN" })
+			}
+			return { size: output.size, sha256: await hasher.finish() }
+		},
+		readRange: async (path, offset, length) => readRangeOutput(locateOutput(path), offset, length),
 	}
 }
 
@@ -165,117 +259,171 @@ const changedDuringCapture = (error: unknown): boolean =>
 const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
 	Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
 
-export const makeSessionOutputs = (files: {
-	readonly list: (
-		limit: number,
-	) => Promise<ReadonlyArray<Pick<typeof OutputEntry.Type, "path" | "type">>>
-	readonly read: OutputFiles["read"]
-	readonly inspect?: OutputFiles["inspect"]
-}) => ({
-	list: async (): Promise<OutputsListing> => {
-		const entries = await files.list(MAX_OUTPUT_ENTRIES + 1).catch((error: unknown) => {
-			if (hasCode(error, "ENOENT")) {
-				return []
+export const makeSessionOutputs = (
+	files: {
+		readonly list: (
+			limit: number,
+		) => Promise<ReadonlyArray<Pick<typeof OutputEntry.Type, "path" | "type">>>
+		readonly read: OutputFiles["read"]
+		readonly inspect?: OutputFiles["inspect"]
+		readonly hash?: OutputFiles["hash"]
+		readonly readRange?: OutputFiles["readRange"]
+	},
+	options?: { readonly maxFileBytes?: number },
+) => {
+	const maxFileBytes = options?.maxFileBytes ?? MAX_OUTPUT_FILE_BYTES
+	return {
+		list: async (): Promise<OutputsListing> => {
+			const entries = await files.list(MAX_OUTPUT_ENTRIES + 1).catch((error: unknown) => {
+				if (hasCode(error, "ENOENT")) {
+					return []
+				}
+				if (hasCode(error, "ENOTDIR")) {
+					return null
+				}
+				if (hasCode(error, "EAGAIN")) {
+					return false
+				}
+				throw error
+			})
+			if (entries === false) {
+				return refused("The output directory changed during capture.")
 			}
-			if (hasCode(error, "ENOTDIR")) {
-				return null
+			if (entries === null) {
+				return refused(`${SESSION_OUTPUTS_PATH} is a file, not a directory.`)
 			}
-			if (hasCode(error, "EAGAIN")) {
-				return false
+			if (entries.length > MAX_OUTPUT_ENTRIES) {
+				return refused(`More than ${MAX_OUTPUT_ENTRIES} files and directories.`)
 			}
-			throw error
-		})
-		if (entries === false) {
-			return refused("The output directory changed during capture.")
-		}
-		if (entries === null) {
-			return refused(`${SESSION_OUTPUTS_PATH} is a file, not a directory.`)
-		}
-		if (entries.length > MAX_OUTPUT_ENTRIES) {
-			return refused(`More than ${MAX_OUTPUT_ENTRIES} files and directories.`)
-		}
-		const skipped: Array<OutputSkipped> = []
-		const paths: Array<string> = []
-		for (const entry of entries) {
-			if (entry.type === "dir") {
-				continue
+			const skipped: Array<OutputSkipped> = []
+			const paths: Array<string> = []
+			for (const entry of entries) {
+				if (entry.type === "dir") {
+					continue
+				}
+				if (entry.type === "pruned_directory") {
+					skipped.push({
+						path: shownPath(entry.path),
+						reason: "Directory path too long. Its contents were skipped.",
+					})
+				} else if (!isArtifactPath(entry.path)) {
+					skipped.push({ path: shownPath(entry.path), reason: "This path is not allowed." })
+				} else if (entry.type === "file") {
+					paths.push(entry.path)
+				} else {
+					skipped.push({ path: entry.path, reason: "Not a regular file." })
+				}
 			}
-			if (entry.type === "pruned_directory") {
-				skipped.push({
-					path: shownPath(entry.path),
-					reason: "Directory path too long. Its contents were skipped.",
-				})
-			} else if (!isArtifactPath(entry.path)) {
-				skipped.push({ path: shownPath(entry.path), reason: "This path is not allowed." })
-			} else if (entry.type === "file") {
-				paths.push(entry.path)
-			} else {
-				skipped.push({ path: entry.path, reason: "Not a regular file." })
+			if (paths.length > MAX_OUTPUT_FILES) {
+				return refused(`${paths.length} files; the limit is ${MAX_OUTPUT_FILES}.`)
 			}
-		}
-		if (paths.length > MAX_OUTPUT_FILES) {
-			return refused(`${paths.length} files; the limit is ${MAX_OUTPUT_FILES}.`)
-		}
 
-		const listed: Array<OutputFile> = []
-		let remaining = MAX_OUTPUT_TOTAL_BYTES
-		for (const path of paths.toSorted()) {
-			const limit = Math.min(MAX_OUTPUT_FILE_BYTES, remaining)
-			const bytes = await (files.inspect?.(path, limit) ?? files.read(path, limit + 1)).catch(
-				(error: unknown) => {
+			const listed: Array<OutputFile> = []
+			for (const path of paths.toSorted()) {
+				if (files.hash !== undefined) {
+					const hashed = await files.hash(path, maxFileBytes).catch((error: unknown) => {
+						if (changedDuringCapture(error)) {
+							return null
+						}
+						throw error
+					})
+					if (hashed === null) {
+						skipped.push({ path, reason: "Changed while it was being read." })
+					} else if (hashed === "too_large" || hashed.size > maxFileBytes) {
+						skipped.push({ path, reason: `Larger than ${maxFileBytes} bytes.` })
+					} else {
+						listed.push({ path, sha256: hashed.sha256, size: hashed.size })
+					}
+					continue
+				}
+				const bytes = await (
+					files.inspect?.(path, maxFileBytes) ?? files.read(path, maxFileBytes + 1)
+				).catch((error: unknown) => {
 					if (changedDuringCapture(error)) {
 						return null
 					}
 					throw error
-				},
-			)
-			if (bytes === null) {
-				skipped.push({ path, reason: "Changed while it was being read." })
-			} else if (bytes === "too_large" || bytes.byteLength > limit) {
-				skipped.push({
-					path,
-					reason:
-						remaining < MAX_OUTPUT_FILE_BYTES
-							? `The outputs total more than ${MAX_OUTPUT_TOTAL_BYTES} bytes.`
-							: `Larger than ${MAX_OUTPUT_FILE_BYTES} bytes.`,
 				})
-			} else {
-				remaining -= bytes.byteLength
-				listed.push({ path, sha256: await sha256Hex(bytes), size: bytes.byteLength })
-			}
-		}
-		if (skipped.length > MAX_OUTPUT_FILES) {
-			return refused(`${skipped.length} outputs could not be saved.`)
-		}
-		return { ok: true, files: listed, skipped }
-	},
-
-	read: async (wanted: ReadonlyArray<OutputRead>): Promise<ReadonlyArray<OutputBytes>> => {
-		const outside = wanted.find(({ path }) => !isArtifactPath(path))
-		if (outside !== undefined) {
-			throw new Error(`${JSON.stringify(outside.path)} is not a path in the outputs directory.`)
-		}
-		if (
-			wanted.length > MAX_OUTPUT_FILES ||
-			wanted.some(
-				({ size }) => !Number.isSafeInteger(size) || size < 0 || size > MAX_OUTPUT_FILE_BYTES,
-			) ||
-			wanted.reduce((total, { size }) => total + size, 0) > MAX_OUTPUT_TOTAL_BYTES
-		) {
-			throw new Error("Output read exceeds the capture limits.")
-		}
-		const read: Array<OutputBytes> = []
-		for (const { path, size } of wanted) {
-			const bytes = await files.read(path, size + 1).catch((error: unknown) => {
-				if (changedDuringCapture(error)) {
-					return null
+				if (bytes === null) {
+					skipped.push({ path, reason: "Changed while it was being read." })
+				} else if (bytes === "too_large" || bytes.byteLength > maxFileBytes) {
+					skipped.push({ path, reason: `Larger than ${maxFileBytes} bytes.` })
+				} else {
+					listed.push({ path, sha256: await sha256Hex(bytes), size: bytes.byteLength })
 				}
-				throw error
-			})
-			if (bytes !== null && bytes.byteLength === size) {
-				read.push({ path, bytes })
 			}
-		}
-		return read
-	},
-})
+			if (skipped.length > MAX_OUTPUT_FILES) {
+				return refused(`${skipped.length} outputs could not be saved.`)
+			}
+			return { ok: true, files: listed, skipped }
+		},
+
+		read: async (wanted: ReadonlyArray<OutputRead>): Promise<ReadonlyArray<OutputBytes>> => {
+			const outside = wanted.find(({ path }) => !isArtifactPath(path))
+			if (outside !== undefined) {
+				throw new Error(`${JSON.stringify(outside.path)} is not a path in the outputs directory.`)
+			}
+			let requestedBytes = 0
+			for (const entry of wanted) {
+				const { size, offset, length } = entry
+				if (!Number.isSafeInteger(size) || size < 0 || size > maxFileBytes) {
+					throw new Error("Output read exceeds the capture limits.")
+				}
+				if (offset !== undefined || length !== undefined) {
+					const start = offset ?? 0
+					const span = length ?? size - start
+					if (
+						!Number.isSafeInteger(start) ||
+						start < 0 ||
+						!Number.isSafeInteger(span) ||
+						span < 0 ||
+						start + span > size
+					) {
+						throw new Error("Output read exceeds the capture limits.")
+					}
+					requestedBytes += span
+				} else {
+					requestedBytes += size
+				}
+			}
+			if (wanted.length > MAX_OUTPUT_FILES || requestedBytes > MAX_OUTPUT_READ_BATCH_BYTES) {
+				throw new Error("Output read exceeds the capture limits.")
+			}
+			const read: Array<OutputBytes> = []
+			for (const { path, size, offset, length } of wanted) {
+				if (offset !== undefined || length !== undefined) {
+					const start = offset ?? 0
+					const span = length ?? size - start
+					const bytes = await (
+						files.readRange !== undefined
+							? files.readRange(path, start, span)
+							: files
+									.read(path, size + 1)
+									.then((all) =>
+										all.byteLength === size ? all.subarray(start, start + span) : null,
+									)
+					).catch((error: unknown) => {
+						if (changedDuringCapture(error)) {
+							return null
+						}
+						throw error
+					})
+					if (bytes !== null && bytes.byteLength === span) {
+						read.push({ path, bytes })
+					}
+					continue
+				}
+				const bytes = await files.read(path, size + 1).catch((error: unknown) => {
+					if (changedDuringCapture(error)) {
+						return null
+					}
+					throw error
+				})
+				if (bytes !== null && bytes.byteLength === size) {
+					read.push({ path, bytes })
+				}
+			}
+			return read
+		},
+	}
+}

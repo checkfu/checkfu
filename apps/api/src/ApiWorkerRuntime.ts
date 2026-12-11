@@ -104,6 +104,7 @@ import {
 import {
 	D1UsageStore,
 	UsageStore,
+	enforceRunawaySpendAbort,
 	getSettlementBudgetTargets,
 	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
@@ -594,6 +595,14 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 							totalTokens,
 							costMicroUsd,
 							nowMs: settledAtMs,
+						})
+					}
+					if (hasWorkspace && reqState.status === "settled") {
+						yield* enforceRunawaySpendAbort({
+							sessionId: SessionId.make(input.session_id),
+							workspaceId: sessionState.workspace_id,
+							agentId: agentIdStr,
+							nowMs: reqState.settled_at,
 						})
 					}
 					return { ok: true as const }
