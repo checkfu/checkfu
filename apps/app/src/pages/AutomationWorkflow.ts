@@ -2164,7 +2164,11 @@ const AutomationWorkflow = Html.component({
 							  (next.type === "transform" && previous.type === "transform")
 							? { ...next, then: previous.then }
 							: next.type === "tool" && previous.type === "tool"
-								? { ...previous, ...next, then: previous.then }
+								? {
+										...next,
+										...(previous.guard === undefined ? {} : { guard: previous.guard }),
+										then: previous.then,
+									}
 								: isResourceNode(next) && isResourceNode(previous)
 									? Object.entries(previous.then).reduce<Node>(
 											(node, [exit, target]) => replaceWorkflowExit(node, exit, target),

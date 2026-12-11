@@ -26,6 +26,7 @@ import {
 	emptyOpenApiDraft,
 	openApiDraftOf,
 	openApiNodeOf,
+	sameOpenApiTarget,
 	workflowOpenApiFields,
 } from "./WorkflowOpenApiEditor.ts"
 
@@ -117,7 +118,18 @@ export const WorkflowScriptTools = Html.component({
 			const tool = $.props.tools?.[name]
 			return tool === undefined ? $.model : draftOf(name, tool)
 		},
-		Change: (_, { draft }) => draft,
+		Change: ($, { draft }) => {
+			const previous = $.model
+			if (
+				previous?.kind === "openapi" &&
+				draft.kind === "openapi" &&
+				!sameOpenApiTarget(previous.openapi.target, draft.openapi.target)
+			) {
+				const { retry: _retry, ...other } = draft
+				return { ...other, idempotent: false }
+			}
+			return draft
+		},
 		Cancel: () => null,
 		Save: ($) => {
 			const draft = $.model
