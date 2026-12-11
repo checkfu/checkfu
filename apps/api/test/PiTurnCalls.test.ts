@@ -4,11 +4,10 @@ import {
 	toolRecordsOf,
 	toolResultCommandId,
 	turnCalls,
-} from "@checkfu/domain/Session/RecordToolEvents"
-import type { ToolRecord, TurnCalls } from "@checkfu/domain/Session/RecordToolEvents"
-import { MAX_TOOL_CALLS_PER_TURN } from "@checkfu/domain/Session/SessionTypes"
-import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
-import { toolUseId } from "@checkfu/domain/Session/ToolEventBounds"
+	MAX_TOOL_CALLS_PER_TURN,
+	toolUseId,
+} from "@checkfu/domain/Session"
+import type { ToolRecord, TurnCalls, ToolEvent } from "@checkfu/domain/Session"
 import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import type { SessionFoldEvent } from "@checkfu/sdk"
 import fc from "fast-check"

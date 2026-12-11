@@ -1,12 +1,16 @@
 import { AgentId } from "@checkfu/domain/Agent"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import type { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation/AutomationCapacity.aggregate"
-import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
-import type { AutomationCapacityId } from "@checkfu/domain/Automation/AutomationCapacity.id"
-import { AutomationDependencyInUse } from "@checkfu/domain/Automation/GuardedArchives"
-import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArchives"
-import { decodeGraph } from "@checkfu/domain/Automation/Graph"
+import {
+	Automation,
+	AutomationDependencyInUse,
+	MAX_LIVE_AUTOMATIONS,
+	AUTOMATION_CAPACITY,
+	decodeGraph,
+} from "@checkfu/domain/Automation"
+import type {
+	AutomationView,
+	AutomationReference,
+	AutomationCapacityId,
+} from "@checkfu/domain/Automation"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"

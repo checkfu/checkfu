@@ -1,4 +1,4 @@
-import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
+import { toolUseEventId } from "@checkfu/domain/Session"
 import { Checkfu } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"

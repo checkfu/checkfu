@@ -2,10 +2,12 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
 import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { ArchiveMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { AdmitMountedSessionDecision } from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { FenceSessionAdmission } from "@checkfu/domain/Session/ArchiveSession.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import {
+	AdmitMountedSessionDecision,
+	FenceSessionAdmission,
+	Session,
+} from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import type { SessionMount } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"

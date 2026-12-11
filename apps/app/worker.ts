@@ -19,7 +19,7 @@ import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import { CatalogCredentialRequest } from "@checkfu/api/Connection/CatalogCredentialPreview"
-import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
+import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import {
 	AutomationCronSchedule,

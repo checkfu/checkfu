@@ -1,5 +1,5 @@
 import { File } from "@checkfu/domain/File"
-import { MAX_SESSION_FILES } from "@checkfu/domain/Session/SessionResource"
+import { MAX_SESSION_FILES } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"

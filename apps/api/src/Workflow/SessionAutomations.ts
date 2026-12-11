@@ -4,34 +4,35 @@ import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
 } from "@checkfu/domain/Agent"
-import { AdmitSessionAutomation } from "@checkfu/domain/Automation/AdmitSessionAutomation.command"
-import { AdmitSessionAutomationDecision } from "@checkfu/domain/Automation/AdmitSessionAutomation.decision"
-import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
-import { AutomationName } from "@checkfu/domain/Automation/AutomationTypes"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { decodeGraph, encodeGraph, graphProblems } from "@checkfu/domain/Automation/Graph"
-import { publicSchedule, scheduleFromPublic } from "@checkfu/domain/Automation/Schedule"
 import {
+	AdmitSessionAutomation,
+	ArchiveAutomation,
+	AutomationId,
+	Automation,
+	AutomationView,
+	AUTOMATION_CAPACITY,
+	decodeGraph,
+	encodeGraph,
+	graphProblems,
+	publicSchedule,
+	scheduleFromPublic,
+	AutomationName,
+	AdmitSessionAutomationDecision,
 	ConfirmSessionAutomation,
 	ConfirmSessionAutomationDecision,
-} from "@checkfu/domain/Automation/ConfirmSessionAutomation.decision"
-import { sessionAutomationGraphProblems } from "@checkfu/domain/Automation/SessionAutomationGraph"
-import { SessionAutomationCustody } from "@checkfu/domain/Automation/SessionAutomationCustody"
-import {
+	sessionAutomationGraphProblems,
+	SessionAutomationCustody,
 	sessionAutomationIds,
 	SessionAutomationSlots,
-} from "@checkfu/domain/Automation/SessionAutomationSlots.aggregate"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
+} from "@checkfu/domain/Automation"
+import type { AutomationAggregateState as AutomationState } from "@checkfu/domain/Automation"
 import {
+	Session,
+	SessionView,
 	decodeSessionOverrides,
 	sessionToolConfiguration,
-} from "@checkfu/domain/Session/SessionRuntime"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+} from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import { AutomationGraph, AutomationSchedule, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"

@@ -5,7 +5,7 @@ import {
 	ProviderCredentialId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
+import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
 import {
 	HarnessActionAnswer,
 	HarnessRecoveredTurn,

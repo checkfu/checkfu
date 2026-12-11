@@ -4,7 +4,7 @@ import {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import type { OpenApiToolset } from "@checkfu/sdk/Schemas"
-import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
+import type { WorkflowToolRequest } from "@checkfu/domain/Automation"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import {

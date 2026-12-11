@@ -1,13 +1,67 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
-import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
-import { SessionToolsBusy, UpdateSession } from "@checkfu/domain/Session/UpdateSession.command"
-import { SessionTerminated } from "@checkfu/domain/Session/SessionTerminated.rejection"
-import { AddSessionFile, RemoveSessionResource } from "@checkfu/domain/Session/SessionFiles.command"
-import { AddSessionFileDecision } from "@checkfu/domain/Session/SessionFiles.decision"
+import {
+	SelectSessionRuntime,
+	sessionModelSpendLimitOf,
+	Session,
+	sessionWasAdmitted,
+	SessionView,
+	createdSessionSnapshot,
+	ArchiveSession,
+	SessionId,
+	sessionEventId,
+	modelEventId,
+	submittedSessionEventId,
+	toolUseEventId,
+	toolUseIdFromEvent,
+	Harness,
+	MAX_CUSTOM_TOOL_RESULT_LENGTH,
+	MAX_MESSAGE_TEXT_LENGTH,
+	ResourceId,
+	decodeToolUseIds,
+	toolConfirmationId,
+	decodeSessionOverrides,
+	encodeSessionOverrides,
+	sessionToolConfiguration,
+	FileMount,
+	SessionResources,
+	SendUserMessage,
+	UserMessageBlocks,
+	UserMessageContent,
+	AdmitSession,
+	AdmitSessionWithMessages,
+	repositoryTokensOf,
+	AdmitMountedSession,
+	AdmitMountedSessionDecision,
+	SessionToolsBusy,
+	UpdateSession,
+	SessionTerminated,
+	AddSessionFile,
+	RemoveSessionResource,
+	AddSessionFileDecision,
+	DeleteSession,
+	encodeInitialMessages,
+	initialMessagesBytes,
+	recordInitialMessages,
+	ClaimIdempotencyKey,
+	SendSystemMessageDecision,
+	encodeSystemMessage,
+	SendSystemMessage,
+	SendUserInterrupt,
+	TurnInput,
+	SessionTurnCompletion,
+	sessionTurnKey,
+	AdmitSessionWithMessagesDecision,
+	AdmitSessionDecision,
+	ConfirmTool,
+	ConfirmToolDecision,
+	encodeToolResult,
+	ReturnCustomToolResult,
+	ToolResultContent,
+	ReturnCustomToolResultDecision,
+} from "@checkfu/domain/Session"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { sessionModelSpendLimitOf } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	harnessModelProvider,
@@ -45,65 +99,23 @@ import {
 } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
-import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
-import { DeleteSession } from "@checkfu/domain/Session/DeleteSession.rewrite"
-import { makeCloseAndArchiveSessionAutomations } from "@checkfu/domain/Automation/SessionAutomationOwnership.policy"
-import {
-	encodeInitialMessages,
-	initialMessagesBytes,
-} from "@checkfu/domain/Session/InitialMessages"
+import { makeCloseAndArchiveSessionAutomations } from "@checkfu/domain/Automation"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	DEFAULT_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
-import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
-import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
-import { SendSystemMessageDecision } from "@checkfu/domain/Session/SendSystemMessage.decision"
-import {
-	encodeSystemMessage,
-	SendSystemMessage,
-} from "@checkfu/domain/Session/SendSystemMessage.command"
-import { SendUserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
-import {
-	SendUserMessage,
-	UserMessageBlocks,
-	UserMessageContent,
-} from "@checkfu/domain/Session/SendUserMessage.command"
-import type { MessageImage, MessageImages } from "@checkfu/domain/Session/SendUserMessage.command"
+import type {
+	MessageImage,
+	MessageImages,
+	RepositoryToken,
+	SessionResourceId,
+	SessionViewSnapshot,
+} from "@checkfu/domain/Session"
 import { makeStoreFile } from "../Files/StoreFile.ts"
-import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { checkImageBytes, queuedImagesTooLarge, splitImages, storeImages } from "./MessageImages.ts"
 import { ModelImageSupport } from "./ModelImageSupport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import {
-	SessionId,
-	sessionEventId,
-	modelEventId,
-	submittedSessionEventId,
-	toolUseEventId,
-	toolUseIdFromEvent,
-} from "@checkfu/domain/Session/Session.id"
-import {
-	MAX_CUSTOM_TOOL_RESULT_LENGTH,
-	MAX_MESSAGE_TEXT_LENGTH,
-	ResourceId,
-	decodeToolUseIds,
-} from "@checkfu/domain/Session/SessionTypes"
-import { FileMount, SessionResources } from "@checkfu/domain/Session/SessionResource"
-import type { RepositoryToken, SessionResourceId } from "@checkfu/domain/Session/SessionResource"
-import {
-	SessionTurnCompletion,
-	sessionTurnKey,
-} from "@checkfu/domain/Session/SessionTurnCompletion.view"
-import { SessionView, createdSessionSnapshot } from "@checkfu/domain/Session/SessionView.view"
-import {
-	decodeSessionOverrides,
-	encodeSessionOverrides,
-	sessionToolConfiguration,
-} from "@checkfu/domain/Session/SessionRuntime"
-import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -133,18 +145,6 @@ import {
 import { SessionUsage, ModelRequest, ModelUsageHistory } from "@checkfu/domain/Usage"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import {
-	AdmitSession,
-	AdmitSessionWithMessages,
-	repositoryTokensOf,
-} from "@checkfu/domain/Session/AdmitSession.command"
-import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
-import {
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
-import {
 	LIST_PAGE_MAX,
 	containsListingTime,
 	listingCursor,
@@ -163,15 +163,6 @@ import {
 	validateBuiltinToolset,
 	validateManagedModelTool,
 } from "./AgentToolInputs.ts"
-import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
-import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
-import {
-	encodeToolResult,
-	ReturnCustomToolResult,
-	ToolResultContent,
-} from "@checkfu/domain/Session/ReturnCustomToolResult.command"
-import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
-import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
 import { makeSessionInputs, repositoryName, withAgentSkills } from "./SessionInputs.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"

@@ -1,4 +1,4 @@
-import { MAX_AUTOMATION_DELIVERY_BODY_LENGTH } from "@checkfu/domain/Automation/Graph"
+import { MAX_AUTOMATION_DELIVERY_BODY_LENGTH } from "@checkfu/domain/Automation"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Field, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

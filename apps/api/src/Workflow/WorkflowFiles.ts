@@ -1,5 +1,5 @@
 import { File, FileId } from "@checkfu/domain/File"
-import type { WorkflowResourceResult } from "@checkfu/domain/Automation/WorkflowResources.external"
+import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import {
 	ArtifactContentType,
 	FileName,

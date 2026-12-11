@@ -5,8 +5,7 @@ import {
 	ErasureJobId as DomainErasureJobId,
 } from "@checkfu/domain/Erasure"
 import type { ErasureJobState } from "@checkfu/domain/Erasure"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId as DomainSessionId } from "@checkfu/domain/Session/Session.id"
+import { Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, ErasureJobId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ErasureJob as ErasureJobResource } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"

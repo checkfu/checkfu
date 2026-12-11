@@ -1,4 +1,4 @@
-import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
+import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { AutomationToolNode, OpenApiOperation, WorkflowToolUrl } from "@checkfu/sdk/Schemas"

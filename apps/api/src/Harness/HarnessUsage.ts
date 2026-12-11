@@ -1,4 +1,4 @@
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import { makeModelUsageRecorder } from "@checkfu/harnesses/usage"
 import * as Effect from "effect/Effect"
 import type { ApiShape } from "../Api.ts"

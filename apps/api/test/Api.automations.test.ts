@@ -3,14 +3,41 @@ import { Checkfu } from "@checkfu/sdk"
 import {
 	AutomationCapacity,
 	MAX_LIVE_AUTOMATIONS,
-} from "@checkfu/domain/Automation/AutomationCapacity.aggregate"
-import { AgentId } from "@checkfu/domain/Agent"
-import {
 	ArchiveAgentIfCurrent,
 	ArchiveAgentIfCurrentDecision,
 	ArchiveEnvironmentIfCurrent,
 	ArchiveEnvironmentIfCurrentDecision,
-} from "@checkfu/domain/Automation/GuardedArchives"
+	AutomationId,
+	automationRunId,
+	sessionIdOfNextRun,
+	automationAgentSignal,
+	automationCancelSignal,
+	automationWaitSignal,
+	Automation,
+	AutomationView,
+	AUTOMATION_CAPACITY,
+	AutomationRunCompleted,
+	RouteAutomationRun,
+	AutomationFired,
+	RunAutomation,
+	EraseAutomationDelivery,
+	AutomationRunView,
+	AutomationRunControl,
+	AutomationRunDeadline,
+	AutomationRunReportSettled,
+	OpenAutomationRunWait,
+	PauseAutomation,
+	ConfirmSessionAutomation,
+	ConfirmSessionAutomationDecision,
+	SessionAutomationCustody,
+	RouteAutomationRunDecision,
+	FireAutomation,
+	OpenAutomationSession,
+	OpenAutomationSessionDecision,
+	makePlatformAutomationDispatch,
+	AutomationSlotReleased,
+} from "@checkfu/domain/Automation"
+import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Internals } from "@alchemy.run/domain/Model"
@@ -32,25 +59,8 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { FileId } from "@checkfu/domain/File"
 import { makeStoreFile } from "../src/Files/StoreFile.ts"
 import { AutomationCapacityScope } from "../src/Http/AutomationCapacityScope.ts"
-import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { RouteAutomationRunDecision } from "@checkfu/domain/Automation/RouteAutomationRun.decision"
-import { AutomationRunReportSettled } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
-import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
-import {
-	AutomationId,
-	automationRunId,
-	sessionIdOfNextRun,
-} from "@checkfu/domain/Automation/Automation.id"
-import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
-import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
-import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
-import {
-	AutomationRunCompleted,
-	RouteAutomationRun,
-} from "@checkfu/domain/Automation/RouteAutomationRun.command"
+import type { AutomationSnapshot, SessionAutomationOwner } from "@checkfu/domain/Automation"
 import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_AUTOMATION_DESCRIPTION_LENGTH,
@@ -60,20 +70,13 @@ import {
 	WORKSPACE_HEADER,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
-import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
-import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
-import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import {
-	ConfirmSessionAutomation,
-	ConfirmSessionAutomationDecision,
-} from "@checkfu/domain/Automation/ConfirmSessionAutomation.decision"
-import { SessionAutomationCustody } from "@checkfu/domain/Automation/SessionAutomationCustody"
-import type { SessionAutomationOwner } from "@checkfu/domain/Automation/SessionAutomationCustody"
+	BoundedAgentId,
+	BoundedEnvironmentId,
+	SessionId,
+	SessionView,
+	Session,
+} from "@checkfu/domain/Session"
 import { makeSessionAutomationMcp } from "../src/Workflow/SessionAutomationMcp.ts"
 import { refuseWorkflowResource } from "../src/Workflow/WorkflowResourceAccess.ts"
 import { makeWorkflowSessions, WorkflowSessionAccess } from "../src/Workflow/WorkflowSessions.ts"
@@ -81,18 +84,8 @@ import {
 	SESSION_AUTOMATION_MCP_NAME,
 	SESSION_AUTOMATION_MCP_URL,
 } from "../src/Workflow/SessionAutomationConnector.ts"
-import { makePlatformAutomationDispatch } from "@checkfu/domain/Automation/DispatchPlatformAutomations"
 import { LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing"
 import type { ListingStore } from "@checkfu/domain/Listing"
-import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
-import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
-import {
-	automationAgentSignal,
-	automationCancelSignal,
-	automationWaitSignal,
-} from "@checkfu/domain/Automation/AutomationRunActivities"
-import { OpenAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
-import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
 import * as Layer from "effect/Layer"

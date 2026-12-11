@@ -1,8 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import {
-	WorkflowOutputs,
-	WorkflowOutputRefused,
-} from "@checkfu/domain/Automation/WorkflowOutputs.external"
+import { WorkflowOutputs, WorkflowOutputRefused } from "@checkfu/domain/Automation"
 import type { AutomationStoredOutput } from "@checkfu/sdk/Schemas"
 import { MAX_AUTOMATION_RUN_STORED_BYTES } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"

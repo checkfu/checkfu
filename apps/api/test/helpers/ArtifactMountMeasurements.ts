@@ -1,11 +1,7 @@
 import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import type { ArtifactState } from "@checkfu/domain/Artifact"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
-import {
-	emptySessionPreview,
-	SessionView,
-	SessionViewSnapshot,
-} from "@checkfu/domain/Session/SessionView.view"
+import { emptySessionPreview, SessionView, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_FILES } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

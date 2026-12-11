@@ -1,4 +1,23 @@
-import { encodeMachineCredentials } from "@checkfu/domain/Session/MachineCredentials"
+import {
+	encodeMachineCredentials,
+	BoundedAgentId,
+	BoundedEnvironmentId,
+	repositoryTokensOf,
+	sessionToolConfiguration,
+	Session,
+	sessionWasAdmitted,
+	ARTIFACT_MOUNT_ROOT,
+	FileMountPath,
+	SessionResources,
+	artifactMountPath,
+	fileMountPath,
+	memoryMountPath,
+	skillMountPath,
+	messageContent,
+	AdmitMountedSession,
+	AdmitMountedSessionDecision,
+	admissionRefusal,
+} from "@checkfu/domain/Session"
 import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import type {
 	MachineCredentialPlace,
@@ -22,14 +41,12 @@ import {
 	decodeAgentSkills,
 } from "@checkfu/domain/Agent"
 import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { decodeSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
+import type { AutomationId } from "@checkfu/domain/Automation"
 import {
+	decodeSessionInputs,
 	SessionInputs,
 	SessionInputsRefused,
 	SessionInputsUnavailable,
-} from "@checkfu/domain/Automation/SessionInputs.external"
-import {
 	AGENT_UNAVAILABLE,
 	AGENT_UNAVAILABLE_MESSAGE,
 	ENVIRONMENT_UNAVAILABLE,
@@ -38,16 +55,7 @@ import {
 	RESOURCE_UNAVAILABLE_MESSAGE,
 	SESSION_CONFLICT,
 	SESSION_CONFLICT_MESSAGE,
-} from "@checkfu/domain/Automation/StartAutomationRun.policy"
-import {
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import {
-	BoundedAgentId,
-	BoundedEnvironmentId,
-	repositoryTokensOf,
-} from "@checkfu/domain/Session/AdmitSession.command"
+} from "@checkfu/domain/Automation"
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File } from "@checkfu/domain/File"
@@ -61,21 +69,8 @@ import {
 	resolveMcpServerCredentials,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
-import { sessionToolConfiguration } from "@checkfu/domain/Session/SessionRuntime"
 import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
-import { messageContent } from "@checkfu/domain/Session/SendUserMessage.command"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import {
-	ARTIFACT_MOUNT_ROOT,
-	FileMountPath,
-	SessionResources,
-	artifactMountPath,
-	fileMountPath,
-	memoryMountPath,
-	skillMountPath,
-} from "@checkfu/domain/Session/SessionResource"
+import type { SessionId } from "@checkfu/domain/Session"
 import {
 	Credential,
 	CredentialId,

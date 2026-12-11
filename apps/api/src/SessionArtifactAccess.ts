@@ -1,11 +1,6 @@
 import { File, FileId } from "@checkfu/domain/File"
-import {
-	FILE_MOUNT_ROOT,
-	artifactsOf,
-	filesOf,
-	skillsOf,
-} from "@checkfu/domain/Session/SessionResource"
-import type { ArtifactMount, FileMount } from "@checkfu/domain/Session/SessionResource"
+import { FILE_MOUNT_ROOT, artifactsOf, filesOf, skillsOf } from "@checkfu/domain/Session"
+import type { ArtifactMount, FileMount } from "@checkfu/domain/Session"
 import * as Effect from "effect/Effect"
 import { PinnedArtifact } from "./Artifacts/PinnedArtifact.ts"
 import { FileStore } from "./Files/FileStore.ts"

@@ -1,14 +1,12 @@
-import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
+import { OpenAutomationSession } from "@checkfu/domain/Automation"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
-} from "@checkfu/domain/Session/AdmitSession.command"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import {
+	SessionId,
+	Session,
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
+} from "@checkfu/domain/Session"
 import { FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { MAX_SESSION_FILES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"

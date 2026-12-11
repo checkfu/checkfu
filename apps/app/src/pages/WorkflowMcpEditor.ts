@@ -1,5 +1,5 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
-import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
+import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { AutomationToolNode, OpenApiBaseUrl, WorkflowToolUrl } from "@checkfu/sdk/Schemas"
 import { Field, Input, Textarea } from "@checkfu/ui/controls"

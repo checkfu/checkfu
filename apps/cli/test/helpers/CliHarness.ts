@@ -6,9 +6,19 @@ import { customToolFaults } from "@checkfu/harnesses/openapi"
 import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { FileBytesKept } from "@checkfu/domain/File"
-import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
-import { WorkflowTool } from "@checkfu/domain/Automation/WorkflowTool.external"
+import {
+	OutputsUnsaved,
+	segmentKey,
+	Session,
+	boundedHarness,
+	PublishMcpToolResultDecision,
+	recordToolEvents,
+	RequestToolAction,
+	RequestToolActionDecision,
+	ToolConfirmation,
+	toolConfirmationId,
+} from "@checkfu/domain/Session"
+import { SessionInputsUnresolved, WorkflowTool } from "@checkfu/domain/Automation"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
@@ -28,24 +38,15 @@ import { ListingStore } from "@checkfu/domain/Listing"
 import { MemoryStoreView } from "@checkfu/domain/Memory"
 import { VaultView } from "@checkfu/domain/Vault"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
-import { boundedHarness } from "@checkfu/domain/Session/Harness.external"
 import type {
 	HarnessReply,
 	HarnessUnavailable,
 	TurnFailed,
 	TurnInterrupted,
-} from "@checkfu/domain/Session/Harness.external"
-import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
-import { recordToolEvents } from "@checkfu/domain/Session/RecordToolEvents"
-import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
-import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
-import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
-import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
+	SessionId,
+	ToolEvent,
+} from "@checkfu/domain/Session"
 import * as ByteSize from "effect/ByteSize"
-import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import type * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"

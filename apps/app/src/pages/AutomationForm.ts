@@ -1,4 +1,4 @@
-import { onceTime } from "@checkfu/domain/Automation/OnceTime"
+import { onceTime } from "@checkfu/domain/Automation"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

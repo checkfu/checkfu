@@ -1,4 +1,4 @@
-import { isReservedWorkflowHttpHeader } from "@checkfu/domain/Automation/Graph"
+import { isReservedWorkflowHttpHeader } from "@checkfu/domain/Automation"
 import {
 	AutomationHttpMethod,
 	AutomationHttpNode,

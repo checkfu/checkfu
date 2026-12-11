@@ -1,8 +1,4 @@
-import {
-	ARTIFACT_MOUNT_ROOT,
-	FILE_MOUNT_ROOT,
-	SKILL_MOUNT_ROOT,
-} from "@checkfu/domain/Session/SessionResource"
+import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import {
 	NATIVE_ANTIGRAVITY_LAZY_HEADER,
 	NATIVE_HARNESS_PORT,

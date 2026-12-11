@@ -1,19 +1,22 @@
 import { Agent, AgentId } from "@checkfu/domain/Agent"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
-import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
-import { FileId } from "@checkfu/domain/File"
 import {
+	admissionRefusal,
+	BoundedAgentId,
+	BoundedEnvironmentId,
+	messageContent,
+	SendUserMessage,
+	Session,
+	sessionWasAdmitted,
+	SessionView,
+	SessionId,
+	MAX_MESSAGE_TEXT_LENGTH,
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
-import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
-import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
+	TurnInput,
+} from "@checkfu/domain/Session"
+import { FileId } from "@checkfu/domain/File"
+import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelResourceLifecycle,
 	channelResourceRequests,

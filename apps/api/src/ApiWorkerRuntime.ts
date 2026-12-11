@@ -10,10 +10,8 @@ import {
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
-import type { ModelSpendStopReason } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
+import { Session, SessionView, MarkSessionModelSpendBlocked } from "@checkfu/domain/Session"
+import type { ModelSpendStopReason } from "@checkfu/domain/Session"
 import {
 	ModelRequest,
 	BeginModelUsage,

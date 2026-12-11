@@ -7,8 +7,12 @@ import {
 	encodeMadeFrom,
 } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session/SessionResource"
+import {
+	Session,
+	sessionWasAdmitted,
+	ARTIFACT_MOUNT_ROOT,
+	artifactsOf,
+} from "@checkfu/domain/Session"
 import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
 import {
 	MAX_ARTIFACT_DOCUMENT_BYTES,

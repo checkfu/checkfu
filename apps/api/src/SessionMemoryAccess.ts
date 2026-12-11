@@ -9,10 +9,10 @@ import {
 	MemoryId,
 } from "@checkfu/domain/Memory"
 import type { MemoryWritePrecondition } from "@checkfu/domain/Memory"
-import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session/SessionResource"
+import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session"
 import { ContentSha256 } from "@checkfu/sdk/Schemas"
 import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
-import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
+import type { MemoryStoreResource } from "@checkfu/domain/Session"
 import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"

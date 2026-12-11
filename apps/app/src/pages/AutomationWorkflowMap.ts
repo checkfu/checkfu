@@ -1,4 +1,4 @@
-import { branchExits } from "@checkfu/domain/Automation/WorkflowLoop"
+import { branchExits } from "@checkfu/domain/Automation"
 import { AutomationNode, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { Description, DescriptionList } from "@checkfu/ui/collection"

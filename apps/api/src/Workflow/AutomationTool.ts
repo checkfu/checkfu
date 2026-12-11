@@ -3,13 +3,13 @@ import {
 	fixedHeaderRefused,
 	matchesFixedRequestHeaders,
 } from "../Connection/FixedRequestHeaders.ts"
-import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
 import {
+	resolveWorkflowToolUrl,
 	WorkflowTool,
 	WorkflowToolRefused,
 	workflowToolOutcomeUnconfirmed,
-} from "@checkfu/domain/Automation/WorkflowTool.external"
-import type { WorkflowToolRequest } from "@checkfu/domain/Automation/WorkflowTool.external"
+} from "@checkfu/domain/Automation"
+import type { WorkflowToolRequest } from "@checkfu/domain/Automation"
 import type { AutomationToolNode, AutomationGraph, OpenApiOperation } from "@checkfu/sdk/Schemas"
 import {
 	AutomationHttpPreview,

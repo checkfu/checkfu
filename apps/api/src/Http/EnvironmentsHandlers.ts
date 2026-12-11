@@ -1,8 +1,8 @@
 import {
 	ArchiveEnvironmentIfCurrent,
 	ArchiveEnvironmentIfCurrentDecision,
-} from "@checkfu/domain/Automation/GuardedArchives"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
+	AutomationView,
+} from "@checkfu/domain/Automation"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import {
 	ArchiveEnvironment,

@@ -1,9 +1,13 @@
-import type { AutomationDraftDefinition } from "@checkfu/domain/Automation/AutomationDraftDefinition"
-import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import type { AutomationVersionSnapshot } from "@checkfu/domain/Automation/AutomationVersionView.view"
-import { decodeAutomationPolling } from "@checkfu/domain/Automation/Polling"
-import { decodePlatformAutomationConfig } from "@checkfu/domain/Automation/PlatformAutomationTrigger"
-import { publicSchedule } from "@checkfu/domain/Automation/Schedule"
+import type {
+	AutomationDraftDefinition,
+	AutomationId,
+	AutomationVersionSnapshot,
+} from "@checkfu/domain/Automation"
+import {
+	decodeAutomationPolling,
+	decodePlatformAutomationConfig,
+	publicSchedule,
+} from "@checkfu/domain/Automation"
 import type { AutomationDraft as AutomationDraftResource, AutomationDraftDocument } from "./Api.ts"
 import { sessionInputsOfSnapshot } from "./AutomationSessionInputs.ts"
 import { graphOfSnapshot } from "./AutomationGraphValidation.ts"

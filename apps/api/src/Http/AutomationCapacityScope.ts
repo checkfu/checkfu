@@ -1,5 +1,4 @@
-import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import type { AutomationCapacityId } from "@checkfu/domain/Automation/AutomationCapacity.id"
+import type { AutomationId, AutomationCapacityId } from "@checkfu/domain/Automation"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 

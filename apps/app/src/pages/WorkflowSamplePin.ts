@@ -1,4 +1,4 @@
-import { workflowOutputBranches } from "@checkfu/domain/Automation/Graph"
+import { workflowOutputBranches } from "@checkfu/domain/Automation"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"

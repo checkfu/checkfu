@@ -1,11 +1,12 @@
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
-import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
-import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
-import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import {
+	Automation,
+	automationRunId,
+	AutomationView,
+	AutomationDelivery,
+	RunAutomation,
+	AutomationRunView,
+	AutomationRunControl,
+	automationWaitDeadline,
 	GitHubTriggerEvent,
 	GitHubTriggerNumber,
 	GitHubTriggerRepository,
@@ -13,12 +14,10 @@ import {
 	LinearIssueId,
 	NotionPageEvent,
 	NotionPageId,
-} from "@checkfu/domain/Automation/IncomingAutomationEvent"
-import type { IncomingAutomationEvent } from "@checkfu/domain/Automation/IncomingAutomationEvent"
-import { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+} from "@checkfu/domain/Automation"
+import type { IncomingAutomationEvent } from "@checkfu/domain/Automation"
+import { Session, SessionView } from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import {
 	discordInteractionResponses,
 	discordPrivateResponse,

@@ -1,9 +1,7 @@
 import { Agent, AgentId, ArchiveAgent } from "@checkfu/domain/Agent"
 import { ApiKey, ApiKeyId, ArchiveApiKey } from "@checkfu/domain/ApiKeys"
 import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
-import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { ArchiveAutomation, AutomationId, Automation } from "@checkfu/domain/Automation"
 import { BudgetId, ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import {
@@ -17,9 +15,7 @@ import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { DELETED, ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange, ListingKind } from "@checkfu/domain/Listing"
 import { DeleteMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { ArchiveSession, Session, SessionId } from "@checkfu/domain/Session"
 import { DeleteVault, Vault, VaultId } from "@checkfu/domain/Vault"
 import {
 	DeleteWebhookEndpoint,

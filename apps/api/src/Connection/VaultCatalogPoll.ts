@@ -1,5 +1,5 @@
 import { pollRequest, readPollPage } from "@checkfu/integrations/polling"
-import { CatalogPollPage } from "@checkfu/domain/Automation/Polling"
+import { CatalogPollPage } from "@checkfu/domain/Automation"
 import { API_CALL_TIMEOUT_MS, openApiAnswerOf } from "@checkfu/harnesses/openapi"
 import { MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"

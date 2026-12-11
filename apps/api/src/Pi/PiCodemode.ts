@@ -1,7 +1,4 @@
-import type {
-	WorkflowCodeRequest,
-	WorkflowStateWrites,
-} from "@checkfu/domain/Automation/WorkflowCode.external"
+import type { WorkflowCodeRequest, WorkflowStateWrites } from "@checkfu/domain/Automation"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
 	CodemodeOutcome,

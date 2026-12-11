@@ -10,9 +10,7 @@ import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredential
 import { ModelCatalogHarnessPolicy } from "../src/Http/ModelsHandlers.ts"
 import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,

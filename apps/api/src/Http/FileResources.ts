@@ -1,5 +1,5 @@
 import type { FileState, FileId } from "@checkfu/domain/File"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import * as DateTime from "effect/DateTime"
 
 export const fileResource = (id: FileId, state: FileState) => ({

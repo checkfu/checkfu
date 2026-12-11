@@ -1,10 +1,10 @@
-import { AutomationDraft } from "@checkfu/domain/Automation/AutomationDraft.aggregate"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { AutomationSamplePin } from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
 import {
+	AutomationDraft,
+	AutomationId,
+	AutomationSamplePin,
 	AutomationState,
 	CommitAutomationState,
-} from "@checkfu/domain/Automation/AutomationState.aggregate"
+} from "@checkfu/domain/Automation"
 import { BudgetId, RecordBudgetSpend, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"

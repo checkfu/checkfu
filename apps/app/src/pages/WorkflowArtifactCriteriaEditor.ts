@@ -1,4 +1,4 @@
-import { hasWorkflowTemplateReference } from "@checkfu/domain/Automation/Graph"
+import { hasWorkflowTemplateReference } from "@checkfu/domain/Automation"
 import { ArtifactPath, AutomationCriteriaArtifactSource } from "@checkfu/sdk/Schemas"
 import { Button, Field, Input, Textarea } from "@checkfu/ui/controls"
 import type { Html } from "effect/ui/html"

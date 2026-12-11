@@ -1,6 +1,4 @@
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
 import { Credential, CredentialId, decodeCredentialAuth } from "@checkfu/domain/Vault"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

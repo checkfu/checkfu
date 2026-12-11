@@ -1,6 +1,5 @@
-import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
-import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
-import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
+import { TurnInput, RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session"
+import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { DocumentId } from "@earendil-works/pi-durable"
 import { expect, it } from "@effect/vitest"

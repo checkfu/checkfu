@@ -22,15 +22,20 @@ import {
 import { makeSessionMcp } from "@checkfu/harnesses/mcp"
 import { decodeAgentTools } from "@checkfu/harnesses/session-protocol"
 import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
-import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
+import type { TurnFailed } from "@checkfu/domain/Session"
+import {
+	Session,
+	OutputsSaver,
+	OutputsUnsaved,
+	ToolConfirmation,
+	FILE_MOUNT_ROOT,
+} from "@checkfu/domain/Session"
 import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
-import { WorkflowHttp } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import { WorkflowHttp, SessionInputsUnresolved } from "@checkfu/domain/Automation"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -74,8 +79,6 @@ import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/Harness
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "../../src/Http/SessionInputs.ts"
-import { OutputsSaver, OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
@@ -103,7 +106,6 @@ import { saveArtifact } from "../../src/Workspace/ArtifactTool.ts"
 import { SessionMemoryAccess } from "../../src/SessionMemoryAccess.ts"
 import { makeArtifactMount, makeFilesMount } from "../../src/Workspace/ArtifactMount.ts"
 import type { SessionArtifacts } from "../../src/Workspace/SessionArtifacts.ts"
-import { FILE_MOUNT_ROOT } from "@checkfu/domain/Session/SessionResource"
 import type { PassthroughMount } from "@cloudflare/computer"
 import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
 import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"

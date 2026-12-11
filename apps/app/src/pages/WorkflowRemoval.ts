@@ -1,4 +1,4 @@
-import { graphProblems } from "@checkfu/domain/Automation/Graph"
+import { graphProblems } from "@checkfu/domain/Automation"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import type { AutomationTarget } from "@checkfu/sdk/Schemas"
 import { Schema } from "effect"

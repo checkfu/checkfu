@@ -1,6 +1,6 @@
 import { readFile, readdir } from "node:fs/promises"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
-import { AutomationInventoryChanged } from "@checkfu/domain/Automation/GuardedArchives"
+import { AutomationInventoryChanged } from "@checkfu/domain/Automation"
 import {
 	Agent,
 	AgentId,
@@ -15,12 +15,14 @@ import {
 	EnvironmentId,
 	EnvironmentView,
 } from "@checkfu/domain/Environment"
-import { CreateSession } from "@checkfu/domain/Session/CreateSession.command"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import { MAX_IDENTIFIER_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import {
+	CreateSession,
+	Harness,
+	Session,
+	SessionView,
+	SessionId,
+	MAX_IDENTIFIER_LENGTH,
+} from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"

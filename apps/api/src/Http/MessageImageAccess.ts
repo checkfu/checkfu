@@ -1,5 +1,5 @@
 import type { FileId } from "@checkfu/domain/File"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
+import type { SessionId } from "@checkfu/domain/Session"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 

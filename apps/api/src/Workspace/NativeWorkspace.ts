@@ -6,7 +6,7 @@ import type {
 	HarnessWorkspaceNativeSkill,
 	HarnessWorkspaceNativeWeb,
 } from "@checkfu/harnesses"
-import { SKILL_MOUNT_ROOT } from "@checkfu/domain/Session/SessionResource"
+import { SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import type { Workspace } from "@cloudflare/computer"
 import * as Predicate from "effect/Predicate"
 import { readSkill } from "../Skills/ReadSkill.ts"

@@ -1,4 +1,4 @@
-import { CatalogPoll, CatalogPollFailed } from "@checkfu/domain/Automation/CatalogPoll.external"
+import { CatalogPoll, CatalogPollFailed } from "@checkfu/domain/Automation"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"

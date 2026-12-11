@@ -1,10 +1,9 @@
 import { Agent, AgentId } from "@checkfu/domain/Agent"
 import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
-import { WorkflowResourceRefused } from "@checkfu/domain/Automation/WorkflowResources.external"
+import { WorkflowResourceRefused } from "@checkfu/domain/Automation"
 import { File, FileId } from "@checkfu/domain/File"
 import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { Session, SessionId } from "@checkfu/domain/Session"
 import type {
 	AutomationResourceAction,
 	AutomationResourceNode,

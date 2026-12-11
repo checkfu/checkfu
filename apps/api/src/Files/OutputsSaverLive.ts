@@ -9,9 +9,8 @@ import {
 	SkipSessionOutputs,
 } from "@checkfu/domain/Outputs"
 import type { SavedOutput, SkippedOutput } from "@checkfu/domain/Outputs"
-import { OutputsSaver } from "@checkfu/domain/Session/OutputsSaver.external"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
+import { OutputsSaver, Session, sessionWasAdmitted } from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, FileName } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
