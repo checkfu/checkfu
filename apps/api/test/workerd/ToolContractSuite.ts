@@ -553,18 +553,16 @@ export const contractSuite = (shard: ContractShard) => {
 		}
 	})
 
-	describe("managed tool call boundary", () => {
-		for (const harness of harnesses.filter((harness) =>
-			managedToolBoundaryHarnesses.includes(harness),
-		)) {
-			contractTest(
-				harness,
-				"managed-call-limit",
-				setups["managed-call-limit"].timeout ?? 300_000,
-				() => managedCallLimit(harness),
-			)
-		}
-	})
+	for (const harness of harnesses.filter((harness) =>
+		managedToolBoundaryHarnesses.includes(harness),
+	)) {
+		contractTest(
+			harness,
+			"managed-call-limit",
+			setups["managed-call-limit"].timeout ?? 300_000,
+			() => managedCallLimit(harness),
+		)
+	}
 
 	describe.concurrent("tool contract on a call that never answers", () => {
 		for (const harness of harnesses) {
