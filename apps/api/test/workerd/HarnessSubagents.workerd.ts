@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import type { JsonModelRequestUsage } from "@checkfu/sdk"
+import type { AgentHarness, JsonModelRequestUsage } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
@@ -228,7 +228,8 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 		async () => {
 			const { apiFetch, apiJson, createResource, listAllEvents, waitForSession } = helpers()
 			const childAgent = await createResource("/v1/agents", {
-				name: "Listed workspace worker",
+				name: "worker",
+				description: "Writes files inside the shared workspace.",
 				harness: "pi",
 				model: "gpt-4o-mini",
 				system: "Follow coordinator workspace tasks.",
@@ -239,13 +240,7 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 				model: "gpt-5.4",
 				subagents: {
 					max_concurrent: 1,
-					agents: [
-						{
-							name: "worker",
-							agent: childAgent.id,
-							description: "Writes files inside the shared workspace.",
-						},
-					],
+					agents: [{ agent_id: childAgent.id }],
 				},
 			})
 			const environment = await createResource("/v1/environments", {
@@ -323,7 +318,7 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 			const { apiFetch, createResource, listAllEvents, pollResourceReady, waitForSession } =
 				helpers()
 			const childAgent = await createResource("/v1/agents", {
-				name: "Interruptible worker",
+				name: "worker",
 				harness: "pi",
 				model: "gpt-4o-mini",
 			})
@@ -339,7 +334,7 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 				],
 				subagents: {
 					max_concurrent: 2,
-					agents: [{ name: "worker", agent: childAgent.id }],
+					agents: [{ agent_id: childAgent.id }],
 				},
 			})
 			const environment = await createResource("/v1/environments", {
@@ -469,21 +464,32 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 		async () => {
 			const { apiFetch, createResource } = helpers()
 			const childAgent = await createResource("/v1/agents", {
-				name: "Guard check worker",
+				name: "worker",
 				harness: "pi",
 				model: "gpt-4o-mini",
 			})
-			const unsupportedHarnesses = AGENT_HARNESSES.filter((harness) => harness !== "pi")
+			const guardModels = {
+				codex: "gpt-5.4",
+				deepseek: "deepseek-flash",
+				opencode: "anthropic/claude-sonnet-4-6",
+				"claude-code": "anthropic/claude-sonnet-4-6",
+				antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
+				"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
+				custom: "research-v1",
+			} satisfies Record<Exclude<AgentHarness, "pi">, string>
+			const unsupportedHarnesses = AGENT_HARNESSES.filter(
+				(harness): harness is Exclude<AgentHarness, "pi"> => harness !== "pi",
+			)
 			for (const harness of unsupportedHarnesses) {
 				const refused = await apiFetch("/v1/agents", {
 					method: "POST",
 					body: {
 						name: `Unsupported subagent ${harness}`,
 						harness,
-						model: harness === "custom" ? "research-v1" : "gpt-5.4",
+						model: guardModels[harness],
 						subagents: {
 							max_concurrent: 1,
-							agents: [{ name: "worker", agent: childAgent.id }],
+							agents: [{ agent_id: childAgent.id }],
 						},
 					},
 				})
@@ -497,7 +503,7 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 				model: "gpt-5.4",
 				subagents: {
 					max_concurrent: 1,
-					agents: [{ name: "worker", agent: childAgent.id }],
+					agents: [{ agent_id: childAgent.id }],
 				},
 			})
 			const environment = await createResource("/v1/environments", {

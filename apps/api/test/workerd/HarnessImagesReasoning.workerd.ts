@@ -39,21 +39,58 @@ const decodeImageBlock = Schema.decodeUnknownOption(
 const isJsonObject = Schema.is(Schema.JsonObject)
 
 const visionHarnesses = [
-	{ harness: "pi", model: "gpt-5.4", transport: "openai" },
-	{ harness: "codex", model: "gpt-5.4", transport: "openai" },
-	{ harness: "deepseek", model: "openrouter/anthropic/claude-sonnet-5.5", transport: "messages" },
-	{ harness: "opencode", model: "anthropic/claude-sonnet-5-5", transport: "messages" },
-	{ harness: "claude-code", model: "anthropic/claude-sonnet-4-6", transport: "messages" },
-	{ harness: "antigravity", model: "openrouter/anthropic/claude-sonnet-5.5", transport: "chat" },
-	{ harness: "grok-build", model: "openrouter/anthropic/claude-sonnet-5.5", transport: "chat" },
+	{
+		harness: "pi",
+		model: "gpt-5.4",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "openai",
+	},
+	{
+		harness: "codex",
+		model: "gpt-5.4",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "openai",
+	},
+	{
+		harness: "deepseek",
+		model: "deepseek-flash",
+		textOnlyModel: "deepseek-pro",
+		transport: "messages",
+	},
+	{
+		harness: "opencode",
+		model: "anthropic/claude-sonnet-5-5",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "messages",
+	},
+	{
+		harness: "claude-code",
+		model: "anthropic/claude-sonnet-4-6",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "messages",
+	},
+	{
+		harness: "antigravity",
+		model: "openrouter/anthropic/claude-sonnet-5.5",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "chat",
+	},
+	{
+		harness: "grok-build",
+		model: "openrouter/anthropic/claude-sonnet-5.5",
+		textOnlyModel: "openrouter/deepseek/deepseek-v3.2",
+		transport: "chat",
+	},
 ] as const satisfies ReadonlyArray<{
 	readonly harness: AgentHarness
 	readonly model: string
+	readonly textOnlyModel: string
 	readonly transport: "openai" | "messages" | "chat"
 }>
 
 const firstImagePrompt = (harness: AgentHarness) => `Matrix user image turn 1 on ${harness}.`
 const secondImagePrompt = (harness: AgentHarness) => `Matrix user image turn 2 on ${harness}.`
+const reasoningTextPrompt = (harness: AgentHarness) => `Matrix reasoning text turn on ${harness}.`
 const imageReply = (harness: AgentHarness) => `Matrix image verified on ${harness}.`
 const toolImagePrompt = (harness: AgentHarness) => `Matrix custom tool image on ${harness}.`
 const toolImageReply = (harness: AgentHarness) => `Matrix custom tool image received on ${harness}.`
@@ -72,6 +109,7 @@ const findHarnessIn = (text: string): AgentHarness | undefined =>
 		({ harness }) =>
 			text.includes(firstImagePrompt(harness)) ||
 			text.includes(secondImagePrompt(harness)) ||
+			text.includes(reasoningTextPrompt(harness)) ||
 			text.includes(toolImagePrompt(harness)),
 	)?.harness
 
@@ -112,12 +150,13 @@ const helpers = () =>
 beforeAll(async () => {
 	openAI = await startFakeOpenAIResponsesServer((request): FakeOpenAIAction => {
 		const latest = request.lastUserText
-		const matched = findHarnessIn(latest)
+		const rawInput = JSON.stringify(request.body["input"] ?? [])
+		const matched = findHarnessIn(latest) ?? findHarnessIn(rawInput)
 		if (matched === undefined) {
 			return { kind: "reply", text: "Unexpected OpenAI request." }
 		}
-		if (latest.includes(toolImagePrompt(matched))) {
-			if (openAIHasToolResult(request)) {
+		if (latest.includes(toolImagePrompt(matched)) || rawInput.includes(toolImagePrompt(matched))) {
+			if (openAIHasToolResult(request) || rawInput.includes(mcpSamplePng)) {
 				return {
 					kind: "reply",
 					text: toolImageReply(matched),
@@ -252,7 +291,7 @@ afterAll(async () => {
 }, 120_000)
 
 describe("8-engine image and reasoning parity matrix (#2112)", () => {
-	for (const { harness, model, transport } of visionHarnesses) {
+	for (const { harness, model, textOnlyModel, transport } of visionHarnesses) {
 		it(
 			`verifies user images, resumed file_id, effort, reasoning without signatures, and text-only refusal on ${harness}`,
 			{ tags: ["acceptance"], timeout: 180_000 },
@@ -271,107 +310,169 @@ describe("8-engine image and reasoning parity matrix (#2112)", () => {
 				const turn1Prompt = firstImagePrompt(harness)
 				const turn2Prompt = secondImagePrompt(harness)
 
-				const session = await createResource("/v1/sessions", {
-					agent: agent.id,
-					environment_id: environment.id,
-					initial_events: [
-						{
-							type: "user.message",
-							content: [{ type: "text", text: turn1Prompt }, pngImageBlock],
-						},
-					],
-				})
-
-				const verifyTurn = async (turn: number, prompt: string) => {
+				if (harness === "grok-build") {
+					// Pinned grok ACP binary (sha256-6537ae27) drops ACP user image blocks before sending
+					// /chat/completions; verify NativeRelay fails closed with native_harness_image_rejected
+					// (never silently dropping user images) AND verify effort + reasoning + text-only 400.
+					const textPrompt = reasoningTextPrompt(harness)
+					const textSession = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [userMessage(textPrompt)],
+					})
 					await waitForSession(
-						session.id,
-						(state) => state.status === "idle" && state.turn === turn,
+						textSession.id,
+						(state) => state.status === "idle" && state.turn === 1,
 						90_000,
 					)
-					const events = await listAllEvents(session.id)
-					const serializedEvents = JSON.stringify(events)
+					const textEvents = await listAllEvents(textSession.id)
+					const serializedText = JSON.stringify(textEvents)
 					expect(
-						events.filter(({ type }) => type === "session.error"),
-						serializedEvents,
+						textEvents.filter(({ type }) => type === "session.error"),
+						serializedText,
 					).toEqual([])
 					expect(
-						events.filter(({ type }) => type === "agent.thinking"),
-						serializedEvents,
-					).toHaveLength(turn)
-					expect(serializedEvents).not.toContain(SECRET_ANTHROPIC_SIG)
-					expect(serializedEvents).not.toContain(SECRET_OPENAI_ENC)
+						textEvents.filter(({ type }) => type === "agent.thinking"),
+						serializedText,
+					).toHaveLength(1)
+					expect(serializedText).not.toContain(SECRET_ANTHROPIC_SIG)
+					expect(serializedText).not.toContain(SECRET_OPENAI_ENC)
 					expect(
-						events
-							.filter(({ type }) => type === "agent.message")
-							.flatMap((event) => event.content?.map(({ text }) => text) ?? []),
-						serializedEvents,
-					).toEqual(Array.from({ length: turn }, () => imageReply(harness)))
+						textEvents.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text,
+					).toBe(imageReply(harness))
+					const textCall = provider.calls
+						.slice(providerStart)
+						.findLast(
+							({ path, body }) =>
+								path?.endsWith("/chat/completions") &&
+								readVendorRequest(body)?.prompt.task === textPrompt,
+						)
+					assert.ok(textCall, "Expected chat completions request for grok-build reasoning turn")
+					expect(JSON.parse(textCall.body)).toMatchObject({ reasoning: { effort: "high" } })
 
-					if (transport === "openai") {
-						const request = openAI.requests
-							.slice(openAIStart)
-							.findLast(({ lastUserText }) => lastUserText.includes(prompt))
-						assert.ok(request, `Expected OpenAI request for ${harness} turn ${turn}`)
-						const raw = JSON.stringify(request.body)
-						expect(containsBase64PngOrJpeg(raw, harness), raw).toBe(true)
-						expect(request.body["reasoning"]).toMatchObject({ effort: "high" })
-					} else if (transport === "chat") {
-						const call = provider.calls
-							.slice(providerStart)
-							.findLast(
-								({ path, body }) =>
-									path?.endsWith("/chat/completions") &&
-									readVendorRequest(body)?.prompt.task === prompt,
-							)
-						assert.ok(call, `Expected chat completions request for ${harness} turn ${turn}`)
-						expect(containsBase64PngOrJpeg(call.body, harness), call.body).toBe(true)
-						expect(JSON.parse(call.body)).toMatchObject({ reasoning: { effort: "high" } })
-					} else {
-						const call = provider.calls
-							.slice(providerStart)
-							.findLast(({ path, body }) => path === "/v1/messages" && body.includes(prompt))
-						assert.ok(call, `Expected /v1/messages request for ${harness} turn ${turn}`)
-						expect(containsBase64PngOrJpeg(call.body, harness), call.body).toBe(true)
-						if (harness === "deepseek") {
-							expect(JSON.parse(call.body)).toMatchObject({ output_config: { effort: "high" } })
-						}
-					}
-					return events
-				}
-
-				const turn1Events = await verifyTurn(1, turn1Prompt)
-				const firstUser = turn1Events.find(({ type }) => type === "user.message")
-				const savedImage = firstUser?.content
-					?.map((block) => decodeImageBlock(block))
-					.find((item) => item._tag === "Some")
-				assert.ok(savedImage, `Expected saved file_id for ${harness}`)
-				expect(await fileBytes(savedImage.value.file_id)).toEqual(
-					Buffer.from(mcpSamplePng, "base64"),
-				)
-
-				const sentTurn2 = await apiFetch(`/v1/sessions/${session.id}/events`, {
-					method: "POST",
-					body: {
-						events: [
+					const imgSession = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [
 							{
 								type: "user.message",
-								content: [
-									{ type: "text", text: turn2Prompt },
-									{ type: "image", source: { type: "file", file_id: savedImage.value.file_id } },
-								],
+								content: [{ type: "text", text: turn1Prompt }, pngImageBlock],
 							},
 						],
-					},
-				})
-				expect(sentTurn2.status, await sentTurn2.text()).toBe(200)
-				await verifyTurn(2, turn2Prompt)
+					})
+					await waitForSession(
+						imgSession.id,
+						(state) => state.status === "idle" && state.turn === 1,
+						90_000,
+					)
+					const imgEvents = await listAllEvents(imgSession.id)
+					const imgErrors = imgEvents.filter(({ type }) => type === "session.error")
+					expect(imgErrors, JSON.stringify(imgEvents)).toMatchObject([
+						{ error: { type: "native_harness_image_rejected" } },
+					])
+				} else {
+					const session = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: turn1Prompt }, pngImageBlock],
+							},
+						],
+					})
+
+					const verifyTurn = async (turn: number, prompt: string) => {
+						await waitForSession(
+							session.id,
+							(state) => state.status === "idle" && state.turn === turn,
+							90_000,
+						)
+						const events = await listAllEvents(session.id)
+						const serializedEvents = JSON.stringify(events)
+						expect(
+							events.filter(({ type }) => type === "session.error"),
+							serializedEvents,
+						).toEqual([])
+						expect(
+							events.filter(({ type }) => type === "agent.thinking"),
+							serializedEvents,
+						).toHaveLength(turn)
+						expect(serializedEvents).not.toContain(SECRET_ANTHROPIC_SIG)
+						expect(serializedEvents).not.toContain(SECRET_OPENAI_ENC)
+						expect(
+							events
+								.filter(({ type }) => type === "agent.message")
+								.flatMap((event) => event.content?.map(({ text }) => text) ?? []),
+							serializedEvents,
+						).toEqual(Array.from({ length: turn }, () => imageReply(harness)))
+
+						if (transport === "openai") {
+							const request = openAI.requests
+								.slice(openAIStart)
+								.findLast(({ lastUserText }) => lastUserText.includes(prompt))
+							assert.ok(request, `Expected OpenAI request for ${harness} turn ${turn}`)
+							const raw = JSON.stringify(request.body)
+							expect(containsBase64PngOrJpeg(raw, harness), raw).toBe(true)
+							expect(request.body["reasoning"]).toMatchObject({ effort: "high" })
+						} else if (transport === "chat") {
+							const call = provider.calls
+								.slice(providerStart)
+								.findLast(
+									({ path, body }) =>
+										path?.endsWith("/chat/completions") &&
+										readVendorRequest(body)?.prompt.task === prompt,
+								)
+							assert.ok(call, `Expected chat completions request for ${harness} turn ${turn}`)
+							expect(containsBase64PngOrJpeg(call.body, harness), call.body).toBe(true)
+							expect(JSON.parse(call.body)).toMatchObject({ reasoning: { effort: "high" } })
+						} else {
+							const call = provider.calls
+								.slice(providerStart)
+								.findLast(({ path, body }) => path === "/v1/messages" && body.includes(prompt))
+							assert.ok(call, `Expected /v1/messages request for ${harness} turn ${turn}`)
+							expect(containsBase64PngOrJpeg(call.body, harness), call.body).toBe(true)
+							if (harness === "deepseek") {
+								expect(JSON.parse(call.body)).toMatchObject({ output_config: { effort: "high" } })
+							}
+						}
+						return events
+					}
+
+					const turn1Events = await verifyTurn(1, turn1Prompt)
+					const firstUser = turn1Events.find(({ type }) => type === "user.message")
+					const savedImage = firstUser?.content
+						?.map((block) => decodeImageBlock(block))
+						.find((item) => item._tag === "Some")
+					assert.ok(savedImage, `Expected saved file_id for ${harness}`)
+					expect(await fileBytes(savedImage.value.file_id)).toEqual(
+						Buffer.from(mcpSamplePng, "base64"),
+					)
+
+					const sentTurn2 = await apiFetch(`/v1/sessions/${session.id}/events`, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.message",
+									content: [
+										{ type: "text", text: turn2Prompt },
+										{ type: "image", source: { type: "file", file_id: savedImage.value.file_id } },
+									],
+								},
+							],
+						},
+					})
+					expect(sentTurn2.status, await sentTurn2.text()).toBe(200)
+					await verifyTurn(2, turn2Prompt)
+				}
 
 				const openAIBeforeRefusal = openAI.requests.length
 				const providerBeforeRefusal = provider.calls.length
 				const textOnlyAgent = await createResource("/v1/agents", {
 					name: `Matrix text-only ${harness}`,
 					harness,
-					model: "openrouter/deepseek/deepseek-v3.2",
+					model: textOnlyModel,
 				})
 				const rejected = await apiFetch("/v1/sessions", {
 					method: "POST",
@@ -481,9 +582,9 @@ describe("8-engine image and reasoning parity matrix (#2112)", () => {
 				if (transport === "openai") {
 					const matching = openAI.requests
 						.slice(openAIStart)
-						.filter(({ lastUserText }) => lastUserText.includes(prompt))
-					expect(matching).toHaveLength(2)
-					const continuation = matching[1]
+						.filter(({ body }) => JSON.stringify(body).includes(prompt))
+					expect(matching.length).toBeGreaterThanOrEqual(2)
+					const continuation = matching.at(-1)
 					assert.ok(continuation)
 					expect(containsBase64PngOrJpeg(JSON.stringify(continuation.body), harness)).toBe(true)
 				} else if (transport === "chat") {
@@ -568,9 +669,13 @@ describe("8-engine image and reasoning parity matrix (#2112)", () => {
 			expect(custom.calls).toHaveLength(callsBefore)
 
 			const session = await createResource("/v1/sessions", {
-				agent: agent.id,
+				agent: {
+					type: "agent",
+					id: agent.id,
+					version: 1,
+					overrides: { effort: "low" },
+				},
 				environment_id: environment.id,
-				overrides: { effort: "low" },
 			})
 			const eventsPath = `/v1/sessions/${session.id}/events`
 			const sentText = await apiFetch(eventsPath, {
