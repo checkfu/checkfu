@@ -52,6 +52,30 @@ export const OpenApiDraft = Schema.Struct({
 type OpenApiDraft = typeof OpenApiDraft.Type
 export const emptyOpenApiDraft: OpenApiDraft = { target: null, credential: null, arguments: "{}" }
 
+export const sameOpenApiTarget = (before: Target | null, after: Target | null) =>
+	before === after ||
+	(before !== null &&
+		after !== null &&
+		before.url === after.url &&
+		canonicalJson(before.operation) === canonicalJson(after.operation))
+
+const retargetOpenApi = (
+	draft: OpenApiDraft,
+	target: Target,
+	args = draft.arguments,
+): OpenApiDraft => {
+	const { idempotent: _idempotent, retry: _retry, ...other } = draft
+	const sameRoute =
+		draft.target?.url === target.url && draft.target.operation.path === target.operation.path
+	return {
+		...other,
+		...(sameOpenApiTarget(draft.target, target) ? workflowRetrySettings(draft) : {}),
+		target,
+		credential: sameRoute ? draft.credential : null,
+		arguments: args,
+	}
+}
+
 export const openApiDraftOf = (node: OpenApiNode): OpenApiDraft => ({
 	...workflowRetrySettings(node),
 	target: node.target,
@@ -331,13 +355,13 @@ export function workflowOpenApiFields<M>(
 						original === undefined
 							? undefined
 							: withRequiredFixedOpenApiQuery(next.operation, original)
-					return edit({
-						...draft,
-						target: next,
-						credential: target?.url === next.url ? credential : null,
-						arguments:
+					return edit(
+						retargetOpenApi(
+							draft,
+							next,
 							populated === original ? draft.arguments : JSON.stringify(populated, null, 2),
-					})
+						),
+					)
 				},
 			},
 		}),
@@ -358,7 +382,7 @@ export function workflowOpenApiFields<M>(
 							.disabled(busy)
 							.value(target.url)
 							.on("input", ({ value }) =>
-								edit({ ...draft, target: { ...target, url: value.trim() } }),
+								edit(retargetOpenApi(draft, { ...target, url: value.trim() })),
 							),
 					],
 				),

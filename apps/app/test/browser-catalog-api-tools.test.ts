@@ -359,6 +359,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 		const settings: Record<string, string> = configured
 			? { host: "cluster.a1.typesense.net", collection: "products" }
 			: {}
+		let previewSettings = settings
 		const sample = configured
 			? {}
 			: source === "curated"
@@ -480,6 +481,41 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 									await click("Choose Vault credential")
 									await choose("workflow-openapi-add-vault", vault.id)
 									await choose("workflow-openapi-add-credential", credential.id)
+									if (configured) {
+										await choose("workflow-openapi-add-repeatable", "yes")
+										await choose("workflow-openapi-add-attempts", "3")
+										await click("Use catalog action")
+										expect(
+											await browser.evaluate(
+												`document.getElementById("workflow-openapi-add-attempts")?.value`,
+											),
+										).toBe("3")
+										previewSettings = { ...settings, collection: "inventory" }
+										await fill("#workflow-openapi-add-setting-collection", "inventory")
+										await click("Use catalog action")
+										await text("GET /collections/inventory")
+										expect(
+											await browser.evaluate(`({
+												credential: document.getElementById("workflow-openapi-add-credential")?.value,
+												repeatable: document.getElementById("workflow-openapi-add-repeatable")?.value,
+												attempts: document.getElementById("workflow-openapi-add-attempts")?.value ?? null,
+											})`),
+										).toEqual({ credential: "", repeatable: "no", attempts: null })
+										await choose("workflow-openapi-add-credential", credential.id)
+										await choose("workflow-openapi-add-repeatable", "yes")
+										await fill(
+											"#workflow-openapi-add-endpoint",
+											"https://cluster.a2.typesense.net/",
+										)
+										await until(
+											() =>
+												browser.evaluate<boolean>(`document.getElementById("workflow-openapi-add-credential")?.value === "" &&
+													document.getElementById("workflow-openapi-add-repeatable")?.value === "no"`),
+											"the cleared account and write protection after editing the server URL",
+										)
+										await fill("#workflow-openapi-add-endpoint", target)
+										await choose("workflow-openapi-add-credential", credential.id)
+									}
 									for (const field of fields) {
 										await choose(`workflow-openapi-add-map-path-${field}`, `trigger.body.${field}`)
 									}
@@ -548,7 +584,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 															name: operation,
 															method: "get",
 															...(configured
-																? { path: "/collections/products", parameters: [] }
+																? { path: "/collections/inventory", parameters: [] }
 																: {}),
 														},
 													},
@@ -567,6 +603,25 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 												},
 											},
 										})
+									if (configured) {
+										const newEndpoint = target + "alternate/"
+										await click("Edit workflow")
+										await choose("workflow-tool_1-repeatable", "yes")
+										await choose("workflow-tool_1-attempts", "3")
+										await fill("#workflow-tool_1-endpoint", newEndpoint)
+										await choose("workflow-tool_1-credential", credential.id)
+										await click("Save workflow")
+										const readTool = async () =>
+											(await client.automations.retrieve(automation.id)).nodes?.tool_1
+										await expect.poll(readTool).toMatchObject({
+											target: { type: "openapi", url: newEndpoint },
+											credential_id: credential.id,
+											then: { out: "result", error: null },
+										})
+										const tool = await readTool()
+										expect(tool).not.toHaveProperty("idempotent")
+										expect(tool).not.toHaveProperty("retry")
+									}
 									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
 									expect(fetchDocument).toHaveBeenCalledTimes(linked ? 1 : 0)
 								}),
@@ -580,7 +635,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										expect(input["include"]).toEqual({ operations: linkedOperations })
 									} else {
 										expect(input["document"]).toEqual(
-											actionDocument(service, settings, { action: operation }),
+											actionDocument(service, previewSettings, { action: operation }),
 										)
 									}
 									const preview = await previewOpenApi(input, fetchDocument)
@@ -593,6 +648,131 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 									return preview
 								},
 							},
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"requires a new credential and repeatability decision when changing a script's OpenAPI tool",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const host = "cluster.a1.typesense.net"
+		const document = actionDocument(
+			"typesense",
+			{ host, collection: "products" },
+			{ action: "get_collection" },
+		)
+		assert.ok(document)
+		const imported = await previewOpenApi({
+			type: "openapi_toolset",
+			name: "typesense",
+			document,
+			include: { operations: ["get_collection"] },
+		})
+		assert.ok(imported.ok)
+		const [operation] = imported.toolset.operations
+		assert.ok(operation)
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseURL: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const vault = await client.vaults.create({ display_name: "Catalog account" })
+						const credential = await client.vaults.credentials.create(vault.id, {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("script-catalog-fixture"),
+								scope: { match: "prefix", targets: [`https://${host}/`] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						})
+						const automation = await client.automations.create({
+							name: "Read a collection from a script",
+							start: "lookup",
+							nodes: {
+								lookup: {
+									type: "code",
+									script: "return await tools.lookup({})",
+									tools: {
+										lookup: {
+											target: { type: "openapi", url: imported.toolset.base_url, operation },
+											vault_id: vault.id,
+											credential_id: credential.id,
+											idempotent: true,
+											retry: { max_attempts: 3, backoff_seconds: 1 },
+										},
+									},
+									then: { out: "done", error: null },
+								},
+								done: { type: "end" },
+							},
+						})
+						await withDashboard(
+							apiFetch,
+							(origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose, fill, text } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await click("Edit lookup")
+									const field = "workflow-lookup-script-tool"
+									const repeatability = () =>
+										browser.evaluate(
+											`document.getElementById(${JSON.stringify(field + "-repeatable")})?.value`,
+										)
+									expect(await repeatability()).toBe("yes")
+									await click("Browse apps")
+									await choose(field + "-app", "typesense")
+									await choose(field + "-app-action", "get_collection")
+									await fill("#" + field + "-setting-host", host)
+									await fill("#" + field + "-setting-collection", "inventory")
+									await click("Use catalog action")
+									await text("GET /collections/inventory")
+									expect(await repeatability()).toBe("no")
+									expect(
+										await browser.evaluate(
+											`document.getElementById(${JSON.stringify(field + "-credential")})?.value`,
+										),
+									).toBe("")
+									await choose(field + "-credential", credential.id)
+									await click("Save script tool")
+									await click("Save workflow")
+									await expect
+										.poll(
+											async () => (await client.automations.retrieve(automation.id)).nodes?.lookup,
+										)
+										.toMatchObject({
+											type: "code",
+											tools: {
+												lookup: { target: { operation: { path: "/collections/inventory" } } },
+											},
+										})
+									const node = (await client.automations.retrieve(automation.id)).nodes?.lookup
+									assert.ok(node?.type === "code")
+									expect(node.tools?.lookup?.idempotent).toBeUndefined()
+									expect(node.tools?.lookup?.retry).toBeUndefined()
+									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
+								}),
+							TEST_API_KEY,
+							undefined,
+							undefined,
+							{ previewOpenApi },
 						)
 					} finally {
 						await client.close()
@@ -676,24 +856,56 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							await choose("workflow-step-kind", "openapi")
 							await choose("workflow-step-position", "entry")
 							await click("Browse apps")
-							await fill("#workflow-openapi-add-app-search", operation)
+							await fill("#workflow-openapi-add-app-search", "issues_list_for_repo")
 							await choose("workflow-openapi-add-app", "github")
-							if (linked) {
-								await click("Use linked OpenAPI document")
-								await choose("workflow-openapi-add-operation", operation)
-							} else {
-								await choose("workflow-openapi-add-app-action", operation)
-								await click("Use catalog action")
-							}
+							await click("Use linked OpenAPI document")
+							await choose("workflow-openapi-add-operation", "issues_list_for_repo")
 							await click("Choose Vault credential")
 							await choose("workflow-openapi-add-vault", vault.id)
 							await choose("workflow-openapi-add-credential", account.id)
 							await choose("workflow-openapi-add-map-path-owner", "trigger.body.owner")
 							await choose("workflow-openapi-add-map-path-repo", "trigger.body.repo")
 							if (!linked) {
-								await choose("workflow-openapi-add-map-body-title", "trigger.body.summary")
+								await choose("workflow-openapi-add-repeatable", "yes")
+								await choose("workflow-openapi-add-attempts", "3")
+								await click("Insert step")
+								await click("Save workflow")
+								await expect
+									.poll(
+										async () => (await client.automations.retrieve(automation.id)).nodes?.tool_1,
+									)
+									.toMatchObject({
+										target: { operation: { method: "get", name: "issues_list_for_repo" } },
+										idempotent: true,
+										retry: { max_attempts: 3 },
+									})
+								await click("Edit workflow")
+								await fill("#workflow-sample", JSON.stringify(input))
+								await click("Browse apps")
+								await fill("#workflow-tool_1-app-search", operation)
+								await choose("workflow-tool_1-app", "github")
+								await choose("workflow-tool_1-app-action", operation)
+								await click("Use catalog action")
+								await text("POST /repos/{owner}/{repo}/issues")
+								expect(
+									await browser.evaluate(
+										`document.getElementById("workflow-tool_1-repeatable")?.value`,
+									),
+								).toBe("no")
+								expect(
+									await browser.evaluate(
+										`document.getElementById("workflow-tool_1-attempts") === null`,
+									),
+								).toBe(true)
+								expect(
+									await browser.evaluate(
+										`document.getElementById("workflow-tool_1-credential")?.value`,
+									),
+								).toBe(account.id)
+								await choose("workflow-tool_1-map-body-title", "trigger.body.summary")
+							} else {
+								await click("Insert step")
 							}
-							await click("Insert step")
 							await click("Test workflow")
 							await text("Would call OpenAPI operation")
 							expect(requests).toEqual([])
@@ -724,7 +936,11 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 					undefined,
 					{ previewOpenApi: (request) => previewOpenApi(request, fetchDocument) },
 				)
-				expect(fetchDocument).toHaveBeenCalledTimes(linked ? 1 : 0)
+				const savedTool = (await client.automations.retrieve(automation.id)).nodes?.tool_1
+				assert.ok(savedTool?.type === "tool")
+				expect(savedTool.idempotent).toBeUndefined()
+				expect(savedTool.retry).toBeUndefined()
+				expect(fetchDocument).toHaveBeenCalledTimes(1)
 				expect(requests).toEqual([])
 				expect(await github.issues()).toEqual([])
 				if (linked) {
