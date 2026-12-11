@@ -36,7 +36,13 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
-import { AgentId, AgentVersionByNumberView, agentVersionLookupKey } from "@checkfu/domain/Agent"
+import {
+	Agent,
+	AgentId,
+	AgentVersionByNumberView,
+	agentVersionLookupKey,
+	agentVersionSnapshotFromState,
+} from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
@@ -91,7 +97,7 @@ import {
 	SessionTurnCompletion,
 	sessionTurnKey,
 } from "@checkfu/domain/Session/SessionTurnCompletion.view"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { SessionView, createdSessionSnapshot } from "@checkfu/domain/Session/SessionView.view"
 import {
 	decodeSessionOverrides,
 	encodeSessionOverrides,
@@ -200,6 +206,7 @@ import {
 	present,
 	randomId,
 	readExisting,
+	recordedAt,
 	reject,
 	settled,
 	sha256Json,
@@ -687,6 +694,7 @@ const askedResource = (resource: CreateSessionResource) => {
 
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
+		const agents = yield* Agent
 		const agentVersionsByNumber = yield* AgentVersionByNumberView
 		const customProviders = yield* configuredApiCustomProviders
 		const hasCustomHarness = yield* customHarnessEnabled
@@ -819,6 +827,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const found = yield* agentVersionsByNumber.get(lookupKey)
 				if (Option.isSome(found) && found.value !== null) {
 					return found.value
+				}
+				const typedAgentId = AgentId.make(agentId)
+				const head = yield* agents.get(typedAgentId)
+				const committed =
+					head.version === version ? agentVersionSnapshotFromState(typedAgentId, head) : null
+				if (committed !== null) {
+					return committed
 				}
 				const pinned = yield* agentVersionsByNumber.waitFor(lookupKey, { version }, { timeout })
 				return pinned === null
@@ -1266,6 +1281,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const given = replay
 						? {
 								agent_version: agentVersion,
+								agent: undefined,
 								text: NO_MCP_SERVER_CREDENTIALS,
 								machine: undefined,
 								skills: yield* pinnedSkills(agentId, agentVersion),
@@ -1279,9 +1295,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								workspaceId,
 								askedTools === undefined
 									? undefined
-									: (version) =>
+									: (version, resolvedAgent) =>
 											Effect.gen(function* () {
-												const pinned = yield* resolvePinnedAgent(agentId, version)
+												const pinned =
+													resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version))
 												if (!isAgentHarness(pinned.harness)) {
 													return yield* reject(400, `Agent ${agentId} has no available harness.`)
 												}
@@ -1298,15 +1315,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						askedTools === undefined
 							? chosenText
 							: replay
-								? (yield* existing(id)).overrides
+								? chosenText
 								: encodeSessionOverrides({ ...chosen, ...given.overrides })
-					if (askedTools !== undefined && overrides === undefined) {
+					if (!replay && askedTools !== undefined && overrides === undefined) {
 						return yield* reject(400, "The session's overrides could not be stored.")
 					}
 					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
 					const givenVersion = given.agent_version
 					if (!replay && overrideModel !== undefined && givenVersion !== null) {
-						const pinned = yield* resolvePinnedAgent(agentId, givenVersion)
+						const pinned = given.agent ?? (yield* resolvePinnedAgent(agentId, givenVersion))
 						if (!isAgentHarness(pinned.harness)) {
 							return yield* reject(400, `Agent ${agentId} has no available harness.`)
 						}
@@ -1321,7 +1338,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 					if (imageCount > 0) {
 						if (!replay && givenVersion !== null) {
-							const pinned = yield* resolvePinnedAgent(agentId, givenVersion)
+							const pinned = given.agent ?? (yield* resolvePinnedAgent(agentId, givenVersion))
 							yield* requireImageInput(
 								pinned.harness,
 								overrideModel?.id ?? pinned.model.id,
@@ -1409,6 +1426,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					// The host looks up the original command receipt before deciding against the current state.
 					const send =
 						initialMessage !== undefined ||
+						askedTools !== undefined ||
 						overrides !== undefined ||
 						mounting.some((resource) => resource.type !== "github_repository")
 							? admitMounted.send(
@@ -1469,11 +1487,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`The tokens for resources ${unstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
 						)
 					}
-					const pinnedReady = yield* waitForPinnedAgentVersion(
-						created.agent_id,
-						created.agent_version,
-						yield* AgentVersionWaitTimeout,
-					).pipe(orCommitted(notReadable(id)))
+					const pinnedReady =
+						given.agent !== undefined && created.agent_version === given.agent.version
+							? given.agent
+							: yield* waitForPinnedAgentVersion(
+									created.agent_id,
+									created.agent_version,
+									yield* AgentVersionWaitTimeout,
+								).pipe(orCommitted(notReadable(id)))
 					const finished =
 						created.initial_messages === undefined
 							? undefined
@@ -1481,33 +1502,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									-1,
 								)
 					const ref = Session.ref(id)
-					if (
-						created.initial_messages !== undefined &&
-						finished?.events.some(
-							(event) => event._tag === "session.status_running" && event.turn === 1,
-						) !== true
-					) {
-						const archived = yield* sessionViews
-							.waitFor(
-								ref,
-								{ status: "terminated", turn: 0, archived_at: { not: null } },
-								{ timeout: yield* SessionReadWaitTimeout },
-							)
-							.pipe(orCommitted(notReadable(id)))
-						if (archived === null) {
-							return yield* reject(500, "Failed to load archived session.")
-						}
-						return serializeSession(archived, pinnedReady)
-					}
-					const sessionCommit = commitForStream(
-						finished?.commits ?? receipt.commits,
-						`Session/${id}`,
-					)
-					const result = yield* sessionViews
-						.get(ref, sessionCommit === undefined ? {} : { atLeast: sessionCommit })
-						.pipe(orCommitted(notReadable(id)))
-					const snapshot = yield* present(result, 500, "Failed to load created session.")
-					return {
+					const createdResponse = (snapshot: SessionViewSnapshot) => ({
 						...serializeSession(snapshot, pinnedReady),
 						status: initialMessage === undefined ? ("idle" as const) : ("running" as const),
 						requires_action: false,
@@ -1515,7 +1510,79 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						usage: { input_tokens: 0, output_tokens: 0 },
 						updated_at: snapshot.created_at,
 						archived_at: null,
+					})
+					const committedCreated = (archivedDuringSeeding: boolean) =>
+						Effect.gen(function* () {
+							const state = yield* sessions.get(id)
+							if (!sessionWasAdmitted(state)) {
+								return yield* reject(404, `Session ${id} not found.`)
+							}
+							if (state.created_at === 0) {
+								return yield* notReadable(id)
+							}
+							const base = createdSessionSnapshot(id, created, recordedAt(state.created_at))
+							if (archivedDuringSeeding) {
+								if (state._tag !== "Terminated" || state.archived_at === null) {
+									return yield* notReadable(id)
+								}
+								return serializeSession(
+									{
+										...base,
+										status: "terminated",
+										turn: 0,
+										updated_at: recordedAt(state.updated_at),
+										archived_at: recordedAt(state.archived_at),
+									},
+									pinnedReady,
+								)
+							}
+							return createdResponse(base)
+						})
+					if (
+						created.initial_messages !== undefined &&
+						finished?.events.some(
+							(event) => event._tag === "session.status_running" && event.turn === 1,
+						) !== true
+					) {
+						return yield* sessionViews
+							.waitFor(
+								ref,
+								{ status: "terminated", turn: 0, archived_at: { not: null } },
+								{ timeout: yield* SessionReadWaitTimeout },
+							)
+							.pipe(
+								Effect.flatMap((archived) =>
+									archived === null
+										? committedCreated(true)
+										: Effect.succeed(serializeSession(archived, pinnedReady)),
+								),
+								orCommitted(committedCreated(true)),
+							)
 					}
+					const sessionCommit = commitForStream(
+						finished?.commits ?? receipt.commits,
+						`Session/${id}`,
+					)
+					const sessionTimeout = yield* SessionReadWaitTimeout
+					return yield* sessionViews
+						.get(
+							ref,
+							sessionCommit === undefined
+								? {}
+								: { atLeast: sessionCommit, timeout: sessionTimeout },
+						)
+						.pipe(
+							Effect.flatMap((result) =>
+								Option.match(result, {
+									onNone: () => committedCreated(false),
+									onSome: (snapshot) =>
+										snapshot === null
+											? committedCreated(false)
+											: Effect.succeed(createdResponse(snapshot)),
+								}),
+							),
+							orCommitted(committedCreated(false)),
+						)
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>

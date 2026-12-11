@@ -1325,7 +1325,19 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						commandId: "preview-projection-notice",
 						expectedVersion: 1,
 					})
-					yield* views.get(Session.ref(id), { atLeast: committed })
+					const snapshot = Option.getOrNull(
+						yield* views.get(Session.ref(id), { atLeast: committed }),
+					)
+					if (snapshot === null) {
+						throw new Error("Expected projected session snapshot")
+					}
+					const updateRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/agents/${snapshot.agent_id}`,
+						headers: AUTH_HEADERS,
+						body: { version: snapshot.agent_version, name: "Updated head" },
+					})
+					expect(updateRes.status).toBe(200)
 					delayed = true
 					const path = `/v1/sessions/${session.id}`
 					const response = yield* sendRequest(apiFetch, {
@@ -2716,16 +2728,27 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							Effect.gen(function* () {
 								const key = `lagging-retry-${index}`
 								const first = yield* keyedCreate(key, messages)
-								expect(first.status).toBe(503)
-								expect(first.headers.get("x-should-retry")).toBe("true")
+								expect(first.status).toBe(201)
+								const created = (yield* Effect.promise(() => first.json())) as {
+									id: string
+									status: string
+									turn: number
+									title: string
+								}
+								expect(created).toMatchObject({
+									id: expect.stringMatching(/^sess_/),
+									title: "Keyed",
+									status: messages.length === 0 ? "idle" : "running",
+									turn: messages.length === 0 ? 0 : 1,
+								})
 								const conflict = yield* keyedCreate(key, messages, "Different title")
 								expect(conflict.status).toBe(409)
 								const differentCommand = yield* keyedCreate(key, [...messages, "extra"])
 								expect(differentCommand.status).toBe(409)
 								const retried = yield* keyedCreate(key, messages)
-								expect(retried.status).toBe(503)
-								expect(retried.headers.get("x-should-retry")).toBe("true")
-								return { key, messages }
+								expect(retried.status).toBe(201)
+								expect(yield* Effect.promise(() => retried.json())).toEqual(created)
+								return { key, messages, id: created.id }
 							}),
 					)
 					aggregateUnavailable = true
@@ -2773,10 +2796,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(waitCalls).toBe(6)
 
 					lagMode = "off"
-					for (const { key, messages } of admitted) {
+					for (const { key, messages, id: createdId } of admitted) {
 						const replayed = yield* keyedCreate(key, messages)
 						expect(replayed.status).toBe(201)
 						const { id } = (yield* Effect.promise(() => replayed.json())) as { id: string }
+						expect(id).toBe(createdId)
 						const recovered = yield* sendRequest(apiFetch, {
 							method: "GET",
 							path: `/v1/sessions/${id}`,
@@ -2920,8 +2944,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: AUTH_HEADERS,
 						body: { agent: agent.id, environment_id: env2.id },
 					})
-					expect(pendingValidRes.status).toBe(503)
-					expect(pendingValidRes.headers.get("x-should-retry")).toBe("true")
+					expect(pendingValidRes.status).toBe(201)
+					expect(yield* Effect.promise(() => pendingValidRes.json())).toMatchObject({
+						agent: { id: agent.id, version: 1 },
+						environment_id: env2.id,
+					})
 
 					beforeAdmit = () =>
 						agents
@@ -2950,7 +2977,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("checks readiness for the pinned version after admission and asks for a retry until that version projects", async () => {
+	it("returns the created session from committed state when the head agent version view lags and waits only for lagging historical versions", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -3051,21 +3078,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 
 					yield* updateTo(agent.id, 1)
 					lagVersion2Mode = "timeout"
-					const pendingRes = yield* sendRequest(apiFetch, {
+					const createdWhileLaggingRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/sessions",
 						headers: AUTH_HEADERS,
 						body: { agent: agent.id, environment_id: env.id },
 					})
-					expect(pendingRes.status).toBe(503)
-					expect(pendingRes.headers.get("x-should-retry")).toBe("true")
-					expect(version2Waits).toBe(1)
-					const unreadable = (yield* Effect.promise(() => pendingRes.json())) as {
-						error: { message: string }
+					expect(createdWhileLaggingRes.status).toBe(201)
+					expect(version2Waits).toBe(0)
+					const pendingBody = (yield* Effect.promise(() => createdWhileLaggingRes.json())) as {
+						id: string
+						agent: { id: string; version: number }
 					}
-					const pendingBody = {
-						id: /^Session (\S+) is not readable yet\./u.exec(unreadable.error.message)?.[1] ?? "",
-					}
+					expect(pendingBody).toMatchObject({
+						id: expect.stringMatching(/^sess_/),
+						agent: { id: agent.id, version: 2 },
+					})
 
 					const pendingSessionId = SessionId.make(pendingBody.id)
 					const projectedSession = yield* realSessionViews.waitFor(
@@ -3075,13 +3103,27 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					)
 					expect(projectedSession?.agent_version).toBe(2)
 
-					const stillPendingPoll = yield* sendRequest(apiFetch, {
+					const headPollWhileLagging = yield* sendRequest(apiFetch, {
 						method: "GET",
 						path: `/v1/sessions/${pendingBody.id}`,
 						headers: AUTH_HEADERS,
 					})
-					expect(stillPendingPoll.status).toBe(503)
-					expect(version2Waits).toBe(2)
+					expect(headPollWhileLagging.status).toBe(200)
+					expect(yield* Effect.promise(() => headPollWhileLagging.json())).toMatchObject({
+						id: pendingBody.id,
+						agent: { id: agent.id, version: 2 },
+					})
+					expect(version2Waits).toBe(0)
+
+					// Once the agent moves past v2, reading a session pinned to historical v2 waits on the version view.
+					yield* updateTo(agent.id, 2)
+					const historicalLagPoll = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${pendingBody.id}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(historicalLagPoll.status).toBe(503)
+					expect(version2Waits).toBe(1)
 
 					lagVersion2Mode = "recover"
 					const recoveredPoll = yield* sendRequest(apiFetch, {
@@ -3104,10 +3146,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					})
 					expect(readyRes.status).toBe(201)
 					expect(yield* Effect.promise(() => readyRes.json())).toMatchObject({
-						agent: { id: agent.id, version: 2 },
+						agent: { id: agent.id, version: 3 },
 					})
 
-					raceUpdateFrom = 2
+					raceUpdateFrom = 3
 					const plannedRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/sessions",
@@ -3116,7 +3158,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					})
 					expect(plannedRes.status).toBe(201)
 					expect(yield* Effect.promise(() => plannedRes.json())).toMatchObject({
-						agent: { id: agent.id, version: 2 },
+						agent: { id: agent.id, version: 3 },
 					})
 				}).pipe(
 					Effect.scoped,
@@ -5059,14 +5101,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						if (id === undefined) {
 							return yield* Effect.die(new Error("Seeded admission was never called."))
 						}
-						if (delayArchiveRead) {
-							expect(response.status).toBe(503)
-							expect(response.headers.get("x-should-retry")).toBe("true")
-							expect(created).toMatchObject({ error: { type: "service_unavailable" } })
-							delayArchiveRead = false
-						} else {
-							expect(response.status).toBe(201)
-						}
+						expect(response.status).toBe(201)
+						delayArchiveRead = false
 						const get = yield* sendRequest(apiFetch, {
 							method: "GET",
 							path: `/v1/sessions/${id}`,

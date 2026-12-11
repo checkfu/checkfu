@@ -18,8 +18,10 @@ import {
 	AgentId,
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
+	agentVersionSnapshotFromState,
 	decodeAgentSkills,
 } from "@checkfu/domain/Agent"
+import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { decodeSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
 import {
@@ -46,7 +48,6 @@ import {
 	BoundedEnvironmentId,
 	repositoryTokensOf,
 } from "@checkfu/domain/Session/AdmitSession.command"
-import type { AgentSkills } from "@checkfu/domain/Agent"
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File } from "@checkfu/domain/File"
@@ -280,7 +281,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 			readonly resources?: ReadonlyArray<{ readonly type: string }>
 		},
 		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-		configure?: (version: number) => Effect.Effect<
+		configure?: (
+			version: number,
+			agent: AgentVersionSnapshot | undefined,
+		) => Effect.Effect<
 			{
 				readonly mcp_servers?: ReadonlyArray<McpServer>
 				readonly tools?: ReadonlyArray<AgentTool>
@@ -308,8 +312,11 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (problem !== undefined) {
 				return yield* reject(400, problem)
 			}
+			const headSnapshot =
+				pinned === head.version ? agentVersionSnapshotFromState(agentId, head) : null
 			const version =
-				pinned === head.version
+				headSnapshot ??
+				(pinned === head.version
 					? {
 							mcp_servers: decodeMcpServers(head.mcp_servers),
 							tools: decodeAgentTools(head.tools),
@@ -321,11 +328,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 								{ version: pinned },
 								{ timeout: yield* AgentVersionWaitTimeout },
 							)
-							.pipe(Effect.orElseSucceed(() => null))
+							.pipe(Effect.orElseSucceed(() => null)))
 			if (version === null) {
 				return yield* reject(503, `Agent ${agentId} version ${pinned} is not ready yet.`)
 			}
-			const overrides = configure === undefined ? undefined : yield* configure(pinned)
+			const agent = "agent_id" in version ? version : undefined
+			const overrides = configure === undefined ? undefined : yield* configure(pinned, agent)
 			const configured = sessionToolConfiguration(version, overrides)
 			const text = yield* mcpCredentialsFor({
 				servers: configured.mcp_servers,
@@ -342,6 +350,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (requested.length === 0 && implied.length === 0) {
 				return {
 					agent_version: pinned,
+					agent,
 					text,
 					machine: undefined,
 					skills: version.skills,
@@ -370,6 +379,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			return {
 				agent_version: pinned,
+				agent,
 				text,
 				machine: machineText,
 				skills: version.skills,
