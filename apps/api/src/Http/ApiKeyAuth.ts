@@ -1,4 +1,4 @@
-import { ApiKey } from "@checkfu/domain/ApiKeys/ApiKey.aggregate"
+import { ApiKey } from "@checkfu/domain/ApiKeys"
 import { ApiKeyId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
