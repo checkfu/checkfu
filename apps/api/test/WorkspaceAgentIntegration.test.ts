@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
 import { createServer, request as httpRequest } from "node:http"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 import { makeRepoHttpHandler } from "../src/Repo/RepoHttpHandler.ts"
 import { makeRepoStore } from "../src/Repo/RepoStore.ts"
@@ -152,12 +153,13 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		const goPackageDir = fileURLToPath(
 			new URL("../../../packages/workspace-agent", import.meta.url),
 		)
+		const execFileAsync = promisify(execFile)
 		let agentProc: ReturnType<typeof spawn> | undefined
 		try {
-			execFileSync("go", ["build", "-o", binPath, "./cmd/workspace-agent"], {
+			await execFileAsync("go", ["build", "-o", binPath, "./cmd/workspace-agent"], {
 				cwd: goPackageDir,
-				stdio: "pipe",
-				timeout: 60_000,
+				env: { ...process.env, CGO_ENABLED: "0", GOMAXPROCS: "2" },
+				timeout: 90_000,
 			})
 
 			httpServer.listen(0, "127.0.0.1")
@@ -285,7 +287,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			sessionSql.close()
 			rmSync(tempRoot, { recursive: true, force: true })
 		}
-	}, 30_000)
+	}, 120_000)
 
 	it("coalesces toolcall_start container prewarms only for shell/container tools", async () => {
 		let wakeCalls = 0
