@@ -5,7 +5,9 @@ description: Read CI through an MCP tool, remember the last failure, and open a 
 
 Use a scheduled workflow to check CI with a script. The script uses a read-only MCP tool through a Vault credential. Only a new failure reaches the Agent step and incurs model usage.
 
-Save the following as `ci-watch.yaml`. Replace the example Agent and Environment IDs, the MCP URL, and the Vault and credential IDs. The credential must belong to the Automation's workspace and cover the MCP URL. Use an MCP tool that lists recent workflow runs with `id`, `conclusion`, `name`, and `html_url`, newest first. Adjust the tool arguments and field names to fit your server.
+In the Dashboard, select **Start with a recipe** and choose **Check CI and wake an Agent**. Select an Agent, an Environment, and a Vault credential for the MCP tool. Enter the repository as `owner/repo`, then use the recipe and create the Automation. Its five-minute UTC schedule starts when you create it.
+
+To apply the workflow from the CLI, save the following as `ci-watch.yaml`. Replace the example Agent and Environment IDs, the MCP URL, and the Vault and credential IDs. The credential must belong to the Automation's workspace and cover the MCP URL. Use an MCP tool that lists recent workflow runs with `id`, `conclusion`, `name`, and `html_url`, newest first. Adjust the tool arguments and field names to fit your server.
 
 ```yaml
 type: automation
