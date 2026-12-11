@@ -54,6 +54,7 @@ const SEALED_MODELS = [
 	"Erasure",
 	"Outputs",
 	"SiteAccess",
+	"Usage",
 	"Workspace",
 	"Workspaces",
 ]

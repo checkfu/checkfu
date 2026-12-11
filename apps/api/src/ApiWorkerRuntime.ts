@@ -14,12 +14,13 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MarkSessionModelSpendBlocked } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
 import type { ModelSpendStopReason } from "@checkfu/domain/Session/MarkSessionModelSpendBlocked.command"
-import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
-import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
+	ModelRequest,
+	BeginModelUsage,
+	SettleModelUsage,
 	BeginModelUsageDecision,
 	SettleModelUsageDecision,
-} from "@checkfu/domain/Usage/RecordModelUsage.decision"
+} from "@checkfu/domain/Usage"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"

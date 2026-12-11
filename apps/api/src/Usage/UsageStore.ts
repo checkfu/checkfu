@@ -1,4 +1,4 @@
-import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage/ModelRequest.aggregate"
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"

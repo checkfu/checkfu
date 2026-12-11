@@ -6,7 +6,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+import { emptyTokenCounts } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 
