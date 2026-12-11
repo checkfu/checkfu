@@ -11,12 +11,17 @@ import {
 	FireAuthorizedMcpEvent,
 	FireAuthorizedMcpEventDecision,
 } from "../src/Automation/FireAuthorizedMcpEvent.decision.ts"
-import { McpEventFiring } from "../src/Automation/McpEventFiring.aggregate.ts"
+import {
+	EraseMcpEventFiring,
+	McpEventFiring,
+	RedactMcpEventFiring,
+} from "../src/Automation/McpEventFiring.aggregate.ts"
 import { WorkspaceId } from "../src/Workspaces/Workspace.id.ts"
 
 class McpEventFiringModel extends Domain.Model("McpEventFiringModel", {
 	aggregates: [Automation, McpEventFiring],
 	decisions: [FireAuthorizedMcpEventDecision],
+	rewrites: [RedactMcpEventFiring],
 }) {}
 
 it.effect(
@@ -79,7 +84,8 @@ it.effect(
 					.sort(),
 			).toEqual(["automation.fired", "mcp_event_firing.recorded"])
 			expect(yield* firings.get(input.receipt_id)).toEqual({
-				receipt: { automation_id, delivery_digest: input.delivery_digest, run: 1 },
+				erased: false,
+				receipt: { workspace_id, automation_id, delivery_digest: input.delivery_digest, run: 1 },
 			})
 			expect((yield* automations.get(automation_id)).runs).toBe(1)
 			for (const mismatch of [{ automation_id: sibling }, { delivery_digest: "other-digest" }]) {
@@ -88,6 +94,17 @@ it.effect(
 				).toMatchObject({ _tag: "McpEventFiringConflict" })
 			}
 			expect((yield* automations.get(sibling)).runs).toBe(0)
+
+			yield* firings.send(new EraseMcpEventFiring({ receipt_id: input.receipt_id }))
+			const redacted = yield* firings.rewrite(input.receipt_id, new RedactMcpEventFiring(), {
+				rewriteId: "erase-firing-story",
+			})
+			yield* firings.rewritten(redacted)
+			expect(yield* firings.get(input.receipt_id)).toEqual({ erased: true, receipt: null })
+			expect(yield* Effect.flip(fire.send(fireDelivery))).toMatchObject({
+				_tag: "McpEventFiringConflict",
+			})
+
 			yield* automations.send(new ArchiveAutomation({ automation_id }))
 			expect(
 				yield* Effect.flip(

@@ -5,11 +5,13 @@ import {
 	McpEventSubscription,
 	RevokeMcpEventSubscription,
 } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import type { CreateMcpEventSubscriptionBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { mcpEventSubscribeRequest } from "@checkfu/integrations/mcp-events"
+import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -36,6 +38,7 @@ export const makeMcpEventIngress = (
 		const discovery = yield* McpEventDiscovery
 		const profiles = yield* McpEventProfiles
 		const digest = yield* Digest.Digest
+		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 		const configuredOrigin = yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV))
 		const publicUrl = Option.flatMap(configuredOrigin, (value) =>
 			Option.fromNullOr(parsePublicHttpsWebhookUrl(value)),
@@ -52,7 +55,11 @@ export const makeMcpEventIngress = (
 		const retrieve = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
 			const state = yield* subscriptions.get(id)
 			const { configuration } = state
-			if (configuration === null || configuration.workspace_id !== workspace) {
+			if (
+				state.status === "erased" ||
+				configuration === null ||
+				configuration.workspace_id !== workspace
+			) {
 				return null
 			}
 			return {
@@ -172,6 +179,18 @@ export const makeMcpEventIngress = (
 					},
 				}),
 			)
+			if (listing !== undefined) {
+				yield* listing.record([
+					{
+						kind: "mcp_event_subscription",
+						id,
+						workspace_id: workspace,
+						created_at: yield* Clock.currentTimeMillis,
+						agent_id: payload.automation_id,
+						status: LISTED,
+					},
+				])
+			}
 			return yield* known(workspace, id, payload, profile.address)
 		})
 		const revoke = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {

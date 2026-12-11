@@ -6,6 +6,11 @@ import {
 } from "./Automation/ArmMcpEventSubscription.policy.ts"
 import { AuthorizeMcpEventDeliveryDecision } from "./Automation/AuthorizeMcpEventDelivery.decision.ts"
 import { McpEventSubscription } from "./Automation/McpEventSubscription.aggregate.ts"
+import { RedactMcpEventSubscription } from "./Automation/RedactMcpEventSubscription.rewrite.ts"
+import {
+	McpEventSubscriptionListing,
+	McpEventSubscriptionListingLive,
+} from "./Automation/McpEventSubscriptionListing.projection.ts"
 import {
 	RunMcpEventSubscription,
 	RunMcpEventSubscriptionLive,
@@ -57,7 +62,8 @@ export class Vaults extends Domain.Model("Vaults", {
 		RotateCredentialDecision,
 	],
 	views: [VaultView, CredentialView],
-	projections: [VaultListing, CredentialListing],
+	projections: [VaultListing, CredentialListing, McpEventSubscriptionListing],
+	rewrites: [RedactMcpEventSubscription],
 	queries: [ListVaults, ListCredentials],
 	policies: [
 		ArmMcpEventSubscription,
@@ -254,6 +260,7 @@ export const VaultsHandlersLive = Layer.mergeAll(
 	ListVaultsLive,
 	CredentialListingLive,
 	ListCredentialsLive,
+	McpEventSubscriptionListingLive,
 )
 
 export class VaultsApi extends Domain.Api("VaultsApi", {

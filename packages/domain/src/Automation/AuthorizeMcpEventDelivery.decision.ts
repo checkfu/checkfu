@@ -37,6 +37,7 @@ export class AuthorizeMcpEventDeliveryDecision extends Domain.Decision(Authorize
 			configuration === null ||
 			lease === null ||
 			status === "revoked" ||
+			status === "erased" ||
 			lease.refresh_before <= DateTime.toEpochMillis(context.now) ||
 			lease.remote_id !== command.remote_id ||
 			configuration.event !== command.event ||
@@ -67,6 +68,7 @@ export class AuthorizeMcpEventDeliveryDecision extends Domain.Decision(Authorize
 		OnlyAnUnrevokedSubscriptionWithABoundLeaseAuthorizesDelivery: ({ before, command, events }) =>
 			events.length === 0 ||
 			(before.subscription.status !== "revoked" &&
+				before.subscription.status !== "erased" &&
 				before.subscription.lease?.remote_id === command.remote_id &&
 				before.subscription.configuration?.event === command.event),
 		OnlyTheHeldCredentialOfTheConfiguredWorkspaceAuthorizesDelivery: ({

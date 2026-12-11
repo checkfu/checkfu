@@ -337,7 +337,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	McpEventDiscoveryLive.pipe(Layer.provide(VaultsLive)),
 	McpEventIngressLive.pipe(
 		Layer.provide(McpEventDiscoveryLive),
-		Layer.provide([VaultsLive, CheckfuLive, McpSigningLive, Digest.layerWebCrypto]),
+		Layer.provide([VaultsLive, CheckfuLive, ListingLive, McpSigningLive, Digest.layerWebCrypto]),
 	),
 	InboundObjectsLive.pipe(
 		Layer.provide([

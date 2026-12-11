@@ -85,6 +85,7 @@ export class McpEventSubscriptionRevoked extends Domain.Event(
 	"mcp_event_subscription.revoked",
 	{},
 ) {}
+export class McpEventSubscriptionErased extends Domain.Event("mcp_event_subscription.erased", {}) {}
 export class McpEventDeliveryAuthorized extends Domain.Event(
 	"mcp_event_subscription.delivery_authorized",
 	{
@@ -98,6 +99,11 @@ export class McpEventDeliveryAuthorized extends Domain.Event(
 export class RevokeMcpEventSubscription extends Domain.Command("RevokeMcpEventSubscription", {
 	input: SubscriptionKey,
 	events: [McpEventSubscriptionRevoked],
+}) {}
+
+export class EraseMcpEventSubscription extends Domain.Command("EraseMcpEventSubscription", {
+	input: SubscriptionKey,
+	events: [McpEventSubscriptionErased],
 }) {}
 
 export class McpEventCleanupClaimed extends Domain.Event("mcp_event_subscription.cleanup_claimed", {
@@ -129,6 +135,7 @@ const State = Schema.Struct({
 		"active",
 		"uncertain",
 		"revoked",
+		"erased",
 	]),
 	configuration: Schema.NullOr(McpEventSubscriptionConfiguration),
 	attempt: NonNegativeInt,
@@ -167,6 +174,7 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 		SettleMcpEventLease,
 		ExpireMcpEventLease,
 		RevokeMcpEventSubscription,
+		EraseMcpEventSubscription,
 		ClaimMcpEventCleanup,
 		SettleMcpEventCleanup,
 		ExpireMcpEventCleanup,
@@ -178,10 +186,13 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 			status !== "active" || lease !== null,
 		OnlyARevokedSubscriptionCanHaveCleanup: ({ status, cleanup }) =>
 			cleanup === "unclaimed" || status === "revoked",
+		AnErasedSubscriptionHoldsNoLease: ({ status, lease }) => status !== "erased" || lease === null,
 	},
 	transitions: {
 		ARevokedSubscriptionStaysRevoked: ({ before, after }) =>
-			before.status !== "revoked" || after.status === "revoked",
+			before.status !== "revoked" || after.status === "revoked" || after.status === "erased",
+		AnErasedSubscriptionStaysErased: ({ before, after }) =>
+			before.status !== "erased" || after.status === "erased",
 		AClaimMatchesTheCurrentUnclaimedAttempt: ({ before, command, events }) =>
 			command._tag !== "ClaimMcpEventLease" ||
 			events.length === 0 ||
@@ -203,7 +214,9 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 				before.settle_by === 0 &&
 				before.lease?.remote_id === command.remote_id),
 		ARenewalKeepsItsRemoteIdentity: ({ before, after }) =>
-			before.lease === null || after.lease?.remote_id === before.lease.remote_id,
+			after.status === "erased" ||
+			before.lease === null ||
+			after.lease?.remote_id === before.lease.remote_id,
 	},
 	decide: {
 		ConfigureMcpEventSubscription: (state, command) =>
@@ -266,7 +279,11 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 				: []
 		},
 		RevokeMcpEventSubscription: (state) =>
-			state.status === "revoked" ? [] : [new McpEventSubscriptionRevoked({})],
+			state.status === "revoked" || state.status === "erased"
+				? []
+				: [new McpEventSubscriptionRevoked({})],
+		EraseMcpEventSubscription: (state) =>
+			state.status === "erased" ? [] : [new McpEventSubscriptionErased({})],
 		ClaimMcpEventCleanup: (state, command, context) =>
 			state.status !== "revoked" ||
 			state.cleanup !== "unclaimed" ||
@@ -280,11 +297,13 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 						}),
 					],
 		SettleMcpEventCleanup: (state, command) =>
+			state.status === "erased" ||
 			(state.cleanup !== "claimed" && !(state.cleanup === "uncertain" && command.removed)) ||
 			state.lease?.remote_id !== command.remote_id
 				? []
 				: [new McpEventCleanupSettled({ removed: command.removed })],
 		ExpireMcpEventCleanup: (state, command, context) =>
+			state.status === "erased" ||
 			state.cleanup !== "claimed" ||
 			state.lease?.remote_id !== command.remote_id ||
 			state.cleanup_settle_by > DateTime.toEpochMillis(context.now)
@@ -325,6 +344,16 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 		"mcp_event_subscription.revoked_lease_elapsed": (state) => ({ ...state, settle_by: 0 }),
 		"mcp_event_subscription.delivery_authorized": (state) => state,
 		"mcp_event_subscription.revoked": (state) => ({ ...state, status: "revoked" as const }),
+		"mcp_event_subscription.erased": (state) => ({
+			status: "erased" as const,
+			configuration: null,
+			attempt: state.attempt,
+			settle_by: 0,
+			reconciliations: 0,
+			cleanup_settle_by: 0,
+			lease: null,
+			cleanup: "unclaimed" as const,
+		}),
 		"mcp_event_subscription.cleanup_claimed": (state, { settle_by }) => ({
 			...state,
 			cleanup: "claimed" as const,

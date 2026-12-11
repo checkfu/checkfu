@@ -1,3 +1,4 @@
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import {
 	AuthorizeMcpEventDelivery,
@@ -9,10 +10,12 @@ import {
 } from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
 import { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { McpEventSubscription } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
@@ -54,17 +57,18 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 	const authorize = yield* AuthorizeMcpEventDeliveryDecision
 	const fire = yield* FireAuthorizedMcpEventDecision
 	const digest = yield* Digest.Digest
+	const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 	return Effect.fnUntraced(function* (
 		id: string,
 		headers: Headers,
 		bytes: Uint8Array,
-	): Effect.fn.Return<InboundReply> {
+	): Effect.fn.Return<InboundReply, never, RuntimeContext> {
 		if (bytes.byteLength > MAX_INBOUND_BYTES) {
 			return tooLarge
 		}
 		const binding = yield* subscriptions.get(id)
 		const { configuration, lease } = binding
-		if (binding.status === "revoked" || configuration === null) {
+		if (binding.status === "revoked" || binding.status === "erased" || configuration === null) {
 			return missing
 		}
 		const secrets = yield* ports.secrets(id)
@@ -135,21 +139,26 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 		if (granted.event_id !== receiptId || granted.delivery_digest !== deliveryDigest) {
 			return conflict
 		}
-		return yield* fire
+		const workspaceId = granted.workspace_id
+		const automationId = granted.automation_id
+		const fired = yield* fire
 			.send(
 				new FireAuthorizedMcpEvent({
 					receipt_id: receiptId,
-					automation_id: granted.automation_id,
-					workspace_id: granted.workspace_id,
+					automation_id: automationId,
+					workspace_id: workspaceId,
 					delivery_digest: deliveryDigest,
 					delivery,
 				}),
 			)
 			.pipe(
-				Effect.map(({ reply: { run } }) =>
+				Effect.map(({ reply: { run } }): InboundReply =>
 					run === null
 						? missing
-						: { status: 200, body: { run_id: automationRunId(granted.automation_id, run) } },
+						: {
+								status: 200,
+								body: { run_id: automationRunId(automationId, run) },
+							},
 				),
 				Effect.catchTags({
 					AutomationNotFound: () => Effect.succeed(missing),
@@ -162,5 +171,18 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 						}),
 				}),
 			)
+		if (fired.status === 200 && listing !== undefined) {
+			yield* listing.record([
+				{
+					kind: "mcp_event_firing",
+					id: receiptId,
+					workspace_id: workspaceId,
+					created_at: yield* Clock.currentTimeMillis,
+					agent_id: automationId,
+					status: LISTED,
+				},
+			])
+		}
+		return fired
 	})
 })

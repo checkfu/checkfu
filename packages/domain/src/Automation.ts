@@ -115,6 +115,45 @@ export { makePlatformAutomationDispatch } from "./Automation/DispatchPlatformAut
 export type { PlatformAutomationSubscriptions } from "./Automation/DispatchPlatformAutomations.ts"
 export { EraseAutomationDelivery } from "./Automation/EraseAutomationDelivery.rewrite.ts"
 export { makeEraseAutomationDraft } from "./Automation/EraseAutomationDraft.rewrite.ts"
+export {
+	ArmMcpEventSubscription,
+	ArmMcpEventSubscriptionLive,
+} from "./Automation/ArmMcpEventSubscription.policy.ts"
+export {
+	AuthorizeMcpEventDelivery,
+	AuthorizeMcpEventDeliveryDecision,
+} from "./Automation/AuthorizeMcpEventDelivery.decision.ts"
+export { CreateAutomation } from "./Automation/CreateAutomation.command.ts"
+export {
+	FireAuthorizedMcpEvent,
+	FireAuthorizedMcpEventDecision,
+} from "./Automation/FireAuthorizedMcpEvent.decision.ts"
+export {
+	EraseMcpEventFiring,
+	McpEventFiring,
+	McpEventFiringErased,
+	McpEventFiringRecorded,
+	RedactMcpEventFiring,
+} from "./Automation/McpEventFiring.aggregate.ts"
+export { McpEventRegistration } from "./Automation/McpEventRegistration.external.ts"
+export {
+	ClaimMcpEventCleanup,
+	ClaimMcpEventLease,
+	ConfigureMcpEventSubscription,
+	EraseMcpEventSubscription,
+	ExpireMcpEventCleanup,
+	ExpireMcpEventLease,
+	McpEventSubscription,
+	RequestMcpEventLease,
+	RevokeMcpEventSubscription,
+	SettleMcpEventCleanup,
+	SettleMcpEventLease,
+} from "./Automation/McpEventSubscription.aggregate.ts"
+export { RedactMcpEventSubscription } from "./Automation/RedactMcpEventSubscription.rewrite.ts"
+export {
+	RunMcpEventSubscription,
+	RunMcpEventSubscriptionLive,
+} from "./Automation/RunMcpEventSubscription.policy.ts"
 export { FireAutomation } from "./Automation/FireAutomation.command.ts"
 export {
 	AutomationDelivery,

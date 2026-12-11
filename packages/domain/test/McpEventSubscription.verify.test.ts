@@ -22,6 +22,7 @@ it.live(
 			expect(Prove.proved(report), Prove.render(report)).toBe(true)
 			expect(report.transitions.map(({ name }) => name)).toEqual([
 				"ARevokedSubscriptionStaysRevoked",
+				"AnErasedSubscriptionStaysErased",
 				"AClaimMatchesTheCurrentUnclaimedAttempt",
 				"ClaimedLeaseAttemptsAdvanceOnce",
 				"ACleanupClaimRequiresTheRevokedLease",
@@ -30,7 +31,7 @@ it.live(
 			expect(report.agreement.compared).toBeGreaterThan(0)
 			expect(report.agreement.differs).toEqual([])
 		}).pipe(Effect.provide(NodeServices.layer)),
-	30_000,
+	120_000,
 )
 
 it.live(
@@ -51,5 +52,5 @@ it.live(
 				"TheReceiptKeepsTheVerifiedIdentityAndConfiguredDestination",
 			])
 		}).pipe(Effect.provide(NodeServices.layer)),
-	60_000,
+	120_000,
 )

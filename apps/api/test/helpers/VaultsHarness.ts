@@ -17,6 +17,7 @@ import {
 	VaultListingLive,
 } from "@checkfu/domain/Vault"
 import { ArmMcpEventSubscriptionLive } from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
+import { McpEventSubscriptionListingLive } from "@checkfu/domain/Automation/McpEventSubscriptionListing.projection"
 import { RunMcpEventSubscriptionLive } from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
@@ -55,6 +56,7 @@ const StalledPoliciesLive = Layer.mergeAll(
 	ListVaultsLive,
 	CredentialListingLive,
 	ListCredentialsLive,
+	McpEventSubscriptionListingLive,
 )
 
 const RedeliveredPoliciesLive = (retry: Schedule.Schedule<unknown, unknown>) =>
@@ -71,6 +73,7 @@ const RedeliveredPoliciesLive = (retry: Schedule.Schedule<unknown, unknown>) =>
 		ListVaultsLive,
 		CredentialListingLive,
 		ListCredentialsLive,
+		McpEventSubscriptionListingLive,
 	)
 
 export const makeVaultsTestLayer = (

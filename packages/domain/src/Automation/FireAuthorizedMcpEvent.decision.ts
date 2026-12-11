@@ -42,9 +42,13 @@ export class FireAuthorizedMcpEventDecision extends Domain.Decision(FireAuthoriz
 		) {
 			return new AutomationNotFound({ automation_id: command.automation_id })
 		}
+		if (firing.state.erased) {
+			return new McpEventFiringConflict()
+		}
 		const receipt = firing.state.receipt
 		if (receipt !== null) {
-			return receipt.automation_id === command.automation_id &&
+			return receipt.workspace_id === command.workspace_id &&
+				receipt.automation_id === command.automation_id &&
 				receipt.delivery_digest === command.delivery_digest
 				? []
 				: new McpEventFiringConflict()
@@ -60,6 +64,7 @@ export class FireAuthorizedMcpEventDecision extends Domain.Decision(FireAuthoriz
 			automation.record(fired),
 			firing.record(
 				new McpEventFiringRecorded({
+					workspace_id: command.workspace_id,
 					automation_id: command.automation_id,
 					delivery_digest: command.delivery_digest,
 					run: fired.run,
@@ -70,12 +75,14 @@ export class FireAuthorizedMcpEventDecision extends Domain.Decision(FireAuthoriz
 	reply: ({ firing }) => ({ run: firing.receipt?.run ?? null }),
 	transitions: {
 		OnlyAnUnconsumedReceiptCanStartARun: ({ before, after }) =>
-			after.automation.runs === before.automation.runs || before.firing.receipt === null,
+			after.automation.runs === before.automation.runs ||
+			(!before.firing.erased && before.firing.receipt === null),
 		ARunAndItsReceiptCommitTogether: ({ before, after, command }) =>
 			(after.automation.runs === before.automation.runs) ===
-				(before.firing.receipt !== null || after.firing.receipt === null) &&
+				(before.firing.erased || before.firing.receipt !== null || after.firing.receipt === null) &&
 			(after.automation.runs === before.automation.runs ||
 				(after.firing.receipt?.run === after.automation.runs &&
+					after.firing.receipt?.workspace_id === command.workspace_id &&
 					after.firing.receipt?.automation_id === command.automation_id &&
 					after.firing.receipt?.delivery_digest === command.delivery_digest)),
 		AConsumedReceiptFiresOnlyAnEligibleAutomationOfItsWorkspace: ({ before, after, command }) =>
