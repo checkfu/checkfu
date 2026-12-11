@@ -80,12 +80,12 @@ it("imports catalog action projections without contacting their vendors", async 
 		}
 	}
 	let imported = 0
-	for (const { id, apiTools, configuredApiActions } of catalog) {
-		if (apiTools !== true && configuredApiActions === undefined) {
+	for (const { id, apiTools, namedApiActions, configuredApiActions } of catalog) {
+		if (apiTools !== true && namedApiActions !== true && configuredApiActions === undefined) {
 			continue
 		}
 		const documents = new Map<string, Schema.JsonObject>()
-		if (apiTools === true) {
+		if (apiTools === true || namedApiActions === true) {
 			for (const { name } of actions(id)) {
 				const document = project(id, name)
 				if (document !== null) {
