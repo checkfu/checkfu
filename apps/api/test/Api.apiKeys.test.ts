@@ -1,4 +1,4 @@
-import { ApiKey } from "@checkfu/domain/ApiKeys/ApiKey.aggregate"
+import { ApiKey } from "@checkfu/domain/ApiKeys"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
