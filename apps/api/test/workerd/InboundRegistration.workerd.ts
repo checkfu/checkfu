@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { buffer } from "node:stream/consumers"
+import { serve } from "@emulators/core"
 import { expect, it } from "vitest"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -373,6 +374,184 @@ it(
 					proxy.close(() => done())
 				}),
 			])
+		}
+	},
+)
+
+const nowPlus = (milliseconds: number) => new Date(Date.now() + milliseconds).toISOString()
+
+it(
+	"keeps managed subscription renewal and cleanup durable through the workspace Vault",
+	{ timeout: 900_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const origin = "https://api.airtable.com"
+		const baseId = "app00000000000000"
+		const subscriptionId = "ach00000000000000"
+		const token = "fixture-managed-lifecycle-token"
+		const secret = Buffer.from("fixture-managed-webhook-signing-key").toString("base64")
+		const collection = `/v0/bases/${baseId}/webhooks`
+		const resource = `${collection}/${subscriptionId}`
+		const calls: Array<{ method: string; path: string; body: unknown }> = []
+		const leases = new Map<string, string>()
+		const gateway = serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: async (request) => {
+				const target = URL.parse(request.headers.get("x-fixture-provider-url") ?? "")
+				if (
+					target?.origin !== origin ||
+					request.headers.get("authorization") !== `Bearer ${token}`
+				) {
+					return new Response(null, { status: 401 })
+				}
+				const text = await request.text()
+				const body: unknown = text === "" ? null : JSON.parse(text)
+				const path = target.pathname
+				const method = request.method
+				calls.push({ method, path, body })
+				if (method === "POST" && path === collection && !leases.has(resource)) {
+					const expiry = nowPlus(12_000)
+					leases.set(resource, expiry)
+					return Response.json(
+						{ id: subscriptionId, macSecretBase64: secret, expirationTime: expiry },
+						{ status: 201 },
+					)
+				}
+				if (method === "POST" && path === resource + "/refresh" && leases.has(resource)) {
+					const earlier = leases.get(resource)
+					const receiptLost = calls.filter((request) => request.path === path).length === 2
+					const expiry = nowPlus(receiptLost ? 120_000 : 20_000)
+					expect(expiry > (earlier ?? "")).toBe(true)
+					leases.set(resource, expiry)
+					return receiptLost
+						? new Response(null, { status: 503 })
+						: Response.json({ expirationTime: expiry })
+				}
+				if (method === "DELETE" && path === resource && leases.delete(resource)) {
+					return new Response(null, { status: 204 })
+				}
+				return new Response(null, { status: 404 })
+			},
+		})
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			if (!gateway.listening) {
+				await once(gateway, "listening")
+			}
+			const address = gateway.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("The subscription fixture did not bind a port.")
+			}
+			const upstream = `http://127.0.0.1:${address.port}`
+			const start = (stage?: string) =>
+				startAlchemyDev(upstream, upstream, stage, {
+					waitForApply: true,
+					fixture: {
+						config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+						stack: "CatalogConnectionFixture",
+						worker: "ApiWorker",
+					},
+					oauthProviderOrigin: origin,
+					oauthProviderUrl: upstream,
+					signal,
+				})
+			worker = await start()
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const vault = await api.createResource("/v1/vaults", {
+				display_name: "Subscription accounts",
+			})
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [origin + collection] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const automation = await api.createResource("/v1/automations", {
+				name: "Record subscription changes",
+				start: "done",
+				nodes: { done: { type: "end" } },
+			})
+			const binding = await api.createResource<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				{
+					type: "webhook",
+					catalog_source: "airtable",
+					automation_id: automation.id,
+					event: "changes",
+				},
+			)
+			const endpoint = `/v1/inbound_bindings/${binding.id}`
+			const register = () =>
+				api.apiJson(endpoint + "/subscription", {
+					method: "POST",
+					body: {
+						credential: { vault_id: vault.id, credential_id: credential.id },
+						events: ["changes"],
+						inputs: { baseId },
+					},
+					signal,
+				})
+			const read = () => api.apiJson(endpoint, { signal })
+			const revoke = () => api.apiJson(endpoint, { method: "DELETE", signal })
+			const registered = await register()
+			expect(registered).toMatchObject({
+				status: 200,
+				body: { subscription: "registered", needs_signing_secret: false },
+			})
+			expect(JSON.stringify(registered.body)).not.toContain(secret)
+			expect(await register()).toEqual(registered)
+			const create = {
+				method: "POST",
+				path: collection,
+				body: {
+					notificationUrl: `https://inbound-registration.example.com${binding.path}`,
+					specification: { options: { filters: { dataTypes: ["tableData"] } } },
+				},
+			}
+			const renew = { method: "POST", path: resource + "/refresh", body: null }
+			await expect.poll(() => calls, { timeout: 25_000 }).toEqual([create, renew])
+			expect(await read()).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			await expect
+				.poll(read, { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { subscription: "uncertain" } })
+			expect(calls).toEqual([create, renew, renew])
+			expect(leases.size).toBe(1)
+
+			const stage = worker.stage
+			await worker.crash()
+			worker = await start(stage)
+			expect(await read()).toMatchObject({ status: 200, body: { subscription: "uncertain" } })
+			expect(await revoke()).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(await revoke()).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(await read()).toMatchObject({ status: 404 })
+			expect(calls).toEqual([
+				create,
+				renew,
+				renew,
+				{ method: "DELETE", path: resource, body: null },
+			])
+			expect(leases.size).toBe(0)
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await new Promise<void>((resolve) => {
+					gateway.close(() => resolve())
+					gateway.closeAllConnections()
+				})
+			}
 		}
 	},
 )
