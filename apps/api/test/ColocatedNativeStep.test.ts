@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { createServer as createHttpServer } from "node:http"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -19,7 +20,14 @@ import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
-import { executeColocatedNativeStep } from "../src/Workspace/ColocatedNativeStep.ts"
+import {
+	abortColocatedNativeStepInsideSandbox,
+	executeColocatedNativeStep,
+	reattachColocatedNativeStep,
+} from "../src/Workspace/ColocatedNativeStep.ts"
+import { materializeSandboxMounts } from "../src/Workspace/MountMaterializer.ts"
+import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
+import type { FencedTurn } from "../src/Workspace/WorkspaceFence.ts"
 import { HARNESS_HOME_DIR, NATIVE_HARNESS_STATE_DIR } from "../src/Workspace/G2Bootstrap.ts"
 import { NATIVE_RELAY_ORIGIN, createWorkspaceFetch } from "../src/Workspace/MachineEgress.ts"
 import type { Archive } from "../src/Workspace/SavedDisk.ts"
@@ -1237,5 +1245,291 @@ describe("Colocated native harness execution inside WorkspaceMachine", () => {
 		await expect(
 			Effect.runPromise(sandbox.readTextFile(`${MEMORY_MOUNT_ROOT}/notes/a.md`)),
 		).rejects.toThrow("ENOENT")
+	})
+
+	it("WorkspaceFence.joinTask reattaches to a live detached native-step task and returns joined=false when absent", async () => {
+		let stored: FencedTurn | undefined
+		const fence = makeTurnFence<string>({
+			get: () => stored,
+			put: (next) => {
+				stored = next
+			},
+		})
+		const missing = await fence.joinTask(
+			{ turn: 1 },
+			"native-step:11111111-1111-4111-8111-111111111111",
+			new AbortController().signal,
+			{ detachOnCallerAbort: true },
+		)
+		expect(missing).toEqual({ joined: false })
+
+		const finish = Promise.withResolvers<string>()
+		let taskSignalAborted = false
+		const caller1 = new AbortController()
+		const run1 = fence.runTask(
+			{ turn: 1 },
+			"native-step:11111111-1111-4111-8111-111111111111",
+			caller1.signal,
+			(signal) => {
+				signal.addEventListener("abort", () => {
+					taskSignalAborted = true
+				})
+				return finish.promise
+			},
+			{ detachOnCallerAbort: true },
+		)
+		caller1.abort()
+		expect(await run1).toBeUndefined()
+		expect(taskSignalAborted).toBe(false)
+
+		const join2 = fence.joinTask(
+			{ turn: 1 },
+			"native-step:11111111-1111-4111-8111-111111111111",
+			new AbortController().signal,
+			{ detachOnCallerAbort: true },
+		)
+		finish.resolve("reattached-reply")
+		expect(await join2).toEqual({ joined: true, value: "reattached-reply" })
+	})
+
+	it("WorkspaceMachine.inRunningMachine skips cold boot when local and reports running=false after container replacement", async () => {
+		const platform = makeMultiIncarnationPlatform()
+		const kv = new Map<string, unknown>()
+		let openCalls = 0
+		const countedSandboxes: Sandboxes["Service"] = {
+			open: (key) => {
+				openCalls += 1
+				return platform.sandboxes.open(key)
+			},
+			remove: (key) => platform.sandboxes.remove(key),
+		}
+		const machine = makeWorkspaceMachine({
+			sandboxes: countedSandboxes,
+			key: "sess_in_running",
+			store: {
+				get: <T>(key: string) => kv.get(key) as T | undefined,
+				put: (key, value) => {
+					kv.set(key, value)
+				},
+				delete: (key) => {
+					kv.delete(key)
+				},
+			},
+			disk: {
+				read: () => undefined,
+				replace: async () => undefined,
+			},
+			directory: WORKING_DIRECTORY,
+			stored: makeEmptyStoredFiles(),
+			settled: () => Promise.resolve(),
+			touched: () => undefined,
+		})
+
+		// Local phase: must NOT open a container!
+		const beforeStart = await machine.inRunningMachine(() => Effect.succeed("nope"))
+		expect(beforeStart).toEqual({ running: false })
+		expect(openCalls).toBe(0)
+
+		// Boot container -> inRunningMachine succeeds on same incarnation.
+		await machine.inMachine(() => Effect.void, undefined, { internal: true })
+		const warm = await machine.inRunningMachine((sb) => Effect.succeed(sb.incarnation))
+		expect(warm.running).toBe(true)
+
+		// Simulate container replacement underneath a cold DO restart: inRunningMachine reports running=false without running callback.
+		await Effect.runPromise(platform.sandboxes.remove("sess_in_running"))
+		const freshMachine = makeWorkspaceMachine({
+			sandboxes: countedSandboxes,
+			key: "sess_in_running",
+			store: {
+				get: <T>(key: string) => kv.get(key) as T | undefined,
+				put: (key, value) => {
+					kv.set(key, value)
+				},
+				delete: (key) => {
+					kv.delete(key)
+				},
+			},
+			disk: {
+				read: () => undefined,
+				replace: async () => undefined,
+			},
+			directory: WORKING_DIRECTORY,
+			stored: makeEmptyStoredFiles(),
+			settled: () => Promise.resolve(),
+			touched: () => undefined,
+		})
+		let ranCallback = false
+		const afterReplace = await freshMachine.inRunningMachine(() =>
+			Effect.sync(() => {
+				ranCallback = true
+				return "should-not-run"
+			}),
+		)
+		expect(afterReplace).toEqual({ running: false })
+		expect(ranCallback).toBe(false)
+	})
+
+	it("reattachColocatedNativeStep polls 202->200, syncs memory from persisted snapshot, handles missing 404/no-server, and aborts by stepId", async () => {
+		const stepId = "22222222-2222-4222-8222-222222222222"
+		const controlToken = "reattach-ctrl-token"
+		const abortedPaths: Array<string> = []
+		let pollCount = 0
+		let advertiseReattach = true
+		const server = createHttpServer((req, res) => {
+			if (req.headers.authorization !== `Bearer ${controlToken}`) {
+				res.writeHead(401).end()
+				return
+			}
+			const url = new URL(req.url ?? "/", "http://127.0.0.1")
+			if (req.method === "GET" && url.pathname === "/capabilities") {
+				res.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						protocol: [NATIVE_STEP_PROTOCOL, NATIVE_STEP_PROTOCOL],
+						features: advertiseReattach ? ["step-reattach"] : [],
+					}),
+				)
+				return
+			}
+			if (req.method === "GET" && url.pathname === `/step/${stepId}`) {
+				pollCount += 1
+				if (pollCount === 1) {
+					res.writeHead(202, { "content-type": "application/json" }).end('{"status":"running"}')
+					return
+				}
+				res.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						protocol: NATIVE_STEP_PROTOCOL,
+						type: "reply",
+						text: "reattached-cold-ok",
+					}),
+				)
+				return
+			}
+			if (req.method === "GET" && url.pathname.startsWith("/step/")) {
+				res.writeHead(404, { "x-checkfu-native-reattach": "missing" }).end()
+				return
+			}
+			if (req.method === "POST" && url.pathname === "/abort") {
+				abortedPaths.push(req.url ?? "")
+				res.writeHead(204).end()
+				return
+			}
+			res.writeHead(404).end()
+		})
+		await new Promise<void>((resolve) => {
+			server.listen(0, "127.0.0.1", () => resolve())
+		})
+		const addr = server.address()
+		const port = typeof addr === "object" && addr !== null ? addr.port : 0
+
+		const platform = makeMultiIncarnationPlatform()
+		const baseSandbox = await Effect.runPromise(platform.sandboxes.open("ses_reattach"))
+		// Wrap sandbox.exec to run node scripts directly with real child_process for bridge script verification.
+		const sandbox: Sandbox = {
+			...baseSandbox,
+			exec: (command, options) => {
+				if (Array.isArray(command) && command[0] === "node" && command[1] === "-e") {
+					return Effect.tryPromise({
+						try: () => runNodeProcess(command.slice(1), options?.env ?? {}),
+						catch: (cause) => new SandboxError({ message: String(cause) }),
+					})
+				}
+				return baseSandbox.exec(command, options)
+			},
+		}
+
+		try {
+			const { memory, stores } = makeInMemorySessionMemory([
+				{ name: "notes", access: "read_write", files: { "/log.md": "before" } },
+			])
+			const snapshot = await Effect.runPromise(
+				materializeSandboxMounts(sandbox, {
+					memoryStores: [
+						{
+							name: "notes",
+							access: "read_write",
+							files: [{ relativePath: "log.md", content: "before" }],
+						},
+					],
+				}),
+			)
+			// Simulate the running container step mutating /mnt/memory before completing.
+			await Effect.runPromise(
+				sandbox.writeFile(`${MEMORY_MOUNT_ROOT}/notes/log.md`, "after-reattach"),
+			)
+
+			const outcome = await Effect.runPromise(
+				reattachColocatedNativeStep({
+					sandbox,
+					stepId,
+					memory,
+					controlToken,
+					snapshot,
+					runnerPort: port,
+					waitMs: 500,
+				}),
+			)
+			expect(outcome.status).toBe("completed")
+			if (outcome.status === "completed") {
+				expect(outcome.result).toEqual({ type: "reply", text: "reattached-cold-ok" })
+				expect(outcome.memorySync?.written).toEqual(["notes/log.md"])
+			}
+			expect(pollCount).toBe(2)
+			expect(stores.get("notes")?.files.get("/log.md")).toBe("after-reattach")
+
+			// Missing stepId -> 404 -> { status: "missing" }
+			const missingStep = await Effect.runPromise(
+				reattachColocatedNativeStep({
+					sandbox,
+					stepId: "33333333-3333-4333-8333-333333333333",
+					memory,
+					controlToken,
+					runnerPort: port,
+					waitMs: 500,
+				}),
+			)
+			expect(missingStep).toEqual({ status: "missing" })
+
+			// Legacy container without step-reattach capability -> { status: "missing" }
+			advertiseReattach = false
+			const legacyMissing = await Effect.runPromise(
+				reattachColocatedNativeStep({
+					sandbox,
+					stepId,
+					memory,
+					controlToken,
+					runnerPort: port,
+					waitMs: 500,
+				}),
+			)
+			expect(legacyMissing).toEqual({ status: "missing" })
+
+			// Abort targets the specific stepId query param.
+			await Effect.runPromise(
+				abortColocatedNativeStepInsideSandbox(sandbox, controlToken, {
+					stepId,
+					runnerPort: port,
+				}),
+			)
+			expect(abortedPaths).toEqual([`/abort?stepId=${encodeURIComponent(stepId)}`])
+
+			// Unreachable runner port -> { status: "missing" } without booting anything.
+			const closedPort = await allocateLoopbackPort()
+			const unreachable = await Effect.runPromise(
+				reattachColocatedNativeStep({
+					sandbox,
+					stepId,
+					memory,
+					controlToken,
+					runnerPort: closedPort,
+					waitMs: 500,
+				}),
+			)
+			expect(unreachable).toEqual({ status: "missing" })
+		} finally {
+			await new Promise<void>((resolve) => {
+				server.close(() => resolve())
+			})
+		}
 	})
 })

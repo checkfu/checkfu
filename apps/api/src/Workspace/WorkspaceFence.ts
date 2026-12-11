@@ -12,7 +12,11 @@ export interface FenceStore {
 	readonly put: (turn: FencedTurn) => void
 }
 
-export type WorkspaceTaskId = number | `script:${string}` | `tool-result:${number}`
+export type WorkspaceTaskId =
+	| number
+	| `script:${string}`
+	| `tool-result:${number}`
+	| `native-step:${string}`
 
 export interface RunTaskOptions {
 	/**
@@ -145,6 +149,25 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			})
 			tasks.set(key, { controller, ended })
 			return detach ? detachOnAbort(ended, caller) : ended
+		},
+		joinTask: async (
+			token: TurnToken,
+			taskId: WorkspaceTaskId,
+			caller: AbortSignal,
+			options?: RunTaskOptions,
+		): Promise<
+			{ readonly joined: true; readonly value: TaskResult | undefined } | { readonly joined: false }
+		> => {
+			if (caller.aborted || !admits(token)) {
+				return { joined: false }
+			}
+			const existing = tasks.get(taskKey(token, taskId))
+			if (existing === undefined) {
+				return { joined: false }
+			}
+			const detach = options?.detachOnCallerAbort === true
+			const value = await (detach ? detachOnAbort(existing.ended, caller) : existing.ended)
+			return { joined: true, value }
 		},
 		stopTask: async (token: TurnToken, taskId: WorkspaceTaskId): Promise<void> => {
 			const task = tasks.get(taskKey(token, taskId))

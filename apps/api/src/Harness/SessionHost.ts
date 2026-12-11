@@ -89,7 +89,19 @@ export type SessionHostShape = {
 			token: TurnToken,
 			receiptToken?: string,
 			conversation?: string,
+			stepId?: string,
 		) => Effect.Effect<NativeStepResult | null>
+		readonly reattachColocatedNativeStep: (
+			session: string,
+			stepId: string,
+			token: TurnToken,
+			conversation?: string,
+		) => Effect.Effect<NativeStepResult | "missing" | null>
+		readonly abortColocatedNativeStep: (
+			session: string,
+			stepId: string,
+			token: TurnToken,
+		) => Effect.Effect<void>
 		readonly stopHarnessWorkspaceTask: (
 			session: string,
 			token: TurnToken,

@@ -61,6 +61,8 @@ export const unusedPiHarnessRoutes = {
 	runHarnessWorkspaceTool: unavailable,
 	runNativeWorkspaceOperation: unavailable,
 	runColocatedNativeStep: unavailable,
+	reattachColocatedNativeStep: unavailable,
+	abortColocatedNativeStep: unavailable,
 	stopHarnessWorkspaceTask: unavailable,
 	saveToolResultFiles: unavailable,
 	rewrapVaultSecrets: unavailable,

@@ -67,10 +67,12 @@ import type {
 import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
 import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
 import {
+	abortColocatedNativeStepInsideSandbox,
 	executeColocatedNativeStep,
 	hasMaterializedMounts,
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
+	reattachColocatedNativeStep,
 } from "./ColocatedNativeStep.ts"
 import {
 	decodePersistedMountState,
@@ -243,6 +245,7 @@ type WorkspaceFenceResult =
 	| { readonly kind: "tool"; readonly value: WorkspaceToolResult }
 	| { readonly kind: "native-op"; readonly value: NativeWorkspaceOutcome }
 	| { readonly kind: "native-step"; readonly value: NativeStepResult | null }
+	| { readonly kind: "native-reattach"; readonly value: NativeStepResult | "missing" | null }
 
 const failed = (text: string): WorkspaceToolResult => ({
 	content: [{ type: "text", text }],
@@ -310,7 +313,14 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		receiptToken?: string,
 		conversation?: string,
+		stepId?: string,
 	) => Effect.Effect<NativeStepResult | null>
+	readonly reattachColocatedNativeStep: (
+		stepId: string,
+		token: TurnToken,
+		conversation?: string,
+	) => Effect.Effect<NativeStepResult | "missing" | null>
+	readonly abortColocatedNativeStep: (stepId: string, token: TurnToken) => Effect.Effect<void>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
 	readonly readOutputs: (
@@ -1135,13 +1145,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						token: TurnToken,
 						receiptToken?: string,
 						conversation?: string,
+						stepId?: string,
 					): Effect.Effect<NativeStepResult | null> =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {
 								return null
 							}
 							writeActiveRelayConversation(sessionId, storage.kv, conversation)
-							const taskId = COLOCATED_NATIVE_TASK_BASE + step.turn * 1000 + step.results.length + 1
+							const taskId: WorkspaceTaskId =
+								stepId === undefined
+									? COLOCATED_NATIVE_TASK_BASE + step.turn * 1000 + step.results.length + 1
+									: `native-step:${stepId}`
 							const ran = await fence.runTask(
 								token,
 								taskId,
@@ -1171,6 +1185,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 																writePersistedMountState(storage.kv, true, snapshot)
 															},
 															...(receiptToken === undefined ? {} : { receiptToken }),
+															...(stepId === undefined ? {} : { stepId }),
 														}),
 													signal,
 													{ internal: true },
@@ -1190,6 +1205,94 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								{ detachOnCallerAbort: true },
 							)
 							return ran?.kind === "native-step" ? ran.value : null
+						}),
+					reattachColocatedNativeStep: (
+						stepId: string,
+						token: TurnToken,
+						conversation?: string,
+					): Effect.Effect<NativeStepResult | "missing" | null> =>
+						Effect.promise(async (interrupted) => {
+							if (storage.kv.get(DISCARDED) === true) {
+								return null
+							}
+							writeActiveRelayConversation(sessionId, storage.kv, conversation)
+							const taskId: WorkspaceTaskId = `native-step:${stepId}`
+							const joined = await fence.joinTask(token, taskId, interrupted, {
+								detachOnCallerAbort: true,
+							})
+							if (joined.joined) {
+								if (joined.value?.kind === "native-step") {
+									return joined.value.value
+								}
+								if (joined.value?.kind === "native-reattach") {
+									return joined.value.value
+								}
+								return null
+							}
+							const ran = await fence.runTask(
+								token,
+								taskId,
+								interrupted,
+								(signal, turn) =>
+									withCallSignal(
+										signal,
+										async () => {
+											if (signal.aborted) {
+												return { kind: "native-reattach" as const, value: null }
+											}
+											activeNativeStepCount += 1
+											try {
+												const persisted = readPersistedMountState(storage.kv)
+												const probe = await machine.inRunningMachine(
+													(sandbox) =>
+														reattachColocatedNativeStep({
+															sandbox,
+															stepId,
+															memory,
+															controlToken: colocatedControlToken(),
+															...(persisted.snapshot === undefined
+																? {}
+																: { snapshot: persisted.snapshot }),
+															onSnapshot: (snapshot) => {
+																writePersistedMountState(
+																	storage.kv,
+																	persisted.materialized,
+																	snapshot,
+																)
+															},
+														}),
+													signal,
+												)
+												if (!probe.running || probe.value.status === "missing") {
+													return { kind: "native-reattach" as const, value: "missing" as const }
+												}
+												return { kind: "native-reattach" as const, value: probe.value.result }
+											} finally {
+												activeNativeStepCount -= 1
+											}
+										},
+										turn,
+									),
+								{ detachOnCallerAbort: true },
+							)
+							if (ran?.kind === "native-reattach") {
+								return ran.value
+							}
+							if (ran?.kind === "native-step") {
+								return ran.value
+							}
+							return null
+						}),
+					abortColocatedNativeStep: (stepId: string, token: TurnToken): Effect.Effect<void> =>
+						Effect.promise(async () => {
+							await fence.stopTask(token, `native-step:${stepId}`)
+							await machine
+								.inRunningMachine((sandbox) =>
+									abortColocatedNativeStepInsideSandbox(sandbox, colocatedControlToken(), {
+										stepId,
+									}),
+								)
+								.catch(() => undefined)
 						}),
 					writeScriptOutput: (
 						path: string,
