@@ -38,10 +38,12 @@ on:
           - mcp
           - api
           - project
+          - workflow-tools
           - machines
           - self-hosted
           - harnesses
           - harness-automations
+          - harness-recipes
           - harness-connections
           - tool-contract
           - tool-contract-native-a
@@ -81,7 +83,10 @@ jobs:
       # The project journey waits for two live five-minute alarms.
       WORKERD_JOURNEY_BUDGETS: >-
         {
-          "project": { "journeyTimeout": 30, "jobTimeout": 45 },
+          "project": { "journeyTimeout": 20, "jobTimeout": 35 },
+          "workflow-tools": { "journeyTimeout": 20, "jobTimeout": 35 },
+          "harness-automations": { "journeyTimeout": 20, "jobTimeout": 35 },
+          "harness-recipes": { "journeyTimeout": 14 },
           "workflow-workerd": { "journeyTimeout": 16 },
           "workflow-restarts": { "journeyTimeout": 16 }
         }
@@ -163,7 +168,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
-          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","machines","self-hosted","harnesses","harness-automations","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","workflow-tools","machines","self-hosted","harnesses","harness-automations","harness-recipes","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
