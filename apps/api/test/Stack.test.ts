@@ -523,7 +523,7 @@ describe("Alchemy stack and worker entry", () => {
 					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
 					() => Effect.sync(() => vi.unstubAllEnvs()),
 				)
-				const counts = yield* Alchemist.plan({
+				const { byWorker: counts, datasets } = yield* Alchemist.plan({
 					stack: checkfuStack(Effect.void),
 					stage: "staging",
 					operation: "deploy",
@@ -531,6 +531,7 @@ describe("Alchemy stack and worker entry", () => {
 				}).pipe(
 					Effect.map(({ native }) => {
 						const byWorker: Record<string, number> = {}
+						const datasets: Record<string, Array<string>> = {}
 						for (const [id, entry] of Object.entries(native.resources)) {
 							if (entry.action !== "create" || !Cloudflare.Workers.isWorker(entry.resource)) {
 								continue
@@ -545,6 +546,9 @@ describe("Alchemy stack and worker entry", () => {
 								const bindings: ReadonlyArray<Cloudflare.Workers.WorkerBinding> =
 									data.bindings ?? []
 								for (const binding of bindings) {
+									if (binding.type === "analytics_engine") {
+										datasets[id] = [...(datasets[id] ?? []), binding.name]
+									}
 									if (binding.type === "durable_object_namespace") {
 										expect(binding.renamedFrom, `${id} class ${binding.className}`).toBeUndefined()
 									}
@@ -567,7 +571,7 @@ describe("Alchemy stack and worker entry", () => {
 							}
 							byWorker[id] = exports.size
 						}
-						return byWorker
+						return { byWorker, datasets }
 					}),
 					Effect.scoped,
 					Effect.provide(Alchemist.layer()),
@@ -579,6 +583,8 @@ describe("Alchemy stack and worker entry", () => {
 				)
 				expect(counts["ApiWorker"]).toBeGreaterThan(1)
 				expect(counts["PiHarnessWorker"]).toBeGreaterThan(1)
+				// MetricsLive declares this binding, so its absence means metrics would silently go nowhere.
+				expect(datasets["ApiWorker"]).toContain("Metrics")
 				const exportBudget = 100
 				for (const [worker, count] of Object.entries(counts)) {
 					expect(count, `${worker} has ${count} fresh exports`).toBeLessThanOrEqual(exportBudget)

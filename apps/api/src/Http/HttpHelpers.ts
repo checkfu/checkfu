@@ -37,6 +37,7 @@ import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import { MAX_ARTIFACT_BODY_BYTES } from "../Artifacts/ArtifactFiles.ts"
+import { Metrics, commandRejectionOf } from "../Metrics.ts"
 import {
 	AgentBodyLimit,
 	FileBodyLimit,
@@ -156,10 +157,18 @@ export const present = <A, S extends HandlerErrorStatus>(
 	return value === null ? reject(status, message) : Effect.succeed(value)
 }
 
+export const recordCommandRejection = (error: unknown): Effect.Effect<void> => {
+	const rejected = commandRejectionOf(error)
+	return rejected === undefined
+		? Effect.void
+		: Effect.flatMap(Metrics, (metrics) => metrics.commandRejected(rejected))
+}
+
 export const handled = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, HandlerError, R> =>
 	effect.pipe(
+		Effect.tapError(recordCommandRejection),
 		Effect.catch((error) =>
 			Effect.flatMap(currentRequestId, (request_id) => {
 				const mapped = toApiError(error, request_id)

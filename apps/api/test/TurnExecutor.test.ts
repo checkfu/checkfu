@@ -5,6 +5,8 @@ import * as TestClock from "effect/testing/TestClock"
 import { vi } from "vitest"
 import type { HarnessTurnWorker } from "../src/Harness/AlternateHarness.ts"
 import { makeTurnExecutor } from "../src/Harness/TurnExecutor.ts"
+import { makeMetrics } from "../src/Metrics.ts"
+import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
 
 const call = {
@@ -18,6 +20,7 @@ const usage = { input_tokens: 8, output_tokens: 3 }
 const pause: HarnessTurnOutcome = { ok: "paused", calls: [call] }
 const answer = { type: "result" as const, text: "Found 42", is_error: false }
 const disconnected = () => Effect.die(new Error("Runtime unavailable"))
+const noMetrics = makeMetrics(() => Effect.void)
 
 const runtime = (overrides: Partial<HarnessTurnWorker>): HarnessTurnWorker => ({
 	runTurn: disconnected,
@@ -50,7 +53,9 @@ it.each(["pi", "alternate"] as const)(
 			answerCall: otherAnswer,
 		})
 		const executor =
-			scope === "pi" ? makeTurnExecutor(owner, other) : makeTurnExecutor(other, owner)
+			scope === "pi"
+				? makeTurnExecutor(owner, other, noMetrics)
+				: makeTurnExecutor(other, owner, noMetrics)
 		const receipt = await Effect.runPromise(executor.recoverTurn("session", "turn:1", null, 3))
 		expect(receipt).toMatchObject({ ...pause, runtime: scope })
 		if (receipt?.runtime === undefined) {
@@ -85,7 +90,7 @@ it.effect("recovers a positive receipt with a held non-owner probe", () =>
 				),
 		})
 		const live = runtime({ recoverTurn: () => Effect.succeed(pause) })
-		const executor = makeTurnExecutor(held, live)
+		const executor = makeTurnExecutor(held, live, noMetrics)
 		const advancing = yield* Effect.forkChild(TestClock.adjust("1 second"))
 		expect(yield* executor.recoverTurn("session", "turn:1", null)).toMatchObject({
 			...pause,
@@ -101,7 +106,7 @@ it.effect("waits for the owner when the first probe has only an interrupt fence"
 		const interrupted: HarnessTurnOutcome = { ok: false, error: { _tag: "TurnInterrupted" } }
 		const fenced = runtime({ recoverTurn: () => Effect.succeed(interrupted) })
 		const live = runtime({ recoverTurn: () => Effect.delay(Effect.succeed(pause), "3 seconds") })
-		const executor = makeTurnExecutor(fenced, live)
+		const executor = makeTurnExecutor(fenced, live, noMetrics)
 		const recovery = yield* Effect.forkChild(executor.recoverTurn("session", "turn:1", null))
 		yield* TestClock.adjust("3 seconds")
 		expect(yield* Fiber.join(recovery)).toMatchObject({ ...pause, runtime: "alternate" })
@@ -111,7 +116,7 @@ it.effect("waits for the owner when the first probe has only an interrupt fence"
 it.effect("refuses dual ownership when both Workers return a receipt", () =>
 	Effect.gen(function* () {
 		const owner = runtime({ recoverTurn: () => Effect.succeed(pause) })
-		const executor = makeTurnExecutor(owner, owner)
+		const executor = makeTurnExecutor(owner, owner, noMetrics)
 		const error = yield* Effect.flip(executor.recoverTurn("session", "turn:1", null))
 		expect(error.cause).toBe("Two runtimes own the same Session turn.")
 	}),
@@ -123,6 +128,7 @@ it("erases a conversation on both runtimes and fails when either cannot be reach
 	const executor = makeTurnExecutor(
 		runtime({ eraseConversation: piErase }),
 		runtime({ eraseConversation: alternateErase }),
+		noMetrics,
 	)
 	await Effect.runPromise(executor.eraseConversation("session"))
 	expect(piErase).toHaveBeenCalledExactlyOnceWith("session")
@@ -131,7 +137,36 @@ it("erases a conversation on both runtimes and fails when either cannot be reach
 	const halfReachable = makeTurnExecutor(
 		runtime({ eraseConversation: () => Effect.void }),
 		runtime({}),
+		noMetrics,
 	)
 	const failed = await Effect.runPromise(Effect.flip(halfReachable.eraseConversation("session")))
 	expect(failed._tag).toBe("HarnessCallFailed")
 })
+
+it.effect("records each finished turn with its harness, outcome and duration", () =>
+	Effect.gen(function* () {
+		const points: Array<DataPoint> = []
+		const metrics = makeMetrics((point) => Effect.sync(() => void points.push(point)))
+		const executor = makeTurnExecutor(
+			runtime({ runTurn: () => Effect.delay(Effect.succeed(pause), "2 seconds") }),
+			runtime({}),
+			metrics,
+		)
+		const request = { harness: "pi" } as Parameters<typeof executor.runTurn>[1]
+		const turn = yield* Effect.forkChild(executor.runTurn("session", request))
+		yield* TestClock.adjust("2 seconds")
+		expect(yield* Fiber.join(turn)).toEqual(pause)
+		const unreachable = yield* Effect.flip(
+			executor.runTurn("session", { ...request, harness: "codex" }),
+		)
+		expect(unreachable._tag).toBe("HarnessCallFailed")
+		expect(points).toEqual([
+			{ indexes: ["turn_finished"], blobs: ["turn_finished", "pi", "paused"], doubles: [2000] },
+			{
+				indexes: ["turn_finished"],
+				blobs: ["turn_finished", "codex", "unreachable"],
+				doubles: [0],
+			},
+		])
+	}),
+)
