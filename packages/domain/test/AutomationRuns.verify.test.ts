@@ -256,7 +256,7 @@ const PROVED = Object.entries(STANDING)
 
 describe("Automation runs Z3 formal verification", () => {
 	it.live(
-		"checks run reporting and capacity reclamation with the production policies",
+		"checks run reporting and capacity reclamation under delivery faults",
 		() =>
 			Effect.gen(function* () {
 				const report = yield* Verify.model(AutomationRuns, {
@@ -264,7 +264,7 @@ describe("Automation runs Z3 formal verification", () => {
 					story,
 					instances: PROOF_INSTANCES,
 					depth: 3,
-					faults: { redeliver: false, reorder: false, rerun: false },
+					faults: { redeliver: true, reorder: true, rerun: true },
 					walks: { count: 200, length: 12 },
 					opaque: [
 						sessionIdOfNextRun,
@@ -306,6 +306,19 @@ describe("Automation runs Z3 formal verification", () => {
 				expect(report.explored.complete).toBe(3)
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
+				expect(report.explored.faults).toEqual({ redeliver: true, reorder: true, rerun: true })
+				expect(report.unrun).toBeGreaterThan(0)
+				// The explorer reaches failure under delivery faults. The Checkfu Automations
+				// story separately replays the failed firing through the real policies.
+				expect(
+					report.explored.outcomes.some(
+						(outcome) =>
+							outcome.kind === "records" &&
+							outcome.command === "RecordAutomationRunFailed" &&
+							outcome.tag === "automation.run_failed" &&
+							outcome.story !== undefined,
+					),
+				).toBe(true)
 				const replayedScripts = new Set(
 					report.runs
 						.filter((run) => run.failure === undefined)
@@ -319,12 +332,7 @@ describe("Automation runs Z3 formal verification", () => {
 							replayedScripts.has(Explore.script(outcome.story)),
 					)
 					.map((outcome) => `${outcome.command} → ${outcome.tag}`)
-				expect(replayedOutcomes).toEqual(
-					expect.arrayContaining([
-						"RecordAutomationRunStarted → automation.run_started",
-						"RecordAutomationRunFailed → automation.run_failed",
-					]),
-				)
+				expect(replayedOutcomes).toContain("RecordAutomationRunStarted → automation.run_started")
 			}).pipe(Effect.provide(NodeServices.layer)),
 		1_200_000,
 	)

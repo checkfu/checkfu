@@ -764,31 +764,39 @@ describe("Checkfu automations", () => {
 		},
 	)
 
-	it.effect("reports a success and then a failure for their own manual runs", () =>
-		story(
+	it.effect("reports each manual run once when the failed firing is replayed", () => {
+		const run = new RunAutomation({ automation_id: automation.id })
+		const failure = failedOn(
+			2,
+			null,
+			AGENT_UNAVAILABLE,
+			"The automation's agent or pinned agent version is not available.",
+		)
+		return story(
 			...created(),
-			Story.when(new RunAutomation({ automation_id: automation.id })),
+			Story.when(run),
 			Story.then(automation, manual(1), startedOn(1, null)),
 			settled(1),
 			...opened(1, 1),
 			Story.when(new ArchiveAgent({ agent_id: agent.id })),
 			Story.then(agent, new AgentArchived()),
-			Story.when(new RunAutomation({ automation_id: automation.id })),
+			Story.when(run, { commandId: "failed-manual-run" }),
 			Story.then(
 				automation,
 				manual(2),
-				failedOn(
-					2,
-					null,
-					AGENT_UNAVAILABLE,
-					"The automation's agent or pinned agent version is not available.",
-				),
+				failure,
 				new AutomationPaused({ reason: AGENT_UNAVAILABLE }),
 			),
+			Story.replied({ run: 2 }),
 			settled(2),
+			Story.when(run, { commandId: "failed-manual-run" }),
+			Story.replied({ run: 2 }),
+			Story.then(automation),
 			Story.then(sessionOf(2)),
-		),
-	)
+			Story.view(AutomationView, automation, { runs: 2, status: "paused" }),
+			Story.emitted(AutomationRunView, automation, [startedOn(1, null), failure]),
+		)
+	})
 
 	it.effect("pauses and opens no session once its agent is archived", () =>
 		story(
