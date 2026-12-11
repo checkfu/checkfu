@@ -133,7 +133,6 @@
       "devDependencies": {
         "@alchemy.run/domain": "catalog:",
         "@checkfu/api": "workspace:*",
-        "@checkfu/authoring": "workspace:*",
         "@checkfu/domain": "workspace:*",
         "@checkfu/harnesses": "catalog:",
         "@effect/vitest": "catalog:",
