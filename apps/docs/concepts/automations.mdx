@@ -283,7 +283,7 @@ A workflow can declare up to 16 public HTTPS servers in `connections`. Use `conn
 
 ### Run one tool call without a model
 
-In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps**. Select an app and an action, such as creating a GitHub issue or sending a Slack message. For an app with a linked OpenAPI document, choose **Use linked OpenAPI document** to list its available operations. You can also import your own OpenAPI document. Choose a matching Vault credential and map trigger fields or enter references to earlier step outputs. The editor saves the operation as a `tool` node in the workflow document.
+In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps**. Search for an app by name or by an action it offers. Select an app and an action, such as creating a GitHub issue or sending a Slack message. For an app with a linked OpenAPI document, choose **Use linked OpenAPI document** to list its available operations. You can also import your own OpenAPI document. Choose a matching Vault credential and map trigger fields or enter references to earlier step outputs. The editor saves the operation as a `tool` node in the workflow document.
 
 Enter a literal value in the OpenAPI argument field for text, numbers, or booleans. To map an input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery. Where the operation declares a JSON type, the picker offers matching sample values. Existing mappings stay editable if a later sample supplies a different type. The OpenAPI and MCP pickers show saved references even when the current sample is missing those fields.
 
