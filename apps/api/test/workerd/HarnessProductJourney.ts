@@ -372,6 +372,7 @@ export interface Journey {
 	readonly steps: ReadonlyArray<Step>
 	readonly reply: string
 	readonly preloadEcho?: false
+	readonly idPrefix?: string
 }
 
 const productJourneys = new Map<string, Journey>([
@@ -444,6 +445,8 @@ export const addJourneys = (journeys: Iterable<readonly [string, Journey]>) => {
 	}
 }
 export const preloadsEcho = (prompt: string) => productJourneys.get(prompt)?.preloadEcho !== false
+export const journeyIdPrefix = (prompt: string) =>
+	productJourneys.get(prompt)?.idPrefix ?? "toolu_handoff_"
 export const productPrompt = (includes: (prompt: string) => boolean) =>
 	[...productJourneys.keys()].find(includes)
 
@@ -491,9 +494,10 @@ export const productJourneyStep = (
 		return { text: "The disabled bash tool was offered." }
 	}
 	const { steps, reply } = productJourneySteps(offers, prompt)
+	const idPrefix = journeyIdPrefix(prompt)
 	let artifactReply: string | undefined
 	for (const [index, step] of steps.entries()) {
-		const id = `toolu_handoff_${index}`
+		const id = `${idPrefix}${index}`
 		const result = resultFor(id, index, step)
 		if (result === undefined) {
 			return offers(step.name)

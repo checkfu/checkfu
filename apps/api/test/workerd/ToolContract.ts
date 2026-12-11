@@ -47,8 +47,17 @@ export const harnessTable: Record<
 // while inlining the 500-tool catalog exceeds 250 KiB.
 export const MODEL_REQUEST_LIMIT = 128 * 1024
 export const MANAGED_TOOL_CALL_LIMIT = 64
-export const managedToolBoundaryHarnesses: ReadonlyArray<AgentHarness> = ["deepseek", "custom"]
 export const managedToolCallText = (call: number) => `managed-${String(call).padStart(2, "0")}`
+export const managedToolDiscoveryTool = (harness: AgentHarness): "tool_search" | undefined =>
+	harnessTable[harness].route === "load" ? "tool_search" : undefined
+export const managedToolExpectedEchoCount = (harness: AgentHarness) =>
+	MANAGED_TOOL_CALL_LIMIT - (managedToolDiscoveryTool(harness) === undefined ? 0 : 1)
+export const managedToolExpectedModelRequests = (harness: AgentHarness) =>
+	MANAGED_TOOL_CALL_LIMIT + 1 + (harnessTable[harness].route === "declared" ? 1 : 0)
+export const managedCallFollowupPrompt = (harness: AgentHarness) =>
+	`Tool contract managed-call-followup on ${harness}.`
+export const managedCallFollowupReply = "The managed-call-followup contract held."
+export const managedCallFollowupText = "after-limit"
 export const HUGE_RESULT_BYTES = 4 * 1024 * 1024 + 1024
 export const LONG_SCRIPT_LENGTH = 17_000
 const longScript = `const pad = "${"x".repeat(LONG_SCRIPT_LENGTH)}"; return pad.length`
@@ -137,6 +146,7 @@ export type CaseName =
 	| "large-no-codemode"
 	| "long-script"
 	| "result-limit"
+	| "managed-call-exact"
 	| "managed-call-limit"
 
 export const promptOf = (name: CaseName, harness: AgentHarness) =>
@@ -282,11 +292,24 @@ export const contractSteps = (
 		],
 	],
 	[
+		"managed-call-exact",
+		[
+			...smallReach(harness, "small", "echo"),
+			...Array.from({ length: managedToolExpectedEchoCount(harness) }, (_, index) => {
+				const text = managedToolCallText(index + 1)
+				return direct("small", "echo", { text }, `echo:${text}:`)
+			}),
+		],
+	],
+	[
 		"managed-call-limit",
-		Array.from({ length: MANAGED_TOOL_CALL_LIMIT + 1 }, (_, index) => {
-			const text = managedToolCallText(index + 1)
-			return direct("small", "echo", { text }, `echo:${text}:`)
-		}),
+		[
+			...smallReach(harness, "small", "echo"),
+			...Array.from({ length: managedToolExpectedEchoCount(harness) + 1 }, (_, index) => {
+				const text = managedToolCallText(index + 1)
+				return direct("small", "echo", { text }, `echo:${text}:`)
+			}),
+		],
 	],
 	[
 		"result-limit",
@@ -298,12 +321,29 @@ export const contractSteps = (
 ]
 
 export const contractJourneys = (harnesses: ReadonlyArray<AgentHarness>) =>
-	harnesses.flatMap((harness) =>
-		contractSteps(harness).map(
+	harnesses.flatMap((harness) => [
+		...contractSteps(harness).map(
 			([name, steps]) =>
 				[
 					promptOf(name, harness),
 					{ steps, reply: replyOf(name), preloadEcho: false as const },
 				] as const,
 		),
-	)
+		[
+			managedCallFollowupPrompt(harness),
+			{
+				steps: [
+					...smallReach(harness, "small", "lookup"),
+					direct(
+						"small",
+						"lookup",
+						{ text: managedCallFollowupText },
+						`echo:${managedCallFollowupText}:`,
+					),
+				],
+				reply: managedCallFollowupReply,
+				preloadEcho: false as const,
+				idPrefix: "toolu_followup_",
+			},
+		] as const,
+	])

@@ -19,8 +19,13 @@ import {
 	largeTargets,
 	largeTools,
 	MANAGED_TOOL_CALL_LIMIT,
-	managedToolBoundaryHarnesses,
+	managedCallFollowupPrompt,
+	managedCallFollowupReply,
+	managedCallFollowupText,
 	managedToolCallText,
+	managedToolDiscoveryTool,
+	managedToolExpectedEchoCount,
+	managedToolExpectedModelRequests,
 	MODEL_REQUEST_LIMIT,
 	promptOf,
 	replyOf,
@@ -31,6 +36,8 @@ import {
 	wideArgument,
 } from "./ToolContract.ts"
 import type { CaseName, ContractShard } from "./ToolContract.ts"
+import { assertManagedToolBoundary, collectPagedSessionEvents } from "./ToolContractBoundary.ts"
+import type { SessionEventPage } from "./ToolContractBoundary.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
 
@@ -49,6 +56,12 @@ const contractTest = (
 ) => {
 	it(`${name} on ${harness}`, { tags: ["acceptance"], timeout }, check)
 }
+
+const managedEchoCalls = (harness: AgentHarness) =>
+	Array.from({ length: managedToolExpectedEchoCount(harness) }, (_, index) => ({
+		name: "echo",
+		arguments: { text: managedToolCallText(index + 1) },
+	}))
 
 export const contractSuite = (shard: ContractShard) => {
 	const harnesses = AGENT_HARNESSES.filter((harness) => harnessTable[harness].shard === shard)
@@ -159,6 +172,7 @@ export const contractSuite = (shard: ContractShard) => {
 		"large-no-codemode": { fixtures: ["large"], codemode: false },
 		"long-script": { fixtures: ["small"] },
 		"result-limit": { fixtures: ["big"] },
+		"managed-call-exact": { fixtures: ["small"], codemode: false, timeout: 300_000 },
 		"managed-call-limit": { fixtures: ["small"], codemode: false, timeout: 300_000 },
 	}
 
@@ -295,74 +309,127 @@ export const contractSuite = (shard: ContractShard) => {
 			.map(({ body }) => ({ bytes: Buffer.byteLength(body), text: body }))
 	}
 
+	const waitForIdleEvent = async (sessionId: string, afterSeq = 0, timeout = 240_000) => {
+		const { apiJson } = helpers()
+		const path = `/v1/sessions/${sessionId}/events`
+		await vi.waitFor(
+			async () => {
+				const latest = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
+					`${path}?limit=10&order=desc`,
+				)
+				expect(latest.status).toBe(200)
+				expect(
+					latest.body.data.some(
+						({ type, seq }) => type === "session.status_idle" && seq > afterSeq,
+					),
+				).toBe(true)
+			},
+			{ timeout, interval: 500 },
+		)
+	}
+
+	const fetchPagedEvents = (sessionId: string) => {
+		const { apiJson } = helpers()
+		const path = `/v1/sessions/${sessionId}/events`
+		return collectPagedSessionEvents(async (cursor) => {
+			const query = new URLSearchParams({ limit: "100" })
+			if (cursor !== undefined) {
+				query.set("page", cursor)
+			}
+			const response = await apiJson<SessionEventPage>(`${path}?${query}`)
+			expect(response.status, `GET ${path}?${query}`).toBe(200)
+			return response.body
+		})
+	}
+
+	const managedCallExact = async (harness: AgentHarness) => {
+		const name = "managed-call-exact"
+		const opened = await open(harness, name)
+		try {
+			await send(opened.session, userMessage(promptOf(name, harness)))
+			await waitForIdleEvent(opened.session)
+			const { events } = await fetchPagedEvents(opened.session)
+			assertManagedToolBoundary({
+				events,
+				physicalCalls: opened.calls("small"),
+				expectedEchoCalls: managedEchoCalls(harness),
+				serverName: serverName("small"),
+				managedLimit: MANAGED_TOOL_CALL_LIMIT,
+				mode: "exact",
+				discoveryToolName: managedToolDiscoveryTool(harness),
+				expectedReply: replyOf(name),
+				diagnostic: story(events.slice(-12)),
+			})
+			expect(modelRequests(harness, promptOf(name, harness))).toHaveLength(
+				managedToolExpectedModelRequests(harness),
+			)
+		} finally {
+			await opened.close()
+		}
+	}
+
 	const managedCallLimit = async (harness: AgentHarness) => {
 		const name = "managed-call-limit"
 		const opened = await open(harness, name)
 		try {
 			await send(opened.session, userMessage(promptOf(name, harness)))
-			const { apiJson, listAllEvents } = helpers()
-			const path = `/v1/sessions/${opened.session}/events`
-			await vi.waitFor(
-				async () => {
-					const latest = await apiJson<{ readonly data: ReadonlyArray<SessionEventItem> }>(
-						`${path}?limit=10&order=desc`,
-					)
-					expect(latest.status).toBe(200)
-					expect(latest.body.data.some(({ type }) => type === "session.status_idle")).toBe(true)
-				},
-				{ timeout: 240_000, interval: 500 },
+			await waitForIdleEvent(opened.session)
+			const { events } = await fetchPagedEvents(opened.session)
+			const expectedTurn1Calls = managedEchoCalls(harness)
+			assertManagedToolBoundary({
+				events,
+				physicalCalls: opened.calls("small"),
+				expectedEchoCalls: expectedTurn1Calls,
+				serverName: serverName("small"),
+				managedLimit: MANAGED_TOOL_CALL_LIMIT,
+				mode: "limit",
+				discoveryToolName: managedToolDiscoveryTool(harness),
+				diagnostic: story(events.slice(-12)),
+			})
+			expect(modelRequests(harness, promptOf(name, harness))).toHaveLength(
+				managedToolExpectedModelRequests(harness),
 			)
 
-			const events = await listAllEvents(opened.session)
+			const seqAfterLimit = events.at(-1)?.seq ?? 0
+			await send(opened.session, userMessage(managedCallFollowupPrompt(harness)))
+			await waitForIdleEvent(opened.session, seqAfterLimit)
+			const { events: allEvents } = await fetchPagedEvents(opened.session)
+			const turn2Events = allEvents.filter(({ seq }) => seq > seqAfterLimit)
 			expect(
-				events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
-				story(events.slice(-10)),
-			).toBe("retries_exhausted")
-			expect(events.filter(({ type }) => type === "session.error")).toMatchObject([
-				{ error: { type: "tool_limit", retry_status: { type: "exhausted" } } },
+				turn2Events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
+				story(turn2Events),
+			).toBe("end_turn")
+			expect(
+				turn2Events.filter(({ type }) => type === "session.error"),
+				story(turn2Events),
+			).toEqual([])
+			expect(finalReply(turn2Events), story(turn2Events)).toBe(managedCallFollowupReply)
+			expect(opened.calls("small"), story(turn2Events)).toEqual([
+				...expectedTurn1Calls,
+				{ name: "lookup", arguments: { text: managedCallFollowupText } },
 			])
-
-			const calls = Array.from({ length: MANAGED_TOOL_CALL_LIMIT }, (_, index) => ({
-				name: "echo",
-				arguments: { text: managedToolCallText(index + 1) },
-			}))
-			expect(opened.calls("small"), story(events.slice(-10))).toEqual(calls)
-			const uses = events.filter(({ type }) => type === "agent.mcp_tool_use")
-			const results = events.filter(({ type }) => type === "agent.mcp_tool_result")
-			expect(uses).toMatchObject(
-				calls.map(({ name, arguments: input }) => ({
-					name,
-					input,
+			const turn2Uses = turn2Events.filter(({ type }) => type === "agent.mcp_tool_use")
+			const turn2Results = turn2Events.filter(({ type }) => type === "agent.mcp_tool_result")
+			expect(turn2Uses, story(turn2Events)).toMatchObject([
+				{
+					name: "lookup",
+					input: { text: managedCallFollowupText },
 					mcp_server_name: serverName("small"),
-				})),
+				},
+			])
+			expect(turn2Results, story(turn2Events)).toMatchObject([
+				{ tool_use_id: turn2Uses[0]?.tool_use_id, is_error: false },
+			])
+			expect(turn2Results[0]?.content?.[0]?.text, story(turn2Events)).toContain(
+				`echo:${managedCallFollowupText}:`,
 			)
-			const ids = uses.map(({ tool_use_id }) => tool_use_id)
-			expect(ids.every((id) => typeof id === "string" && id.length > 0)).toBe(true)
-			expect(new Set(ids).size).toBe(calls.length)
-			expect(results).toMatchObject(
-				uses.map(({ tool_use_id }) => ({ tool_use_id, is_error: false })),
-			)
-			for (const [index, result] of results.entries()) {
-				expect(result.content?.[0]?.text).toContain(`echo:${managedToolCallText(index + 1)}:`)
-			}
-			expect(modelRequests(harness, promptOf(name, harness))).toHaveLength(calls.length + 1)
-			const first = await apiJson<{
-				readonly data: ReadonlyArray<SessionEventItem>
-				readonly next_page: string | null
-			}>(`${path}?limit=100`)
-			expect(first.status).toBe(200)
-			expect(first.body.data).toHaveLength(100)
-			expect(first.body.next_page).toEqual(expect.any(String))
-
-			expect(new Set(events.map(({ seq }) => seq)).size).toBe(events.length)
-			expect(events.slice(0, 100).map(({ id }) => id)).toEqual(first.body.data.map(({ id }) => id))
 		} finally {
 			await opened.close()
 		}
 	}
 
 	const contract: Record<
-		Exclude<CaseName, "slow-restart" | "managed-call-limit">,
+		Exclude<CaseName, "slow-restart" | "managed-call-exact" | "managed-call-limit">,
 		(harness: AgentHarness) => Promise<void>
 	> = {
 		small: async (harness) => {
@@ -553,9 +620,13 @@ export const contractSuite = (shard: ContractShard) => {
 		}
 	})
 
-	for (const harness of harnesses.filter((harness) =>
-		managedToolBoundaryHarnesses.includes(harness),
-	)) {
+	for (const harness of harnesses) {
+		contractTest(
+			harness,
+			"managed-call-exact",
+			setups["managed-call-exact"].timeout ?? 300_000,
+			() => managedCallExact(harness),
+		)
 		contractTest(
 			harness,
 			"managed-call-limit",
