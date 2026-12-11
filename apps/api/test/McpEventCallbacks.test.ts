@@ -63,6 +63,7 @@ it.effect(
 				credential_id: CredentialId.make("vcrd_callbacks"),
 				event: "record.updated",
 				address: "https://tools.example.com/mcp",
+				callback_url: "https://hooks.example.com/mcp",
 				arguments_json: "{}",
 				credential_revision: "revision-one",
 				reconcile_by_subscribe: false,

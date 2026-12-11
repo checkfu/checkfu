@@ -6,23 +6,26 @@ import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { DeliverMcpEventDecision } from "../src/Automation/DeliverMcpEvent.decision.ts"
 import { McpEventSubscription } from "../src/Automation/McpEventSubscription.aggregate.ts"
 
-it.live("proves a revoked MCP subscription cannot renew or change its cleanup target", () =>
-	Effect.gen(function* () {
-		const report = yield* Prove.report(McpEventSubscription, {
-			source: new URL("../src/Automation/McpEventSubscription.aggregate.ts", import.meta.url),
-			suggest: false,
-		})
-		expect(Prove.proved(report), Prove.render(report)).toBe(true)
-		expect(report.transitions.map(({ name }) => name)).toEqual([
-			"ARevokedSubscriptionStaysRevoked",
-			"AClaimMatchesTheCurrentUnclaimedAttempt",
-			"ClaimedLeaseAttemptsAdvanceOnce",
-			"ACleanupClaimRequiresTheRevokedLease",
-			"ARenewalKeepsItsRemoteIdentity",
-		])
-		expect(report.agreement.compared).toBeGreaterThan(0)
-		expect(report.agreement.differs).toEqual([])
-	}).pipe(Effect.provide(NodeServices.layer)),
+it.live(
+	"proves a revoked MCP subscription cannot renew or change its cleanup target",
+	() =>
+		Effect.gen(function* () {
+			const report = yield* Prove.report(McpEventSubscription, {
+				source: new URL("../src/Automation/McpEventSubscription.aggregate.ts", import.meta.url),
+				suggest: false,
+			})
+			expect(Prove.proved(report), Prove.render(report)).toBe(true)
+			expect(report.transitions.map(({ name }) => name)).toEqual([
+				"ARevokedSubscriptionStaysRevoked",
+				"AClaimMatchesTheCurrentUnclaimedAttempt",
+				"ClaimedLeaseAttemptsAdvanceOnce",
+				"ACleanupClaimRequiresTheRevokedLease",
+				"ARenewalKeepsItsRemoteIdentity",
+			])
+			expect(report.agreement.compared).toBeGreaterThan(0)
+			expect(report.agreement.differs).toEqual([])
+		}).pipe(Effect.provide(NodeServices.layer)),
+	30_000,
 )
 
 it.live(

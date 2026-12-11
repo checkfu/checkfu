@@ -1,6 +1,26 @@
+import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
+import {
+	ArmMcpEventSubscription,
+	ArmMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
+import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
+import {
+	ConfigureMcpEventSubscription,
+	McpEventSubscription,
+	RevokeMcpEventSubscription,
+} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import {
+	RunMcpEventSubscription,
+	RunMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+import { CredentialId, VaultId } from "@checkfu/domain/Vault"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { EnvironmentNetworking } from "@checkfu/domain/Environment"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import fc from "fast-check"
@@ -23,6 +43,7 @@ import {
 } from "@checkfu/harnesses/mcp"
 import type { SessionVaults, McpToolDescriptor } from "@checkfu/harnesses/mcp"
 import { makeMcpEventControl } from "../src/Incoming/McpEventControl.ts"
+import { makeMcpEventRegistration } from "../src/Incoming/McpEventRegistrationLive.ts"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
@@ -1082,6 +1103,11 @@ describe("A session's MCP servers", () => {
 	})
 })
 
+class McpTransportLifecycle extends Domain.Model("McpTransportLifecycle", {
+	aggregates: [McpEventSubscription],
+	policies: [ArmMcpEventSubscription, RunMcpEventSubscription],
+}) {}
+
 describe("Vault MCP event transport", () => {
 	const credentialId = "cred_events"
 	const signingSecret = "fixture-subscription-signing-secret"
@@ -1277,11 +1303,20 @@ describe("Vault MCP event transport", () => {
 		const callback = "https://hooks.example.com/callback"
 		const address = URL_
 		const payload = { record: "fixture" }
+		const started = Date.now()
+		const hour = 60 * 60 * 1000
+		let now = started
+		const platform = InMemory.make({ manual: true, now: () => now })
 		const fixture = connections(async (input, init) => {
 			const request = new Request(input, init)
 			const body = Schema.decodeUnknownSync(Schema.JsonObject)(await request.json())
 			seen.push(body)
 			expect(request.headers.get("authorization")).toBe(`Bearer ${TOKEN}`)
+			const tuple = () => {
+				const params = Schema.decodeUnknownSync(Schema.JsonObject)(body.params)
+				const delivery = Schema.decodeUnknownSync(Schema.JsonObject)(params.delivery)
+				return JSON.stringify([params.name, params.arguments, delivery.url])
+			}
 			const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result })
 			switch (body.method) {
 				case "server/discover":
@@ -1294,18 +1329,18 @@ describe("Vault MCP event transport", () => {
 							})
 						: reply({ events: [{ name: "record.changed", delivery: ["webhook"] }] })
 				case "events/subscribe": {
-					const key = JSON.stringify(payload) + callback
-					leases.set(key, "remote-lease")
+					const key = tuple()
+					const id = leases.get(key) ?? `remote-lease-${leases.size + 1}`
+					leases.set(key, id)
 					return reply({
-						id: "remote-lease",
-						refreshBefore:
-							String(body.id) === "renewal" ? "2027-01-03T00:00:00Z" : "2027-01-02T00:00:00Z",
+						id,
+						refreshBefore: new Date(now + hour).toISOString(),
 						cursor: null,
 						truncated: false,
 					})
 				}
 				case "events/unsubscribe":
-					leases.delete(JSON.stringify(payload) + callback)
+					leases.delete(tuple())
 					return reply({})
 				default:
 					throw new Error("The fixture received an unexpected event method.")
@@ -1335,29 +1370,66 @@ describe("Vault MCP event transport", () => {
 				callbackUrl: callback,
 			}
 			const secret = Redacted.make("whsec_" + btoa("fixture-registration-signing-secret"))
-			const now = Date.parse("2027-01-01T00:00:00Z")
 			expect(await Effect.runPromise(control.discover(target, "discovery"))).toEqual({
 				status: "listed",
 				events: ["other.changed", "record.changed"],
 			})
-			expect(
-				await Effect.runPromise(control.subscribe(target, "initial", secret, now)),
-			).toMatchObject({
-				status: "confirmed",
-				id: "remote-lease",
-			})
-			expect(
-				await Effect.runPromise(control.subscribe(target, "renewal", secret, now, "remote-lease")),
-			).toMatchObject({
-				status: "confirmed",
-				id: "remote-lease",
-				refreshBefore: "2027-01-03T00:00:00.000Z",
-			})
-			expect([...leases.values()]).toEqual(["remote-lease"])
-			expect(await Effect.runPromise(control.remove(target, "cleanup"))).toEqual({
-				status: "removed",
-			})
-			expect(leases.size).toBe(0)
+			const remote = McpEventRegistration.toLayer(
+				Effect.succeed(makeMcpEventRegistration(control, () => Effect.succeed(secret))),
+			)
+			const handlers = Layer.mergeAll(
+				ArmMcpEventSubscriptionLive,
+				RunMcpEventSubscriptionLive,
+			).pipe(Layer.provide(remote))
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const subscriptions = yield* McpEventSubscription
+					const subscription_id = "vault-scheduled-fixture"
+					yield* subscriptions.send(
+						new ConfigureMcpEventSubscription({
+							subscription_id,
+							configuration: {
+								workspace_id: WorkspaceId.make(target.workspaceId),
+								automation_id: AutomationId.make("auto_transport_fixture"),
+								vault_id: VaultId.make(target.vaultId),
+								credential_id: CredentialId.make(target.credentialId),
+								credential_revision: fixture.authorization,
+								address,
+								callback_url: callback,
+								event: target.name,
+								arguments_json: JSON.stringify(payload),
+								reconcile_by_subscribe: true,
+							},
+						}),
+					)
+					yield* platform.control.drain
+					expect(yield* subscriptions.get(subscription_id)).toMatchObject({
+						status: "active",
+						attempt: 1,
+						lease: { remote_id: "remote-lease-1", refresh_before: started + hour },
+					})
+					now = started + (3 * hour) / 4
+					yield* platform.control.drain
+					expect(yield* subscriptions.get(subscription_id)).toMatchObject({
+						status: "active",
+						attempt: 2,
+						lease: { remote_id: "remote-lease-1", refresh_before: now + hour },
+					})
+					expect([...leases.values()]).toEqual(["remote-lease-1"])
+					yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+					yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+					yield* platform.control.drain
+					expect(yield* subscriptions.get(subscription_id)).toMatchObject({
+						status: "revoked",
+						cleanup: "removed",
+					})
+					expect(leases.size).toBe(0)
+					expect(platform.control.failures).toEqual([])
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(McpTransportLifecycle.layer(handlers).pipe(Layer.provide(platform.layer))),
+				),
+			)
 			credentialOwned = false
 			expect(await Effect.runPromise(control.remove(target, "after-revoke"))).toEqual({
 				status: "refused",

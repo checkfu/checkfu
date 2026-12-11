@@ -56,6 +56,7 @@ const configuration = {
 	credential_id,
 	credential_revision: "original-authorization",
 	address,
+	callback_url: "https://hooks.example.com/mcp",
 	event,
 	arguments_json: "{}",
 	reconcile_by_subscribe: true,
