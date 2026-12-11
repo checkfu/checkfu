@@ -73,6 +73,16 @@ const workerdRest = (existsSync(workerdDirectory) ? readdirSync(workerdDirectory
 	.filter((name) => !grouped.has(`test/workerd/${name}.workerd.ts`))
 	.toSorted()
 
+// The browser journeys run in two legs. Files starting browser-a or browser-c run in browser, and
+// every other browser file runs in browser-rest, so a new file is never left out.
+const browserFirst = ["test/browser-a", "test/browser-c"]
+const appTestDirectory = new URL("../../apps/app/test/", import.meta.url)
+const browserRest = (existsSync(appTestDirectory) ? readdirSync(appTestDirectory) : [])
+	.filter((name) => name.startsWith("browser-") && name.endsWith(".test.ts"))
+	.map((name) => `test/${name}`)
+	.filter((file) => !browserFirst.some((prefix) => file.startsWith(prefix)))
+	.toSorted()
+
 export const groups = {
 	clients: { cwd: "tools/release", script: "test", tag: "acceptance", files: ["Package.test.ts"] },
 	ui: {
@@ -89,7 +99,8 @@ export const groups = {
 			"session-files",
 		].map((name) => `test/${name}.test.ts`),
 	},
-	browser: { cwd: "apps/app", script: "test", tag: "acceptance", files: ["test/browser-"] },
+	browser: { cwd: "apps/app", script: "test", tag: "acceptance", files: browserFirst },
+	"browser-rest": { cwd: "apps/app", script: "test", tag: "acceptance", files: browserRest },
 	conformance: {
 		cwd: "apps/api",
 		script: "test",

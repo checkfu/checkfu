@@ -358,23 +358,23 @@ jobs:
     needs: [static, typecheck]
     if: github.event_name == 'push'
     runs-on: ubuntu-26.04
-    timeout-minutes: ${{ matrix.group == 'browser' && 40 || 32 }}
+    timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 40 || 32 }}
     strategy:
       fail-fast: false
       matrix:
-        group: [clients, ui, browser, conformance, mcp, api, domain]
+        group: [clients, ui, browser, browser-rest, conformance, mcp, api, domain]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          machine-images: ${{ matrix.group == 'browser' }}
+          machine-images: ${{ startsWith(matrix.group, 'browser') }}
       # A new link-local address reads to Chrome as a network change (ERR_NETWORK_CHANGED).
-      - if: matrix.group == 'browser'
+      - if: startsWith(matrix.group, 'browser')
         name: Keep container interfaces from changing host addresses
         run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
-      - if: matrix.group == 'browser'
+      - if: startsWith(matrix.group, 'browser')
         name: Install pinned Chrome
         # Chrome for Testing at a fixed version, so a runner image update cannot change the browser.
         # Downloaded each run (only on main): restoring a cache this size is no faster.
@@ -391,7 +391,7 @@ jobs:
         env:
           CHROME_VERSION: "158.0.8127.88"
       - run: bun run verify ${{ matrix.group }}
-        timeout-minutes: ${{ matrix.group == 'browser' && 30 || 10 }}
+        timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 30 || 10 }}
 
   cli-platforms:
     needs: [static, typecheck]
