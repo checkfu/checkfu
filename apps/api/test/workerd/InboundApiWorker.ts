@@ -19,57 +19,94 @@ id: fixture-mcp-events
 name: Fixture MCP Events
 reference:
   domain: mcp.example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.mcp.example.com/events
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
   surfaces:
     mcp:
       url: https://mcp.example.com/mcp
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
       events:
-        discovery:
-          capability: events
-          delivery_mode: webhook
-        events:
-          - name: first.changed
-            arguments:
-              inbox:
-                type: string
-                min_length: 1
-                max_length: 64
-          - name: second.changed
-        callback:
-          signature: standard_webhooks
-          challenge: verification
-          replay: unsupported
-          subscription_header: x-mcp-subscription-id
-        renewal:
-          stable_remote_id: true
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease:
+          renewable: true
+          default_ttl_seconds: 3600
+          max_ttl_seconds: 86400
         reconciliation:
-          mode: resubscribe_same_tuple
-          evidence: Stateful fixture guarantees idempotent lease identity for the same authorized tuple.
-          same_tuple_fields:
-            - authorized_identity
-            - callback_url
-            - event
-            - canonical_arguments
+          matching_tuple_resubscribe: true
+          source: https://docs.mcp.example.com/events#idempotency
+        arguments:
+          max_bytes: 4096
+          max_depth: 4
+          max_nodes: 64
+          editor_hints:
+            - name: first.changed
+              arguments:
+                inbox:
+                  type: string
+            - name: second.changed
 `),
 	compileMcpEventProfileYaml(`
 format: 1
 id: fixture-mcp-events-uncertain
 name: Fixture MCP Events (Uncertain Only)
-address: https://mcp.example.com/mcp-uncertain
-mcp_events:
-  discovery:
-    capability: events
-    delivery_mode: webhook
-  events:
-    - name: first.changed
-  callback:
-    signature: standard_webhooks
-    challenge: verification
-    replay: unsupported
-    subscription_header: x-mcp-subscription-id
-  renewal:
-    stable_remote_id: true
-  reconciliation:
-    mode: uncertain_only
+reference:
+  domain: mcp.example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.mcp.example.com/events
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
+  surfaces:
+    mcp:
+      url: https://mcp.example.com/mcp-uncertain
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease:
+          renewable: true
+        reconciliation:
+          matching_tuple_resubscribe: false
 `),
 ])
 

@@ -66,32 +66,50 @@ const profileYaml = `
 format: 1
 id: erasure-fixture
 name: Erasure Fixture MCP
-address: https://mcp.example.com/mcp
-mcp_events:
-  discovery:
-    capability: events
-    delivery_mode: webhook
-  events:
-    - name: record.changed
-      arguments:
-        tenant:
-          type: string
-          required: true
-  callback:
-    signature: standard_webhooks
-    challenge: verification
-    replay: unsupported
-    subscription_header: x-mcp-subscription-id
-  renewal:
-    stable_remote_id: true
-  reconciliation:
-    mode: resubscribe_same_tuple
-    evidence: Fixture guarantees idempotent lease for matching tuple.
-    same_tuple_fields:
-      - authorized_identity
-      - callback_url
-      - event
-      - canonical_arguments
+reference:
+  domain: mcp.example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.mcp.example.com/events
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
+  surfaces:
+    mcp:
+      url: https://mcp.example.com/mcp
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease:
+          renewable: true
+        reconciliation:
+          matching_tuple_resubscribe: true
+          source: https://docs.mcp.example.com/events#idempotency
+        arguments:
+          editor_hints:
+            - name: record.changed
+              arguments:
+                tenant:
+                  type: string
+                  required: true
 `
 
 const signingSecretFor = (subscriptionId: string) =>

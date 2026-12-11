@@ -154,7 +154,7 @@ export const makeMcpEventIngress = (
 							args,
 							callbackUrl,
 							secret: Redacted.value(secret),
-							...(profile.renewal.ttl_ms === undefined ? {} : { ttlMs: profile.renewal.ttl_ms }),
+							...(profile.defaultTtlMs === undefined ? {} : { ttlMs: profile.defaultTtlMs }),
 						}),
 					catch: () => "unsupported" as const,
 				}),
@@ -175,7 +175,7 @@ export const makeMcpEventIngress = (
 						callback_url: callbackUrl,
 						event: payload.event,
 						arguments_json: canonicalJson(args),
-						reconcile_by_subscribe: profile.reconciliation.reconcile_by_subscribe,
+						reconcile_by_subscribe: profile.reconcileBySubscribe,
 					},
 				}),
 			)

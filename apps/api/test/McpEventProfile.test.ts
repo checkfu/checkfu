@@ -17,6 +17,7 @@ import {
 	RunMcpEventSubscriptionLive,
 } from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
 import { Credential, CredentialId, CredentialUrlClaim, Vault, VaultId } from "@checkfu/domain/Vault"
+import { defineService } from "@checkfu/integrations/validate"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -30,205 +31,309 @@ import { makeMcpEventIngress, McpEventIngress } from "../src/Incoming/McpEventIn
 import {
 	compileMcpEventProfile,
 	compileMcpEventProfileYaml,
-	emptyMcpEventProfileLookup,
+	defaultMcpEventProfileLookup,
 	makeMcpEventProfileLookup,
 	McpEventProfiles,
 	validateMcpEventSubscriptionArgs,
 } from "../src/Incoming/McpEventProfile.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
 
-const catalogYaml = `
+const reconcilableYaml = `
 format: 1
 id: curated-mail
 name: Curated Mail MCP
 reference:
   domain: mail.example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.mail.example.com/mcp-events
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
   surfaces:
     mcp:
       url: https://mail.example.com/mcp
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
       events:
-        discovery:
-          capability: events
-          delivery_mode: webhook
-        events:
-          - name: message.received
-            arguments:
-              inbox_id:
-                type: string
-                required: true
-                min_length: 3
-                max_length: 64
-              priority:
-                type: string
-                enum:
-                  - high
-                  - normal
-          - name: thread.closed
-        callback:
-          signature: standard_webhooks
-          challenge: verification
-          replay: unsupported
-          subscription_header: x-mcp-subscription-id
-        renewal:
-          stable_remote_id: true
-          min_ttl_ms: 60000
-          ttl_ms: 3600000
-          max_ttl_ms: 86400000
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease:
+          renewable: true
+          default_ttl_seconds: 3600
+          max_ttl_seconds: 86400
         reconciliation:
-          mode: resubscribe_same_tuple
-          evidence: Provider documentation guarantees stable lease ID for matching authorized tuple.
-          same_tuple_fields:
-            - authorized_identity
-            - callback_url
-            - event
-            - canonical_arguments
+          matching_tuple_resubscribe: true
+          source: https://docs.mail.example.com/mcp-events#idempotency
+        arguments:
+          max_bytes: 4096
+          max_depth: 4
+          max_nodes: 64
+          editor_hints:
+            - name: message.received
+              summary: Fires when a message arrives.
+              arguments:
+                inbox_id:
+                  type: string
+                  required: true
+                priority:
+                  type: string
+                  enum:
+                    - high
+                    - normal
+            - name: thread.closed
 `
 
 const customUncertainYaml = `
 format: 1
 id: custom-events
 name: Custom Events MCP
-address: https://custom.example.com/mcp
-mcp_events:
-  discovery:
-    capability: events
-    delivery_mode: webhook
-  events:
-    - name: record.changed
-      arguments:
-        table:
-          type: string
-          required: true
-          min_length: 1
-          max_length: 32
-  callback:
-    signature: standard_webhooks
-    challenge: verification
-    replay: unsupported
-    subscription_header: x-mcp-subscription-id
-  renewal:
-    stable_remote_id: true
-  reconciliation:
-    mode: uncertain_only
+reference:
+  domain: custom.example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.custom.example.com/mcp-events
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
+  surfaces:
+    mcp:
+      url: https://custom.example.com/mcp
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease:
+          renewable: true
+        reconciliation:
+          matching_tuple_resubscribe: false
+        arguments:
+          editor_hints:
+            - name: record.changed
+              arguments:
+                table:
+                  type: string
+                  required: true
 `
 
-it("compiles catalog and custom YAML definitions through one validator and checks argument constraints", () => {
-	const catalog = compileMcpEventProfileYaml(catalogYaml)
-	const custom = compileMcpEventProfileYaml(customUncertainYaml)
-
-	expect(catalog.address).toBe("https://mail.example.com/mcp")
-	expect(catalog.reconciliation).toEqual({
-		mode: "resubscribe_same_tuple",
-		reconcile_by_subscribe: true,
+it("compiles validated YAML and ServiceDefinition objects through @checkfu/integrations/mcp-events", () => {
+	const compiledYaml = compileMcpEventProfileYaml(reconcilableYaml)
+	const compiledCustom = compileMcpEventProfileYaml(customUncertainYaml)
+	const directService = defineService({
+		format: 1,
+		id: "curated-mail",
+		name: "Curated Mail MCP",
+		reference: {
+			domain: "mail.example.com",
+			categories: ["email"],
+			sources: {
+				mcp: { read: "2026-12-11", from: ["https://docs.mail.example.com/mcp-events"] },
+			},
+			credentials: {
+				token: {
+					type: "secret",
+					label: "Token",
+					fields: [{ id: "token", label: "Token", secret: true }],
+				},
+			},
+			surfaces: {
+				mcp: {
+					url: "https://mail.example.com/mcp",
+					accepts: [
+						{ credential: "token", send: { header: "Authorization", value: "Bearer {token}" } },
+					],
+					events: {
+						delivery: "webhook",
+						capability_advertisement: true,
+						signing: "standard_webhooks",
+						challenge: "signed_body",
+						subscription_header: "x-mcp-subscription-id",
+						replay: "unsupported",
+						lease: { renewable: true, default_ttl_seconds: 3600, max_ttl_seconds: 86_400 },
+						reconciliation: {
+							matching_tuple_resubscribe: true,
+							source: "https://docs.mail.example.com/mcp-events#idempotency",
+						},
+						arguments: {
+							max_bytes: 4096,
+							max_depth: 4,
+							max_nodes: 64,
+							editor_hints: [
+								{
+									name: "message.received",
+									summary: "Fires when a message arrives.",
+									arguments: {
+										inbox_id: { type: "string", required: true },
+										priority: { type: "string", enum: ["high", "normal"] },
+									},
+								},
+								{ name: "thread.closed" },
+							],
+						},
+					},
+				},
+			},
+		},
 	})
-	expect(catalog.renewal.ttl_ms).toBe(3_600_000)
+	expect(compileMcpEventProfile(directService)).toEqual(compiledYaml)
 
-	expect(custom.address).toBe("https://custom.example.com/mcp")
-	expect(custom.reconciliation).toEqual({
-		mode: "uncertain_only",
-		reconcile_by_subscribe: false,
-	})
+	expect(compiledYaml.address).toBe("https://mail.example.com/mcp")
+	expect(compiledYaml.reconcileBySubscribe).toBe(true)
+	expect(compiledYaml.defaultTtlMs).toBe(3_600_000)
+
+	expect(compiledCustom.address).toBe("https://custom.example.com/mcp")
+	expect(compiledCustom.reconcileBySubscribe).toBe(false)
+
+	// Default catalog lookup denies unapproved addresses by default
+	expect(defaultMcpEventProfileLookup.byAddress("https://mail.example.com/mcp")).toBeNull()
+	expect(() => compileMcpEventProfile("agentmail")).toThrow(/MCP Events profile/u)
 
 	// Exact address binding only
-	const lookup = makeMcpEventProfileLookup([catalog, custom])
+	const lookup = makeMcpEventProfileLookup([compiledYaml, compiledCustom])
 	expect(lookup.byAddress("https://mail.example.com/mcp")?.id).toBe("curated-mail")
 	expect(lookup.byAddress("https://mail.example.com/mcp/extra")).toBeNull()
 	expect(lookup.byAddress("https://unknown.example.com/mcp")).toBeNull()
-	expect(emptyMcpEventProfileLookup.byAddress("https://mail.example.com/mcp")).toBeNull()
 
-	// Argument constraints
+	// Argument constraints validated through @checkfu/integrations/mcp-events
 	expect(
-		validateMcpEventSubscriptionArgs(catalog, "message.received", {
+		validateMcpEventSubscriptionArgs(compiledYaml, "message.received", {
 			inbox_id: "inbox_123",
 			priority: "high",
 		}),
 	).toBe(true)
-	expect(validateMcpEventSubscriptionArgs(catalog, "message.received", {})).toBe(false)
-	expect(validateMcpEventSubscriptionArgs(catalog, "message.received", { inbox_id: "ab" })).toBe(
-		false,
-	)
+	expect(validateMcpEventSubscriptionArgs(compiledYaml, "message.received", {})).toBe(false)
 	expect(
-		validateMcpEventSubscriptionArgs(catalog, "message.received", {
+		validateMcpEventSubscriptionArgs(compiledYaml, "message.received", {
+			inbox_id: 123,
+		}),
+	).toBe(false)
+	expect(
+		validateMcpEventSubscriptionArgs(compiledYaml, "message.received", {
 			inbox_id: "inbox_123",
 			priority: "urgent",
 		}),
 	).toBe(false)
-	expect(
-		validateMcpEventSubscriptionArgs(catalog, "message.received", {
-			inbox_id: "inbox_123",
-			undeclared: "nope",
-		}),
-	).toBe(false)
-	expect(validateMcpEventSubscriptionArgs(catalog, "unknown.event", {})).toBe(false)
-	expect(validateMcpEventSubscriptionArgs(catalog, "thread.closed", {})).toBe(true)
+	expect(validateMcpEventSubscriptionArgs(compiledYaml, "thread.closed", {})).toBe(true)
 })
 
-it("rejects profiles missing safe reconciliation evidence, invalid addresses, or unsupported callbacks", () => {
+it("rejects unsafe reconciliation declarations without a documented source, or invalid YAML", () => {
 	expect(() =>
-		compileMcpEventProfile({
-			format: 1,
-			id: "bad-reconcile",
-			name: "Bad Reconcile",
-			address: "https://mail.example.com/mcp",
-			mcp_events: {
-				discovery: { capability: "events", delivery_mode: "webhook" },
-				events: [{ name: "record.changed" }],
-				callback: {
-					signature: "standard_webhooks",
-					challenge: "verification",
-					replay: "unsupported",
-					subscription_header: "x-mcp-subscription-id",
-				},
-				renewal: { stable_remote_id: true },
-				reconciliation: {
-					mode: "resubscribe_same_tuple",
-					same_tuple_fields: ["authorized_identity", "callback_url", "event"],
-				},
-			},
-		}),
+		compileMcpEventProfileYaml(`
+format: 1
+id: bad-reconcile
+name: Bad Reconcile
+reference:
+  domain: mail.example.com
+  categories:
+    - email
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
+  surfaces:
+    mcp:
+      url: https://mail.example.com/mcp
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        replay: unsupported
+        lease:
+          renewable: true
+        reconciliation:
+          matching_tuple_resubscribe: true
+`),
 	).toThrow()
 
 	expect(() =>
-		compileMcpEventProfile({
-			format: 1,
-			id: "bad-url",
-			name: "Templated URL",
-			address: "https://{tenant}.example.com/mcp",
-			mcp_events: {
-				discovery: { capability: "events", delivery_mode: "webhook" },
-				events: [{ name: "record.changed" }],
-				callback: {
-					signature: "standard_webhooks",
-					challenge: "verification",
-					replay: "unsupported",
-					subscription_header: "x-mcp-subscription-id",
-				},
-				renewal: { stable_remote_id: true },
-				reconciliation: { mode: "uncertain_only" },
-			},
-		}),
-	).toThrow(/address/u)
-
-	expect(() =>
-		compileMcpEventProfile({
-			format: 1,
-			id: "bad-callback",
-			name: "Unsigned Callback",
-			address: "https://mail.example.com/mcp",
-			mcp_events: {
-				discovery: { capability: "events", delivery_mode: "webhook" },
-				events: [{ name: "record.changed" }],
-				callback: {
-					signature: "none",
-					challenge: "verification",
-					replay: "unsupported",
-					subscription_header: "x-mcp-subscription-id",
-				},
-				renewal: { stable_remote_id: true },
-				reconciliation: { mode: "uncertain_only" },
-			},
-		}),
-	).toThrow()
+		compileMcpEventProfileYaml(`
+format: 1
+id: templated-mcp
+name: Templated MCP
+reference:
+  domain: example.com
+  categories:
+    - email
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from:
+        - https://docs.example.com/mcp-events
+  settings:
+    - id: tenant
+      label: Tenant
+      pattern: "^[a-z0-9-]+$"
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields:
+        - id: token
+          label: Token
+          secret: true
+  surfaces:
+    mcp:
+      url: "https://{tenant}.example.com/mcp"
+      accepts:
+        - credential: token
+          send:
+            header: Authorization
+            value: "Bearer {token}"
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        replay: unsupported
+        lease:
+          renewable: true
+        reconciliation:
+          matching_tuple_resubscribe: false
+`),
+	).toThrow(/concrete/u)
 })
 
 class ProfileVaultModel extends Domain.Model("McpProfileVault", {
@@ -250,7 +355,7 @@ it.effect(
 		const discoverCalls: Array<string> = []
 		const subscribeCalls: Array<{ readonly subscription_id: string; readonly attempt: number }> = []
 		const profiles = makeMcpEventProfileLookup([
-			compileMcpEventProfileYaml(catalogYaml),
+			compileMcpEventProfileYaml(reconcilableYaml),
 			compileMcpEventProfileYaml(customUncertainYaml),
 		])
 		const registration = McpEventRegistration.toLayer(
@@ -349,19 +454,19 @@ it.effect(
 			).toBe("unsupported")
 			expect(discoverCalls).toEqual([])
 
-			// 2. Approved catalog profile rejects invalid arguments before upstream discovery
+			// 2. Approved profile rejects invalid arguments before upstream discovery
 			expect(
 				yield* ingress.create(workspace, "inb_bad_args", {
 					automation_id: automationId,
 					mcp_server_url: "https://mail.example.com/mcp",
 					credential,
 					event: "message.received",
-					arguments: { inbox_id: "x" },
+					arguments: {},
 				}),
 			).toBe("unsupported")
 			expect(discoverCalls).toEqual([])
 
-			// 3. Approved catalog profile with resubscribe_same_tuple persists reconcile_by_subscribe: true
+			// 3. Approved profile with matching_tuple_resubscribe persists reconcile_by_subscribe: true
 			const reconcilable = yield* ingress.create(workspace, "inb_reconcilable", {
 				automation_id: automationId,
 				mcp_server_url: "https://mail.example.com/mcp",
@@ -374,7 +479,7 @@ it.effect(
 				(yield* subscriptions.get("inb_reconcilable")).configuration?.reconcile_by_subscribe,
 			).toBe(true)
 
-			// 4. Approved custom uncertain_only profile persists reconcile_by_subscribe: false
+			// 4. Approved uncertain-only profile persists reconcile_by_subscribe: false
 			const uncertainOnly = yield* ingress.create(workspace, "inb_uncertain_only", {
 				automation_id: automationId,
 				mcp_server_url: "https://custom.example.com/mcp",
@@ -395,7 +500,7 @@ it.effect(
 			now += 60_000
 			yield* storage.control.drain
 
-			// uncertain_only had 1 subscribe attempt and ZERO replay; reconcilable replayed!
+			// uncertain_only had 1 subscribe attempt and ZERO replay; reconcilable replayed
 			expect(
 				subscribeCalls.filter((call) => call.subscription_id === "inb_uncertain_only"),
 			).toHaveLength(1)
