@@ -23,8 +23,11 @@ const id = "inb_0123456789abcdef01234567"
 const notionId = "inb_111111111111111111111111"
 const linearId = "inb_222222222222222222222222"
 const githubId = "inb_444444444444444444444444"
+const mcpEventId = "inb_555555555555555555555555"
 const token = "inb_000000000000000000000000"
 const collection = "/v1/inbound_bindings"
+const mcpEvents = `${collection}/mcp_events`
+const mcpSubscriptions = `${mcpEvents}/subscriptions`
 const path = (binding_id) => ({ binding_id })
 const at = "2026-01-01T00:00:00.000Z"
 const stamps = { metadata: {}, created_at: at, updated_at: at }
@@ -83,6 +86,47 @@ const registered = {
 	subscription: "registered",
 	...stamps,
 }
+const mcpServerUrl = "https://mcp.example.com/events"
+const mcpEventProfiles = {
+	profiles: [
+		{
+			id: "example_mcp_events",
+			name: "Example MCP Events",
+			mcp_server_url: mcpServerUrl,
+			reconcile_by_subscribe: true,
+			editor_hints: [
+				{
+					name: "issue.created",
+					summary: "Issue created",
+					arguments: { project: { type: "string", required: true } },
+				},
+			],
+		},
+	],
+}
+const mcpDiscoverBody = {
+	mcp_server_url: mcpServerUrl,
+	credential: registration.credential,
+}
+const mcpDiscovered = { events: ["issue.created"] }
+const mcpCreateBody = {
+	automation_id: "aut_fixture",
+	mcp_server_url: mcpServerUrl,
+	credential: registration.credential,
+	event: "issue.created",
+	arguments: { project: "core" },
+}
+const mcpSubscription = {
+	id: mcpEventId,
+	automation_id: "aut_fixture",
+	mcp_server_url: mcpServerUrl,
+	path: `/v1/incoming/${mcpEventId}`,
+	event: "issue.created",
+	status: "active",
+	cleanup: "unclaimed",
+}
+const mcpSubscriptionList = { data: [mcpSubscription] }
+const mcpSubscriptionRevoked = { ...mcpSubscription, status: "revoked", cleanup: "removed" }
 const channelCollection = "/v1/inbound_channels"
 const channelId = "inc_0123456789abcdef01234567"
 const channelTarget = {
@@ -114,6 +158,12 @@ const expected = [
 	[`POST ${collection}/${notionId}/confirm`, confirm, 200, notion],
 	[`PUT ${collection}/${linearId}/signing_secret`, setSecret, 200, linear],
 	[`POST ${collection}/${githubId}/subscription`, registration, 200, registered],
+	[`GET ${mcpEvents}/profiles`, undefined, 200, mcpEventProfiles],
+	[`POST ${mcpEvents}`, mcpDiscoverBody, 200, mcpDiscovered],
+	[`GET ${mcpSubscriptions}?automation_id=aut_fixture`, undefined, 200, mcpSubscriptionList],
+	[`POST ${mcpSubscriptions}`, mcpCreateBody, 202, mcpSubscription],
+	[`GET ${mcpSubscriptions}/${mcpEventId}`, undefined, 200, mcpSubscription],
+	[`DELETE ${mcpSubscriptions}/${mcpEventId}`, undefined, 200, mcpSubscriptionRevoked],
 	[`DELETE ${collection}/${id}`, undefined, 200, deleted],
 	[`POST ${channelCollection}`, channelInput, 201, channelReceipt],
 	[`GET ${channelCollection}/${channelId}`, undefined, 200, channelReceipt],
@@ -125,6 +175,30 @@ assert.equal(openapi.paths[collection].get["x-checkfu-mcp"].name, "inbound_bindi
 assert.equal(
 	openapi.paths[`${collection}/{binding_id}`].get["x-checkfu-mcp"].name,
 	"inbound_bindings_getBinding",
+)
+assert.equal(
+	openapi.paths[`${mcpEvents}/profiles`].get["x-checkfu-mcp"].name,
+	"inbound_bindings_listMcpEventProfiles",
+)
+assert.equal(
+	openapi.paths[mcpEvents].post["x-checkfu-mcp"].name,
+	"inbound_bindings_discoverMcpEvents",
+)
+assert.equal(
+	openapi.paths[mcpSubscriptions].get["x-checkfu-mcp"].name,
+	"inbound_bindings_listMcpEventSubscriptions",
+)
+assert.equal(
+	openapi.paths[mcpSubscriptions].post["x-checkfu-mcp"].name,
+	"inbound_bindings_createMcpEventSubscription",
+)
+assert.equal(
+	openapi.paths[`${mcpSubscriptions}/{binding_id}`].get["x-checkfu-mcp"].name,
+	"inbound_bindings_getMcpEventSubscription",
+)
+assert.equal(
+	openapi.paths[`${mcpSubscriptions}/{binding_id}`].delete["x-checkfu-mcp"].name,
+	"inbound_bindings_revokeMcpEventSubscription",
 )
 for (const [url, method] of [
 	[collection, "post"],
@@ -149,7 +223,12 @@ const fetch = async (request, init) => {
 	assert.equal(url.origin, baseUrl)
 	assert.equal(`${sent.method} ${url.pathname}${url.search}`, route)
 	assert.equal(sent.headers.get("authorization"), `Bearer ${apiKey}`)
-	assert.equal(sent.headers.get("idempotency-key"), null)
+	if (route === `POST ${mcpSubscriptions}`) {
+		const key = sent.headers.get("idempotency-key")
+		assert.ok(key === null || key.length > 0)
+	} else {
+		assert.equal(sent.headers.get("idempotency-key"), null)
+	}
 	assert.deepEqual(sent.body === null ? undefined : await sent.json(), body)
 	return Response.json(answer, { status })
 }
@@ -172,6 +251,15 @@ try {
 		linear,
 	)
 	assert.deepEqual(await bindings.registerSubscription(githubId, registration), registered)
+	assert.deepEqual(await bindings.listMcpEventProfiles(), mcpEventProfiles)
+	assert.deepEqual(await bindings.discoverMcpEvents(mcpDiscoverBody), mcpDiscovered)
+	assert.deepEqual(
+		await bindings.listMcpEventSubscriptions({ automation_id: "aut_fixture" }),
+		mcpSubscriptionList,
+	)
+	assert.deepEqual(await bindings.createMcpEventSubscription(mcpCreateBody), mcpSubscription)
+	assert.deepEqual(await bindings.retrieveMcpEventSubscription(mcpEventId), mcpSubscription)
+	assert.deepEqual(await bindings.revokeMcpEventSubscription(mcpEventId), mcpSubscriptionRevoked)
 	assert.deepEqual(await bindings.revoke(id), deleted)
 	const channels = client.inboundChannels
 	assert.deepEqual(
@@ -207,6 +295,15 @@ await Effect.runPromise(
 			yield* bindings.registerSubscription(githubId, registration),
 			decoded(registered),
 		)
+		assert.deepEqual(yield* bindings.listMcpEventProfiles(), mcpEventProfiles)
+		assert.deepEqual(yield* bindings.discoverMcpEvents(mcpDiscoverBody), mcpDiscovered)
+		assert.deepEqual(
+			yield* bindings.listMcpEventSubscriptions({ automation_id: "aut_fixture" }),
+			mcpSubscriptionList,
+		)
+		assert.deepEqual(yield* bindings.createMcpEventSubscription(mcpCreateBody), mcpSubscription)
+		assert.deepEqual(yield* bindings.retrieveMcpEventSubscription(mcpEventId), mcpSubscription)
+		assert.deepEqual(yield* bindings.revokeMcpEventSubscription(mcpEventId), mcpSubscriptionRevoked)
 		assert.deepEqual(yield* bindings.revoke(id), deleted)
 		assert.deepEqual(
 			yield* channels.create({ ...channelInput, signing_secret: secret(signingSecret) }),
@@ -239,6 +336,29 @@ assert.deepEqual(
 		body: registration,
 	}),
 	registered,
+)
+assert.deepEqual(await request("inboundBindings.listMcpEventProfiles"), mcpEventProfiles)
+assert.deepEqual(
+	await request("inboundBindings.discoverMcpEvents", { body: mcpDiscoverBody }),
+	mcpDiscovered,
+)
+assert.deepEqual(
+	await request("inboundBindings.listMcpEventSubscriptions", {
+		query: { automation_id: "aut_fixture" },
+	}),
+	mcpSubscriptionList,
+)
+assert.deepEqual(
+	await request("inboundBindings.createMcpEventSubscription", { body: mcpCreateBody }),
+	mcpSubscription,
+)
+assert.deepEqual(
+	await request("inboundBindings.retrieveMcpEventSubscription", { path: path(mcpEventId) }),
+	mcpSubscription,
+)
+assert.deepEqual(
+	await request("inboundBindings.revokeMcpEventSubscription", { path: path(mcpEventId) }),
+	mcpSubscriptionRevoked,
 )
 assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
 assert.deepEqual(await request("inboundChannels.create", { body: channelInput }), channelReceipt)
@@ -370,6 +490,24 @@ try {
 	assert.deepEqual(
 		JSON.parse(await run(["register-subscription", "--binding-id", githubId], registration)),
 		registered,
+	)
+	assert.deepEqual(JSON.parse(await run(["list-mcp-event-profiles"])), mcpEventProfiles)
+	assert.deepEqual(JSON.parse(await run(["discover-mcp-events"], mcpDiscoverBody)), mcpDiscovered)
+	assert.deepEqual(
+		JSON.parse(await run(["list-mcp-event-subscriptions", "--automation-id", "aut_fixture"])),
+		mcpSubscriptionList,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["create-mcp-event-subscription"], mcpCreateBody)),
+		mcpSubscription,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["retrieve-mcp-event-subscription", "--binding-id", mcpEventId])),
+		mcpSubscription,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["revoke-mcp-event-subscription", "--binding-id", mcpEventId])),
+		mcpSubscriptionRevoked,
 	)
 	assert.deepEqual(JSON.parse(await run(["revoke", "--binding-id", id])), deleted)
 	assert.deepEqual(

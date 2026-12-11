@@ -81,6 +81,9 @@ import { VaultView } from "../src/Vault/VaultView.view.ts"
 import { ListVaultsLive } from "../src/Vault/ListVaults.query.ts"
 import { ListCredentialsLive } from "../src/Vault/ListCredentials.query.ts"
 import { CredentialListingLive } from "../src/Vault/CredentialListing.projection.ts"
+import { ArmMcpEventSubscriptionLive } from "../src/Automation/ArmMcpEventSubscription.policy.ts"
+import { McpEventSubscriptionListingLive } from "../src/Automation/McpEventSubscriptionListing.projection.ts"
+import { RunMcpEventSubscriptionLive } from "../src/Automation/RunMcpEventSubscription.policy.ts"
 import { VaultListingLive } from "../src/Vault/VaultListing.projection.ts"
 import { Vaults, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { PublishVaultWebhookEventsLive } from "../src/Vault/PublishVaultWebhookEvents.policy.ts"
@@ -94,6 +97,8 @@ const story = Story.make(Vaults, {
 
 const redeliveryStory = Story.make(Vaults, {
 	layer: Layer.mergeAll(
+		ArmMcpEventSubscriptionLive,
+		RunMcpEventSubscriptionLive,
 		RetireReleasedCredentialsLive,
 		SealEndedVaultLive,
 		PublishVaultWebhookEventsLive.pipe(Layer.provide(WebhookEventsNoop)),
@@ -104,6 +109,7 @@ const redeliveryStory = Story.make(Vaults, {
 		ListVaultsLive,
 		CredentialListingLive,
 		ListCredentialsLive,
+		McpEventSubscriptionListingLive,
 	).pipe(Layer.provide(ListingStore.memory)),
 	stub: [CredentialSecrets],
 })
