@@ -1,3 +1,4 @@
+import type { JsonModelRequestUsage } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
@@ -513,7 +514,30 @@ export const contractSuite = (shard: ContractShard) => {
 		)
 		const stop = events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type
 		const requests = modelRequests(harness, promptOf("slow-restart", harness))
-		expect(stop, `${requests.length} provider requests. ${story(events)}`).toBe("end_turn")
+		let diagnostics = ""
+		if (stop !== "end_turn" && checksRecoveryReceipts(harness)) {
+			const response = await helpers()
+				.apiJson<{ readonly data: ReadonlyArray<JsonModelRequestUsage> }>(
+					`/v1/sessions/${entry.session}/usage/requests`,
+					{ signal: AbortSignal.timeout(5000) },
+				)
+				.catch(() => undefined)
+			const receipts =
+				response?.status === 200
+					? response.body.data.map(({ sequence, turn, status, usage, cost }) => ({
+							sequence,
+							turn,
+							status,
+							usageReported: usage !== null,
+							costType: cost.type,
+						}))
+					: { status: response?.status ?? "unavailable" }
+			diagnostics = ` Usage receipts: ${JSON.stringify(receipts)}.`
+		}
+		expect(
+			stop,
+			`${requests.length} provider requests matched the prompt.${diagnostics} ${story(events)}`,
+		).toBe("end_turn")
 		expect(finalReply(events), story(events)).toBe(replyOf("slow-restart"))
 		expect(entry.calls()).toHaveLength(1)
 		if (!checksRecoveryReceipts(harness)) {
