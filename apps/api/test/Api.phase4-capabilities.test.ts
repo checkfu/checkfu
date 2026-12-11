@@ -6,9 +6,7 @@ import {
 	CommitAutomationState,
 } from "@checkfu/domain/Automation"
 import { BudgetId, RecordBudgetSpend, WorkspaceBudget } from "@checkfu/domain/Budgets"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId as DomainSessionId } from "@checkfu/domain/Session/Session.id"
+import { Harness, Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
