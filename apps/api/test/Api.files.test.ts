@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { ArtifactVersionView } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
+import { ArtifactVersionView } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {

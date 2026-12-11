@@ -1,9 +1,11 @@
-import { AddArtifactVersion } from "@checkfu/domain/Artifact/AddArtifactVersion.command"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { encodeMadeFrom } from "@checkfu/domain/Artifact/ArtifactMadeFrom"
-import { CreateArtifact } from "@checkfu/domain/Artifact/CreateArtifact.command"
-import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
+import {
+	AddArtifactVersion,
+	Artifact,
+	ArtifactId,
+	CreateArtifact,
+	ReserveArtifact,
+	encodeMadeFrom,
+} from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session/SessionResource"

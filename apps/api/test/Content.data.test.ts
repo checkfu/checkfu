@@ -1,6 +1,6 @@
 import { MAX_ARTIFACT_DOCUMENT_BODY_BYTES } from "@checkfu/sdk/Limits"
-import { DATA_OPERATIONS, accessAt, permits } from "@checkfu/domain/Artifact/ArtifactAccess"
-import type { DataOperation } from "@checkfu/domain/Artifact/ArtifactAccess"
+import { DATA_OPERATIONS, accessAt, permits } from "@checkfu/domain/Artifact"
+import type { DataOperation } from "@checkfu/domain/Artifact"
 import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "vitest"
 import * as Clock from "effect/Clock"

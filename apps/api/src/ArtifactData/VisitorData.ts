@@ -5,11 +5,11 @@ import {
 	decodeGrant,
 	grantedFor,
 	permits,
-} from "@checkfu/domain/Artifact/ArtifactAccess"
-import type { CollectionAccess } from "@checkfu/domain/Artifact/ArtifactAccess"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { decodeCapabilities } from "@checkfu/domain/Artifact/ArtifactCapabilities"
+	ArtifactId,
+	Artifact,
+	decodeCapabilities,
+} from "@checkfu/domain/Artifact"
+import type { CollectionAccess } from "@checkfu/domain/Artifact"
 import {
 	ArtifactDocumentBody,
 	ArtifactDocumentDeleted,

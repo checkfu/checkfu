@@ -10,12 +10,8 @@ import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/harnesses/providers"
-import {
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { AgentVersionByNumberView, agentVersionLookupKey } from "@checkfu/domain/Agent"
+import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File, FileId } from "@checkfu/domain/File"
 import {

@@ -1,16 +1,18 @@
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
-import { AgentVersionByNumberView } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
-import { ArchiveAgent } from "@checkfu/domain/Agent/ArchiveAgent.command"
-import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
-import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
-import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
+import {
+	Agent,
+	AgentId,
+	ArchiveAgent,
+	AgentVersionByNumberView,
+	AgentVersionId,
+	AgentView,
+	CreateAgent,
+	CreateAgentDecision,
+	UpdateAgent,
+	UpdateAgentDecision,
+} from "@checkfu/domain/Agent"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { SessionErrorEvent } from "@checkfu/domain/Session/AbandonTurn.command"
 import {

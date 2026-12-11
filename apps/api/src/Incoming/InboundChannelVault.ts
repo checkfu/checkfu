@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault"
 import { ApiAnswer } from "@checkfu/harnesses/openapi"
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
 import {

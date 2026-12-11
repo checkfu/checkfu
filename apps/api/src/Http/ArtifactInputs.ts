@@ -1,5 +1,5 @@
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import type { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { Artifact } from "@checkfu/domain/Artifact"
+import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"

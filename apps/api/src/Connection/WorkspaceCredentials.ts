@@ -1,7 +1,4 @@
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { Credential, CredentialId, Vault, VaultId } from "@checkfu/domain/Vault"
 import * as Effect from "effect/Effect"
 
 export type WorkspaceCredential = { readonly vault_id: string; readonly credential_id: string }

@@ -1,7 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
+import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
 import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { ArchiveMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
 import { AdmitMountedSessionDecision } from "@checkfu/domain/Session/AdmitMountedSession.decision"

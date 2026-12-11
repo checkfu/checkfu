@@ -9,7 +9,7 @@ import {
 	oauthReconnected,
 	oauthRefreshCommitted,
 	oauthRefreshStarted,
-} from "@checkfu/domain/Vault/OAuthLifecycle"
+} from "@checkfu/domain/Vault"
 import { BEARER_SEND, credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

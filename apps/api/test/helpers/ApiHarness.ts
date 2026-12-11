@@ -55,7 +55,7 @@ import { SiteAccess, SiteAccessHandlersLive } from "@checkfu/domain/SiteAccess.m
 import { Workspaces, WorkspacesHandlersLive } from "@checkfu/domain/Workspaces.model"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { ListingStore, makeListingStoreMemory } from "@checkfu/domain/Listing"
 import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"

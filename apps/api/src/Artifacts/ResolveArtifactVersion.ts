@@ -1,10 +1,10 @@
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import {
+	Artifact,
+	ArtifactId,
 	ArtifactVersionView,
 	artifactVersionLookupKey,
-} from "@checkfu/domain/Artifact/ArtifactVersionView.view"
+} from "@checkfu/domain/Artifact"
+import type { ArtifactState } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactVersionNotReady } from "../Api.ts"

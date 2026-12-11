@@ -1,22 +1,21 @@
 import { ListingStore } from "@checkfu/domain/Listing"
 import * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import { CredentialListingLive } from "@checkfu/domain/Vault/CredentialListing.projection"
-import { ListCredentialsLive } from "@checkfu/domain/Vault/ListCredentials.query"
-import { ListVaultsLive } from "@checkfu/domain/Vault/ListVaults.query"
-import { PublishVaultWebhookEvents } from "@checkfu/domain/Vault/PublishVaultWebhookEvents.policy"
 import {
+	Credential,
+	CredentialId,
+	ListCredentialsLive,
+	ListVaultsLive,
+	CredentialListingLive,
+	PublishVaultWebhookEvents,
 	RetireReleasedCredentials,
 	RetireReleasedCredentialsLive,
-} from "@checkfu/domain/Vault/RetireReleasedCredentials.policy"
-import {
 	SettleCredentialSecret,
 	SettleCredentialSecretLive,
-} from "@checkfu/domain/Vault/SettleCredentialSecret.policy"
-import { SealEndedVault, SealEndedVaultLive } from "@checkfu/domain/Vault/SealEndedVault.policy"
-import { VaultListingLive } from "@checkfu/domain/Vault/VaultListing.projection"
+	SealEndedVault,
+	SealEndedVaultLive,
+	VaultListingLive,
+} from "@checkfu/domain/Vault"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type { WebhookEvents } from "@checkfu/domain/Webhook"

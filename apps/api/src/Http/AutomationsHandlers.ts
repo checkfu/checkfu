@@ -5,15 +5,13 @@ import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentNotFound } from "@checkfu/domain/Agent/AgentNotFound.rejection"
+import { Agent, AgentId, AgentArchivedError, AgentNotFound } from "@checkfu/domain/Agent"
 import {
 	EnvironmentNotFound,
 	Environment,
 	EnvironmentId,
 	EnvironmentArchivedError,
 } from "@checkfu/domain/Environment"
-import { AgentArchivedError } from "@checkfu/domain/Agent/AgentArchived.rejection"
 import {
 	AdmitAutomation,
 	AutomationGraphUnusable,
@@ -165,7 +163,6 @@ import {
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "@checkfu/domain/Session/AdmitSession.command"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"

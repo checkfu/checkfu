@@ -1,25 +1,27 @@
 import { WORKSPACE_PROMPT } from "../src/Workspace/WorkspacePolicy.ts"
 import * as v8 from "node:v8"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { Artifact, ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { File, FileBytesKept } from "@checkfu/domain/File"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import * as Domain from "@alchemy.run/domain"
 import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/harnesses/providers"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import {
+	Agent,
+	AgentId,
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
-import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
-import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
-import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
+	AgentVersionId,
+	AgentView,
+	CreateAgent,
+	CreateAgentDecision,
+	UpdateAgent,
+	UpdateAgentDecision,
+	MAX_AGENT_DESCRIPTION_LENGTH,
+	MAX_AGENT_NAME_LENGTH,
+	MAX_AGENT_SYSTEM_LENGTH,
+} from "@checkfu/domain/Agent"
 import { Agents } from "@checkfu/domain/Agents.model"
 import {
 	NO_AGENT_TOOLS,
@@ -27,11 +29,6 @@ import {
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	MAX_MCP_SERVERS_TEXT_LENGTH,
 } from "@checkfu/domain/Mcp"
-import {
-	MAX_AGENT_DESCRIPTION_LENGTH,
-	MAX_AGENT_NAME_LENGTH,
-	MAX_AGENT_SYSTEM_LENGTH,
-} from "@checkfu/domain/Agent/AgentTypes"
 import {
 	MAX_CUSTOM_TOOLS,
 	MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH,

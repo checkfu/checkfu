@@ -36,12 +36,8 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import type { AgentVersionSnapshot } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import {
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
+import { AgentId, AgentVersionByNumberView, agentVersionLookupKey } from "@checkfu/domain/Agent"
+import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import { DeleteSession } from "@checkfu/domain/Session/DeleteSession.rewrite"

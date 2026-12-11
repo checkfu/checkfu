@@ -1,5 +1,4 @@
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { cacheArtifactManifests } from "./ArtifactManifestCache.ts"

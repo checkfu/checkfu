@@ -1,4 +1,4 @@
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { AgentId } from "@checkfu/domain/Agent"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import type { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation/AutomationCapacity.aggregate"

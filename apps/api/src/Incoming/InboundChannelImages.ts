@@ -1,7 +1,4 @@
-import {
-	agentVersionLookupKey,
-	AgentVersionByNumberView,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
+import { agentVersionLookupKey, AgentVersionByNumberView } from "@checkfu/domain/Agent"
 import { File, FileId } from "@checkfu/domain/File"
 import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
 import { decodeSessionOverrides } from "@checkfu/domain/Session/SessionRuntime"

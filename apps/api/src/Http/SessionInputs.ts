@@ -13,7 +13,13 @@ import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
+import {
+	Agent,
+	AgentId,
+	AgentVersionByNumberView,
+	agentVersionLookupKey,
+	decodeAgentSkills,
+} from "@checkfu/domain/Agent"
 import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { decodeSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
 import {
@@ -40,14 +46,8 @@ import {
 	BoundedEnvironmentId,
 	repositoryTokensOf,
 } from "@checkfu/domain/Session/AdmitSession.command"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { decodeAgentSkills } from "@checkfu/domain/Agent/AgentSkills"
-import type { AgentSkills } from "@checkfu/domain/Agent/AgentSkills"
-import {
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import type { AgentSkills } from "@checkfu/domain/Agent"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File } from "@checkfu/domain/File"
 import {
@@ -75,15 +75,16 @@ import {
 	memoryMountPath,
 	skillMountPath,
 } from "@checkfu/domain/Session/SessionResource"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
 import {
+	Credential,
+	CredentialId,
+	Vault,
+	VaultId,
+	decodeCredentialAuth,
+	decodeStoredCredentialAuth,
 	CredentialUrlClaim,
 	credentialUrlClaimId,
-} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+} from "@checkfu/domain/Vault"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"

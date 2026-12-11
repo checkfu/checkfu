@@ -1,12 +1,14 @@
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
-import type { CredentialSecretsUnavailable } from "@checkfu/domain/Vault/CredentialSecrets.external"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
-import { RequireCredentialReconnect } from "@checkfu/domain/Vault/RequireCredentialReconnect.command"
-import { RequireCredentialReconnectDecision } from "@checkfu/domain/Vault/RequireCredentialReconnect.decision"
+import {
+	Credential,
+	CredentialId,
+	CredentialSecrets,
+	Vault,
+	VaultId,
+	decodeCredentialAuth,
+	RequireCredentialReconnect,
+	RequireCredentialReconnectDecision,
+} from "@checkfu/domain/Vault"
+import type { CredentialSecretsUnavailable } from "@checkfu/domain/Vault"
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"

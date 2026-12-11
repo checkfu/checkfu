@@ -1,4 +1,4 @@
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
 import {

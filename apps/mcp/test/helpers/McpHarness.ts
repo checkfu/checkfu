@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"

@@ -1,6 +1,4 @@
-import { AddArtifactVersion } from "@checkfu/domain/Artifact/AddArtifactVersion.command"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { AddArtifactVersion, Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation/WorkflowResources.external"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"

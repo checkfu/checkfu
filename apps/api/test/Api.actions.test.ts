@@ -15,12 +15,14 @@ import fc from "fast-check"
 import * as Schedule from "effect/Schedule"
 import type * as Layer from "effect/Layer"
 import type * as Scope from "effect/Scope"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
-import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
-import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
+import {
+	Agent,
+	AgentId,
+	AgentVersionId,
+	CreateAgentDecision,
+	UpdateAgent,
+	UpdateAgentDecision,
+} from "@checkfu/domain/Agent"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
 import { AbandonTurn } from "@checkfu/domain/Session/AbandonTurn.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"

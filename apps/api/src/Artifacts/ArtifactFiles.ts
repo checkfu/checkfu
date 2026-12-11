@@ -1,4 +1,4 @@
-import { encodeCapabilities } from "@checkfu/domain/Artifact/ArtifactCapabilities"
+import { encodeCapabilities } from "@checkfu/domain/Artifact"
 import {
 	ARTIFACT_DECLARATION_FILE,
 	ARTIFACT_RESERVED_DIRECTORY,
