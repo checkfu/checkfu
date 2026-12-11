@@ -30,6 +30,8 @@ const Revisions = Schema.Struct({
 	destroy: Schema.optionalKey(Destroy),
 })
 type Revisions = typeof Revisions.Type
+const LegacyRevision = Schema.Struct({ revision })
+const isLegacyRevision = Schema.is(LegacyRevision)
 
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Revisions))
 const decodeRevision = Schema.decodeSync(revision)
@@ -37,6 +39,63 @@ const decodeSource = Schema.decodeSync(Source)
 const decodeVerified = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ current: Source, previous: Schema.optionalKey(Source) })),
 )
+
+export const legacyManagedStageError = (
+	file: string,
+	dataRoot: string,
+	stage?: string,
+	detail?: string,
+): Error => {
+	const stageLabel = stage === undefined ? "" : ` for stage "${stage}"`
+	const stageName = stage === undefined ? "that stage name" : `"${stage}"`
+	const reason =
+		detail === undefined
+			? "was written by an older Checkfu CLI using an incompatible local stage format"
+			: `${detail} because it was written by an older Checkfu CLI using an incompatible local stage format`
+	return new Error(
+		`${file}${stageLabel} ${reason}. This CLI cannot upgrade or destroy it in place. Deploy a new stage with \`checkfu deploy --stage <name>\`, or remove ${dataRoot} once its Cloudflare resources have been deleted to reuse ${stageName}.`,
+	)
+}
+
+export const decodeLocalJson = <A>(
+	file: string,
+	label: string,
+	contents: string,
+	parse: (contents: string) => A,
+	options?: {
+		readonly stage?: string | undefined
+		readonly recovery?: string | undefined
+	},
+): A => {
+	try {
+		return parse(contents)
+	} catch (error) {
+		if (!Schema.isSchemaError(error) && !(error instanceof SyntaxError)) {
+			throw error
+		}
+		const stageLabel = options?.stage === undefined ? "" : ` for stage "${options.stage}"`
+		const recovery = options?.recovery === undefined ? "" : ` ${options.recovery}`
+		throw new Error(`${file}${stageLabel} is not a valid ${label}.${recovery}`, { cause: error })
+	}
+}
+
+const isLegacyRevisionContents = (contents: string): boolean => {
+	try {
+		const parsed: unknown = JSON.parse(contents)
+		if (
+			typeof parsed !== "object" ||
+			parsed === null ||
+			Array.isArray(parsed) ||
+			"applied" in parsed ||
+			"candidate" in parsed
+		) {
+			return false
+		}
+		return isLegacyRevision(parsed)
+	} catch {
+		return false
+	}
+}
 
 export const DEPLOY_SOURCE_REVISION = "CHECKFU_DEPLOY_SOURCE_REVISION"
 export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
@@ -56,8 +115,8 @@ export const writeJson = async (file: string, value: unknown): Promise<void> => 
 	}
 }
 
-const revisionPath = (stage: string) => join(stage, ".checkfu", "revision.json")
-const verifiedPath = (stage: string) => join(stage, ".checkfu", "verified.json")
+const revisionPath = (dataRoot: string) => join(dataRoot, ".checkfu", "revision.json")
+const verifiedPath = (dataRoot: string) => join(dataRoot, ".checkfu", "verified.json")
 
 const readJournal = (path: string) =>
 	readFile(path, "utf8").catch((error: unknown) => {
@@ -67,9 +126,27 @@ const readJournal = (path: string) =>
 		throw error
 	})
 
-export const readRevisions = async (stage: string): Promise<Revisions> => {
-	const contents = await readJournal(revisionPath(stage))
-	return contents === undefined ? { applied: null, candidate: null } : decode(contents)
+export const readRevisions = async (dataRoot: string, stage?: string): Promise<Revisions> => {
+	const file = revisionPath(dataRoot)
+	const contents = await readJournal(file)
+	if (contents === undefined) {
+		return { applied: null, candidate: null }
+	}
+	try {
+		return decode(contents)
+	} catch (error) {
+		if (!Schema.isSchemaError(error) && !(error instanceof SyntaxError)) {
+			throw error
+		}
+		if (isLegacyRevisionContents(contents)) {
+			throw legacyManagedStageError(file, dataRoot, stage)
+		}
+		const stageLabel = stage === undefined ? "" : ` for stage "${stage}"`
+		throw new Error(
+			`${file}${stageLabel} is not a valid deployment revision journal. Confirm the stage state in Cloudflare before repairing or removing ${dataRoot}.`,
+			{ cause: error },
+		)
+	}
 }
 
 const recoveryRequired = (candidate: string, stage?: string) => {
@@ -96,22 +173,37 @@ export const checkDeploymentRevision = (
 
 const sameImages = (left: Source, right: Source) => left.image === right.image
 
-export const readVerified = async (stage: string) => {
-	const contents = await readJournal(verifiedPath(stage))
-	return contents === undefined ? undefined : decodeVerified(contents)
+export const readVerified = async (dataRoot: string, stage?: string) => {
+	const file = verifiedPath(dataRoot)
+	const contents = await readJournal(file)
+	if (contents === undefined) {
+		return undefined
+	}
+	const retry =
+		stage !== undefined && STAGE_PATTERN.test(stage)
+			? `\`checkfu deploy --stage ${stage}\``
+			: "`checkfu deploy`"
+	return decodeLocalJson(file, "verified deployment record", contents, decodeVerified, {
+		stage,
+		recovery: `Remove ${file} and re-run ${retry} to re-verify readiness.`,
+	})
 }
 
 export const isVerified = (verified: Source | undefined, applied: Source) =>
 	verified?.revision === applied.revision && sameImages(verified, applied)
 
-export const confirmReadiness = async (stage: string, revision: string): Promise<void> => {
-	const { applied, candidate } = await readRevisions(stage)
+export const confirmReadiness = async (
+	dataRoot: string,
+	revision: string,
+	stage?: string,
+): Promise<void> => {
+	const { applied, candidate } = await readRevisions(dataRoot, stage)
 	if (candidate !== null || applied?.revision !== revision) {
 		throw new Error("The ready deployment does not match the recorded applied revision.")
 	}
-	const verified = await readVerified(stage)
+	const verified = await readVerified(dataRoot, stage)
 	if (!isVerified(verified?.current, applied)) {
-		await writeJson(verifiedPath(stage), {
+		await writeJson(verifiedPath(dataRoot), {
 			current: applied,
 			...(verified === undefined ? {} : { previous: verified.current }),
 		})
@@ -136,14 +228,18 @@ export const destroySource = (record: Revisions, stage: string): Source => {
 	return source
 }
 
-export const beginApply = async (dataRoot: string, source: Source): Promise<void> => {
-	const record = await readRevisions(dataRoot)
+export const beginApply = async (
+	dataRoot: string,
+	source: Source,
+	stage?: string,
+): Promise<void> => {
+	const record = await readRevisions(dataRoot, stage)
 	if (record.destroy !== undefined && record.destroy.phase !== "prepared") {
 		throw new Error(
 			`Finish the previous destroy with \`checkfu destroy --stage ${record.destroy.stage}\` first.`,
 		)
 	}
-	checkDeploymentRevision(record, source.revision)
+	checkDeploymentRevision(record, source.revision, stage)
 	const candidate = decodeSource(source)
 	if (record.candidate !== null && !sameImages(record.candidate, candidate)) {
 		throw new Error("Retry the pending apply with its recorded sandbox image.")
@@ -151,25 +247,29 @@ export const beginApply = async (dataRoot: string, source: Source): Promise<void
 	await writeJson(revisionPath(dataRoot), { applied: record.applied, candidate })
 }
 
-export const confirmApply = async (stage: string, source: Source): Promise<void> => {
-	const record = await readRevisions(stage)
+export const confirmApply = async (
+	dataRoot: string,
+	source: Source,
+	stage?: string,
+): Promise<void> => {
+	const record = await readRevisions(dataRoot, stage)
 	if (record.candidate?.revision !== source.revision || !sameImages(record.candidate, source)) {
 		throw new Error("The completed apply does not match the recorded deployment attempt.")
 	}
-	await writeJson(revisionPath(stage), { applied: record.candidate, candidate: null })
+	await writeJson(revisionPath(dataRoot), { applied: record.candidate, candidate: null })
 }
 
-export const clearRevisions = async (stage: string): Promise<void> => {
-	await rm(join(stage, ".checkfu", "releases"), { recursive: true, force: true })
-	await rm(verifiedPath(stage), { force: true })
-	await rm(revisionPath(stage), { force: true })
+export const clearRevisions = async (dataRoot: string): Promise<void> => {
+	await rm(join(dataRoot, ".checkfu", "releases"), { recursive: true, force: true })
+	await rm(verifiedPath(dataRoot), { force: true })
+	await rm(revisionPath(dataRoot), { force: true })
 }
 
 export const prepareDestroy = async (
 	dataRoot: string,
 	ownership: Pick<Destroy, "stage" | "owner" | "connection">,
 ): Promise<void> => {
-	const record = await readRevisions(dataRoot)
+	const record = await readRevisions(dataRoot, ownership.stage)
 	destroySource(record, ownership.stage)
 	if (record.destroy !== undefined && record.destroy.phase !== "prepared") {
 		if (
@@ -195,7 +295,7 @@ export const markDestroy = async (
 	source: Source,
 	phase: "applying" | "confirmed",
 ): Promise<void> => {
-	const record = await readRevisions(dataRoot)
+	const record = await readRevisions(dataRoot, stage)
 	const selected = destroySource(record, stage)
 	if (
 		record.destroy?.stage !== stage ||

@@ -38,6 +38,7 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import {
+	NOT_FOUND_EXIT_CODE,
 	configError,
 	failure,
 	formatApiErrorEnvelope,
@@ -140,9 +141,15 @@ export const resolveApiKey = <R = never>(
 	})
 
 const VERIFY_TIMEOUT = Duration.seconds(20)
+const CLOUDFLARE_WORKER_NOT_FOUND = /^\s*error code:\s*1042\s*$/i
+const CLOUDFLARE_WORKER_NOT_FOUND_PHRASE = "Cloudflare error 1042 (Worker not found)"
 const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))
 
 const isVerified = Schema.is(Schema.Struct({ type: Schema.Literal("authentication_verified") }))
+
+export const isMissingWorkerFailure = (error: CliFailure): boolean =>
+	error.exitCode === NOT_FOUND_EXIT_CODE &&
+	error.message.includes(CLOUDFLARE_WORKER_NOT_FOUND_PHRASE)
 
 const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 	Effect.gen(function* () {
@@ -166,6 +173,7 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 			error: refusal?.error,
 			verified: response.status === 200 && isVerified(body),
 			revision: response.headers["checkfu-release-revision"],
+			workerNotFound: response.status === 404 && CLOUDFLARE_WORKER_NOT_FOUND.test(text),
 		}
 	}).pipe(
 		Effect.scoped,
@@ -191,6 +199,12 @@ export const verifyApiKey = (
 				: httpFailure(status, message)
 		}
 		const anonymous = yield* probeProtectedRoute(baseUrl, Option.none())
+		if (anonymous.workerNotFound) {
+			return yield* httpFailure(
+				404,
+				`${baseUrl} returned ${CLOUDFLARE_WORKER_NOT_FOUND_PHRASE}. That deployment no longer exists in Cloudflare.`,
+			)
+		}
 		if (anonymous.status !== 401 || anonymous.error?.type !== "authentication_error") {
 			return yield* notCheckfu(anonymous.status)
 		}
