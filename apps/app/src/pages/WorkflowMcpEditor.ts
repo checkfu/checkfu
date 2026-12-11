@@ -140,7 +140,12 @@ export function workflowMcpFields<M>(
 				: undefined
 	const args = readArguments(draft.arguments)
 	const argsError = args._tag === "None"
-	const { argumentFields: _argumentFields, ...withoutFields } = draft
+	const {
+		argumentFields: _argumentFields,
+		idempotent: _idempotent,
+		retry: _retry,
+		...withoutToolSettings
+	} = draft
 	return [
 		WorkflowCredentialPicker(h, {
 			key: field,
@@ -160,7 +165,7 @@ export function workflowMcpFields<M>(
 					return update(
 						sameAccount
 							? { ...draft, url: savedUrl ?? draft.url, credential: next }
-							: { ...withoutFields, url: savedUrl ?? draft.url, credential: next, name: "" },
+							: { ...withoutToolSettings, url: savedUrl ?? draft.url, credential: next, name: "" },
 					)
 				},
 			},
@@ -182,7 +187,7 @@ export function workflowMcpFields<M>(
 						update(
 							value.trim() === endpoint
 								? { ...draft, url: value }
-								: { ...withoutFields, url: value, name: "" },
+								: { ...withoutToolSettings, url: value, name: "", credential: null },
 						),
 					),
 			],
@@ -201,7 +206,7 @@ export function workflowMcpFields<M>(
 				onEmit: {
 					Selected: ({ name, inputSchema }) =>
 						update({
-							...(name === draft.name ? draft : withoutFields),
+							...(name === draft.name.trim() ? draft : withoutToolSettings),
 							name,
 							...(inputSchema === undefined
 								? {}
@@ -215,7 +220,10 @@ export function workflowMcpFields<M>(
 				.value(draft.name)
 				.disabled(busy)
 				.on("input", ({ value }) =>
-					update({ ...(value.trim() === draft.name.trim() ? draft : withoutFields), name: value }),
+					update({
+						...(value.trim() === draft.name.trim() ? draft : withoutToolSettings),
+						name: value,
+					}),
 				),
 		]),
 		showArguments
