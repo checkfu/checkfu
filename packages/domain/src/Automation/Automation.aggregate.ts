@@ -333,6 +333,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 			[
 				"RunAutomation",
 				"DeliverMcpEvent",
+				"FireAuthorizedMcpEvent",
 				"ReplayAutomationRun",
 				"RecoverFailedAutomationRun",
 				"RecoverFailedAutomationBranch",
