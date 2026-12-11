@@ -1,5 +1,5 @@
 import { File, FileId } from "@checkfu/domain/File"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"

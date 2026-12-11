@@ -1,5 +1,5 @@
-import { WorkflowHttp, WorkflowHttpRefused } from "@checkfu/domain/Automation/WorkflowHttp.external"
-import type { WorkflowHttpRequest } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import { WorkflowHttp, WorkflowHttpRefused } from "@checkfu/domain/Automation"
+import type { WorkflowHttpRequest } from "@checkfu/domain/Automation"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_HTTP_OUTPUT_BYTES,

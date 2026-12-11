@@ -16,8 +16,8 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
 	ArchiveAgentIfCurrentDecision,
-} from "@checkfu/domain/Automation/GuardedArchives"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
+	AutomationView,
+} from "@checkfu/domain/Automation"
 import {
 	isAgentHarness,
 	normalizeAgentCreateBody,

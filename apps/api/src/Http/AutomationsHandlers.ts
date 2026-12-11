@@ -4,101 +4,21 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
-} from "@checkfu/domain/Automation/GuardedArchives"
-import { Agent, AgentId, AgentArchivedError, AgentNotFound } from "@checkfu/domain/Agent"
-import {
-	EnvironmentNotFound,
-	Environment,
-	EnvironmentId,
-	EnvironmentArchivedError,
-} from "@checkfu/domain/Environment"
-import {
-	AdmitAutomation,
-	AutomationGraphUnusable,
-	AutomationLimitReached,
-	AutomationScheduleUnusable,
-} from "@checkfu/domain/Automation/AdmitAutomation.command"
-import { AdmitAutomationDecision } from "@checkfu/domain/Automation/AdmitAutomation.decision"
-import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
-import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
-import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
-import { AutomationDraft } from "@checkfu/domain/Automation/AutomationDraft.aggregate"
-import { AutomationDraftDefinition } from "@checkfu/domain/Automation/AutomationDraftDefinition"
-import {
-	DiscardAutomationDraft,
-	DiscardAutomationDraftDecision,
-} from "@checkfu/domain/Automation/DiscardAutomationDraft.decision"
-import {
-	PublishAutomationDraft,
-	PublishAutomationDraftDecision,
-	PublishAutomationDraftWithAgent,
-	PublishAutomationDraftWithAgentDecision,
-	PublishAutomationDraftWithDefaults,
-	PublishAutomationDraftWithDefaultsDecision,
-	PublishAutomationDraftWithEnvironment,
-	PublishAutomationDraftWithEnvironmentDecision,
-} from "@checkfu/domain/Automation/PublishAutomationDraft.decision"
-import {
-	AutomationDraftAlreadySaved,
-	AutomationDraftSourceNotEarlier,
-	RestoreAutomationDraft,
-	RestoreAutomationDraftDecision,
-} from "@checkfu/domain/Automation/RestoreAutomationDraft.decision"
-import {
-	SaveAutomationDraft,
-	SaveAutomationDraftDecision,
-} from "@checkfu/domain/Automation/SaveAutomationDraft.decision"
-import {
+	ArchiveAutomation,
 	AutomationState as WorkflowState,
 	automationStateValues,
 	ResetAutomationState,
-} from "@checkfu/domain/Automation/AutomationState.aggregate"
-import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
-import { makeReadFailedInlineWorkflowPath } from "@checkfu/domain/Automation/WorkflowRecoveryInputs"
-import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
-import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
-import {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
-} from "@checkfu/domain/Automation/Automation.id"
-import type { AutomationRunPosition } from "@checkfu/domain/Automation/Automation.id"
-import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
-import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
-import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { runIsPending } from "@checkfu/domain/Automation/AutomationRunLedger"
-import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
-import {
-	AutomationRunDelivery,
-	SealAutomationRunDelivery,
-} from "@checkfu/domain/Automation/AutomationRunDelivery.aggregate"
-import { automationWaitDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
-import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
-import {
-	inlineWorkflowChildren,
-	makeAutomationRunBranchReader,
-	makeAutomationRunProgressReader,
-} from "@checkfu/domain/Automation/AutomationRunProgress.view"
-import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
-import {
-	AutomationDecisionFeedback,
-	automationDecisionKey,
-	LabelAutomationDecision,
-	EraseAutomationDecisionLabels,
-} from "@checkfu/domain/Automation/AutomationDecisionFeedback.aggregate"
-import { calibrateDecision, runProbabilities } from "@checkfu/domain/Automation/DecisionCalibration"
-import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
-import {
-	AutomationVersionView,
-	automationVersionKey,
-} from "@checkfu/domain/Automation/AutomationVersionView.view"
-import {
 	decodeAutomationPolling,
 	encodeAutomationPolling,
-} from "@checkfu/domain/Automation/Polling"
-import { encodePlatformAutomationConfig } from "@checkfu/domain/Automation/PlatformAutomationTrigger"
-import {
+	Judgment,
+	AutomationSamplePin,
+	WorkflowOutputs,
+	Automation,
+	AutomationView,
+	AUTOMATION_CAPACITY,
 	DEFAULT_GRAPH,
 	DEFAULT_DECIDE_MODEL,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
@@ -107,72 +27,109 @@ import {
 	questionExits,
 	triggerContext,
 	workflowRecoveryPoint,
-} from "@checkfu/domain/Automation/Graph"
-import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
-import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
-import { PauseAutomation } from "@checkfu/domain/Automation/PauseAutomation.command"
-import {
-	PrepareFailedBranchRecovery,
-	PrepareFailedBranchRecoveryDecision,
-} from "@checkfu/domain/Automation/PrepareFailedBranchRecovery.decision"
-import {
-	RecoverFailedAutomationBranch,
-	RecoverFailedAutomationBranchDecision,
-} from "@checkfu/domain/Automation/RecoverFailedAutomationBranch.decision"
-import {
-	RecoverFailedAutomationRun,
-	RecoverFailedAutomationRunDecision,
-} from "@checkfu/domain/Automation/RecoverFailedAutomationRun.decision"
-import {
-	workflowForkBranchId,
-	workflowForkId,
-} from "@checkfu/domain/Automation/SettleWorkflowForkBranch.decision"
-import {
-	encodeAutomationBranchRecovery,
-	ReplayAutomationRun,
-	RunAutomation,
-} from "@checkfu/domain/Automation/RunAutomation.command"
-import type { AutomationFired } from "@checkfu/domain/Automation/RunAutomation.command"
-import { AutomationSamplePin } from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
-import {
-	UpdateAutomationSamplePin,
-	UpdateAutomationSamplePinDecision,
-} from "@checkfu/domain/Automation/UpdateAutomationSamplePin.decision"
-import {
+	AutomationDraftDefinition,
+	AutomationVersionView,
+	automationVersionKey,
+	encodePlatformAutomationConfig,
 	UPCOMING_FIRINGS,
 	isUsableAutomationSchedule,
 	scheduleFromPublic,
 	upcomingOccurrences,
-} from "@checkfu/domain/Automation/Schedule"
-import { ResumeAutomation } from "@checkfu/domain/Automation/ResumeAutomation.command"
-import {
+	encodeAutomationBranchRecovery,
+	ReplayAutomationRun,
+	RunAutomation,
+	NO_SESSION_INPUTS,
+	PAUSED_MANUALLY,
+	hasAutomationSessionInputs,
+	overrideAutomationSessionInputs,
+	AdmitAutomation,
+	AutomationGraphUnusable,
+	AutomationLimitReached,
+	AutomationScheduleUnusable,
+	AdmitAutomationDecision,
+	AutomationArchivedError,
+	AutomationDraft,
+	DiscardAutomationDraft,
+	DiscardAutomationDraftDecision,
+	PublishAutomationDraft,
+	PublishAutomationDraftDecision,
+	PublishAutomationDraftWithAgent,
+	PublishAutomationDraftWithAgentDecision,
+	PublishAutomationDraftWithDefaults,
+	PublishAutomationDraftWithDefaultsDecision,
+	PublishAutomationDraftWithEnvironment,
+	PublishAutomationDraftWithEnvironmentDecision,
+	AutomationDraftAlreadySaved,
+	AutomationDraftSourceNotEarlier,
+	RestoreAutomationDraft,
+	RestoreAutomationDraftDecision,
+	SaveAutomationDraft,
+	SaveAutomationDraftDecision,
+	makeReadFailedInlineWorkflowPath,
+	EraseAutomationDelivery,
+	AutomationRunView,
+	runIsPending,
+	AutomationRunControl,
+	AutomationRunDelivery,
+	SealAutomationRunDelivery,
+	automationWaitDeadline,
+	RequestAutomationRunCancellation,
+	inlineWorkflowChildren,
+	makeAutomationRunBranchReader,
+	makeAutomationRunProgressReader,
+	ResolveAutomationRunWait,
+	AutomationDecisionFeedback,
+	automationDecisionKey,
+	LabelAutomationDecision,
+	EraseAutomationDecisionLabels,
+	calibrateDecision,
+	runProbabilities,
+	PauseAutomation,
+	PrepareFailedBranchRecovery,
+	PrepareFailedBranchRecoveryDecision,
+	RecoverFailedAutomationBranch,
+	RecoverFailedAutomationBranchDecision,
+	RecoverFailedAutomationRun,
+	RecoverFailedAutomationRunDecision,
+	workflowForkBranchId,
+	workflowForkId,
+	UpdateAutomationSamplePin,
+	UpdateAutomationSamplePinDecision,
+	ResumeAutomation,
 	AutomationRevisionConflict,
 	UpdateAutomation,
 	UpdateAutomationWithAgent,
 	UpdateAutomationWithEnvironment,
 	UpdateAutomationWithoutDefaults,
-} from "@checkfu/domain/Automation/UpdateAutomation.command"
-import {
 	UpdateAutomationDecision,
 	UpdateAutomationWithAgentDecision,
 	UpdateAutomationWithEnvironmentDecision,
 	UpdateAutomationWithoutDefaultsDecision,
-} from "@checkfu/domain/Automation/UpdateAutomation.decision"
+} from "@checkfu/domain/Automation"
+import { Agent, AgentId, AgentArchivedError, AgentNotFound } from "@checkfu/domain/Agent"
+import {
+	EnvironmentNotFound,
+	Environment,
+	EnvironmentId,
+	EnvironmentArchivedError,
+} from "@checkfu/domain/Environment"
+import type {
+	AutomationAggregateState as AutomationState,
+	AutomationRunPosition,
+	AutomationSnapshot,
+	AutomationGraph,
+	AutomationFired,
+	AutomationSessionInputs,
+} from "@checkfu/domain/Automation"
+import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import {
 	AgentVersionNotFound,
 	BoundedAgentId,
 	BoundedEnvironmentId,
-} from "@checkfu/domain/Session/AdmitSession.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import type { AutomationSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
-import {
-	NO_SESSION_INPUTS,
-	PAUSED_MANUALLY,
-	hasAutomationSessionInputs,
-	overrideAutomationSessionInputs,
-} from "@checkfu/domain/Automation/AutomationTypes"
+	Session,
+	SessionView,
+} from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import * as Cache from "effect/Cache"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"

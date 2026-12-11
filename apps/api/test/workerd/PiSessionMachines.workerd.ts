@@ -6,8 +6,7 @@ import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startScriptedMcpServer } from "./ScriptedMcpServer.ts"
-import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
-import { toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
+import { toolUseOf, toolUseIdFromEvent } from "@checkfu/domain/Session"
 import type { SessionEventItem, SessionResource } from "./WorkerdStack.ts"
 import {
 	TEST_API_KEY,

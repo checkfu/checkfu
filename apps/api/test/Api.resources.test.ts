@@ -1,5 +1,5 @@
 import { WaitTimeout } from "@alchemy.run/domain"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { SessionView } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"

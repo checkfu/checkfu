@@ -1,4 +1,4 @@
-import { isWorkflowListReference } from "@checkfu/domain/Automation/Graph"
+import { isWorkflowListReference } from "@checkfu/domain/Automation"
 import {
 	AutomationComparison,
 	AutomationTransformNode,

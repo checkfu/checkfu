@@ -1,6 +1,6 @@
 import { harnessStorageManifest } from "@checkfu/harnesses/storage-manifest"
-import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
-import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation/AutomationRunActivities"
+import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session"
+import { AUTOMATION_RUN_ACTIVITIES } from "@checkfu/domain/Automation"
 import * as Schema from "effect/Schema"
 import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"

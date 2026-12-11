@@ -1,5 +1,5 @@
 import { AddArtifactVersion, Artifact, ArtifactId } from "@checkfu/domain/Artifact"
-import type { WorkflowResourceResult } from "@checkfu/domain/Automation/WorkflowResources.external"
+import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"

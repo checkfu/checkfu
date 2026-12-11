@@ -1,12 +1,12 @@
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
-import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
+import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session"
 import {
 	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
 	decodeSessionInputs,
 	encodeSessionInputs,
-} from "@checkfu/domain/Automation/AutomationTypes"
+} from "@checkfu/domain/Automation"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"

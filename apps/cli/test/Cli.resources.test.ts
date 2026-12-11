@@ -7,7 +7,7 @@ import {
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
 import { readFile } from "node:fs/promises"
-import { WorkflowToolRefused } from "@checkfu/domain/Automation/WorkflowTool.external"
+import { WorkflowToolRefused } from "@checkfu/domain/Automation"
 import { AutomationResource, AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"

@@ -1,6 +1,4 @@
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import { Session, SessionId, messageContent, SendUserMessage } from "@checkfu/domain/Session"
 import {
 	ModelUsageHistory,
 	SessionUsage,

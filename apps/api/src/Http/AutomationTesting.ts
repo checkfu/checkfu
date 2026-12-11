@@ -1,15 +1,15 @@
 import type { AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
-import { WorkflowCode } from "@checkfu/domain/Automation/WorkflowCode.external"
 import {
+	WorkflowCode,
 	DEFAULT_DECIDE_MODEL,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	renderStartingMessage,
 	renderTemplate,
 	automationTriggerType,
 	walkGraph,
-} from "@checkfu/domain/Automation/Graph"
-import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
-import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
+	Judgment,
+} from "@checkfu/domain/Automation"
+import type { AutomationGraph } from "@checkfu/domain/Automation"
 import type * as Digest from "effect/crypto/Digest"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"

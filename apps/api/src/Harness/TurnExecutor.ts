@@ -1,5 +1,5 @@
 import * as Workers from "@alchemy.run/cloudflare/Workers"
-import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import type { ModelUsage } from "@checkfu/domain/Session"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"

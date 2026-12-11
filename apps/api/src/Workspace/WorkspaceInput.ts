@@ -1,11 +1,7 @@
 import type { Workspace } from "@cloudflare/computer"
 import { MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { ArtifactPath, REPOSITORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
-import {
-	ARTIFACT_MOUNT_ROOT,
-	FILE_MOUNT_ROOT,
-	SKILL_MOUNT_ROOT,
-} from "@checkfu/domain/Session/SessionResource"
+import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import * as Schema from "effect/Schema"
 import type { CopyFileArguments } from "./WorkspaceTools.ts"
 

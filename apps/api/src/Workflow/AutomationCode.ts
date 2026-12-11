@@ -2,10 +2,10 @@ import {
 	WorkflowCode,
 	WorkflowCodeRefused,
 	WorkflowScriptDispatch,
-} from "@checkfu/domain/Automation/WorkflowCode.external"
-import type { WorkflowCodeRequest } from "@checkfu/domain/Automation/WorkflowCode.external"
-import { retryWorkflowAction } from "@checkfu/domain/Automation/WorkflowRetry"
-import { workflowToolOutcomeUnconfirmed } from "@checkfu/domain/Automation/WorkflowTool.external"
+	retryWorkflowAction,
+	workflowToolOutcomeUnconfirmed,
+} from "@checkfu/domain/Automation"
+import type { WorkflowCodeRequest } from "@checkfu/domain/Automation"
 import {
 	AutomationActionAttempt,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,

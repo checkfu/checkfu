@@ -1,21 +1,25 @@
-import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
-import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
-import type { AutomationVersionSnapshot } from "@checkfu/domain/Automation/AutomationVersionView.view"
-import { decodeAutomationPolling } from "@checkfu/domain/Automation/Polling"
-import { decodePlatformAutomationConfig } from "@checkfu/domain/Automation/PlatformAutomationTrigger"
-import { decodeRunSteps, triggerContext } from "@checkfu/domain/Automation/Graph"
-import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
-import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
 import type {
+	AutomationId,
+	AutomationSnapshot,
+	AutomationVersionSnapshot,
+	AutomationRunFailed,
+	AutomationRunStarted,
 	AutomationRunCancelled,
 	AutomationRunCompleted,
 	AutomationRunSkipped,
-} from "@checkfu/domain/Automation/RouteAutomationRun.command"
-import { decodeAutomationBranchRecovery } from "@checkfu/domain/Automation/RunAutomation.command"
-import type { AutomationFired } from "@checkfu/domain/Automation/RunAutomation.command"
+	AutomationFired,
+} from "@checkfu/domain/Automation"
+import {
+	automationRunId,
+	decodeAutomationPolling,
+	decodeRunSteps,
+	triggerContext,
+	decodePlatformAutomationConfig,
+	firingsAhead,
+	publicSchedule,
+	decodeAutomationBranchRecovery,
+} from "@checkfu/domain/Automation"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
-import { firingsAhead, publicSchedule } from "@checkfu/domain/Automation/Schedule"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"

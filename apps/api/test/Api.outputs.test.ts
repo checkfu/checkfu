@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { File } from "@checkfu/domain/File"
 import { SessionOutputs } from "@checkfu/domain/Outputs"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import type * as Duration from "effect/Duration"
 import type { RuntimeContext } from "alchemy/RuntimeContext"

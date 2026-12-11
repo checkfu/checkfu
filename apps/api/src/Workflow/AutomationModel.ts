@@ -3,11 +3,9 @@ import {
 	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 	WorkflowModel,
 	WorkflowModelRefused,
-} from "@checkfu/domain/Automation/WorkflowModel.external"
-import {
 	isWorkflowOutputSchema,
 	matchesWorkflowOutputSchema,
-} from "@checkfu/domain/Automation/WorkflowModelSchema"
+} from "@checkfu/domain/Automation"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,

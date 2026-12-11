@@ -1,20 +1,16 @@
-import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import type { AutomationId } from "@checkfu/domain/Automation"
 import {
 	AutomationSamplePin,
 	SealAutomationSamplePin,
-} from "@checkfu/domain/Automation/AutomationSamplePin.aggregate"
-import {
 	AutomationSessionCursors,
 	EraseAutomationSessionCursors,
 	SealAutomationSessionCursors,
-} from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
-import {
 	AutomationState,
 	EraseAutomationState,
 	SealAutomationState,
-} from "@checkfu/domain/Automation/AutomationState.aggregate"
-import { makeEraseAutomationDraft } from "@checkfu/domain/Automation/EraseAutomationDraft.rewrite"
-import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
+	makeEraseAutomationDraft,
+	WorkflowOutputs,
+} from "@checkfu/domain/Automation"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

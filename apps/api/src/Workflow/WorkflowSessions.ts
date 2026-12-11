@@ -1,13 +1,11 @@
-import { MAX_PENDING_CURSOR_SESSIONS } from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
-import type { AutomationSessionPosition } from "@checkfu/domain/Automation/AutomationSessionCursors.aggregate"
+import { MAX_PENDING_CURSOR_SESSIONS } from "@checkfu/domain/Automation"
 import type {
+	AutomationSessionPosition,
 	WorkflowResourceRefused,
 	WorkflowResourceResult,
-} from "@checkfu/domain/Automation/WorkflowResources.external"
+} from "@checkfu/domain/Automation"
 import { ListingStore, listingCursor } from "@checkfu/domain/Listing"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"

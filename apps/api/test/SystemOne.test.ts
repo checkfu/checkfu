@@ -1,6 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
-import { Judgment } from "@checkfu/domain/Automation/Judgment.external"
+import { AutomationId, Judgment } from "@checkfu/domain/Automation"
 import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"

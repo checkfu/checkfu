@@ -13,7 +13,7 @@ import {
 	CreateAutomationBody,
 	ListAgentsResponse,
 } from "@checkfu/sdk/Api"
-import { WorkflowHttpRefused } from "@checkfu/domain/Automation/WorkflowHttp.external"
+import { WorkflowHttpRefused } from "@checkfu/domain/Automation"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"

@@ -1,4 +1,4 @@
-import { RepositoryCheckout } from "@checkfu/domain/Session/SessionResource"
+import { RepositoryCheckout } from "@checkfu/domain/Session"
 import { EnvironmentConfig, RepositoryAccess } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"

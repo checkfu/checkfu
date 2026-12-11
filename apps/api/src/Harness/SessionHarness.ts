@@ -30,53 +30,46 @@ import {
 	DEFAULT_TURN_TIMEOUT_MS,
 	TURN_TIMEOUT,
 	boundedHarness,
-} from "@checkfu/domain/Session/Harness.external"
+	segmentKey,
+	Session,
+	sessionWasAdmitted,
+	SessionView,
+	PublishMcpToolResultDecision,
+	recordMcpServerErrors,
+	recordToolEvents,
+	validCommand,
+	RequestToolAction,
+	RequestToolActionDecision,
+	ToolConfirmation,
+	toolConfirmationId,
+	decodeSessionOverrides,
+	sessionToolConfiguration,
+	artifactsOf,
+	filesOf,
+	memoryStoresOf,
+	repositoriesOf,
+	skillsOf,
+} from "@checkfu/domain/Session"
 import type {
 	HarnessReply,
 	HarnessUnavailable,
 	TurnFailed,
 	TurnInterrupted,
 	TurnPaused,
-} from "@checkfu/domain/Session/Harness.external"
-import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
-import {
-	recordMcpServerErrors,
-	recordToolEvents,
-	validCommand,
-} from "@checkfu/domain/Session/RecordToolEvents"
-import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
-import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
-import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
-import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
-import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
-import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
-import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
-import {
-	decodeSessionOverrides,
-	sessionToolConfiguration,
-} from "@checkfu/domain/Session/SessionRuntime"
+	SessionId,
+	ToolEvent,
+	ArtifactMount,
+	FileMount,
+	MemoryStoreResource,
+	SessionResource,
+	SkillMount,
+} from "@checkfu/domain/Session"
 import {
 	AgentEffort,
 	DEFAULT_WORKSPACE_ID,
 	MAX_MEMORIES_PER_STORE,
 	MAX_MEMORY_CONTENT_BYTES,
 } from "@checkfu/sdk/Schemas"
-import {
-	artifactsOf,
-	filesOf,
-	memoryStoresOf,
-	repositoriesOf,
-	skillsOf,
-} from "@checkfu/domain/Session/SessionResource"
-import type {
-	ArtifactMount,
-	FileMount,
-	MemoryStoreResource,
-	SessionResource,
-	SkillMount,
-} from "@checkfu/domain/Session/SessionResource"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"

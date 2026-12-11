@@ -1,4 +1,4 @@
-import { WorkflowStateWrites } from "@checkfu/domain/Automation/WorkflowCode.external"
+import { WorkflowStateWrites } from "@checkfu/domain/Automation"
 import { withScriptBounds } from "@checkfu/harnesses/pi"
 import {
 	MAX_AUTOMATION_CODE_OUTPUT_BYTES,

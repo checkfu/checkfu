@@ -1,17 +1,15 @@
-import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
-import type { RecordToolCall } from "@checkfu/domain/Session/RecordToolCall.command"
-import { toolCallCommandId } from "@checkfu/domain/Session/RecordToolEvents"
-import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
-import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import {
+	ArchiveSession,
+	Session,
+	toolUseIdFromEvent,
+	PublishMcpToolResultDecision,
+	toolCallCommandId,
 	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
 	MAX_TOOL_RESULT_TEXT_LENGTH,
-} from "@checkfu/domain/Session/SessionTypes"
-import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
-import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
+	ToolConfirmation,
+	toolUseOf,
+} from "@checkfu/domain/Session"
+import type { RecordToolCall, SessionId, ToolEvent } from "@checkfu/domain/Session"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
 import { describe, expect, it } from "@effect/vitest"

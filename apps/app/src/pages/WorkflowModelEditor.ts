@@ -1,4 +1,4 @@
-import { isWorkflowOutputSchema } from "@checkfu/domain/Automation/WorkflowModelSchema"
+import { isWorkflowOutputSchema } from "@checkfu/domain/Automation"
 import {
 	AutomationModelNode,
 	MAX_AUTOMATION_MODEL_LENGTH,

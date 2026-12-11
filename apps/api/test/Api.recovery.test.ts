@@ -1,6 +1,4 @@
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
-import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import { Session, SessionView, MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"

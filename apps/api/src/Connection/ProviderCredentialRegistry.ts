@@ -1,4 +1,4 @@
-import type { Judgment } from "@checkfu/domain/Automation/Judgment.external"
+import type { Judgment } from "@checkfu/domain/Automation"
 import {
 	CredentialDisplayName,
 	CredentialSecret,

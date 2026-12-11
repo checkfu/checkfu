@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import { SESSION_AUTOMATION_MCP_MAX_BODY } from "./SessionAutomationConnector.ts"
 import type { SessionAutomationMcpReply } from "./SessionAutomationConnector.ts"
 import { makeSessionAutomations, SESSION_AUTOMATION_TOOLS } from "./SessionAutomations.ts"

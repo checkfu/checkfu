@@ -38,11 +38,7 @@ import {
 	withRepositoryCredentials,
 } from "./Repositories.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
-import {
-	ARTIFACT_MOUNT_ROOT,
-	FILE_MOUNT_ROOT,
-	SKILL_MOUNT_ROOT,
-} from "@checkfu/domain/Session/SessionResource"
+import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { makeArtifactMount, makeFilesMount } from "./ArtifactMount.ts"
 import { makeSandboxMount, makeSandboxOutputFiles } from "./SandboxMount.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"

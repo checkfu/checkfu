@@ -1,9 +1,9 @@
-import { answerCount } from "@checkfu/domain/Automation/Graph"
 import {
+	answerCount,
 	JUDGMENT_UNAVAILABLE,
 	Judgment,
 	JudgmentRefused,
-} from "@checkfu/domain/Automation/Judgment.external"
+} from "@checkfu/domain/Automation"
 import { cloudflareDecisionModel, NonNegativeInt } from "@checkfu/sdk/Schemas"
 import type { AutomationQuestion, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"

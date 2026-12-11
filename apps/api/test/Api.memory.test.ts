@@ -16,11 +16,8 @@ import {
 	MemoryView,
 	MemoryIndex,
 } from "@checkfu/domain/Memory"
-import {
-	MAX_SESSION_MEMORY_STORES,
-	SessionResourceId,
-} from "@checkfu/domain/Session/SessionResource"
-import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
+import { MAX_SESSION_MEMORY_STORES, SessionResourceId } from "@checkfu/domain/Session"
+import type { MemoryStoreResource } from "@checkfu/domain/Session"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { makeApiHandler } from "../src/Http/Router.ts"

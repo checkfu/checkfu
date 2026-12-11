@@ -14,48 +14,46 @@ import {
 	UpdateAgentDecision,
 } from "@checkfu/domain/Agent"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { SessionErrorEvent } from "@checkfu/domain/Session/AbandonTurn.command"
 import {
+	SessionErrorEvent,
 	ArchiveSession,
 	FenceSessionAdmission,
 	SessionArchived,
 	SessionStatusTerminated,
-} from "@checkfu/domain/Session/ArchiveSession.command"
-import {
+	Session,
+	segmentKey,
+	emptySessionPreview,
+	SessionView,
+	modelEventId,
+	SessionId,
+	encodeToolUseIds,
+	messageContent,
+	SessionStatusRunning,
+	UserMessage,
+	AdmitSession,
+	AdmitSessionWithMessages,
+	AdmitMountedSessionDecision,
+	encodeInitialMessages,
+	SystemMessage,
+	UserInterrupt,
+	SessionTurnCompletion,
+	sessionTurnKey,
+	AdmitSessionWithMessagesDecision,
+	AdmitSessionDecision,
+	UserToolConfirmation,
+	UserCustomToolResult,
 	AgentMessage,
 	AgentThinking,
 	SessionStatusIdle,
 	SpanModelRequestEnd,
-} from "@checkfu/domain/Session/CommitModelReply.command"
-import { SpanModelRequestStart } from "@checkfu/domain/Session/RecordModelRequestStart.command"
-import { RecordInitialMessage } from "@checkfu/domain/Session/RecordInitialMessage.command"
-import {
+	SpanModelRequestStart,
+	RecordInitialMessage,
 	AgentMcpToolResult,
 	AgentMcpToolUse,
 	AgentToolResult,
 	AgentToolUse,
 	AgentCustomToolUse,
-} from "@checkfu/domain/Session/RecordToolCall.command"
-import { SystemMessage } from "@checkfu/domain/Session/SendSystemMessage.command"
-import { encodeInitialMessages } from "@checkfu/domain/Session/InitialMessages"
-import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
-import { AdmitMountedSessionDecision } from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { UserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
-import { UserToolConfirmation } from "@checkfu/domain/Session/ConfirmTool.command"
-import { UserCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
-import { encodeToolUseIds } from "@checkfu/domain/Session/SessionTypes"
-import {
-	messageContent,
-	SessionStatusRunning,
-	UserMessage,
-} from "@checkfu/domain/Session/SendUserMessage.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { modelEventId, SessionId } from "@checkfu/domain/Session/Session.id"
-import {
-	SessionTurnCompletion,
-	sessionTurnKey,
-} from "@checkfu/domain/Session/SessionTurnCompletion.view"
-import { emptySessionPreview, SessionView } from "@checkfu/domain/Session/SessionView.view"
+} from "@checkfu/domain/Session"
 import {
 	MAX_EVENTS_BODY_BYTES,
 	MAX_MESSAGE_TEXT_LENGTH,
@@ -82,11 +80,6 @@ import * as Queue from "effect/Queue"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import {
-	AdmitSession,
-	AdmitSessionWithMessages,
-} from "@checkfu/domain/Session/AdmitSession.command"
-import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { SessionEvent } from "../src/Http/Api.ts"
 import { idempotentId } from "../src/Http/HttpHelpers.ts"
 import {
@@ -108,7 +101,6 @@ import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { conversationName } from "@checkfu/harnesses/session-protocol"
 import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
 import { HarnessLimits } from "../src/HarnessCall.ts"
-import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
 	createIdleSession,

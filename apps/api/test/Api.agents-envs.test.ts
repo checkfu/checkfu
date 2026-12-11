@@ -2,8 +2,23 @@ import { WORKSPACE_PROMPT } from "../src/Workspace/WorkspacePolicy.ts"
 import * as v8 from "node:v8"
 import { Artifact, ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { File, FileBytesKept } from "@checkfu/domain/File"
-import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
+import {
+	OutputsUnsaved,
+	Session,
+	SessionId,
+	Harness,
+	SessionResources,
+	messageContent,
+	AdmitSessionWithMessages,
+	AdmitMountedSession,
+	AdmitMountedSessionDecision,
+	encodeInitialMessages,
+	RecordInitialMessages,
+	RecordInitialMessagesLive,
+	TurnInput,
+	AdmitSessionWithMessagesDecision,
+} from "@checkfu/domain/Session"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation"
 import * as Domain from "@alchemy.run/domain"
 import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/harnesses/providers"
@@ -48,23 +63,6 @@ import {
 } from "@checkfu/domain/Environment"
 import { Environments } from "@checkfu/domain/Environments.model"
 import { CreateMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
-import {
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session/AdmitMountedSession.decision"
-import { AdmitSessionWithMessages } from "@checkfu/domain/Session/AdmitSession.command"
-import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
-import { messageContent } from "@checkfu/domain/Session/SendUserMessage.command"
-import { encodeInitialMessages } from "@checkfu/domain/Session/InitialMessages"
-import {
-	RecordInitialMessages,
-	RecordInitialMessagesLive,
-} from "@checkfu/domain/Session/RecordInitialMessages.policy"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SessionResources } from "@checkfu/domain/Session/SessionResource"
-import { TurnInput } from "@checkfu/domain/Session/TurnInput.view"
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"

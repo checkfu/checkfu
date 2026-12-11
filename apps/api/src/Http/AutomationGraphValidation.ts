@@ -2,17 +2,16 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
-import { criteriaArtifactRead } from "@checkfu/domain/Automation/AgentCriteria"
-import type { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import {
+	criteriaArtifactRead,
 	decodeGraph,
 	encodeGraph,
 	graphProblems,
 	hasWorkflowTemplateReference,
 	isWorkflowResource,
 	isDefaultGraph,
-} from "@checkfu/domain/Automation/Graph"
-import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
+} from "@checkfu/domain/Automation"
+import type { Automation, AutomationGraph } from "@checkfu/domain/Automation"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type { UpdateAutomationBody } from "./Api.ts"

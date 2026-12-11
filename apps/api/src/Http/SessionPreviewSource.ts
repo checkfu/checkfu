@@ -1,6 +1,5 @@
-import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"
+import { segmentKey } from "@checkfu/domain/Session"
+import type { SessionId, SessionViewSnapshot } from "@checkfu/domain/Session"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { PreviewPacket, PreviewRequest } from "@checkfu/harnesses/session-protocol"
 import * as Context from "effect/Context"

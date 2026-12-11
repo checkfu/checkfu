@@ -1,5 +1,5 @@
 import { schemaChild } from "@checkfu/authoring/openapi"
-import { isWorkflowListReference } from "@checkfu/domain/Automation/Graph"
+import { isWorkflowListReference } from "@checkfu/domain/Automation"
 import {
 	AutomationArgumentType,
 	MAX_AUTOMATION_TEMPLATE_LENGTH,

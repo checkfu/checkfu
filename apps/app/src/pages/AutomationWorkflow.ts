@@ -5,7 +5,7 @@ import {
 	workflowFieldPath,
 	workflowInputsBefore,
 	workflowOutputBranches,
-} from "@checkfu/domain/Automation/Graph"
+} from "@checkfu/domain/Automation"
 import { automationWritesFor } from "../resource-writes-api.ts"
 import {
 	AutomationStepPreview,

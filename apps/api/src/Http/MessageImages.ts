@@ -1,7 +1,6 @@
 import type { File } from "@checkfu/domain/File"
 import { FileId } from "@checkfu/domain/File"
-import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
-import type { SessionId } from "@checkfu/domain/Session/Session.id"
+import type { MessageImage, SessionId } from "@checkfu/domain/Session"
 import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"

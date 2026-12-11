@@ -1,4 +1,4 @@
-import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { SessionId } from "@checkfu/domain/Session"
 import { expect, it } from "vitest"
 import { sessionPreviewOrder } from "../src/Http/SessionPreviewSource.ts"
 

@@ -24,9 +24,7 @@ import {
 	UpdateAgentDecision,
 } from "@checkfu/domain/Agent"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
-import { AbandonTurn } from "@checkfu/domain/Session/AbandonTurn.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
-import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
+import { AbandonTurn, Session, SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import { MAX_IDENTIFIER_LENGTH, ProviderCredentialId } from "@checkfu/sdk/Schemas"

@@ -1,5 +1,5 @@
 import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
-import { MAX_TOOL_INPUT_JSON_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import { MAX_TOOL_INPUT_JSON_LENGTH } from "@checkfu/domain/Session"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { CodemodeSandbox } from "@earendil-works/pi-codemode"
 import type { Extension } from "@earendil-works/pi-durable"
