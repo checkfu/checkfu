@@ -272,8 +272,15 @@ it.skipIf(!required && !chrome)(
 )
 
 const fixedQueryFixture = { view: "public", limit: 0, archived: false }
+const fixedHeaderFixture = { "x-api-version": "fixture-v1" }
+const fixedHeaderParameters = Object.entries(fixedHeaderFixture).map(([name, value]) => ({
+	name,
+	in: "header",
+	required: true,
+	schema: { type: "string", const: value },
+}))
 
-const linkedGitHubDocument = (fixed = false) =>
+const linkedGitHubDocument = (fixed = false, fixedHeaders = fixed) =>
 	Response.json({
 		openapi: "3.1.0",
 		info: { title: "Repository issues", version: "1" },
@@ -290,6 +297,7 @@ const linkedGitHubDocument = (fixed = false) =>
 							required: true,
 							schema: { type: "string" },
 						})),
+						...(fixedHeaders ? fixedHeaderParameters : []),
 						...(fixed
 							? Object.entries(fixedQueryFixture).map(([name, value]) => ({
 									name,
@@ -327,6 +335,15 @@ const linkedGitHubSwaggerDocument = (fixed = false) =>
 							required: true,
 							type: "string",
 						})),
+						...(fixed
+							? Object.entries(fixedHeaderFixture).map(([name, value]) => ({
+									name,
+									in: "header",
+									required: true,
+									type: "string",
+									enum: [value],
+								}))
+							: []),
 						...(fixed
 							? Object.entries(fixedQueryFixture).map(([name, value]) => ({
 									name,
@@ -451,6 +468,13 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										await text("Fixed query values")
 										await text("archived = false")
 										expect(
+											await browser.evaluate(
+												'JSON.parse(document.querySelector("#workflow-openapi-add-arguments").value).headers',
+											),
+										).toEqual(fixedHeaderFixture)
+										await text("Fixed header values")
+										await text("x-api-version = fixture-v1")
+										expect(
 											await browser.evaluate<typeof fixedQueryFixture>(
 												'JSON.parse(document.querySelector("#workflow-openapi-add-arguments").value).query',
 											),
@@ -550,6 +574,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 											JSON.stringify({
 												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
 												query: { ...fixedQueryFixture, view },
+												headers: fixedHeaderFixture,
 											})
 										await fill("#workflow-tool_1-arguments", args("private"))
 										await click("Preview selected step")
@@ -594,7 +619,9 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 														? {}
 														: {
 																arguments: {
-																	...(linked ? { query: fixedQueryFixture } : {}),
+																	...(linked
+																		? { query: fixedQueryFixture, headers: fixedHeaderFixture }
+																		: {}),
 																	path: Object.fromEntries(
 																		fields.map((field) => [field, `{{trigger.body.${field}}}`]),
 																	),
@@ -902,14 +929,20 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 		const result = linked ? "Read issues" : "Filed issue"
 		const fetchDocument = vi.fn<typeof fetch>(async (url) => {
 			expect(String(url)).toBe(openApi("github")?.documentUrl)
-			return linkedGitHubDocument()
+			return linkedGitHubDocument(false, linked)
 		})
-		const requests: Array<{ method: string; target: string | null; auth: string | null }> = []
+		const requests: Array<{
+			method: string
+			target: string | null
+			auth: string | null
+			version: string | null
+		}> = []
 		const github = await startGitHubEmulator((request) => {
 			requests.push({
 				method: request.method,
 				target: request.headers.get("x-fixture-provider-url"),
 				auth: request.headers.get("authorization"),
+				version: request.headers.get("x-api-version"),
 			})
 		})
 		const base = "https://api.github.com"
@@ -968,6 +1001,9 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							await choose("workflow-openapi-add-app", "github")
 							await click("Use linked OpenAPI document")
 							await choose("workflow-openapi-add-operation", "issues_list_for_repo")
+							if (linked) {
+								await text("x-api-version = fixture-v1")
+							}
 							await click("Choose Vault credential")
 							await choose("workflow-openapi-add-vault", vault.id)
 							await choose("workflow-openapi-add-credential", account.id)
@@ -1033,7 +1069,9 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 											credential_id: account.id,
 											arguments: {
 												path: { owner: "{{trigger.body.owner}}", repo: "{{trigger.body.repo}}" },
-												...(linked ? {} : { body: { title: "{{trigger.body.summary}}" } }),
+												...(linked
+													? { headers: fixedHeaderFixture }
+													: { body: { title: "{{trigger.body.summary}}" } }),
 											},
 										},
 									},
@@ -1080,6 +1118,64 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 					[undefined, undefined],
 				])
 				expect(JSON.stringify(completed)).not.toContain(github.token)
+				if (linked) {
+					const collision = await client.vaults.credentials.create(vault.id, {
+						display_name: "Header collision account",
+						auth: {
+							type: "static_secret",
+							scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
+							send: { type: "header", name: "X-Api-Version", value: "{token}" },
+							token: Redacted.make("fixture-v1"),
+						},
+					})
+					const collidingWorkflow = await client.automations.create({
+						name: "Conflicting document version",
+						start: "tool_1",
+						nodes: {
+							tool_1: { ...savedTool, credential_id: collision.id },
+							result: { type: "end", result },
+						},
+					})
+					const collidingRun = await client.automations.runWithInput(collidingWorkflow.id, {
+						input,
+					})
+					await expect
+						.poll(() => client.automationRuns.retrieve(collidingRun.id), { timeout: 30_000 })
+						.toMatchObject({
+							status: "failed",
+							steps: [
+								{ node: "tool_1", exit: "error", error: { type: "tool_fixed_header_refused" } },
+							],
+						})
+					expect(requests).toHaveLength(1)
+					const target = savedTool.target
+					assert.ok(target.type === "openapi")
+					const jsonHeaderWorkflow = await client.automations.create({
+						name: "JSON document version",
+						start: "tool_1",
+						nodes: {
+							tool_1: {
+								...savedTool,
+								target: {
+									...target,
+									operation: {
+										...target.operation,
+										parameters: target.operation.parameters.map((parameter) =>
+											parameter.in === "header" ? { ...parameter, style: "json" } : parameter,
+										),
+									},
+								},
+							},
+							result: { type: "end", result },
+						},
+					})
+					const jsonHeaderRun = await client.automations.runWithInput(jsonHeaderWorkflow.id, {
+						input,
+					})
+					await expect
+						.poll(() => client.automationRuns.retrieve(jsonHeaderRun.id), { timeout: 30_000 })
+						.toMatchObject({ status: "succeeded", result })
+				}
 				await client.vaults.credentials.archive(account.id, { vault_id: vault.id })
 				const refused = await client.automations.runWithInput(automation.id, { input })
 				await expect
@@ -1095,7 +1191,18 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 						method: method.toUpperCase(),
 						target: base + github.repositoryPath + "/issues",
 						auth: `Bearer ${github.token}`,
+						version: linked ? "fixture-v1" : null,
 					},
+					...(linked
+						? [
+								{
+									method: "GET",
+									target: base + github.repositoryPath + "/issues",
+									auth: `Bearer ${github.token}`,
+									version: '"fixture-v1"',
+								},
+							]
+						: []),
 				])
 				expect((await github.issues()).map(({ title }) => title)).toEqual([input.summary])
 			} finally {

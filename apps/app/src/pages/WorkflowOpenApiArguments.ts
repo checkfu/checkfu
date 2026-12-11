@@ -1,4 +1,4 @@
-import { schemaChild } from "@checkfu/authoring/openapi"
+import { requiredFixedOpenApiParameters, schemaChild } from "@checkfu/authoring/openapi"
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -23,72 +23,54 @@ const MAX_VISUAL_BODY_FIELDS = 32
 const isGroup = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	value !== null && typeof value === "object" && !Array.isArray(value)
 
-type QueryScalar = string | number | boolean
+type ArgumentScalar = string | number | boolean
+const fixedGroups = ["query", "headers"] as const
 
-const isQueryScalar = (value: unknown): value is QueryScalar =>
-	typeof value === "string" ||
-	typeof value === "boolean" ||
-	(typeof value === "number" && Number.isFinite(value))
-
-const fixedQueryValue = (schema: Schema.Json | undefined): QueryScalar | undefined => {
-	const constant = schemaChild(schema, "const")
-	if (isQueryScalar(constant)) {
-		return constant
-	}
-	const values = schemaChild(schema, "enum")
-	return Array.isArray(values) && values.length === 1 && isQueryScalar(values[0])
-		? values[0]
-		: undefined
-}
-
-const requiredFixedQuery = (
-	operation: typeof OpenApiOperation.Encoded,
-): Readonly<Record<string, QueryScalar>> => {
-	const query = schemaChild(schemaChild(operation.input_schema, "properties"), "query")
-	const properties = schemaChild(query, "properties")
-	return Object.fromEntries(
-		operation.parameters.flatMap(({ in: location, name, required }) => {
-			if (location !== "query" || !required) {
-				return []
-			}
-			const value = fixedQueryValue(schemaChild(properties, name))
-			return value === undefined ? [] : [[name, value] as const]
-		}),
-	)
-}
-
-export const withRequiredFixedOpenApiQuery = (
+export function withRequiredFixedOpenApiArguments(
 	operation: typeof OpenApiOperation.Encoded,
 	args: Schema.JsonObject,
 	previousOperation?: typeof OpenApiOperation.Encoded,
-): Schema.JsonObject => {
-	const query = args["query"]
-	if (query !== undefined && !isGroup(query)) {
-		return args
-	}
-	const previous =
-		previousOperation === undefined ? undefined : requiredFixedQuery(previousOperation)
-	const updates = Object.entries(requiredFixedQuery(operation)).filter(([name, value]) => {
-		if (query === undefined || !Object.hasOwn(query, name)) {
-			return true
+): Schema.JsonObject {
+	let result = args
+	for (const group of fixedGroups) {
+		const members = result[group]
+		if (members !== undefined && !isGroup(members)) {
+			continue
 		}
-		const inherited = schemaChild(previous, name)
-		return query[name] === inherited && inherited !== value
-	})
-	return updates.length === 0
-		? args
-		: Object.fromEntries([
-				...Object.entries(args),
-				["query", Object.fromEntries([...Object.entries(query ?? {}), ...updates])],
+		const previous =
+			previousOperation === undefined
+				? undefined
+				: requiredFixedOpenApiParameters(previousOperation, group)
+		const updates = Object.entries(requiredFixedOpenApiParameters(operation, group)).filter(
+			([name, value]) => {
+				if (members === undefined || !Object.hasOwn(members, name)) {
+					return true
+				}
+				const inherited = schemaChild(previous, name)
+				return members[name] === inherited && inherited !== value
+			},
+		)
+		if (updates.length > 0) {
+			result = Object.fromEntries([
+				...Object.entries(result),
+				[group, Object.fromEntries([...Object.entries(members ?? {}), ...updates])],
 			])
+		}
+	}
+	return result
 }
 
 const operationFields = (
 	operation: typeof OpenApiOperation.Encoded,
-	fixed: Readonly<Record<string, QueryScalar>>,
+	fixed: Readonly<Record<(typeof fixedGroups)[number], Readonly<Record<string, ArgumentScalar>>>>,
 ): ReadonlyArray<ArgumentField> => {
 	const parameters = operation.parameters
-		.filter(({ in: location, name }) => location !== "query" || !Object.hasOwn(fixed, name))
+		.filter(({ in: location, name }) => {
+			if (location === "path") {
+				return true
+			}
+			return !Object.hasOwn(fixed[location === "header" ? "headers" : "query"], name)
+		})
 		.map(({ in: location, name }) => ({
 			group: location === "header" ? "headers" : location,
 			name,
@@ -122,23 +104,30 @@ export function workflowOpenApiArguments<M>(
 		readonly edit: (args: Schema.JsonObject) => M
 	},
 ) {
-	const fixed = requiredFixedQuery(operation)
-	const fixedFields = Object.entries(fixed)
-	const fixedSummary =
-		fixedFields.length === 0
-			? null
-			: h.div
-					.attrs(sx(ui.controlHint))
-					.children(
-						h.p.children("Fixed query values"),
-						h.ul.children(
-							fixedFields.map(([name, value]) =>
-								h.li
-									.key(name)
-									.children(h.code.children(name), " = ", h.code.children(String(value))),
+	const fixed = {
+		query: requiredFixedOpenApiParameters(operation, "query"),
+		headers: requiredFixedOpenApiParameters(operation, "headers"),
+	}
+	const fixedSummaries = fixedGroups.flatMap((group) => {
+		const entries = Object.entries(fixed[group])
+		return entries.length === 0
+			? []
+			: [
+					h.div
+						.attrs(sx(ui.controlHint))
+						.children(
+							h.p.children(group === "query" ? "Fixed query values" : "Fixed header values"),
+							h.ul.children(
+								entries.map(([name, value]) =>
+									h.li
+										.key(name)
+										.children(h.code.children(name), " = ", h.code.children(String(value))),
+								),
 							),
 						),
-					)
+				]
+	})
+	const fixedSummary = fixedSummaries.length === 0 ? null : h.div.children(fixedSummaries)
 	const destinations = operationFields(operation, fixed)
 	if (destinations.length === 0) {
 		return fixedSummary
@@ -157,7 +146,7 @@ export function workflowOpenApiArguments<M>(
 		const types = workflowArgumentTypes(inputSchema)
 		const path = name === undefined ? group : `${group}-${encodeURIComponent(name.toWellFormed())}`
 		const label = name === undefined ? "Request body" : `${name} (${group})`
-		const update = (value: QueryScalar | undefined) =>
+		const update = (value: ArgumentScalar | undefined) =>
 			edit(setArgument(args, group, name === undefined ? value : setArgument(members, name, value)))
 		return workflowArgumentInput(h, {
 			field,

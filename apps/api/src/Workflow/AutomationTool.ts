@@ -1,3 +1,8 @@
+import { requiredFixedOpenApiParameters, schemaChild } from "@checkfu/authoring/openapi"
+import {
+	fixedHeaderRefused,
+	matchesFixedRequestHeaders,
+} from "../Connection/FixedRequestHeaders.ts"
 import { resolveWorkflowToolUrl } from "@checkfu/domain/Automation/Graph"
 import {
 	WorkflowTool,
@@ -41,16 +46,40 @@ const oversizedInput = refusal("tool_input_too_large", "The tool arguments excee
 const toolInputFits = (args: Schema.JsonObject) =>
 	utf8.encode(JSON.stringify(args)).length <= MAX_AUTOMATION_DECISION_INPUT_BYTES
 
-const buildAutomationOpenApiRequest = (
+const invalidOpenApiArguments = refusal(
+	"tool_arguments_invalid",
+	"The arguments do not fit this OpenAPI operation.",
+)
+
+const buildAutomationOpenApiRequest = Effect.fnUntraced(function* (
 	operation: OpenApiOperation,
 	args: Schema.JsonObject,
 	url: string,
-) =>
-	buildRequest(operation, args, url).pipe(
-		Effect.mapError(() =>
-			refusal("tool_arguments_invalid", "The arguments do not fit this OpenAPI operation."),
-		),
+) {
+	const literals = requiredFixedOpenApiParameters(operation, "headers")
+	const declared = operation.parameters.flatMap(({ in: location, required, name, style }) => {
+		const value =
+			location === "header" && required && Object.hasOwn(literals, name)
+				? literals[name]
+				: undefined
+		return value === undefined ? [] : [{ name, value, style }]
+	})
+	const headers = schemaChild(args, "headers")
+	if (declared.some(({ name, value }) => schemaChild(headers, name) !== value)) {
+		return yield* Effect.fail(invalidOpenApiArguments)
+	}
+	const request = yield* buildRequest(operation, args, url).pipe(
+		Effect.mapError(() => invalidOpenApiArguments),
 	)
+	const fixedHeaders = declared.map(
+		({ name, style, value }) =>
+			[name, style === "json" ? JSON.stringify(value) : String(value)] as const,
+	)
+	if (!matchesFixedRequestHeaders(fixedHeaders, request.headers)) {
+		return yield* Effect.fail(invalidOpenApiArguments)
+	}
+	return { request, fixedHeaders }
+})
 
 const decodeHttpPreview = Schema.decodeUnknownEffect(AutomationHttpPreview)
 
@@ -65,7 +94,7 @@ export const previewAutomationOpenApiRequest = ({
 		return Effect.fail(oversizedInput)
 	}
 	return buildAutomationOpenApiRequest(target.operation, args, target.url).pipe(
-		Effect.flatMap(({ method, url, headers, body }) =>
+		Effect.flatMap(({ request: { method, url, headers, body } }) =>
 			decodeHttpPreview({
 				method,
 				url,
@@ -206,7 +235,7 @@ export const checkAutomationMcpTools = Effect.fn(function* (
 })
 
 export const makeAutomationTool = (
-	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">,
+	harness: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall" | "apiCallWithFixedHeaders">,
 	hasCredential: WorkspaceCredentialCheck,
 	legacyOutputLimit = MAX_AUTOMATION_TOOL_OUTPUT_BYTES,
 ) => {
@@ -257,15 +286,34 @@ export const makeAutomationTool = (
 			url,
 		)
 		const response = yield* harnessCall(
-			harness.apiCall(
-				request.vault_id,
-				request.credential_id,
-				built,
-				callId,
-				undefined,
-				outputLimit,
+			Effect.suspend(() =>
+				built.fixedHeaders.length === 0
+					? harness.apiCall(
+							request.vault_id,
+							request.credential_id,
+							built.request,
+							callId,
+							undefined,
+							outputLimit,
+						)
+					: (harness.apiCallWithFixedHeaders?.(
+							request.vault_id,
+							request.credential_id,
+							built.request,
+							built.fixedHeaders,
+							callId,
+							outputLimit,
+						) ?? Effect.fail(networkFailure)),
 			),
 		).pipe(Effect.mapError(() => networkFailure))
+		if (schemaChild(response, "_tag") === fixedHeaderRefused._tag) {
+			return yield* Effect.fail(
+				refusal(
+					"tool_fixed_header_refused",
+					"The required OpenAPI headers cannot be sent with this credential.",
+				),
+			)
+		}
 		const answer = Option.getOrUndefined(decodeOpenApi(response))
 		if (answer?.ok !== true) {
 			return yield* Effect.fail(answer?.too_large === true ? oversized(outputLimit) : failed)

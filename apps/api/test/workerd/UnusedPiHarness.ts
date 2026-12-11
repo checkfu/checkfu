@@ -53,6 +53,7 @@ export const unusedPiHarnessRoutes = {
 	mcpCall: unavailable,
 	mcpCancel: unavailable,
 	apiCall: unavailable,
+	apiCallWithFixedHeaders: unavailable,
 	downloadChannelFile: unavailable,
 	catalogPoll: unavailable,
 	watchPreviews: () => Stream.die(unexpectedCall()),

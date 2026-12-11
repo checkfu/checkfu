@@ -1,3 +1,4 @@
+import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
 import { readBoundedBodyResult } from "@checkfu/sdk/Security"
 import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -397,6 +398,18 @@ const makeConnection = connectionInit.pipe(
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) =>
 						api()(credentialId, request, signal, expectedAuthorization, responseLimit),
+					),
+				),
+			apiCallWithFixedHeaders: (
+				credentialId: string,
+				request: ApiRequest,
+				fixedHeaders: FixedRequestHeaders,
+				callId: string,
+				responseLimit?: number,
+			): Effect.Effect<Schema.Json> =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) =>
+						api()(credentialId, request, signal, undefined, responseLimit, fixedHeaders),
 					),
 				),
 			catalogPoll: (

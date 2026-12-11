@@ -42,6 +42,8 @@ export default SessionHostWorker.make(
 				toolAuthorization: (vault, ...args) =>
 					Effect.orDie(connection(vault).toolAuthorization(...args)),
 				apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
+				apiCallWithFixedHeaders: (vault, ...args) =>
+					Effect.orDie(connection(vault).apiCallWithFixedHeaders(...args)),
 				getProviderCredential: (...args) =>
 					Effect.orDie(credentials().getProviderCredential(...args)),
 				createProviderCredential: (...args) =>

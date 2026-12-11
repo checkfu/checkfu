@@ -30,6 +30,35 @@ export const inputMember = (
 	return isJsonObject(own) ? own : {}
 }
 
+type ParameterScalar = string | number | boolean
+const isParameterScalar = (value: unknown): value is ParameterScalar =>
+	typeof value === "string" ||
+	typeof value === "boolean" ||
+	(typeof value === "number" && Number.isFinite(value))
+
+export const requiredFixedOpenApiParameters = (
+	operation: typeof OpenApiOperation.Encoded,
+	group: "query" | "headers",
+): Readonly<Record<string, ParameterScalar>> => {
+	const location = group === "headers" ? "header" : "query"
+	return Object.fromEntries(
+		operation.parameters.flatMap(({ in: source, name, required }) => {
+			if (source !== location || !required) {
+				return []
+			}
+			const schema = inputMember(operation.input_schema, group, name)
+			const constant = schema["const"]
+			if (isParameterScalar(constant)) {
+				return [[name, constant] as const]
+			}
+			const values = schema["enum"]
+			return Array.isArray(values) && values.length === 1 && isParameterScalar(values[0])
+				? [[name, values[0]] as const]
+				: []
+		}),
+	)
+}
+
 const parameterSchema = (
 	parameter: OpenApiParameter,
 	declared: Schema.JsonObject,
