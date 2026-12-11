@@ -531,6 +531,7 @@ it.live(
 				otherModels,
 				captureInternals,
 				stores,
+				harnessStub,
 				ingressLayer,
 				Digest.layerWebCrypto,
 				RuntimeContext.phantom,
