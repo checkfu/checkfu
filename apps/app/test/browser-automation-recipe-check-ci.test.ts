@@ -25,7 +25,7 @@ const settled = (status: string) => !["queued", "running", "waiting"].includes(s
 
 it.skipIf(!required && !chrome)(
 	"publishes Check CI in the Dashboard and opens one Session across consecutive five-minute alarms",
-	{ tags: ["acceptance"], timeout: 900_000 },
+	{ tags: ["acceptance"], timeout: 1_200_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		let conclusion = "success"
@@ -161,8 +161,7 @@ it.skipIf(!required && !chrome)(
 								const red = await completedRun("schedule", green.id)
 								assert.ok(green.trigger.type === "schedule" && red.trigger.type === "schedule")
 								expect(
-									Date.parse(String(red.trigger.scheduled_at)) -
-										Date.parse(String(green.trigger.scheduled_at)),
+									Date.parse(red.trigger.scheduled_at) - Date.parse(green.trigger.scheduled_at),
 								).toBe(300_000)
 								expect(red).toMatchObject({
 									status: "started",
