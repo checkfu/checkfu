@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
@@ -508,6 +509,6 @@ it.effect(
 				subscribeCalls.filter((call) => call.subscription_id === "inb_reconcilable").length,
 			).toBeGreaterThan(1)
 			expect((yield* subscriptions.get("inb_uncertain_only")).status).toBe("uncertain")
-		}).pipe(Effect.provide([models, ingressLayer]))
+		}).pipe(Effect.provide([models, ingressLayer, RuntimeContext.phantom]))
 	},
 )

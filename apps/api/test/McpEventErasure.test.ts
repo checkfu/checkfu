@@ -1,5 +1,6 @@
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ApiKeys, ApiKeysHandlersLive } from "@checkfu/domain/ApiKeys.model"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
@@ -401,7 +402,7 @@ it.live(
 					agent_id: null,
 					order: "asc",
 				},
-				{ take: 10 },
+				{ after: undefined, take: 10 },
 			)
 			expect(firingIdsA.entries).toHaveLength(1)
 			const firingIdA = firingIdsA.entries[0]?.id ?? ""
@@ -531,6 +532,7 @@ it.live(
 				stores,
 				ingressLayer,
 				Digest.layerWebCrypto,
+				RuntimeContext.phantom,
 			]),
 		)
 	},

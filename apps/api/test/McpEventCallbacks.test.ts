@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
@@ -270,6 +271,7 @@ it.effect(
 					CallbackAutomationModel.layer(Layer.empty),
 				).pipe(Layer.provide(storage.layer)),
 				Digest.layerWebCrypto,
+				RuntimeContext.phantom,
 			]),
 		)
 	},
@@ -414,6 +416,7 @@ it.effect(
 					CallbackAutomationModel.layer(Layer.empty),
 				).pipe(Layer.provide(storage.layer)),
 				Digest.layerWebCrypto,
+				RuntimeContext.phantom,
 			]),
 		)
 	},

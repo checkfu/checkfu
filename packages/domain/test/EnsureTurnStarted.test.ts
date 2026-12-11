@@ -41,6 +41,7 @@ import { ExecuteAutomationRunLive } from "../src/Automation/ExecuteAutomationRun
 import { SignalAutomationRunWaitLive } from "../src/Automation/SignalAutomationRunWait.policy.ts"
 import { SignalAutomationAgentLive } from "../src/Automation/SignalAutomationAgent.policy.ts"
 import { SignalAutomationParentLive } from "../src/Automation/SignalAutomationParent.policy.ts"
+import { McpEventFiringListingLive } from "../src/Automation/McpEventFiringListing.projection.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { ListingLive } from "../src/Listing/Listing.projection.ts"
@@ -227,6 +228,7 @@ const handlersOf =
 			ReleaseFileBytesLive,
 			PublishWebhookEventsLive,
 			ListingLive,
+			McpEventFiringListingLive,
 			ListResourcesLive,
 		)
 
