@@ -5,6 +5,13 @@ description: "Choose an Agent's model and set up the providers your deployment c
 
 Each Agent names one model. To configure a compatible model, go to **Vaults** in the dashboard and add a model provider credential. Give each key a name, then choose it in **Model credential** when editing the Agent. You can save several keys for the same provider and select a different key on each Agent. The DeepSeek harness accepts a saved DeepSeek key for its direct models or an OpenRouter key for its supported routed model.
 
+When a deployment has no environment key for a model's provider and the workspace has exactly one active saved credential for that provider, creating an Agent (or switching its model to that provider) without `model.provider_credential_id` pins that saved credential automatically. If the workspace has multiple saved credentials for the provider, pass `model.provider_credential_id` to pick one (or `null` to use deployment defaults):
+
+```sh
+checkfu agents create --name Coder --harness claude-code \
+  --model '{"id":"claude-sonnet-5-5","provider_credential_id":"pcrd_..."}'
+```
+
 You can also manage keys with `checkfu provider-credentials` or `/v1/provider_credentials`: create one with a provider, a name and the key (read from stdin by the CLI), then pass the returned `id` as `model.provider_credential_id`. Updates can rename a credential, patch its metadata or replace its key.
 
 Changing the selection creates a new Agent version. Sessions use the choice saved on their Agent version. The key is write-only, and Checkfu sends it only to that provider's inference endpoint. Revocation blocks further requests from every Agent version using the key. Servers can also supply default model credentials through environment variables.
