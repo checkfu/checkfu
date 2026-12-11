@@ -1,4 +1,4 @@
-import type { FileId } from "@checkfu/domain/File/File.id"
+import type { FileId } from "@checkfu/domain/File"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"

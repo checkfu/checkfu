@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { AUTH_HEADERS, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"

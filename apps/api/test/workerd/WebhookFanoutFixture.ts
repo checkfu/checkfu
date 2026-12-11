@@ -1,9 +1,12 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { InMemory } from "@alchemy.run/domain/InMemory"
 import { ListingStore } from "@checkfu/domain/Listing"
-import { CreateWebhookEndpoint } from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import {
+	CreateWebhookEndpoint,
+	WebhookEndpoint,
+	WebhookSubscriptionHistory,
+} from "@checkfu/domain/Webhook"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { WebhookId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -26,7 +29,6 @@ import {
 	WebhookDeliveryStoreError,
 } from "../../src/Webhooks/WebhookDeliveryStore.ts"
 import type { WebhookDeliveryRecord } from "../../src/Webhooks/WebhookDeliveryStore.ts"
-import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import {
 	WEBHOOK_FANOUT_LISTING_FILTER,
 	WEBHOOK_FANOUT_PAGE_SIZE,

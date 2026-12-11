@@ -4,7 +4,7 @@ import {
 	FILE_MOUNT_ROOT,
 	SKILL_MOUNT_ROOT,
 } from "@checkfu/domain/Session/SessionResource"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import * as Effect from "effect/Effect"
 import { SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"

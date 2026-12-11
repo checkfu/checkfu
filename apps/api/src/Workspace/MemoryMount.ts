@@ -4,7 +4,7 @@ import type {
 	PassthroughStat,
 	WorkspaceErrorCode,
 } from "@cloudflare/computer"
-import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory"
 import * as Schema from "effect/Schema"
 import { callSignal } from "./CallSignal.ts"
 import type {

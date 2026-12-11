@@ -1,5 +1,4 @@
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import {
 	FILE_MOUNT_ROOT,
 	artifactsOf,

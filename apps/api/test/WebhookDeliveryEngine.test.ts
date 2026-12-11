@@ -1,5 +1,5 @@
-import type { WebhookEndpointState } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook/WebhookTypes"
+import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
+import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
 import { verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"

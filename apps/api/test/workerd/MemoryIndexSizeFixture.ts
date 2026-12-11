@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
+import { MemoryStoreId } from "@checkfu/domain/Memory"
 import { Memories } from "@checkfu/domain/Memories.model"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"

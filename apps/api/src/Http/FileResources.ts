@@ -1,5 +1,4 @@
-import type { FileState } from "@checkfu/domain/File/File.aggregate"
-import type { FileId } from "@checkfu/domain/File/File.id"
+import type { FileState, FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import * as DateTime from "effect/DateTime"
 

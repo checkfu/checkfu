@@ -1,5 +1,4 @@
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"

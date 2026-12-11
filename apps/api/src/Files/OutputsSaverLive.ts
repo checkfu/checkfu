@@ -1,5 +1,4 @@
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import {
 	MAX_OUTPUT_FILES,
 	MAX_OUTPUT_REASON_LENGTH,

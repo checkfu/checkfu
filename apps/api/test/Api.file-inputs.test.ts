@@ -1,4 +1,4 @@
-import { File } from "@checkfu/domain/File/File.aggregate"
+import { File } from "@checkfu/domain/File"
 import { MAX_SESSION_FILES } from "@checkfu/domain/Session/SessionResource"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"

@@ -3,7 +3,7 @@ import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { FileId } from "@checkfu/domain/File"
 import {
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,

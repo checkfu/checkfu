@@ -1,5 +1,5 @@
-import type { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import type { File } from "@checkfu/domain/File"
+import { FileId } from "@checkfu/domain/File"
 import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
