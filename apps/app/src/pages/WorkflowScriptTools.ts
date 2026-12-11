@@ -121,9 +121,12 @@ export const WorkflowScriptTools = Html.component({
 		Change: ($, { draft }) => {
 			const previous = $.model
 			if (
-				previous?.kind === "openapi" &&
-				draft.kind === "openapi" &&
-				!sameOpenApiTarget(previous.openapi.target, draft.openapi.target)
+				previous !== null &&
+				previous.kind === draft.kind &&
+				(draft.kind === "openapi"
+					? !sameOpenApiTarget(previous.openapi.target, draft.openapi.target)
+					: previous.mcp.url.trim() !== draft.mcp.url.trim() ||
+						previous.mcp.name.trim() !== draft.mcp.name.trim())
 			) {
 				const { retry: _retry, ...other } = draft
 				return { ...other, idempotent: false }

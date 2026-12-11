@@ -501,6 +501,50 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 											`performance.getEntriesByName(new URL('/connections/tools', location.origin).href).length`,
 										),
 									).toBe(0)
+									if (!named) {
+										await click("Edit workflow")
+										await choose("workflow-echo-repeatable", "yes")
+										await choose("workflow-echo-attempts", "3")
+										await fill("#workflow-echo-name", " echo ")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-echo-attempts")?.value',
+											),
+										).toBe("3")
+										await fill("#workflow-echo-name", "create_order")
+										expect(
+											await browser.evaluate(`({
+												credential: document.querySelector("#workflow-echo-credential")?.value,
+												repeatable: document.querySelector("#workflow-echo-repeatable")?.value,
+												attempts: document.querySelector("#workflow-echo-attempts") !== null,
+											})`),
+										).toEqual({ credential: credential.id, repeatable: "no", attempts: false })
+										await choose("workflow-echo-repeatable", "yes")
+										await fill("#workflow-echo-url", "https://other.example.com/mcp")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-echo-credential")?.value',
+											),
+										).toBe("")
+										await choose("workflow-echo-credential", wrong.id)
+										await fill("#workflow-echo-name", "create_order")
+										await click("Save workflow")
+										await expect
+											.poll(
+												async () => (await client.automations.retrieve(automation.id)).nodes?.echo,
+											)
+											.toMatchObject({
+												target: {
+													type: "mcp",
+													url: "https://other.example.com/mcp",
+													name: "create_order",
+												},
+												credential_id: wrong.id,
+											})
+										const saved = (await client.automations.retrieve(automation.id)).nodes?.echo
+										expect(saved).not.toHaveProperty("idempotent")
+										expect(saved).not.toHaveProperty("retry")
+									}
 									if (named) {
 										await click("Edit workflow")
 										await click("List tools")
@@ -532,6 +576,33 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 										await click("List tools")
 										await text("Find an order")
 										expect(lists).toEqual([expected, expected])
+										await choose("workflow-script-script-tool-repeatable", "yes")
+										await choose("workflow-script-script-tool-attempts", "3")
+										await click("Use find_order")
+										expect(
+											await browser.evaluate<string>(
+												'document.querySelector("#workflow-script-script-tool-repeatable")?.value',
+											),
+										).toBe("no")
+										await click("Save script tool")
+										await click("Save workflow")
+										await expect
+											.poll(
+												async () =>
+													(await client.automations.retrieve(automation.id)).nodes?.script,
+											)
+											.toMatchObject({
+												type: "code",
+												tools: {
+													lookup: { target: { type: "mcp", url: server, name: "find_order" } },
+												},
+											})
+										const saved = (await client.automations.retrieve(automation.id)).nodes?.script
+										assert.ok(saved?.type === "code")
+										expect(saved.tools?.lookup?.idempotent).toBeUndefined()
+										expect(saved.tools?.lookup?.retry).toBeUndefined()
+										await click("Edit workflow")
+										await click("Edit lookup")
 										await fill("#workflow-script-script-tool-url", "connection:missing")
 										await text("Choose an existing named connection.")
 										expect(lists).toHaveLength(2)
