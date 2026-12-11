@@ -50,6 +50,7 @@ const SEALED_MODELS = [
 	"ApiKeys",
 	"Audit",
 	"Budgets",
+	"Bytes",
 	"Erasure",
 	"Outputs",
 	"SiteAccess",

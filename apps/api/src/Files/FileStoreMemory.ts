@@ -1,5 +1,5 @@
-import { initialOwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
-import type { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
+import { initialOwnerMarks } from "@checkfu/domain/Bytes"
+import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
