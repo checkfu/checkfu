@@ -137,6 +137,63 @@ it("imports catalog action projections without contacting their vendors", async 
 	expect(send).not.toHaveBeenCalled()
 })
 
+it("preserves exact wire shape for catalog bodyless write and JSON write projections", async () => {
+	const project = async (id: string, action: string) => {
+		const document = actionDocument(id, {}, { action })
+		if (document === null) {
+			throw new Error(`Missing catalog action document for ${id}.${action}.`)
+		}
+		const compiled = await Effect.runPromise(importOpenApi(document))
+		const operation = compiled.operations.find((item) => item.name === action)
+		if (operation === undefined || compiled.base_url === undefined) {
+			throw new Error(`Missing compiled operation or base URL for ${id}.${action}.`)
+		}
+		return { baseUrl: compiled.base_url, operation }
+	}
+
+	const accept = [
+		"accept",
+		"application/json, text/*;q=0.9, application/*;q=0.8, application/octet-stream;q=0",
+	]
+	const ashby = await project("ashby", "api_key_info")
+	const ashbyWire = await Effect.runPromise(
+		buildRequest(ashby.operation, { headers: { "Ashby-Version": "2026-01-01" } }, ashby.baseUrl),
+	)
+	expect(ashbyWire).toEqual({
+		method: "POST",
+		url: "https://api.ashbyhq.com/apiKey.info",
+		headers: [["ashby-version", "2026-01-01"], accept],
+	})
+
+	const postmark = await project("postmark", "delete_webhook")
+	const postmarkWire = await Effect.runPromise(
+		buildRequest(postmark.operation, { path: { Id: "42" } }, postmark.baseUrl),
+	)
+	expect(postmarkWire).toEqual({
+		method: "DELETE",
+		url: "https://api.postmarkapp.com/webhooks/42",
+		headers: [accept],
+	})
+
+	const github = await project("github", "create_issue")
+	const githubWire = await Effect.runPromise(
+		buildRequest(
+			github.operation,
+			{
+				path: { owner: "checkfu-fixture", repo: "event-routing" },
+				body: { title: "Catalog write", body: "Once" },
+			},
+			github.baseUrl,
+		),
+	)
+	expect(githubWire).toEqual({
+		method: "POST",
+		url: "https://api.github.com/repos/checkfu-fixture/event-routing/issues",
+		headers: [["content-type", "application/json"], accept],
+		body: JSON.stringify({ title: "Catalog write", body: "Once" }),
+	})
+})
+
 const fromUrl = (document_url = "https://billing.example.com/openapi.json", name = "billing") =>
 	({ type: "openapi_toolset", name, document_url }) satisfies AgentToolInput
 
