@@ -63,8 +63,24 @@ describe("MCP tool projection", () => {
 		expect(tools.some((tool) => tool.path.endsWith("/events/stream"))).toBe(false)
 		expect(tools.some((tool) => tool.path === "/health")).toBe(false)
 		expect(tools.filter((tool) => tool.path.startsWith("/v1/inbound_bindings"))).toMatchObject([
+			{
+				name: "inbound_bindings_createMcpEventSubscription",
+				method: "POST",
+				readOnly: false,
+				destructive: false,
+			},
+			{ name: "inbound_bindings_discoverMcpEvents", method: "POST", readOnly: true },
 			{ name: "inbound_bindings_getBinding", method: "GET", readOnly: true },
+			{ name: "inbound_bindings_getMcpEventSubscription", method: "GET", readOnly: true },
 			{ name: "inbound_bindings_listBindings", method: "GET", readOnly: true },
+			{ name: "inbound_bindings_listMcpEventProfiles", method: "GET", readOnly: true },
+			{ name: "inbound_bindings_listMcpEventSubscriptions", method: "GET", readOnly: true },
+			{
+				name: "inbound_bindings_revokeMcpEventSubscription",
+				method: "DELETE",
+				readOnly: false,
+				destructive: true,
+			},
 		])
 
 		expect(byName.get("agents_createAgent")).toMatchObject({
@@ -126,6 +142,7 @@ describe("MCP tool projection", () => {
 			"environments_deleteEnvironment",
 			"environments_deleteRunnerKey",
 			"files_deleteFile",
+			"inbound_bindings_revokeMcpEventSubscription",
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",
 			"providerCredentials_deleteProviderCredential",
@@ -144,7 +161,11 @@ describe("MCP tool projection", () => {
 		])
 		expect(
 			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
-		).toEqual(["automations_testAutomation", "automations_testTools"])
+		).toEqual([
+			"automations_testAutomation",
+			"automations_testTools",
+			"inbound_bindings_discoverMcpEvents",
+		])
 
 		expect(
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),
@@ -158,6 +179,7 @@ describe("MCP tool projection", () => {
 			"automations_restoreDraft",
 			"automations_saveDraft",
 			"environments_createEnvironment",
+			"inbound_bindings_createMcpEventSubscription",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
 			"sessions_addResource",

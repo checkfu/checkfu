@@ -452,7 +452,7 @@
 			},
 			"Automation.OnlyRunAndFireStartRuns": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationBranch\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.runs === before.runs ||\n\t\t\t[\n\t\t\t\t\"RunAutomation\",\n\t\t\t\t\"FireAuthorizedMcpEvent\",\n\t\t\t\t\"ReplayAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationRun\",\n\t\t\t\t\"RecoverFailedAutomationBranch\",\n\t\t\t\t\"FireAutomation\",\n\t\t\t\t\"FirePlatformAutomation\",\n\t\t\t\t\"SettleAutomationPoll\",\n\t\t\t\t\"StartWorkflowChild\",\n\t\t\t\t\"StartParallelWorkflowChild\",\n\t\t\t].some((tag) => tag === command._tag)"
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",

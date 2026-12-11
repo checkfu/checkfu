@@ -363,7 +363,7 @@ describe("independent MCP SDK interoperability", () => {
 					const recipes = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].map(
 						([, yaml]) => yaml ?? "",
 					)
-					expect(recipes).toHaveLength(8)
+					expect(recipes).toHaveLength(9)
 					const sdk = new Checkfu({
 						baseURL: "https://api.test",
 						apiKey: TEST_API_KEY,
