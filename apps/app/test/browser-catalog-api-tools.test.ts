@@ -17,7 +17,7 @@ import {
 } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
-import { enterDashboardKey, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -421,6 +421,27 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 									await choose("workflow-step-kind", "openapi")
 									await choose("workflow-step-position", "entry")
 									await click("Browse apps")
+									if (configured) {
+										await fill("#workflow-openapi-add-app-search", "no-catalog-app-should-match")
+										await text("No apps match your search.")
+									}
+									const search = configured
+										? "GET   COLLECTION"
+										: source === "linked"
+											? operation
+											: service
+									const unrelated = configured ? "github" : "typesense"
+									await fill("#workflow-openapi-add-app-search", search)
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+												const options = document.getElementById("workflow-openapi-add-app")?.options;
+												if (!options) return false;
+												const ids = Array.from(options, ({ value }) => value);
+												return ids.includes(${JSON.stringify(service)}) && !ids.includes(${JSON.stringify(unrelated)});
+											})()`),
+										"the apps matching the catalog search",
+									)
 									await choose("workflow-openapi-add-app", service)
 									expect(fetchDocument).not.toHaveBeenCalled()
 									if (linked) {
@@ -443,6 +464,16 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										if (configured) {
 											await fill("#workflow-openapi-add-setting-host", "cluster.a1.typesense.net")
 											await fill("#workflow-openapi-add-setting-collection", "products")
+											await fill("#workflow-openapi-add-app-search", "Stripe")
+											await until(
+												() =>
+													browser.evaluate<boolean>(`(() => {
+														const app = document.getElementById("workflow-openapi-add-app");
+														return app?.value === "typesense" &&
+															Array.from(app.options).some(({ value }) => value === "stripe");
+													})()`),
+												"the selected app and the updated search results",
+											)
 										}
 										await click("Use catalog action")
 									}
@@ -598,8 +629,8 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 			const worker = await startAlchemyDev(github.baseUrl, github.baseUrl, undefined, {
 				waitForApply: true,
 				fixture: {
-					config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
-					stack: "CatalogPollingFixture",
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
 					worker: "ApiWorker",
 				},
 				oauthProviderUrl: github.baseUrl,
@@ -645,6 +676,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							await choose("workflow-step-kind", "openapi")
 							await choose("workflow-step-position", "entry")
 							await click("Browse apps")
+							await fill("#workflow-openapi-add-app-search", operation)
 							await choose("workflow-openapi-add-app", "github")
 							if (linked) {
 								await click("Use linked OpenAPI document")

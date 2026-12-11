@@ -12,6 +12,8 @@ import { OpenApiSourceFields, PreviewOpenApi } from "../effect-ui/OpenApiPreview
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { catalogApiPreset } from "./CatalogApiPreset.ts"
 
+const searchable = (text: string) => text.toLowerCase().replaceAll(/[_-]+/gu, " ")
+
 const apps = catalogByKind.connector.flatMap(({ id, name, apiTools, configuredApiActions }) => {
 	if (apiTools !== true && configuredApiActions === undefined) {
 		return []
@@ -26,11 +28,21 @@ const apps = catalogByKind.connector.flatMap(({ id, name, apiTools, configuredAp
 			: [{ name, description, source, settings }]
 	})
 	const linked = catalogApiPreset(id, { source: "linked" })
-	return available.length === 0 && linked === undefined ? [] : [{ id, name, available, linked }]
+	if (available.length === 0 && linked === undefined) {
+		return []
+	}
+	const app = `${id} ${name}`
+	const searchTexts = [
+		app,
+		...available.map(({ name, description }) => `${app} ${name} ${description}`),
+		...(linked?.operationIds.split(",") ?? []).map((operation) => `${app} ${operation}`),
+	].map(searchable)
+	return [{ id, name, available, linked, searchTexts }]
 })
 
 const Selection = { toolset: Schema.toEncoded(OpenApiToolset) }
 const Message = UiSchema.TaggedEnum({
+	Search: { query: Schema.String },
 	App: { app: Schema.String },
 	Action: { action: Schema.String },
 	Setting: { id: Schema.String, value: Schema.String },
@@ -71,6 +83,7 @@ export const CatalogActionPicker = Html.component({
 		service: Schema.optional(Schema.String),
 	}),
 	model: Schema.Struct({
+		search: Schema.String,
 		app: Schema.String,
 		action: Schema.String,
 		settings: Schema.Record(Schema.String, Schema.String),
@@ -91,8 +104,9 @@ export const CatalogActionPicker = Html.component({
 	},
 })
 	.make({
-		init: () => ({ app: "", action: "", settings: {}, attempt: 0 }),
+		init: () => ({ search: "", app: "", action: "", settings: {}, attempt: 0 }),
 		update: {
+			Search: ($, { query }) => $.evolve({ search: query }),
 			App: ($, { app }) => $.evolve({ app, action: "", settings: {} }),
 			Action: ($, { action }) =>
 				$.evolve({
@@ -109,7 +123,7 @@ export const CatalogActionPicker = Html.component({
 			Use: ($, { toolset }) => $.emit(Events.Selected({ toolset })),
 			UseLinked: ($, { fields }) => $.emit(Events.Linked({ fields })),
 		},
-		view: (h, { app: selected, action, settings }) => {
+		view: (h, { search, app: selected, action, settings }) => {
 			const { field, busy, service } = h.props
 			const app = service ?? selected
 			const selectedApp = appOf(app)
@@ -120,6 +134,17 @@ export const CatalogActionPicker = Html.component({
 			if (service !== undefined && choices.length === 0) {
 				return h.span.attr("hidden", "").children()
 			}
+			const terms = searchable(search).trim().split(/\s+/u)
+			const matching =
+				service === undefined
+					? apps.filter(({ searchTexts }) =>
+							searchTexts.some((text) => terms.every((term) => text.includes(term))),
+						)
+					: []
+			const appOptions =
+				selectedApp === undefined || matching.includes(selectedApp)
+					? matching
+					: [selectedApp, ...matching]
 			const selection = actionOf(app, action)
 			const source = previewSource(app, action, settings)
 			const preview = h.queries.preview
@@ -138,6 +163,18 @@ export const CatalogActionPicker = Html.component({
 			return h.div.attrs(sx(styles.stack)).children(
 				service !== undefined
 					? null
+					: Field(h, { id: `${field}-app-search`, label: "Search apps and actions" }, (attrs) => [
+							Input(h)
+								.attrs({ ...attrs, type: "search" })
+								.value(search)
+								.disabled(busy)
+								.on("input", ({ value }) => Message.Search({ query: value })),
+						]),
+				service === undefined && matching.length === 0
+					? h.p.attr("role", "status").children("No apps match your search.")
+					: null,
+				service !== undefined
+					? null
 					: Field(h, { id: `${field}-app`, label: "App" }, (attrs) => [
 							Select(h)
 								.attrs(attrs)
@@ -146,7 +183,9 @@ export const CatalogActionPicker = Html.component({
 								.on("change", ({ value }) => Message.App({ app: value }))
 								.children(
 									h.option.attr("value", "").attr("disabled", "").children("Choose an app"),
-									...apps.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
+									...appOptions.map(({ id, name }) =>
+										h.option.key(id).attr("value", id).children(name),
+									),
 								),
 						]),
 				choices.length === 0
