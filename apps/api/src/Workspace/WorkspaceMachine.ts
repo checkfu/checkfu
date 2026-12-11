@@ -19,6 +19,7 @@ import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./SavedDisk.ts"
 import type { Archive, SavedDisk } from "./SavedDisk.ts"
+import { DEFAULT_GIT_IDENTITY } from "./WorkspacePolicy.ts"
 import { COMMAND_OUTPUT_BYTES, COMMAND_OUTPUT_LINES } from "./WorkspaceTools.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
@@ -291,13 +292,6 @@ const SAVE_FAILED_NOTICE =
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const KILLED_EXIT_CODE = 137
-
-const IDENTITY = {
-	GIT_AUTHOR_NAME: "Checkfu",
-	GIT_AUTHOR_EMAIL: "agent@checkfu.com",
-	GIT_COMMITTER_NAME: "Checkfu",
-	GIT_COMMITTER_EMAIL: "agent@checkfu.com",
-}
 
 const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength
 
@@ -685,7 +679,13 @@ export const makeWorkspaceMachine = (options: {
 		busy: (): boolean => active > 0,
 		command: async (
 			argv: ReadonlyArray<string>,
-			settings: { readonly cwd: string; readonly seconds: number; readonly internal?: true },
+			settings: {
+				readonly cwd: string
+				readonly seconds: number
+				readonly internal?: true
+				readonly env?: Readonly<Record<string, string>>
+				readonly stdin?: string
+			},
 			signal: AbortSignal | undefined,
 		): Promise<WorkspaceToolResult> => {
 			const interrupted = (): boolean => signal?.aborted === true
@@ -710,7 +710,10 @@ export const makeWorkspaceMachine = (options: {
 							bytes: COMMAND_OUTPUT_BYTES,
 							lines: COMMAND_OUTPUT_LINES,
 							env:
-								settings.internal === true ? IDENTITY : { ...options.environment?.(), ...IDENTITY },
+								settings.internal === true
+									? { ...DEFAULT_GIT_IDENTITY, ...settings.env }
+									: { ...options.environment?.(), ...DEFAULT_GIT_IDENTITY, ...settings.env },
+							...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
 						},
 						signal,
 					),

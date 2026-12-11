@@ -92,7 +92,7 @@ export const SessionAgentSettings = Html.component({
 										.children("Load more models"),
 					],
 				),
-				harness === "pi"
+				isAgentHarness(harness)
 					? Field(h, { id: "session-override-effort", label: "Reasoning effort" }, (attrs) => [
 							Select(h)
 								.attrs(attrs)

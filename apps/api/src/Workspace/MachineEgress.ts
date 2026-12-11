@@ -6,7 +6,7 @@ import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
 export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
 
-const notAllowed = (host: string) =>
+export const notAllowed = (host: string) =>
 	`The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`
 
 export {

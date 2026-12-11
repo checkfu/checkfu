@@ -23,6 +23,7 @@ import {
 } from "./G2Bootstrap.ts"
 import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
 import { SESSION_OUTPUTS_PATH } from "./SessionOutputs.ts"
+import { DEFAULT_GIT_IDENTITY } from "./WorkspacePolicy.ts"
 import { materializeSandboxMounts, syncMemoryMountsBack } from "./MountMaterializer.ts"
 import type {
 	MaterializedFile,
@@ -310,13 +311,6 @@ const ABORT_BRIDGE_SCRIPT = [
 	"})();",
 ].join("\n")
 
-const DEFAULT_GIT_IDENTITY = {
-	GIT_AUTHOR_NAME: "Checkfu",
-	GIT_AUTHOR_EMAIL: "agent@checkfu.com",
-	GIT_COMMITTER_NAME: "Checkfu",
-	GIT_COMMITTER_EMAIL: "agent@checkfu.com",
-} as const
-
 const runStepInsideSandbox = (
 	sandbox: Sandbox,
 	step: NativeStepRequest,
@@ -484,6 +478,7 @@ export const executeColocatedNativeStep = (options: {
 	readonly requestDir?: string
 	readonly stateDir?: string
 	readonly env?: Readonly<Record<string, string>>
+	readonly onSnapshot?: (snapshot: SandboxMountSnapshot) => void
 	readonly runInSandbox?: (
 		sandbox: Sandbox,
 		step: NativeStepRequest,
@@ -499,7 +494,11 @@ export const executeColocatedNativeStep = (options: {
 			options.memory,
 			enforcedStep.harness,
 		)
-		const mounts = yield* materializeSandboxMounts(options.sandbox, mountPlan)
+		const mounts = yield* materializeSandboxMounts(options.sandbox, {
+			...mountPlan,
+			cleanMissing: true,
+		})
+		options.onSnapshot?.(mounts)
 		const runner =
 			options.runInSandbox ??
 			((sandbox: Sandbox, step: NativeStepRequest) =>
@@ -517,7 +516,10 @@ export const executeColocatedNativeStep = (options: {
 				options.sandbox,
 				mounts,
 				makeSessionMemoryWriteBack(options.memory),
-			).pipe(Effect.ignore)
+			).pipe(
+				Effect.tap((report) => Effect.sync(() => options.onSnapshot?.(report.nextSnapshot))),
+				Effect.ignore,
+			)
 			return yield* Effect.failCause(stepOutcome.cause)
 		}
 		const memorySync = yield* syncMemoryMountsBack(
@@ -525,5 +527,6 @@ export const executeColocatedNativeStep = (options: {
 			mounts,
 			makeSessionMemoryWriteBack(options.memory),
 		)
+		options.onSnapshot?.(memorySync.nextSnapshot)
 		return { result: stepOutcome.value, mounts, memorySync }
 	})

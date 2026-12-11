@@ -912,16 +912,15 @@ export const AgentForm = Html.component({
 																	.children("Load more models"),
 												),
 											),
-											draft.harness === "pi" || draft.modelEffort
+											isAgentHarness(draft.harness) || draft.modelEffort
 												? Field(
 														h,
 														{
 															id: "agent-model-effort",
 															label: "Reasoning effort",
-															description:
-																draft.harness === "pi"
-																	? "Higher effort may take longer. The model uses the closest level it supports."
-																	: "This harness uses its default. You can clear the saved level here.",
+															description: isAgentHarness(draft.harness)
+																? "Higher effort may take longer. The model uses the closest level it supports."
+																: "This harness uses its default. You can clear the saved level here.",
 														},
 														(attrs) => [
 															Select(h)
@@ -942,7 +941,7 @@ export const AgentForm = Html.component({
 																			.key(effort)
 																			.attrs({
 																				value: effort,
-																				disabled: draft.harness === "pi" ? undefined : "",
+																				disabled: isAgentHarness(draft.harness) ? undefined : "",
 																			})
 																			.children(agentEffortLabels[effort]),
 																	),

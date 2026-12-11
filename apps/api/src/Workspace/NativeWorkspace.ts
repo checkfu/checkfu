@@ -356,7 +356,12 @@ export const runNativeWorkspaceOperation = async (
 		readonly onActive: <A>(work: (fs: NativeWorkspaceFsHandle) => Promise<A>) => Promise<A>
 		readonly runCommand: (
 			argv: ReadonlyArray<string>,
-			settings: { readonly cwd: string; readonly seconds: number },
+			settings: {
+				readonly cwd: string
+				readonly seconds: number
+				readonly env?: Readonly<Record<string, string>>
+				readonly stdin?: string
+			},
 			signal: AbortSignal,
 		) => Promise<WorkspaceToolResult>
 		readonly egress: (request: Request) => Promise<Response>
@@ -406,7 +411,16 @@ export const runNativeWorkspaceOperation = async (
 			)
 			const seconds = Math.max(1, Math.ceil(clampedMs / 1000))
 			const cwd = resolveNativeFsPath(op.cwd)
-			const result = await deps.runCommand(["bash", "-c", op.command], { cwd, seconds }, signal)
+			const result = await deps.runCommand(
+				["bash", "-c", op.command],
+				{
+					cwd,
+					seconds,
+					...(op.env === undefined ? {} : { env: op.env }),
+					...(op.stdin === undefined ? {} : { stdin: op.stdin }),
+				},
+				signal,
+			)
 			return {
 				op: "shellExec",
 				result: toNativeShellResult(result, signal.aborted),

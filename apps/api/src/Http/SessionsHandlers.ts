@@ -72,11 +72,7 @@ import {
 } from "@checkfu/harnesses/providers"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import {
-	conversationName,
-	harnessAcceptsImages,
-	subagentCredentialConflict,
-} from "@checkfu/harnesses/session-protocol"
+import { conversationName, subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { AgentEffort, DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
@@ -113,8 +109,14 @@ import type {
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
 import { makeStoreFile } from "../Files/StoreFile.ts"
-import { checkImageBytes, queuedImagesTooLarge, splitImages, storeImages } from "./MessageImages.ts"
-import { ModelImageSupport } from "./ModelImageSupport.ts"
+import {
+	checkImageBytes,
+	queuedImagesTooLarge,
+	requireImageInput as requireHarnessImageInput,
+	splitImages,
+	storeImages,
+} from "./MessageImages.ts"
+import type { ImageInputSource } from "./MessageImages.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -873,32 +875,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
 			})
 
-		type ImageSource = Parameters<typeof harnessAcceptsImages>[1]
-		const requireImageInput = (harness: string, modelId: string, source: ImageSource) =>
-			Effect.gen(function* () {
-				if (!harnessAcceptsImages(harness, source)) {
-					const input = source === "user_message" ? "user messages" : "custom tool results"
-					return yield* reject(
-						400,
-						`The ${harness} harness does not accept images in ${input}. Send text or choose a harness that supports image input there.`,
-					)
-				}
-				const resolved = resolveCatalogModel(modelId, customProviders)
-				const canReadImages = yield* ModelImageSupport
-				const supported =
-					resolved === null ? false : yield* canReadImages(resolved.provider, resolved.modelId)
-				if (supported === null) {
-					return yield* reject(503, "Image capability could not be checked. Retry the request.")
-				}
-				if (!supported) {
-					return yield* reject(
-						400,
-						`The model "${modelId}" does not accept images. Choose a model with image input or send text only.`,
-					)
-				}
-			})
+		const requireImageInput = (harness: string, modelId: string, source: ImageInputSource) =>
+			requireHarnessImageInput(harness, modelId, source, customProviders)
 
-		const requireSessionImageInput = (id: SessionId, source: ImageSource) =>
+		const requireSessionImageInput = (id: SessionId, source: ImageInputSource) =>
 			Effect.gen(function* () {
 				const session = yield* existing(id)
 				const pinned = yield* resolvePinnedAgent(session.agent_id, session.agent_version)

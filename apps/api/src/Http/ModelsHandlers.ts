@@ -54,11 +54,10 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					providers,
 				),
 			)
-		const anthropic = modelsFor("opencode")
 		const byHarness = {
 			pi: ids,
 			deepseek: [...new Set([...DEEPSEEK_HARNESS_MODELS, ...modelsFor("deepseek")])].sort(),
-			opencode: anthropic,
+			opencode: modelsFor("opencode"),
 			custom: customHarness
 				? Array.from(
 						new Set(
@@ -74,7 +73,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					).sort()
 				: [],
 			codex: modelsFor("codex"),
-			"claude-code": anthropic,
+			"claude-code": modelsFor("claude-code"),
 			antigravity: modelsFor("antigravity"),
 			"grok-build": modelsFor("grok-build"),
 		}

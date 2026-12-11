@@ -4,6 +4,13 @@ import type { Sandbox, SandboxError } from "../Sandbox/Sandboxes.ts"
 
 export type G2NativeHarness = "claude-code" | "codex" | "grok-build" | "antigravity"
 
+export const G2_NATIVE_HARNESSES: ReadonlyArray<G2NativeHarness> = [
+	"claude-code",
+	"codex",
+	"grok-build",
+	"antigravity",
+]
+
 export const HARNESS_UNIX_USER = "harness"
 export const HARNESS_HOME_DIR = "/home/harness"
 export const AGENT_UNIX_USER = "agent"
@@ -110,39 +117,17 @@ export const materializeG2Skills = (
 		return root
 	})
 
-export interface G2PromptAppendOptions {
-	readonly harness: G2NativeHarness
-	readonly agentSystem?: string | null
-	readonly systemContext?: string | null
-	readonly hasMemoryTools?: boolean
-	readonly hasFileTools?: boolean
-}
-
 /**
- * Builds the native system-prompt append string for a G2 harness without overwriting repository
- * instruction files (`CLAUDE.md`, `AGENTS.md`).
+ * Removes user-level native skill directories for stale or unmounted harnesses.
  */
-export const buildG2PromptAppend = (options: G2PromptAppendOptions): string => {
-	const parts: Array<string> = []
-	if (typeof options.agentSystem === "string" && options.agentSystem.trim() !== "") {
-		parts.push(options.agentSystem.trim())
-	}
-	if (typeof options.systemContext === "string" && options.systemContext.trim() !== "") {
-		parts.push(options.systemContext.trim())
-	}
-	const runtimeNotes: Array<string> = [
-		`Workspace root is ${G2_WORKSPACE_DIR}. Preserve repository instruction files (such as CLAUDE.md and AGENTS.md) when present.`,
-	]
-	if (options.hasMemoryTools === true) {
-		runtimeNotes.push(
-			"Use the Checkfu MCP memory tools (`memory_read`, `memory_write`, `memory_list`, `memory_delete`) for persistent Agent Memory.",
-		)
-	}
-	if (options.hasFileTools === true) {
-		runtimeNotes.push(
-			"Use the Checkfu MCP file tools (`read_upload`, `read_artifact`, `copy_upload_to_workspace`) to inspect or copy Session uploads and artifacts into the workspace.",
-		)
-	}
-	parts.push(runtimeNotes.join(" "))
-	return parts.join("\n\n")
-}
+export const cleanG2SkillDirectories = (
+	sandbox: Sandbox,
+	exclude?: G2NativeHarness,
+): Effect.Effect<void, SandboxError> =>
+	Effect.forEach(
+		exclude === undefined
+			? G2_NATIVE_HARNESSES
+			: G2_NATIVE_HARNESSES.filter((harness) => harness !== exclude),
+		(harness) => sandbox.exec(["rm", "-rf", "--", g2SkillDirectory(harness)]),
+		{ discard: true },
+	)

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { workspaceOver } from "../src/Harness/SessionHostPorts.ts"
+import type { Sandbox, SandboxExecOptions } from "../src/Sandbox/Sandboxes.ts"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
+import { runMachineCommand } from "../src/Workspace/MachineCommand.ts"
 import {
 	makeNativeWorkspaceFs,
 	makeNativeWorkspaceSkills,
@@ -11,6 +13,7 @@ import {
 	toNativeShellResult,
 } from "../src/Workspace/NativeWorkspace.ts"
 import type { NativeWorkspaceFsHandle } from "../src/Workspace/NativeWorkspace.ts"
+import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -218,7 +221,12 @@ describe("G1 native workspace seams (PR 15)", () => {
 			),
 		).toEqual({ exitCode: 2, stdout: "boom\n[Exit code 2.]", stderr: "" })
 
-		const commands: Array<{ readonly argv: ReadonlyArray<string>; readonly cwd: string }> = []
+		const commands: Array<{
+			readonly argv: ReadonlyArray<string>
+			readonly cwd: string
+			readonly env?: Readonly<Record<string, string>>
+			readonly stdin?: string
+		}> = []
 		const port = workspaceOver(
 			{
 				enterHarnessWorkspace: () => Effect.succeed(true),
@@ -232,7 +240,12 @@ describe("G1 native workspace seams (PR 15)", () => {
 							{
 								onActive: (work) => work(fakeFs),
 								runCommand: async (argv, settings) => {
-									commands.push({ argv, cwd: settings.cwd })
+									commands.push({
+										argv,
+										cwd: settings.cwd,
+										...(settings.env === undefined ? {} : { env: settings.env }),
+										...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
+									})
 									return { content: [{ type: "text", text: "ran-ok" }], isError: false }
 								},
 								egress,
@@ -253,9 +266,115 @@ describe("G1 native workspace seams (PR 15)", () => {
 		})
 		expect(shellRes).toEqual({ exitCode: 0, stdout: "ran-ok", stderr: "" })
 		expect(commands).toEqual([{ argv: ["bash", "-c", "echo hi"], cwd: "/workspace" }])
+
+		const envAndStdinRes = await port.native!.shell!.exec({
+			command: "cat",
+			cwd: "sub",
+			timeoutMs: 5000,
+			env: { CUSTOM_FLAG: "enabled", NODE_ENV: "test" },
+			stdin: "hello from stdin\n",
+		})
+		expect(envAndStdinRes).toEqual({ exitCode: 0, stdout: "ran-ok", stderr: "" })
+		expect(commands.at(-1)).toEqual({
+			argv: ["bash", "-c", "cat"],
+			cwd: "/workspace/sub",
+			env: { CUSTOM_FLAG: "enabled", NODE_ENV: "test" },
+			stdin: "hello from stdin\n",
+		})
 		expect((await port.native!.skills!.list()).map((s) => s.name)).toEqual(["code-review"])
 		expect(
 			(await port.native!.web!.fetch!({ url: "https://docs.example.com/ok" })).statusCode,
 		).toBe(200)
+	})
+
+	it("forwards shellExec env and stdin through WorkspaceMachine and runMachineCommand to Sandbox.exec", async () => {
+		const recorded: Array<{
+			readonly argv: ReadonlyArray<string>
+			readonly options: SandboxExecOptions | undefined
+		}> = []
+		const sandbox: Sandbox = {
+			incarnation: "inc-shell",
+			exec: (command, options) => {
+				const argv = typeof command === "string" ? [command] : [...command]
+				recorded.push({ argv, options })
+				return Effect.succeed({ exitCode: 0, stdout: "echoed", stderr: "6 0\n" })
+			},
+			readFile: () => Effect.succeed(new Uint8Array()),
+			readTextFile: () => Effect.succeed(""),
+			writeFile: () => Effect.void,
+		}
+
+		await Effect.runPromise(
+			runMachineCommand(sandbox, ["bash", "-c", "cat"], {
+				cwd: "/workspace",
+				seconds: 10,
+				root: "/workspace",
+				bytes: 4096,
+				lines: 100,
+				env: { CUSTOM_ENV: "1" },
+				stdin: "payload",
+			}),
+		)
+		const direct = recorded.at(-1)
+		expect(direct?.options?.env).toEqual({ CUSTOM_ENV: "1" })
+		expect(direct?.options?.stdin).toBe("payload")
+		expect(direct?.argv[2]).toContain('if [ "$has_stdin" = 1 ]')
+		expect(direct?.argv[11]).toBe("1")
+
+		const kv = new Map<string, unknown>()
+		const machine = makeWorkspaceMachine({
+			sandboxes: {
+				open: () => Effect.succeed(sandbox),
+				remove: () => Effect.void,
+			},
+			key: "ses_shell",
+			store: {
+				get: (k) => kv.get(k) as never,
+				put: (k, v) => {
+					kv.set(k, v)
+				},
+				delete: (k) => {
+					kv.delete(k)
+				},
+			},
+			disk: {
+				read: () => undefined,
+				replace: () => Promise.resolve(),
+			},
+			directory: "/workspace",
+			stored: {
+				readdir: () => Promise.resolve([]),
+				lstat: () => Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+				readlink: () => Promise.resolve(""),
+				readFile: () =>
+					Promise.resolve(
+						new ReadableStream({
+							start: (controller) => controller.close(),
+						}),
+					),
+			},
+			settled: () => Promise.resolve(),
+			touched: () => undefined,
+			environment: () => ({ MACHINE_CRED: "placeholder" }),
+		})
+
+		const result = await machine.command(
+			["bash", "-c", "cat"],
+			{
+				cwd: "/workspace",
+				seconds: 5,
+				env: { CALLER_VAR: "ok" },
+				stdin: "line-1\n",
+			},
+			undefined,
+		)
+		expect(result).toEqual({ content: [{ type: "text", text: "echoed" }], isError: false })
+		const machineExec = recorded.find((entry) => entry.options?.stdin === "line-1\n")
+		expect(machineExec?.options?.env).toMatchObject({
+			MACHINE_CRED: "placeholder",
+			GIT_AUTHOR_NAME: "Checkfu",
+			CALLER_VAR: "ok",
+		})
+		expect(machineExec?.argv[11]).toBe("1")
 	})
 })

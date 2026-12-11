@@ -1,7 +1,10 @@
 import type { File } from "@checkfu/domain/File"
 import { FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionId } from "@checkfu/domain/Session"
-import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
+import { deepSeekDirectAcceptsImages, resolveHarnessModel } from "@checkfu/harnesses/providers"
+import type { ProviderSpec } from "@checkfu/harnesses/providers"
+import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/harnesses/session-protocol"
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Context from "effect/Context"
@@ -11,8 +14,10 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
+import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { MessageImageAccess } from "./MessageImageAccess.ts"
+import { ModelImageSupport } from "./ModelImageSupport.ts"
 
 const utf8 = new TextEncoder()
 const IMAGE_OVERHEAD_BYTES = 64
@@ -178,3 +183,76 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 	}
 	return images
 })
+
+export type ImageInputSource = Parameters<typeof harnessAcceptsImages>[1]
+
+export type ImageInputSupport =
+	| { readonly supported: true }
+	| { readonly supported: false; readonly reason: "harness" | "model" }
+	| { readonly supported: null }
+
+export const checkImageInputSupport = Effect.fn("MessageImages.checkSupport")(function* (
+	harness: string,
+	modelId: string,
+	source: ImageInputSource,
+	customProviders: ReadonlyArray<ProviderSpec>,
+	canReadImages?: (provider: string, model: string) => Effect.Effect<boolean | null>,
+): Effect.fn.Return<ImageInputSupport> {
+	if (!harnessAcceptsImages(harness, source) || !isAgentHarness(harness)) {
+		return { supported: false, reason: "harness" }
+	}
+	const resolved = resolveHarnessModel(
+		harness,
+		modelId,
+		resolveCatalogModel(modelId, customProviders),
+		customProviders,
+	)
+	if (resolved === null) {
+		return { supported: false, reason: "model" }
+	}
+	if (resolved.provider === "deepseek") {
+		return deepSeekDirectAcceptsImages(resolved.modelId)
+			? { supported: true }
+			: { supported: false, reason: "model" }
+	}
+	const checkModel = canReadImages ?? (yield* ModelImageSupport)
+	const supported = yield* checkModel(resolved.provider, resolved.modelId)
+	if (supported === null) {
+		return { supported: null }
+	}
+	return supported ? { supported: true } : { supported: false, reason: "model" }
+})
+
+export const requireImageInput = (
+	harness: string,
+	modelId: string,
+	source: ImageInputSource,
+	customProviders: ReadonlyArray<ProviderSpec>,
+	canReadImages?: (provider: string, model: string) => Effect.Effect<boolean | null>,
+) =>
+	Effect.gen(function* () {
+		const outcome = yield* checkImageInputSupport(
+			harness,
+			modelId,
+			source,
+			customProviders,
+			canReadImages,
+		)
+		if (outcome.supported === true) {
+			return
+		}
+		if (outcome.supported === null) {
+			return yield* reject(503, "Image capability could not be checked. Retry the request.")
+		}
+		if (outcome.reason === "harness") {
+			const input = source === "user_message" ? "user messages" : "custom tool results"
+			return yield* reject(
+				400,
+				`The ${harness} harness does not accept images in ${input}. Send text or choose a harness that supports image input there.`,
+			)
+		}
+		return yield* reject(
+			400,
+			`The model "${modelId}" does not accept images. Choose a model with image input or send text only.`,
+		)
+	})

@@ -3,10 +3,20 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
 import * as Harnesses from "@checkfu/harnesses/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
+import type { PassthroughMount } from "@cloudflare/computer"
 import { artifactData, readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
 import { callSignal } from "../src/Workspace/CallSignal.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "../src/Workspace/SessionArtifactTool.ts"
-import { artifactDataResultWriter } from "../src/Workspace/SessionWorkspace.do.ts"
+import {
+	artifactDataResultWriter,
+	clearPersistedMountState,
+	guardNativeMemoryMount,
+	readActiveRelayConversation,
+	readPersistedMountState,
+	writeActiveRelayConversation,
+	writePersistedMountState,
+} from "../src/Workspace/SessionWorkspace.do.ts"
+import type { WorkspaceKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
 import { allowedHostsOf, createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
@@ -296,6 +306,202 @@ describe("session workspace", () => {
 		expect(signal.aborted).toBe(false)
 		caller.abort()
 		expect(await running).toBe("stopped")
+	})
+
+	it("detaches caller on abort without cancelling underlying work when detachOnCallerAbort is enabled, while explicit interrupt/stopTask/newer turn still abort it", async () => {
+		const fence = makeTurnFence<string>(store())
+		const caller1 = new AbortController()
+		const started = Promise.withResolvers<AbortSignal>()
+		const finish = Promise.withResolvers<string>()
+		const taskPromise = fence.runTask(
+			turn(1),
+			201_001,
+			caller1.signal,
+			(signal) => {
+				started.resolve(signal)
+				return finish.promise
+			},
+			{ detachOnCallerAbort: true },
+		)
+		const workSignal = await started.promise
+		expect(workSignal.aborted).toBe(false)
+
+		// Caller RPC disconnect detaches caller1 without aborting the underlying task.
+		caller1.abort()
+		expect(await taskPromise).toBeUndefined()
+		expect(workSignal.aborted).toBe(false)
+
+		// A reattached caller for the same (turn, taskId) joins the still-running task and gets its result.
+		const caller2 = new AbortController()
+		const reattached = fence.runTask(
+			turn(1),
+			201_001,
+			caller2.signal,
+			() => {
+				throw new Error("Should not start a second underlying task")
+			},
+			{ detachOnCallerAbort: true },
+		)
+		finish.resolve("completed-after-detach")
+		expect(await reattached).toBe("completed-after-detach")
+
+		// Explicit stopTask still aborts a detached task.
+		const caller3 = new AbortController()
+		const started2 = Promise.withResolvers<AbortSignal>()
+		const running2 = fence.runTask(
+			turn(1),
+			201_002,
+			caller3.signal,
+			(signal) => {
+				started2.resolve(signal)
+				return untilAborted(signal)
+			},
+			{ detachOnCallerAbort: true },
+		)
+		const workSignal2 = await started2.promise
+		caller3.abort()
+		expect(await running2).toBeUndefined()
+		expect(workSignal2.aborted).toBe(false)
+		await fence.stopTask(turn(1), 201_002)
+		expect(workSignal2.aborted).toBe(true)
+
+		// Explicit fence.interrupt still aborts a detached task.
+		const caller4 = new AbortController()
+		const started3 = Promise.withResolvers<AbortSignal>()
+		const running3 = fence.runTask(
+			turn(1),
+			201_003,
+			caller4.signal,
+			(signal) => {
+				started3.resolve(signal)
+				return untilAborted(signal)
+			},
+			{ detachOnCallerAbort: true },
+		)
+		const workSignal3 = await started3.promise
+		caller4.abort()
+		expect(await running3).toBeUndefined()
+		expect(workSignal3.aborted).toBe(false)
+		fence.interrupt(turn(1))
+		expect(workSignal3.aborted).toBe(true)
+		await fence.drain()
+
+		// Newer turn still aborts a detached task and drains it before admitting the new turn.
+		const caller5 = new AbortController()
+		const started4 = Promise.withResolvers<AbortSignal>()
+		const running4 = fence.runTask(
+			turn(2),
+			202_001,
+			caller5.signal,
+			(signal) => {
+				started4.resolve(signal)
+				return untilAborted(signal)
+			},
+			{ detachOnCallerAbort: true },
+		)
+		const workSignal4 = await started4.promise
+		caller5.abort()
+		expect(await running4).toBeUndefined()
+		expect(workSignal4.aborted).toBe(false)
+		expect(await fence.enter(turn(3))).toBe(true)
+		expect(workSignal4.aborted).toBe(true)
+	})
+
+	it("persists activeRelayConversation and mount state in KV across simulated DO eviction and guards read-only memory stores", async () => {
+		const map = new Map<string, unknown>()
+		const kv: WorkspaceKvStore = {
+			get: <A>(key: string) => map.get(key) as A | undefined,
+			put: (key: string, value: unknown) => {
+				map.set(key, structuredClone(value))
+			},
+			delete: (key: string) => map.delete(key),
+		}
+
+		// Relay conversation persistence across eviction
+		expect(readActiveRelayConversation("ses_alpha", kv)).toBe("ses_alpha")
+		const gen2 = Harnesses.conversationName("ses_alpha", 2)
+		writeActiveRelayConversation("ses_alpha", kv, gen2)
+		expect(readActiveRelayConversation("ses_alpha", kv)).toBe(gen2)
+		// Cross-session conversation is ignored
+		writeActiveRelayConversation("ses_alpha", kv, Harnesses.conversationName("ses_other", 3))
+		expect(readActiveRelayConversation("ses_alpha", kv)).toBe(gen2)
+
+		// Mount state persistence across eviction
+		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
+		const snapshot = {
+			writtenFiles: 2,
+			memoryStores: [
+				{ name: "notes", access: "read_write" as const, hashes: new Map([["a.md", "h1"]]) },
+				{ name: "handbook", access: "read_only" as const, hashes: new Map([["r.md", "h2"]]) },
+			],
+		}
+		writePersistedMountState(kv, true, snapshot)
+		const restored = readPersistedMountState(kv)
+		expect(restored.materialized).toBe(true)
+		expect(
+			restored.snapshot?.memoryStores.find((s) => s.name === "notes")?.hashes.get("a.md"),
+		).toBe("h1")
+		expect(restored.snapshot?.memoryStores.find((s) => s.name === "handbook")?.access).toBe(
+			"read_only",
+		)
+
+		// Guarded native memory mount allows read_write mutations and blocks read_only / root mutations.
+		const mutations: Array<string> = []
+		const baseMount: PassthroughMount = {
+			kind: "checkfu-sandbox",
+			strategy: "passthrough",
+			mode: "read-write",
+			stat: async () => null,
+			readdir: async () => [],
+			readFile: async () => null,
+			writeFile: async (rel) => {
+				mutations.push(`write:${rel}`)
+			},
+			mkdir: async (rel) => {
+				mutations.push(`mkdir:${rel}`)
+			},
+			rm: async (rel) => {
+				mutations.push(`rm:${rel}`)
+			},
+			rename: async (from, to) => {
+				mutations.push(`rename:${from}->${to}`)
+			},
+			chmod: async (rel) => {
+				mutations.push(`chmod:${rel}`)
+			},
+		}
+		const guarded = guardNativeMemoryMount(baseMount, () => readPersistedMountState(kv).snapshot)
+		const emptyStream = () =>
+			new ReadableStream<Uint8Array>({
+				start: (c) => c.close(),
+			})
+		await guarded.writeFile!("notes/todo.md", emptyStream(), {})
+		await guarded.mkdir!("notes/sub", { recursive: true })
+		await guarded.mkdir!("notes", { recursive: true })
+		await guarded.rm!("notes/todo.md", {})
+		await guarded.rename!("notes/a.md", "notes/b.md", {})
+		expect(mutations).toEqual([
+			"write:notes/todo.md",
+			"mkdir:notes/sub",
+			"rm:notes/todo.md",
+			"rename:notes/a.md->notes/b.md",
+		])
+
+		await expect(guarded.writeFile!("handbook/rules.md", emptyStream(), {})).rejects.toMatchObject({
+			code: "EACCES",
+		})
+		await expect(guarded.rm!("notes", { recursive: true })).rejects.toMatchObject({
+			code: "EACCES",
+		})
+		await expect(guarded.mkdir!("unknown/dir", { recursive: true })).rejects.toMatchObject({
+			code: "EACCES",
+		})
+		await expect(guarded.rename!("notes/a.md", "handbook/a.md", {})).rejects.toMatchObject({
+			code: "EACCES",
+		})
+
+		clearPersistedMountState(kv)
+		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
 	})
 
 	it("lets Pi run again only the tools that change nothing", () => {

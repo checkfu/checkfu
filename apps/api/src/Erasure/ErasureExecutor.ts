@@ -1,7 +1,12 @@
 import { Agent, AgentId, ArchiveAgent } from "@checkfu/domain/Agent"
 import { ApiKey, ApiKeyId, ArchiveApiKey } from "@checkfu/domain/ApiKeys"
 import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
-import { ArchiveAutomation, AutomationId, Automation } from "@checkfu/domain/Automation"
+import {
+	ArchiveAutomation,
+	Automation,
+	AutomationId,
+	makeCloseAndArchiveSessionAutomations,
+} from "@checkfu/domain/Automation"
 import { BudgetId, ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import {
@@ -15,7 +20,14 @@ import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { DELETED, ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange, ListingKind } from "@checkfu/domain/Listing"
 import { DeleteMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { ArchiveSession, Session, SessionId } from "@checkfu/domain/Session"
+import {
+	ArchiveSession,
+	DeleteSession,
+	Harness,
+	Session,
+	SessionId,
+	SessionView,
+} from "@checkfu/domain/Session"
 import { DeleteVault, Vault, VaultId } from "@checkfu/domain/Vault"
 import {
 	DeleteWebhookEndpoint,
@@ -31,6 +43,7 @@ import {
 import { SessionId as SdkSessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
@@ -71,6 +84,10 @@ const listAllIds = (
 		return ids
 	})
 
+class SessionRuntimeUnavailable extends Data.TaggedError("SessionRuntimeUnavailable")<{
+	readonly message: string
+}> {}
+
 const truncateReason = (error: unknown): string => {
 	const raw =
 		error instanceof Error
@@ -86,6 +103,9 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const jobs = yield* ErasureJob
 	const workspaces = yield* Workspace
 	const sessions = yield* Session
+	const sessionViews = yield* SessionView
+	const harness = yield* Harness
+	const closeAndArchiveSessionAutomations = yield* makeCloseAndArchiveSessionAutomations
 	const agents = yield* Agent
 	const environments = yield* Environment
 	const automations = yield* Automation
@@ -102,6 +122,74 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const fileStore = yield* FileStore
 	const usageStore = yield* UsageStore
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+
+	const fenceSession = (sessionId: SessionId) =>
+		Effect.gen(function* () {
+			const before = yield* sessions.get(sessionId)
+			if (before._tag === "Uninitialized" || before._tag === "AdmissionFenced") {
+				return null
+			}
+			let generation =
+				before._tag === "Idle" || before._tag === "Running" ? (before.runtime?.generation ?? 0) : 0
+			if (before._tag !== "Deleted") {
+				const archived = yield* sessions.send(new ArchiveSession({ session_id: sessionId })).pipe(
+					Effect.asSome,
+					Effect.catchTag("SessionNotFound", () => Effect.succeedNone),
+				)
+				if (Option.isSome(archived)) {
+					const view = Option.getOrNull(
+						yield* sessionViews
+							.get(Session.ref(sessionId), { atLeast: archived.value })
+							.pipe(Effect.orElseSucceed(Option.none)),
+					)
+					if (view === null) {
+						return yield* new SessionRuntimeUnavailable({
+							message: `Session ${sessionId} runtime could not be read for erasure.`,
+						})
+					}
+					generation = Math.max(generation, view.runtime?.generation ?? 0)
+					const {
+						entries: [termination],
+					} = yield* sessionViews.list(Session.ref(sessionId), {
+						take: 1,
+						order: "desc",
+						where: { _tag: "session.status_terminated" },
+					})
+					const stopped = termination?.event
+					if (stopped?._tag === "session.status_terminated" && stopped.running_turn !== null) {
+						yield* harness.interrupt({
+							session_id: sessionId,
+							turn: stopped.running_turn,
+							...(stopped.runtime === undefined ? {} : { runtime: stopped.runtime }),
+						})
+					}
+				}
+			}
+			return { sessionId, generation } as const
+		})
+
+	const purgeSessionRuntime = (
+		target: { readonly sessionId: SessionId; readonly generation: number },
+		rewriteId: string,
+	) =>
+		Effect.gen(function* () {
+			yield* harness.eraseSession({
+				session_id: target.sessionId,
+				generation: target.generation,
+			})
+			yield* closeAndArchiveSessionAutomations(target.sessionId)
+			const current = yield* sessions.get(target.sessionId)
+			if (
+				current._tag !== "Uninitialized" &&
+				current._tag !== "AdmissionFenced" &&
+				current._tag !== "Deleted"
+			) {
+				const receipt = yield* sessions.rewrite(target.sessionId, new DeleteSession(), {
+					rewriteId,
+				})
+				yield* sessions.rewritten(receipt)
+			}
+		})
 
 	return (erasureJobId: ErasureJobId) =>
 		Effect.gen(function* () {
@@ -127,7 +215,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 
 				if (initial.scope_kind === "session") {
 					const sessionId = SessionId.make(initial.target_session_id)
-					yield* sessions.send(new ArchiveSession({ session_id: sessionId })).pipe(Effect.ignore)
+					const fencedSession = yield* fenceSession(sessionId)
 					objectsPurged += 1
 
 					yield* jobs.send(
@@ -158,6 +246,10 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						}),
 					)
 
+					if (fencedSession !== null) {
+						yield* purgeSessionRuntime(fencedSession, `session-erasure/${erasureJobId}`)
+						storagePurged += 1
+					}
 					for (const id of sessionFileIds) {
 						yield* fileStore.purge(id)
 						storagePurged += 1
@@ -225,11 +317,20 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						agentId: workspaceId,
 					})
 
+					const fencedSessions: Array<{
+						readonly sessionId: SessionId
+						readonly generation: number
+					}> = []
 					for (const id of sessionIds) {
-						yield* sessions
-							.send(new ArchiveSession({ session_id: SessionId.make(id) }))
-							.pipe(Effect.ignore)
+						const fenced = yield* fenceSession(SessionId.make(id))
+						if (fenced !== null) {
+							fencedSessions.push(fenced)
+						}
 						objectsPurged += 1
+					}
+					for (const fenced of fencedSessions) {
+						yield* purgeSessionRuntime(fenced, `workspace-erasure/${erasureJobId}`)
+						storagePurged += 1
 					}
 					for (const id of automationIds) {
 						yield* automations
@@ -296,6 +397,10 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						}),
 					)
 
+					for (const fenced of fencedSessions) {
+						yield* purgeSessionRuntime(fenced, `workspace-erasure/${erasureJobId}`)
+						storagePurged += 1
+					}
 					for (const id of automationIds) {
 						yield* eraseAutomationStorage({
 							workspaceId,

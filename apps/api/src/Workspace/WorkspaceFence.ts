@@ -14,7 +14,44 @@ export interface FenceStore {
 
 export type WorkspaceTaskId = number | `script:${string}` | `tool-result:${number}`
 
+export interface RunTaskOptions {
+	/**
+	 * Detaches the caller on `caller` abort without aborting the underlying task. Explicit
+	 * `stopTask`, `interrupt`, newer turns, and `stop` still abort the task.
+	 */
+	readonly detachOnCallerAbort?: boolean
+}
+
 const taskKey = (token: TurnToken, taskId: WorkspaceTaskId): string => `${token.turn}:${taskId}`
+
+const detachOnAbort = <A>(
+	ended: Promise<A | undefined>,
+	caller: AbortSignal,
+): Promise<A | undefined> => {
+	ended.catch(() => undefined)
+	return new Promise<A | undefined>((resolve, reject) => {
+		if (caller.aborted) {
+			resolve(undefined)
+			return
+		}
+		const onAbort = () => {
+			resolve(undefined)
+		}
+		caller.addEventListener("abort", onAbort, { once: true })
+		ended.then(
+			(value) => {
+				caller.removeEventListener("abort", onAbort)
+				resolve(value)
+			},
+			(error: unknown) => {
+				caller.removeEventListener("abort", onAbort)
+				if (!caller.aborted) {
+					reject(error)
+				}
+			},
+		)
+	})
+}
 
 export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 	const running = new Set<Promise<unknown>>()
@@ -82,19 +119,23 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			taskId: WorkspaceTaskId,
 			caller: AbortSignal,
 			work: (signal: AbortSignal, turn: AbortSignal) => Promise<TaskResult>,
+			options?: RunTaskOptions,
 		): Promise<TaskResult | undefined> => {
 			if (caller.aborted || !admits(token)) {
 				return Promise.resolve(undefined)
 			}
+			const detach = options?.detachOnCallerAbort === true
 			const key = taskKey(token, taskId)
 			const existing = tasks.get(key)
 			if (existing !== undefined) {
-				return existing.ended
+				return detach ? detachOnAbort(existing.ended, caller) : existing.ended
 			}
 			const controller = new AbortController()
 			const ended = run(token, (turn) =>
 				Promise.resolve().then(() => {
-					const signal = AbortSignal.any([caller, controller.signal, turn])
+					const signal = detach
+						? AbortSignal.any([controller.signal, turn])
+						: AbortSignal.any([caller, controller.signal, turn])
 					return signal.aborted ? undefined : work(signal, turn)
 				}),
 			).finally(() => {
@@ -103,7 +144,7 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 				}
 			})
 			tasks.set(key, { controller, ended })
-			return ended
+			return detach ? detachOnAbort(ended, caller) : ended
 		},
 		stopTask: async (token: TurnToken, taskId: WorkspaceTaskId): Promise<void> => {
 			const task = tasks.get(taskKey(token, taskId))

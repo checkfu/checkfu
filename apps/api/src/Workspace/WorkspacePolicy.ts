@@ -5,6 +5,13 @@ export { MAX_OUTPUT_FILES }
 export const WORKING_DIRECTORY = "/workspace"
 export const SESSION_OUTPUTS_PATH = "/mnt/session/outputs"
 
+export const DEFAULT_GIT_IDENTITY = {
+	GIT_AUTHOR_NAME: "Checkfu",
+	GIT_AUTHOR_EMAIL: "agent@checkfu.com",
+	GIT_COMMITTER_NAME: "Checkfu",
+	GIT_COMMITTER_EMAIL: "agent@checkfu.com",
+} as const
+
 export const SCRIPT_OUTPUT = {
 	cwd: WORKING_DIRECTORY,
 	directory: `${WORKING_DIRECTORY}/.scripts`,

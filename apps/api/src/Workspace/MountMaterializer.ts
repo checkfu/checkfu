@@ -2,9 +2,16 @@ import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import { AGENT_UNIX_USER, HARNESS_UNIX_USER, materializeG2Skills } from "./G2Bootstrap.ts"
+import {
+	AGENT_UNIX_USER,
+	HARNESS_UNIX_USER,
+	cleanG2SkillDirectories,
+	materializeG2Skills,
+} from "./G2Bootstrap.ts"
 import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
 
 const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
@@ -54,6 +61,71 @@ interface MemoryStoreBaseline {
 export interface SandboxMountSnapshot {
 	readonly memoryStores: ReadonlyArray<MemoryStoreBaseline>
 	readonly writtenFiles: number
+}
+
+const PersistedMemoryStoreSchema = Schema.Struct({
+	name: Schema.String,
+	access: Schema.Literals(["read_write", "read_only"]),
+	hashes: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+})
+
+const PersistedMountStateSchema = Schema.Struct({
+	materialized: Schema.Boolean,
+	snapshot: Schema.NullOr(
+		Schema.Struct({
+			writtenFiles: Schema.Finite,
+			memoryStores: Schema.Array(PersistedMemoryStoreSchema),
+		}),
+	),
+})
+
+export type PersistedMountState = typeof PersistedMountStateSchema.Type
+
+export interface DecodedMountState {
+	readonly materialized: boolean
+	readonly snapshot: SandboxMountSnapshot | undefined
+}
+
+const decodePersistedMountStateOption = Schema.decodeUnknownOption(PersistedMountStateSchema)
+
+export const encodePersistedMountState = (
+	materialized: boolean,
+	snapshot: SandboxMountSnapshot | undefined,
+): PersistedMountState => ({
+	materialized,
+	snapshot:
+		snapshot === undefined || snapshot.memoryStores.length === 0
+			? null
+			: {
+					writtenFiles: snapshot.writtenFiles,
+					memoryStores: snapshot.memoryStores.map((store) => ({
+						name: store.name,
+						access: store.access,
+						hashes: store.access === "read_write" ? [...store.hashes.entries()] : [],
+					})),
+				},
+})
+
+export const decodePersistedMountState = (raw: unknown): DecodedMountState => {
+	const decoded = decodePersistedMountStateOption(raw)
+	if (Option.isNone(decoded)) {
+		return { materialized: false, snapshot: undefined }
+	}
+	const { materialized, snapshot } = decoded.value
+	if (snapshot === null || snapshot.memoryStores.length === 0) {
+		return { materialized, snapshot: undefined }
+	}
+	return {
+		materialized,
+		snapshot: {
+			writtenFiles: snapshot.writtenFiles,
+			memoryStores: snapshot.memoryStores.map((store) => ({
+				name: store.name,
+				access: store.access,
+				hashes: new Map(store.hashes),
+			})),
+		},
+	}
 }
 
 export interface MemoryWriteBackPort {
@@ -220,8 +292,12 @@ export const materializeSandboxMounts = (
 			if (input.harness !== undefined) {
 				yield* materializeG2Skills(sandbox, input.harness, skills)
 			}
+			if (input.cleanMissing === true) {
+				yield* cleanG2SkillDirectories(sandbox, input.harness)
+			}
 		} else if (input.cleanMissing === true) {
 			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
+			yield* cleanG2SkillDirectories(sandbox)
 		}
 
 		const uploads = input.uploads ?? []

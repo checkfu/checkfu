@@ -14,7 +14,8 @@ import { SANDBOX_TURN_TIMEOUT_MS } from "../src/Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import {
 	AGENT_UNIX_USER,
-	buildG2PromptAppend,
+	cleanG2SkillDirectories,
+	G2_NATIVE_HARNESSES,
 	G2_TURN_TIMEOUT_MS,
 	g2SkillDirectory,
 	HARNESS_HOME_DIR,
@@ -109,21 +110,30 @@ describe("Unified SandboxMachine image and bootstrap helpers", () => {
 		).toThrow("Invalid relative file path")
 	})
 
-	it("builds native prompt append instructions that preserve repo CLAUDE.md/AGENTS.md", () => {
-		const append = buildG2PromptAppend({
-			harness: "claude-code",
-			agentSystem: "Follow deployment checklist.",
-			systemContext: "Active repo: checkfu/checkfu",
-			hasMemoryTools: true,
-			hasFileTools: true,
-		})
-		expect(append).toContain("Follow deployment checklist.")
-		expect(append).toContain("Active repo: checkfu/checkfu")
-		expect(append).toContain(
-			"Preserve repository instruction files (such as CLAUDE.md and AGENTS.md)",
+	it("cleans stale native harness skill directories while optionally keeping the active harness", async () => {
+		const removed: Array<string> = []
+		const fakeSandbox: Sandbox = {
+			incarnation: "1",
+			exec: (cmd) => {
+				const argv = typeof cmd === "string" ? [cmd] : cmd
+				if (argv[0] === "rm") {
+					removed.push(argv.at(-1) ?? "")
+				}
+				return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
+			},
+			readFile: () => Effect.succeed(new Uint8Array()),
+			readTextFile: () => Effect.succeed(""),
+			writeFile: () => Effect.void,
+		}
+
+		await Effect.runPromise(cleanG2SkillDirectories(fakeSandbox, "codex"))
+		expect(removed).toEqual(
+			G2_NATIVE_HARNESSES.filter((h) => h !== "codex").map((h) => g2SkillDirectory(h)),
 		)
-		expect(append).toContain("memory_write")
-		expect(append).toContain("copy_upload_to_workspace")
+
+		removed.length = 0
+		await Effect.runPromise(cleanG2SkillDirectories(fakeSandbox))
+		expect(removed).toEqual(G2_NATIVE_HARNESSES.map((h) => g2SkillDirectory(h)))
 	})
 })
 
