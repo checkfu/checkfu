@@ -10,14 +10,8 @@ import {
 	migrationError,
 } from "@alchemy.run/sql/Migrations"
 import type { MigrationRecord } from "@alchemy.run/sql/Migrations"
-import {
-	ARCHIVED,
-	DELETED,
-	LISTED,
-	ListingStore,
-	listingSearchKey,
-} from "@checkfu/domain/Listing/ListingStore"
-import type { ListingFilter } from "@checkfu/domain/Listing/ListingStore"
+import { ARCHIVED, DELETED, LISTED, ListingStore, listingSearchKey } from "@checkfu/domain/Listing"
+import type { ListingFilter } from "@checkfu/domain/Listing"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"

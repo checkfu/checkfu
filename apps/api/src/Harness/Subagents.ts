@@ -1,4 +1,4 @@
-import { builtinToolsOf } from "@checkfu/domain/Mcp/McpServers"
+import { builtinToolsOf } from "@checkfu/domain/Mcp"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
 import { resolveHarnessModel } from "@checkfu/harnesses/providers"
 import type { ProviderSpec } from "@checkfu/harnesses/providers"

@@ -16,8 +16,7 @@ import {
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
 import {
@@ -26,7 +25,7 @@ import {
 	encodeAgentTools,
 	harnessTools,
 	openApiServers,
-} from "@checkfu/domain/Mcp/McpServers"
+} from "@checkfu/domain/Mcp"
 import {
 	DEFAULT_TURN_TIMEOUT_MS,
 	TURN_TIMEOUT,

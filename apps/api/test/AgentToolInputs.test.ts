@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import type { AgentTool } from "@checkfu/domain/Mcp/McpServers"
+import type { AgentTool } from "@checkfu/domain/Mcp"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { declaredMcpServers, declaredTools } from "../src/Http/AgentToolInputs.ts"
 import { makeMcpNetwork } from "../src/Connection/McpDestination.ts"

@@ -48,8 +48,7 @@ import {
 	agentVersionLookupKey,
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
@@ -59,8 +58,8 @@ import {
 	mcpHostAllowed,
 	openApiServers,
 	resolveMcpServerCredentials,
-} from "@checkfu/domain/Mcp/McpServers"
-import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp/McpServers"
+} from "@checkfu/domain/Mcp"
+import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
 import { sessionToolConfiguration } from "@checkfu/domain/Session/SessionRuntime"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"

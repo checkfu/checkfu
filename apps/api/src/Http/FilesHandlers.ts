@@ -1,7 +1,7 @@
 import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
-import { listingSearchKey } from "@checkfu/domain/Listing/ListingStore"
+import { listingSearchKey } from "@checkfu/domain/Listing"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"

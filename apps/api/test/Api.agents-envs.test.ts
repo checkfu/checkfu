@@ -27,7 +27,7 @@ import {
 	NO_MCP_SERVERS,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	MAX_MCP_SERVERS_TEXT_LENGTH,
-} from "@checkfu/domain/Mcp/McpServers"
+} from "@checkfu/domain/Mcp"
 import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
@@ -40,17 +40,17 @@ import {
 	MAX_MCP_SERVER_NAME_LENGTH,
 	MAX_MCP_SERVER_URL_LENGTH,
 } from "@checkfu/sdk/Schemas"
-import { CreateEnvironment } from "@checkfu/domain/Environment/CreateEnvironment.command"
-import { DeleteEnvironment } from "@checkfu/domain/Environment/DeleteEnvironment.command"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
-import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
-import { UpdateEnvironment } from "@checkfu/domain/Environment/UpdateEnvironment.command"
-import { Environments } from "@checkfu/domain/Environments.model"
 import {
+	CreateEnvironment,
+	DeleteEnvironment,
+	Environment,
+	EnvironmentId,
+	EnvironmentView,
+	UpdateEnvironment,
 	MAX_ENVIRONMENT_DESCRIPTION_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
-} from "@checkfu/domain/Environment/EnvironmentTypes"
+} from "@checkfu/domain/Environment"
+import { Environments } from "@checkfu/domain/Environments.model"
 import { CreateMemoryStore } from "@checkfu/domain/Memory/CreateMemoryStore.command"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
@@ -91,7 +91,7 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { ListingStore } from "@checkfu/domain/Listing"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
 import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"

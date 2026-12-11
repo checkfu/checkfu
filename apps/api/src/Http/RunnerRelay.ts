@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"

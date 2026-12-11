@@ -1,4 +1,4 @@
-import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { ListingStore } from "@checkfu/domain/Listing"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import type { WebhookId } from "@checkfu/sdk/Schemas"

@@ -1,5 +1,5 @@
 import { readFile, readdir } from "node:fs/promises"
-import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp/McpServers"
+import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
 import { AutomationInventoryChanged } from "@checkfu/domain/Automation/GuardedArchives"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
@@ -7,10 +7,12 @@ import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
 import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
 import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { CreateEnvironment } from "@checkfu/domain/Environment/CreateEnvironment.command"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
-import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
+import {
+	CreateEnvironment,
+	Environment,
+	EnvironmentId,
+	EnvironmentView,
+} from "@checkfu/domain/Environment"
 import { CreateSession } from "@checkfu/domain/Session/CreateSession.command"
 import { Harness } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"

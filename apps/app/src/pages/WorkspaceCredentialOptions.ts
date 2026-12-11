@@ -1,5 +1,4 @@
-import { matchVaultCredentials } from "@checkfu/domain/Mcp/CredentialMatches"
-import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
+import { matchVaultCredentials, configuredToolPermission } from "@checkfu/domain/Mcp"
 import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"

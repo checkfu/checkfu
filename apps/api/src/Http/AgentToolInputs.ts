@@ -6,8 +6,8 @@ import {
 	encodeAgentTools,
 	encodeMcpServers,
 	harnessTools,
-} from "@checkfu/domain/Mcp/McpServers"
-import type { AgentTool, McpServer } from "@checkfu/domain/Mcp/McpServers"
+} from "@checkfu/domain/Mcp"
+import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import * as Effect from "effect/Effect"
 import { reject } from "./HttpHelpers.ts"
 import {

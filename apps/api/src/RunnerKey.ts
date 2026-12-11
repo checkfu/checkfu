@@ -1,5 +1,5 @@
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import type { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { Environment } from "@checkfu/domain/Environment"
+import type { EnvironmentId } from "@checkfu/domain/Environment"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import type * as SecureRandom from "effect/crypto/SecureRandom"

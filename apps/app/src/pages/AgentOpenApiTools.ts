@@ -1,4 +1,4 @@
-import { configuredToolPermission } from "@checkfu/domain/Mcp/ToolPermission"
+import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { MAX_OPENAPI_TOOLSETS, McpServerName } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

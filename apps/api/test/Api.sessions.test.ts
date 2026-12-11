@@ -1,4 +1,4 @@
-import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp/McpServers"
+import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
@@ -11,9 +11,7 @@ import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
 import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
 import { UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
 import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
-import { DeleteEnvironment } from "@checkfu/domain/Environment/DeleteEnvironment.command"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { SessionErrorEvent } from "@checkfu/domain/Session/AbandonTurn.command"
 import {
 	ArchiveSession,
@@ -3935,7 +3933,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					)
 					const environments = yield* Environment
 					const { CreateEnvironment } = yield* Effect.promise(
-						() => import("@checkfu/domain/Environment/CreateEnvironment.command"),
+						() => import("@checkfu/domain/Environment"),
 					)
 					yield* environments.send(
 						new CreateEnvironment({

@@ -11,10 +11,7 @@ import {
 	MAX_FILE_BYTES,
 	MAX_SESSION_BODY_BYTES,
 } from "@checkfu/sdk/Limits"
-import {
-	MAX_AGENT_TOOLS_TEXT_LENGTH,
-	MAX_MCP_SERVERS_TEXT_LENGTH,
-} from "@checkfu/domain/Mcp/McpServers"
+import { MAX_AGENT_TOOLS_TEXT_LENGTH, MAX_MCP_SERVERS_TEXT_LENGTH } from "@checkfu/domain/Mcp"
 import {
 	MAX_METADATA_KEY_LENGTH,
 	MAX_METADATA_PAIRS,
