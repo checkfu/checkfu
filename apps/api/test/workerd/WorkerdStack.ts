@@ -43,6 +43,7 @@ export interface SessionEventItem {
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 	readonly is_error?: boolean
 	readonly tool_use_id?: string
+	readonly subagent_id?: string
 	readonly mcp_server_name?: string
 	readonly permission_source?: string
 	readonly name?: string

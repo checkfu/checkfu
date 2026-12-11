@@ -53,7 +53,7 @@ const visionHarnesses = [
 	},
 	{
 		harness: "deepseek",
-		model: "deepseek-flash",
+		model: "deepseek/deepseek-v4.1-flash",
 		textOnlyModel: "deepseek-pro",
 		transport: "messages",
 	},

@@ -6,6 +6,7 @@ import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 const WORKSPACE_MARKER_PATH = "/workspace/subagent-handoff.txt"
@@ -37,6 +38,7 @@ const UNATTENDED_CHILD_REPLY = "Approval refused in unattended mode."
 const UNATTENDED_FINAL_REPLY = "Unattended subagent refusal handled."
 
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
+let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 const startedStages = new Set<string>()
 let releaseHold: (() => void) | undefined
@@ -207,7 +209,10 @@ beforeAll(async () => {
 		return { kind: "reply", text: `Unexpected prompt: ${prompt}` }
 	})
 
-	worker = await startAlchemyDev(openAI.baseUrl, openAI.baseUrl)
+	custom = await startScriptedCustomHarnessServer(() => undefined)
+	worker = await startAlchemyDev(openAI.baseUrl, openAI.baseUrl, undefined, {
+		customHarness: custom.registration,
+	})
 	startedStages.add(worker.stage)
 }, 480_000)
 
@@ -217,7 +222,7 @@ afterAll(async () => {
 		await worker?.stop()
 		await removeCrashedRuntimes(startedStages)
 	} finally {
-		await openAI?.close()
+		await Promise.all([openAI?.close(), custom?.close()])
 	}
 }, 120_000)
 
@@ -360,9 +365,11 @@ describe("Checkfu subagent lifecycle (#2113)", () => {
 			const pause = await lastIdle()
 			const parkedEvents = await listAllEvents(session.id)
 			const pendingBash = parkedEvents.find(
-				({ type, name }) => type === "agent.tool_use" && name === "bash",
+				({ type, name }) =>
+					(type === "agent.mcp_tool_use" || type === "agent.tool_use") && name === "bash",
 			)
 			assert.ok(pendingBash?.tool_use_id && pause !== undefined, JSON.stringify(parkedEvents))
+			expect(pendingBash.subagent_id, JSON.stringify(pendingBash)).toBeTruthy()
 
 			const confirm = () =>
 				apiFetch(eventsPath, {
