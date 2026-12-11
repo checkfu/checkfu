@@ -3598,6 +3598,63 @@ export const RegisterInboundSubscriptionBody = Schema.Struct({
 })
 export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
 
+export const CreateMcpEventSubscriptionBody = Schema.Struct({
+	automation_id: AutomationId,
+	mcp_server_url: McpServerUrlInput,
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+	arguments: Schema.optionalKey(Schema.JsonObject),
+})
+export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
+
+const McpEventArgumentHint = Schema.Struct({
+	type: Schema.Literals(["string", "boolean", "integer", "number"]),
+	description: Schema.optionalKey(Schema.String),
+	required: Schema.optionalKey(Schema.Boolean),
+	enum: Schema.optionalKey(
+		Schema.Array(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
+	),
+})
+
+const McpEventEditorHint = Schema.Struct({
+	name: Schema.String,
+	summary: Schema.optionalKey(Schema.String),
+	arguments: Schema.optionalKey(Schema.Record(Schema.String, McpEventArgumentHint)),
+})
+
+const McpEventProfileResource = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	mcp_server_url: Schema.String,
+	reconcile_by_subscribe: Schema.Boolean,
+	editor_hints: Schema.Array(McpEventEditorHint),
+})
+
+const McpEventProfilesResponse = Schema.Struct({
+	profiles: Schema.Array(McpEventProfileResource),
+})
+
+const McpEventSubscriptionResource = Schema.Struct({
+	id: InboundBindingId,
+	automation_id: AutomationId,
+	mcp_server_url: Schema.String,
+	path: Schema.String,
+	event: Schema.String,
+	status: Schema.Literals([
+		"unconfigured",
+		"ready",
+		"requesting",
+		"active",
+		"uncertain",
+		"revoked",
+	]),
+	cleanup: Schema.Literals(["unclaimed", "claimed", "removed", "uncertain"]),
+})
+
+const McpEventSubscriptionListResponse = Schema.Struct({
+	data: Schema.Array(McpEventSubscriptionResource),
+})
+
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
@@ -3712,6 +3769,133 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "set_signing_secret" },
 				"x-checkfu-idempotent": false,
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list_mcp_event_profiles", "/v1/inbound_bindings/mcp_events/profiles", {
+			success: McpEventProfilesResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List approved managed MCP event profiles")
+			.annotate(
+				OpenApi.Description,
+				"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "listMcpEventProfiles",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list_mcp_event_profiles" },
+				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventProfiles" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
+			payload: Schema.Struct({
+				mcp_server_url: McpServerUrlInput,
+				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+			}),
+			success: Schema.Struct({ events: Schema.Array(Schema.String) }),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Discover webhook-capable MCP events through a workspace Vault")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "discoverMcpEvents",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "discover_mcp_events" },
+				"x-checkfu-mcp": { name: "inbound_bindings_discoverMcpEvents", readOnly: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"list_mcp_event_subscriptions",
+			"/v1/inbound_bindings/mcp_events/subscriptions",
+			{
+				query: Schema.Struct({ automation_id: Schema.optionalKey(AutomationId) }),
+				success: McpEventSubscriptionListResponse,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "List managed MCP event subscriptions without signing material")
+			.annotate(
+				OpenApi.Description,
+				"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "listMcpEventSubscriptions",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "list_mcp_event_subscriptions",
+				},
+				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventSubscriptions" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"create_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions",
+			{
+				headers: IdempotencyHeaders,
+				payload: CreateMcpEventSubscriptionBody,
+				success: McpEventSubscriptionResource.pipe(HttpApiSchema.status(202)),
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Subscribe a workflow to an MCP event")
+			.annotate(
+				OpenApi.Description,
+				"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "createMcpEventSubscription",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "create_mcp_event_subscription",
+				},
+				"x-checkfu-mcp": {
+					name: "inbound_bindings_createMcpEventSubscription",
+					destructive: false,
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"get_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
+			{
+				params: InboundBindingParams,
+				success: McpEventSubscriptionResource,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Read MCP event subscription status")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "retrieveMcpEventSubscription",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get_mcp_event_subscription" },
+				"x-checkfu-mcp": { name: "inbound_bindings_getMcpEventSubscription" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete(
+			"revoke_mcp_event_subscription",
+			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
+			{
+				params: InboundBindingParams,
+				success: McpEventSubscriptionResource,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Revoke an MCP event subscription")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "revokeMcpEventSubscription",
+				"x-checkfu-endpoint": {
+					group: "inbound_bindings",
+					endpoint: "revoke_mcp_event_subscription",
+				},
+				"x-checkfu-mcp": { name: "inbound_bindings_revokeMcpEventSubscription" },
 			}),
 	)
 	.add(
@@ -3850,6 +4034,16 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 							schema: {
 								anyOf: [
 									incomingRun,
+									{
+										type: "object",
+										required: ["run_id"],
+										properties: { run_id: incomingString },
+									},
+									{
+										type: "object",
+										required: ["challenge"],
+										properties: { challenge: incomingString },
+									},
 									incomingStatus,
 									discordAck(1),
 									discordAck(4, {
@@ -3881,6 +4075,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
 				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
 				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),
+				409: incomingJsonResponse("The event identity was already used.", incomingFailure),
 				413: incomingJsonResponse("The body exceeds 65,536 bytes.", {
 					anyOf: [incomingFailure, incomingApiError(413)],
 				}),

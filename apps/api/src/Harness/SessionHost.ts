@@ -1,4 +1,5 @@
 import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import type { McpEventRpcRequest, McpEventRpcResult } from "../Connection/McpEventRpc.ts"
 import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
 import type * as Schema from "effect/Schema"
 import type { Connection } from "../Connection/Connection.do.ts"
@@ -61,6 +62,14 @@ export type SessionHostShape = {
 			callId: string,
 			responseLimit?: number,
 		) => Effect.Effect<Schema.Json>
+		readonly mcpEventRpc?: (
+			vaultId: string,
+			credentialId: string,
+			url: string,
+			request: McpEventRpcRequest,
+			callId: string,
+			expectedAuthorization: string,
+		) => Effect.Effect<McpEventRpcResult>
 		readonly catalogPoll: (
 			vaultId: string,
 			credentialId: string,

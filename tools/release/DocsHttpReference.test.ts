@@ -105,9 +105,11 @@ it("describes the raw provider route separately from endpoint management", () =>
 		return jsonObject(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
 	}
 	const responseVariants = schemaAt(delivery, 200)["anyOf"]
-	expect(responseVariants).toHaveLength(5)
+	expect(responseVariants).toHaveLength(7)
 	expect(responseVariants).toMatchObject([
 		{ required: ["run_id", "session_id"] },
+		{ required: ["run_id"] },
+		{ required: ["challenge"] },
 		{ properties: { status: { enum: ["ignored", "awaiting_confirmation", "accepted"] } } },
 		{ required: ["type"], properties: { type: { const: 1 } } },
 		{

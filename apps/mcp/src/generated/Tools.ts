@@ -23207,11 +23207,156 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "inbound_bindings_createMcpEventSubscription",
+		title: "Subscribe a workflow to an MCP event",
+		description:
+			"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody.",
+		method: "POST",
+		path: "/v1/inbound_bindings/mcp_events/subscriptions",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+						},
+						mcp_server_url: {
+							type: "string",
+							maxLength: 2048,
+							pattern:
+								"^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$",
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+						event: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+						},
+						arguments: {
+							type: "object",
+						},
+					},
+					required: ["automation_id", "mcp_server_url", "credential", "event"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["body"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "inbound_bindings_discoverMcpEvents",
+		title: "Discover webhook-capable MCP events through a workspace Vault",
+		description: "Discover webhook-capable MCP events through a workspace Vault",
+		method: "POST",
+		path: "/v1/inbound_bindings/mcp_events",
+		readOnly: true,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						mcp_server_url: {
+							type: "string",
+							maxLength: 2048,
+							pattern:
+								"^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$",
+						},
+						credential: {
+							type: "object",
+							properties: {
+								vault_id: {
+									type: "string",
+									minLength: 1,
+								},
+								credential_id: {
+									type: "string",
+									minLength: 1,
+								},
+							},
+							required: ["vault_id", "credential_id"],
+							additionalProperties: false,
+						},
+					},
+					required: ["mcp_server_url", "credential"],
+					additionalProperties: false,
+				},
+			},
+			required: ["body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "inbound_bindings_getBinding",
 		title: "Retrieve an incoming endpoint",
 		description: "Retrieve an incoming endpoint by ID, without credential material.",
 		method: "GET",
 		path: "/v1/inbound_bindings/{binding_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						binding_id: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							allOf: [
+								{
+									pattern: "^inb_[0-9a-f]{24}$",
+								},
+							],
+						},
+					},
+					required: ["binding_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "inbound_bindings_getMcpEventSubscription",
+		title: "Read MCP event subscription status",
+		description: "Read MCP event subscription status",
+		method: "GET",
+		path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -23264,6 +23409,86 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				},
 			},
 			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "inbound_bindings_listMcpEventProfiles",
+		title: "List approved managed MCP event profiles",
+		description:
+			"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
+		method: "GET",
+		path: "/v1/inbound_bindings/mcp_events/profiles",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "inbound_bindings_listMcpEventSubscriptions",
+		title: "List managed MCP event subscriptions without signing material",
+		description:
+			"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
+		method: "GET",
+		path: "/v1/inbound_bindings/mcp_events/subscriptions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "inbound_bindings_revokeMcpEventSubscription",
+		title: "Revoke an MCP event subscription",
+		description: "Revoke an MCP event subscription",
+		method: "DELETE",
+		path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						binding_id: {
+							type: "string",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+							allOf: [
+								{
+									pattern: "^inb_[0-9a-f]{24}$",
+								},
+							],
+						},
+					},
+					required: ["binding_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
 			additionalProperties: false,
 		},
 	},

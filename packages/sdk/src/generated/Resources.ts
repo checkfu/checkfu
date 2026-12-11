@@ -815,6 +815,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "create">,
 		EndpointJsonBody<"inbound_bindings", "create">
 	>
+	readonly "inboundBindings.createMcpEventSubscription": OperationShape<
+		EndpointParams<"inbound_bindings", "create_mcp_event_subscription">,
+		EndpointQuery<"inbound_bindings", "create_mcp_event_subscription">,
+		RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
+		EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">,
+		EndpointJsonSuccess<"inbound_bindings", "create_mcp_event_subscription">,
+		EndpointJsonBody<"inbound_bindings", "create_mcp_event_subscription">
+	>
+	readonly "inboundBindings.discoverMcpEvents": OperationShape<
+		EndpointParams<"inbound_bindings", "discover_mcp_events">,
+		EndpointQuery<"inbound_bindings", "discover_mcp_events">,
+		RequestBody<"inbound_bindings", "discover_mcp_events">,
+		EndpointSuccess<"inbound_bindings", "discover_mcp_events">,
+		EndpointJsonSuccess<"inbound_bindings", "discover_mcp_events">,
+		EndpointJsonBody<"inbound_bindings", "discover_mcp_events">
+	>
 	readonly "inboundBindings.list": OperationShape<
 		EndpointParams<"inbound_bindings", "list">,
 		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
@@ -822,6 +838,22 @@ export interface CheckfuOperations {
 		EndpointSuccess<"inbound_bindings", "list">,
 		EndpointJsonSuccess<"inbound_bindings", "list">,
 		EndpointJsonBody<"inbound_bindings", "list">
+	>
+	readonly "inboundBindings.listMcpEventProfiles": OperationShape<
+		EndpointParams<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointQuery<"inbound_bindings", "list_mcp_event_profiles">,
+		RequestBody<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_profiles">,
+		EndpointJsonBody<"inbound_bindings", "list_mcp_event_profiles">
+	>
+	readonly "inboundBindings.listMcpEventSubscriptions": OperationShape<
+		EndpointParams<"inbound_bindings", "list_mcp_event_subscriptions">,
+		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		RequestBody<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
+		EndpointJsonBody<"inbound_bindings", "list_mcp_event_subscriptions">
 	>
 	readonly "inboundBindings.registerSubscription": OperationShape<
 		EndpointParams<"inbound_bindings", "register_subscription">,
@@ -839,6 +871,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "get">,
 		EndpointJsonBody<"inbound_bindings", "get">
 	>
+	readonly "inboundBindings.retrieveMcpEventSubscription": OperationShape<
+		EndpointParams<"inbound_bindings", "get_mcp_event_subscription">,
+		EndpointQuery<"inbound_bindings", "get_mcp_event_subscription">,
+		RequestBody<"inbound_bindings", "get_mcp_event_subscription">,
+		EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">,
+		EndpointJsonSuccess<"inbound_bindings", "get_mcp_event_subscription">,
+		EndpointJsonBody<"inbound_bindings", "get_mcp_event_subscription">
+	>
 	readonly "inboundBindings.revoke": OperationShape<
 		EndpointParams<"inbound_bindings", "revoke">,
 		EndpointQuery<"inbound_bindings", "revoke">,
@@ -846,6 +886,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"inbound_bindings", "revoke">,
 		EndpointJsonSuccess<"inbound_bindings", "revoke">,
 		EndpointJsonBody<"inbound_bindings", "revoke">
+	>
+	readonly "inboundBindings.revokeMcpEventSubscription": OperationShape<
+		EndpointParams<"inbound_bindings", "revoke_mcp_event_subscription">,
+		EndpointQuery<"inbound_bindings", "revoke_mcp_event_subscription">,
+		RequestBody<"inbound_bindings", "revoke_mcp_event_subscription">,
+		EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">,
+		EndpointJsonSuccess<"inbound_bindings", "revoke_mcp_event_subscription">,
+		EndpointJsonBody<"inbound_bindings", "revoke_mcp_event_subscription">
 	>
 	readonly "inboundBindings.setSigningSecret": OperationShape<
 		EndpointParams<"inbound_bindings", "set_signing_secret">,
@@ -5884,6 +5932,92 @@ export class EffectInboundBindingsResource {
 		)
 	}
 
+	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
+	createMcpEventSubscription(
+		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
+		options: WithResponseRequestOptions,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">>,
+		CheckfuSdkError
+	>
+	createMcpEventSubscription(
+		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">, CheckfuSdkError>
+	createMcpEventSubscription(
+		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.createMcpEventSubscription",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.inbound_bindings.create_mcp_event_subscription({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("inbound_bindings", "create_mcp_event_subscription", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, {
+						group: "inbound_bindings",
+						endpoint: "create_mcp_event_subscription",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Discover webhook-capable MCP events through a workspace Vault */
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
+		CheckfuSdkError
+	>
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "discover_mcp_events">, CheckfuSdkError>
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "discover_mcp_events">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.discoverMcpEvents", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.discoverMcpEvents",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.discover_mcp_events({
+							payload: requestPayload("inbound_bindings", "discover_mcp_events", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, {
+						group: "inbound_bindings",
+						endpoint: "discover_mcp_events",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
 	/** List incoming endpoints without credential material */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">> | undefined,
@@ -5948,6 +6082,87 @@ export class EffectInboundBindingsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
+	listMcpEventProfiles(
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
+		CheckfuSdkError
+	>
+	listMcpEventProfiles(
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">, CheckfuSdkError>
+	listMcpEventProfiles(
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.listMcpEventProfiles", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.listMcpEventProfiles",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.list_mcp_event_profiles({
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
+	listMcpEventSubscriptions(
+		params:
+			| RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		CheckfuSdkError
+	>
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">, CheckfuSdkError>
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				forbidIdempotencyKey("inboundBindings.listMcpEventSubscriptions", options),
+				() =>
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.inboundBindings.listMcpEventSubscriptions",
+						"idempotent",
+						options,
+						() =>
+							this.#runtime.raw.inbound_bindings.list_mcp_event_subscriptions({
+								query:
+									params?.["automation_id"] === undefined
+										? {}
+										: { automation_id: params?.["automation_id"] },
+								responseMode: "decoded-and-response",
+							}),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Register an incoming endpoint through a workspace credential */
@@ -6043,6 +6258,53 @@ export class EffectInboundBindingsResource {
 		)
 	}
 
+	/** Read MCP event subscription status */
+	retrieveMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">>,
+		CheckfuSdkError
+	>
+	retrieveMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">, CheckfuSdkError>
+	retrieveMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "get_mcp_event_subscription", {
+					binding_id: bindingId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(
+						forbidIdempotencyKey("inboundBindings.retrieveMcpEventSubscription", options),
+						() =>
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.inboundBindings.retrieveMcpEventSubscription",
+								"idempotent",
+								options,
+								() =>
+									this.#runtime.raw.inbound_bindings.get_mcp_event_subscription({
+										params: pathParams,
+										responseMode: "decoded-and-response",
+									}),
+							),
+					),
+			),
+			options,
+		)
+	}
+
 	/** Revoke a signed endpoint */
 	revoke(
 		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
@@ -6077,6 +6339,53 @@ export class EffectInboundBindingsResource {
 									responseMode: "decoded-and-response",
 								}),
 						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Revoke an MCP event subscription */
+	revokeMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">>,
+		CheckfuSdkError
+	>
+	revokeMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">, CheckfuSdkError>
+	revokeMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_bindings", "revoke_mcp_event_subscription", {
+					binding_id: bindingId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(
+						forbidIdempotencyKey("inboundBindings.revokeMcpEventSubscription", options),
+						() =>
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.inboundBindings.revokeMcpEventSubscription",
+								"idempotent",
+								options,
+								() =>
+									this.#runtime.raw.inbound_bindings.revoke_mcp_event_subscription({
+										params: pathParams,
+										responseMode: "decoded-and-response",
+									}),
+							),
 					),
 			),
 			options,
@@ -11567,6 +11876,32 @@ export class InboundBindingsResource {
 		)
 	}
 
+	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
+	createMcpEventSubscription(
+		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "create_mcp_event_subscription">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).createMcpEventSubscription(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Discover webhook-capable MCP events through a workspace Vault */
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "discover_mcp_events">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).discoverMcpEvents(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** List incoming endpoints without credential material */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
@@ -11588,6 +11923,31 @@ export class InboundBindingsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
+	listMcpEventProfiles(
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_profiles">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).listMcpEventProfiles({
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
+	listMcpEventSubscriptions(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_subscriptions">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).listMcpEventSubscriptions(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 
@@ -11618,6 +11978,19 @@ export class InboundBindingsResource {
 		)
 	}
 
+	/** Read MCP event subscription status */
+	retrieveMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "get_mcp_event_subscription">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).retrieveMcpEventSubscription(bindingId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
 	/** Revoke a signed endpoint */
 	revoke(
 		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
@@ -11625,6 +11998,19 @@ export class InboundBindingsResource {
 	): APIPromise<EndpointJsonResult<"inbound_bindings", "revoke">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).revoke(bindingId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Revoke an MCP event subscription */
+	revokeMcpEventSubscription(
+		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "revoke_mcp_event_subscription">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).revokeMcpEventSubscription(bindingId, {
 				...effectOpts,
 				withResponse: true,
 			}),

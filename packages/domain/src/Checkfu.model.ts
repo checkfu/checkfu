@@ -171,6 +171,12 @@ import {
 } from "./Automation/ExecuteAutomationRun.saga.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
+import { FireAuthorizedMcpEventDecision } from "./Automation/FireAuthorizedMcpEvent.decision.ts"
+import { McpEventFiring, RedactMcpEventFiring } from "./Automation/McpEventFiring.aggregate.ts"
+import {
+	McpEventFiringListing,
+	McpEventFiringListingLive,
+} from "./Automation/McpEventFiringListing.projection.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
 import { SessionView } from "./Session/SessionView.view.ts"
 import { EnsureTurnStarted, EnsureTurnStartedLive } from "./Session/EnsureTurnStarted.policy.ts"
@@ -193,6 +199,7 @@ const { aggregates, decisions, views, policies, sagas, projections, rewrites, qu
 		SessionUsage,
 		ToolConfirmation,
 		Automation,
+		McpEventFiring,
 		AutomationCapacity,
 		SessionAutomationSlots,
 		AutomationRunControl,
@@ -221,6 +228,7 @@ const { aggregates, decisions, views, policies, sagas, projections, rewrites, qu
 		AdmitMountedSessionDecision,
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
+		FireAuthorizedMcpEventDecision,
 		AdmitSessionAutomationDecision,
 		ConfirmSessionAutomationDecision,
 		OpenAutomationSessionDecision,
@@ -304,13 +312,14 @@ const { aggregates, decisions, views, policies, sagas, projections, rewrites, qu
 		PublishWebhookEvents,
 	],
 	sagas: [RunTurn, ExecuteAutomationRun],
-	projections: [Listing],
+	projections: [Listing, McpEventFiringListing],
 	rewrites: [
 		EraseAutomationDelivery,
 		EraseAutomationDecisionLabels,
 		EraseAutomationState,
 		EraseAutomationDraft,
 		EraseAutomationSessionCursors,
+		RedactMcpEventFiring,
 		DeleteSession,
 	],
 	queries: [ListResources],
@@ -862,5 +871,6 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	ReleaseFileBytesLive,
 	PublishWebhookEventsLive,
 	ListingLive,
+	McpEventFiringListingLive,
 	ListResourcesLive,
 )

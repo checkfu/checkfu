@@ -495,7 +495,31 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/inbound_bindings",
 			},
+			{
+				group: "inbound-bindings",
+				name: "create-mcp-event-subscription",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings/mcp_events/subscriptions",
+			},
+			{
+				group: "inbound-bindings",
+				name: "discover-mcp-events",
+				httpMethod: "POST",
+				path: "/v1/inbound_bindings/mcp_events",
+			},
 			{ group: "inbound-bindings", name: "list", httpMethod: "GET", path: "/v1/inbound_bindings" },
+			{
+				group: "inbound-bindings",
+				name: "list-mcp-event-profiles",
+				httpMethod: "GET",
+				path: "/v1/inbound_bindings/mcp_events/profiles",
+			},
+			{
+				group: "inbound-bindings",
+				name: "list-mcp-event-subscriptions",
+				httpMethod: "GET",
+				path: "/v1/inbound_bindings/mcp_events/subscriptions",
+			},
 			{
 				group: "inbound-bindings",
 				name: "register-subscription",
@@ -510,9 +534,21 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "inbound-bindings",
+				name: "retrieve-mcp-event-subscription",
+				httpMethod: "GET",
+				path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
+			},
+			{
+				group: "inbound-bindings",
 				name: "revoke",
 				httpMethod: "DELETE",
 				path: "/v1/inbound_bindings/{binding_id}",
+			},
+			{
+				group: "inbound-bindings",
+				name: "revoke-mcp-event-subscription",
+				httpMethod: "DELETE",
+				path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
 			},
 			{
 				group: "inbound-bindings",

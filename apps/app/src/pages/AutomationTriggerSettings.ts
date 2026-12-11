@@ -16,6 +16,9 @@ const Editor = Component.lazy("AutomationTriggerEditor", () =>
 		({ AutomationTriggerEditor }) => AutomationTriggerEditor,
 	),
 )
+const McpTriggers = Component.lazy("McpEventTriggers", () =>
+	import("./McpEventTriggers.ts").then(({ McpEventTriggers }) => McpEventTriggers),
+)
 const TriggerState = Schema.Struct({
 	revision: Schema.Int,
 	triggers: AutomationPlatformTriggers,
@@ -62,6 +65,10 @@ export const AutomationTriggerSettings = Html.component({
 						),
 					),
 			h.a.attr("href", integrations_href).children("Manage incoming endpoints"),
+			McpTriggers(h, {
+				props: { automationId: id, archived },
+				fallback: () => h.p.attr("role", "status").children("Loading MCP event triggers…"),
+			}),
 			model.editing && !archived
 				? Editor(h, {
 						props: {

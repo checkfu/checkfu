@@ -157,6 +157,7 @@ export const creationRecipeIds = [
 	"followup",
 	"select",
 	"combine",
+	"mcp_event",
 ] as const
 export const creationRecipes = {
 	check: {
@@ -436,6 +437,36 @@ export const creationRecipes = {
 					type: "end",
 					result:
 						"{{nodes.checks.output.inventory.result}} and {{nodes.checks.output.shipping.result}}",
+				},
+			},
+		},
+	},
+	mcp_event: {
+		description:
+			"Handle a signed MCP event delivery without model calls, then connect an approved MCP event subscription.",
+		modelSpend: "No model calls",
+		document: {
+			name: "React to a signed MCP event",
+			start: "valid",
+			nodes: {
+				valid: {
+					type: "if",
+					cases: [
+						{
+							when: {
+								all: [
+									{ value: "{{trigger.body.name}}", op: "exists" },
+									{ value: "{{trigger.body.data.record}}", op: "exists" },
+								],
+							},
+							then: "done",
+						},
+					],
+					else: null,
+				},
+				done: {
+					type: "end",
+					result: "{{trigger.body.name}}: {{trigger.body.data.record}}",
 				},
 			},
 		},

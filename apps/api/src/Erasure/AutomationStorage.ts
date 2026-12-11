@@ -1,16 +1,18 @@
-import type { AutomationId } from "@checkfu/domain/Automation"
 import {
+	Automation,
 	AutomationSamplePin,
-	SealAutomationSamplePin,
 	AutomationSessionCursors,
-	EraseAutomationSessionCursors,
-	SealAutomationSessionCursors,
 	AutomationState,
+	EraseAutomationDelivery,
+	EraseAutomationSessionCursors,
 	EraseAutomationState,
+	SealAutomationSamplePin,
+	SealAutomationSessionCursors,
 	SealAutomationState,
-	makeEraseAutomationDraft,
 	WorkflowOutputs,
+	makeEraseAutomationDraft,
 } from "@checkfu/domain/Automation"
+import type { AutomationId } from "@checkfu/domain/Automation"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -22,6 +24,7 @@ interface AutomationStorageErasure {
 }
 
 export const makeAutomationStorageErasure = Effect.gen(function* () {
+	const automations = yield* Automation
 	const states = yield* AutomationState
 	const samplePins = yield* AutomationSamplePin
 	const cursors = yield* AutomationSessionCursors
@@ -35,6 +38,15 @@ export const makeAutomationStorageErasure = Effect.gen(function* () {
 	}: AutomationStorageErasure) {
 		if (outputs !== undefined) {
 			yield* outputs.eraseAutomation({ workspace_id: workspaceId, automation_id: automationId })
+		}
+		const { runs } = yield* automations.get(automationId)
+		for (let run = 1; run <= runs; run += 1) {
+			const delivery = yield* automations.rewrite(
+				automationId,
+				new EraseAutomationDelivery({ run }),
+				{ rewriteId: `${rewriteId}/delivery/${run}` },
+			)
+			yield* automations.rewritten(delivery)
 		}
 		yield* states.send(new SealAutomationState({ automation_id: automationId }))
 		const state = yield* states.rewrite(automationId, new EraseAutomationState(), { rewriteId })

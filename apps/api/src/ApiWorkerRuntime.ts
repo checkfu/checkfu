@@ -56,6 +56,10 @@ import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
+import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
+import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
+import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
+import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
 import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
@@ -215,8 +219,17 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
+const McpSigningLive = McpEventSigningLive.pipe(
+	Layer.provide(WebhookMasterKeyLive),
+	Layer.provide(Mac.layerWebCrypto),
+)
+
 const VaultsLive = Vaults.layer(
-	VaultsHandlersLive.pipe(Layer.provide(ListingLive), Layer.provide(WebhookEventsRuntimeLive)),
+	VaultsHandlersLive.pipe(
+		Layer.provide(ListingLive),
+		Layer.provide(WebhookEventsRuntimeLive),
+		Layer.provide(McpEventRegistrationLive.pipe(Layer.provide(McpSigningLive))),
+	),
 	{
 		legacyData: false,
 	},
@@ -321,6 +334,11 @@ export const ApiWorkerLive = Layer.mergeAll(
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,
 	WorkflowOutputsLive,
+	McpEventDiscoveryLive.pipe(Layer.provide(VaultsLive)),
+	McpEventIngressLive.pipe(
+		Layer.provide(McpEventDiscoveryLive),
+		Layer.provide([VaultsLive, CheckfuLive, ListingLive, McpSigningLive, Digest.layerWebCrypto]),
+	),
 	InboundObjectsLive.pipe(
 		Layer.provide([
 			CheckfuLive,

@@ -16,6 +16,20 @@ const story = Story.make(Vaults, {
 })
 
 const STANDING = {
+	"McpEventSubscription.AnActiveSubscriptionHasAConfirmedLease": "proved",
+	"McpEventSubscription.OnlyARevokedSubscriptionCanHaveCleanup": "proved",
+	"McpEventSubscription.AnErasedSubscriptionHoldsNoLease": "proved",
+	"McpEventSubscription.ARevokedSubscriptionStaysRevoked": "proved",
+	"McpEventSubscription.AnErasedSubscriptionStaysErased": "proved",
+	"McpEventSubscription.AClaimMatchesTheCurrentUnclaimedAttempt": "proved",
+	"McpEventSubscription.ClaimedLeaseAttemptsAdvanceOnce": "proved",
+	"McpEventSubscription.ACleanupClaimRequiresTheRevokedLease": "proved",
+	"McpEventSubscription.ARenewalKeepsItsRemoteIdentity": "proved",
+	"AuthorizeMcpEventDelivery.OnlyAnUnrevokedSubscriptionWithABoundLeaseAuthorizesDelivery":
+		"proved",
+	"AuthorizeMcpEventDelivery.OnlyTheHeldCredentialOfTheConfiguredWorkspaceAuthorizesDelivery":
+		"proved",
+	"AuthorizeMcpEventDelivery.TheReceiptKeepsTheVerifiedIdentityAndConfiguredDestination": "proved",
 	"Vault.StatusIsKnown": "proved",
 	"Vault.NamedExactlyWhenCreated": "proved",
 	"Vault.OnlyAnActiveVaultHoldsCredentials": "proved",
@@ -118,7 +132,7 @@ describe("Vaults Z3 formal verification", () => {
 					"SealEndedVault",
 					"SettleCredentialSecret",
 				])
-				expect(report.explored.idle).toEqual([])
+				expect(report.explored.idle).toEqual(["ArmMcpEventSubscription", "RunMcpEventSubscription"])
 				expect(report.explored.sagas).toEqual([])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
@@ -133,6 +147,11 @@ describe("Vaults Z3 formal verification", () => {
 					{
 						kind: "projection",
 						name: "CredentialListing",
+						reason: "is not declared in a file the model's file imports",
+					},
+					{
+						kind: "projection",
+						name: "McpEventSubscriptionListing",
 						reason: "is not declared in a file the model's file imports",
 					},
 					{ kind: "query", name: "ListVaults", reason: "what a query answers is not checked" },

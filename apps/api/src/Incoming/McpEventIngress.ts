@@ -1,0 +1,264 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import {
+	Automation,
+	ConfigureMcpEventSubscription,
+	McpEventSubscription,
+	RevokeMcpEventSubscription,
+} from "@checkfu/domain/Automation"
+import { LISTED, ListingStore } from "@checkfu/domain/Listing"
+import type { CreateMcpEventSubscriptionBody } from "@checkfu/sdk/Api"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import { mcpEventSubscribeRequest } from "@checkfu/integrations/mcp-events"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import { idempotentId } from "../Http/HttpHelpers.ts"
+import { SessionHostWorker } from "../Harness/SessionHost.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Inbound.ts"
+import { makeMcpEventCallbacks } from "./McpEventCallbacks.ts"
+import { McpEventDiscovery } from "./McpEventDiscovery.ts"
+import { McpEventProfiles, validateMcpEventSubscriptionArgs } from "./McpEventProfile.ts"
+import { McpEventSigning } from "./McpEventSigning.ts"
+import { verifyBoundMcpEventCallback } from "./VerifyMcpEventCallback.ts"
+
+export const makeMcpEventIngress = (
+	authorization: (vaultId: string, credentialId: string) => Effect.Effect<string | null>,
+) =>
+	Effect.gen(function* () {
+		const subscriptions = yield* McpEventSubscription
+		const automations = yield* Automation
+		const deriveSecret = yield* McpEventSigning
+		const discovery = yield* McpEventDiscovery
+		const profiles = yield* McpEventProfiles
+		const digest = yield* Digest.Digest
+		const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
+		const configuredOrigin = yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV))
+		const publicUrl = Option.flatMap(configuredOrigin, (value) =>
+			Option.fromNullOr(parsePublicHttpsWebhookUrl(value)),
+		)
+		const origin = Option.flatMap(publicUrl, (value) => {
+			const url = new URL(value)
+			return url.pathname === "/" && url.search === "" ? Option.some(url.origin) : Option.none()
+		})
+		const callbacks = yield* makeMcpEventCallbacks({
+			secrets: (id) => Effect.map(deriveSecret(id), (secret) => [secret]),
+			authorization,
+			verify: verifyBoundMcpEventCallback,
+		})
+		const retrieve = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
+			const state = yield* subscriptions.get(id)
+			const { configuration } = state
+			if (
+				state.status === "erased" ||
+				configuration === null ||
+				configuration.workspace_id !== workspace
+			) {
+				return null
+			}
+			return {
+				id,
+				automation_id: configuration.automation_id,
+				mcp_server_url: configuration.address,
+				path: new URL(configuration.callback_url).pathname,
+				event: configuration.event,
+				status: state.status,
+				cleanup: state.cleanup,
+			}
+		})
+		const known = Effect.fnUntraced(function* (
+			workspace: WorkspaceId,
+			id: string,
+			payload: CreateMcpEventSubscriptionBody,
+			normalizedAddress: string,
+		) {
+			const { configuration } = yield* subscriptions.get(id)
+			if (configuration === null) {
+				return null
+			}
+			if (
+				configuration.workspace_id !== workspace ||
+				configuration.automation_id !== payload.automation_id ||
+				configuration.address !== normalizedAddress ||
+				configuration.credential_id !== payload.credential.credential_id ||
+				configuration.vault_id !== payload.credential.vault_id ||
+				configuration.event !== payload.event ||
+				configuration.arguments_json !== canonicalJson(payload.arguments ?? {})
+			) {
+				return "conflict" as const
+			}
+			return yield* retrieve(workspace, id)
+		})
+
+		const create = Effect.fnUntraced(function* (
+			workspace: WorkspaceId,
+			randomId: string,
+			payload: CreateMcpEventSubscriptionBody,
+			key?: string,
+		) {
+			const id =
+				key === undefined
+					? randomId
+					: (yield* idempotentId(digest, "inb", ["mcp-event-subscription", workspace, key])).slice(
+							0,
+							28,
+						)
+			const parsedAddress = parsePublicHttpsWebhookUrl(payload.mcp_server_url)
+			const normalizedAddress =
+				parsedAddress === null ? payload.mcp_server_url : new URL(parsedAddress).href
+			const existing = yield* known(workspace, id, payload, normalizedAddress)
+			if (existing !== null) {
+				return existing
+			}
+			if (Option.isNone(origin) || discovery === null) {
+				return "unavailable" as const
+			}
+			const profile = profiles.byAddress(normalizedAddress)
+			if (profile === null) {
+				return "unsupported" as const
+			}
+			const args = payload.arguments ?? {}
+			if (!validateMcpEventSubscriptionArgs(profile, payload.event, args)) {
+				return "unsupported" as const
+			}
+			const workflow = yield* automations.get(payload.automation_id)
+			if (
+				workflow.workspace_id !== workspace ||
+				workflow.status === "" ||
+				workflow.status === "archived" ||
+				workflow.awaiting_session_receipt === true
+			) {
+				return "missing" as const
+			}
+			const listed = yield* discovery(workspace, payload.credential, profile.address, id)
+			if (listed.status !== "listed" || !listed.events.includes(payload.event)) {
+				return "unsupported" as const
+			}
+			const { vault_id, credential_id } = payload.credential
+			const credential_revision = yield* authorization(vault_id, credential_id)
+			if (credential_revision === null) {
+				return "unsupported" as const
+			}
+			const callbackUrl = origin.value + `/v1/incoming/${id}`
+			const secret = yield* deriveSecret(id)
+			const valid = yield* Effect.option(
+				Effect.try({
+					try: () =>
+						mcpEventSubscribeRequest(id, {
+							name: payload.event,
+							args,
+							callbackUrl,
+							secret: Redacted.value(secret),
+							...(profile.defaultTtlMs === undefined ? {} : { ttlMs: profile.defaultTtlMs }),
+						}),
+					catch: () => "unsupported" as const,
+				}),
+			)
+			if (Option.isNone(valid)) {
+				return "unsupported" as const
+			}
+			yield* subscriptions.send(
+				new ConfigureMcpEventSubscription({
+					subscription_id: id,
+					configuration: {
+						workspace_id: workspace,
+						automation_id: payload.automation_id,
+						vault_id,
+						credential_id,
+						credential_revision,
+						address: profile.address,
+						callback_url: callbackUrl,
+						event: payload.event,
+						arguments_json: canonicalJson(args),
+						reconcile_by_subscribe: profile.reconcileBySubscribe,
+					},
+				}),
+			)
+			if (listing !== undefined) {
+				yield* listing.record([
+					{
+						kind: "mcp_event_subscription",
+						id,
+						workspace_id: workspace,
+						created_at: yield* Clock.currentTimeMillis,
+						agent_id: payload.automation_id,
+						status: LISTED,
+					},
+				])
+			}
+			return yield* known(workspace, id, payload, profile.address)
+		})
+		const revoke = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
+			if ((yield* retrieve(workspace, id)) === null) {
+				return null
+			}
+			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id: id }))
+			return yield* retrieve(workspace, id)
+		})
+		const list = Effect.fnUntraced(function* (workspace: WorkspaceId, automationId?: string) {
+			if (listing === undefined) {
+				return []
+			}
+			const results: Array<NonNullable<Effect.Success<ReturnType<typeof retrieve>>>> = []
+			let after: string | undefined
+			for (;;) {
+				const page = yield* listing.page(
+					{
+						kind: "mcp_event_subscription",
+						workspace_id: workspace,
+						include_archived: true,
+						agent_id: automationId ?? null,
+						order: "desc",
+					},
+					{ after, take: 100 },
+				)
+				for (const entry of page.entries) {
+					const item = yield* retrieve(workspace, entry.id)
+					if (
+						item !== null &&
+						(automationId === undefined || item.automation_id === automationId)
+					) {
+						results.push(item)
+					}
+				}
+				if (page.cursor === null) {
+					break
+				}
+				after = page.cursor
+			}
+			return results
+		})
+		const listProfiles = () =>
+			profiles.list().map((entry) => ({
+				id: entry.id,
+				name: entry.name,
+				mcp_server_url: entry.address,
+				reconcile_by_subscribe: entry.reconcileBySubscribe,
+				editor_hints: entry.profile.arguments.editorHints,
+			}))
+		const receive = Effect.fnUntraced(function* (id: string, headers: Headers, bytes: Uint8Array) {
+			const { configuration } = yield* subscriptions.get(id)
+			return configuration === null ? null : yield* callbacks(id, headers, bytes)
+		})
+		return { create, retrieve, list, listProfiles, revoke, receive }
+	})
+
+export const McpEventIngress = Context.Reference<Effect.Success<
+	ReturnType<typeof makeMcpEventIngress>
+> | null>("@checkfu/api/Incoming/McpEventIngress", { defaultValue: () => null })
+
+export const McpEventIngressLive = Layer.effect(
+	McpEventIngress,
+	Effect.gen(function* () {
+		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		return yield* makeMcpEventIngress((vault, credential) =>
+			host.toolAuthorization(vault, credential),
+		)
+	}),
+)

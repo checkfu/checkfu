@@ -28,6 +28,8 @@ export const ListingKind = Schema.Literals([
 	"file",
 	"budget",
 	"erasure_job",
+	"mcp_event_subscription",
+	"mcp_event_firing",
 ])
 export type ListingKind = typeof ListingKind.Type
 

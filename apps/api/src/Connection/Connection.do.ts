@@ -23,6 +23,7 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { gitHubAddress, githubBaseUrl } from "../Workspace/Repositories.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
+import type { McpEventRpcRequest } from "./McpEventRpc.ts"
 import { makeVaultChannelFile } from "./VaultChannelFile.ts"
 import type { ChannelImageRequest, ChannelImageSource } from "./VaultChannelFile.ts"
 import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
@@ -178,6 +179,7 @@ const makeConnection = connectionInit.pipe(
 				custody(),
 				makeMcpNetwork(network, allowLoopback),
 				credentials().resolve,
+				allowLoopback,
 			))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
@@ -386,6 +388,16 @@ const makeConnection = connectionInit.pipe(
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().call(credentialId, sessionKey, url, tool, args, callId, expectedAuthorization),
+				),
+			mcpEventRpc: (
+				credentialId: string,
+				url: string,
+				request: McpEventRpcRequest,
+				callId: string,
+				expectedAuthorization: string,
+			) =>
+				Effect.promise(() =>
+					mcp().eventRpc(credentialId, url, request, callId, expectedAuthorization),
 				),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
 			apiCall: (
