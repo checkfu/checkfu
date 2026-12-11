@@ -1,25 +1,34 @@
-import { AddArtifactVersion } from "@checkfu/domain/Artifact/AddArtifactVersion.command"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { ClaimArtifactIdempotencyKey } from "@checkfu/domain/Artifact/ClaimArtifactIdempotencyKey.command"
 import {
+	AddArtifactVersion,
+	Artifact,
+	ArtifactId,
+	decodeGrant,
+	encodeGrant,
+	grantAt,
+	decodeCapabilities,
 	ArtifactVersionView,
 	artifactVersionLookupKey,
-} from "@checkfu/domain/Artifact/ArtifactVersionView.view"
-import { CreateArtifact } from "@checkfu/domain/Artifact/CreateArtifact.command"
-import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
-import { File } from "@checkfu/domain/File"
-import type { FileState, FileId } from "@checkfu/domain/File"
-import {
+	DeleteArtifact,
+	ClaimArtifactIdempotencyKey,
+	CreateArtifact,
 	ArtifactPublicationConflict,
 	ArtifactVersionNotFound,
 	KEEP_ACCESS,
 	PublishArtifact,
-} from "@checkfu/domain/Artifact/PublishArtifact.command"
-import type { PublicationCondition } from "@checkfu/domain/Artifact/PublishArtifact.command"
-import { ReserveArtifact } from "@checkfu/domain/Artifact/ReserveArtifact.command"
-import { UnpublishArtifact } from "@checkfu/domain/Artifact/UnpublishArtifact.command"
+	ReserveArtifact,
+	UnpublishArtifact,
+	decodeMadeFrom,
+	encodeMadeFrom,
+} from "@checkfu/domain/Artifact"
+import type {
+	ArtifactState,
+	ArtifactAccessLevel,
+	ArtifactDataGrant,
+	PublicationCondition,
+	MadeFrom,
+} from "@checkfu/domain/Artifact"
+import { File } from "@checkfu/domain/File"
+import type { FileState, FileId } from "@checkfu/domain/File"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Clock from "effect/Clock"
@@ -37,14 +46,6 @@ import {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import type { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
-import { decodeGrant, encodeGrant, grantAt } from "@checkfu/domain/Artifact/ArtifactAccess"
-import type {
-	ArtifactAccessLevel,
-	ArtifactDataGrant,
-} from "@checkfu/domain/Artifact/ArtifactAccess"
-import { decodeCapabilities } from "@checkfu/domain/Artifact/ArtifactCapabilities"
-import { decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact/ArtifactMadeFrom"
-import type { MadeFrom } from "@checkfu/domain/Artifact/ArtifactMadeFrom"
 import * as Result from "effect/Result"
 import {
 	MAX_INLINE_FILE_BYTES,

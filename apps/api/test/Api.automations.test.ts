@@ -4,7 +4,7 @@ import {
 	AutomationCapacity,
 	MAX_LIVE_AUTOMATIONS,
 } from "@checkfu/domain/Automation/AutomationCapacity.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { AgentId } from "@checkfu/domain/Agent"
 import {
 	ArchiveAgentIfCurrent,
 	ArchiveAgentIfCurrentDecision,

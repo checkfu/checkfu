@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { InMemory } from "@alchemy.run/domain/InMemory"
 import * as Domain from "@alchemy.run/domain"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
+import { Artifact } from "@checkfu/domain/Artifact"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { RuntimeContext } from "alchemy/RuntimeContext"

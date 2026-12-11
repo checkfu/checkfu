@@ -12,7 +12,7 @@ import {
 	MAX_INLINE_TOTAL_BYTES,
 	MemoryIndexEntry,
 } from "@checkfu/sdk/Schemas"
-import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/domain/Agent/AgentTypes"
+import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/domain/Agent"
 import { describe, expect, it } from "@effect/vitest"
 import type * as McpClient from "effect/ai/McpClient"
 import * as McpProtocol from "effect/ai/McpProtocol"

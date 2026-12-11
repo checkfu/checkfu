@@ -1,15 +1,18 @@
 import { ConsistencyTimeout } from "@alchemy.run/domain/View"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { exactToken } from "./helpers/CustodyDatabase.ts"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
-import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
-import { credentialUrlClaimId } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
-import { MAX_MCP_SERVER_URL_LENGTH, MAX_VAULT_CREDENTIALS } from "@checkfu/domain/Vault/VaultTypes"
+import {
+	Credential,
+	CredentialId,
+	CredentialSecrets,
+	Vault,
+	VaultId,
+	MAX_MCP_SERVER_URL_LENGTH,
+	MAX_VAULT_CREDENTIALS,
+	credentialUrlClaimId,
+	CredentialView,
+	VaultView,
+} from "@checkfu/domain/Vault"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"

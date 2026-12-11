@@ -1,4 +1,4 @@
-import { OAuthEpoch } from "@checkfu/domain/Vault/OAuthLifecycle"
+import { OAuthEpoch } from "@checkfu/domain/Vault"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { defaultCustodyEncryption, rewrapCustodyValue } from "./CustodyCipher.ts"

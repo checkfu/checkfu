@@ -1,9 +1,9 @@
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import {
+	Agent,
+	AgentId,
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
+} from "@checkfu/domain/Agent"
 import { AdmitSessionAutomation } from "@checkfu/domain/Automation/AdmitSessionAutomation.command"
 import { AdmitSessionAutomationDecision } from "@checkfu/domain/Automation/AdmitSessionAutomation.decision"
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"

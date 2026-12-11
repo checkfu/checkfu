@@ -1,12 +1,14 @@
 import { readFile, readdir } from "node:fs/promises"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
 import { AutomationInventoryChanged } from "@checkfu/domain/Automation/GuardedArchives"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
-import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
-import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
-import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
+import {
+	Agent,
+	AgentId,
+	AgentVersionId,
+	AgentView,
+	CreateAgent,
+	CreateAgentDecision,
+} from "@checkfu/domain/Agent"
 import {
 	CreateEnvironment,
 	Environment,

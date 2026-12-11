@@ -13,10 +13,12 @@ import {
 	MAX_ARTIFACT_FILES,
 	MAX_INLINE_TOTAL_BYTES,
 } from "../src/Artifacts/ArtifactFiles.ts"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactVersionView } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
-import { ExpireArtifactReservation } from "@checkfu/domain/Artifact/ExpireArtifactReservation.command"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import {
+	Artifact,
+	ArtifactId,
+	ArtifactVersionView,
+	ExpireArtifactReservation,
+} from "@checkfu/domain/Artifact"
 import * as Digest from "effect/crypto/Digest"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"

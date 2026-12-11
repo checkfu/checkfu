@@ -1,4 +1,4 @@
-import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
+import { AgentView } from "@checkfu/domain/Agent"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

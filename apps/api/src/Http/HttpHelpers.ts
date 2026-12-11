@@ -2,7 +2,7 @@ import {
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
 	MAX_AGENT_SYSTEM_LENGTH,
-} from "@checkfu/domain/Agent/AgentTypes"
+} from "@checkfu/domain/Agent"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {

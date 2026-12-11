@@ -15,47 +15,46 @@ import type {
 	EnvironmentVariableCredentialAuth,
 	OAuthCredentialAuth,
 	OAuthRefreshSettings,
-} from "@checkfu/domain/Vault/VaultTypes"
+	CredentialViewSnapshot,
+	VaultSnapshot,
+} from "@checkfu/domain/Vault"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
-import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
-import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
-import { ArchiveVault } from "@checkfu/domain/Vault/ArchiveVault.command"
-import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
-import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
-import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
-import { CreateCredentialDecision } from "@checkfu/domain/Vault/CreateCredential.decision"
-import { CreateVault } from "@checkfu/domain/Vault/CreateVault.command"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
 import {
-	CredentialUrlClaimId,
-	credentialClaimId,
-} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
-import { CredentialArchivedError } from "@checkfu/domain/Vault/CredentialArchived.rejection"
-import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
-import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
-import type { CredentialViewSnapshot } from "@checkfu/domain/Vault/CredentialView.view"
-import {
+	ArchiveCredential,
+	ConfirmCredentialStored,
+	Credential,
+	CredentialId,
+	CredentialSecrets,
+	Vault,
+	VaultId,
 	CredentialAuthText,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
-} from "@checkfu/domain/Vault/VaultTypes"
-import { DeleteCredential } from "@checkfu/domain/Vault/DeleteCredential.command"
-import { DeleteCredentialDecision } from "@checkfu/domain/Vault/DeleteCredential.decision"
-import { DeleteVault } from "@checkfu/domain/Vault/DeleteVault.command"
-import { makeSealVaultSecrets } from "@checkfu/domain/Vault/SealVaultSecrets"
-import { makeRevokeCredentialSecret } from "@checkfu/domain/Vault/RevokeCredentialSecret"
-import { RotateCredential } from "@checkfu/domain/Vault/RotateCredential.command"
-import { RotateCredentialDecision } from "@checkfu/domain/Vault/RotateCredential.decision"
-import { UpdateCredential } from "@checkfu/domain/Vault/UpdateCredential.command"
-import { UpdateCredentialDecision } from "@checkfu/domain/Vault/UpdateCredential.decision"
-import { UpdateVault, VaultConfigurationConflict } from "@checkfu/domain/Vault/UpdateVault.command"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { VaultArchivedError } from "@checkfu/domain/Vault/VaultArchived.rejection"
-import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
-import type { VaultSnapshot } from "@checkfu/domain/Vault/VaultView.view"
+	ConfirmCredentialStoredDecision,
+	CreateCredential,
+	CreateCredentialDecision,
+	CredentialUrlClaimId,
+	credentialClaimId,
+	DeleteVault,
+	ArchiveCredentialDecision,
+	ArchiveVault,
+	CreateVault,
+	CredentialArchivedError,
+	CredentialView,
+	DeleteCredential,
+	DeleteCredentialDecision,
+	makeSealVaultSecrets,
+	makeRevokeCredentialSecret,
+	RotateCredential,
+	RotateCredentialDecision,
+	UpdateCredential,
+	UpdateCredentialDecision,
+	UpdateVault,
+	VaultConfigurationConflict,
+	VaultArchivedError,
+	VaultView,
+} from "@checkfu/domain/Vault"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"

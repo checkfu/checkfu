@@ -1,22 +1,20 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/sdk/Schemas"
-import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
-import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
-import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
-import { CreateCredentialDecision } from "@checkfu/domain/Vault/CreateCredential.decision"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
 import {
-	CredentialUrlClaim,
-	credentialClaimId,
-} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import {
+	ConfirmCredentialStored,
+	Credential,
+	CredentialId,
+	Vault,
+	VaultId,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
-} from "@checkfu/domain/Vault/VaultTypes"
+	ConfirmCredentialStoredDecision,
+	CreateCredential,
+	CreateCredentialDecision,
+	CredentialUrlClaim,
+	credentialClaimId,
+} from "@checkfu/domain/Vault"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"

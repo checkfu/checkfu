@@ -1,10 +1,6 @@
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { ArchiveAgent } from "@checkfu/domain/Agent/ArchiveAgent.command"
+import { Agent, AgentId, ArchiveAgent } from "@checkfu/domain/Agent"
 import { ApiKey, ApiKeyId, ArchiveApiKey } from "@checkfu/domain/ApiKeys"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
+import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
@@ -24,9 +20,7 @@ import { DeleteMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/M
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { DeleteVault } from "@checkfu/domain/Vault/DeleteVault.command"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { DeleteVault, Vault, VaultId } from "@checkfu/domain/Vault"
 import {
 	DeleteWebhookEndpoint,
 	WebhookEndpoint,

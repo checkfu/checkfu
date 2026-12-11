@@ -1,4 +1,4 @@
-import { ArtifactBytes } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { ArtifactBytes } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import { ArtifactDatabase } from "../ArtifactData/ArtifactDatabase.ts"
 import { ArtifactStore } from "./ArtifactStore.ts"

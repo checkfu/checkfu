@@ -1,5 +1,5 @@
 import { builtinToolsOf } from "@checkfu/domain/Mcp"
-import type { AgentVersionSnapshot } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
+import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { resolveHarnessModel } from "@checkfu/harnesses/providers"
 import type { ProviderSpec } from "@checkfu/harnesses/providers"
 import type { SubagentAgent } from "@checkfu/harnesses/session-protocol"

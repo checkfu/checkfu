@@ -1,6 +1,5 @@
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import type { ArtifactState } from "@checkfu/domain/Artifact/Artifact.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
+import type { ArtifactState } from "@checkfu/domain/Artifact"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import {
 	emptySessionPreview,

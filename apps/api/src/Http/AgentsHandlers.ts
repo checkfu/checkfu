@@ -19,43 +19,43 @@ import {
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
-import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import {
+	Agent,
+	AgentId,
+	ArchiveAgent,
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
-} from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import type { AgentSnapshot } from "@checkfu/domain/Agent/AgentView.view"
-import { AgentView } from "@checkfu/domain/Agent/AgentView.view"
-import { ArchiveAgent } from "@checkfu/domain/Agent/ArchiveAgent.command"
-import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
-import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { AgentArchivedError } from "@checkfu/domain/Agent/AgentArchived.rejection"
-import { AgentNotFound } from "@checkfu/domain/Agent/AgentNotFound.rejection"
-import { AgentVersionConflict, UpdateAgent } from "@checkfu/domain/Agent/UpdateAgent.command"
-import { UpdateAgentDecision } from "@checkfu/domain/Agent/UpdateAgent.decision"
-import type { AgentModel } from "@checkfu/domain/Agent/AgentTypes"
-import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
-import type { AgentTool } from "@checkfu/domain/Mcp"
-import {
+	AgentVersionId,
+	AgentView,
+	CreateAgent,
+	CreateAgentDecision,
+	AgentArchivedError,
+	AgentNotFound,
+	AgentVersionConflict,
+	UpdateAgent,
+	UpdateAgentDecision,
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	decodeAgentSkills,
 	encodeAgentSkills,
-} from "@checkfu/domain/Agent/AgentSkills"
-import type { AgentSkills, StoredAgentSkill } from "@checkfu/domain/Agent/AgentSkills"
-import {
 	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
 	NO_AGENT_SUBAGENTS,
 	decodeAgentSubagents,
 	encodeAgentSubagents,
-} from "@checkfu/domain/Agent/AgentSubagents"
-import type { AgentSubagents } from "@checkfu/domain/Agent/AgentSubagents"
+} from "@checkfu/domain/Agent"
+import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
+import type {
+	AgentSnapshot,
+	AgentModel,
+	AgentSkills,
+	StoredAgentSkill,
+	AgentSubagents,
+} from "@checkfu/domain/Agent"
+import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
+import type { AgentTool } from "@checkfu/domain/Mcp"
 import { subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
 import type { SubagentAgent } from "@checkfu/harnesses/session-protocol"
 import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"

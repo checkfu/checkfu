@@ -1,4 +1,4 @@
-import type { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { ErrorCode } from "@checkfu/sdk/ErrorCodes"
 import {

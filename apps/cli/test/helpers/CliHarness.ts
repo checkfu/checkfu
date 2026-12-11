@@ -4,7 +4,7 @@ import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
 import { customToolFaults } from "@checkfu/harnesses/openapi"
 import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import { FileBytesKept } from "@checkfu/domain/File"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
 import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
@@ -26,7 +26,7 @@ import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTest
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing"
 import { MemoryStoreView } from "@checkfu/domain/Memory"
-import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
+import { VaultView } from "@checkfu/domain/Vault"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { boundedHarness } from "@checkfu/domain/Session/Harness.external"
 import type {

@@ -1,5 +1,4 @@
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
-import { ArtifactBytes } from "@checkfu/domain/Artifact/ArtifactBytes.external"
+import { ArtifactId, ArtifactBytes } from "@checkfu/domain/Artifact"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"

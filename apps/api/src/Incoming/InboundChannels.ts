@@ -1,5 +1,4 @@
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { AgentId } from "@checkfu/domain/Agent/Agent.id"
+import { Agent, AgentId } from "@checkfu/domain/Agent"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
