@@ -4,14 +4,14 @@ import { makeListingStoreMemory } from "@checkfu/domain/Listing"
 import {
 	CreateWebhookEndpoint,
 	WebhookEndpointCreated,
-} from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
-import { WebhookEndpointPaused } from "@checkfu/domain/Webhook/PauseWebhookEndpoint.command"
-import { WebhookEndpointResumed } from "@checkfu/domain/Webhook/ResumeWebhookEndpoint.command"
-import { WebhookEndpointUpdated } from "@checkfu/domain/Webhook/UpdateWebhookEndpoint.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
+	WebhookEndpoint,
+	WebhookEvents,
+	WebhookEndpointPaused,
+	WebhookEndpointResumed,
+	WebhookEndpointUpdated,
+	WebhookSubscriptionHistory,
+} from "@checkfu/domain/Webhook"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { WebhookId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"

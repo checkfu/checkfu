@@ -1,4 +1,4 @@
-import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook/WebhookUrl"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"

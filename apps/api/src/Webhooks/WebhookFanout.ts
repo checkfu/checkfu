@@ -1,6 +1,5 @@
 import { ListingStore } from "@checkfu/domain/Listing"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
+import { WebhookEndpoint, WebhookSubscriptionHistory } from "@checkfu/domain/Webhook"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"

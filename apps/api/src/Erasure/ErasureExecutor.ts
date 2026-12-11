@@ -17,24 +17,22 @@ import {
 	MarkErasureBlocked,
 } from "@checkfu/domain/Erasure"
 import type { ErasureJobId } from "@checkfu/domain/Erasure"
-import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import { DELETED, ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange, ListingKind } from "@checkfu/domain/Listing"
-import { DeleteMemoryStore } from "@checkfu/domain/Memory/DeleteMemoryStore.command"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
+import { DeleteMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { DeleteVault } from "@checkfu/domain/Vault/DeleteVault.command"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import { DeleteWebhookEndpoint } from "@checkfu/domain/Webhook/DeleteWebhookEndpoint.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { WebhookId } from "@checkfu/domain/Webhook/Webhook.id"
+import {
+	DeleteWebhookEndpoint,
+	WebhookEndpoint,
+	WebhookEvents,
+	WebhookId,
+} from "@checkfu/domain/Webhook"
 import {
 	BeginWorkspaceErasure,
 	CompleteWorkspaceErasure,

@@ -49,7 +49,7 @@ import {
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { File } from "@checkfu/domain/File/File.aggregate"
+import { File } from "@checkfu/domain/File"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
 	decodeAgentTools,
@@ -61,8 +61,7 @@ import {
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
 import { sessionToolConfiguration } from "@checkfu/domain/Session/SessionRuntime"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
+import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
 import { messageContent } from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"

@@ -1,5 +1,4 @@
-import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutcome.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
+import { RecordWebhookOutcome, WebhookEndpoint } from "@checkfu/domain/Webhook"
 import { WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Mac from "effect/crypto/Mac"

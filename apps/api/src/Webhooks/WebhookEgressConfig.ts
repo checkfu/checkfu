@@ -1,4 +1,4 @@
-import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook/WebhookUrl"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/domain/Webhook"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"

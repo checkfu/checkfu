@@ -1,4 +1,4 @@
-import { FileBytes } from "@checkfu/domain/File/FileBytes.external"
+import { FileBytes } from "@checkfu/domain/File"
 import * as Effect from "effect/Effect"
 import { FileStore } from "./FileStore.ts"
 

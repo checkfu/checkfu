@@ -7,18 +7,20 @@ import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { readableMemoryStores, SessionMemoryAccess } from "../src/SessionMemoryAccess.ts"
-import { Memory } from "@checkfu/domain/Memory/Memory.aggregate"
-import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import {
+	Memory,
+	MemoryStore,
+	MemoryStoreId,
+	MAX_MEMORY_CONTENT_BYTES,
+	MemoryStoreView,
+	MemoryView,
+	MemoryIndex,
+} from "@checkfu/domain/Memory"
 import {
 	MAX_SESSION_MEMORY_STORES,
 	SessionResourceId,
 } from "@checkfu/domain/Session/SessionResource"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
-import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
-import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { makeApiHandler } from "../src/Http/Router.ts"

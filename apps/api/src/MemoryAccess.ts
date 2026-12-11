@@ -1,14 +1,14 @@
 import * as Model from "@alchemy.run/domain/Model"
 import { RunWait } from "@alchemy.run/domain/Platform"
-import { Memory } from "@checkfu/domain/Memory/Memory.aggregate"
-import type { MemoryId } from "@checkfu/domain/Memory/Memory.id"
-import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import type { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
-import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
-import { WriteMemory } from "@checkfu/domain/Memory/WriteMemory.command"
-import type { MemoryWritePrecondition } from "@checkfu/domain/Memory/WriteMemory.command"
-import { WriteMemoryDecision } from "@checkfu/domain/Memory/WriteMemory.decision"
+import {
+	Memory,
+	MemoryStore,
+	MemoryView,
+	MemoryIndex,
+	WriteMemory,
+	WriteMemoryDecision,
+} from "@checkfu/domain/Memory"
+import type { MemoryId, MemoryStoreId, MemoryWritePrecondition } from "@checkfu/domain/Memory"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"

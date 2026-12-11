@@ -1,16 +1,16 @@
-import { ClaimWebhookIdempotencyKey } from "@checkfu/domain/Webhook/ClaimWebhookIdempotencyKey.command"
-import { CreateWebhookEndpoint } from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
-import { DeleteWebhookEndpoint } from "@checkfu/domain/Webhook/DeleteWebhookEndpoint.command"
-import { PauseWebhookEndpoint } from "@checkfu/domain/Webhook/PauseWebhookEndpoint.command"
-import { ResumeWebhookEndpoint } from "@checkfu/domain/Webhook/ResumeWebhookEndpoint.command"
-import { RotateWebhookSecret } from "@checkfu/domain/Webhook/RotateWebhookSecret.command"
-import { UpdateWebhookEndpoint } from "@checkfu/domain/Webhook/UpdateWebhookEndpoint.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
-import type { WebhookEndpointState } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import {
+	ClaimWebhookIdempotencyKey,
+	DeleteWebhookEndpoint,
+	WebhookEndpoint,
+	CreateWebhookEndpoint,
+	PauseWebhookEndpoint,
+	ResumeWebhookEndpoint,
+	RotateWebhookSecret,
+	UpdateWebhookEndpoint,
 	decodeWebhookEventTypes,
 	encodeWebhookEventTypes,
-} from "@checkfu/domain/Webhook/WebhookTypes"
+} from "@checkfu/domain/Webhook"
+import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
 import {
 	DEFAULT_WORKSPACE_ID,
 	WebhookDeliveryId,
@@ -78,7 +78,7 @@ const dedupeEventTypes = (eventTypes: ReadonlyArray<string>): ReadonlyArray<stri
 
 const publicWebhookUrl = Effect.fnUntraced(function* (url: string) {
 	const { parsePublicHttpsWebhookUrl } = yield* Effect.promise(
-		() => import("@checkfu/domain/Webhook/WebhookUrl"),
+		() => import("@checkfu/sdk/WebhookUrl"),
 	)
 	return (
 		parsePublicHttpsWebhookUrl(url) ??

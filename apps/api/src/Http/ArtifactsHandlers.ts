@@ -9,9 +9,8 @@ import {
 } from "@checkfu/domain/Artifact/ArtifactVersionView.view"
 import { CreateArtifact } from "@checkfu/domain/Artifact/CreateArtifact.command"
 import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import type { FileState } from "@checkfu/domain/File/File.aggregate"
-import type { FileId } from "@checkfu/domain/File/File.id"
+import { File } from "@checkfu/domain/File"
+import type { FileState, FileId } from "@checkfu/domain/File"
 import {
 	ArtifactPublicationConflict,
 	ArtifactVersionNotFound,

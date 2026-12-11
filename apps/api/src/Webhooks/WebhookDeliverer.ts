@@ -1,5 +1,4 @@
-import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutcome.command"
-import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
+import { RecordWebhookOutcome, WebhookEndpoint } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"

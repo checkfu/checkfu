@@ -1,26 +1,25 @@
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
-import { MemoryStoreNotFound } from "@checkfu/domain/Memory/MemoryStoreNotFound.rejection"
-import { ArchiveMemoryStore } from "@checkfu/domain/Memory/ArchiveMemoryStore.command"
-import { CreateMemoryStore } from "@checkfu/domain/Memory/CreateMemoryStore.command"
-import { DeleteMemory } from "@checkfu/domain/Memory/DeleteMemory.command"
-import { DeleteMemoryDecision } from "@checkfu/domain/Memory/DeleteMemory.decision"
-import { DeleteMemoryStore } from "@checkfu/domain/Memory/DeleteMemoryStore.command"
-import { Memory } from "@checkfu/domain/Memory/Memory.aggregate"
-import { MemoryId } from "@checkfu/domain/Memory/Memory.id"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
-import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
-import type { MemoryStoreSnapshot } from "@checkfu/domain/Memory/MemoryStoreView.view"
-import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
-import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
-import type { WritePrecondition } from "@checkfu/domain/Memory/MemoryTypes"
-import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
-import type { MemorySnapshot } from "@checkfu/domain/Memory/MemoryView.view"
 import {
+	MemoryStoreNotFound,
+	DeleteMemoryStore,
+	MemoryStore,
+	MemoryStoreId,
+	MAX_MEMORY_CONTENT_BYTES,
+	MemoryPath,
+	ArchiveMemoryStore,
+	CreateMemoryStore,
+	DeleteMemory,
+	DeleteMemoryDecision,
+	Memory,
+	MemoryId,
+	MemoryStoreView,
+	MemoryView,
 	MemoryStoreConfigurationConflict,
 	UpdateMemoryStore,
-} from "@checkfu/domain/Memory/UpdateMemoryStore.command"
+} from "@checkfu/domain/Memory"
+import type { MemoryStoreSnapshot, WritePrecondition, MemorySnapshot } from "@checkfu/domain/Memory"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import { MAX_OUTPUT_ENTRIES, MAX_OUTPUT_FILE_BYTES } from "../../src/Workspace/SessionOutputs.ts"
 import type {

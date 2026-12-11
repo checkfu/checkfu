@@ -1,4 +1,4 @@
-import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import type {
 	WebhookDeliveryId,
 	WebhookDeliveryOutcome,

@@ -120,8 +120,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import {
 	MAX_OUTPUT_FILES,
 	decodeSavedOutputs,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
+import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory"
 import { makeMemoryMount } from "../src/Workspace/MemoryMount.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { makeSessionMemory } from "../src/Workspace/SessionMemory.ts"

@@ -17,8 +17,7 @@ import {
 import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import {
 	bindMcpServers,
 	builtinToolsOf,
@@ -81,7 +80,7 @@ import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
+import { MemoryStore } from "@checkfu/domain/Memory"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import {
 	configuredApiCustomProviders,

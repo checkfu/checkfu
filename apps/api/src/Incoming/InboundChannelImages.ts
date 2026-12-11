@@ -2,8 +2,7 @@ import {
 	agentVersionLookupKey,
 	AgentVersionByNumberView,
 } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { File, FileId } from "@checkfu/domain/File"
 import type { MessageImage } from "@checkfu/domain/Session/SendUserMessage.command"
 import { decodeSessionOverrides } from "@checkfu/domain/Session/SessionRuntime"
 import type { SessionViewSnapshot } from "@checkfu/domain/Session/SessionView.view"

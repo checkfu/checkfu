@@ -1,6 +1,4 @@
-import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
-import { File } from "@checkfu/domain/File/File.aggregate"
-import { FileId } from "@checkfu/domain/File/File.id"
+import { DeleteFile, File, FileId } from "@checkfu/domain/File"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
