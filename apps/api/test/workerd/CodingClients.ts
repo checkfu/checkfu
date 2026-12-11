@@ -677,8 +677,14 @@ export const codingMcpClient = async (
 				name.startsWith("inbound_bindings_"),
 			)
 			expect(tools.map(({ name }) => name)).toEqual([
+				"inbound_bindings_createMcpEventSubscription",
+				"inbound_bindings_discoverMcpEvents",
 				"inbound_bindings_getBinding",
+				"inbound_bindings_getMcpEventSubscription",
 				"inbound_bindings_listBindings",
+				"inbound_bindings_listMcpEventProfiles",
+				"inbound_bindings_listMcpEventSubscriptions",
+				"inbound_bindings_revokeMcpEventSubscription",
 			])
 			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
 		},
