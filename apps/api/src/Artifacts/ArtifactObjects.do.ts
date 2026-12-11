@@ -1,5 +1,5 @@
-import { initialOwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
-import type { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
+import { initialOwnerMarks } from "@checkfu/domain/Bytes"
+import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"

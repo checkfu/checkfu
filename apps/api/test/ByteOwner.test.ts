@@ -1,5 +1,5 @@
-import { initialOwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
-import type { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
+import { initialOwnerMarks } from "@checkfu/domain/Bytes"
+import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"

@@ -1,5 +1,5 @@
-import { ownerTransition } from "@checkfu/domain/Bytes/ByteOwnership"
-import type { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
+import { ownerTransition } from "@checkfu/domain/Bytes"
+import type { OwnerMarks } from "@checkfu/domain/Bytes"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"

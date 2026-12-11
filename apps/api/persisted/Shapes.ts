@@ -23,7 +23,7 @@ import {
 	OAuthAuthorizationAttempt,
 } from "../src/Connection/OAuthAuthorizations.ts"
 import { ArtifactManifest } from "../src/Artifacts/ArtifactFiles.ts"
-import { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
+import { OwnerMarks } from "@checkfu/domain/Bytes"
 import { ArtifactLinkClaims } from "../src/Content/ArtifactLink.ts"
 import { Vaults } from "@checkfu/domain/Vaults.model"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
