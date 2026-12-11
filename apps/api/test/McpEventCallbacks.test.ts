@@ -1,0 +1,186 @@
+import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
+import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
+import { DeliverMcpEventDecision } from "@checkfu/domain/Automation/DeliverMcpEvent.decision"
+import {
+	ClaimMcpEventLease,
+	ConfigureMcpEventSubscription,
+	McpEventSubscription,
+	RevokeMcpEventSubscription,
+	SettleMcpEventLease,
+} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import {
+	ConfirmCredentialStored,
+	ConfirmCredentialStoredDecision,
+	CreateCredential,
+	CreateCredentialDecision,
+	CreateVault,
+	Credential,
+	CredentialId,
+	CredentialUrlClaim,
+	CredentialUrlClaimId,
+	Vault,
+	VaultId,
+	encodeCredentialAuth,
+} from "@checkfu/domain/Vault"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { expect, it } from "@effect/vitest"
+import * as Digest from "effect/crypto/Digest"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
+import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
+
+class CallbackModel extends Domain.Model("McpCallbackModel", {
+	aggregates: [Automation, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
+	decisions: [DeliverMcpEventDecision, CreateCredentialDecision, ConfirmCredentialStoredDecision],
+}) {}
+
+it.effect(
+	"acknowledges a verified challenge before activation and fires once for the bound event",
+	() => {
+		const storage = InMemory.make({ manual: true, now: () => 1 })
+		return Effect.gen(function* () {
+			const automation = yield* Automation
+			const subscriptions = yield* McpEventSubscription
+			const vaults = yield* Vault
+			const credentials = yield* CreateCredentialDecision
+			const confirmStorage = yield* ConfirmCredentialStoredDecision
+			const subscription_id = "inb_mcp_callback"
+			const automation_id = AutomationId.make("auto_mcp_callback")
+			const configuration = {
+				automation_id,
+				workspace_id: WorkspaceId.make("workspace_callbacks"),
+				vault_id: VaultId.make("vlt_callbacks"),
+				credential_id: CredentialId.make("vcrd_callbacks"),
+				event: "record.updated",
+				address: "https://tools.example.com/mcp",
+				arguments_json: "{}",
+				credential_revision: "revision-one",
+				reconcile_by_subscribe: false,
+			}
+			yield* automation.send(
+				new CreateAutomation({
+					automation_id,
+					workspace_id: configuration.workspace_id,
+					name: "Record callbacks",
+					description: null,
+					agent_id: "agent_callbacks",
+					agent_version: 1,
+					environment_id: "env_callbacks",
+					text: "Record the updated entry.",
+					schedule: null,
+					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+				}),
+			)
+			yield* vaults.send(
+				new CreateVault({
+					vault_id: configuration.vault_id,
+					workspace_id: configuration.workspace_id,
+					display_name: "Callback account",
+				}),
+			)
+			yield* credentials.send(
+				new CreateCredential({
+					vault_id: configuration.vault_id,
+					credential_id: configuration.credential_id,
+					display_name: null,
+					url_claim: CredentialUrlClaimId.make("claim-callback"),
+					auth: encodeCredentialAuth({
+						type: "static_secret",
+						scope: { match: "exact", targets: [configuration.address] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					}),
+				}),
+			)
+			yield* confirmStorage.send(
+				new ConfirmCredentialStored({
+					vault_id: configuration.vault_id,
+					credential_id: configuration.credential_id,
+				}),
+			)
+			yield* subscriptions.send(
+				new ConfigureMcpEventSubscription({ subscription_id, configuration }),
+			)
+			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
+
+			const secret = Redacted.make("known-fixture-secret")
+			let authorization: string | null = configuration.credential_revision
+			const verifiedRemoteIds: Array<string | null> = []
+			const receive = yield* makeMcpEventCallbacks({
+				secrets: (id) => Effect.succeed(id === subscription_id ? [secret] : []),
+				authorization: (vaultId, credentialId) =>
+					Effect.sync(() => {
+						expect([vaultId, credentialId]).toEqual([
+							configuration.vault_id,
+							configuration.credential_id,
+						])
+						return authorization
+					}),
+				verify: ({ headers, expectedRemoteId, expectedEvent, secrets }) =>
+					Effect.sync(() => {
+						verifiedRemoteIds.push(expectedRemoteId)
+						expect(expectedEvent).toBe(configuration.event)
+						expect(secrets).toEqual([secret])
+						if (headers.get("test-callback") === "challenge") {
+							expect(expectedRemoteId).toBeNull()
+							return { type: "challenge", challenge: "remote-challenge" } as const
+						}
+						return headers.get("test-callback") === "event"
+							? ({
+									type: "event",
+									id: "delivery-one",
+									event: expectedEvent,
+									payload: { record: "updated" },
+								} as const)
+							: null
+					}),
+			})
+			const callback = (type: string, body = new Uint8Array()) =>
+				receive(subscription_id, new Headers({ "test-callback": type }), body)
+			expect(yield* callback("challenge")).toEqual({
+				status: 200,
+				body: { challenge: "remote-challenge" },
+			})
+			expect(yield* callback("event")).toMatchObject({ status: 503 })
+			expect(yield* callback("invalid")).toMatchObject({ status: 401 })
+			expect(yield* callback("event", new Uint8Array(65_537))).toMatchObject({ status: 413 })
+			expect(verifiedRemoteIds).toEqual([null, null, null])
+			expect((yield* automation.get(automation_id)).runs).toBe(0)
+			yield* subscriptions.send(
+				new SettleMcpEventLease({
+					subscription_id,
+					attempt: 1,
+					lease: { remote_id: "vendor-subscription", refresh_before: 1000 },
+				}),
+			)
+			authorization = null
+			expect(yield* callback("event")).toMatchObject({ status: 401 })
+			expect((yield* automation.get(automation_id)).runs).toBe(0)
+			authorization = configuration.credential_revision
+			const first = yield* callback("event")
+			expect(first).toMatchObject({ status: 200, body: { run_id: "arun_auto_mcp_callback_1" } })
+			expect(yield* callback("event")).toEqual(first)
+			expect((yield* automation.get(automation_id)).runs).toBe(1)
+			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+			expect(yield* callback("event")).toMatchObject({ status: 404 })
+			expect(verifiedRemoteIds).toEqual([
+				null,
+				null,
+				null,
+				"vendor-subscription",
+				"vendor-subscription",
+				"vendor-subscription",
+			])
+			expect((yield* automation.get(automation_id)).runs).toBe(1)
+		}).pipe(
+			Effect.scoped,
+			Effect.provide([
+				CallbackModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
+				Digest.layerWebCrypto,
+			]),
+		)
+	},
+)
