@@ -279,6 +279,9 @@ describe("managed deployment lifecycle", () => {
 				signal(),
 			)
 		const installed = await select()
+		expect(installed.rollbackTo).toEqual({
+			unavailable: "this stage has no earlier verified release",
+		})
 		await installed.select()
 		await beginApply(installed.dataRoot, source(first))
 		await confirmApply(installed.dataRoot, source(first))
@@ -286,13 +289,20 @@ describe("managed deployment lifecycle", () => {
 		latest = candidate
 		await expect(select(candidate.tag)).rejects.toThrow("Finish verifying the recorded deployment")
 		const pending = await select()
-		expect(pending).toMatchObject({ revision: first, verifyOnly: true })
+		expect(pending).toMatchObject({
+			revision: first,
+			verifyOnly: true,
+			rollbackTo: {
+				unavailable: "this run re-checked an earlier apply instead of applying a release",
+			},
+		})
 		expect(selections).toBe(1)
 		await pending.verify()
 		await expect(select()).rejects.toThrow("has no verified upgrade")
 		candidate = { ...candidate, upgrade_from: [first], rollback_to: [first] }
 		latest = candidate
 		const next = await select()
+		expect(next.rollbackTo).toEqual({ tag: prior.tag })
 		await applyRevision(next)
 		await expect(readVerified(next.dataRoot)).resolves.toEqual({
 			current: source(second),
@@ -300,7 +310,7 @@ describe("managed deployment lifecycle", () => {
 		})
 		await expect(select(prior.tag)).rejects.toThrow("has no verified upgrade")
 		const rollback = await select(prior.tag, true)
-		expect(rollback.revision).toBe(first)
+		expect(rollback).toMatchObject({ revision: first, rollbackTo: undefined })
 		await beginApply(rollback.dataRoot, source(first))
 		await confirmApply(rollback.dataRoot, source(first))
 		await expect(select(prior.tag, true)).resolves.toMatchObject({

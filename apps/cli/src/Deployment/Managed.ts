@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { CheckoutResolver, DEFAULT_STAGE } from "../Commands/Deploy.ts"
-import type { CheckoutRequest, ResolveCheckout } from "../Commands/Deploy.ts"
+import type { AutomaticRollback, CheckoutRequest, ResolveCheckout } from "../Commands/Deploy.ts"
 import { configError, isCliFailure } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import { configDirectory } from "../SavedConnection.ts"
@@ -322,6 +322,30 @@ const prepareSource = async (
 			)
 		}
 	}
+	const automaticRollback = async (): Promise<AutomaticRollback | undefined> => {
+		if (operation !== "deploy" || request.rollback) {
+			return undefined
+		}
+		if (release === undefined) {
+			return { unavailable: "only a qualified release can be rolled back automatically" }
+		}
+		if (retained !== null) {
+			return { unavailable: "this run re-checked an earlier apply instead of applying a release" }
+		}
+		const target = verified?.current
+		if (target === undefined || target.revision === release.revision) {
+			return { unavailable: "this stage has no earlier verified release" }
+		}
+		const previous = release.rollback_to.includes(target.revision)
+			? await readRelease(stageReleaseFile(target.revision), stage)
+			: undefined
+		return previous === undefined
+			? {
+					unavailable: `release ${release.tag} has no verified rollback to ${target.revision.slice(0, 12)}`,
+				}
+			: { tag: previous.tag }
+	}
+	const rollbackTo = await automaticRollback()
 	let revision: string
 	if (retained === null && release !== undefined) {
 		revision = release.revision
@@ -426,6 +450,7 @@ const prepareSource = async (
 		revision,
 		image: retained?.image,
 		verifyOnly: awaitingReadiness !== null,
+		rollbackTo,
 		verify: () => confirmReadiness(dataRoot, revision, stage),
 		release,
 		select: async () => {
@@ -512,6 +537,7 @@ export const makeManagedResolver =
 				managed: true,
 				selectStage: () => attempt(() => installed.select()),
 				verifyOnly: installed.verifyOnly,
+				...(installed.rollbackTo === undefined ? {} : { rollbackTo: installed.rollbackTo }),
 				...(installed.release === undefined
 					? {}
 					: { release: installed.release, confirmReady: () => attempt(() => installed.verify()) }),
