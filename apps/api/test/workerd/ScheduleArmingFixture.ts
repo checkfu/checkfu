@@ -1,5 +1,25 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Domain from "@alchemy.run/domain"
+import {
+	ArmMcpEventSubscription,
+	ArmMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
+import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
+import { McpEventRegistration } from "@checkfu/domain/Automation/McpEventRegistration.external"
+import {
+	ConfigureMcpEventSubscription,
+	McpEventSubscription,
+	RevokeMcpEventSubscription,
+} from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import {
+	RunMcpEventSubscription,
+	RunMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
+import { CredentialId, VaultId } from "@checkfu/domain/Vault"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Config from "effect/Config"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -9,6 +29,9 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { sendMcpEventRpc } from "../../src/Connection/McpEventRpc.ts"
+import { makeMcpEventControl } from "../../src/Incoming/McpEventControl.ts"
+import { makeMcpEventRegistration } from "../../src/Incoming/McpEventRegistrationLive.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedDurableObjects } from "../../src/PlacedDurableObjects.ts"
 
@@ -26,12 +49,56 @@ class Counter extends Domain.Aggregate("Counter", {
 	decide: { Fire: () => [new Fired()] },
 	evolve: { Fired: ({ runs }) => ({ runs: runs + 1 }) },
 }) {}
-class ScheduleArmingModel extends Domain.Model("ScheduleArming", { aggregates: [Counter] }) {}
+class ScheduleArmingModel extends Domain.Model("ScheduleArming", {
+	aggregates: [Counter, McpEventSubscription],
+	policies: [ArmMcpEventSubscription, RunMcpEventSubscription],
+}) {}
 
-const services = ScheduleArmingModel.layer(Layer.empty).pipe(
-	Layer.provide(PlacedDurableObjects),
-	Layer.provide(SecureRandom.layerWebCrypto),
+const subscription_id = "fixture-mcp-event"
+const callbackConfiguration = {
+	workspace_id: WorkspaceId.make("fixture-workspace"),
+	automation_id: AutomationId.make("fixture-automation"),
+	vault_id: VaultId.make("fixture-vault"),
+	credential_id: CredentialId.make("fixture-credential"),
+	credential_revision: "fixture-authorization",
+	address: "https://rpc.example.com/mcp",
+	callback_url: "https://callback.example.com/incoming/fixture-mcp-event",
+	event: "record.changed",
+	arguments_json: '{"record":"fixture"}',
+	reconcile_by_subscribe: true,
+}
+
+const fixtureRegistration = McpEventRegistration.toLayer(
+	Effect.gen(function* () {
+		const provider = yield* Config.option(Config.String("OAUTH_PROVIDER_URL"))
+		const control = makeMcpEventControl(
+			{
+				mcpEventRpc: (_vault, _credential, url, request) =>
+					Effect.promise((signal) =>
+						Option.isNone(provider)
+							? Promise.resolve({ status: "refused" as const })
+							: sendMcpEventRpc(
+									new URL(url),
+									request,
+									{ headers: [["Authorization", "Bearer fixture-custody"]], valid: () => true },
+									signal,
+									(input, init) => fetch(new Request(provider.value, new Request(input, init))),
+								),
+					),
+			},
+			() => Effect.succeed(Option.isSome(provider)),
+		)
+		return makeMcpEventRegistration(control, () =>
+			Effect.succeed(Redacted.make("whsec_" + btoa("fixture-subscription-signing-key"))),
+		)
+	}),
 )
+
+const services = ScheduleArmingModel.layer(
+	Layer.mergeAll(ArmMcpEventSubscriptionLive, RunMcpEventSubscriptionLive).pipe(
+		Layer.provide(fixtureRegistration),
+	),
+).pipe(Layer.provide(PlacedDurableObjects), Layer.provide(SecureRandom.layerWebCrypto))
 
 export class ScheduleArmingFixture extends Cloudflare.Worker<
 	ScheduleArmingFixture,
@@ -39,9 +106,15 @@ export class ScheduleArmingFixture extends Cloudflare.Worker<
 >()("ScheduleArmingFixture") {}
 
 export default ScheduleArmingFixture.make(
-	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, dev: { port: 17_988 } },
+	Effect.map(Config.option(Config.String("OAUTH_PROVIDER_URL")), (provider) => ({
+		main: import.meta.url,
+		compatibility: { date: COMPATIBILITY_DATE },
+		dev: { port: 17_988 },
+		...(Option.isNone(provider) ? {} : { env: { OAUTH_PROVIDER_URL: provider.value } }),
+	})),
 	Effect.gen(function* () {
 		const counters = yield* Counter
+		const subscriptions = yield* McpEventSubscription
 		const arm = (at: number) =>
 			counters.schedule(new Fire({ counter: "counter" }), {
 				at: DateTime.makeUnsafe(at),
@@ -74,6 +147,21 @@ export default ScheduleArmingFixture.make(
 					}
 					case "/count":
 						return HttpServerResponse.jsonUnsafe(yield* counters.get("counter"))
+					case "/mcp/configure":
+						yield* subscriptions.send(
+							new ConfigureMcpEventSubscription({
+								subscription_id,
+								configuration: callbackConfiguration,
+							}),
+						)
+						return HttpServerResponse.empty({ status: 202 })
+					case "/mcp/revoke":
+						yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
+						return HttpServerResponse.empty({ status: 202 })
+					case "/mcp/state": {
+						const { status, attempt, cleanup, lease } = yield* subscriptions.get(subscription_id)
+						return HttpServerResponse.jsonUnsafe({ status, attempt, cleanup, lease })
+					}
 					default:
 						return HttpServerResponse.empty({ status: 404 })
 				}
