@@ -56,6 +56,7 @@ import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
+import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
 import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
@@ -321,6 +322,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,
 	WorkflowOutputsLive,
+	McpEventDiscoveryLive.pipe(Layer.provide(VaultsLive)),
 	InboundObjectsLive.pipe(
 		Layer.provide([
 			CheckfuLive,

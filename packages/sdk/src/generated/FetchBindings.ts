@@ -213,6 +213,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["files.retrieve", "GET", "/v1/files/{file_id}", 0],
 	["inboundBindings.confirm", "POST", "/v1/inbound_bindings/{binding_id}/confirm", 24],
 	["inboundBindings.create", "POST", "/v1/inbound_bindings", 24],
+	["inboundBindings.discoverMcpEvents", "POST", "/v1/inbound_bindings/mcp_events", 24],
 	["inboundBindings.list", "GET", "/v1/inbound_bindings", 0, ["page"]],
 	[
 		"inboundBindings.registerSubscription",

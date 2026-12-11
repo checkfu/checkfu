@@ -22,6 +22,7 @@ import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { InboundChannels } from "../Incoming/InboundChannels.ts"
 import type { ChannelReply } from "../Incoming/InboundChannels.ts"
+import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { CheckfuApi } from "./Api.ts"
 import { RetryHint, randomId, reject, retryAfterSeconds } from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
@@ -173,6 +174,32 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 							)
 						}
 						return yield* found(saved)
+					}),
+				)
+				.handle("discover_mcp_events", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const discover = yield* McpEventDiscovery
+						if (discover === null) {
+							return yield* reject(503, "MCP event discovery is unavailable.")
+						}
+						const result = yield* discover(
+							workspace,
+							payload.credential,
+							payload.mcp_server_url,
+							yield* randomId(random, "mcp_events"),
+						)
+						switch (result.status) {
+							case "listed":
+								return { events: result.events }
+							case "uncertain":
+								return yield* reject(503, "The MCP server could not list webhook events.")
+							case "refused":
+								return yield* reject(
+									400,
+									"Choose a webhook-capable MCP server and a workspace Vault credential scoped to it.",
+								)
+						}
 					}),
 				)
 				.handle("register_subscription", ({ params, payload }) =>

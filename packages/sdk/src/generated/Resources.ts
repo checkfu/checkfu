@@ -815,6 +815,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_bindings", "create">,
 		EndpointJsonBody<"inbound_bindings", "create">
 	>
+	readonly "inboundBindings.discoverMcpEvents": OperationShape<
+		EndpointParams<"inbound_bindings", "discover_mcp_events">,
+		EndpointQuery<"inbound_bindings", "discover_mcp_events">,
+		RequestBody<"inbound_bindings", "discover_mcp_events">,
+		EndpointSuccess<"inbound_bindings", "discover_mcp_events">,
+		EndpointJsonSuccess<"inbound_bindings", "discover_mcp_events">,
+		EndpointJsonBody<"inbound_bindings", "discover_mcp_events">
+	>
 	readonly "inboundBindings.list": OperationShape<
 		EndpointParams<"inbound_bindings", "list">,
 		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
@@ -5878,6 +5886,49 @@ export class EffectInboundBindingsResource {
 							responseMode: "decoded-and-response",
 						}),
 					decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Discover webhook-capable MCP events through a workspace Vault */
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
+		CheckfuSdkError
+	>
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_bindings", "discover_mcp_events">, CheckfuSdkError>
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_bindings", "discover_mcp_events">
+		| WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundBindings.discoverMcpEvents", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundBindings.discoverMcpEvents",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.inbound_bindings.discover_mcp_events({
+							payload: requestPayload("inbound_bindings", "discover_mcp_events", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, {
+						group: "inbound_bindings",
+						endpoint: "discover_mcp_events",
+					}),
 				),
 			),
 			options,
@@ -11561,6 +11612,19 @@ export class InboundBindingsResource {
 	): APIPromise<EndpointJsonResult<"inbound_bindings", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectInboundBindingsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Discover webhook-capable MCP events through a workspace Vault */
+	discoverMcpEvents(
+		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_bindings", "discover_mcp_events">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundBindingsResource(effectRuntime).discoverMcpEvents(params, {
 				...effectOpts,
 				withResponse: true,
 			}),

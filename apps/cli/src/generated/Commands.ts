@@ -5847,6 +5847,51 @@ const inboundBindingsCreateCommand = CommandMake(
 	),
 )
 
+const inboundBindingsDiscoverMcpEventsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings discover-mcp-events",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "discover_mcp_events",
+	hasBody: true,
+	flags: [
+		{
+			propName: "mcpServerUrl",
+			flagName: "mcp-server-url",
+			wireName: "mcp_server_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsDiscoverMcpEventsCommand = CommandMake(
+	"discover-mcp-events",
+	{
+		mcpServerUrl: FlagString("mcp-server-url").pipe(
+			FlagWithDescription("Body field mcp_server_url"),
+			FlagOptional,
+		),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsDiscoverMcpEventsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Discover webhook-capable MCP events through a workspace Vault (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-bindings list",
 	apiGroup: "inbound_bindings",
@@ -10677,6 +10722,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				inboundBindingsConfirmCommand,
 				inboundBindingsCreateCommand,
+				inboundBindingsDiscoverMcpEventsCommand,
 				inboundBindingsListCommand,
 				inboundBindingsRegisterSubscriptionCommand,
 				inboundBindingsRetrieveCommand,

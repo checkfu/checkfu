@@ -3715,6 +3715,23 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
+			payload: Schema.Struct({
+				mcp_server_url: McpServerUrlInput,
+				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+			}),
+			success: Schema.Struct({ events: Schema.Array(Schema.String) }),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Discover webhook-capable MCP events through a workspace Vault")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "discoverMcpEvents",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "discover_mcp_events" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("register_subscription", "/v1/inbound_bindings/:binding_id/subscription", {
 			params: InboundBindingParams,
 			payload: RegisterInboundSubscriptionBody,

@@ -1,3 +1,4 @@
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { createHmac } from "node:crypto"
 import { once } from "node:events"
 import { createServer } from "node:http"
@@ -552,6 +553,123 @@ it(
 					gateway.closeAllConnections()
 				})
 			}
+		}
+	},
+)
+
+it(
+	"discovers webhook-capable MCP events through the workspace Vault and honors revocation",
+	{ timeout: 300_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const origin = "https://mcp.example.com"
+		const serverUrl = origin + "/mcp"
+		const token = "fixture-mcp-event-discovery-token"
+		const calls: Array<{
+			url: string | Array<string> | undefined
+			method: string
+			cursor: string | undefined
+			authorized: boolean
+		}> = []
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		const proxy = createServer((request, response) => {
+			const reply = async () => {
+				const body = JSON.parse((await buffer(request)).toString("utf8")) as {
+					id: string
+					method: string
+					params?: { cursor?: string }
+				}
+				calls.push({
+					url: request.headers["x-fixture-provider-url"],
+					method: body.method,
+					cursor: body.params?.cursor,
+					authorized: request.headers.authorization === `Bearer ${token}`,
+				})
+				const result =
+					body.method === "server/discover"
+						? { capabilities: { events: {} } }
+						: body.params?.cursor === undefined
+							? {
+									events: [
+										{ name: "first.changed", delivery: ["webhook"] },
+										{ name: "poll.changed", delivery: ["poll"] },
+									],
+									nextCursor: "opaque:second",
+								}
+							: { events: [{ name: "second.changed", delivery: ["webhook"] }] }
+				response.writeHead(200, { "content-type": "application/json" })
+				response.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }))
+			}
+			void reply().catch(() => response.writeHead(502).end())
+		})
+		try {
+			proxy.listen(0, "127.0.0.1")
+			await once(proxy, "listening")
+			const address = proxy.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Missing MCP event fixture port.")
+			}
+			worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: origin,
+				waitForApply: true,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
+					worker: "ApiWorker",
+				},
+				signal,
+			})
+			const { baseUrl } = worker
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const workspace = await api.createResource("/v1/workspaces", { name: "Foreign workspace" })
+			const vault = await api.createResource("/v1/vaults", { display_name: "MCP credentials" })
+			const credentialPath = `/v1/vaults/${vault.id}/credentials`
+			const credential = await api.createResource(credentialPath, {
+				display_name: "Scoped MCP token",
+				auth: {
+					type: "static_secret",
+					token,
+					scope: { match: "exact", targets: [serverUrl] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			const discover = (url = serverUrl, headers?: Record<string, string>) =>
+				api.apiJson("/v1/inbound_bindings/mcp_events", {
+					method: "POST",
+					body: {
+						mcp_server_url: url,
+						credential: { vault_id: vault.id, credential_id: credential.id },
+					},
+					...(headers === undefined ? {} : { headers }),
+					signal,
+				})
+			expect((await discover(serverUrl, { [WORKSPACE_HEADER]: workspace.id })).status).toBe(400)
+			expect((await discover(origin + "/different")).status).toBe(400)
+			expect(calls).toEqual([])
+			expect(await discover()).toEqual({
+				status: 200,
+				body: { events: ["first.changed", "second.changed"] },
+			})
+			expect(calls).toEqual([
+				{ url: serverUrl, method: "server/discover", cursor: undefined, authorized: true },
+				{ url: serverUrl, method: "events/list", cursor: undefined, authorized: true },
+				{ url: serverUrl, method: "events/list", cursor: "opaque:second", authorized: true },
+			])
+			expect(
+				(await api.apiJson(`${credentialPath}/${credential.id}`, { method: "DELETE", signal }))
+					.status,
+			).toBe(200)
+			expect((await discover()).status).toBe(400)
+			expect(calls).toHaveLength(3)
+		} finally {
+			await worker?.stop()
+			await new Promise<void>((resolve) => {
+				proxy.close(() => resolve())
+			})
 		}
 	},
 )

@@ -121,6 +121,21 @@ const makeWorld = () => {
 }
 
 describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredentials, InboundBindings)", () => {
+	it("reports MCP event discovery as unavailable without the server-side custody adapter", async () => {
+		await makeWorld().run(({ call }) =>
+			Effect.gen(function* () {
+				const reply = yield* call("POST", "/v1/inbound_bindings/mcp_events", {
+					mcp_server_url: "https://mcp.example.com/mcp",
+					credential: {
+						vault_id: "vlt_0123456789abcdef01234567",
+						credential_id: "vcrd_0123456789abcdef01234567",
+					},
+				})
+				expect(reply.status).toBe(503)
+			}),
+		)
+	})
+
 	it(
 		"creates independent Agents for the same idempotency key in two workspaces",
 		{ timeout: 20_000 },
