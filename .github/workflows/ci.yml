@@ -251,8 +251,9 @@ jobs:
       # Limits come from measured durations: `bun tools/release/LegDurations.ts` prints each leg's
       # median and 95th percentile on main. A step limit is about 1.5x the 95th percentile and the
       # job limit 15 minutes more. The leg-durations workflow opens an issue weekly when a leg's
-      # 95th percentile passes two thirds of its step limit. Last set 2026-12-08: pi-session
-      # p95 18.9 -> 30, harness-automations p95 22.8 -> 36.
+      # 95th percentile passes two thirds of its step limit. A leg whose 95th percentile passes 20
+      # minutes is split. Last set 2026-12-11: pi-session ran 25 minutes, of which WorkflowTools took
+      # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
       matrix:
         leg:
           - name: harnesses
@@ -267,8 +268,12 @@ jobs:
           - name: harness-automations
             group: harness-automations
             mode: --full
-            timeout: 36
-            jobTimeout: 51
+            timeout: 20
+            jobTimeout: 35
+          - name: harness-recipes
+            group: harness-recipes
+            mode: --full
+            timeout: 14
           - name: automation-workflows
             group: workflow-workerd
             timeout: 16
@@ -281,8 +286,13 @@ jobs:
           - name: pi-session
             group: project
             mode: --full
-            timeout: 30
-            jobTimeout: 45
+            timeout: 20
+            jobTimeout: 35
+          - name: workflow-tools
+            group: workflow-tools
+            mode: --full
+            timeout: 20
+            jobTimeout: 35
           - name: pi-session-machines
             group: machines
             mode: --full
