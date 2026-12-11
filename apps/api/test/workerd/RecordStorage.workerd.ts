@@ -163,7 +163,7 @@ it.runIf(output !== undefined)(
 				body: {
 					url: "https://hooks.example.test/reading-list",
 					description: "Reading list updates",
-					event_types: ["session.created"],
+					event_types: ["session.status_idled"],
 				},
 			})
 			expect(webhook.status, JSON.stringify(webhook.body)).toBe(201)
