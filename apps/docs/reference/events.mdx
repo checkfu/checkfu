@@ -155,20 +155,29 @@ When a turn cannot use an MCP server, Checkfu records a `session.error` with `re
 | `terminal`          | The Session ends. `session.status_terminated` follows.                                                 |
 | `retrying`          | The turn continues without that server's tools; Checkfu retries it on a later turn. Not a failed turn. |
 
-| `error.type`                      | Meaning                                                                               |
-| :-------------------------------- | :------------------------------------------------------------------------------------ |
-| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.         |
-| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                        |
-| `model_overloaded_error`          | The provider was overloaded.                                                          |
-| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                       |
-| `billing_error`                   | The provider refused for billing or quota reasons.                                    |
-| `missing_api_key_error`           | No key is configured for the model's provider.                                        |
-| `model_request_timeout`           | The turn passed its deadline.                                                         |
-| `prompt_too_long`                 | The conversation no longer fits the model's context window.                           |
-| `repository_unavailable`          | A mounted repository could not be cloned.                                             |
-| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.      |
-| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`. |
-| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                       |
+| `error.type`                      | Meaning                                                                                                                                                         |
+| :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.                                                                                   |
+| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                                                                                                  |
+| `model_overloaded_error`          | The provider was overloaded.                                                                                                                                    |
+| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                                                                                                 |
+| `billing_error`                   | The provider refused for billing or quota reasons.                                                                                                              |
+| `missing_api_key_error`           | No key is configured for the model's provider.                                                                                                                  |
+| `native_provider_unavailable`     | A native harness (such as `claude-code` or `codex`) has no usable credential for the model's provider. Names saved credentials when available in the workspace. |
+| `native_harness_unavailable`      | A native harness step failed (upstream provider error, relay error, or container runtime error). Includes the redacted root cause and `[operation_id: ...]`.    |
+| `model_request_timeout`           | The turn passed its deadline.                                                                                                                                   |
+| `prompt_too_long`                 | The conversation no longer fits the model's context window.                                                                                                     |
+| `repository_unavailable`          | A mounted repository could not be cloned.                                                                                                                       |
+| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.                                                                                |
+| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`.                                                                           |
+| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                                                                                                 |
+
+### Session state after an error (`idle` vs `terminated`)
+
+Checkfu distinguishes per-turn failures from unrecoverable Session failures:
+
+- **`session.status_idle` with `stop_reason.type: "retries_exhausted"`** follows any `session.error` whose `retry_status.type` is `"exhausted"` (such as `model_request_failed_error`, `model_rate_limited_error`, `native_harness_unavailable`, or `model_request_timeout`). The turn failed, so clients waiting for a turn must inspect `stop_reason.type` (and the preceding `session.error`) rather than treating every `session.status_idle` as a successful reply. The Session stays open and accepts follow-up messages.
+- **`session.status_terminated`** follows any `session.error` whose `retry_status.type` is `"terminal"` (such as `native_provider_unavailable`, `unknown_model_error`, `unsupported_harness`, or `harness_model_mismatch`). The Session is permanently closed and cannot run more turns.
 
 A provider error's `message` names the provider and the status it returned, such as `OpenAI returned 429: Rate limit reached`, with keys and URL query strings removed. It is at most 500 characters after the status.
 

@@ -28,6 +28,14 @@ export const alternateHarnessRoutes = Effect.gen(function* () {
 					return yield* Effect.orDie(sessions(conversation).fetch(forwarded))
 				}
 			}
+			yield* Effect.logWarning("Alternate harness relay rejected request", {
+				method: request.method,
+				hasSandbox: typeof sandbox === "string",
+				caller: typeof caller === "string" ? caller : null,
+				hasConversation:
+					typeof request.headers[NATIVE_RELAY_CONVERSATION_HEADER] === "string" &&
+					request.headers[NATIVE_RELAY_CONVERSATION_HEADER] !== "",
+			})
 			return HttpServerResponse.empty({ status: 404 })
 		}),
 		watchPreviews: (session) => sessions(session).watchPreviews(session),

@@ -1,0 +1,325 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness, AgentId, EnvironmentId, SessionId } from "@checkfu/sdk/Schemas"
+import * as Command from "effect/cli/Command"
+import * as Flag from "effect/cli/Flag"
+import * as Clock from "effect/Clock"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Schedule from "effect/Schedule"
+import { resolveApiKey, resolveBaseUrl, verifyApiKey } from "../Client.ts"
+import type { CheckfuClient } from "../Client.ts"
+import { failure, formatClientError, usageError } from "../Errors.ts"
+import { COMMAND } from "../Invocation.ts"
+import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
+import { readSavedConnection } from "../SavedConnection.ts"
+
+const DOCTOR_HARNESSES: ReadonlyArray<Exclude<AgentHarness, "custom">> = AGENT_HARNESSES.filter(
+	(harness): harness is Exclude<AgentHarness, "custom"> => harness !== "custom",
+)
+
+interface HarnessProbeReport {
+	readonly status: "ok" | "failed" | "timed_out"
+	readonly model: string
+	readonly duration_ms: number
+	readonly stop_reason?: string
+	readonly error_type?: string
+	readonly error_message?: string
+}
+
+interface HarnessDoctorReport {
+	readonly harness: Exclude<AgentHarness, "custom">
+	readonly status: "ready" | "unconfigured" | "ok" | "failed" | "timed_out"
+	readonly sample_models: ReadonlyArray<string>
+	readonly probe?: HarnessProbeReport
+}
+
+const doctorFlags = {
+	probe: Flag.Boolean("probe").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription(
+			"Run a live no-op turn on each ready harness (or --harness) and clean up temporary resources",
+		),
+	),
+	harness: Flag.Literals("harness", DOCTOR_HARNESSES).pipe(
+		Flag.withDescription("Limit checks or live probes to a single harness"),
+		Flag.optional,
+	),
+	model: Flag.String("model").pipe(
+		Flag.withMetavar("MODEL"),
+		Flag.withDescription("Model ID to use with --probe --harness <harness>"),
+		Flag.optional,
+	),
+	timeout: Flag.Int("timeout").pipe(
+		Flag.withDefault(90),
+		Flag.withMetavar("SECONDS"),
+		Flag.withDescription("Per-harness timeout in seconds when --probe is set (default: 90)"),
+	),
+}
+
+const probeHarness = (
+	client: CheckfuClient,
+	harness: Exclude<AgentHarness, "custom">,
+	model: string,
+	timeoutSeconds: number,
+) =>
+	Effect.gen(function* () {
+		const startedAt = yield* Clock.currentTimeMillis
+		const stamp = String(startedAt)
+		let environmentId: EnvironmentId | undefined
+		let agentId: AgentId | undefined
+		let sessionId: SessionId | undefined
+
+		const cleanup = Effect.gen(function* () {
+			if (sessionId !== undefined) {
+				yield* client.api.sessions.delete({ params: { session_id: sessionId } }).pipe(Effect.ignore)
+			}
+			if (agentId !== undefined) {
+				yield* client.api.agents
+					.archive({ params: { agent_id: agentId }, query: {} })
+					.pipe(Effect.ignore)
+			}
+			if (environmentId !== undefined) {
+				yield* client.api.environments
+					.delete({ params: { environment_id: environmentId } })
+					.pipe(Effect.ignore)
+			}
+		})
+
+		return yield* Effect.ensuring(
+			Effect.gen(function* () {
+				const env = yield* client.api.environments
+					.create({
+						headers: {},
+						payload: { name: `doctor-probe-${harness}-${stamp}` },
+					})
+					.pipe(Effect.mapError(formatClientError))
+				environmentId = env.id
+
+				const agent = yield* client.api.agents
+					.create({
+						headers: {},
+						payload: {
+							name: `doctor-probe-${harness}-${stamp}`,
+							harness,
+							model,
+						},
+					})
+					.pipe(Effect.mapError(formatClientError))
+				agentId = agent.id
+
+				const session = yield* client.api.sessions
+					.create({
+						headers: {},
+						payload: {
+							agent: agent.id,
+							environment_id: env.id,
+							title: `Doctor probe (${harness})`,
+							initial_events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Reply with OK." }],
+								},
+							],
+						},
+					})
+					.pipe(Effect.mapError(formatClientError))
+				sessionId = session.id
+
+				const settled = yield* client.api.sessions.get({ params: { session_id: session.id } }).pipe(
+					Effect.mapError(formatClientError),
+					Effect.filterOrFail(
+						(current) => current.status === "idle" || current.status === "terminated",
+						() => "still_running" as const,
+					),
+					Effect.retry({
+						while: (err) => err === "still_running",
+						schedule: Schedule.spaced("1 second"),
+					}),
+					Effect.timeoutOption(Duration.seconds(timeoutSeconds)),
+				)
+
+				const duration_ms = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
+				if (Option.isNone(settled)) {
+					const timedOut: HarnessProbeReport = {
+						status: "timed_out",
+						model,
+						duration_ms,
+						error_message: `Probe did not finish within ${timeoutSeconds} seconds.`,
+					}
+					return timedOut
+				}
+
+				const events = yield* client.api.sessions
+					.listEvents({
+						params: { session_id: session.id },
+						query: { limit: 100 },
+					})
+					.pipe(Effect.mapError(formatClientError))
+
+				let lastError: { readonly type: string; readonly message: string } | undefined
+				let lastStopReason: string | undefined
+				let sawReply = false
+				for (const event of events.data) {
+					if (event.type === "session.error") {
+						lastError = { type: event.error.type, message: event.error.message }
+					} else if (event.type === "session.status_idle") {
+						lastStopReason = event.stop_reason.type
+					} else if (event.type === "agent.message") {
+						sawReply = true
+					}
+				}
+
+				const ok =
+					settled.value.status === "idle" &&
+					lastError === undefined &&
+					(lastStopReason === "end_turn" || sawReply)
+
+				const outcome: HarnessProbeReport = {
+					status: ok ? "ok" : "failed",
+					model,
+					duration_ms,
+					...(lastStopReason === undefined ? {} : { stop_reason: lastStopReason }),
+					...(lastError === undefined
+						? {}
+						: { error_type: lastError.type, error_message: lastError.message }),
+				}
+				return outcome
+			}).pipe(
+				Effect.catch((error) =>
+					Effect.map(Clock.currentTimeMillis, (now): HarnessProbeReport => ({
+						status: "failed",
+						model,
+						duration_ms: Math.max(0, now - startedAt),
+						error_message:
+							typeof error === "string"
+								? error
+								: error instanceof Error
+									? error.message
+									: "Probe failed.",
+					})),
+				),
+			),
+			cleanup,
+		)
+	})
+
+export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
+	Effect.gen(function* () {
+		if (Option.isSome(input.model) && Option.isNone(input.harness)) {
+			return yield* usageError("Pass --harness <name> when specifying --model.")
+		}
+		if (Option.isSome(input.model) && !input.probe) {
+			return yield* usageError("Pass --probe when specifying --model.")
+		}
+		if (input.timeout <= 0) {
+			return yield* usageError("--timeout must be a positive number of seconds.")
+		}
+		const root = yield* RootCommand
+		const baseUrl = yield* resolveBaseUrl(root.baseUrl, readSavedConnection)
+		const apiKey = yield* resolveApiKey(baseUrl, readSavedConnection)
+		yield* verifyApiKey(baseUrl, Redacted.value(apiKey))
+		const client = yield* getClient
+
+		const credentialsResult = yield* client.api.provider_credentials
+			.list({ query: { limit: 100 } })
+			.pipe(
+				Effect.map((page) => ({
+					credentials: page.data.map(({ id, provider, display_name }) => ({
+						id,
+						provider,
+						display_name,
+					})),
+					warning: undefined as string | undefined,
+				})),
+				Effect.catch((error) =>
+					Effect.succeed({
+						credentials: [] as ReadonlyArray<{
+							readonly id: string
+							readonly provider: string
+							readonly display_name: string
+						}>,
+						warning: formatClientError(error).message,
+					}),
+				),
+			)
+
+		const selectedHarnesses: ReadonlyArray<Exclude<AgentHarness, "custom">> = Option.match(
+			input.harness,
+			{
+				onNone: () => DOCTOR_HARNESSES,
+				onSome: (harness) => [harness],
+			},
+		)
+
+		const harnesses = yield* Effect.forEach(selectedHarnesses, (harness) =>
+			Effect.gen(function* () {
+				const page = yield* client.api.models
+					.list({ query: { harness, limit: 5 } })
+					.pipe(Effect.mapError(formatClientError))
+				const sample_models = page.data.map(({ id }) => id)
+				const probeModel = Option.getOrUndefined(input.model) ?? sample_models[0]
+				if (!input.probe) {
+					return {
+						harness,
+						status: sample_models.length > 0 ? ("ready" as const) : ("unconfigured" as const),
+						sample_models,
+					} satisfies HarnessDoctorReport
+				}
+				if (probeModel === undefined) {
+					return {
+						harness,
+						status: "unconfigured" as const,
+						sample_models,
+					} satisfies HarnessDoctorReport
+				}
+				const probe = yield* probeHarness(client, harness, probeModel, input.timeout)
+				return {
+					harness,
+					status: probe.status,
+					sample_models,
+					probe,
+				} satisfies HarnessDoctorReport
+			}),
+		)
+
+		const report = {
+			base_url: baseUrl,
+			auth: "ok" as const,
+			provider_credentials: credentialsResult.credentials,
+			...(credentialsResult.warning === undefined
+				? {}
+				: { provider_credentials_warning: credentialsResult.warning }),
+			harnesses,
+		}
+		yield* renderOutput(report)
+
+		const failed = harnesses.filter(
+			(item) => item.status === "failed" || item.status === "timed_out",
+		)
+		if (failed.length > 0) {
+			const summary = failed
+				.map(
+					(item) =>
+						`${item.harness}: ${item.probe?.error_message ?? item.probe?.error_type ?? item.status}`,
+				)
+				.join("; ")
+			return yield* failure(`Harness probe failed (${summary}).`)
+		}
+	}),
+).pipe(
+	Command.withDescription(
+		"Check deployment connectivity, saved provider credentials, and harness readiness",
+	),
+	Command.withExamples([
+		{
+			command: `${COMMAND} doctor`,
+			description: "Verify API auth, saved provider credentials, and runnable models per harness",
+		},
+		{
+			command: `${COMMAND} doctor --probe --harness claude-code`,
+			description: "Run a live no-op turn on claude-code and clean up temporary resources",
+		},
+	]),
+)
