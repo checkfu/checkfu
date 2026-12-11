@@ -1,10 +1,6 @@
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
-import type { AutomationRunOutcome, AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
-import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
-import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
-import { criteriaArtifactRead } from "@checkfu/domain/Automation/AgentCriteria"
 import {
 	ArchiveAutomationIfCurrent,
 	ArchiveAutomationIfCurrentDecision,
@@ -56,7 +52,6 @@ import {
 	automationStateValues,
 	ResetAutomationState,
 } from "@checkfu/domain/Automation/AutomationState.aggregate"
-import { WorkflowCode } from "@checkfu/domain/Automation/WorkflowCode.external"
 import { WorkflowOutputs } from "@checkfu/domain/Automation/WorkflowOutputs.external"
 import { makeReadFailedInlineWorkflowPath } from "@checkfu/domain/Automation/WorkflowRecoveryInputs"
 import { EraseAutomationDelivery } from "@checkfu/domain/Automation/EraseAutomationDelivery.rewrite"
@@ -97,32 +92,19 @@ import {
 	AutomationVersionView,
 	automationVersionKey,
 } from "@checkfu/domain/Automation/AutomationVersionView.view"
-import type { AutomationVersionSnapshot } from "@checkfu/domain/Automation/AutomationVersionView.view"
 import {
 	decodeAutomationPolling,
 	encodeAutomationPolling,
 } from "@checkfu/domain/Automation/Polling"
-import {
-	decodePlatformAutomationConfig,
-	encodePlatformAutomationConfig,
-} from "@checkfu/domain/Automation/PlatformAutomationTrigger"
+import { encodePlatformAutomationConfig } from "@checkfu/domain/Automation/PlatformAutomationTrigger"
 import {
 	DEFAULT_GRAPH,
 	DEFAULT_DECIDE_MODEL,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	decodeGraph,
-	decodeRunSteps,
-	encodeGraph,
-	graphProblems,
-	hasWorkflowTemplateReference,
-	isWorkflowResource,
-	isDefaultGraph,
-	renderStartingMessage,
 	renderTemplate,
 	questionExits,
-	automationTriggerType,
 	triggerContext,
-	walkGraph,
 	workflowRecoveryPoint,
 } from "@checkfu/domain/Automation/Graph"
 import type { AutomationGraph } from "@checkfu/domain/Automation/Graph"
@@ -144,15 +126,7 @@ import {
 	workflowForkBranchId,
 	workflowForkId,
 } from "@checkfu/domain/Automation/SettleWorkflowForkBranch.decision"
-import type { AutomationRunFailed } from "@checkfu/domain/Automation/RecordAutomationRunFailed.command"
-import type { AutomationRunStarted } from "@checkfu/domain/Automation/RecordAutomationRunStarted.command"
-import type {
-	AutomationRunCancelled,
-	AutomationRunCompleted,
-	AutomationRunSkipped,
-} from "@checkfu/domain/Automation/RouteAutomationRun.command"
 import {
-	decodeAutomationBranchRecovery,
 	encodeAutomationBranchRecovery,
 	ReplayAutomationRun,
 	RunAutomation,
@@ -163,12 +137,9 @@ import {
 	UpdateAutomationSamplePin,
 	UpdateAutomationSamplePinDecision,
 } from "@checkfu/domain/Automation/UpdateAutomationSamplePin.decision"
-import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import {
 	UPCOMING_FIRINGS,
-	firingsAhead,
 	isUsableAutomationSchedule,
-	publicSchedule,
 	scheduleFromPublic,
 	upcomingOccurrences,
 } from "@checkfu/domain/Automation/Schedule"
@@ -195,14 +166,11 @@ import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
-import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
+import type { AutomationSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
 import {
-	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
 	PAUSED_MANUALLY,
-	decodeSessionInputs,
-	encodeSessionInputs,
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
@@ -222,70 +190,28 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
-import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
-import {
-	EMPTY_RESOURCE_METADATA,
-	encodeResourceMetadata,
-	resourceMetadataFields,
-} from "@checkfu/domain/ResourceMetadata"
+import { EMPTY_RESOURCE_METADATA, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { CheckfuApi } from "./Api.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import type {
-	Automation as AutomationResource,
-	AutomationDraft as AutomationDraftResource,
-	AutomationDraftDocument,
 	AutomationRun,
 	AutomationRunFirstTurn,
-	AutomationVersion,
 	CreateAutomationBody,
 	HandlerError,
 	RestoreAutomationDraftBody,
 	SaveAutomationDraftBody,
-	TestAutomationBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
 import { makeSessionInputs } from "./SessionInputs.ts"
-import {
-	SYSTEM_ONE_KEY_ENV,
-	SYSTEM_ONE_KEY_MESSAGE,
-	SystemOneJudgmentLive,
-} from "../Judgment/SystemOne.ts"
-import {
-	CLOUDFLARE_DECISION_MESSAGE,
-	CloudflareDecisionGateway,
-} from "../Judgment/CloudflareDecisionGateway.ts"
-import { optionalSecret } from "../Secrets.ts"
-import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
-import { workflowModelPromptProblem } from "../Workflow/AutomationModel.ts"
-import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
-import { checkWorkflowArtifact } from "../Workflow/WorkflowArtifacts.ts"
-import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
-import {
-	AutomationToolCatalog,
-	automationMcpTools,
-	previewAutomationOpenApiRequest,
-	checkAutomationMcpTools,
-} from "../Workflow/AutomationTool.ts"
-import { Inbound } from "../Incoming/Inbound.ts"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
-import {
-	makeWorkflowResourceAccess,
-	workflowResourceId,
-	workflowResourceUnavailable,
-} from "../Workflow/WorkflowResourceAccess.ts"
+import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
+import { makeWorkflowResourceAccess } from "../Workflow/WorkflowResourceAccess.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
-import type {
-	WorkspaceCredential,
-	WorkspaceCredentialCheck,
-} from "../Connection/WorkspaceCredentials.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
-	cloudflareDecisionModel,
 	defaultAutomationReplayNode,
 	DEFAULT_WORKSPACE_ID,
-	isDecisionCredentialProvider,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { byResourceName, creationTimeRange, listPage, makeLister } from "./Listing.ts"
@@ -299,840 +225,69 @@ import {
 	recordedAt,
 	rateLimited,
 	reject,
-	retryAfterCommit,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import {
+	notReadable,
+	agentResource,
+	automationVersionResource,
+	runTriggerOf,
+	summarizeFiring,
+	queuedRun,
+	runLineage,
+	withTerminalAgent,
+	automationRunResource,
+	retainedDelivery,
+	runNumbers,
+	RUN_HISTORY_BATCH_SIZE,
+	RUN_HISTORY_MAX_BATCHES,
+	runEvent,
+	present,
+	presentWithIncoming,
+} from "./AutomationResources.ts"
+import type { RunFiring, ActiveRunStatus } from "./AutomationResources.ts"
+import {
+	agentOf,
+	environmentOf,
+	textOf,
+	givesSessionInputs,
+	sessionInputsOf,
+	isDefaultSessionInputs,
+	sessionInputsOfSnapshot,
+	storedSessionInputs,
+	sameSessionInputs,
+} from "./AutomationSessionInputs.ts"
+import {
+	graphOfSnapshot,
+	graphOf,
+	validateGraph,
+	validateCatalogPoll,
+	workflowCredentialValidation,
+	requireJudgment,
+	storedGraph,
+	workflowResourceValidation,
+} from "./AutomationGraphValidation.ts"
+import { testAutomationTools, testAutomation } from "./AutomationTesting.ts"
+import { draftDefinitionOfVersion, emptyDraft, savedDraft } from "./AutomationDrafts.ts"
 
 export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
 
-const notReadable = (id: AutomationId) => retryAfterCommit(`Automation ${id} is not readable yet.`)
-
 const recoveryInProgress = () =>
 	reject(409, "Wait for the recovery run to finish before deleting its source delivery.")
-
-type IncomingTriggers = NonNullable<AutomationResource["triggers"]>["incoming"]
-
-const agentResource = (id: string | null, version: number | null) =>
-	id === null || version === null ? null : { id, version }
-
-const automationResource = (
-	snapshot: AutomationSnapshot,
-	now: number,
-	incoming: IncomingTriggers = [],
-): AutomationResource => {
-	const {
-		workspace_id: _workspaceId,
-		agent_id,
-		agent_version,
-		text,
-		runs,
-		activation: _activation,
-		delivery_erasure_revision: _deliveryErasureRevision,
-		replaced_firing: _replacedFiring,
-		last_scheduled_run_at: _lastScheduledRunAt,
-		upcoming,
-		session_inputs,
-		metadata,
-		graph,
-		platform_triggers,
-		polling,
-		polling_started_at: _pollingStartedAt,
-		schedule: domainSchedule,
-		...rest
-	} = snapshot
-	const schedule = publicSchedule(domainSchedule)
-	const poll = decodeAutomationPolling(polling)
-	const platform = decodePlatformAutomationConfig(platform_triggers)
-	return {
-		...rest,
-		schedule,
-		...resourceMetadataFields(metadata),
-		...sessionInputsOfSnapshot(session_inputs),
-		...graphOfSnapshot(graph),
-		...(platform_triggers === undefined ? {} : { platform_triggers: platform }),
-		...(poll === undefined ? {} : { polling: poll }),
-		triggers: {
-			manual: true,
-			schedule,
-			platform,
-			polling: poll !== undefined,
-			incoming,
-		},
-		agent: agentResource(agent_id, agent_version),
-		initial_events:
-			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],
-		run_count: runs,
-		upcoming_runs_at:
-			snapshot.status === "active"
-				? firingsAhead(upcoming, now).map((at) => DateTime.makeUnsafe(at))
-				: [],
-	}
-}
-
-const automationVersionResource = (snapshot: AutomationVersionSnapshot): AutomationVersion => {
-	const poll = decodeAutomationPolling(snapshot.polling)
-	return {
-		type: "automation_version",
-		automation_id: snapshot.automation_id,
-		revision: snapshot.revision,
-		created_at: snapshot.created_at,
-		name: snapshot.name,
-		description: snapshot.description,
-		agent: agentResource(snapshot.agent_id, snapshot.agent_version),
-		environment_id: snapshot.environment_id,
-		initial_events:
-			snapshot.text === null
-				? null
-				: [{ type: "user.message", content: [{ type: "text", text: snapshot.text }] }],
-		schedule: publicSchedule(snapshot.schedule),
-		...sessionInputsOfSnapshot(snapshot.session_inputs),
-		...graphOfSnapshot(snapshot.graph),
-		...(snapshot.platform_triggers === undefined
-			? {}
-			: { platform_triggers: decodePlatformAutomationConfig(snapshot.platform_triggers) }),
-		...(poll === undefined ? {} : { polling: poll }),
-	}
-}
-
-const runTriggerOf = ({
-	trigger,
-	scheduled_at,
-}: Pick<AutomationFired, "trigger" | "scheduled_at">): AutomationRun["trigger"] =>
-	scheduled_at === null
-		? { type: trigger === "schedule" ? "manual" : trigger }
-		: { type: "schedule", scheduled_at: DateTime.makeUnsafe(scheduled_at) }
-
-const isInboundBindingType = Schema.is(InboundBindingType)
-const incomingOf = (fired: AutomationFired | undefined): Pick<AutomationRun, "incoming"> => {
-	if (fired?.trigger !== "manual" || fired.delivery_erased === true || fired.replay !== undefined) {
-		return {}
-	}
-	const source = fired.delivery?.source ?? fired.incoming_event?.source
-	const event = fired.delivery?.event ?? fired.incoming_event?.event
-	return source !== undefined && isInboundBindingType(source)
-		? { incoming: { source, ...(event === undefined ? {} : { event }) } }
-		: {}
-}
-
-type RunFiring = Pick<
-	AutomationRun,
-	"automation_name" | "automation_revision" | "incoming" | "created_at" | "recovered_from"
->
-const summarizeRecovery = (
-	id: AutomationId,
-	recovery: NonNullable<AutomationFired["recovery"]>,
-) => {
-	const branch = decodeAutomationBranchRecovery(recovery.branch)
-	return {
-		run_id: automationRunId(id, recovery.from),
-		run: recovery.from,
-		node: recovery.node,
-		position: recovery.position,
-		...(branch === undefined ? {} : { branch }),
-	}
-}
-
-const summarizeFiring = (
-	id: AutomationId,
-	event: AutomationFired,
-	created_at: DateTime.Utc,
-	snapshot: Pick<AutomationSnapshot, "name" | "revision"> | null,
-): RunFiring => ({
-	created_at,
-	...(snapshot === null
-		? {}
-		: {
-				automation_name: snapshot.name,
-				automation_revision: event.recovery?.revision ?? snapshot.revision,
-			}),
-	...(event.recovery === undefined
-		? {}
-		: { recovered_from: summarizeRecovery(id, event.recovery) }),
-	...incomingOf(event),
-})
-
-const queuedRun = (id: AutomationId, fired: AutomationFired) => ({
-	type: "automation_run" as const,
-	id: automationRunId(id, fired.run),
-	automation_id: id,
-	run: fired.run,
-	status: "queued" as const,
-	trigger: { type: "manual" as const },
-	session_id: fired.session_id,
-})
-
-const runLineage = (
-	id: AutomationId,
-	replayedRun: number | undefined,
-	parent: AutomationFired["parent"],
-) => ({
-	...(replayedRun === undefined ? {} : { rerun_of: automationRunId(id, replayedRun) }),
-	...(parent === undefined ? {} : { parent_run_id: parent.run_id }),
-})
-
-type AutomationRunEvent =
-	| AutomationRunStarted
-	| AutomationRunFailed
-	| AutomationRunSkipped
-	| AutomationRunCompleted
-	| AutomationRunCancelled
-
-const withTerminalAgent = (
-	steps: AutomationRun["steps"],
-	event: AutomationRunEvent,
-): AutomationRun["steps"] => {
-	const terminal = steps.at(-1)
-	if (
-		event._tag !== "automation.run_started" ||
-		terminal?.type !== "agent" ||
-		terminal.exit !== null
-	) {
-		return steps
-	}
-	return [
-		...steps.slice(0, -1),
-		{
-			...terminal,
-			session_id: event.session_id,
-			agent: { id: event.agent_id, version: event.agent_version },
-		},
-	]
-}
-
-const automationRunResource = (
-	automation_id: AutomationId,
-	entry: {
-		readonly event: AutomationRunEvent
-		readonly envelope: { readonly at: DateTime.Utc }
-	},
-): AutomationRun => ({
-	type: "automation_run" as const,
-	id: automationRunId(automation_id, entry.event.run),
-	automation_id,
-	run: entry.event.run,
-	status:
-		entry.event._tag === "automation.run_started"
-			? ("started" as const)
-			: entry.event._tag === "automation.run_skipped"
-				? ("skipped" as const)
-				: entry.event._tag === "automation.run_cancelled"
-					? ("cancelled" as const)
-					: entry.event._tag === "automation.run_completed"
-						? ("succeeded" as const)
-						: ("failed" as const),
-	steps: withTerminalAgent(decodeRunSteps(entry.event.steps), entry.event),
-	...runLineage(automation_id, entry.event.rerun_of, entry.event.parent),
-	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
-		? { result: entry.event.result }
-		: {}),
-	trigger: runTriggerOf(entry.event),
-	agent: agentResource(entry.event.agent_id, entry.event.agent_version),
-	session_id: entry.event._tag === "automation.run_started" ? entry.event.session_id : null,
-	error: entry.event._tag === "automation.run_failed" ? entry.event.error : null,
-	created_at: entry.envelope.at,
-})
-
-const agentOf = (agent: string | { readonly id: string; readonly version?: number | undefined }) =>
-	Effect.gen(function* () {
-		const raw = typeof agent === "string" ? agent : agent.id
-		const agent_id = Schema.decodeOption(AgentId)(raw)
-		if (Option.isNone(agent_id)) {
-			return yield* reject(404, `Agent ${raw} not found.`)
-		}
-		return {
-			agent_id: agent_id.value,
-			agent_version: typeof agent === "string" ? null : (agent.version ?? null),
-		}
-	})
-
-const environmentOf = (raw: string) =>
-	Effect.gen(function* () {
-		const environment_id = Schema.decodeOption(EnvironmentId)(raw)
-		if (Option.isNone(environment_id)) {
-			return yield* reject(404, `Environment ${raw} not found.`)
-		}
-		return environment_id.value
-	})
-
-const textOf = (
-	events: ReadonlyArray<{
-		readonly content: ReadonlyArray<{ readonly text: string }>
-	}>,
-) =>
-	Schema.decodeEffect(MessageText)(
-		events
-			.flatMap((event) => event.content)
-			.map((block) => block.text)
-			.join("\n"),
-	).pipe(
-		Effect.catch(() =>
-			reject(
-				400,
-				`initial_events combined text must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
-			),
-		),
-	)
 
 const rejectUnavailableReference = (status: 404 | 409, description: string | undefined) =>
 	reject(status, description ?? "Request rejected.", {
 		code: ERROR_CODES.automationReferenceUnavailable,
 	})
 
-type SessionInputsPayload = Pick<
-	UpdateAutomationBody,
-	| "resources"
-	| "vault_ids"
-	| "mcp_server_credentials"
-	| "machine_credentials"
-	| "custom_tools"
-	| "approvals"
->
-
-const givesSessionInputs = (payload: SessionInputsPayload) =>
-	[
-		payload.resources,
-		payload.vault_ids,
-		payload.mcp_server_credentials,
-		payload.machine_credentials,
-		payload.custom_tools,
-		payload.approvals,
-	].some((given) => given !== undefined)
-
-const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
-	Schema.decodeEffect(AutomationSessionInputs)({
-		resources:
-			payload.resources?.map((resource) =>
-				resource.type === "file" ? normalizeFileMount(resource) : resource,
-			) ?? current.resources,
-		vault_ids: payload.vault_ids ?? current.vault_ids,
-		mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
-		machine_credentials: payload.machine_credentials ?? current.machine_credentials,
-		custom_tools: payload.custom_tools ?? current.custom_tools,
-		approvals: payload.approvals ?? current.approvals,
-	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
-
-const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
-	inputs.resources.length === 0 &&
-	inputs.vault_ids.length === 0 &&
-	inputs.mcp_server_credentials.length === 0 &&
-	inputs.machine_credentials.length === 0 &&
-	inputs.custom_tools === "refuse" &&
-	inputs.approvals === "refuse"
-
-const sessionInputsOfSnapshot = (text: string | undefined): AutomationSessionInputs =>
-	text === undefined
-		? NO_SESSION_INPUTS
-		: Option.getOrThrowWith(
-				decodeSessionInputs(text),
-				() => new Error("The automation's stored session inputs cannot be read."),
-			)
-
-const storedSessionInputs = (inputs: AutomationSessionInputs) => {
-	if (isDefaultSessionInputs(inputs)) {
-		return Effect.succeed({})
-	}
-	const session_inputs = encodeSessionInputs(inputs)
-	return session_inputs === undefined
-		? reject(400, "The automation's resources and credentials are too long to store.")
-		: Effect.succeed({ session_inputs })
-}
-
-const retainedDelivery = (fired: AutomationFired) => {
-	if (fired.delivery_erased === true) {
-		return undefined
-	}
-	if (fired.delivery !== undefined) {
-		const { body, event } = triggerContext(fired)
-		return { body, source: fired.delivery.source, event }
-	}
-	const incoming = fired.incoming_event
-	return incoming === undefined
-		? undefined
-		: { body: incoming, source: incoming.source, event: incoming.event }
-}
-
-const graphOfSnapshot = (text: string | undefined): AutomationGraph =>
-	Option.getOrThrowWith(
-		decodeGraph(text),
-		() => new Error("The automation's stored nodes cannot be read."),
-	)
-
-const graphOf = (
-	payload: Pick<UpdateAutomationBody, "start" | "nodes" | "connections">,
-	current: AutomationGraph,
-) =>
-	Effect.gen(function* () {
-		if ((payload.start === undefined) !== (payload.nodes === undefined)) {
-			return yield* reject(400, "Send start and nodes together.", {
-				code: ERROR_CODES.automationGraphUnusable,
-			})
-		}
-		const connections = payload.connections ?? current.connections
-		return {
-			start: payload.start ?? current.start,
-			nodes: payload.nodes ?? current.nodes,
-			...(connections === undefined || Object.keys(connections).length === 0
-				? {}
-				: { connections }),
-		}
-	})
-
-const validateGraph = (
-	graph: AutomationGraph,
-	text?: string | null,
-	defaults?: Parameters<typeof graphProblems>[2],
-) => {
-	const problems = graphProblems(graph, text ?? undefined, defaults)
-	return problems.length === 0
-		? Effect.void
-		: reject(400, problems.join("\n"), { code: ERROR_CODES.automationGraphUnusable })
-}
-
-const invalidCatalogPoll = () =>
-	reject(400, "Choose an available catalog poll and enter its required settings.")
-
-const validateCatalogPoll = Effect.fnUntraced(function* (polling?: AutomationPolling | null) {
-	if (polling === undefined || polling === null || !("kind" in polling)) {
-		return
-	}
-	const setup = pollSetups(polling.source).find(({ id }) => id === polling.poll)
-	if (setup === undefined) {
-		return yield* invalidCatalogPoll()
-	}
-	const { settings = {}, inputs = {} } = polling
-	if (
-		Object.keys(settings).some((key) => !setup.settings.some(({ id }) => id === key)) ||
-		Object.keys(inputs).some((key) => !setup.inputs.some(({ id }) => id === key))
-	) {
-		return yield* invalidCatalogPoll()
-	}
-	const url = yield* Effect.try({
-		try: () =>
-			pollRequest(polling.source, polling.poll, {
-				settings,
-				inputs,
-				cursor: null,
-				nowMs: 0,
-			}).url,
-		catch: () => null,
-	}).pipe(Effect.option)
-	if (Option.isNone(url) || parsePublicHttpsWebhookUrl(url.value) === null) {
-		return yield* invalidCatalogPoll()
-	}
-})
-
-const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =>
-	Effect.fnUntraced(function* (
-		graph: AutomationGraph,
-		workspaceId: WorkspaceId,
-		pollingCredential?: WorkspaceCredential,
-	) {
-		const check = (location: string, credential: WorkspaceCredential) =>
-			Effect.flatMap(hasCredential(workspaceId, credential), (available) =>
-				available
-					? Effect.void
-					: reject(400, `${location}: choose an available workspace vault credential.`, {
-							code: ERROR_CODES.automationGraphUnusable,
-						}),
-			)
-		for (const [id, node] of Object.entries(graph.nodes)) {
-			if (node.type === "model") {
-				const registry = yield* ProviderCredentialRegistry
-				const credential =
-					registry === null
-						? null
-						: yield* registry.getProviderCredential(node.provider_credential_id, workspaceId)
-				if (credential?.provider !== "openrouter") {
-					return yield* reject(
-						400,
-						`${id}: choose an available OpenRouter provider credential in this workspace.`,
-						{
-							code: ERROR_CODES.automationGraphUnusable,
-						},
-					)
-				}
-			}
-			const action = node.type === "each" ? node.do : node
-			if (action.type === "tool") {
-				yield* check(id, action)
-			}
-			if (action.type === "code") {
-				for (const [name, credential] of Object.entries(action.tools ?? {})) {
-					yield* check(`${id}.${name}`, credential)
-				}
-			}
-			if (action.type === "http" && action.credential !== undefined) {
-				yield* check(id, action.credential)
-			}
-		}
-		if (pollingCredential !== undefined) {
-			yield* check("Polling trigger", pollingCredential)
-		}
-	})
-
-const requireJudgment = (graph: AutomationGraph, workspaceId: WorkspaceId) =>
-	Effect.gen(function* () {
-		const decisions = Object.entries(graph.nodes).flatMap(([id, node]) => {
-			const config =
-				node.type === "decide"
-					? node
-					: node.type === "http" || node.type === "code" || node.type === "tool"
-						? node.guard
-						: node.type === "agent"
-							? node.criteria
-							: undefined
-			return config === undefined
-				? []
-				: [
-						{
-							id,
-							credential: config.provider_credential_id,
-							gatewayModel:
-								node.type === "decide" ? cloudflareDecisionModel(node.model ?? "") : undefined,
-						},
-					]
-		})
-		if (decisions.length === 0) {
-			return
-		}
-		const registry = yield* ProviderCredentialRegistry
-		const gatewayDecisions = decisions.filter(({ gatewayModel }) => gatewayModel !== undefined)
-		if (
-			gatewayDecisions.some(
-				({ credential, gatewayModel }) => credential !== undefined || gatewayModel === "",
-			)
-		) {
-			return yield* reject(400, "Use a gateway model ID with the deployment credential.", {
-				code: ERROR_CODES.decisionModelUnavailable,
-			})
-		}
-		if (gatewayDecisions.length > 0) {
-			const gateway = yield* CloudflareDecisionGateway
-			const available = yield* gateway.available.pipe(
-				Effect.catch(() => reject(503, "The decision gateway could not be reached.")),
-			)
-			if (!available) {
-				return yield* reject(400, CLOUDFLARE_DECISION_MESSAGE, {
-					code: ERROR_CODES.decisionModelUnavailable,
-				})
-			}
-		}
-		const needsDeploymentKey = decisions.some(
-			({ credential, gatewayModel }) => credential === undefined && gatewayModel === undefined,
-		)
-		if (
-			needsDeploymentKey &&
-			(yield* optionalSecret(SYSTEM_ONE_KEY_ENV).pipe(Effect.orDie)) === null
-		) {
-			return yield* reject(400, SYSTEM_ONE_KEY_MESSAGE, {
-				code: ERROR_CODES.decisionModelUnavailable,
-			})
-		}
-		const checked = new Set<string>()
-		for (const { id, credential } of decisions) {
-			if (credential === undefined || checked.has(credential)) {
-				continue
-			}
-			const record =
-				registry === null ? null : yield* registry.getProviderCredential(credential, workspaceId)
-			if (!isDecisionCredentialProvider(record?.provider)) {
-				return yield* reject(400, `${id}: choose an available decision model credential.`, {
-					code: ERROR_CODES.decisionModelUnavailable,
-				})
-			}
-			checked.add(credential)
-		}
-	})
-
-const storedGraph = (graph: AutomationGraph) => {
-	if (isDefaultGraph(graph)) {
-		return Effect.succeed<{ readonly graph?: string }>({})
-	}
-	const text = encodeGraph(graph)
-	return text === undefined
-		? reject(400, "The automation's nodes are too long to store.", {
-				code: ERROR_CODES.automationGraphUnusable,
-			})
-		: Effect.succeed({ graph: text })
-}
-
-const workflowResourceValidation = (
-	canUse: Effect.Success<typeof makeWorkflowResourceAccess>,
-	automations: Effect.Success<typeof Automation>,
-) =>
-	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
-		for (const [id, node] of Object.entries(graph.nodes)) {
-			const candidate = node.type === "each" ? node.do : node
-			const source = node.type === "agent" ? node.criteria?.source : undefined
-			const action = source === undefined ? candidate : criteriaArtifactRead(source)
-			const branches =
-				node.type === "parallel"
-					? Object.entries(node.branches).flatMap(([name, branch]) =>
-							"start" in branch ? [] : [[`${id}.${name}`, branch.automation_id] as const],
-						)
-					: node.type === "each" && action.type === "run"
-						? [[id, action.automation_id] as const]
-						: []
-			for (const [step, childId] of branches) {
-				const child = yield* automations.get(childId)
-				if (
-					child.workspace_id !== workspace ||
-					child.status === "" ||
-					child.status === "archived"
-				) {
-					return yield* reject(
-						400,
-						`${step}: choose an available child Automation in this workspace.`,
-						{
-							code: ERROR_CODES.automationGraphUnusable,
-						},
-					)
-				}
-			}
-			if (!isWorkflowResource(action)) {
-				continue
-			}
-			const resource = workflowResourceId(action)
-			if (
-				resource !== null &&
-				!hasWorkflowTemplateReference(resource) &&
-				!(yield* canUse(workspace, action))
-			) {
-				return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
-					code: ERROR_CODES.automationGraphUnusable,
-				})
-			}
-		}
-	})
-
-const testAutomationTools = Effect.fnUntraced(function* (
-	graph: AutomationGraph,
-	random: SecureRandom.SecureRandom["Service"],
-	workspaceId: WorkspaceId,
-	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
-	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
-) {
-	yield* validateGraph(graph)
-	yield* storedGraph(graph)
-	yield* checkWorkflowCredentials(graph, workspaceId)
-	yield* checkWorkflowResources(graph, workspaceId)
-	const tools = automationMcpTools(graph)
-	if (tools.length === 0) {
-		return { checked: 0, problems: [] }
-	}
-	const catalog = yield* AutomationToolCatalog
-	return catalog === null
-		? yield* reject(503, "The workflow tool catalog is currently unavailable.")
-		: yield* checkAutomationMcpTools(tools, catalog, random)
-})
-
 const rejectUnusableGraph = () =>
 	reject(400, AutomationGraphUnusable.annotations.description ?? "Invalid nodes.", {
 		code: ERROR_CODES.automationGraphUnusable,
 	})
-
-const testAutomation = Effect.fnUntraced(function* (
-	{ start, nodes, connections, text, trigger, step }: TestAutomationBody,
-	workspaceId: WorkspaceId,
-	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
-	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
-	digest: Digest.Digest["Service"],
-	canUseWorkflowResource: Effect.Success<typeof makeWorkflowResourceAccess>,
-	preview?: { readonly id: string; readonly values: Schema.JsonObject },
-) {
-	const graph = { start, nodes, ...(connections === undefined ? {} : { connections }) }
-	yield* validateGraph(graph, text)
-	yield* storedGraph(graph)
-	yield* checkWorkflowCredentials(graph, workspaceId)
-	yield* checkWorkflowResources(graph, workspaceId)
-	const inputs: Array<AutomationRunStep> = []
-	if (step === undefined) {
-		yield* requireJudgment(graph, workspaceId)
-	} else {
-		if (!Object.hasOwn(nodes, step.node)) {
-			return yield* reject(400, "Choose an existing workflow step to preview.")
-		}
-		const selectedNode = nodes[step.node]
-		if (
-			step.item !== undefined &&
-			(selectedNode?.type !== "each" ||
-				(selectedNode.do.type !== "http" && selectedNode.do.type !== "tool"))
-		) {
-			return yield* reject(
-				400,
-				"Choose an item only for a For each step with an HTTP or tool action.",
-			)
-		}
-		const samples = step.samples ?? {}
-		if (
-			new TextEncoder().encode(JSON.stringify(samples)).length > MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-		) {
-			return yield* reject(400, "The sample step outputs are too large.")
-		}
-		for (const [node, { answer, ...sample }] of Object.entries(samples)) {
-			const source = Object.hasOwn(nodes, node) ? nodes[node] : undefined
-			if (source === undefined || node === step.node) {
-				return yield* reject(400, `Choose another workflow step for sample ${node}.`)
-			}
-			inputs.push({ node, type: source.type, exit: answer ?? null, ...sample })
-		}
-	}
-	if (
-		new TextEncoder().encode(JSON.stringify(trigger.body)).length >
-		MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-	) {
-		return yield* reject(400, "The sample trigger body is too large.")
-	}
-	const source = trigger.source ?? null
-	const context = {
-		type: trigger.type ?? automationTriggerType(source, "manual"),
-		source,
-		event: trigger.event ?? null,
-		scheduled_at:
-			trigger.scheduled_at === undefined ? null : DateTime.formatIso(trigger.scheduled_at),
-		body: trigger.body,
-	} as const
-	const judgment = yield* Judgment
-	const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
-	const outcome = yield* walkGraph(
-		graph,
-		() => context,
-		(node, decide, state) =>
-			judgment.ask({
-				node,
-				model: decide.model ?? DEFAULT_DECIDE_MODEL,
-				state,
-				question: decide.question,
-				...(decide.provider_credential_id === undefined
-					? {}
-					: { provider_credential_id: decide.provider_credential_id }),
-			}),
-		undefined,
-		false,
-		code === undefined || preview === undefined
-			? undefined
-			: (id, request) =>
-					code.run({
-						call_id: `${preview.id}/${id}`,
-						workspace_id: workspaceId,
-						request: { ...request, state: preview.values },
-					}),
-		step === undefined
-			? undefined
-			: {
-					node: step.node,
-					...(step.item === undefined ? {} : { item: step.item }),
-					inputs,
-					checkHttp: (request) =>
-						checkAutomationHttpRequest(request).pipe(
-							Effect.map(({ url, headers }) => ({
-								method: request.method,
-								url,
-								header_names: [...headers.keys()],
-								body: request.body ?? null,
-							})),
-						),
-					checkTool: previewAutomationOpenApiRequest,
-					checkResource: (request) =>
-						Effect.gen(function* () {
-							if (!(yield* canUseWorkflowResource(workspaceId, request))) {
-								return yield* Effect.fail(workflowResourceUnavailable)
-							}
-							switch (request.type) {
-								case "artifact":
-									return yield* checkWorkflowArtifact(digest, request)
-								case "memory":
-									return yield* checkWorkflowMemory(request)
-								default:
-									return yield* checkWorkflowFileWrite(request)
-							}
-						}),
-				},
-	)
-	if (outcome.kind === "failed") {
-		return {
-			verdict: "failed" as const,
-			steps: outcome.steps,
-			...(outcome.action === undefined ? {} : { action: outcome.action }),
-			text: null,
-			error: {
-				type: outcome.error_type,
-				message: outcome.message,
-			},
-		}
-	}
-	const lastStep = outcome.steps.at(-1)
-	const lastNode = lastStep === undefined ? undefined : graph.nodes[lastStep.node]
-	if (step !== undefined && outcome.kind === "waiting" && lastNode?.type === "model") {
-		const prompt = renderTemplate(lastNode.prompt, context, inputs)
-		const problem = workflowModelPromptProblem(prompt)
-		if (problem === undefined) {
-			return {
-				verdict: outcome.kind,
-				steps: outcome.steps,
-				text: null,
-				model_prompt: prompt,
-				error: null,
-			}
-		}
-		const error = { type: problem.error_type, message: problem.message }
-		const previewStep: AutomationRunStep = { node: step.node, type: "model", exit: "error", error }
-		return { verdict: "failed" as const, steps: [previewStep], text: null, error }
-	}
-	const promptText = (lastNode?.type === "agent" ? lastNode.prompt : undefined) ?? text
-	if (outcome.kind !== "agent" || promptText === undefined) {
-		return {
-			verdict: outcome.kind,
-			steps: outcome.steps,
-			...(outcome.action === undefined ? {} : { action: outcome.action }),
-			text: null,
-			error: null,
-			...(outcome.http_request === undefined ? {} : { http_request: outcome.http_request }),
-			...(outcome.kind === "completed" && outcome.result !== undefined
-				? { result: outcome.result }
-				: {}),
-		}
-	}
-	const prompt = renderStartingMessage(
-		promptText,
-		() => context,
-		step === undefined ? outcome.steps : inputs,
-	)
-	return prompt.ok
-		? { verdict: outcome.kind, steps: outcome.steps, text: prompt.text, error: null }
-		: {
-				verdict: "failed" as const,
-				steps: outcome.steps,
-				text: null,
-				error: {
-					type: prompt.error_type,
-					message: prompt.message,
-				},
-			}
-})
-
-const sameSessionInputs = (left: AutomationSessionInputs, right: AutomationSessionInputs) =>
-	JSON.stringify(left) === JSON.stringify(right)
-
-function* runNumbers(
-	runs: number,
-	after: number | undefined,
-	order: "asc" | "desc",
-): IterableIterator<number> {
-	if (order === "asc") {
-		for (let run = after === undefined ? 1 : Math.floor(after) + 1; run <= runs; run += 1) {
-			yield run
-		}
-		return
-	}
-	for (let run = after === undefined ? runs : Math.ceil(after) - 1; run >= 1; run -= 1) {
-		yield run
-	}
-}
 
 const rejectUnusableSchedule = () =>
 	reject(400, AutomationScheduleUnusable.annotations.description ?? "Invalid schedule.", {
@@ -1140,102 +295,6 @@ const rejectUnusableSchedule = () =>
 	})
 
 const UPDATE_RETRIES = 3
-const RUN_HISTORY_BATCH_SIZE = 50
-const RUN_HISTORY_MAX_BATCHES = 4
-
-type ActiveRunStatus = "queued" | "running" | "waiting"
-
-const runEvent = {
-	started: { _tag: "automation.run_started" },
-	failed: { _tag: "automation.run_failed" },
-	skipped: { _tag: "automation.run_skipped" },
-	succeeded: { _tag: "automation.run_completed" },
-	cancelled: { _tag: "automation.run_cancelled" },
-} as const
-
-const present = (snapshot: AutomationSnapshot) =>
-	Effect.map(Clock.currentTimeMillis, (now) => automationResource(snapshot, now))
-
-const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSnapshot) {
-	const inbound = yield* Inbound
-	const incoming: Array<IncomingTriggers[number]> = []
-	if (inbound !== null) {
-		let cursor: string | undefined
-		for (;;) {
-			const page = yield* inbound.list(cursor, snapshot.workspace_id)
-			for (const { automation_id, id, type, event } of page.data) {
-				if (automation_id === snapshot.id) {
-					incoming.push({ id, type, ...(event === undefined ? {} : { event }) })
-				}
-			}
-			if (page.next_page === null) {
-				break
-			}
-			cursor = page.next_page
-		}
-	}
-	return automationResource(snapshot, yield* Clock.currentTimeMillis, incoming)
-})
-
-const draftDocumentOf = (definition: AutomationDraftDefinition): AutomationDraftDocument => {
-	const { agent_id, agent_version, environment_id, graph, text, schedule } = definition
-	const polling = decodeAutomationPolling(definition.polling)
-	return {
-		name: definition.name,
-		description: definition.description,
-		...(agent_id === "" ? {} : { agent: { type: "agent", id: agent_id, version: agent_version } }),
-		...(environment_id === "" ? {} : { environment_id }),
-		...(text === null
-			? {}
-			: { initial_events: [{ type: "user.message", content: [{ type: "text", text }] }] }),
-		schedule: publicSchedule(schedule),
-		...(graph === "" ? {} : graphOfSnapshot(graph)),
-		...sessionInputsOfSnapshot(definition.session_inputs || undefined),
-		platform_triggers: decodePlatformAutomationConfig(definition.platform_triggers),
-		...(polling === undefined ? {} : { polling }),
-	}
-}
-
-const draftDefinitionOfVersion = (
-	version: AutomationVersionSnapshot,
-): AutomationDraftDefinition => ({
-	name: version.name,
-	description: version.description,
-	agent_id: version.agent_id ?? "",
-	agent_version: version.agent_version ?? 0,
-	environment_id: version.environment_id ?? "",
-	text: version.text,
-	schedule: version.schedule,
-	session_inputs: version.session_inputs ?? "",
-	graph: version.graph ?? "",
-	platform_triggers: version.platform_triggers ?? "",
-	polling: version.polling ?? "",
-})
-
-const emptyDraft = (automation_id: AutomationId, revision: number): AutomationDraftResource => ({
-	type: "automation_draft",
-	automation_id,
-	revision,
-	draft: { status: "empty" },
-})
-const savedDraft = (
-	automation_id: AutomationId,
-	revision: number,
-	base_revision: number,
-	definition: AutomationDraftDefinition,
-	source_revision?: number,
-): AutomationDraftResource => ({
-	type: "automation_draft",
-	automation_id,
-	revision,
-	draft: {
-		status: "saved",
-		base_revision,
-		...(source_revision === undefined ? {} : { source_revision }),
-		definition: draftDocumentOf(definition),
-	},
-})
-
 const rejectDraftWrite = (
 	id: AutomationId,
 	error: { readonly _tag: string },
