@@ -982,6 +982,7 @@ export const makePiDurableTestLayer = (
 	const vaultsLayer =
 		vaults ??
 		makeVaultsTestLayer({
+			listingStore,
 			webhookEvents: WebhookEventsRuntimeLive.pipe(Layer.provide(platform)),
 		}).layer
 	const CustomToolFaultsLive = Layer.succeed(CustomToolFaults, (tools, taken) =>

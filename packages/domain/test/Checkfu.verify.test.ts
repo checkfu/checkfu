@@ -427,6 +427,12 @@ const STANDING = {
 	"Automation.OnlyCreationOrAnUpdateRevisesIt": "proved",
 	"Automation.AnUpdateLeavesRunsAlone": "proved",
 	"Automation.WorkspaceImmutable": "proved",
+	"McpEventFiring.SealedFiringHoldsNoReceipt": "proved",
+	"McpEventFiring.SealedFiringStaysSealed": "proved",
+	"McpEventFiring.ARecordedFiringKeepsItsReceipt": "proved",
+	"FireAuthorizedMcpEvent.OnlyAnUnconsumedReceiptCanStartARun": "proved",
+	"FireAuthorizedMcpEvent.ARunAndItsReceiptCommitTogether": "proved",
+	"FireAuthorizedMcpEvent.AConsumedReceiptFiresOnlyAnEligibleAutomationOfItsWorkspace": "proved",
 	"AutomationRunControl.ResolutionNamesAnOpenedWait": "proved",
 	"AutomationRunControl.ClosedRunsHaveNoActiveWait": "proved",
 	"AutomationRunControl.AcceptedCancellationClosesAsCancelled": "proved",
@@ -972,6 +978,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				{
 					kind: "projection",
 					name: "Listing",
+					reason: "is not declared in a file the model's file imports",
+				},
+				{
+					kind: "projection",
+					name: "McpEventFiringListing",
 					reason: "is not declared in a file the model's file imports",
 				},
 				{

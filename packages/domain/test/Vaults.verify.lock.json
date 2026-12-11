@@ -285,6 +285,54 @@
 			"RequireCredentialReconnect.AReconnectNoticeChangesNoCredential": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t\t[\n\t\t\t\t\tafter.credential.status === before.credential.status,\n\t\t\t\t\tafter.credential.custody === before.credential.custody,\n\t\t\t\t\tafter.credential.auth === before.credential.auth,\n\t\t\t\t].every((same) => same)"
+			},
+			"McpEventSubscription.AnActiveSubscriptionHasAConfirmedLease": {
+				"kind": "invariant",
+				"source": "({ status, lease }) =>\n\t\t\tstatus !== \"active\" || lease !== null"
+			},
+			"McpEventSubscription.OnlyARevokedSubscriptionCanHaveCleanup": {
+				"kind": "invariant",
+				"source": "({ status, cleanup }) =>\n\t\t\tcleanup === \"unclaimed\" || status === \"revoked\""
+			},
+			"McpEventSubscription.SealedSubscriptionHoldsNoConfigurationOrLease": {
+				"kind": "invariant",
+				"source": "({\n\t\t\tsealed,\n\t\t\tstatus,\n\t\t\tconfiguration,\n\t\t\tlease,\n\t\t\tsettle_by,\n\t\t\tcleanup_settle_by,\n\t\t\tcleanup,\n\t\t}) =>\n\t\t\t!sealed ||\n\t\t\t(status === \"revoked\" &&\n\t\t\t\tconfiguration === null &&\n\t\t\t\tlease === null &&\n\t\t\t\tsettle_by === 0 &&\n\t\t\t\tcleanup_settle_by === 0 &&\n\t\t\t\tcleanup === \"removed\")"
+			},
+			"McpEventSubscription.ARevokedSubscriptionStaysRevoked": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"revoked\" || after.status === \"revoked\""
+			},
+			"McpEventSubscription.SealedSubscriptionStaysSealed": {
+				"kind": "transition",
+				"source": "({ before, after }) => !before.sealed || after.sealed"
+			},
+			"McpEventSubscription.AClaimMatchesTheCurrentUnclaimedAttempt": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"ClaimMcpEventLease\" ||\n\t\t\tevents.length === 0 ||\n\t\t\t(command.expected_attempt === before.attempt &&\n\t\t\t\t(before.status === \"ready\" ||\n\t\t\t\t\tbefore.status === \"active\" ||\n\t\t\t\t\t(before.status === \"uncertain\" &&\n\t\t\t\t\t\tbefore.configuration?.reconcile_by_subscribe === true &&\n\t\t\t\t\t\tbefore.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS)))"
+			},
+			"McpEventSubscription.ClaimedLeaseAttemptsAdvanceOnce": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.some((event) => event._tag === \"mcp_event_subscription.lease_claimed\")\n\t\t\t\t? after.attempt === before.attempt + 1\n\t\t\t\t: after.attempt === before.attempt"
+			},
+			"McpEventSubscription.ACleanupClaimRequiresTheRevokedLease": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tcommand._tag !== \"ClaimMcpEventCleanup\" ||\n\t\t\tevents.length === 0 ||\n\t\t\t(before.status === \"revoked\" &&\n\t\t\t\tbefore.cleanup === \"unclaimed\" &&\n\t\t\t\tbefore.settle_by === 0 &&\n\t\t\t\tbefore.lease?.remote_id === command.remote_id)"
+			},
+			"McpEventSubscription.ARenewalKeepsItsRemoteIdentity": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.lease === null || after.sealed || after.lease?.remote_id === before.lease.remote_id"
+			},
+			"AuthorizeMcpEventDelivery.OnlyAnUnrevokedSubscriptionWithABoundLeaseAuthorizesDelivery": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(before.subscription.status !== \"revoked\" &&\n\t\t\t\tbefore.subscription.lease?.remote_id === command.remote_id &&\n\t\t\t\tbefore.subscription.configuration?.event === command.event)"
+			},
+			"AuthorizeMcpEventDelivery.OnlyTheHeldCredentialOfTheConfiguredWorkspaceAuthorizesDelivery": {
+				"kind": "transition",
+				"source": "({\n\t\t\tbefore,\n\t\t\tcommand,\n\t\t\tevents,\n\t\t}) =>\n\t\t\tevents.length === 0 ||\n\t\t\t(before.credential.status === \"active\" &&\n\t\t\t\tbefore.credential.custody === \"held\" &&\n\t\t\t\tbefore.credential.vault_id === command.vault_id &&\n\t\t\t\tbefore.subscription.configuration?.vault_id === command.vault_id &&\n\t\t\t\tbefore.subscription.configuration?.credential_id === command.credential_id &&\n\t\t\t\tbefore.subscription.configuration?.credential_revision === command.credential_revision &&\n\t\t\t\tbefore.vault.status === \"active\" &&\n\t\t\t\tbefore.credential.workspace_id === before.subscription.configuration?.workspace_id &&\n\t\t\t\tbefore.vault.workspace_id === before.subscription.configuration?.workspace_id)"
+			},
+			"AuthorizeMcpEventDelivery.TheReceiptKeepsTheVerifiedIdentityAndConfiguredDestination": {
+				"kind": "transition",
+				"source": "({ before, command, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent.event_id === command.event_id &&\n\t\t\t\t\tevent.delivery_digest === command.delivery_digest &&\n\t\t\t\t\tevent.workspace_id === before.subscription.configuration?.workspace_id &&\n\t\t\t\t\tevent.automation_id === before.subscription.configuration?.automation_id,\n\t\t\t)"
 			}
 		}
 	}

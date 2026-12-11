@@ -5,6 +5,12 @@ import {
 	ArchiveAutomation,
 	Automation,
 	AutomationId,
+	EraseMcpEventFiring,
+	EraseMcpEventSubscription,
+	McpEventFiring,
+	McpEventSubscription,
+	SealMcpEventFiring,
+	SealMcpEventSubscription,
 	makeCloseAndArchiveSessionAutomations,
 } from "@checkfu/domain/Automation"
 import { BudgetId, ArchiveBudget, WorkspaceBudget } from "@checkfu/domain/Budgets"
@@ -109,6 +115,8 @@ export const makeErasureExecutor = Effect.gen(function* () {
 	const agents = yield* Agent
 	const environments = yield* Environment
 	const automations = yield* Automation
+	const mcpEventSubscriptions = yield* McpEventSubscription
+	const mcpEventFirings = yield* McpEventFiring
 	const eraseAutomationStorage = yield* makeAutomationStorageErasure
 	const artifacts = yield* Artifact
 	const files = yield* File
@@ -307,6 +315,12 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					const agentIds = yield* listAllIds(listing, "agent", workspaceId)
 					const envIds = yield* listAllIds(listing, "environment", workspaceId)
 					const automationIds = yield* listAllIds(listing, "automation", workspaceId)
+					const mcpEventSubscriptionIds = yield* listAllIds(
+						listing,
+						"mcp_event_subscription",
+						workspaceId,
+					)
+					const mcpEventFiringIds = yield* listAllIds(listing, "mcp_event_firing", workspaceId)
 					const artifactIds = yield* listAllIds(listing, "artifact", workspaceId)
 					const fileIds = yield* listAllIds(listing, "file", workspaceId)
 					const memoryStoreIds = yield* listAllIds(listing, "memory_store", workspaceId)
@@ -335,6 +349,18 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					for (const id of automationIds) {
 						yield* automations
 							.send(new ArchiveAutomation({ automation_id: AutomationId.make(id) }))
+							.pipe(Effect.ignore)
+						objectsPurged += 1
+					}
+					for (const id of mcpEventSubscriptionIds) {
+						yield* mcpEventSubscriptions
+							.send(new SealMcpEventSubscription({ subscription_id: id }))
+							.pipe(Effect.ignore)
+						objectsPurged += 1
+					}
+					for (const id of mcpEventFiringIds) {
+						yield* mcpEventFirings
+							.send(new SealMcpEventFiring({ receipt_id: id }))
 							.pipe(Effect.ignore)
 						objectsPurged += 1
 					}
@@ -409,6 +435,22 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						})
 						storagePurged += 1
 					}
+					for (const id of mcpEventSubscriptionIds) {
+						const rewritten = yield* mcpEventSubscriptions.rewrite(
+							id,
+							new EraseMcpEventSubscription(),
+							{ rewriteId: `workspace-erasure/${erasureJobId}` },
+						)
+						yield* mcpEventSubscriptions.rewritten(rewritten)
+						storagePurged += 1
+					}
+					for (const id of mcpEventFiringIds) {
+						const rewritten = yield* mcpEventFirings.rewrite(id, new EraseMcpEventFiring(), {
+							rewriteId: `workspace-erasure/${erasureJobId}`,
+						})
+						yield* mcpEventFirings.rewritten(rewritten)
+						storagePurged += 1
+					}
 					for (const id of artifactIds) {
 						yield* artifactStore.purge(id)
 						storagePurged += 1
@@ -458,6 +500,22 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						})),
 						...automationIds.map((id): ListingChange => ({
 							kind: "automation",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...mcpEventSubscriptionIds.map((id): ListingChange => ({
+							kind: "mcp_event_subscription",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...mcpEventFiringIds.map((id): ListingChange => ({
+							kind: "mcp_event_firing",
 							id,
 							workspace_id: workspaceId,
 							created_at: now,

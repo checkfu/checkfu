@@ -1,5 +1,22 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Layer from "effect/Layer"
+import {
+	ArmMcpEventSubscription,
+	ArmMcpEventSubscriptionLive,
+} from "./Automation/ArmMcpEventSubscription.policy.ts"
+import { AuthorizeMcpEventDeliveryDecision } from "./Automation/AuthorizeMcpEventDelivery.decision.ts"
+import {
+	EraseMcpEventSubscription,
+	McpEventSubscription,
+} from "./Automation/McpEventSubscription.aggregate.ts"
+import {
+	McpEventSubscriptionListing,
+	McpEventSubscriptionListingLive,
+} from "./Automation/McpEventSubscriptionListing.projection.ts"
+import {
+	RunMcpEventSubscription,
+	RunMcpEventSubscriptionLive,
+} from "./Automation/RunMcpEventSubscription.policy.ts"
 import { ArchiveCredentialDecision } from "./Vault/ArchiveCredential.decision.ts"
 import { ConfirmCredentialErasedDecision } from "./Vault/ConfirmCredentialErased.decision.ts"
 import { ConfirmCredentialStoredDecision } from "./Vault/ConfirmCredentialStored.decision.ts"
@@ -33,8 +50,9 @@ import { VaultListing, VaultListingLive } from "./Vault/VaultListing.projection.
 import { VaultView } from "./Vault/VaultView.view.ts"
 
 export class Vaults extends Domain.Model("Vaults", {
-	aggregates: [Vault, Credential, CredentialUrlClaim],
+	aggregates: [Vault, Credential, CredentialUrlClaim, McpEventSubscription],
 	decisions: [
+		AuthorizeMcpEventDeliveryDecision,
 		CreateCredentialDecision,
 		ArchiveCredentialDecision,
 		DeleteCredentialDecision,
@@ -46,9 +64,12 @@ export class Vaults extends Domain.Model("Vaults", {
 		RotateCredentialDecision,
 	],
 	views: [VaultView, CredentialView],
-	projections: [VaultListing, CredentialListing],
+	projections: [VaultListing, CredentialListing, McpEventSubscriptionListing],
+	rewrites: [EraseMcpEventSubscription],
 	queries: [ListVaults, ListCredentials],
 	policies: [
+		ArmMcpEventSubscription,
+		RunMcpEventSubscription,
 		RetireReleasedCredentials,
 		SettleCredentialSecret,
 		SealEndedVault,
@@ -231,6 +252,8 @@ export class Vaults extends Domain.Model("Vaults", {
 }) {}
 
 export const VaultsHandlersLive = Layer.mergeAll(
+	ArmMcpEventSubscriptionLive,
+	RunMcpEventSubscriptionLive,
 	RetireReleasedCredentialsLive,
 	SettleCredentialSecretLive,
 	SealEndedVaultLive,
@@ -239,6 +262,7 @@ export const VaultsHandlersLive = Layer.mergeAll(
 	ListVaultsLive,
 	CredentialListingLive,
 	ListCredentialsLive,
+	McpEventSubscriptionListingLive,
 )
 
 export class VaultsApi extends Domain.Api("VaultsApi", {

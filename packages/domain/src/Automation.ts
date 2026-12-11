@@ -318,3 +318,65 @@ export {
 	workflowToolOutcomeUnconfirmed,
 } from "./Automation/WorkflowTool.external.ts"
 export type { WorkflowToolRequest } from "./Automation/WorkflowTool.external.ts"
+export {
+	ArmMcpEventSubscription,
+	ArmMcpEventSubscriptionLive,
+} from "./Automation/ArmMcpEventSubscription.policy.ts"
+export {
+	AuthorizeMcpEventDelivery,
+	AuthorizeMcpEventDeliveryDecision,
+} from "./Automation/AuthorizeMcpEventDelivery.decision.ts"
+export {
+	FireAuthorizedMcpEvent,
+	FireAuthorizedMcpEventDecision,
+	McpEventFiringConflict,
+} from "./Automation/FireAuthorizedMcpEvent.decision.ts"
+export {
+	EraseMcpEventFiring,
+	McpEventFiring,
+	McpEventFiringRecorded,
+	McpEventFiringSealed,
+	SealMcpEventFiring,
+} from "./Automation/McpEventFiring.aggregate.ts"
+export {
+	McpEventFiringListing,
+	McpEventFiringListingLive,
+} from "./Automation/McpEventFiringListing.projection.ts"
+export { McpEventRegistration } from "./Automation/McpEventRegistration.external.ts"
+export {
+	ClaimMcpEventCleanup,
+	ClaimMcpEventLease,
+	ConfigureMcpEventSubscription,
+	EraseMcpEventSubscription,
+	ExpireMcpEventCleanup,
+	ExpireMcpEventLease,
+	MAX_MCP_EVENT_RECONCILIATIONS,
+	McpEventCleanupClaimed,
+	McpEventCleanupSettled,
+	McpEventDeliveryAuthorized,
+	McpEventLeaseClaimed,
+	McpEventLeaseConfirmed,
+	McpEventLeaseRequested,
+	McpEventLeaseUncertain,
+	McpEventSubscription,
+	McpEventSubscriptionConfiguration,
+	McpEventSubscriptionConfigured,
+	McpEventSubscriptionRevoked,
+	McpEventSubscriptionSealed,
+	RequestMcpEventLease,
+	RevokeMcpEventSubscription,
+	RevokedMcpEventLeaseElapsed,
+	RevokedMcpEventLeaseLocated,
+	SealMcpEventSubscription,
+	SettleMcpEventCleanup,
+	SettleMcpEventLease,
+} from "./Automation/McpEventSubscription.aggregate.ts"
+export type { McpEventSubscriptionState } from "./Automation/McpEventSubscription.aggregate.ts"
+export {
+	McpEventSubscriptionListing,
+	McpEventSubscriptionListingLive,
+} from "./Automation/McpEventSubscriptionListing.projection.ts"
+export {
+	RunMcpEventSubscription,
+	RunMcpEventSubscriptionLive,
+} from "./Automation/RunMcpEventSubscription.policy.ts"

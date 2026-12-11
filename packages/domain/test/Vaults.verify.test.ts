@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import { McpEventRegistration } from "../src/Automation/McpEventRegistration.external.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
 import { CredentialSecrets } from "../src/Vault/CredentialSecrets.external.ts"
 import { Vaults, VaultsApi, VaultsHandlersLive } from "../src/Vaults.model.ts"
@@ -12,7 +13,7 @@ import { PROOF_INSTANCES } from "./proof-instances.ts"
 
 const story = Story.make(Vaults, {
 	layer: VaultsHandlersLive.pipe(Layer.provide([ListingStore.memory, WebhookEventsNoop])),
-	stub: [CredentialSecrets],
+	stub: [CredentialSecrets, McpEventRegistration],
 })
 
 const STANDING = {
@@ -51,6 +52,20 @@ const STANDING = {
 	"Credential.OnlyASecretBeingErasedBecomesErased": "proved",
 	"Credential.AHeldSecretIsNeverStoringAgain": "proved",
 	"CredentialUrlClaim.AHeldUrlIsNeverTakenOver": "proved",
+	"McpEventSubscription.AnActiveSubscriptionHasAConfirmedLease": "proved",
+	"McpEventSubscription.OnlyARevokedSubscriptionCanHaveCleanup": "proved",
+	"McpEventSubscription.SealedSubscriptionHoldsNoConfigurationOrLease": "proved",
+	"McpEventSubscription.ARevokedSubscriptionStaysRevoked": "proved",
+	"McpEventSubscription.SealedSubscriptionStaysSealed": "proved",
+	"McpEventSubscription.AClaimMatchesTheCurrentUnclaimedAttempt": "proved",
+	"McpEventSubscription.ClaimedLeaseAttemptsAdvanceOnce": "proved",
+	"McpEventSubscription.ACleanupClaimRequiresTheRevokedLease": "proved",
+	"McpEventSubscription.ARenewalKeepsItsRemoteIdentity": "proved",
+	"AuthorizeMcpEventDelivery.OnlyAnUnrevokedSubscriptionWithABoundLeaseAuthorizesDelivery":
+		"proved",
+	"AuthorizeMcpEventDelivery.OnlyTheHeldCredentialOfTheConfiguredWorkspaceAuthorizesDelivery":
+		"proved",
+	"AuthorizeMcpEventDelivery.TheReceiptKeepsTheVerifiedIdentityAndConfiguredDestination": "proved",
 	"CreateCredential.OnlyAnActiveVaultTakesANewCredential": "proved",
 	"CreateCredential.ANewCredentialKeepsItsAuthorization": "proved",
 	"CreateCredential.ANewCredentialNamesTheOneAttachedBeforeIt": "proved",
@@ -118,7 +133,7 @@ describe("Vaults Z3 formal verification", () => {
 					"SealEndedVault",
 					"SettleCredentialSecret",
 				])
-				expect(report.explored.idle).toEqual([])
+				expect(report.explored.idle).toEqual(["ArmMcpEventSubscription", "RunMcpEventSubscription"])
 				expect(report.explored.sagas).toEqual([])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
@@ -133,6 +148,11 @@ describe("Vaults Z3 formal verification", () => {
 					{
 						kind: "projection",
 						name: "CredentialListing",
+						reason: "is not declared in a file the model's file imports",
+					},
+					{
+						kind: "projection",
+						name: "McpEventSubscriptionListing",
 						reason: "is not declared in a file the model's file imports",
 					},
 					{ kind: "query", name: "ListVaults", reason: "what a query answers is not checked" },

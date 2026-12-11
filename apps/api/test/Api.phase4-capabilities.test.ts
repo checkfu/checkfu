@@ -3,10 +3,18 @@ import {
 	AutomationId,
 	AutomationSamplePin,
 	AutomationState,
+	ClaimMcpEventLease,
 	CommitAutomationState,
+	ConfigureMcpEventSubscription,
+	FireAuthorizedMcpEvent,
+	FireAuthorizedMcpEventDecision,
+	McpEventFiring,
+	McpEventSubscription,
+	SettleMcpEventLease,
 } from "@checkfu/domain/Automation"
 import { BudgetId, RecordBudgetSpend, WorkspaceBudget } from "@checkfu/domain/Budgets"
 import { Harness, Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
+import { CredentialId, VaultId } from "@checkfu/domain/Vault"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -641,6 +649,98 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						body: { revision: 1, draft: { status: "saved", definition: privateDraft } },
 					})
 
+					// Seed managed MCP event subscriptions and firing receipts in both Alpha (erased) and Beta (isolated)
+					const betaWorkflow = yield* call(
+						"POST",
+						"/v1/automations",
+						{ name: "Beta isolated MCP workflow", ...graph },
+						otherWorkspace,
+					)
+					expect(betaWorkflow.status).toBe(201)
+					const betaAutomationId = AutomationId.make(
+						(betaWorkflow.body as { readonly id: string }).id,
+					)
+					const mcpSubscriptions = yield* McpEventSubscription
+					const mcpFirings = yield* McpEventFiring
+					const fireMcp = yield* FireAuthorizedMcpEventDecision
+					const subA = "inb_mcp_erase_alpha"
+					const subB = "inb_mcp_erase_beta"
+					const firingA = `${subA}:evt_alpha_1`
+					const firingB = `${subB}:evt_beta_1`
+					const leaseNowMs = yield* Clock.currentTimeMillis
+					yield* mcpSubscriptions.send(
+						new ConfigureMcpEventSubscription({
+							subscription_id: subA,
+							configuration: {
+								workspace_id: wsA,
+								automation_id,
+								vault_id: VaultId.make("vault_alpha"),
+								credential_id: CredentialId.make("cred_alpha"),
+								credential_revision: "rev_alpha",
+								address: "https://mcp.alpha.example/rpc",
+								callback_url: `https://callbacks.example.com/v1/incoming/${subA}`,
+								event: "issues.created",
+								arguments_json: '{"repo":"alpha"}',
+								reconcile_by_subscribe: true,
+							},
+						}),
+					)
+					yield* mcpSubscriptions.send(
+						new ClaimMcpEventLease({ subscription_id: subA, expected_attempt: 0 }),
+					)
+					yield* mcpSubscriptions.send(
+						new SettleMcpEventLease({
+							subscription_id: subA,
+							attempt: 1,
+							lease: { remote_id: "remote_alpha", refresh_before: leaseNowMs + 3_600_000 },
+						}),
+					)
+					yield* mcpSubscriptions.send(
+						new ConfigureMcpEventSubscription({
+							subscription_id: subB,
+							configuration: {
+								workspace_id: wsB,
+								automation_id: betaAutomationId,
+								vault_id: VaultId.make("vault_beta"),
+								credential_id: CredentialId.make("cred_beta"),
+								credential_revision: "rev_beta",
+								address: "https://mcp.beta.example/rpc",
+								callback_url: `https://callbacks.example.com/v1/incoming/${subB}`,
+								event: "issues.created",
+								arguments_json: '{"repo":"beta"}',
+								reconcile_by_subscribe: true,
+							},
+						}),
+					)
+					yield* fireMcp.send(
+						new FireAuthorizedMcpEvent({
+							receipt_id: firingA,
+							automation_id,
+							workspace_id: wsA,
+							delivery_digest: "digest-alpha-1",
+							delivery: {
+								source: "mcp",
+								event: "issues.created",
+								body: '{"secret":"alpha-payload"}',
+							},
+						}),
+					)
+					yield* fireMcp.send(
+						new FireAuthorizedMcpEvent({
+							receipt_id: firingB,
+							automation_id: betaAutomationId,
+							workspace_id: wsB,
+							delivery_digest: "digest-beta-1",
+							delivery: {
+								source: "mcp",
+								event: "issues.created",
+								body: '{"secret":"beta-payload"}',
+							},
+						}),
+					)
+					// Let projections index the new MCP subscription and firing records before erasure.
+					yield* Effect.sleep("50 millis")
+
 					// Now erase the entire Alpha workspace
 					const wsErase = yield* call(
 						"POST",
@@ -652,6 +752,29 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(wsErase.body).toMatchObject({
 						scope_kind: "workspace",
 						status: "completed",
+					})
+
+					// Alpha MCP event subscription and firing receipt are sealed and cannot fire again; Beta is untouched.
+					expect(yield* mcpSubscriptions.get(subA)).toMatchObject({
+						sealed: true,
+						status: "revoked",
+						configuration: null,
+						lease: null,
+						cleanup: "removed",
+					})
+					expect(yield* mcpFirings.get(firingA)).toEqual({ receipt: null, sealed: true })
+					expect(
+						(yield* mcpSubscriptions.send(
+							new ClaimMcpEventLease({ subscription_id: subA, expected_attempt: 1 }),
+						)).events,
+					).toEqual([])
+					expect(yield* mcpSubscriptions.get(subB)).toMatchObject({
+						sealed: false,
+						configuration: { workspace_id: wsB, address: "https://mcp.beta.example/rpc" },
+					})
+					expect(yield* mcpFirings.get(firingB)).toMatchObject({
+						sealed: false,
+						receipt: { workspace_id: wsB, automation_id: betaAutomationId },
 					})
 
 					expect(yield* states.get(automation_id)).toMatchObject({ sealed: true, values: "{}" })

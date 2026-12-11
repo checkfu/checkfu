@@ -1,3 +1,8 @@
+import {
+	ArmMcpEventSubscriptionLive,
+	McpEventSubscriptionListingLive,
+	RunMcpEventSubscriptionLive,
+} from "@checkfu/domain/Automation"
 import { ListingStore } from "@checkfu/domain/Listing"
 import * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -45,6 +50,8 @@ interface InMemoryConnection {
 const NOTHING: CustodyRows = { secrets: [], tombstones: [], sealed: false }
 
 const StalledPoliciesLive = Layer.mergeAll(
+	ArmMcpEventSubscriptionLive,
+	RunMcpEventSubscriptionLive,
 	RetireReleasedCredentials.toLayer(Effect.succeed(() => Effect.never)),
 	SealEndedVault.toLayer(Effect.succeed(() => Effect.never)),
 	SettleCredentialSecret.toLayer(Effect.succeed(() => Effect.never)),
@@ -53,10 +60,13 @@ const StalledPoliciesLive = Layer.mergeAll(
 	ListVaultsLive,
 	CredentialListingLive,
 	ListCredentialsLive,
+	McpEventSubscriptionListingLive,
 )
 
 const RedeliveredPoliciesLive = (retry: Schedule.Schedule<unknown, unknown>) =>
 	Layer.mergeAll(
+		ArmMcpEventSubscriptionLive,
+		RunMcpEventSubscriptionLive,
 		SealEndedVaultLive,
 		RetireReleasedCredentials.toLayer(RetireReleasedCredentials, { retry }).pipe(
 			Layer.provide(RetireReleasedCredentialsLive),
@@ -69,12 +79,14 @@ const RedeliveredPoliciesLive = (retry: Schedule.Schedule<unknown, unknown>) =>
 		ListVaultsLive,
 		CredentialListingLive,
 		ListCredentialsLive,
+		McpEventSubscriptionListingLive,
 	)
 
 export const makeVaultsTestLayer = (
 	options: {
 		readonly policies?: "stalled" | { readonly redeliver: Schedule.Schedule<unknown, unknown> }
 		readonly webhookEvents?: Layer.Layer<WebhookEvents>
+		readonly listingStore?: Layer.Layer<ListingStore>
 	} = {},
 ) => {
 	const connections = new Map<string, InMemoryConnection>()
@@ -138,7 +150,7 @@ export const makeVaultsTestLayer = (
 				: RedeliveredPoliciesLive(options.policies.redeliver)
 	const model = Vaults.layer(
 		handlers.pipe(
-			Layer.provide(ListingStore.memory),
+			Layer.provide(options.listingStore ?? ListingStore.memory),
 			Layer.provide(options.webhookEvents ?? WebhookEventsNoop),
 		),
 	).pipe(
