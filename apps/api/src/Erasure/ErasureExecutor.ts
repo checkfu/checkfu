@@ -37,9 +37,11 @@ import { DeleteWebhookEndpoint } from "@checkfu/domain/Webhook/DeleteWebhookEndp
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { WebhookId } from "@checkfu/domain/Webhook/Webhook.id"
-import { BeginWorkspaceErasure } from "@checkfu/domain/Workspaces/BeginWorkspaceErasure.command"
-import { CompleteWorkspaceErasure } from "@checkfu/domain/Workspaces/CompleteWorkspaceErasure.command"
-import { Workspace } from "@checkfu/domain/Workspaces/Workspace.aggregate"
+import {
+	BeginWorkspaceErasure,
+	CompleteWorkspaceErasure,
+	Workspace,
+} from "@checkfu/domain/Workspaces"
 import { SessionId as SdkSessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"

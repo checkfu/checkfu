@@ -54,6 +54,7 @@ const SEALED_MODELS = [
 	"Outputs",
 	"SiteAccess",
 	"Workspace",
+	"Workspaces",
 ]
 const SEALED_IMPORTS = SEALED_MODELS.map((model) => ({
 	group: [`@checkfu/domain/${model}/**`],
