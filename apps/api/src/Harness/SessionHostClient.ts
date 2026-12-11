@@ -183,6 +183,8 @@ export const RunnerWorkLive = Layer.effect(
 				harnessCall(Effect.suspend(() => harness.heartbeatWork(environmentId, runner, leased))),
 			leased: (environmentId, item) =>
 				harnessCall(Effect.suspend(() => harness.leasedWork(environmentId, item))),
+			runners: (environmentId) =>
+				harnessCall(Effect.suspend(() => harness.listRunners(environmentId))),
 			report: (environmentId, runner, item, result) =>
 				harnessCall(Effect.suspend(() => harness.reportWork(environmentId, runner, item, result))),
 		}

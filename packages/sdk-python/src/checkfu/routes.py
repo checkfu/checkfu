@@ -95,6 +95,7 @@ ROUTES: dict[str, RouteSpec] = {
     "environments.delete": RouteSpec("environments.delete", "DELETE", "/v1/environments/{environment_id}", False, False),
     "environments.deleteRunnerKey": RouteSpec("environments.deleteRunnerKey", "DELETE", "/v1/environments/{environment_id}/runner_key", False, False),
     "environments.list": RouteSpec("environments.list", "GET", "/v1/environments", False, False),
+    "environments.listRunners": RouteSpec("environments.listRunners", "GET", "/v1/environments/{environment_id}/runners", False, False),
     "environments.retrieve": RouteSpec("environments.retrieve", "GET", "/v1/environments/{environment_id}", False, False),
     "environments.update": RouteSpec("environments.update", "POST", "/v1/environments/{environment_id}", True, False),
     "erasureJobs.create": RouteSpec("erasureJobs.create", "POST", "/v1/erasure_jobs", True, False),

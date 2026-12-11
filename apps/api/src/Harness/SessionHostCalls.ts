@@ -22,7 +22,13 @@ import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/harnesses/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
-import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
+import {
+	Heartbeat,
+	ResultReceipt,
+	RunnerSeen,
+	WorkItem,
+	WorkResult,
+} from "../SelfHosted/WorkQueue.ts"
 
 const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 
@@ -132,6 +138,10 @@ export const SessionHostCalls = {
 	leasedWork: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: Schema.NullOr(WorkItem),
+	},
+	listRunners: {
+		args: Schema.Tuple([Schema.String]),
+		result: Schema.Array(RunnerSeen),
 	},
 	reportWork: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, WorkResult]),

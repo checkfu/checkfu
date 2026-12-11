@@ -40,6 +40,7 @@ export const unusedPiHarnessRoutes = {
 	leaseWork: unavailable,
 	heartbeatWork: unavailable,
 	leasedWork: unavailable,
+	listRunners: unavailable,
 	reportWork: unavailable,
 	putSecret: unavailable,
 	putOAuthSecret: unavailable,

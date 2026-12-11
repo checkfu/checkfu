@@ -141,6 +141,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased)),
 			leasedWork: (environmentId, item) =>
 				Effect.orDie(environmentWork(environmentId).leased(item)),
+			listRunners: (environmentId) => Effect.orDie(environmentWork(environmentId).runners()),
 			reportWork: (environmentId, runner, item, result) =>
 				Effect.orDie(environmentWork(environmentId).result(runner, item, result)),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>

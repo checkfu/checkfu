@@ -22900,6 +22900,37 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "environments_listRunners",
+		title: "List an environment's runners",
+		description:
+			"List the runners now polling a self_hosted environment. A runner that has been silent for 45 seconds is left out, so an empty list means Sessions in this environment cannot run commands. A cloud environment always returns an empty list.",
+		method: "GET",
+		path: "/v1/environments/{environment_id}/runners",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						environment_id: {
+							type: "string",
+							minLength: 1,
+							description: "Environment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["environment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "environments_updateEnvironment",
 		title: "Update an environment",
 		description:

@@ -727,6 +727,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"environments", "list">,
 		EndpointJsonBody<"environments", "list">
 	>
+	readonly "environments.listRunners": OperationShape<
+		EndpointParams<"environments", "listRunners">,
+		EndpointQuery<"environments", "listRunners">,
+		RequestBody<"environments", "listRunners">,
+		EndpointSuccess<"environments", "listRunners">,
+		EndpointJsonSuccess<"environments", "listRunners">,
+		EndpointJsonBody<"environments", "listRunners">
+	>
 	readonly "environments.retrieve": OperationShape<
 		EndpointParams<"environments", "get">,
 		EndpointQuery<"environments", "get">,
@@ -5454,6 +5462,46 @@ export class EffectEnvironmentsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** List the runners now polling a self_hosted environment. A runner that has been silent for 45 seconds is left out, so an empty list means Sessions in this environment cannot run commands. A cloud environment always returns an empty list. */
+	listRunners(
+		environmentId: PathParam<"environments", "listRunners", "environment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"environments", "listRunners">>, CheckfuSdkError>
+	listRunners(
+		environmentId: PathParam<"environments", "listRunners", "environment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"environments", "listRunners">, CheckfuSdkError>
+	listRunners(
+		environmentId: PathParam<"environments", "listRunners", "environment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"environments", "listRunners">
+		| WithResponse<EndpointSuccess<"environments", "listRunners">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("environments", "listRunners", { environment_id: environmentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("environments.listRunners", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.environments.listRunners",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.environments.listRunners({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Retrieve an environment by ID */
@@ -11843,6 +11891,19 @@ export class EnvironmentsResource {
 					},
 					{ ...effectOpts, withResponse: true },
 				),
+		)
+	}
+
+	/** List the runners now polling a self_hosted environment. A runner that has been silent for 45 seconds is left out, so an empty list means Sessions in this environment cannot run commands. A cloud environment always returns an empty list. */
+	listRunners(
+		environmentId: PathParam<"environments", "listRunners", "environment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"environments", "listRunners">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectEnvironmentsResource(effectRuntime).listRunners(environmentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
 		)
 	}
 

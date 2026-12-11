@@ -5,6 +5,7 @@ import { makeWorkQueue } from "./WorkQueue.ts"
 import type {
 	Heartbeat,
 	ResultReceipt,
+	RunnerSeen,
 	WorkItem,
 	WorkOutcome,
 	WorkQueue,
@@ -28,6 +29,9 @@ export interface RunnerWorkService {
 		environmentId: string,
 		item: string,
 	) => Effect.Effect<WorkItem | null, HarnessCallFailed>
+	readonly runners: (
+		environmentId: string,
+	) => Effect.Effect<ReadonlyArray<RunnerSeen>, HarnessCallFailed>
 	readonly report: (
 		environmentId: string,
 		runner: string,
@@ -44,6 +48,7 @@ export const RunnerWork = Context.Reference<RunnerWorkService>("@checkfu/api/Run
 		lease: unavailable,
 		heartbeat: unavailable,
 		leased: unavailable,
+		runners: unavailable,
 		report: unavailable,
 	}),
 })
@@ -73,6 +78,7 @@ export const makeLocalRunnerWork: Effect.Effect<LocalRunnerWork> = Effect.sync((
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.heartbeat(runner, leased)),
 			leased: (environmentId, item) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.leased(item)),
+			runners: (environmentId) => Effect.flatMap(queueOf(environmentId), (queue) => queue.runners),
 			report: (environmentId, runner, item, result) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.result(runner, item, result)),
 		},

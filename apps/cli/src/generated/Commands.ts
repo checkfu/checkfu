@@ -5203,6 +5203,38 @@ const environmentsListCommand = CommandMake(
 	),
 )
 
+const environmentsListRunnersCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "environments list-runners",
+	apiGroup: "environments",
+	apiEndpoint: "listRunners",
+	hasBody: false,
+	flags: [
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const environmentsListRunnersCommand = CommandMake(
+	"list-runners",
+	{
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(environmentsListRunnersCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the runners now polling a self_hosted environment. A runner that has been silent for 45 seconds is left out, so an empty list means Sessions in this environment cannot run commands. A cloud environment always returns an empty list.",
+	),
+)
+
 const environmentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments retrieve",
 	apiGroup: "environments",
@@ -11110,6 +11142,7 @@ export const buildGeneratedResourceCommands = <
 				environmentsDeleteCommand,
 				environmentsDeleteRunnerKeyCommand,
 				environmentsListCommand,
+				environmentsListRunnersCommand,
 				environmentsRetrieveCommand,
 				environmentsUpdateCommand,
 				...(extras?.["environments"] ?? ([] as const)),

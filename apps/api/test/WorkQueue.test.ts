@@ -172,4 +172,22 @@ describe("EnvironmentWork queue", () => {
 			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
 		}),
 	)
+
+	it.effect("lists the runners heard from lately, and drops one that falls silent", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			expect(yield* queue.runners).toEqual([])
+			yield* queue.lease("runner-b", 1, 0)
+			yield* TestClock.adjust("20 seconds")
+			yield* queue.heartbeat("runner-a", [])
+			expect(yield* queue.runners).toEqual([
+				{ id: "runner-a", last_seen: 20_000 },
+				{ id: "runner-b", last_seen: 0 },
+			])
+			yield* TestClock.adjust("30 seconds")
+			expect(yield* queue.runners).toEqual([{ id: "runner-a", last_seen: 20_000 }])
+			yield* TestClock.adjust("30 seconds")
+			expect(yield* queue.runners).toEqual([])
+		}),
+	)
 })

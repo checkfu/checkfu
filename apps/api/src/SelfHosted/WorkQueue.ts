@@ -37,6 +37,12 @@ export const ResultReceipt = Schema.Union([
 ])
 export type ResultReceipt = typeof ResultReceipt.Type
 
+export const RunnerSeen = Schema.Struct({
+	id: Schema.String,
+	last_seen: Schema.Finite,
+})
+export type RunnerSeen = typeof RunnerSeen.Type
+
 export interface WorkTimings {
 	readonly startPending: Duration.Duration
 	readonly pending: Duration.Duration
@@ -83,6 +89,7 @@ export interface WorkQueue {
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
 	readonly heartbeat: (runner: string, leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat>
 	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
+	readonly runners: Effect.Effect<ReadonlyArray<RunnerSeen>>
 	readonly result: (
 		runner: string,
 		item: string,
@@ -275,5 +282,12 @@ export const makeWorkQueue = (
 				return entry?.state === "leased" ? entry.item : null
 			})
 
-		return { submit, lease, heartbeat, leased, result } satisfies WorkQueue
+		const seen = Effect.map(now, (at): ReadonlyArray<RunnerSeen> => {
+			sweep(at)
+			return [...runners]
+				.map(([id, last_seen]) => ({ id, last_seen }))
+				.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+		})
+
+		return { submit, lease, heartbeat, leased, runners: seen, result } satisfies WorkQueue
 	})

@@ -1712,6 +1712,26 @@ export const RunnerKeyCreated = Schema.Struct({
 })
 export type RunnerKeyCreated = typeof RunnerKeyCreated.Type
 
+export const EnvironmentRunner = Schema.Struct({
+	type: Schema.Literal("environment_runner"),
+	id: NonEmptyString.annotate({
+		description: "ID the runner reports: its host name unless it was started with --runner-id",
+	}),
+	last_seen_at: Schema.DateTimeUtc.annotate({
+		description: "When this runner last asked for work or reported on it",
+	}),
+})
+export type EnvironmentRunner = typeof EnvironmentRunner.Type
+
+export const EnvironmentRunners = Schema.Struct({
+	type: Schema.Literal("environment_runners"),
+	environment_id: EnvironmentId,
+	data: Schema.Array(EnvironmentRunner).annotate({
+		description: "Runners heard from in the last 45 seconds, ordered by ID",
+	}),
+})
+export type EnvironmentRunners = typeof EnvironmentRunners.Type
+
 export const EnvironmentDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("environment_deleted"),
@@ -4486,6 +4506,24 @@ const Environments = HttpApiGroup.make("environments")
 				"x-forge-method-name": "deleteRunnerKey",
 				"x-checkfu-endpoint": { group: "environments", endpoint: "deleteRunnerKey" },
 				"x-checkfu-mcp": { name: "environments_deleteRunnerKey" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listRunners", "/v1/environments/:environment_id/runners", {
+			params: environmentParams,
+			success: EnvironmentRunners,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List an environment's runners")
+			.annotate(
+				OpenApi.Description,
+				"List the runners now polling a self_hosted environment. A runner that has been silent for 45 seconds is left out, so an empty list means Sessions in this environment cannot run commands. A cloud environment always returns an empty list.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "environments",
+				"x-forge-method-name": "listRunners",
+				"x-checkfu-endpoint": { group: "environments", endpoint: "listRunners" },
+				"x-checkfu-mcp": { name: "environments_listRunners" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Create and manage environments where agents run")

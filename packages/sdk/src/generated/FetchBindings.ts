@@ -202,6 +202,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		0,
 		["page", "limit", "order", "include_archived", "name"],
 	],
+	["environments.listRunners", "GET", "/v1/environments/{environment_id}/runners", 0],
 	["environments.retrieve", "GET", "/v1/environments/{environment_id}", 0],
 	["environments.update", "POST", "/v1/environments/{environment_id}", 24],
 	["erasureJobs.create", "POST", "/v1/erasure_jobs", 24],

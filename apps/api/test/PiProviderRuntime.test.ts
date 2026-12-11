@@ -278,6 +278,7 @@ describe("PiProviderRuntime", () => {
 								leaseWork: () => Effect.die(new Error("plan only")),
 								heartbeatWork: () => Effect.die(new Error("plan only")),
 								leasedWork: () => Effect.die(new Error("plan only")),
+								listRunners: () => Effect.die(new Error("plan only")),
 								reportWork: () => Effect.die(new Error("plan only")),
 							})
 						}).pipe(Effect.provide(providerLayer.pipe(Layer.provide(ConnectionLive)))),

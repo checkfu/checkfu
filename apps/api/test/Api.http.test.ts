@@ -853,6 +853,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
 						"/v1/environments/{environment_id}/runner_key",
+						"/v1/environments/{environment_id}/runners",
 						"/v1/environments/{environment_id}/work/heartbeat",
 						"/v1/environments/{environment_id}/work/lease",
 						"/v1/environments/{environment_id}/work/{item_id}/output",

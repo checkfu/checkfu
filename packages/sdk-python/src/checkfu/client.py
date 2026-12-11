@@ -264,7 +264,7 @@ class Checkfu:
     def budgets_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("budgets.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
-    # environments operations (8)
+    # environments operations (9)
     def environments_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("environments.archive", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def environments_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -277,6 +277,8 @@ class Checkfu:
         return self.request("environments.deleteRunnerKey", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def environments_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("environments.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def environments_list_runners(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("environments.listRunners", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def environments_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("environments.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def environments_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:

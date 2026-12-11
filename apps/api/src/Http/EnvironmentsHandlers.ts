@@ -31,6 +31,7 @@ import { CheckfuApi } from "./Api.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
+import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { byResourceName, makeLister } from "./Listing.ts"
 import {
@@ -74,6 +75,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 		const environmentViews = yield* EnvironmentView
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const work = yield* RunnerWork
 		const list = yield* makeLister
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveEnvironmentIfCurrentDecision
@@ -400,6 +402,39 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						environment_id: id,
 						key,
 						created_at: recordedAt(receipt.reply.created_at),
+					}
+				}).pipe(handled),
+			)
+			.handle("listRunners", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.environment_id
+					const head = yield* environments.get(id)
+					if (
+						head.status === "" ||
+						head.status === "deleted" ||
+						head.workspace_id !== workspaceId
+					) {
+						return yield* new EnvironmentNotFound({ environment_id: id })
+					}
+					const seen =
+						head.config?.type === "self_hosted"
+							? yield* work
+									.runners(id)
+									.pipe(
+										Effect.catchTag("HarnessCallFailed", () =>
+											reject(503, "Runner status is unavailable right now; retry."),
+										),
+									)
+							: []
+					return {
+						type: "environment_runners" as const,
+						environment_id: id,
+						data: seen.map((runner) => ({
+							type: "environment_runner" as const,
+							id: runner.id,
+							last_seen_at: recordedAt(runner.last_seen),
+						})),
 					}
 				}).pipe(handled),
 			)

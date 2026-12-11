@@ -77,6 +77,12 @@ A `self_hosted` environment runs its Sessions' machines in Docker on a host you 
 
 The runner long-polls for work, starts one container per Session from the Checkfu sandbox image (`--image` picks another; it needs `bash`, GNU coreutils and findutils, `tar`, `zstd`, `python3`, `node` and `timeout`), and runs every command, file tool and workspace save in it. `--capacity` caps how many commands run at once (default 16). A Session's work stays with the runner that started its machine. Ctrl-C stops leasing, fails work still running, and removes the runner's containers; the next command then starts a fresh machine restored from the last save, as when a cloud machine is replaced. If no runner is polling, a command fails after 30 seconds and a machine start after 60.
 
+To see whether a runner is up before you start a Session, list the environment's runners. It returns each runner heard from in the last 45 seconds with its ID and `last_seen_at`; an empty list means no runner is polling.
+
+```sh
+checkfu environments list-runners --environment-id "$ENVIRONMENT_ID"
+```
+
 `/workspace`, `/mnt/session/outputs`, and container harness session state are saved to Checkfu as on `cloud`, memory stores, skills, artifacts, and files mount the same way, and container harnesses (`claude-code`, `codex`, `grok-build`, `antigravity`) route model and Checkfu tool traffic back through the runner's egress proxy and `/v1/runner/relay`. These are not available on a `self_hosted` environment yet, and creating a Session that uses them returns `400`:
 
 - Machine credentials, including those a vault adds to the machine. Their secret values stay inside Checkfu.

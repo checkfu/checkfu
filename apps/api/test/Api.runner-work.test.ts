@@ -100,6 +100,24 @@ describe("Runner work endpoints", () => {
 					expect(leased.body.items.map(({ argv }) => argv)).toEqual([["echo", "hi"]])
 					const item = leased.body.items[0]!.id
 
+					const runners = yield* call("GET", `/v1/environments/${a}/runners`, AUTH_HEADERS)
+					expect(runners).toMatchObject({
+						status: 200,
+						body: {
+							type: "environment_runners",
+							environment_id: a,
+							data: [{ type: "environment_runner", id: "runner-1" }],
+						},
+					})
+					expect((yield* call("GET", `/v1/environments/${a}/runners`, runner(keyA))).status).toBe(
+						401,
+					)
+					const cloud = (yield* call("POST", "/v1/environments", AUTH_HEADERS, { name: "C" })).body
+						.id
+					expect(
+						yield* call("GET", `/v1/environments/${cloud}/runners`, AUTH_HEADERS),
+					).toMatchObject({ status: 200, body: { data: [] } })
+
 					const workPath = `/v1/environments/${a}/work`
 					const runnerRequests = [
 						{
