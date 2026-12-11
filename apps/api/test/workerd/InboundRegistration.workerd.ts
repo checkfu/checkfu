@@ -1387,3 +1387,300 @@ it(
 		}
 	},
 )
+
+it(
+	"renews active MCP leases on schedule, rejects rotated credentials, and settles revocation during in-flight renewal on the real Vault runtime",
+	{
+		timeout: 300_000,
+		tags: ["acceptance"],
+	},
+	async ({ signal }) => {
+		const origin = "https://mcp.example.com"
+		const managedUrl = `${origin}/mcp`
+		const token = "fixture-mcp-renew-token"
+		const calls: Array<{
+			readonly method: string
+			readonly inbox: string | undefined
+		}> = []
+		const subscribeCounts = new Map<string, number>()
+		const leases = new Map<
+			string,
+			{ readonly id: string; readonly url: string; readonly secret: string }
+		>()
+		const renewalInFlight = Promise.withResolvers<void>()
+		const releaseRenewal = Promise.withResolvers<void>()
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+
+		const sendSigned = (
+			lease: { readonly id: string; readonly url: string; readonly secret: string },
+			eventId: string,
+			payload: unknown,
+		) => {
+			if (worker === undefined) {
+				throw new Error("Worker is not running.")
+			}
+			const body = JSON.stringify(payload)
+			const timestamp = Math.floor(Date.now() / 1000)
+			const signature = createHmac("sha256", Buffer.from(lease.secret.slice(6), "base64"))
+				.update(`${eventId}.${timestamp}.${body}`)
+				.digest("base64")
+			return fetch(new URL(new URL(lease.url).pathname, worker.baseUrl), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"webhook-id": eventId,
+					"webhook-timestamp": String(timestamp),
+					"webhook-signature": `v1,${signature}`,
+					"x-mcp-subscription-id": lease.id,
+				},
+				body,
+				signal,
+			})
+		}
+
+		const proxy = createServer((request, response) => {
+			const reply = async () => {
+				const body = JSON.parse((await buffer(request)).toString("utf8")) as {
+					id: string
+					method: string
+					params?: {
+						name?: string
+						arguments?: { readonly inbox?: string }
+						delivery?: { mode: string; url: string; secret?: string }
+					}
+				}
+				const inbox = body.params?.arguments?.inbox
+				calls.push({ method: body.method, inbox })
+				let result: Schema.JsonObject
+				switch (body.method) {
+					case "server/discover":
+						result = { capabilities: { events: {} } }
+						break
+					case "events/list":
+						result = { events: [{ name: "first.changed", delivery: ["webhook"] }] }
+						break
+					case "events/subscribe": {
+						const delivery = body.params?.delivery
+						if (delivery === undefined || typeof delivery.secret !== "string") {
+							throw new Error("Expected signed callback delivery configuration.")
+						}
+						const key = inbox ?? "default"
+						const count = (subscribeCounts.get(key) ?? 0) + 1
+						subscribeCounts.set(key, count)
+						const existing = leases.get(key)
+						const lease = existing ?? {
+							id: `lease-${key}`,
+							url: delivery.url,
+							secret: delivery.secret,
+						}
+						leases.set(key, lease)
+						const challenge = await sendSigned(lease, `challenge-${calls.length}`, {
+							type: "verification",
+							challenge: `verify-${key}-${count}`,
+						})
+						expect(challenge.status).toBe(200)
+						expect(await challenge.json()).toEqual({ challenge: `verify-${key}-${count}` })
+						if (key === "inflight-revoke" && count === 2) {
+							renewalInFlight.resolve()
+							await releaseRenewal.promise
+						}
+						const ttlMs =
+							key === "renew" && count === 1
+								? 8000
+								: key === "inflight-revoke" && count === 1
+									? 4000
+									: 3_600_000
+						result = {
+							id: lease.id,
+							refreshBefore: new Date(Date.now() + ttlMs).toISOString(),
+							cursor: null,
+							truncated: false,
+						}
+						break
+					}
+					case "events/unsubscribe":
+						if (inbox !== undefined) {
+							leases.delete(inbox)
+						}
+						result = {}
+						break
+					default:
+						throw new Error(`Unexpected MCP method: ${body.method}`)
+				}
+				response.writeHead(200, { "content-type": "application/json" })
+				response.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }))
+			}
+			void reply().catch(() => {
+				if (!response.headersSent) {
+					response.writeHead(502).end()
+				}
+			})
+		})
+
+		try {
+			proxy.listen(0, "127.0.0.1")
+			await once(proxy, "listening")
+			const address = proxy.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("Missing MCP renewal fixture port.")
+			}
+			worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: origin,
+				waitForApply: true,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogConnectionFixture.stack.ts",
+					stack: "CatalogConnectionFixture",
+					worker: "ApiWorker",
+				},
+				signal,
+			})
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const vaultA = await api.createResource("/v1/vaults", { display_name: "Renewal vault A" })
+			const vaultB = await api.createResource("/v1/vaults", { display_name: "Renewal vault B" })
+			const credPathA = `/v1/vaults/${vaultA.id}/credentials`
+			const makeCred = (path: string, name: string) =>
+				api.createResource(path, {
+					display_name: name,
+					auth: {
+						type: "static_secret",
+						token,
+						scope: { match: "exact", targets: [managedUrl] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
+				})
+			const renewCred = await makeCred(credPathA, "Renew MCP Cred")
+			const inflightCred = await makeCred(
+				`/v1/vaults/${vaultB.id}/credentials`,
+				"Inflight Revoke MCP Cred",
+			)
+			const automation = await api.createResource("/v1/automations", {
+				name: "Renewal MCP workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "{{trigger.body.data.record}}" } },
+			})
+			const management = "/v1/inbound_bindings/mcp_events/subscriptions"
+
+			// 1. Live scheduled renewal keeps the same lease ID and continues delivering signed events
+			const subA = await api.apiJson<{ readonly id: string }>(management, {
+				method: "POST",
+				body: {
+					automation_id: automation.id,
+					mcp_server_url: managedUrl,
+					credential: { vault_id: vaultA.id, credential_id: renewCred.id },
+					event: "first.changed",
+					arguments: { inbox: "renew" },
+				},
+				signal,
+			})
+			expect(subA.status).toBe(202)
+			await expect
+				.poll(() => api.apiJson(`${management}/${subA.body.id}`, { signal }), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { status: "active" } })
+
+			await expect.poll(() => subscribeCounts.get("renew") ?? 0, { timeout: 30_000 }).toBe(2)
+			const leaseA = leases.get("renew")
+			if (leaseA === undefined) {
+				throw new Error("Expected active renewed lease.")
+			}
+			expect(
+				(
+					await sendSigned(leaseA, "renewed-evt-1", {
+						eventId: "renewed-evt-1",
+						name: "first.changed",
+						timestamp: new Date().toISOString(),
+						data: { record: "after-renewal" },
+						cursor: null,
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(() => api.apiJson(`/v1/automations/${automation.id}/runs`, { signal }), {
+					timeout: 30_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: { data: [{ status: "succeeded", result: "after-renewal", session_id: null }] },
+				})
+
+			// 2. Replacing the Vault credential invalidates the bound credential revision (401, zero new runs)
+			expect(
+				(
+					await api.apiJson(`${credPathA}/${renewCred.id}`, {
+						method: "POST",
+						body: { token: "replacement-mcp-token-99999" },
+						signal,
+					})
+				).status,
+			).toBe(200)
+			expect(
+				(
+					await sendSigned(leaseA, "post-rotate-evt", {
+						eventId: "post-rotate-evt",
+						name: "first.changed",
+						timestamp: new Date().toISOString(),
+						data: { record: "rejected-after-rotate" },
+						cursor: null,
+					})
+				).status,
+			).toBe(401)
+			expect(await api.apiJson(`/v1/automations/${automation.id}/runs`, { signal })).toMatchObject({
+				status: 200,
+				body: { data: [{ status: "succeeded", result: "after-renewal", session_id: null }] },
+			})
+
+			// 3. Revocation during an in-flight renewal settles to revoked/removed with one unsubscribe
+			const subB = await api.apiJson<{ readonly id: string }>(management, {
+				method: "POST",
+				body: {
+					automation_id: automation.id,
+					mcp_server_url: managedUrl,
+					credential: { vault_id: vaultB.id, credential_id: inflightCred.id },
+					event: "first.changed",
+					arguments: { inbox: "inflight-revoke" },
+				},
+				signal,
+			})
+			expect(subB.status).toBe(202)
+			await renewalInFlight.promise
+			const leaseB = leases.get("inflight-revoke")
+			if (leaseB === undefined) {
+				throw new Error("Expected in-flight lease.")
+			}
+			expect(
+				(await api.apiJson(`${management}/${subB.body.id}`, { method: "DELETE", signal })).status,
+			).toBe(200)
+			releaseRenewal.resolve()
+			await expect
+				.poll(() => api.apiJson(`${management}/${subB.body.id}`, { signal }), { timeout: 30_000 })
+				.toMatchObject({ status: 200, body: { status: "revoked", cleanup: "removed" } })
+			expect(
+				calls.filter(
+					(call) => call.method === "events/unsubscribe" && call.inbox === "inflight-revoke",
+				),
+			).toHaveLength(1)
+			expect(leases.has("inflight-revoke")).toBe(false)
+			expect(
+				(
+					await sendSigned(leaseB, "post-inflight-revoke-evt", {
+						eventId: "post-inflight-revoke-evt",
+						name: "first.changed",
+						timestamp: new Date().toISOString(),
+						data: { record: "never" },
+						cursor: null,
+					})
+				).status,
+			).toBe(404)
+		} finally {
+			releaseRenewal.resolve()
+			await worker?.stop()
+			await new Promise<void>((resolve) => {
+				proxy.close(() => resolve())
+			})
+		}
+	},
+)
