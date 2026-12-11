@@ -1,4 +1,4 @@
-import { Workspace } from "@checkfu/domain/Workspaces/Workspace.aggregate"
+import { Workspace } from "@checkfu/domain/Workspaces"
 import {
 	DEFAULT_WORKSPACE_ID,
 	SINGLE_PATH_SEGMENT_MESSAGE,

@@ -3,15 +3,17 @@ import {
 	encodeResourceMetadata,
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
-import { ArchiveWorkspace } from "@checkfu/domain/Workspaces/ArchiveWorkspace.command"
-import { BeginWorkspaceErasure } from "@checkfu/domain/Workspaces/BeginWorkspaceErasure.command"
-import { CompleteWorkspaceErasure } from "@checkfu/domain/Workspaces/CompleteWorkspaceErasure.command"
-import { CreateWorkspace } from "@checkfu/domain/Workspaces/CreateWorkspace.command"
-import { RestoreWorkspace } from "@checkfu/domain/Workspaces/RestoreWorkspace.command"
-import { UpdateWorkspace } from "@checkfu/domain/Workspaces/UpdateWorkspace.command"
-import { Workspace } from "@checkfu/domain/Workspaces/Workspace.aggregate"
-import type { WorkspaceState } from "@checkfu/domain/Workspaces/Workspace.aggregate"
-import { DEFAULT_WORKSPACE_NAME } from "@checkfu/domain/Workspaces/WorkspaceTypes"
+import {
+	ArchiveWorkspace,
+	BeginWorkspaceErasure,
+	CompleteWorkspaceErasure,
+	Workspace,
+	CreateWorkspace,
+	RestoreWorkspace,
+	UpdateWorkspace,
+	DEFAULT_WORKSPACE_NAME,
+} from "@checkfu/domain/Workspaces"
+import type { WorkspaceState } from "@checkfu/domain/Workspaces"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { Workspace as WorkspaceResource } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"

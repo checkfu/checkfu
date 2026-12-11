@@ -1,6 +1,6 @@
 import { ApiKey, ArchiveApiKey, CreateApiKey } from "@checkfu/domain/ApiKeys"
 import type { ApiKeyState } from "@checkfu/domain/ApiKeys"
-import { Workspace } from "@checkfu/domain/Workspaces/Workspace.aggregate"
+import { Workspace } from "@checkfu/domain/Workspaces"
 import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ApiKey as ApiKeyResource } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
