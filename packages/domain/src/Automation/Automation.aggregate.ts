@@ -332,7 +332,6 @@ export class Automation extends Domain.Aggregate("Automation", {
 			after.runs === before.runs ||
 			[
 				"RunAutomation",
-				"DeliverMcpEvent",
 				"FireAuthorizedMcpEvent",
 				"ReplayAutomationRun",
 				"RecoverFailedAutomationRun",

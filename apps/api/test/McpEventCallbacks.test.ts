@@ -3,7 +3,9 @@ import * as InMemory from "@alchemy.run/domain/InMemory"
 import { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { CreateAutomation } from "@checkfu/domain/Automation/CreateAutomation.command"
-import { DeliverMcpEventDecision } from "@checkfu/domain/Automation/DeliverMcpEvent.decision"
+import { AuthorizeMcpEventDeliveryDecision } from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
+import { FireAuthorizedMcpEventDecision } from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
+import { McpEventFiring } from "@checkfu/domain/Automation/McpEventFiring.aggregate"
 import {
 	ClaimMcpEventLease,
 	ConfigureMcpEventSubscription,
@@ -39,9 +41,18 @@ import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
 
-class CallbackModel extends Domain.Model("McpCallbackModel", {
-	aggregates: [Automation, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
-	decisions: [DeliverMcpEventDecision, CreateCredentialDecision, ConfirmCredentialStoredDecision],
+class CallbackVaultModel extends Domain.Model("McpCallbackVault", {
+	aggregates: [McpEventSubscription, Vault, Credential, CredentialUrlClaim],
+	decisions: [
+		AuthorizeMcpEventDeliveryDecision,
+		CreateCredentialDecision,
+		ConfirmCredentialStoredDecision,
+	],
+}) {}
+
+class CallbackAutomationModel extends Domain.Model("McpCallbackAutomation", {
+	aggregates: [Automation, McpEventFiring],
+	decisions: [FireAuthorizedMcpEventDecision],
 }) {}
 
 it.effect(
@@ -208,6 +219,21 @@ it.effect(
 			const first = yield* callback()
 			expect(first).toMatchObject({ status: 200, body: { run_id: "arun_auto_mcp_callback_1" } })
 			expect(yield* callback()).toEqual(first)
+			expect(yield* callback({ ...event, data: { record: "changed" } })).toMatchObject({
+				status: 409,
+			})
+			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 1 }))
+			yield* subscriptions.send(
+				new SettleMcpEventLease({
+					subscription_id,
+					attempt: 2,
+					lease: { remote_id: "vendor-subscription", refresh_before: 2000 },
+				}),
+			)
+			expect(yield* callback({ ...event, data: { record: "changed again" } })).toMatchObject({
+				status: 409,
+			})
+			expect(yield* callback()).toEqual(first)
 			expect((yield* automation.get(automation_id)).runs).toBe(1)
 			const inFlight = yield* Effect.forkScoped(
 				callback({ ...event, eventId: "delivery-two" }, "delivery-two"),
@@ -221,13 +247,16 @@ it.effect(
 				null,
 				null,
 				null,
-				...Array.from({ length: 6 }, () => "vendor-subscription"),
+				...Array.from({ length: 9 }, () => "vendor-subscription"),
 			])
 			expect((yield* automation.get(automation_id)).runs).toBe(1)
 		}).pipe(
 			Effect.scoped,
 			Effect.provide([
-				CallbackModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
+				Layer.mergeAll(
+					CallbackVaultModel.layer(Layer.empty),
+					CallbackAutomationModel.layer(Layer.empty),
+				).pipe(Layer.provide(storage.layer)),
 				Digest.layerWebCrypto,
 			]),
 		)

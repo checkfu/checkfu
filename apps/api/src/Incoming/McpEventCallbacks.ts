@@ -1,16 +1,21 @@
 import { automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import {
-	DeliverMcpEvent,
-	DeliverMcpEventDecision,
-} from "@checkfu/domain/Automation/DeliverMcpEvent.decision"
+	AuthorizeMcpEventDelivery,
+	AuthorizeMcpEventDeliveryDecision,
+} from "@checkfu/domain/Automation/AuthorizeMcpEventDelivery.decision"
+import {
+	FireAuthorizedMcpEvent,
+	FireAuthorizedMcpEventDecision,
+} from "@checkfu/domain/Automation/FireAuthorizedMcpEvent.decision"
 import { AutomationDelivery } from "@checkfu/domain/Automation/Graph"
 import { McpEventSubscription } from "@checkfu/domain/Automation/McpEventSubscription.aggregate"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { idempotentCommandId } from "../Http/HttpHelpers.ts"
+import { idempotentCommandId, idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 
@@ -39,13 +44,15 @@ export interface McpEventCallbackPorts {
 
 const missing = { status: 404, body: { error: "MCP event subscription not found." } }
 const unauthorized = { status: 401, body: { error: "MCP event callback was not verified." } }
+const conflict = { status: 409, body: { error: "The MCP event identity was already used." } }
 const pending = { status: 503, body: { error: "The MCP event subscription is not confirmed." } }
 const tooLarge = { status: 413, body: { error: "MCP event callback is too large." } }
 const acceptsDelivery = Schema.is(AutomationDelivery)
 
 export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEventCallbackPorts) {
 	const subscriptions = yield* McpEventSubscription
-	const deliver = yield* DeliverMcpEventDecision
+	const authorize = yield* AuthorizeMcpEventDeliveryDecision
+	const fire = yield* FireAuthorizedMcpEventDecision
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		id: string,
@@ -92,47 +99,68 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 			return unauthorized
 		}
 		const delivery = {
-			source: "mcp",
+			source: "mcp" as const,
 			event: verified.event,
-			body: JSON.stringify(verified.payload),
+			body: canonicalJson(verified.payload),
 		}
 		if (!acceptsDelivery(delivery)) {
 			return tooLarge
 		}
-		const commandId = yield* idempotentCommandId(digest, "mcp-event", [id, verified.id])
-		return yield* deliver
+		const receiptId = yield* idempotentId(digest, "mcp_event", [id, verified.id])
+		const deliveryDigest = yield* sha256Json(digest, delivery)
+		const commandId = yield* idempotentCommandId(digest, "mcp-event-authorize", [
+			receiptId,
+			deliveryDigest,
+			lease.refresh_before,
+		])
+		const received = yield* authorize.send(
+			new AuthorizeMcpEventDelivery({
+				subscription_id: id,
+				remote_id: lease.remote_id,
+				event: verified.event,
+				event_id: receiptId,
+				delivery_digest: deliveryDigest,
+				credential_id: configuration.credential_id,
+				vault_id: configuration.vault_id,
+				credential_revision: revision,
+			}),
+			{ commandId },
+		)
+		const granted = received.events.find(
+			(event) => event._tag === "mcp_event_subscription.delivery_authorized",
+		)
+		if (granted === undefined) {
+			return missing
+		}
+		if (granted.event_id !== receiptId || granted.delivery_digest !== deliveryDigest) {
+			return conflict
+		}
+		return yield* fire
 			.send(
-				new DeliverMcpEvent({
-					subscription_id: id,
-					remote_id: lease.remote_id,
-					workspace_id: configuration.workspace_id,
-					automation_id: configuration.automation_id,
-					credential_id: configuration.credential_id,
-					vault_id: configuration.vault_id,
-					credential_revision: revision,
+				new FireAuthorizedMcpEvent({
+					receipt_id: receiptId,
+					automation_id: granted.automation_id,
+					workspace_id: granted.workspace_id,
+					delivery_digest: deliveryDigest,
 					delivery,
 				}),
-				{ commandId },
 			)
 			.pipe(
-				Effect.map((receipt) => {
-					const firing = receipt.events.find((event) => event._tag === "automation.fired")
-					return firing === undefined
+				Effect.map(({ reply: { run } }) =>
+					run === null
 						? missing
-						: {
-								status: 200,
-								body: {
-									run_id: automationRunId(configuration.automation_id, firing.run),
-								},
-							}
-				}),
-				Effect.catchTag("AutomationFiringLimitReached", ({ retry_at }) =>
-					Effect.succeed({
-						status: 429,
-						body: { error: "This automation reached its firing limit." },
-						...(retry_at === undefined ? {} : { retry_at }),
-					}),
+						: { status: 200, body: { run_id: automationRunId(granted.automation_id, run) } },
 				),
+				Effect.catchTags({
+					AutomationNotFound: () => Effect.succeed(missing),
+					McpEventFiringConflict: () => Effect.succeed(conflict),
+					AutomationFiringLimitReached: ({ retry_at }) =>
+						Effect.succeed({
+							status: 429,
+							body: { error: "This automation reached its firing limit." },
+							...(retry_at === undefined ? {} : { retry_at }),
+						}),
+				}),
 			)
 	})
 })

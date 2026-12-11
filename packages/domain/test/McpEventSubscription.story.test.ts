@@ -3,17 +3,11 @@ import * as InMemory from "@alchemy.run/domain/InMemory"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import {
 	AuthorizeMcpEventDelivery,
 	AuthorizeMcpEventDeliveryDecision,
 } from "../src/Automation/AuthorizeMcpEventDelivery.decision.ts"
-import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
-import {
-	DeliverMcpEvent,
-	DeliverMcpEventDecision,
-} from "../src/Automation/DeliverMcpEvent.decision.ts"
 import {
 	ClaimMcpEventCleanup,
 	ClaimMcpEventLease,
@@ -41,8 +35,7 @@ import { WorkspaceId } from "../src/Workspaces/Workspace.id.ts"
 import { urlClaimOf } from "./UrlClaim.ts"
 
 class McpEventSubscriptions extends Domain.Model("McpEventSubscriptions", {
-	aggregates: [Automation, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
-	decisions: [DeliverMcpEventDecision, CreateCredentialDecision, ConfirmCredentialStoredDecision],
+	aggregates: [McpEventSubscription],
 }) {}
 
 class McpEventVaultAuthority extends Domain.Model("McpEventVaultAuthority", {
@@ -156,80 +149,13 @@ it.effect(
 	},
 )
 
-it.effect("fires once for a replayed verified MCP event and closes delivery before cleanup", () =>
+it.effect("allows one cleanup of the confirmed subscription after revocation", () =>
 	Effect.gen(function* () {
-		const automations = yield* Automation
 		const subscriptions = yield* McpEventSubscription
-		const vaults = yield* Vault
-		const credentials = yield* CreateCredentialDecision
-		const stored = yield* ConfirmCredentialStoredDecision
-		const deliver = yield* DeliverMcpEventDecision
-
-		yield* automations.send(
-			new CreateAutomation({
-				automation_id,
-				workspace_id,
-				name: "Observe record changes",
-				description: null,
-				agent_id: "agent_example",
-				agent_version: 1,
-				environment_id: "env_example",
-				text: "Record the change.",
-				schedule: null,
-				graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-			}),
-		)
-		yield* vaults.send(new CreateVault({ vault_id, workspace_id, display_name: "MCP account" }))
-		yield* credentials.send(
-			new CreateCredential({
-				vault_id,
-				credential_id,
-				display_name: null,
-				url_claim: urlClaimOf(vault_id, address),
-				auth: encodeCredentialAuth({
-					type: "static_secret",
-					scope: { match: "exact", targets: [address] },
-					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-				}),
-			}),
-		)
-		yield* stored.send(new ConfirmCredentialStored({ vault_id, credential_id }))
-
-		const deliveryInput = {
-			subscription_id,
-			workspace_id,
-			automation_id,
-			vault_id,
-			credential_id,
-			credential_revision: configuration.credential_revision,
-			remote_id: lease.remote_id,
-			delivery: { source: "mcp", event, body: '{"change":"first"}' },
-		}
-		const delivery = new DeliverMcpEvent(deliveryInput)
 		yield* subscriptions.send(new ConfigureMcpEventSubscription({ subscription_id, configuration }))
-		expect((yield* deliver.send(delivery, { commandId: "before-confirm" })).events).toEqual([])
 		yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
 		yield* subscriptions.send(new SettleMcpEventLease({ subscription_id, attempt: 1, lease }))
-
-		const commandId = "mcp:bound-subscription:verified-event-1"
-		expect((yield* deliver.send(delivery, { commandId })).events).toMatchObject([
-			{ _tag: "automation.fired", run: 1 },
-		])
-		expect((yield* deliver.send(delivery, { commandId })).events).toMatchObject([
-			{ _tag: "automation.fired", run: 1 },
-		])
-		expect(
-			(yield* deliver.send(
-				new DeliverMcpEvent({
-					...deliveryInput,
-					workspace_id: WorkspaceId.make("workspace_foreign"),
-				}),
-				{ commandId: "foreign" },
-			)).events,
-		).toEqual([])
 		yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
-		expect((yield* deliver.send(delivery, { commandId: "after-revoke" })).events).toEqual([])
-		expect((yield* automations.get(automation_id)).runs).toBe(1)
 
 		expect(
 			(yield* subscriptions.send(new ClaimMcpEventCleanup({ subscription_id, remote_id: "other" })))

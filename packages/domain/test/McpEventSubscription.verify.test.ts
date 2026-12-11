@@ -3,8 +3,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { AuthorizeMcpEventDeliveryDecision } from "../src/Automation/AuthorizeMcpEventDelivery.decision.ts"
-import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
-import { DeliverMcpEventDecision } from "../src/Automation/DeliverMcpEvent.decision.ts"
 import { McpEventSubscription } from "../src/Automation/McpEventSubscription.aggregate.ts"
 
 const authorizationSource = new URL(
@@ -33,29 +31,6 @@ it.live(
 			expect(report.agreement.differs).toEqual([])
 		}).pipe(Effect.provide(NodeServices.layer)),
 	30_000,
-)
-
-it.live(
-	"proves delivery checks the binding, active credential and Automation together",
-	() =>
-		Effect.gen(function* () {
-			const report = yield* Prove.decisionReport(DeliverMcpEventDecision, {
-				source: new URL("../src/Automation/DeliverMcpEvent.decision.ts", import.meta.url),
-				opaque: [sessionIdOfNextRun],
-			})
-			const description = Prove.renderDecision(report)
-			expect(report.accepted, description).toBe(true)
-			expect(Prove.decisionProved(report), description).toBe(true)
-			expect(
-				report.rules.filter(({ kind }) => kind === "decision").map(({ name }) => name),
-			).toEqual([
-				"ARevokedSubscriptionCannotFireAnAutomation",
-				"ADeliveryFiresOnlyItsConfiguredAutomationAndWorkspace",
-				"ADeliveryFiresOnlyItsConfirmedRemoteSubscription",
-				"ADeliveryRequiresAnActiveCredentialInItsVault",
-			])
-		}).pipe(Effect.provide(NodeServices.layer)),
-	120_000,
 )
 
 it.live(
