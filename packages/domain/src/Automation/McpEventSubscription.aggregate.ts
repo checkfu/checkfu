@@ -85,6 +85,16 @@ export class McpEventSubscriptionRevoked extends Domain.Event(
 	"mcp_event_subscription.revoked",
 	{},
 ) {}
+export class McpEventDeliveryAuthorized extends Domain.Event(
+	"mcp_event_subscription.delivery_authorized",
+	{
+		event_id: Schema.String,
+		delivery_digest: Schema.String,
+		workspace_id: WorkspaceId,
+		automation_id: AutomationId,
+	},
+) {}
+
 export class RevokeMcpEventSubscription extends Domain.Command("RevokeMcpEventSubscription", {
 	input: SubscriptionKey,
 	events: [McpEventSubscriptionRevoked],
@@ -161,6 +171,7 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 		SettleMcpEventCleanup,
 		ExpireMcpEventCleanup,
 	],
+	events: [McpEventDeliveryAuthorized],
 	keyOf: (command) => command.subscription_id,
 	invariants: {
 		AnActiveSubscriptionHasAConfirmedLease: ({ status, lease }) =>
@@ -312,6 +323,7 @@ export class McpEventSubscription extends Domain.Aggregate("McpEventSubscription
 			settle_by: 0,
 		}),
 		"mcp_event_subscription.revoked_lease_elapsed": (state) => ({ ...state, settle_by: 0 }),
+		"mcp_event_subscription.delivery_authorized": (state) => state,
 		"mcp_event_subscription.revoked": (state) => ({ ...state, status: "revoked" as const }),
 		"mcp_event_subscription.cleanup_claimed": (state, { settle_by }) => ({
 			...state,

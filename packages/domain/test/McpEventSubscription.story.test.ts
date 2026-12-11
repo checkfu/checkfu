@@ -5,6 +5,10 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
+import {
+	AuthorizeMcpEventDelivery,
+	AuthorizeMcpEventDeliveryDecision,
+} from "../src/Automation/AuthorizeMcpEventDelivery.decision.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import {
 	DeliverMcpEvent,
@@ -20,6 +24,8 @@ import {
 	SettleMcpEventCleanup,
 	SettleMcpEventLease,
 } from "../src/Automation/McpEventSubscription.aggregate.ts"
+import { ArchiveCredential } from "../src/Vault/ArchiveCredential.command.ts"
+import { ArchiveCredentialDecision } from "../src/Vault/ArchiveCredential.decision.ts"
 import { ConfirmCredentialStored } from "../src/Vault/ConfirmCredentialStored.command.ts"
 import { ConfirmCredentialStoredDecision } from "../src/Vault/ConfirmCredentialStored.decision.ts"
 import { CreateCredential } from "../src/Vault/CreateCredential.command.ts"
@@ -37,6 +43,16 @@ import { urlClaimOf } from "./UrlClaim.ts"
 class McpEventSubscriptions extends Domain.Model("McpEventSubscriptions", {
 	aggregates: [Automation, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
 	decisions: [DeliverMcpEventDecision, CreateCredentialDecision, ConfirmCredentialStoredDecision],
+}) {}
+
+class McpEventVaultAuthority extends Domain.Model("McpEventVaultAuthority", {
+	aggregates: [McpEventSubscription, Vault, Credential, CredentialUrlClaim],
+	decisions: [
+		AuthorizeMcpEventDeliveryDecision,
+		CreateCredentialDecision,
+		ConfirmCredentialStoredDecision,
+		ArchiveCredentialDecision,
+	],
 }) {}
 
 const storage = InMemory.make({ manual: true, now: () => 1 })
@@ -62,6 +78,83 @@ const configuration = {
 	reconcile_by_subscribe: true,
 }
 const lease = { remote_id: "sub_example", refresh_before: 1000 }
+
+it.effect(
+	"seals the callback identity and destination while its Vault credential remains held",
+	() => {
+		const authority = McpEventVaultAuthority.layer(Layer.empty).pipe(
+			Layer.provide(InMemory.make({ manual: true, now: () => 1 }).layer),
+		)
+		return Effect.gen(function* () {
+			const subscriptions = yield* McpEventSubscription
+			const vaults = yield* Vault
+			const create = yield* CreateCredentialDecision
+			const stored = yield* ConfirmCredentialStoredDecision
+			const archive = yield* ArchiveCredentialDecision
+			const authorize = yield* AuthorizeMcpEventDeliveryDecision
+			const url_claim = urlClaimOf(vault_id, address)
+			yield* vaults.send(new CreateVault({ vault_id, workspace_id, display_name: "MCP account" }))
+			yield* create.send(
+				new CreateCredential({
+					vault_id,
+					credential_id,
+					display_name: null,
+					url_claim,
+					auth: encodeCredentialAuth({
+						type: "static_secret",
+						scope: { match: "exact", targets: [address] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					}),
+				}),
+			)
+			yield* subscriptions.send(
+				new ConfigureMcpEventSubscription({ subscription_id, configuration }),
+			)
+			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
+			yield* subscriptions.send(new SettleMcpEventLease({ subscription_id, attempt: 1, lease }))
+			const input = {
+				subscription_id,
+				vault_id,
+				credential_id,
+				credential_revision: configuration.credential_revision,
+				event,
+				remote_id: lease.remote_id,
+				event_id: "event-1",
+				delivery_digest: "verified-delivery-digest",
+			}
+			const callback = new AuthorizeMcpEventDelivery(input)
+			expect((yield* authorize.send(callback, { commandId: "secret-storing" })).events).toEqual([])
+			yield* stored.send(new ConfirmCredentialStored({ vault_id, credential_id }))
+			for (const mismatch of [
+				{ credential_revision: "different-revision" },
+				{ remote_id: "different-lease" },
+				{ event: "different.event" },
+				{ vault_id: VaultId.make("vlt_foreign") },
+			]) {
+				expect(
+					(yield* authorize.send(new AuthorizeMcpEventDelivery({ ...input, ...mismatch }))).events,
+				).toEqual([])
+			}
+			const commandId = "bound-subscription:event-1"
+			const receipt = yield* authorize.send(callback, { commandId })
+			expect(receipt.events).toMatchObject([
+				{
+					_tag: "mcp_event_subscription.delivery_authorized",
+					event_id: input.event_id,
+					delivery_digest: input.delivery_digest,
+					workspace_id,
+					automation_id,
+				},
+			])
+			expect((yield* authorize.send(callback, { commandId })).events).toEqual(receipt.events)
+			yield* archive.send(new ArchiveCredential({ vault_id, credential_id, url_claim }))
+			expect(
+				(yield* authorize.send(new AuthorizeMcpEventDelivery({ ...input, event_id: "event-2" })))
+					.events,
+			).toEqual([])
+		}).pipe(Effect.provide(authority))
+	},
+)
 
 it.effect("fires once for a replayed verified MCP event and closes delivery before cleanup", () =>
 	Effect.gen(function* () {
