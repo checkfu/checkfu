@@ -1,13 +1,13 @@
-import { BudgetId as DomainBudgetId } from "@checkfu/domain/Budgets/Budget.id"
 import {
+	BudgetId as DomainBudgetId,
 	ArchiveBudget,
 	CreateBudget,
 	PauseBudget,
 	ResumeBudget,
 	UpdateBudget,
 	WorkspaceBudget,
-} from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
-import type { WorkspaceBudgetState } from "@checkfu/domain/Budgets/WorkspaceBudget.aggregate"
+} from "@checkfu/domain/Budgets"
+import type { WorkspaceBudgetState } from "@checkfu/domain/Budgets"
 import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { Budget as BudgetResource, UsageEntry } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
