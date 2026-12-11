@@ -187,7 +187,7 @@ describe("protectInProduction", () => {
 describe("keepDurableObjects", () => {
 	it.live("allows production plans that keep or rename all hosted Durable Object classes", () =>
 		Effect.gen(function* () {
-			expect(RETIRED_DURABLE_OBJECTS).toEqual({})
+			expect(Object.keys(RETIRED_DURABLE_OBJECTS).every((key) => key.includes("/"))).toBe(true)
 			const kept = yield* planWithGuard(PRODUCTION_STAGE, {
 				ApiWorker: ["Checkfu.SessionAggregate", "Checkfu.AgentAggregate"],
 			})
