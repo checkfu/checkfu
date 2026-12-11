@@ -92,7 +92,7 @@ import {
 import type { AgentStep } from "./WorkflowAgentStep.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { workflowDecisionCredential } from "./WorkflowDecisionCredential.ts"
-import { workflowTextSample } from "./WorkflowSampleArgument.ts"
+import { workflowSampleFieldLabel, workflowTextSample } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
 import {
 	ConfidenceInput,
@@ -849,11 +849,14 @@ const stepSampleText = Schema.fromJsonString(AutomationStepSamples)
 const decodeStepSamples = Schema.decodeUnknownSync(stepSampleText)
 const parseStepSamples = Schema.decodeUnknownOption(stepSampleText)
 const parseSample = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const samplePath = (field: string | WorkflowSampleField): string =>
+	typeof field === "string" ? field : field.path
+
 const triggerFieldPicker = (
 	h: Html.H<Message>,
 	id: string,
 	label: string,
-	fields: ReadonlyArray<string>,
+	fields: ReadonlyArray<string | WorkflowSampleField>,
 	busy: boolean,
 	pick: (reference: string) => Message,
 	selected = "",
@@ -866,7 +869,12 @@ const triggerFieldPicker = (
 			.on("change", ({ value }) => (value === "" ? undefined : pick(`{{${value}}}`)))
 			.children(
 				h.option.attr("value", "").children("Select a field"),
-				fields.map((field) => h.option.key(field).attr("value", field).children(field)),
+				fields.map((field) =>
+					h.option
+						.key(samplePath(field))
+						.attr("value", samplePath(field))
+						.children(typeof field === "string" ? field : workflowSampleFieldLabel(field)),
+				),
 			),
 	])
 const previewLabel: Record<typeof Outcome.Type.verdict, string> = {
@@ -997,10 +1005,10 @@ function conditionComparison(
 	h: Html.H<Message>,
 	id: string,
 	comparison: AutomationComparison,
-	fields: ReadonlyArray<string>,
+	fields: ReadonlyArray<string | WorkflowSampleField>,
 	busy: boolean,
 	update: (comparison: AutomationComparison) => Message,
-	fieldLabel = "Trigger field",
+	fieldLabel = "Sample field",
 ) {
 	const setValue = (value: string) => update({ ...comparison, value })
 	return [
@@ -1010,7 +1018,7 @@ function conditionComparison(
 				id: `workflow-${id}-value`,
 				label: "Compare",
 				...(fields.length === 0
-					? { description: "Enter valid sample JSON below to choose a trigger field." }
+					? { description: "Load a sample delivery or an earlier step output to choose a field." }
 					: {}),
 			},
 			(attrs) => [
@@ -1031,7 +1039,7 @@ function conditionComparison(
 					fields,
 					busy,
 					setValue,
-					fields.find((field) => comparison.value === `{{${field}}}`),
+					fields.map(samplePath).find((path) => comparison.value === `{{${path}}}`),
 				),
 		...comparisonFields(h, id, comparison, busy, update),
 	]
@@ -1071,7 +1079,7 @@ function conditionBranches(
 	id: string,
 	node: ConditionNode,
 	targets: ReadonlyArray<string>,
-	fields: ReadonlyArray<string>,
+	fields: ReadonlyArray<WorkflowSampleField>,
 	busy: boolean,
 ) {
 	const update = (node: ConditionNode, focus?: BranchFocus) =>
@@ -1712,7 +1720,7 @@ function stepFields(
 	h: Html.H<Message>,
 	id: string,
 	node: Node,
-	fields: ReadonlyArray<string>,
+	fields: ReadonlyArray<WorkflowSampleField>,
 	busy: boolean,
 	editDecision: (id: string, node: DecisionNode) => ReturnType<typeof decisionFields<Message>>,
 	criteriaDraft: ArtifactCriteriaDraft | undefined,
@@ -3108,7 +3116,7 @@ const AutomationWorkflow = Html.component({
 					repeats,
 				)
 			}
-			const textSamples = (id: string) => [
+			const samplesFor = (id: string) => [
 				...sampleFields,
 				...recordedFields(id === selected ? previous : workflowInputsBefore(graph, id)),
 			]
@@ -3118,7 +3126,7 @@ const AutomationWorkflow = Html.component({
 					id,
 					node,
 					credentials,
-					textSamples(id),
+					samplesFor(id),
 					model.busy,
 					model.decisionConfidenceDrafts[id],
 					(node) => Message.Replace({ id, node }),
@@ -3357,7 +3365,14 @@ const AutomationWorkflow = Html.component({
 					]
 				}
 				if (node.type === "if") {
-					return conditionBranches(h, id, node, Object.keys(graph.nodes), fields, model.busy)
+					return conditionBranches(
+						h,
+						id,
+						node,
+						Object.keys(graph.nodes),
+						samplesFor(id),
+						model.busy,
+					)
 				}
 				if (node.type === "decide") {
 					return [
@@ -3393,7 +3408,7 @@ const AutomationWorkflow = Html.component({
 							`${field}-sample`,
 							"Add a sample field to the run result",
 							node.result ?? "",
-							textSamples(id),
+							samplesFor(id),
 							model.busy,
 							updateResult,
 						),
@@ -3404,7 +3419,7 @@ const AutomationWorkflow = Html.component({
 							h,
 							id,
 							node,
-							fields,
+							samplesFor(id),
 							model.busy,
 							editDecision,
 							model.artifactCriteriaDrafts[id],
@@ -3679,7 +3694,7 @@ const AutomationWorkflow = Html.component({
 															h,
 															id,
 															node,
-															fields,
+															samplesFor(id),
 															model.busy,
 															editDecision,
 															model.artifactCriteriaDrafts[id],

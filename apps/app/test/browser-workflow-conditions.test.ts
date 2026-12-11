@@ -4,9 +4,14 @@ import type { AutomationNode } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
-import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import {
+	makeTestServer,
+	TEST_API_KEY,
+	WorkflowHttpInTest,
+} from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
@@ -175,6 +180,137 @@ it.skipIf(!required && !chrome)(
 									{ node: "route", exit: "case_2" },
 								])
 							}
+						}
+					})
+				}),
+			),
+		)
+	},
+)
+
+it.skipIf(!required && !chrome)(
+	"routes a workflow using a recorded service field selected in Chrome",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const reads: Array<string> = []
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(WorkflowHttpInTest, {
+							send: ({ request }) =>
+								Effect.sync(() => {
+									const reported = new URL(request.url).searchParams.get("reported") ?? ""
+									reads.push(reported)
+									return { output: { status: 200, body: { paid: reported === "false" } } }
+								}),
+						}),
+					)
+					yield* Effect.promise(async () => {
+						const sdk = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const automation = await sdk.automations.create({
+								name: "Verify payment with the order service",
+								start: "read",
+								nodes: {
+									read: {
+										type: "http",
+										method: "GET",
+										url: "https://orders.example.com/payment?reported={{trigger.body.paid}}",
+										then: { out: "route", error: null },
+									},
+									route: {
+										type: "if",
+										cases: [
+											{
+												when: { all: [{ value: "{{trigger.body.paid}}", op: "equals", to: true }] },
+												then: "paid",
+											},
+										],
+										else: "review",
+									},
+									paid: { type: "end", result: "Payment confirmed" },
+									review: { type: "end", result: "Review payment" },
+								},
+							})
+							const run = async (paid: boolean, result: string, exit: string) => {
+								const receipt = await sdk.automations.runWithInput(automation.id, {
+									input: { paid },
+								})
+								await expect
+									.poll(() => sdk.automationRuns.retrieve(receipt.id))
+									.toMatchObject({
+										status: "succeeded",
+										result,
+										session_id: null,
+										steps: [{ node: "read" }, { node: "route", exit }, { type: "end" }],
+									})
+								return receipt.id
+							}
+							const first = await run(true, "Payment confirmed", "case_1")
+							await sdk.automations.updateSample(automation.id, { revision: 0, run_id: first })
+							await withDashboard(apiFetch, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { click, choose } = connectionControls(browser)
+									await browser.send("Page.navigate", {
+										url: `${origin}/automations/${automation.id}`,
+									})
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									await click("Edit workflow")
+									await click("Load pinned input")
+									await until(
+										() =>
+											browser.evaluate<boolean>(`(() => {
+											const card = document.querySelector('button[title="route"][aria-pressed]');
+											if (!card) return false;
+											card.click(); return true;
+										})()`),
+										"the condition card",
+									)
+									await choose("workflow-run-step-sample", "1")
+									await choose(
+										"workflow-route-branch-1-comparison-1-field",
+										"nodes.read.output.body.paid",
+									)
+									expect(
+										await browser.evaluate<string>(
+											`document.querySelector('#workflow-route-branch-1-comparison-1-field option[value="nodes.read.output.body.paid"]')?.textContent`,
+										),
+									).toBe("nodes.read.output.body.paid · boolean")
+									await click("Save workflow")
+								}),
+							)
+							await expect
+								.poll(() => sdk.automations.retrieve(automation.id))
+								.toMatchObject({
+									revision: 2,
+									nodes: {
+										route: {
+											cases: [
+												{
+													when: {
+														all: [
+															{ value: "{{nodes.read.output.body.paid}}", op: "equals", to: true },
+														],
+													},
+													then: "paid",
+												},
+											],
+										},
+									},
+								})
+							await run(true, "Review payment", "else")
+							await run(false, "Payment confirmed", "case_1")
+							expect(reads).toEqual(["true", "true", "false"])
+						} finally {
+							await sdk.close()
 						}
 					})
 				}),

@@ -52,6 +52,9 @@ const workflowSamplePath = (value: Schema.Json | undefined) =>
 const sampleValueType = (value: Schema.Json): string =>
 	value === null ? "null" : Array.isArray(value) ? "array" : typeof value
 
+export const workflowSampleFieldLabel = ({ path, value }: WorkflowSampleField) =>
+	`${path} · ${sampleValueType(value)}`
+
 export function workflowSampleArgument<M>(
 	h: Html.H<M>,
 	{
@@ -108,11 +111,11 @@ export function workflowSampleArgument<M>(
 							.attr("disabled", "")
 							.children(selected, " · unavailable in sample")
 					: null,
-				samples.map(({ path, value }) =>
+				samples.map((field) =>
 					h.option
-						.key(path)
-						.attr("value", path)
-						.children(`${path} · ${sampleValueType(value)}`),
+						.key(field.path)
+						.attr("value", field.path)
+						.children(workflowSampleFieldLabel(field)),
 				),
 			),
 	])
