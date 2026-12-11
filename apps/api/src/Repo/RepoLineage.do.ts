@@ -93,112 +93,113 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			const runtime = yield* RuntimeContext
-			const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
-			return { state, bucket, runtime, runWith }
+			return { state, bucket }
 		}),
-		({ state, bucket, runtime, runWith }) => {
-			const { storage } = state.raw
-			const sql = wrapDurableObjectSql(storage)
-			const r2Port: RepoR2Port = {
-				put: (key, bytes) =>
-					runWith(
-						bucket
-							.put(key, bytes)
-							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
-					),
-				get: (key) =>
-					runWith(
-						Effect.gen(function* () {
-							const obj = yield* bucket.get(key)
-							return obj === null ? null : yield* obj.bytes()
-						}).pipe(Effect.provideService(RuntimeContext, runtime)),
-					),
-				deleteMany: (keys) =>
-					keys.length === 0
-						? Promise.resolve()
-						: runWith(
-								bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
-							),
-			}
+		({ state, bucket }) =>
+			Effect.gen(function* () {
+				const runtime = yield* RuntimeContext
+				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+				const { storage } = state.raw
+				const sql = wrapDurableObjectSql(storage)
+				const r2Port: RepoR2Port = {
+					put: (key, bytes) =>
+						runWith(
+							bucket
+								.put(key, bytes)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+						),
+					get: (key) =>
+						runWith(
+							Effect.gen(function* () {
+								const obj = yield* bucket.get(key)
+								return obj === null ? null : yield* obj.bytes()
+							}).pipe(Effect.provideService(RuntimeContext, runtime)),
+						),
+					deleteMany: (keys) =>
+						keys.length === 0
+							? Promise.resolve()
+							: runWith(
+									bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
+								),
+				}
 
-			let storeInstance: RepoStore | undefined
-			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+				let storeInstance: RepoStore | undefined
+				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 
-			const store = () => (storeInstance ??= makeRepoStore(sql, r2Port))
-			const alarms = () =>
-				(alarmsInstance ??= makeAlarmJobs(sql, {
-					setAlarm: (at) => storage.setAlarm(at),
-					deleteAlarm: () => storage.deleteAlarm(),
-				}))
+				const store = () => (storeInstance ??= makeRepoStore(sql, r2Port))
+				const alarms = () =>
+					(alarmsInstance ??= makeAlarmJobs(sql, {
+						setAlarm: (at) => storage.setAlarm(at),
+						deleteAlarm: () => storage.deleteAlarm(),
+					}))
 
-			const scheduleOutboxFlush = (nowMs: number) =>
-				alarms().schedule({
-					jobId: OUTBOX_FLUSH_JOB_ID,
-					kind: OUTBOX_FLUSH_JOB_KIND,
-					dueAt: nowMs + 1000,
-				})
+				const scheduleOutboxFlush = (nowMs: number) =>
+					alarms().schedule({
+						jobId: OUTBOX_FLUSH_JOB_ID,
+						kind: OUTBOX_FLUSH_JOB_KIND,
+						dueAt: nowMs + 1000,
+					})
 
-			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						const currentStore = store()
-						const currentAlarms = alarms()
-						await currentAlarms.runDue(nowMs, {
-							[OUTBOX_FLUSH_JOB_KIND]: async () => {
-								const report = await currentStore.flushR2Outbox(nowMs)
-								if (report.remaining > 0) {
-									await currentAlarms.schedule({
-										jobId: OUTBOX_FLUSH_JOB_ID,
-										kind: OUTBOX_FLUSH_JOB_KIND,
-										dueAt: nowMs + 5000,
-									})
-								}
-							},
-							[CACHE_PRUNE_JOB_KIND]: () => {
-								currentStore.pruneBlobCache()
-							},
-						})
-					}),
-				)
-
-			return Effect.sync((): RepoLineageShape & Cloudflare.DurableObjectShape => ({
-				alarm,
-				init: (tenantId, lineageId) =>
-					Effect.sync(() => {
-						const meta = store().ensureLineage(tenantId, lineageId)
-						return { tenantId: meta.tenantId, lineageId: meta.lineageId }
-					}),
-				putBlob: (bytes, expectedSha256) =>
+				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
-							const result = await store().putBlob(bytes, expectedSha256)
-							if (!result.deduplicated) {
-								await scheduleOutboxFlush(nowMs)
-							}
-							return result
+							const currentStore = store()
+							const currentAlarms = alarms()
+							await currentAlarms.runDue(nowMs, {
+								[OUTBOX_FLUSH_JOB_KIND]: async () => {
+									const report = await currentStore.flushR2Outbox(nowMs)
+									if (report.remaining > 0) {
+										await currentAlarms.schedule({
+											jobId: OUTBOX_FLUSH_JOB_ID,
+											kind: OUTBOX_FLUSH_JOB_KIND,
+											dueAt: nowMs + 5000,
+										})
+									}
+								},
+								[CACHE_PRUNE_JOB_KIND]: () => {
+									currentStore.pruneBlobCache()
+								},
+							})
 						}),
-					),
-				getBlob: (sha256) =>
-					Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
-				hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
-				createTree: (entries) => Effect.promise(() => store().createTree(entries)),
-				getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
-				getRef: (refName) => Effect.sync(() => store().getRef(refName)),
-				listRefs: () => Effect.sync(() => store().listRefs()),
-				acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
-				commitRef: (input) => Effect.promise(() => store().commitRef(input)),
-				forkRef: (input) => Effect.sync(() => store().forkRef(input)),
-				deleteRef: (refName) => Effect.sync(() => store().deleteRef(refName)),
-				entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
-				readFileAtRef: (refName, path) =>
-					Effect.promise(() => store().readFileAtRef(refName, path)),
-				diffCommits: (fromCommitId, toCommitId) =>
-					Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
-				grepRef: (input) => Effect.promise(() => store().grepRef(input)),
-				flushOutbox: () => Effect.promise(() => store().flushR2Outbox()),
-				collectGarbage: () => Effect.promise(() => store().collectGarbage()),
-			}))
-		},
+					)
+
+				return {
+					alarm,
+					init: (tenantId, lineageId) =>
+						Effect.sync(() => {
+							const meta = store().ensureLineage(tenantId, lineageId)
+							return { tenantId: meta.tenantId, lineageId: meta.lineageId }
+						}),
+					putBlob: (bytes, expectedSha256) =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const result = await store().putBlob(bytes, expectedSha256)
+								if (!result.deduplicated) {
+									await scheduleOutboxFlush(nowMs)
+								}
+								return result
+							}),
+						),
+					getBlob: (sha256) =>
+						Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
+					hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
+					createTree: (entries) => Effect.promise(() => store().createTree(entries)),
+					getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
+					getRef: (refName) => Effect.sync(() => store().getRef(refName)),
+					listRefs: () => Effect.sync(() => store().listRefs()),
+					acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
+					commitRef: (input) => Effect.promise(() => store().commitRef(input)),
+					forkRef: (input) => Effect.sync(() => store().forkRef(input)),
+					deleteRef: (refName) => Effect.sync(() => store().deleteRef(refName)),
+					entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
+					readFileAtRef: (refName, path) =>
+						Effect.promise(() => store().readFileAtRef(refName, path)),
+					diffCommits: (fromCommitId, toCommitId) =>
+						Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
+					grepRef: (input) => Effect.promise(() => store().grepRef(input)),
+					flushOutbox: () => Effect.promise(() => store().flushR2Outbox()),
+					collectGarbage: () => Effect.promise(() => store().collectGarbage()),
+				} satisfies RepoLineageShape & Cloudflare.DurableObjectShape
+			}),
 	),
 )

@@ -12,8 +12,16 @@ import type {
 	EnvironmentRecord,
 	PageResult,
 	SessionIndexRecord,
+	TenantAuditChainRow,
+	TenantListingEntry,
+	TenantListingFilter,
+	TenantListingMemoryMount,
+	TenantListingUpsertRow,
 	TenantMetaRecord,
 	TenantStore,
+	TenantUsageLedgerFilter,
+	TenantUsageLedgerRow,
+	TenantUsageListResult,
 	UsageSettlementItem,
 	UsageSettlementOutcome,
 } from "./TenantStore.ts"
@@ -22,7 +30,7 @@ const AUDIT_PRUNE_JOB_ID = "tenant:audit-retention-prune"
 const AUDIT_PRUNE_JOB_KIND = "audit_retention_prune"
 const AUDIT_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
-export interface TenantObjectShape {
+export type TenantObjectShape = {
 	readonly ensureTenant: (tenantId: string, name?: string) => Effect.Effect<TenantMetaRecord>
 	readonly ensureDefaultEnvironment: (tenantId: string) => Effect.Effect<EnvironmentRecord>
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
@@ -107,6 +115,46 @@ export interface TenantObjectShape {
 		readonly limit?: number
 		readonly afterSeq?: number
 	}) => Effect.Effect<ReadonlyArray<AuditEventRecord>>
+	readonly recordListingRows: (
+		rows: ReadonlyArray<TenantListingUpsertRow>,
+		memoryMounts: ReadonlyArray<TenantListingMemoryMount>,
+	) => Effect.Effect<void>
+	readonly pageListingRows: (
+		filter: TenantListingFilter,
+		after: TenantListingEntry | undefined,
+		limit: number,
+	) => Effect.Effect<ReadonlyArray<TenantListingEntry>>
+	readonly getListingRow: (
+		kind: string,
+		id: string,
+		workspaceId?: string,
+	) => Effect.Effect<TenantListingEntry | null>
+	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
+	readonly listAuditChainRows: (
+		workspaceId: string,
+		options?: { readonly action?: string; readonly limit?: number; readonly page?: string },
+	) => Effect.Effect<{
+		readonly records: ReadonlyArray<TenantAuditChainRow>
+		readonly next_page: string | null
+	}>
+	readonly listAuditChainRowsChronological: (
+		workspaceId: string,
+		action?: string,
+	) => Effect.Effect<ReadonlyArray<TenantAuditChainRow>>
+	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
+	readonly recordUsageLedgerRow: (entry: TenantUsageLedgerRow) => Effect.Effect<void>
+	readonly listUsageLedgerRows: (
+		filter: TenantUsageLedgerFilter,
+		options?: { readonly limit?: number; readonly page?: string },
+	) => Effect.Effect<TenantUsageListResult>
+	readonly listUsageLedgerRowsChronological: (
+		filter: TenantUsageLedgerFilter,
+	) => Effect.Effect<ReadonlyArray<TenantUsageLedgerRow>>
+	readonly deleteUsageLedgerRowsBySession: (
+		workspaceId: string,
+		sessionId: string,
+	) => Effect.Effect<number>
+	readonly deleteUsageLedgerRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -198,6 +246,28 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				),
 			listAuditEvents: (options) => Effect.sync(() => store().listAuditEvents(options)),
+			recordListingRows: (rows, memoryMounts) =>
+				Effect.sync(() => store().recordListingRows(rows, memoryMounts)),
+			pageListingRows: (filter, after, limit) =>
+				Effect.sync(() => store().pageListingRows(filter, after, limit)),
+			getListingRow: (kind, id, workspaceId) =>
+				Effect.sync(() => store().getListingRow(kind, id, workspaceId)),
+			insertAuditChainRow: (row) => Effect.sync(() => store().insertAuditChainRow(row)),
+			listAuditChainRows: (workspaceId, options) =>
+				Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
+			listAuditChainRowsChronological: (workspaceId, action) =>
+				Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, action)),
+			deleteAuditChainRowsByWorkspace: (workspaceId) =>
+				Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
+			recordUsageLedgerRow: (entry) => Effect.sync(() => store().recordUsageLedgerRow(entry)),
+			listUsageLedgerRows: (filter, options) =>
+				Effect.sync(() => store().listUsageLedgerRows(filter, options)),
+			listUsageLedgerRowsChronological: (filter) =>
+				Effect.sync(() => store().listUsageLedgerRowsChronological(filter)),
+			deleteUsageLedgerRowsBySession: (workspaceId, sessionId) =>
+				Effect.sync(() => store().deleteUsageLedgerRowsBySession(workspaceId, sessionId)),
+			deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
+				Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
 		})
 	}),
 )

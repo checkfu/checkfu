@@ -1,28 +1,14 @@
 import * as Effect from "effect/Effect"
-import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
-import { makeSavedDisk } from "../src/Workspace/SavedDisk.ts"
-import type { DiskSql } from "../src/Workspace/SavedDisk.ts"
+import { makeRepoWorkspaceDisk } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
 import type { StoredFiles, WorkspaceMachineEvent } from "../src/Workspace/WorkspaceMachine.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const makeMemoryDisk = () => {
-	const db = new DatabaseSync(":memory:")
-	const sql: DiskSql = {
-		exec: (query, ...bindings) => db.prepare(query).all(...bindings),
-		atomically: (work) => {
-			db.exec("BEGIN")
-			try {
-				work()
-				db.exec("COMMIT")
-			} catch (error) {
-				db.exec("ROLLBACK")
-				throw error
-			}
-		},
-	}
-	return { db, disk: makeSavedDisk(sql) }
+	const { sql } = makeTestDoSql()
+	return { disk: makeRepoWorkspaceDisk(sql, { lineageId: "spike" }) }
 }
 
 const makeArchiveBytes = (size: number, seed: number): Uint8Array => {

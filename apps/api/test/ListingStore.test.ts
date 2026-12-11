@@ -24,7 +24,8 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
 import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
-import { listingDatabaseProps } from "../src/D1ListingStore.ts"
+import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
 import { startDisposablePostgres, startPostgres } from "./helpers/DockerPostgres.ts"
@@ -1131,22 +1132,113 @@ describe("D1 listing queries", () => {
 	})
 })
 
-describe("listing database placement", () => {
-	it.effect("follows the Durable Objects' jurisdiction and ignores their location hint", () =>
-		Effect.gen(function* () {
-			const migrations = "apps/api/migrations"
-			expect(yield* listingDatabaseProps({})).toEqual({ migrations })
-			expect(yield* listingDatabaseProps({ jurisdiction: "eu", locationHint: "weur" })).toEqual({
-				migrations,
-				jurisdiction: "eu",
+describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
+	it("persists and pages listings, audit chains, and usage ledgers directly in TenantDO SQLite", () => {
+		const testSql = makeTestDoSql()
+		try {
+			const store = makeTenantStore(testSql.sql)
+			store.recordListingRows(
+				[
+					{
+						kind: "agent",
+						id: "agent_1",
+						workspace_id: "ws_1",
+						created_at: 1000,
+						agent_id: null,
+						status: 0,
+						resource_created_at: 1000,
+						resource_name_search: "alpha",
+						resource_name_version: 1,
+						session_agent_version: null,
+						session_title_search: null,
+						file_name_search: null,
+						file_session_id: null,
+						deployment_id: null,
+						run_trigger: null,
+						run_has_error: null,
+						run_status: null,
+						session_status: null,
+						session_status_seq: null,
+						session_requires_action: null,
+					},
+					{
+						kind: "agent",
+						id: "agent_2",
+						workspace_id: "ws_1",
+						created_at: 2000,
+						agent_id: null,
+						status: 0,
+						resource_created_at: 2000,
+						resource_name_search: "beta",
+						resource_name_version: 1,
+						session_agent_version: null,
+						session_title_search: null,
+						file_name_search: null,
+						file_session_id: null,
+						deployment_id: null,
+						run_trigger: null,
+						run_has_error: null,
+						run_status: null,
+						session_status: null,
+						session_status_seq: null,
+						session_requires_action: null,
+					},
+				],
+				[],
+			)
+			const page = store.pageListingRows(
+				{
+					kind: "agent",
+					workspace_id: "ws_1",
+					include_archived: false,
+					agent_id: null,
+					order: "desc",
+				},
+				undefined,
+				10,
+			)
+			expect(page.map((e) => e.id)).toEqual(["agent_2", "agent_1"])
+			expect(store.getListingRow("agent", "agent_1", "ws_1")).toEqual({
+				id: "agent_1",
+				created_at: 1000,
 			})
-			expect(yield* listingDatabaseProps({ jurisdiction: "us" })).toEqual({
-				migrations,
-				jurisdiction: "us",
+
+			store.insertAuditChainRow({
+				id: "aud_1",
+				workspace_id: "ws_1",
+				sequence: 1,
+				action: "agent.created",
+				actor_id: "key_1",
+				resource_id: "agent_1",
+				detail_json: "{}",
+				previous_head_hash: "",
+				content_hash: "c1",
+				head_hash: "h1",
+				redaction_target_record_id: "",
+				redaction_original_hash: "",
+				redaction_replacement_hash: "",
+				occurred_at_ms: 1000,
 			})
-			expect(yield* listingDatabaseProps({ locationHint: "enam" })).toEqual({ migrations })
-			const refused = yield* Effect.exit(listingDatabaseProps({ jurisdiction: "fedramp-high" }))
-			expect(refused._tag).toBe("Failure")
-		}),
-	)
+			expect(store.listAuditChainRows("ws_1").records).toHaveLength(1)
+			expect(store.deleteAuditChainRowsByWorkspace("ws_1")).toBe(1)
+
+			store.recordUsageLedgerRow({
+				id: "req_1",
+				workspace_id: "ws_1",
+				session_id: "sess_1",
+				agent_id: "agent_1",
+				model: "claude-sonnet-4-6",
+				input_tokens: 100,
+				output_tokens: 50,
+				total_tokens: 150,
+				cost_micro_usd: 500,
+				occurred_at_ms: 1500,
+			})
+			const usage = store.listUsageLedgerRows({ workspace_id: "ws_1" })
+			expect(usage.totals.total_tokens).toBe(150)
+			expect(store.deleteUsageLedgerRowsBySession("ws_1", "sess_1")).toBe(1)
+		} finally {
+			testSql.close()
+		}
+	})
 })

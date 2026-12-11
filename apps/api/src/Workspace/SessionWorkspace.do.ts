@@ -55,8 +55,9 @@ import {
 import type { OutputBytes, OutputFiles, OutputRead, OutputsListing } from "./SessionOutputs.ts"
 import { makeTurnFence } from "./WorkspaceFence.ts"
 import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts"
-import { makeSavedDisk } from "./SavedDisk.ts"
-import type { SavedDisk } from "./SavedDisk.ts"
+import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
+import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { machineSetupOf } from "./MachineSetup.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
@@ -559,11 +560,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					})
 					return opened
 				}
-				let savedDisk: SavedDisk | undefined
-				const disk = (): SavedDisk =>
-					(savedDisk ??= makeSavedDisk({
-						exec: (query, ...bindings) => storage.sql.exec(query, ...bindings),
-						atomically: (work) => storage.transactionSync(work),
+				let savedDisk: WorkspaceCheckpointStore | undefined
+				const disk = (): WorkspaceCheckpointStore =>
+					(savedDisk ??= makeRepoWorkspaceDisk(wrapDurableObjectSql(storage), {
+						lineageId: sessionId,
 					}))
 				const stored = new Set<Promise<unknown>>()
 				const onStored = async <A>(work: () => Promise<A>): Promise<A> => {

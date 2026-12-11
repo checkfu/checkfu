@@ -1,8 +1,8 @@
 {
 	"schema_version": 1,
 	"phase": "phase-0",
-	"git_sha": "3b61e43e6",
-	"measured_at": "2026-12-11T13:00:22.454Z",
+	"git_sha": "c60b21021",
+	"measured_at": "2026-12-11T15:00:48.702Z",
 	"host": {
 		"platform": "darwin",
 		"arch": "arm64",
@@ -12,17 +12,17 @@
 	"stat_walk_50k": {
 		"file_count": 50000,
 		"excluded_dir_files": 2000,
-		"cold_ms": 222.3,
-		"warm_ms": 208.14,
+		"cold_ms": 214.52,
+		"warm_ms": 195.23,
 		"dirty_detected": 1,
 		"budget_ms": 1000
 	},
 	"fan_in_50_sessions": {
 		"sessions": 50,
-		"p50_ms": 0.08,
-		"p95_ms": 0.08,
-		"max_ms": 0.08,
-		"total_ms": 0.15
+		"p50_ms": 0.11,
+		"p95_ms": 0.12,
+		"max_ms": 0.12,
+		"total_ms": 0.22
 	},
 	"live_stage": null
 }

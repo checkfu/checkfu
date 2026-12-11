@@ -151,6 +151,41 @@ export const verifyWebhookSignatureLite = async (input: {
  * Imports zero Effect modules at runtime so edge runtimes, browsers, and Node/Bun scripts
  * pay zero dependency overhead while retaining full TypeScript types from Forge OpenAPI routes.
  */
+export interface CheckfuRunOptions {
+	readonly agent: string
+	readonly prompt: string
+	readonly environmentId?: string
+	readonly title?: string
+	readonly wait?: boolean
+	readonly timeoutMs?: number
+	readonly tools?: ReadonlyArray<ErasedLocalToolDefinition>
+	readonly signal?: AbortSignal
+}
+
+export interface CheckfuSessionHandle {
+	readonly id: string
+	readonly run: (
+		prompt: string,
+		options?: {
+			readonly wait?: boolean
+			readonly timeoutMs?: number
+			readonly tools?: ReadonlyArray<ErasedLocalToolDefinition>
+			readonly signal?: AbortSignal
+		},
+	) => Promise<FetchResult<"sessions.createRun"> | RunWithLocalToolsResult>
+	readonly fork: (options?: {
+		readonly atSeq?: number
+		readonly title?: string
+	}) => Promise<FetchResult<"sessions.fork">>
+	readonly createToken: (options?: {
+		readonly ttlSeconds?: number
+	}) => Promise<FetchResult<"sessions.createToken">>
+	readonly streamEvents: (options?: {
+		readonly lastEventId?: string
+		readonly signal?: AbortSignal
+	}) => AsyncGenerator<SseFrame>
+}
+
 export class CheckfuLite {
 	readonly baseURL: string
 	readonly #fetchImpl: typeof globalThis.fetch
@@ -306,6 +341,73 @@ export class CheckfuLite {
 			}
 		} finally {
 			reader.releaseLock()
+		}
+	}
+
+	/**
+	 * Ergonomic 1-call session + run helper (creates a session using the default environment when
+	 * `environmentId` is omitted, then runs either via `/v1/sessions/:id/runs` or local tools).
+	 */
+	async run(options: CheckfuRunOptions): Promise<{
+		readonly sessionId: string
+		readonly result: FetchResult<"sessions.createRun"> | RunWithLocalToolsResult
+	}> {
+		const session = await this.request("sessions.create", {
+			body: {
+				agent: options.agent,
+				...(options.environmentId === undefined ? {} : { environment_id: options.environmentId }),
+				...(options.title === undefined ? {} : { title: options.title }),
+			},
+		})
+		const handle = this.session(session.id)
+		const result = await handle.run(options.prompt, {
+			...(options.wait === undefined ? {} : { wait: options.wait }),
+			...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+			...(options.tools === undefined ? {} : { tools: options.tools }),
+			...(options.signal === undefined ? {} : { signal: options.signal }),
+		})
+		return { sessionId: session.id, result }
+	}
+
+	/**
+	 * Returns an ergonomic handle scoped to a single session (`run`, `fork`, `createToken`, `streamEvents`).
+	 */
+	session(sessionId: string): CheckfuSessionHandle {
+		return {
+			id: sessionId,
+			run: (prompt, options) => {
+				if (options?.tools !== undefined && options.tools.length > 0) {
+					return this.runWithLocalTools({
+						sessionId,
+						prompt,
+						tools: options.tools,
+						...(options.signal === undefined ? {} : { signal: options.signal }),
+					})
+				}
+				return this.request("sessions.createRun", {
+					path: { session_id: sessionId },
+					body: {
+						prompt,
+						wait: options?.wait ?? true,
+						...(options?.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
+					},
+				})
+			},
+			fork: (options) =>
+				this.request("sessions.fork", {
+					path: { session_id: sessionId },
+					body: {
+						...(options?.atSeq === undefined ? {} : { at_seq: options.atSeq }),
+						...(options?.title === undefined ? {} : { title: options.title }),
+					},
+				}),
+			createToken: (options) =>
+				this.request("sessions.createToken", {
+					path: { session_id: sessionId },
+					body: options?.ttlSeconds === undefined ? {} : { ttl_seconds: options.ttlSeconds },
+				}),
+			streamEvents: (options) =>
+				this.streamSse(`/v1/sessions/${encodeURIComponent(sessionId)}/events/stream`, options),
 		}
 	}
 

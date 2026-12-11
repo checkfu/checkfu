@@ -30,6 +30,7 @@ export default Alchemy.Stack(
 			UnusedAlternateHarness,
 			checkfuApiWorkers[1],
 			checkfuApiWorkers[2],
+			checkfuApiWorkers[4],
 			InboundApiWorker,
 		]),
 		publishDomainOnlyWhenRouted,

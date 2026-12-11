@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
-import type { Archive, SavedDisk } from "../src/Workspace/SavedDisk.ts"
+import type { Archive, WorkspaceCheckpointStore } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
@@ -217,7 +217,7 @@ const makeMachine = (
 		}
 		return { bytes, compressed: archive.compressed }
 	}
-	const disk: SavedDisk = {
+	const disk: WorkspaceCheckpointStore = {
 		read: () =>
 			saved.archive === undefined
 				? undefined

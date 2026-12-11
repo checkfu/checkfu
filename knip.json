@@ -24,7 +24,7 @@
 		}
 	},
 	"ignoreDependencies": ["@effect/language-service", "lefthook"],
-	"ignoreBinaries": ["checkfu", "go", "openssl"],
+	"ignoreBinaries": ["checkfu", "openssl"],
 	"ignoreUnresolved": ["apps/cli/src/main.ts"],
 	"ignoreIssues": {
 		"packages/domain/test/fixtures/MountedResourceGuard.ts": ["exports"],

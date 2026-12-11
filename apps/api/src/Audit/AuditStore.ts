@@ -1,5 +1,3 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import { AppendAuditRecord, AuditChain, AuditRecordId } from "@checkfu/domain/Audit"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
@@ -12,7 +10,6 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
-import { ListingDatabase } from "../D1ListingStore.ts"
 import { randomId } from "../Http/HttpHelpers.ts"
 
 const utf8 = new TextEncoder()
@@ -270,16 +267,6 @@ export const SqlAuditStore = Layer.effect(
 				),
 		})
 	}),
-)
-
-export const D1AuditStore = SqlAuditStore.pipe(
-	Layer.provide(
-		Layer.unwrap(
-			Effect.gen(function* () {
-				return SQL.D1Layer(yield* Cloudflare.D1.QueryDatabase(yield* ListingDatabase))
-			}),
-		),
-	),
 )
 
 export const appendWorkspaceAudit = (input: {

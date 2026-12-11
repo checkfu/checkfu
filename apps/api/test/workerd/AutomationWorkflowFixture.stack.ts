@@ -8,6 +8,7 @@ import { ApiWorker } from "../../src/Api.ts"
 import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
+import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import UnusedAlternateHarness from "./UnusedAlternateHarness.ts"
 import UnusedPiHarness from "./UnusedPiHarness.ts"
@@ -36,7 +37,13 @@ export const automationWorkflowStack = (
 			}
 			return { url: api.url }
 		}).pipe(
-			Effect.provide([UnusedAlternateHarness, sessionHost, ContentWorkerLive, apiWorker]),
+			Effect.provide([
+				UnusedAlternateHarness,
+				sessionHost,
+				ContentWorkerLive,
+				TenantWorkerLive,
+				apiWorker,
+			]),
 			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 		),
