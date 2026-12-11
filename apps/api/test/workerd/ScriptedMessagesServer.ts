@@ -30,6 +30,7 @@ type ModelAnswer =
 	  } & (
 			| {
 					readonly text: string
+					readonly reasoning?: string
 					readonly stop?: "max_tokens" | "refusal"
 					readonly closeChatAtEof?: boolean
 					readonly waitForChatUsage?: Promise<void>
@@ -70,6 +71,9 @@ const answerChat = async (
 		write([{ index: 0, delta: value, finish_reason }])
 	res.writeHead(200, { "content-type": "text/event-stream" })
 	delta({ role: "assistant" })
+	if (!("tool" in reply) && reply.reasoning !== undefined) {
+		delta({ reasoning: reply.reasoning })
+	}
 	if ("tool" in reply) {
 		delta({
 			tool_calls: [

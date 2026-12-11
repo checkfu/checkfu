@@ -52,7 +52,7 @@ runs:
           {
             dependency: "@checkfu/harnesses",
             pin: "0.0.52",
-            sha256: "537586d5ffe585f7b1d8b025101f8b5256152faa2e14b863a0d38aabb39d7071",
+            sha256: "18be205b376b820db5d4600c3f26c99d66157badc6286e362f0fb477a7cfbb6c",
           },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
