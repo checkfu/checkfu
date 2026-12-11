@@ -2,9 +2,9 @@ import {
 	ErasureJob,
 	OpenErasureJob,
 	RetryErasureJob,
-} from "@checkfu/domain/Erasure/ErasureJob.aggregate"
-import type { ErasureJobState } from "@checkfu/domain/Erasure/ErasureJob.aggregate"
-import { ErasureJobId as DomainErasureJobId } from "@checkfu/domain/Erasure/ErasureJob.id"
+	ErasureJobId as DomainErasureJobId,
+} from "@checkfu/domain/Erasure"
+import type { ErasureJobState } from "@checkfu/domain/Erasure"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId as DomainSessionId } from "@checkfu/domain/Session/Session.id"
 import { DEFAULT_WORKSPACE_ID, ErasureJobId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
