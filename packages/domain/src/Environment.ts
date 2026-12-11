@@ -5,6 +5,7 @@ export { Environment } from "./Environment/Environment.aggregate.ts"
 export { EnvironmentId } from "./Environment/Environment.id.ts"
 export { EnvironmentArchivedError } from "./Environment/EnvironmentArchived.rejection.ts"
 export { EnvironmentNotFound } from "./Environment/EnvironmentNotFound.rejection.ts"
+export { SelfHostedSecretsUnavailable } from "./Environment/SelfHostedSecretsUnavailable.rejection.ts"
 export {
 	MAX_ENVIRONMENT_DESCRIPTION_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
