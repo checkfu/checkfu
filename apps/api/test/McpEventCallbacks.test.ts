@@ -27,11 +27,17 @@ import {
 } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
+import * as Base64 from "effect/encoding/Base64"
 import * as Digest from "effect/crypto/Digest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
+import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
+import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
 
 class CallbackModel extends Domain.Model("McpCallbackModel", {
 	aggregates: [Automation, McpEventSubscription, Vault, Credential, CredentialUrlClaim],
@@ -106,9 +112,14 @@ it.effect(
 			)
 			yield* subscriptions.send(new ClaimMcpEventLease({ subscription_id, expected_attempt: 0 }))
 
-			const secret = Redacted.make("known-fixture-secret")
+			const encoder = new TextEncoder()
+			const secret = Redacted.make(
+				"whsec_" + Base64.encode(encoder.encode("mcp-callback-test-signing-secret-data")),
+			)
 			let authorization: string | null = configuration.credential_revision
 			const verifiedRemoteIds: Array<string | null> = []
+			const verificationStarted = yield* Deferred.make<void>()
+			const finishVerification = yield* Deferred.make<void>()
 			const receive = yield* makeMcpEventCallbacks({
 				secrets: (id) => Effect.succeed(id === subscription_id ? [secret] : []),
 				authorization: (vaultId, credentialId) =>
@@ -119,34 +130,63 @@ it.effect(
 						])
 						return authorization
 					}),
-				verify: ({ headers, expectedRemoteId, expectedEvent, secrets }) =>
-					Effect.sync(() => {
-						verifiedRemoteIds.push(expectedRemoteId)
-						expect(expectedEvent).toBe(configuration.event)
-						expect(secrets).toEqual([secret])
-						if (headers.get("test-callback") === "challenge") {
-							expect(expectedRemoteId).toBeNull()
-							return { type: "challenge", challenge: "remote-challenge" } as const
-						}
-						return headers.get("test-callback") === "event"
-							? ({
-									type: "event",
-									id: "delivery-one",
-									event: expectedEvent,
-									payload: { record: "updated" },
-								} as const)
-							: null
-					}),
+				verify: (input) => {
+					expect(input.expectedEvent).toBe(configuration.event)
+					verifiedRemoteIds.push(input.expectedRemoteId)
+					const verification = verifyBoundMcpEventCallback(input)
+					return input.headers.get("webhook-id") === "delivery-two"
+						? Deferred.succeed(verificationStarted, undefined).pipe(
+								Effect.andThen(Deferred.await(finishVerification)),
+								Effect.andThen(verification),
+							)
+						: verification
+				},
 			})
-			const callback = (type: string, body = new Uint8Array()) =>
-				receive(subscription_id, new Headers({ "test-callback": type }), body)
-			expect(yield* callback("challenge")).toEqual({
+			const event = {
+				eventId: "delivery-one",
+				name: configuration.event,
+				timestamp: "2026-12-11T00:00:00Z",
+				data: { record: "updated" },
+				cursor: null,
+			}
+			const callback = Effect.fnUntraced(function* (
+				payload: unknown = event,
+				webhookId = "delivery-one",
+				remoteId = "vendor-subscription",
+				valid = true,
+			) {
+				const body = JSON.stringify(payload)
+				const timestampSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+				const signature = yield* signStandardWebhook({
+					secrets: [Redacted.value(secret)],
+					webhookId,
+					timestampSeconds,
+					payload: body,
+				})
+				return yield* receive(
+					subscription_id,
+					new Headers({
+						"webhook-id": webhookId,
+						"webhook-timestamp": String(timestampSeconds),
+						"webhook-signature": valid ? signature : "v1,invalid",
+						"x-mcp-subscription-id": remoteId,
+					}),
+					encoder.encode(body),
+				)
+			})
+			expect(
+				yield* callback({ type: "verification", challenge: "remote-challenge" }, "challenge-one"),
+			).toEqual({
 				status: 200,
 				body: { challenge: "remote-challenge" },
 			})
-			expect(yield* callback("event")).toMatchObject({ status: 503 })
-			expect(yield* callback("invalid")).toMatchObject({ status: 401 })
-			expect(yield* callback("event", new Uint8Array(65_537))).toMatchObject({ status: 413 })
+			expect(yield* callback()).toMatchObject({ status: 503 })
+			expect(yield* callback(event, "delivery-one", "vendor-subscription", false)).toMatchObject({
+				status: 401,
+			})
+			expect(yield* receive(subscription_id, new Headers(), new Uint8Array(65_537))).toMatchObject({
+				status: 413,
+			})
 			expect(verifiedRemoteIds).toEqual([null, null, null])
 			expect((yield* automation.get(automation_id)).runs).toBe(0)
 			yield* subscriptions.send(
@@ -156,23 +196,31 @@ it.effect(
 					lease: { remote_id: "vendor-subscription", refresh_before: 1000 },
 				}),
 			)
+			expect(yield* callback(event, "delivery-one", "foreign-subscription")).toMatchObject({
+				status: 401,
+			})
+			expect(yield* callback(event, "different-signed-id")).toMatchObject({ status: 401 })
 			authorization = null
-			expect(yield* callback("event")).toMatchObject({ status: 401 })
+			expect(yield* callback()).toMatchObject({ status: 401 })
 			expect((yield* automation.get(automation_id)).runs).toBe(0)
 			authorization = configuration.credential_revision
-			const first = yield* callback("event")
+			const first = yield* callback()
 			expect(first).toMatchObject({ status: 200, body: { run_id: "arun_auto_mcp_callback_1" } })
-			expect(yield* callback("event")).toEqual(first)
+			expect(yield* callback()).toEqual(first)
 			expect((yield* automation.get(automation_id)).runs).toBe(1)
+			const inFlight = yield* Effect.forkScoped(
+				callback({ ...event, eventId: "delivery-two" }, "delivery-two"),
+			)
+			yield* Deferred.await(verificationStarted)
 			yield* subscriptions.send(new RevokeMcpEventSubscription({ subscription_id }))
-			expect(yield* callback("event")).toMatchObject({ status: 404 })
+			yield* Deferred.succeed(finishVerification, undefined)
+			expect(yield* Fiber.join(inFlight)).toMatchObject({ status: 404 })
+			expect(yield* callback()).toMatchObject({ status: 404 })
 			expect(verifiedRemoteIds).toEqual([
 				null,
 				null,
 				null,
-				"vendor-subscription",
-				"vendor-subscription",
-				"vendor-subscription",
+				...Array.from({ length: 6 }, () => "vendor-subscription"),
 			])
 			expect((yield* automation.get(automation_id)).runs).toBe(1)
 		}).pipe(

@@ -16,6 +16,7 @@ import type { InboundReply } from "./Inbound.ts"
 
 type VerifiedCallback =
 	| { readonly type: "challenge"; readonly challenge: string }
+	| { readonly type: "pending" }
 	| {
 			readonly type: "event"
 			readonly id: string
@@ -73,6 +74,9 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 		})
 		if (verified === null) {
 			return unauthorized
+		}
+		if (verified.type === "pending") {
+			return pending
 		}
 		if (verified.type === "challenge") {
 			const current = yield* subscriptions.get(id)
