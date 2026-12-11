@@ -2,6 +2,7 @@ import { SystemMessage } from "./SendSystemMessage.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import { withAgentSkillMounts } from "../Agent/AgentSkills.ts"
 import { ModelUsage, SessionSnapshot } from "@checkfu/sdk/Schemas"
+import type * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import { SessionErrorEvent } from "./AbandonTurn.command.ts"
 import { SessionArchived, SessionStatusTerminated } from "./ArchiveSession.command.ts"
@@ -26,6 +27,7 @@ import { UserInterrupt } from "./SendUserInterrupt.command.ts"
 import { SessionStatusRunning, UserMessage } from "./SendUserMessage.command.ts"
 import { decodeMcpServerCredentials } from "../Mcp/McpServers.ts"
 import { decodeMachineCredentials } from "./MachineCredentials.ts"
+import type { SessionCreated } from "./CreateSession.command.ts"
 import { Session } from "./Session.aggregate.ts"
 import { modelEventId } from "./Session.id.ts"
 import type { SessionId } from "./Session.id.ts"
@@ -83,6 +85,37 @@ const finishPreview = (
 		? { ...preview, finished_message_id: finished }
 		: { ...preview, finished_thinking_id: finished }
 }
+
+export const createdSessionSnapshot = (
+	id: SessionId,
+	e: SessionCreated,
+	at: DateTime.Utc,
+): SessionViewSnapshot => ({
+	id,
+	type: "session" as const,
+	workspace_id: e.workspace_id,
+	status: "idle" as const,
+	requires_action: false,
+	agent_id: e.agent_id,
+	agent_version: e.agent_version,
+	environment_id: e.environment_id,
+	...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
+	...(e.overrides === undefined ? {} : { overrides: e.overrides }),
+	title: e.title,
+	...sessionModelSpendLimitOf(e),
+	resources: withAgentSkillMounts(id, e.resources, e.agent_skills),
+	turn: 0,
+	usage: noModelUsage,
+	turn_usage: noModelUsage,
+	mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
+	machine_credentials: decodeMachineCredentials(e.machine_credentials),
+	vault_ids: e.vault_ids,
+	metadata: e.metadata,
+	preview: emptySessionPreview,
+	created_at: at,
+	updated_at: at,
+	archived_at: null,
+})
 
 export class SessionView extends Domain.View("SessionView", {
 	version: 23,
@@ -142,34 +175,7 @@ export class SessionView extends Domain.View("SessionView", {
 	],
 	evolve: {
 		"session.created": (state, e, ctx) =>
-			state !== null
-				? state
-				: {
-						id: ctx.key.id,
-						type: "session" as const,
-						workspace_id: e.workspace_id,
-						status: "idle" as const,
-						requires_action: false,
-						agent_id: e.agent_id,
-						agent_version: e.agent_version,
-						environment_id: e.environment_id,
-						...(e.automation_run === undefined ? {} : { automation_run: e.automation_run }),
-						...(e.overrides === undefined ? {} : { overrides: e.overrides }),
-						title: e.title,
-						...sessionModelSpendLimitOf(e),
-						resources: withAgentSkillMounts(ctx.key.id, e.resources, e.agent_skills),
-						turn: 0,
-						usage: noModelUsage,
-						turn_usage: noModelUsage,
-						mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
-						machine_credentials: decodeMachineCredentials(e.machine_credentials),
-						vault_ids: e.vault_ids,
-						metadata: e.metadata,
-						preview: emptySessionPreview,
-						created_at: ctx.at,
-						updated_at: ctx.at,
-						archived_at: null,
-					},
+			state !== null ? state : createdSessionSnapshot(ctx.key.id, e, ctx.at),
 		"session.model_spend_limit_changed": (state, { limit_micro_usd }, ctx) => {
 			if (state === null) {
 				return null

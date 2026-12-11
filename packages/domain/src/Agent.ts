@@ -25,6 +25,7 @@ export { AgentVersionId } from "./Agent/AgentVersion.id.ts"
 export {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
+	agentVersionSnapshotFromState,
 } from "./Agent/AgentVersionByNumberView.view.ts"
 export type { AgentVersionSnapshot } from "./Agent/AgentVersionByNumberView.view.ts"
 export { AgentView } from "./Agent/AgentView.view.ts"

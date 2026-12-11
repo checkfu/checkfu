@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import {
 	AgentDescription,
@@ -11,6 +12,7 @@ import {
 } from "./AgentTypes.ts"
 import { AgentTools, McpServers, decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
 import { Agent } from "./Agent.aggregate.ts"
+import type { AgentState } from "./Agent.aggregate.ts"
 import { AgentSkills, decodeAgentSkills } from "./AgentSkills.ts"
 import { AgentSubagents, decodeAgentSubagents } from "./AgentSubagents.ts"
 import { AgentId } from "./Agent.id.ts"
@@ -43,6 +45,35 @@ export const AgentVersionSnapshot = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 })
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
+
+export const agentVersionSnapshotFromState = (
+	id: AgentId,
+	state: AgentState,
+): AgentVersionSnapshot | null =>
+	state.status === "" || state.version === 0 || state.created_at === 0
+		? null
+		: {
+				id: AgentVersionId.make(state.current_version_id),
+				agent_id: id,
+				type: "agent" as const,
+				version: state.version,
+				name: state.name,
+				harness: state.harness,
+				...(state.replies_only === undefined ? {} : { replies_only: state.replies_only }),
+				model: {
+					id: state.model_id,
+					provider_credential_id: state.provider_credential_id,
+					effort: state.model_effort,
+				},
+				system: state.has_system ? state.system : null,
+				description: state.has_description ? state.description : null,
+				mcp_servers: decodeMcpServers(state.mcp_servers),
+				tools: decodeAgentTools(state.tools),
+				skills: decodeAgentSkills(state.skills),
+				subagents: decodeAgentSubagents(state.subagents),
+				metadata: state.metadata,
+				created_at: DateTime.makeUnsafe(state.updated_at),
+			}
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
 	version: 20,
