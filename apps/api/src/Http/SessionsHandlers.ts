@@ -94,7 +94,10 @@ import {
 	agentVersionSnapshotFromState,
 } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import { EnvironmentId } from "@checkfu/domain/Environment"
+import { CreateEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
+import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import { mintSessionToken } from "../Session/SessionToken.ts"
+import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import { makeCloseAndArchiveSessionAutomations } from "@checkfu/domain/Automation"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
@@ -118,6 +121,7 @@ import {
 } from "./MessageImages.ts"
 import type { ImageInputSource } from "./MessageImages.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -686,9 +690,16 @@ const askedResource = (resource: CreateSessionResource) => {
 	}
 }
 
+export const SessionTokenSigningSecret = Context.Reference<string>(
+	"@checkfu/api/SessionTokenSigningSecret",
+	{ defaultValue: () => "checkfu-session-token-signing-secret" },
+)
+
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const agents = yield* Agent
+		const environments = yield* Environment
+		const sessionTokenSecret = yield* SessionTokenSigningSecret
 		const agentVersionsByNumber = yield* AgentVersionByNumberView
 		const customProviders = yield* configuredApiCustomProviders
 		const hasCustomHarness = yield* customHarnessEnabled
@@ -1126,6 +1137,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { session, resource }
 			})
 
+		const ensureDefaultEnvironment = (workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const identity = yield* createIdentity(digest, random, {
+					resource: "environment",
+					key: "checkfu:default-environment",
+					scope: workspaceCreationScope(workspaceId),
+					body: { name: "default" },
+				})
+				const defaultId = EnvironmentId.make(identity.id)
+				const current = yield* environments.get(defaultId)
+				if (current.status === "" || current.status === "deleted") {
+					yield* environments
+						.send(
+							new CreateEnvironment({
+								environment_id: defaultId,
+								workspace_id: workspaceId,
+								name: "default",
+								description: "Auto-provisioned default environment",
+								config: materializeEnvironmentConfig(undefined),
+								metadata: encodeResourceMetadata(environmentMetadata(undefined)),
+							}),
+						)
+						.pipe(Effect.catchTag("EnvironmentAlreadyExists", () => Effect.void))
+				}
+				return defaultId
+			})
+
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
@@ -1137,12 +1175,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (Option.isNone(decodedAgentId)) {
 						return yield* reject(404, `Agent ${rawAgentId} not found.`)
 					}
-					const decodedEnvironmentId = Schema.decodeOption(EnvironmentId)(payload.environment_id)
-					if (Option.isNone(decodedEnvironmentId)) {
-						return yield* reject(404, `Environment ${payload.environment_id} not found.`)
-					}
 					const agentId = decodedAgentId.value
-					const environmentId = decodedEnvironmentId.value
+					const environmentId =
+						payload.environment_id === undefined
+							? yield* ensureDefaultEnvironment(workspaceId)
+							: yield* Option.match(Schema.decodeOption(EnvironmentId)(payload.environment_id), {
+									onNone: () => reject(404, `Environment ${payload.environment_id} not found.`),
+									onSome: Effect.succeed,
+								})
 					const missing = {
 						AgentNotFound: () => reject(404, `Agent ${agentId} not found.`),
 						AgentVersionNotFound: ({ version }: { readonly version: number }) =>
@@ -2428,6 +2468,172 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						data,
 						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
 					)
+				}).pipe(handled),
+			)
+			.handle("createToken", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* existing(params.session_id)
+					const nowMs = yield* Clock.currentTimeMillis
+					const iat = Math.floor(nowMs / 1000)
+					const ttl = payload.ttl_seconds ?? 3600
+					const exp = iat + ttl
+					const scopes: ReadonlyArray<SessionTokenScope> =
+						payload.scopes !== undefined && payload.scopes.length > 0
+							? payload.scopes
+							: ["events:read", "events:write", "actions:respond"]
+					const token = yield* Effect.promise(() =>
+						mintSessionToken(
+							{
+								tenantId: workspaceId,
+								sessionId: params.session_id,
+								scopes,
+								iat,
+								exp,
+							},
+							sessionTokenSecret,
+						),
+					)
+					return {
+						type: "session_token" as const,
+						token,
+						session_id: params.session_id,
+						scopes: [...scopes],
+						expires_at: DateTime.makeUnsafe(exp * 1000),
+					}
+				}).pipe(handled),
+			)
+			.handle("createRun", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const idempotencyKey = headers["idempotency-key"]
+					const beforePage = yield* sessionViews.list(Session.ref(params.session_id), {
+						take: 1,
+						order: "desc",
+					})
+					const baselineSeq = beforePage.entries[0]?.envelope.seq ?? 0
+					const sendContent = yield* messageContent(
+						[{ type: "text", text: payload.prompt }],
+						false,
+					).pipe(
+						Effect.catch(() =>
+							reject(400, `prompt must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`),
+						),
+					)
+					const commandId =
+						idempotencyKey === undefined
+							? yield* randomId(random, "run")
+							: yield* idempotentCommandId(digest, "run", [params.session_id, idempotencyKey])
+					yield* sessions.send(
+						new SendUserMessage({
+							session_id: params.session_id,
+							content: sendContent,
+						}),
+						{ commandId },
+					)
+					const eventId = submittedSessionEventId(params.session_id, commandId)
+					if (payload.wait !== true) {
+						return {
+							type: "session_run" as const,
+							session_id: params.session_id,
+							status: "running" as const,
+							text: null,
+							stop_reason: null,
+							event_id: eventId,
+						}
+					}
+					const deadlineMs = (yield* Clock.currentTimeMillis) + (payload.timeout_ms ?? 30_000)
+					let assistantText: string | null = null
+					let stopReason: string | null = null
+					let settledStatus: "running" | "idle" | "paused" | "terminated" = "running"
+					while ((yield* Clock.currentTimeMillis) < deadlineMs) {
+						const page = yield* sessionViews.list(Session.ref(params.session_id), {
+							after: baselineSeq,
+							take: 200,
+							order: "asc",
+						})
+						for (const entry of page.entries) {
+							if (entry.event._tag === "agent.message") {
+								assistantText = entry.event.content.map((block) => block.text).join("")
+							} else if (entry.event._tag === "session.status_idle") {
+								stopReason = entry.event.stop_reason.type
+								settledStatus = stopReason === "requires_action" ? "paused" : "idle"
+							} else if (entry.event._tag === "session.status_terminated") {
+								settledStatus = "terminated"
+							}
+						}
+						if (settledStatus !== "running") {
+							break
+						}
+						yield* Effect.sleep("50 millis")
+					}
+					return {
+						type: "session_run" as const,
+						session_id: params.session_id,
+						status: settledStatus,
+						text: assistantText,
+						stop_reason: stopReason,
+						event_id: eventId,
+					}
+				}).pipe(handled),
+			)
+			.handle("fork", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const source = yield* existing(params.session_id)
+					const idempotencyKey = headers["idempotency-key"]
+					const agentId = AgentId.make(source.agent_id)
+					const environmentId = EnvironmentId.make(source.environment_id)
+					const title = payload.title === undefined ? source.title : payload.title
+					const baseMetadata = resourceMetadataFields(source.metadata).metadata
+					const forkedMetadata = encodeResourceMetadata({
+						...baseMetadata,
+						forked_from_session_id: source.id,
+						...(payload.at_seq === undefined ? {} : { forked_at_seq: String(payload.at_seq) }),
+					})
+					const identity = yield* createIdentity(digest, random, {
+						resource: "session",
+						key: idempotencyKey,
+						scope: workspaceCreationScope(workspaceId),
+						body: {
+							fork_source: source.id,
+							at_seq: payload.at_seq ?? null,
+							title,
+						},
+					})
+					const newId = SessionId.make(identity.id)
+					const receipt = yield* admitSession.send(
+						new AdmitSession({
+							session_id: newId,
+							workspace_id: workspaceId,
+							agent_id: agentId,
+							agent_version: source.agent_version,
+							environment_id: environmentId,
+							title,
+							...(source.overrides === null ? {} : { overrides: source.overrides }),
+							vault_ids: source.vault_ids,
+							mcp_server_credentials: JSON.stringify(source.mcp_server_credentials),
+							...(source.machine_credentials.length === 0
+								? {}
+								: { machine_credentials: JSON.stringify(source.machine_credentials) }),
+							resources: source.resources,
+							metadata: forkedMetadata,
+							...(typeof source.model_spend_limit_micro_usd === "number"
+								? { model_spend_limit_micro_usd: source.model_spend_limit_micro_usd }
+								: {}),
+						}),
+						identity.options,
+					)
+					const commit = commitForStream(receipt.commits, `Session/${newId}`)
+					const agent = yield* resolvePinnedAgent(agentId, source.agent_version)
+					const projected = yield* sessionViews.get(
+						Session.ref(newId),
+						commit === undefined ? {} : { atLeast: commit },
+					)
+					if (Option.isSome(projected) && projected.value !== null) {
+						return serializeSession(projected.value, agent)
+					}
+					return serializeSession(yield* existing(newId), agent)
 				}).pipe(handled),
 			)
 			.handleRaw("streamEvents", ({ params, query, request }) =>

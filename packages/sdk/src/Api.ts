@@ -1261,7 +1261,12 @@ export const CreateSessionBody = Schema.Struct({
 				description: `User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of text block arrays can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes. Images in all initial messages together count against the ${MAX_IMAGE_INPUT_BYTES}-byte limit of one message.`,
 			}),
 	),
-	environment_id: ResourceId.annotate({ description: "Environment ID for the session" }),
+	environment_id: Schema.optionalKey(
+		ResourceId.annotate({
+			description:
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+		}),
+	),
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle).annotate({ description: "Optional session title" }),
 	),
@@ -1294,6 +1299,84 @@ export const CreateSessionBody = Schema.Struct({
 	),
 })
 export type CreateSessionBody = typeof CreateSessionBody.Type
+
+export const SessionTokenScope = Schema.Literals(["events:read", "events:write", "actions:respond"])
+export type SessionTokenScope = typeof SessionTokenScope.Type
+
+export const CreateSessionTokenBody = Schema.Struct({
+	scopes: Schema.optionalKey(
+		Schema.Array(SessionTokenScope).annotate({
+			description:
+				"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes.",
+		}),
+	),
+	ttl_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(60),
+			Schema.isLessThanOrEqualTo(86_400),
+		).annotate({
+			description: "Token lifetime in seconds (60 to 86400, default 3600).",
+		}),
+	),
+})
+export type CreateSessionTokenBody = typeof CreateSessionTokenBody.Type
+
+export const SessionTokenResource = Schema.Struct({
+	type: Schema.Literal("session_token"),
+	token: Schema.String.annotate({
+		description: "Browser-safe HMAC-SHA256 bearer token prefixed with ses_tok_.",
+	}),
+	session_id: SessionId,
+	scopes: Schema.Array(SessionTokenScope),
+	expires_at: Schema.DateTimeUtcFromString,
+})
+export type SessionTokenResource = typeof SessionTokenResource.Type
+
+export const CreateSessionRunBody = Schema.Struct({
+	prompt: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+	).annotate({
+		description: "User prompt to submit to the session.",
+	}),
+	wait: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"When true, waits synchronously for the turn to settle (up to timeout_ms) and returns the assistant response.",
+		}),
+	),
+	timeout_ms: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(100),
+			Schema.isLessThanOrEqualTo(120_000),
+		).annotate({
+			description: "Maximum wait time in milliseconds when wait is true (default 30000).",
+		}),
+	),
+})
+export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
+
+export const SessionRunResource = Schema.Struct({
+	type: Schema.Literal("session_run"),
+	session_id: SessionId,
+	status: Schema.Literals(["running", "idle", "paused", "terminated"]),
+	text: Schema.NullOr(Schema.String),
+	stop_reason: Schema.NullOr(Schema.String),
+	event_id: Schema.String,
+})
+export type SessionRunResource = typeof SessionRunResource.Type
+
+export const ForkSessionBody = Schema.Struct({
+	at_seq: Schema.optionalKey(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+			description: "Optional event sequence number at which to branch the forked session.",
+		}),
+	),
+	title: Schema.optionalKey(
+		Schema.NullOr(SessionTitle).annotate({ description: "Optional title for the forked session." }),
+	),
+})
+export type ForkSessionBody = typeof ForkSessionBody.Type
 
 export const UpdateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
@@ -4745,6 +4828,68 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "selectRuntime",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "selectRuntime" },
 				"x-checkfu-mcp": { name: "sessions_selectRuntime" },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createToken", "/v1/sessions/:session_id/token", {
+			params: sessionParams,
+			payload: CreateSessionTokenBody,
+			success: SessionTokenResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Mint a scoped session token")
+			.annotate(
+				OpenApi.Description,
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "createToken",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createToken" },
+				"x-checkfu-mcp": { name: "sessions_createToken", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createRun", "/v1/sessions/:session_id/runs", {
+			params: sessionParams,
+			headers: IdempotencyHeaders,
+			payload: CreateSessionRunBody,
+			success: SessionRunResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a prompt on a session")
+			.annotate(
+				OpenApi.Description,
+				"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "createRun",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createRun" },
+				"x-checkfu-mcp": { name: "sessions_createRun", destructive: false },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("fork", "/v1/sessions/:session_id/fork", {
+			params: sessionParams,
+			headers: IdempotencyHeaders,
+			payload: ForkSessionBody,
+			success: SessionResource.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Fork a session")
+			.annotate(
+				OpenApi.Description,
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "fork",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "fork" },
+				"x-checkfu-mcp": { name: "sessions_forkSession", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
 	)

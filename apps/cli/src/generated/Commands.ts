@@ -7724,7 +7724,9 @@ const sessionsCreateCommand = CommandMake(
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Environment ID for the session"),
+			FlagWithDescription(
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(FlagWithDescription("Optional session title"), FlagOptional),
@@ -7778,6 +7780,150 @@ const sessionsCreateCommand = CommandMake(
 	]),
 )
 
+const sessionsCreateRunCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions create-run",
+	apiGroup: "sessions",
+	apiEndpoint: "createRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "wait",
+			flagName: "wait",
+			wireName: "wait",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "timeoutMs",
+			flagName: "timeout-ms",
+			wireName: "timeout_ms",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsCreateRunCommand = CommandMake(
+	"create-run",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription("User prompt to submit to the session."),
+			FlagOptional,
+		),
+		wait: FlagBoolean("wait").pipe(
+			FlagWithDescription(
+				"When true, waits synchronously for the turn to settle (up to timeout_ms) and returns the assistant response.",
+			),
+			FlagOptional,
+		),
+		timeoutMs: FlagInt("timeout-ms").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum wait time in milliseconds when wait is true (default 30000)."),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsCreateRunCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsCreateTokenCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions create-token",
+	apiGroup: "sessions",
+	apiEndpoint: "createToken",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "scopes",
+			flagName: "scopes",
+			wireName: "scopes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "ttlSeconds",
+			flagName: "ttl-seconds",
+			wireName: "ttl_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsCreateTokenCommand = CommandMake(
+	"create-token",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		scopes: FlagString("scopes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		ttlSeconds: FlagInt("ttl-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Token lifetime in seconds (60 to 86400, default 3600)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsDeleteCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions delete",
 	apiGroup: "sessions",
@@ -7807,6 +7953,76 @@ const sessionsDeleteCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+	),
+)
+
+const sessionsForkCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions fork",
+	apiGroup: "sessions",
+	apiEndpoint: "fork",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "atSeq",
+			flagName: "at-seq",
+			wireName: "at_seq",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "title",
+			flagName: "title",
+			wireName: "title",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsForkCommand = CommandMake(
+	"fork",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		atSeq: FlagInt("at-seq").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagOptional,
+		),
+		title: FlagString("title").pipe(
+			FlagWithDescription("Optional title for the forked session."),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -10995,7 +11211,10 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsArchiveCommand,
 				sessionsCreateCommand,
+				sessionsCreateRunCommand,
+				sessionsCreateTokenCommand,
 				sessionsDeleteCommand,
+				sessionsForkCommand,
 				sessionsListCommand,
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,

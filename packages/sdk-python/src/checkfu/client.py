@@ -382,13 +382,19 @@ class Checkfu:
     def provider_credentials_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("providerCredentials.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
-    # sessions operations (19)
+    # sessions operations (22)
     def sessions_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.archive", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_create_run(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.createRun", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_create_token(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.createToken", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.delete", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_fork(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.fork", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:

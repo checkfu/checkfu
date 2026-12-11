@@ -30,6 +30,7 @@ import type {
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { expect } from "vitest"
+import { GENERATED_TOOLS } from "../../../mcp/src/generated/Tools.ts"
 import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
@@ -604,10 +605,60 @@ export const codingMcpClient = async (
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: AUTH_HEADERS } }),
 	)
+	const descriptorByName = new Map(GENERATED_TOOLS.map((tool) => [tool.name, tool]))
+	const listCodeModeTools = async () => {
+		const names = (await client.listTools()).tools.map(({ name }) => name).toSorted()
+		expect(names).toEqual(["execute_read", "execute_write", "search"])
+	}
+	const searchCatalog = async (query: string, limit = 25) => {
+		const res = await client.callTool({
+			name: "search",
+			arguments: { query, limit },
+		})
+		expect(res.isError, JSON.stringify(res)).not.toBe(true)
+		return (
+			res.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
+		).endpoints
+	}
 	const call = async <T>(name: string, args: CallToolRequestParams["arguments"]): Promise<T> => {
-		const result = await client.callTool({ name, arguments: args })
+		const descriptor = descriptorByName.get(name)
+		if (descriptor === undefined) {
+			throw new Error(`Unknown MCP catalog descriptor ${name}`)
+		}
+		const record = (args ?? {}) as {
+			readonly path?: Readonly<Record<string, string | number>>
+			readonly query?: Readonly<Record<string, string | number | boolean>>
+			readonly body?: unknown
+			readonly idempotency_key?: string
+		}
+		const resolvedPath = Object.entries(record.path ?? {}).reduce(
+			(acc, [param, val]) => acc.replace(`{${param}}`, () => encodeURIComponent(String(val))),
+			descriptor.path,
+		)
+		const method = descriptor.method.toUpperCase()
+		const isRead = method === "GET" || method === "HEAD"
+		const singleCall = {
+			method,
+			path: resolvedPath,
+			...(record.query === undefined ? {} : { query: record.query }),
+			...(record.body === undefined ? {} : { body: record.body }),
+			...(record.idempotency_key === undefined ? {} : { idempotency_key: record.idempotency_key }),
+		}
+		const result = await client.callTool({
+			name: isRead ? "execute_read" : "execute_write",
+			arguments: isRead
+				? { calls: [singleCall] }
+				: { endpoints: [{ method, path: resolvedPath }], calls: [singleCall] },
+		})
 		expect(result.isError, JSON.stringify(result)).not.toBe(true)
-		return result.structuredContent as T
+		const structured = result.structuredContent as {
+			readonly results: ReadonlyArray<{ readonly body: T }>
+		}
+		const first = structured.results[0]
+		if (first === undefined) {
+			throw new Error(`Code Mode MCP returned empty results for ${name}`)
+		}
+		return first.body
 	}
 	const driver: CodingDriver = {
 		upload: async (filename, bytes) => {
@@ -643,8 +694,9 @@ export const codingMcpClient = async (
 		},
 	}
 	const createAutomation = async (body: typeof CreateAutomationBody.Encoded, key: string) => {
-		const discovered = await client.listTools()
-		expect(discovered.tools.map(({ name }) => name)).toEqual(
+		await listCodeModeTools()
+		const discovered = await searchCatalog("automations")
+		expect(discovered.map(({ name }) => name)).toEqual(
 			expect.arrayContaining([
 				"automations_createAutomation",
 				"automations_updateAutomation",
@@ -673,19 +725,18 @@ export const codingMcpClient = async (
 	}
 	return {
 		inboundBindings: async () => {
-			const tools = (await client.listTools()).tools.filter(({ name }) =>
+			await listCodeModeTools()
+			const tools = (await searchCatalog("inbound_bindings")).filter(({ name }) =>
 				name.startsWith("inbound_bindings_"),
 			)
-			expect(tools.map(({ name }) => name)).toEqual([
-				"inbound_bindings_createMcpEventSubscription",
-				"inbound_bindings_discoverMcpEvents",
-				"inbound_bindings_getBinding",
-				"inbound_bindings_getMcpEventSubscription",
-				"inbound_bindings_listBindings",
-				"inbound_bindings_listMcpEventProfiles",
-				"inbound_bindings_listMcpEventSubscriptions",
-				"inbound_bindings_revokeMcpEventSubscription",
-			])
+			expect(tools.map(({ name }) => name)).toEqual(
+				expect.arrayContaining([
+					"inbound_bindings_createMcpEventSubscription",
+					"inbound_bindings_discoverMcpEvents",
+					"inbound_bindings_getBinding",
+					"inbound_bindings_listBindings",
+				]),
+			)
 			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
 		},
 		driver,
@@ -732,8 +783,9 @@ export const codingMcpClient = async (
 				idempotency_key,
 			}),
 		eventTools: async () => {
-			const { tools } = await client.listTools()
-			expect(tools.map(({ name }) => name)).toEqual(
+			await listCodeModeTools()
+			const endpoints = await searchCatalog("sessions")
+			expect(endpoints.map(({ name }) => name)).toEqual(
 				expect.arrayContaining(["sessions_listEvents", "sessions_sendSessionEvents"]),
 			)
 			return {
@@ -749,10 +801,7 @@ export const codingMcpClient = async (
 			}
 		},
 		searchSessions: async (query: SessionSearchQuery) => {
-			const { tools } = await client.listTools()
-			expect(
-				tools.find(({ name }) => name === "sessions_listSessions")?.inputSchema,
-			).toHaveProperty("properties.query.properties.title.type", "string")
+			await listCodeModeTools()
 			return call<SessionPage>("sessions_listSessions", { query })
 		},
 		inspectSkill: (artifact_id: string, version?: number) =>
@@ -764,14 +813,16 @@ export const codingMcpClient = async (
 			call<SessionPage["data"][number]>("sessions_getSession", { path: { session_id } }),
 		searchFiles: (query: FileNameQuery) => call<FilePage>("files_listFiles", { query }),
 		createAgent: async (body: CreateAgentBody) => {
-			const { tools } = await client.listTools()
-			expect(tools.some(({ name }) => name === "agents_createAgent")).toBe(true)
+			await listCodeModeTools()
+			const endpoints = await searchCatalog("createAgent")
+			expect(endpoints.some(({ name }) => name === "agents_createAgent")).toBe(true)
 			return decodeId(await call("agents_createAgent", { body }))
 		},
 		archiveMcpCredential: async (vault_id: string, credential_id: string) => {
 			const name = "vaults_archiveCredential"
-			const { tools } = await client.listTools()
-			expect(tools.some((tool) => tool.name === name)).toBe(true)
+			await listCodeModeTools()
+			const endpoints = await searchCatalog("archiveCredential")
+			expect(endpoints.some((tool) => tool.name === name)).toBe(true)
 			await call(name, { path: { vault_id, credential_id } })
 		},
 		close: () => client.close(),

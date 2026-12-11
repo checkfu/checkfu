@@ -57,7 +57,7 @@ describe("Alchemy stack and worker entry", () => {
 				expect(API_WORKER_PROPS.compatibility.flags).toEqual(["global_fetch_strictly_public"])
 				expect(API_WORKER_PROPS.codeUpdateStrategy).toEqual({
 					mode: "deferred",
-					maxDelay: "12 minutes",
+					maxDelay: "24 hours",
 				})
 				expect(API_WORKER_PROPS.observability).toEqual({
 					enabled: true,
@@ -70,7 +70,7 @@ describe("Alchemy stack and worker entry", () => {
 				])
 				expect(SESSION_HOST_WORKER_PROPS.codeUpdateStrategy).toEqual({
 					mode: "deferred",
-					maxDelay: "12 minutes",
+					maxDelay: "24 hours",
 				})
 				expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
 				expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
