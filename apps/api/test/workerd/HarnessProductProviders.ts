@@ -3,6 +3,7 @@ import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { productPrompt } from "./HarnessProductJourney.ts"
 import {
+	latestAnthropicPrompt,
 	productCustomAnswer,
 	productModelAnswer,
 	productOpenAIAnswer,
@@ -46,7 +47,7 @@ export const startProductProviders = async (
 					? productVendorAnswer(request)
 					: { text: request === undefined ? "Checkfu vendor harness fixture." : unknown(request) }
 			}
-			const prompt = productPrompt((text) => body.includes(text))
+			const prompt = latestAnthropicPrompt(body) ?? productPrompt((text) => body.includes(text))
 			return prompt === undefined
 				? { text: unknown(body) }
 				: productModelAnswer(body, model === "claude-sonnet-4-6", prompt)

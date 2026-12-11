@@ -8,6 +8,7 @@ import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIRespon
 import { harnessTable, promptOf, replyOf } from "./ToolContract.ts"
 import {
 	artifactText,
+	journeyIdPrefix,
 	productJourneyInstructions,
 	productJourneyMountDescriptions,
 	productJourneyPrompt,
@@ -371,6 +372,33 @@ const missingHandoffContext = (
 	return missingMount === undefined
 		? undefined
 		: `The provider request was missing this mount description: ${missingMount}`
+}
+
+export const latestAnthropicPrompt = (body: string): string | undefined => {
+	let messages: ReadonlyArray<{
+		readonly role: string
+		readonly content: string | ReadonlyArray<unknown>
+	}>
+	try {
+		messages = decodeProductResults(body).messages
+	} catch {
+		return undefined
+	}
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		const message = messages[index]
+		if (message === undefined || message.role !== "user") {
+			continue
+		}
+		const text = modelResultText(message.content)
+		if (text === "") {
+			continue
+		}
+		const matched = productPrompt((prompt) => text.includes(prompt))
+		if (matched !== undefined) {
+			return matched
+		}
+	}
+	return undefined
 }
 
 export const productModelAnswer = (
@@ -855,7 +883,13 @@ const codexOutputsByCallId = ({ body }: RecordedOpenAIRequest): ReadonlyMap<stri
 export const productOpenAIAnswer = (
 	request: RecordedOpenAIRequest,
 ): FakeOpenAIAction | undefined => {
-	const prompt = productPrompt((text) => request.userTexts.includes(text))
+	let prompt: string | undefined
+	for (let index = request.userTexts.length - 1; index >= 0 && prompt === undefined; index -= 1) {
+		const userText = request.userTexts[index]
+		if (userText !== undefined) {
+			prompt = productPrompt((text) => userText === text)
+		}
+	}
 	if (prompt === undefined) {
 		return undefined
 	}
@@ -890,10 +924,11 @@ export const productOpenAIAnswer = (
 		adaptDeclaredToolCall(tools, name, {}, codex, codex) !== undefined
 	const byCallId = codex ? codexOutputsByCallId(request) : undefined
 	const { steps } = productJourneySteps(offers, prompt)
+	const idPrefix = journeyIdPrefix(prompt)
 	let maxCompletedCodexStep = -1
 	if (byCallId !== undefined) {
 		for (let i = 0; i < steps.length; i += 1) {
-			if (byCallId.has(`call_toolu_handoff_${i}`)) {
+			if (byCallId.has(`call_${idPrefix}${i}`)) {
 				maxCompletedCodexStep = i
 			}
 		}
