@@ -16,6 +16,8 @@ import {
 	SealEndedVaultLive,
 	VaultListingLive,
 } from "@checkfu/domain/Vault"
+import { ArmMcpEventSubscriptionLive } from "@checkfu/domain/Automation/ArmMcpEventSubscription.policy"
+import { RunMcpEventSubscriptionLive } from "@checkfu/domain/Automation/RunMcpEventSubscription.policy"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type { WebhookEvents } from "@checkfu/domain/Webhook"
@@ -137,7 +139,7 @@ export const makeVaultsTestLayer = (
 				? VaultsHandlersLive
 				: RedeliveredPoliciesLive(options.policies.redeliver)
 	const model = Vaults.layer(
-		handlers.pipe(
+		Layer.mergeAll(handlers, ArmMcpEventSubscriptionLive, RunMcpEventSubscriptionLive).pipe(
 			Layer.provide(ListingStore.memory),
 			Layer.provide(options.webhookEvents ?? WebhookEventsNoop),
 		),

@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { McpEventRegistration } from "./McpEventRegistration.external.ts"
 import {
 	ClaimMcpEventCleanup,
@@ -28,7 +29,7 @@ export class RunMcpEventSubscription extends Domain.Policy("RunMcpEventSubscript
 export const RunMcpEventSubscriptionLive = RunMcpEventSubscription.toLayer(
 	Effect.gen(function* () {
 		const subscriptions = yield* McpEventSubscription
-		const remote = yield* McpEventRegistration
+		const remote = yield* Effect.serviceOption(McpEventRegistration)
 		return Effect.fn(function* ({ source, event }) {
 			const subscription_id = source.id
 			const binding = yield* subscriptions.get(subscription_id)
@@ -56,11 +57,15 @@ export const RunMcpEventSubscriptionLive = RunMcpEventSubscription.toLayer(
 				if (current.status !== "requesting" || current.attempt !== claimed.attempt) {
 					return
 				}
-				const { lease } = yield* remote.lease({
-					subscription_id,
-					configuration,
-					attempt: claimed.attempt,
-					expected_remote_id: current.lease?.remote_id ?? null,
+				const { lease } = yield* Option.match(remote, {
+					onNone: () => Effect.succeed({ lease: null }),
+					onSome: (registration) =>
+						registration.lease({
+							subscription_id,
+							configuration,
+							attempt: claimed.attempt,
+							expected_remote_id: current.lease?.remote_id ?? null,
+						}),
 				})
 				yield* subscriptions.send(
 					new SettleMcpEventLease({
@@ -82,7 +87,11 @@ export const RunMcpEventSubscriptionLive = RunMcpEventSubscription.toLayer(
 			if (receipt.events.length === 0) {
 				return
 			}
-			const { removed } = yield* remote.remove({ subscription_id, configuration, remote_id })
+			const { removed } = yield* Option.match(remote, {
+				onNone: () => Effect.succeed({ removed: false }),
+				onSome: (registration) =>
+					registration.remove({ subscription_id, configuration, remote_id }),
+			})
 			yield* subscriptions.send(new SettleMcpEventCleanup({ subscription_id, remote_id, removed }))
 		})
 	}),

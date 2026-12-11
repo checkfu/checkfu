@@ -136,6 +136,11 @@ export type FileListParams = RelaxOptionalProps<EndpointQuery<"files", "list">>
 export type InboundBindingConfirmParams = RequestBody<"inbound_bindings", "confirm">
 /** Parameters for `inboundBindings.create`. */
 export type InboundBindingCreateParams = RequestBody<"inbound_bindings", "create">
+/** Parameters for `inboundBindings.createMcpEventSubscription`. */
+export type InboundBindingCreateMcpEventSubscriptionParams = RequestBody<
+	"inbound_bindings",
+	"create_mcp_event_subscription"
+>
 /** Parameters for `inboundBindings.discoverMcpEvents`. */
 export type InboundBindingDiscoverMcpEventsParams = RequestBody<
 	"inbound_bindings",
@@ -342,6 +347,7 @@ export interface ParamsByOperation {
 	readonly "files.list": FileListParams
 	readonly "inboundBindings.confirm": InboundBindingConfirmParams
 	readonly "inboundBindings.create": InboundBindingCreateParams
+	readonly "inboundBindings.createMcpEventSubscription": InboundBindingCreateMcpEventSubscriptionParams
 	readonly "inboundBindings.discoverMcpEvents": InboundBindingDiscoverMcpEventsParams
 	readonly "inboundBindings.list": InboundBindingListParams
 	readonly "inboundBindings.registerSubscription": InboundBindingRegisterSubscriptionParams

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import { ApiWorker } from "../../src/Api.ts"
 import { apiWorkerImplementation, apiWorkerProps } from "../../src/ApiWorker.ts"
+import { McpEventManagedAddress } from "../../src/Incoming/McpEventIngress.ts"
 import { DiscordNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
 
 const inboundFixtureOrigin = "https://inbound-registration.example.com"
@@ -39,6 +40,10 @@ export default ApiWorker.make(
 		}
 		const implementation = yield* apiWorkerImplementation.pipe(
 			Effect.provideService(DiscordNetwork, network),
+			Effect.provideService(
+				McpEventManagedAddress,
+				(address) => address === "https://mcp.example.com/mcp",
+			),
 		)
 		return ApiWorker.of({
 			...implementation,

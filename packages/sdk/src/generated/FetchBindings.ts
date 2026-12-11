@@ -213,6 +213,12 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["files.retrieve", "GET", "/v1/files/{file_id}", 0],
 	["inboundBindings.confirm", "POST", "/v1/inbound_bindings/{binding_id}/confirm", 24],
 	["inboundBindings.create", "POST", "/v1/inbound_bindings", 24],
+	[
+		"inboundBindings.createMcpEventSubscription",
+		"POST",
+		"/v1/inbound_bindings/mcp_events/subscriptions",
+		26,
+	],
 	["inboundBindings.discoverMcpEvents", "POST", "/v1/inbound_bindings/mcp_events", 24],
 	["inboundBindings.list", "GET", "/v1/inbound_bindings", 0, ["page"]],
 	[
@@ -222,7 +228,19 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		24,
 	],
 	["inboundBindings.retrieve", "GET", "/v1/inbound_bindings/{binding_id}", 0],
+	[
+		"inboundBindings.retrieveMcpEventSubscription",
+		"GET",
+		"/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
+		0,
+	],
 	["inboundBindings.revoke", "DELETE", "/v1/inbound_bindings/{binding_id}", 0],
+	[
+		"inboundBindings.revokeMcpEventSubscription",
+		"DELETE",
+		"/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
+		0,
+	],
 	[
 		"inboundBindings.setSigningSecret",
 		"PUT",

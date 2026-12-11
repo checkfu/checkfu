@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import { makeMcpEventControl } from "./McpEventControl.ts"
+import { McpEventSigning } from "./McpEventSigning.ts"
 
 type ReadSigningSecret = (subscriptionId: string) => Effect.Effect<Redacted.Redacted<string> | null>
 
@@ -65,14 +66,14 @@ export const makeMcpEventRegistration = (
 		}),
 	})
 
-export const mcpEventRegistrationLayer = (readSigningSecret: ReadSigningSecret) =>
-	McpEventRegistration.toLayer(
-		Effect.gen(function* () {
-			const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-			const owned = yield* makeWorkspaceCredentialCheck
-			const control = makeMcpEventControl(host, ({ workspaceId, vaultId, credentialId }) =>
-				owned(workspaceId, { vault_id: vaultId, credential_id: credentialId }),
-			)
-			return makeMcpEventRegistration(control, readSigningSecret)
-		}),
-	)
+export const McpEventRegistrationLive = McpEventRegistration.toLayer(
+	Effect.gen(function* () {
+		const host = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
+		const readSigningSecret = yield* McpEventSigning
+		const owned = yield* makeWorkspaceCredentialCheck
+		const control = makeMcpEventControl(host, ({ workspaceId, vaultId, credentialId }) =>
+			owned(workspaceId, { vault_id: vaultId, credential_id: credentialId }),
+		)
+		return makeMcpEventRegistration(control, readSigningSecret)
+	}),
+)

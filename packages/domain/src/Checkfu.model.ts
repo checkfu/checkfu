@@ -171,6 +171,8 @@ import {
 } from "./Automation/ExecuteAutomationRun.saga.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
+import { FireAuthorizedMcpEventDecision } from "./Automation/FireAuthorizedMcpEvent.decision.ts"
+import { McpEventFiring } from "./Automation/McpEventFiring.aggregate.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
 import { SessionView } from "./Session/SessionView.view.ts"
 import { EnsureTurnStarted, EnsureTurnStartedLive } from "./Session/EnsureTurnStarted.policy.ts"
@@ -193,6 +195,7 @@ const { aggregates, decisions, views, policies, sagas, projections, rewrites, qu
 		SessionUsage,
 		ToolConfirmation,
 		Automation,
+		McpEventFiring,
 		AutomationCapacity,
 		SessionAutomationSlots,
 		AutomationRunControl,
@@ -221,6 +224,7 @@ const { aggregates, decisions, views, policies, sagas, projections, rewrites, qu
 		AdmitMountedSessionDecision,
 		AdmitSessionWithMessagesDecision,
 		AdmitAutomationDecision,
+		FireAuthorizedMcpEventDecision,
 		AdmitSessionAutomationDecision,
 		ConfirmSessionAutomationDecision,
 		OpenAutomationSessionDecision,
