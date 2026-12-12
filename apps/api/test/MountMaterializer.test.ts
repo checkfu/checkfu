@@ -1,8 +1,22 @@
+import { spawnSync } from "node:child_process"
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
-import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import type { ExecResult, Sandbox, SandboxExecOptions } from "../src/Sandbox/Sandboxes.ts"
 import {
 	decodePersistedMountState,
 	encodePersistedMountState,
@@ -17,63 +31,148 @@ const decoder = new TextDecoder()
 const toBytes = (value: string | Uint8Array): Uint8Array =>
 	typeof value === "string" ? encoder.encode(value) : new Uint8Array(value)
 
-interface FakeSandboxControls {
-	findResult?: (root: string) => {
-		readonly exitCode: number
-		readonly stdout: string
-		readonly stderr: string
+const tempDirs: Array<string> = []
+afterEach(() => {
+	for (const dir of tempDirs.splice(0)) {
+		rmSync(dir, { recursive: true, force: true })
 	}
+})
+
+interface FakeSandboxControls {
+	scanResult?: ((root: string) => ExecResult) | undefined
+	beforeRead?: ((path: string) => void) | undefined
+	beforeReadBatch?: ((paths: ReadonlyArray<string>) => void) | undefined
 }
 
 const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
-	const files = new Map<string, Uint8Array>()
+	const rootDir = mkdtempSync(join(tmpdir(), "checkfu-mounts-"))
+	tempDirs.push(rootDir)
+	const toHost = (containerPath: string) => join(rootDir, containerPath.replace(/^\/+/u, ""))
 	const commands: Array<ReadonlyArray<string>> = []
+	const execRecords: Array<{ readonly argv: ReadonlyArray<string>; readonly user?: string }> = []
+	let readFileCalls = 0
+	let maxTransferBytes = 0
+
+	const recordBytes = (size: number) => {
+		if (size > maxTransferBytes) {
+			maxTransferBytes = size
+		}
+	}
 
 	const sandbox: Sandbox = {
 		incarnation: "inc-mounts",
-		exec: (command) => {
+		exec: (command, options?: SandboxExecOptions) => {
 			const argv = typeof command === "string" ? ["sh", "-c", command] : [...command]
 			commands.push(argv)
+			execRecords.push({ argv, ...(options?.user === undefined ? {} : { user: options.user }) })
 			if (argv[0] === "rm" && argv[1] === "-rf") {
-				const target = argv.at(-1) ?? ""
-				for (const path of files.keys()) {
-					if (path === target || path.startsWith(`${target}/`)) {
-						files.delete(path)
-					}
-				}
+				rmSync(toHost(argv.at(-1) ?? ""), { recursive: true, force: true })
+				return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
+			}
+			if (argv[0] === "mkdir" && argv[1] === "-p") {
+				mkdirSync(toHost(argv.at(-1) ?? ""), { recursive: true })
+				return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
 			}
 			if (argv[0] === "find") {
 				const root = argv[2] ?? ""
-				if (controls.findResult !== undefined) {
-					return Effect.succeed(controls.findResult(root))
+				if (controls.scanResult !== undefined) {
+					return Effect.succeed(controls.scanResult(root))
 				}
-				const matched = [...files.keys()].filter((path) => path.startsWith(`${root}/`)).toSorted()
-				const stdout = matched.length === 0 ? "" : `${matched.join("\0")}\0`
-				return Effect.succeed({ exitCode: 0, stdout, stderr: "" })
+				const hostRoot = toHost(root)
+				const ran = spawnSync("find", ["-P", hostRoot, "-mindepth", "1", "-type", "f", "-print0"], {
+					encoding: "utf8",
+				})
+				const stdout = ran.stdout.replaceAll(hostRoot, root)
+				recordBytes(encoder.encode(stdout).byteLength)
+				return Effect.succeed({ exitCode: ran.status ?? 1, stdout, stderr: ran.stderr })
+			}
+			if (argv[0] === "/usr/bin/python3" && argv[1] === "-I" && argv[2] === "-c") {
+				const mode = argv[4] ?? ""
+				const root = argv[5] ?? ""
+				if (mode === "scan" && controls.scanResult !== undefined) {
+					return Effect.succeed(controls.scanResult(root))
+				}
+				if (mode === "read" && controls.beforeReadBatch !== undefined) {
+					const rawStdin =
+						typeof options?.stdin === "string"
+							? options.stdin
+							: options?.stdin === undefined
+								? "[]"
+								: decoder.decode(options.stdin)
+					controls.beforeReadBatch(JSON.parse(rawStdin) as ReadonlyArray<string>)
+				}
+				const mapped = [...argv.slice(0, 5), toHost(root), ...argv.slice(6)]
+				const bin = mapped[0] ?? "/usr/bin/python3"
+				const ran = spawnSync(bin, mapped.slice(1), {
+					encoding: "utf8",
+					...(options?.stdin === undefined ? {} : { input: options.stdin }),
+				})
+				recordBytes(encoder.encode(ran.stdout).byteLength)
+				return Effect.succeed({ exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr })
 			}
 			return Effect.succeed({ exitCode: 0, stdout: "", stderr: "" })
 		},
 		readFile: (path) => {
-			const data = files.get(path)
-			if (data === undefined) {
+			readFileCalls += 1
+			controls.beforeRead?.(path)
+			const host = toHost(path)
+			if (!existsSync(host)) {
 				return Effect.fail(new SandboxError({ message: `ENOENT: ${path}` }))
 			}
+			const data = new Uint8Array(readFileSync(host))
+			recordBytes(data.byteLength)
 			return Effect.succeed(data)
 		},
 		readTextFile: (path) => {
-			const data = files.get(path)
-			if (data === undefined) {
+			readFileCalls += 1
+			const host = toHost(path)
+			if (!existsSync(host)) {
 				return Effect.fail(new SandboxError({ message: `ENOENT: ${path}` }))
 			}
-			return Effect.succeed(decoder.decode(data))
+			return Effect.succeed(readFileSync(host, "utf8"))
 		},
 		writeFile: (path, content) => {
-			files.set(path, toBytes(content))
+			const host = toHost(path)
+			mkdirSync(dirname(host), { recursive: true })
+			writeFileSync(host, toBytes(content))
 			return Effect.void
 		},
 	}
 
-	return { sandbox, files, commands }
+	const files = {
+		has: (path: string) => existsSync(toHost(path)),
+		set: (path: string, content: Uint8Array) => {
+			const host = toHost(path)
+			mkdirSync(dirname(host), { recursive: true })
+			writeFileSync(host, content)
+		},
+		delete: (path: string) => {
+			rmSync(toHost(path), { force: true })
+		},
+		symlink: (target: string, linkPath: string) => {
+			const host = toHost(linkPath)
+			mkdirSync(dirname(host), { recursive: true })
+			if (existsSync(host)) {
+				unlinkSync(host)
+			}
+			symlinkSync(target, host)
+		},
+	}
+
+	return {
+		sandbox,
+		files,
+		commands,
+		execRecords,
+		rootDir,
+		toHost,
+		stats: () => ({ readFileCalls, maxTransferBytes }),
+		resetStats: () => {
+			readFileCalls = 0
+			maxTransferBytes = 0
+			execRecords.length = 0
+		},
+	}
 }
 
 describe("Sandbox mount materialization and memory write-back", () => {
@@ -232,7 +331,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 
 	it("refuses to delete memory files when find exits nonzero or output is truncated", async () => {
 		const controls: FakeSandboxControls = {}
-		const { sandbox } = makeFakeSandbox(controls)
+		const { sandbox, toHost } = makeFakeSandbox(controls)
 		const snapshot = await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
 				memoryStores: [
@@ -258,28 +357,29 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			},
 		}
 
-		// Nonzero find exit code must fail with zero writes and zero removals
-		controls.findResult = () => ({ exitCode: 1, stdout: "", stderr: "permission denied" })
+		// Nonzero scan exit code must fail with zero writes and zero removals
+		controls.scanResult = () => ({ exitCode: 1, stdout: "", stderr: "permission denied" })
 		await expect(
 			Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer)),
 		).rejects.toThrow(/Failed to scan memory store/)
 		expect(written).toEqual([])
 		expect(removed).toEqual([])
 
-		// Truncated stdout (missing trailing NUL) must also fail with zero writes and zero removals
-		controls.findResult = (root) => ({
+		// Truncated stdout (missing completion terminator) must also fail with zero writes and zero removals
+		controls.scanResult = (root) => ({
 			exitCode: 0,
 			stdout: `${root}/important.md`,
 			stderr: "",
 		})
 		await expect(
 			Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer)),
-		).rejects.toThrow(/missing NUL terminator/)
+		).rejects.toThrow(/Incomplete memory store scan/)
 		expect(written).toEqual([])
 		expect(removed).toEqual([])
 
-		// Genuine empty scan (exit 0, empty stdout) removes the deleted file as expected
-		controls.findResult = () => ({ exitCode: 0, stdout: "", stderr: "" })
+		// Genuine empty scan removes the deleted file as expected
+		controls.scanResult = undefined
+		rmSync(toHost(`${MEMORY_MOUNT_ROOT}/project-notes/important.md`), { force: true })
 		const emptyReport = await Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer))
 		expect(emptyReport.deleted).toEqual(["project-notes/important.md"])
 		expect(removed).toEqual(["project-notes/important.md"])
@@ -396,5 +496,160 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(written).toHaveLength(1)
 		expect(written[0]?.content).toBe("v2\n")
 		expect(written[0]?.expected).toMatch(/^[0-9a-f]{64}$/u)
+	})
+
+	it("drops privileges and refuses symlink, symlinked-directory, and TOCTOU swap reads", async () => {
+		const controls: FakeSandboxControls = {}
+		const { sandbox, files, execRecords, rootDir, toHost, stats, resetStats } =
+			makeFakeSandbox(controls)
+		const secretDir = join(rootDir, "outside-secret")
+		mkdirSync(secretDir, { recursive: true })
+		const secretFile = join(secretDir, "token.txt")
+		writeFileSync(secretFile, "ROOT-SECRET-999\n")
+
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "notes",
+						access: "read_write",
+						files: [
+							{ relativePath: "keep.md", content: "v1\n" },
+							{ relativePath: "target.md", content: "orig\n" },
+						],
+					},
+				],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/keep.md`, encoder.encode("v2\n"))
+		files.symlink(secretFile, `${MEMORY_MOUNT_ROOT}/notes/link.md`)
+		files.symlink(secretDir, `${MEMORY_MOUNT_ROOT}/notes/sub-link`)
+		controls.beforeRead = (path) => {
+			if (path === `${MEMORY_MOUNT_ROOT}/notes/target.md`) {
+				files.symlink(secretFile, path)
+			}
+		}
+		resetStats()
+
+		const written: Array<{ readonly path: string; readonly content: string }> = []
+		await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (_store, path, content) => {
+					written.push({ path, content })
+					return Effect.void
+				},
+				remove: () => Effect.void,
+			}),
+		)
+
+		expect(JSON.stringify(written)).not.toContain("ROOT-SECRET-999")
+		expect(written).toEqual([{ path: "keep.md", content: "v2\n" }])
+		expect(stats().readFileCalls).toBe(0)
+		expect(execRecords.length).toBeGreaterThan(0)
+		expect(execRecords.every((entry) => entry.user === "agent")).toBe(true)
+
+		// Replacing the store root itself with a symlink must fail closed without reading or deleting
+		rmSync(toHost(`${MEMORY_MOUNT_ROOT}/notes`), { recursive: true, force: true })
+		files.symlink(secretDir, `${MEMORY_MOUNT_ROOT}/notes`)
+		const rootSwapRemoved: Array<string> = []
+		await expect(
+			Effect.runPromise(
+				syncMemoryMountsBack(sandbox, snapshot, {
+					write: () => Effect.void,
+					remove: (_store, path) => {
+						rootSwapRemoved.push(path)
+						return Effect.void
+					},
+				}),
+			),
+		).rejects.toThrow(/Failed to scan memory store/)
+		expect(rootSwapRemoved).toEqual([])
+	})
+
+	it("rejects oversized memory files without unbounded DO reads and safely batches large syncs", async () => {
+		const controls: FakeSandboxControls = {}
+		const { sandbox, files, execRecords, rootDir, toHost, stats, resetStats } =
+			makeFakeSandbox(controls)
+		const secretDir = join(rootDir, "outside-batch")
+		mkdirSync(secretDir, { recursive: true })
+		const secretFile = join(secretDir, "secret.txt")
+		writeFileSync(secretFile, "BATCH-SECRET-777\n")
+
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{
+						name: "notes",
+						access: "read_write",
+						files: [{ relativePath: "keep.md", content: "ok\n" }],
+					},
+				],
+			}),
+		)
+		files.set(
+			`${MEMORY_MOUNT_ROOT}/notes/huge.md`,
+			new Uint8Array(MAX_MEMORY_CONTENT_BYTES + 200_000).fill(0x61),
+		)
+		resetStats()
+
+		const written: Array<{ readonly path: string; readonly content: string }> = []
+		const removed: Array<string> = []
+		await expect(
+			Effect.runPromise(
+				syncMemoryMountsBack(sandbox, snapshot, {
+					write: (_store, path, content) => {
+						written.push({ path, content })
+						return Effect.void
+					},
+					remove: (_store, path) => {
+						removed.push(path)
+						return Effect.void
+					},
+				}),
+			),
+		).rejects.toThrow(new RegExp(`exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes`))
+		expect(stats().maxTransferBytes).toBeLessThan(MAX_MEMORY_CONTENT_BYTES)
+		expect(stats().readFileCalls).toBe(0)
+		expect(written).toEqual([])
+		expect(removed).toEqual([])
+
+		// Replace oversized file with 8 x 80 KiB files (640 KiB > 512 KiB batch budget) and race-swap:
+		// - leaf file sub/f8.md -> symlink to secretFile
+		// - parent dir swapdir -> symlink to secretDir
+		files.delete(`${MEMORY_MOUNT_ROOT}/notes/huge.md`)
+		const chunk = "x".repeat(80_000)
+		for (let i = 1; i <= 6; i += 1) {
+			files.set(`${MEMORY_MOUNT_ROOT}/notes/sub/f${i}.md`, encoder.encode(`${i}:${chunk.slice(2)}`))
+		}
+		files.set(
+			`${MEMORY_MOUNT_ROOT}/notes/swapdir/secret.txt`,
+			encoder.encode(`7:${chunk.slice(2)}`),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/notes/sub/f8.md`, encoder.encode(`8:${chunk.slice(2)}`))
+		controls.beforeReadBatch = (paths) => {
+			if (paths.includes("sub/f8.md")) {
+				files.symlink(secretFile, `${MEMORY_MOUNT_ROOT}/notes/sub/f8.md`)
+			}
+			if (paths.includes("swapdir/secret.txt")) {
+				rmSync(toHost(`${MEMORY_MOUNT_ROOT}/notes/swapdir`), { recursive: true, force: true })
+				files.symlink(secretDir, `${MEMORY_MOUNT_ROOT}/notes/swapdir`)
+			}
+		}
+		resetStats()
+
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: (_store, path, content) => {
+					written.push({ path, content })
+					return Effect.void
+				},
+				remove: () => Effect.void,
+			}),
+		)
+		expect(JSON.stringify(written)).not.toContain("BATCH-SECRET-777")
+		expect(stats().readFileCalls).toBe(0)
+		expect(stats().maxTransferBytes).toBeLessThan(900_000)
+		expect(execRecords.every((entry) => entry.user === "agent")).toBe(true)
+		expect(report.written.toSorted()).toEqual([1, 2, 3, 4, 5, 6].map((i) => `notes/sub/f${i}.md`))
 	})
 })
