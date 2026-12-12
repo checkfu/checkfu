@@ -27,6 +27,7 @@ import {
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 import { promptCacheExtension } from "./PromptCache.ts"
+import { runValidationExtension } from "./RunValidation.ts"
 import { logWarning } from "../Log.ts"
 
 export { isRefusalAssistantMessage }
@@ -100,6 +101,7 @@ export const createCheckfuRegistry = () => {
 			],
 		}),
 	)
+	registry.install(runValidationExtension())
 	registry.install(
 		defineExtension({
 			name: "checkfu-provider-failures",

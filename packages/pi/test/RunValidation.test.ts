@@ -1,6 +1,23 @@
-import type { AssistantMessage } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
+import { createModels } from "@earendil-works/pi-ai/models"
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
-import { createStreamLoopDetector, validateModelStop } from "../src/Pi/RunValidation.ts"
+import { allProviders } from "../src/Host/Providers.ts"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import {
+	LENGTH_CONTINUATION_PROMPT,
+	STREAM_LOOP_ABORT_MESSAGE,
+	createStreamLoopDetector,
+	validateModelStop,
+} from "../src/Pi/RunValidation.ts"
+import { buildPiProvider, withDynamicModelLookup } from "../src/Providers/Runtime.ts"
+import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	makeScriptedPiModels,
+} from "../src/Testing/PiModels.ts"
 
 const makeMessage = (overrides: Partial<AssistantMessage>): AssistantMessage => ({
 	role: "assistant",
@@ -20,6 +37,46 @@ const makeMessage = (overrides: Partial<AssistantMessage>): AssistantMessage => 
 	timestamp: 0,
 	...overrides,
 })
+
+const makeStreamingTestModels = (
+	streamHandler: (
+		model: Model<Api>,
+		stream: ReturnType<typeof createAssistantMessageEventStream>,
+		signal?: AbortSignal,
+	) => void,
+) => {
+	const models = createModels({
+		authContext: {
+			env: () => Promise.resolve("sk-stream-test"),
+			fileExists: () => Promise.resolve(false),
+		},
+	})
+	const streamImpl = (
+		model: Model<Api>,
+		_context: unknown,
+		options?: { readonly signal?: AbortSignal },
+	) => {
+		const stream = createAssistantMessageEventStream()
+		queueMicrotask(() => {
+			streamHandler(model, stream, options?.signal)
+		})
+		return stream
+	}
+	const testAuth = {
+		apiKey: {
+			name: "Test API key",
+			login: () => Promise.reject(new Error("unused")),
+			resolve: () => Promise.resolve({ auth: { apiKey: "sk-test" }, source: "test" }),
+		},
+	}
+	const scriptedStreams = { stream: streamImpl, streamSimple: streamImpl }
+	for (const spec of allProviders()) {
+		models.setProvider(
+			buildPiProvider(spec, { env: {} }, { streams: scriptedStreams, auth: testAuth }),
+		)
+	}
+	return withDynamicModelLookup(models, { env: {} })
+}
 
 describe("validateModelStop", () => {
 	it("rejects empty or whitespace-only stops unless stopReason is length", () => {
@@ -63,12 +120,21 @@ describe("validateModelStop", () => {
 		).toEqual({ ok: true })
 	})
 
-	it("rejects truncated or malformed tool calls", () => {
+	it("rejects truncated, unexecuted, or malformed tool calls", () => {
 		expect(
 			validateModelStop(
 				makeMessage({
 					content: [{ type: "toolCall", id: "call_1", name: "web_fetch", arguments: {} }],
 					stopReason: "length",
+				}),
+			),
+		).toMatchObject({ ok: false, reason: "truncated_tool_call" })
+
+		expect(
+			validateModelStop(
+				makeMessage({
+					content: [{ type: "toolCall", id: "call_1", name: "web_fetch", arguments: {} }],
+					stopReason: "stop",
 				}),
 			),
 		).toMatchObject({ ok: false, reason: "truncated_tool_call" })
@@ -140,16 +206,196 @@ describe("createStreamLoopDetector", () => {
 		}
 	})
 
-	it("does not flag normal varied prose", () => {
+	it("does not flag normal varied prose or single-character dividers/padding", () => {
 		const detector = createStreamLoopDetector()
 		const prose = [
 			"First we inspect the schema definitions to verify all invariants hold across boundaries. ",
 			"Next we run unit tests covering SSRF guards, header stripping, and bounded reads. ",
 			"Then we validate prompt cache prefix stability and chunked compaction recovery. ",
 			"Finally we confirm type checking and linting succeed with zero warnings.",
+			"=".repeat(200),
+			"-".repeat(200),
+			"r".repeat(2000),
 		]
 		for (const sentence of prose) {
 			expect(detector.push("text", sentence)).toEqual({ looped: false })
+		}
+	})
+})
+
+describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => {
+	it("rejects empty non-length stops and truncated tool calls before settling as final", async () => {
+		let call = 0
+		const models = makeScriptedPiModels(async (model) => {
+			call += 1
+			if (call === 1) {
+				return { ...makeAssistantReply(model, null, "", 10, 0), content: [], stopReason: "stop" }
+			}
+			return {
+				...makeAssistantReply(model, null, "", 10, 5),
+				content: [{ type: "toolCall", id: "call_trunc", name: "read", arguments: {} }],
+				stopReason: "length",
+			}
+		})
+		const backend = await createInMemoryPiDurableBackend(models)
+		try {
+			const emptyOutcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "rv:empty",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Say something",
+				}),
+			)
+			expect(emptyOutcome.ok).toBe(false)
+			if (!emptyOutcome.ok && emptyOutcome.error._tag === "TurnFailed") {
+				expect(emptyOutcome.error.message).toContain("no text, thinking, or tool calls")
+			}
+
+			const truncatedOutcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "rv:trunc",
+					unpublishedOperationIds: [],
+					turn: 2,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Call a tool",
+				}),
+			)
+			expect(truncatedOutcome.ok).toBe(false)
+			if (!truncatedOutcome.ok && truncatedOutcome.error._tag === "TurnFailed") {
+				expect(truncatedOutcome.error.message).toContain("length limit while emitting a tool call")
+			}
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("continues an empty output-limit (length) stop without tool calls via onYield", async () => {
+		const seenUserPrompts: Array<string> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			const prompt = extractLastUserText(context)
+			seenUserPrompts.push(prompt)
+			if (seenUserPrompts.length === 1) {
+				return { ...makeAssistantReply(model, null, "", 12, 0), content: [], stopReason: "length" }
+			}
+			return makeAssistantReply(model, null, "Recovered final answer after length limit.", 18, 9)
+		})
+		const backend = await createInMemoryPiDurableBackend(models)
+		try {
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "rv:length-continue",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Write a response",
+				}),
+			)
+			expect(outcome.ok).toBe(true)
+			if (outcome.ok && outcome.ok !== "paused") {
+				expect(outcome.reply.text).toBe("Recovered final answer after length limit.")
+			}
+			expect(seenUserPrompts).toEqual(["Write a response", LENGTH_CONTINUATION_PROMPT])
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("aborts a repetitive text stream mid-flight while exempting repetitive tool-argument streams", async () => {
+		let loopStreamAborted = false
+		const loopModels = makeStreamingTestModels((model, stream, signal) => {
+			signal?.addEventListener("abort", () => {
+				loopStreamAborted = true
+			})
+			void (async () => {
+				const partial = makeAssistantReply(model, null, "", 10, 0)
+				stream.push({ type: "start", partial })
+				const phrase = "Let me reconsider this exact reasoning step again. "
+				for (let i = 0; i < 16; i++) {
+					if (signal?.aborted === true) {
+						loopStreamAborted = true
+						return
+					}
+					stream.push({ type: "text_delta", contentIndex: 0, delta: phrase, partial })
+					await new Promise<void>((resolve) => {
+						setTimeout(resolve, 1)
+					})
+				}
+				stream.push({ type: "done", reason: "stop", message: partial })
+				stream.end()
+			})()
+		})
+		const loopBackend = await createInMemoryPiDurableBackend(loopModels)
+		try {
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(loopBackend, {
+					operationId: "rv:loop",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Trigger loop",
+				}),
+			)
+			expect(outcome.ok).toBe(false)
+			if (!outcome.ok && outcome.error._tag === "TurnFailed") {
+				expect(outcome.error.message).toBe(STREAM_LOOP_ABORT_MESSAGE)
+			}
+			// Upstream signal was aborted as soon as the loop threshold fired.
+			expect(loopStreamAborted).toBe(true)
+		} finally {
+			await loopBackend.close()
+		}
+
+		// Tool-argument streams with heavy repetition are NOT aborted.
+		const toolArgModels = makeStreamingTestModels((model, stream) => {
+			const finalMsg = makeAssistantReply(model, null, "Completed after tool args.", 10, 8)
+			stream.push({ type: "start", partial: finalMsg })
+			const repeatedArgs = '{"row":"identical_value_repeated_many_times","count":1},'
+			for (let i = 0; i < 20; i++) {
+				stream.push({
+					type: "toolcall_delta",
+					contentIndex: 0,
+					delta: repeatedArgs,
+					partial: finalMsg,
+				})
+			}
+			stream.push({
+				type: "text_delta",
+				contentIndex: 0,
+				delta: "Completed after tool args.",
+				partial: finalMsg,
+			})
+			stream.push({ type: "done", reason: "stop", message: finalMsg })
+			stream.end()
+		})
+		const toolArgBackend = await createInMemoryPiDurableBackend(toolArgModels)
+		try {
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(toolArgBackend, {
+					operationId: "rv:tool-args-exempt",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Emit repetitive tool args",
+				}),
+			)
+			expect(outcome.ok).toBe(true)
+			if (outcome.ok && outcome.ok !== "paused") {
+				expect(outcome.reply.text).toBe("Completed after tool args.")
+			}
+		} finally {
+			await toolArgBackend.close()
 		}
 	})
 })

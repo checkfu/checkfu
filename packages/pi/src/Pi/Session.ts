@@ -58,6 +58,7 @@ import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
+import { withStreamLoopGuard } from "./RunValidation.ts"
 import { subagentExtension } from "./Subagent.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
 
@@ -408,8 +409,10 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 				const models = withCompactionShortCircuit(
 					previewModelRequests(
 						recordModelRequests(
-							capOutputTokens(
-								sessionProviders.createModels({ currentOperationId, managedProviderFetch }),
+							withStreamLoopGuard(
+								capOutputTokens(
+									sessionProviders.createModels({ currentOperationId, managedProviderFetch }),
+								),
 							),
 							sessionId,
 							admittedTurn,
