@@ -654,6 +654,62 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("re-arms a lost outbox alarm when the object wakes, so a commit killed before upload still reaches R2", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 900_000
+		const armed: Array<number | null> = []
+		const wake = () =>
+			makeRepoLineageController({
+				sql,
+				r2: r2.port,
+				alarmPlatform: {
+					setAlarm: (atMs) => {
+						armed.push(atMs)
+					},
+					deleteAlarm: () => {
+						armed.push(null)
+					},
+				},
+				now: () => clock,
+			})
+		const dueAt = () => {
+			const row = sqlOne(sql, "SELECT due_at FROM alarm_jobs WHERE job_id = ?", OUTBOX_FLUSH_JOB_ID)
+			return row === undefined ? null : rowNumber(row, "due_at")
+		}
+		try {
+			const first = wake()
+			await Effect.runPromise(first.init("t_acme", "lin_lost_alarm"))
+			const bytes = new TextEncoder().encode("committed before the kill")
+			const { sha256 } = await Effect.runPromise(first.putBlob(bytes))
+			expect(armed).toEqual([clock + 3000])
+
+			// The process dies with the outbox row and its job committed, and the platform alarm lost.
+			armed.length = 0
+			clock += 1000
+			await Effect.runPromise(wake().resume())
+			expect(armed).toEqual([])
+
+			clock += 10_000
+			const woken = wake()
+			await Effect.runPromise(woken.resume())
+			expect(armed).toEqual([clock])
+			await Effect.runPromise(woken.alarm())
+			expect(r2.objects.get(lineageBlobKey("t_acme", "lin_lost_alarm", sha256))).toEqual(bytes)
+			expect(dueAt()).toBeNull()
+
+			// A pending row whose job is gone is scheduled again on wake.
+			await Effect.runPromise(woken.putBlob(new TextEncoder().encode("second")))
+			sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", OUTBOX_FLUSH_JOB_ID)
+			armed.length = 0
+			await Effect.runPromise(wake().resume())
+			expect(dueAt()).toBe(clock + 3000)
+			expect(armed).toEqual([clock + 3000])
+		} finally {
+			close()
+		}
+	})
+
 	it("releases the GC lock on r2.deleteMany errors and batches hasBlobs / missingBlobsOfTree across >100 digests", async () => {
 		const { sql, close } = makeTestDoSql()
 		const objects = new Map<string, Uint8Array>()

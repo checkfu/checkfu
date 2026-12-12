@@ -112,7 +112,10 @@ export const makeRepoLineageController = (options: {
 	readonly alarmPlatform: AlarmPlatformPort
 	readonly now?: () => number
 	readonly maxSqliteCacheBytes?: number
-}): RepoLineageShape & { readonly alarm: () => Effect.Effect<void> } => {
+}): RepoLineageShape & {
+	readonly alarm: () => Effect.Effect<void>
+	readonly resume: () => Effect.Effect<void>
+} => {
 	const readNow = (fallbackClock: Effect.Effect<number>): Effect.Effect<number> =>
 		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
 
@@ -196,8 +199,22 @@ export const makeRepoLineageController = (options: {
 			}),
 		)
 
+	const resume = (): Effect.Effect<void> =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				const currentStore = store()
+				if (await alarms().resumeOverdue(nowMs)) {
+					return
+				}
+				if (existingOutboxFlushDueAt() === null && currentStore.nextR2OutboxAttemptAt() !== null) {
+					await scheduleOutboxFlush(nowMs)
+				}
+			}),
+		)
+
 	return {
 		alarm,
+		resume,
 		init: (tenantId, lineageId) =>
 			Effect.sync(() => {
 				const meta = store().ensureLineage(tenantId, lineageId)
@@ -309,14 +326,16 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 								),
 				}
 
-				return makeRepoLineageController({
+				const { resume, ...controller } = makeRepoLineageController({
 					sql,
 					r2: r2Port,
 					alarmPlatform: {
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
 					},
-				}) satisfies RepoLineageShape & Cloudflare.DurableObjectShape
+				})
+				yield* resume()
+				return controller satisfies RepoLineageShape & Cloudflare.DurableObjectShape
 			}),
 	),
 )
