@@ -1696,7 +1696,7 @@ server.listen(18443, "127.0.0.1");
 			)
 
 			// Wire WorkspaceMachine with workspaceAgent already hydrated (preventing tar unpack overwrite).
-			const kept = new Map<string, unknown>()
+			const kept = new Map<string, unknown>([["machine-agent-commit", "c1"]])
 			const machine = makeWorkspaceMachine({
 				sandboxes: {
 					open: () => Effect.succeed(isolatedSandbox),
@@ -1713,9 +1713,9 @@ server.listen(18443, "127.0.0.1");
 					},
 				},
 				disk: { read: () => undefined, replace: async () => {} },
-				workspaceAgent: {
+				workspaceAgent: () => ({
 					refName: "refs/heads/main",
-					client: {
+					client: () => ({
 						health: async () => ({
 							ok: true,
 							uid: 1002,
@@ -1748,8 +1748,8 @@ server.listen(18443, "127.0.0.1");
 						}),
 						restoreDepCache: async () => ({ restored: true, source: "seed" }),
 						saveDepCache: async () => ({ saved: true }),
-					},
-				},
+					}),
+				}),
 				directory: "/workspace",
 				stored: storedFiles(new Map([["/workspace", { kind: "dir", mode: 0o755 }]])),
 				settled: async () => {},
