@@ -73,4 +73,11 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_dispatch_claims (marker TEXT PRIMARY KEY, claimed_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 5,
+		name: "run_progress_chunks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_progress_chunks (seq INTEGER PRIMARY KEY, chunk TEXT NOT NULL)",
+		],
+	},
 ]

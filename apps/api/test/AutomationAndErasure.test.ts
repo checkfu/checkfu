@@ -174,6 +174,30 @@ describe("AutomationDO and AutomationRunDO", () => {
 		}
 	})
 
+	it("keeps run progress larger than one Durable Object row and erases it", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const run = makeAutomationRunStore(sql, () => 1)
+			// Three-byte characters with a surrogate pair at each chunk edge.
+			const output = "ࠀ".repeat(512 * 1024 - 1) + "\u{1F600}".repeat(300_000)
+			const progress = JSON.stringify({ steps: [{ node: "large", output }] })
+			run.patchDetails({ progress_json: progress, position_json: '{"public_status":"running"}' })
+			expect(run.getDetails().progress_json).toBe(progress)
+			run.patchDetails({ position_json: '{"public_status":"succeeded"}' })
+			expect(run.getDetails()).toMatchObject({
+				progress_json: progress,
+				position_json: '{"public_status":"succeeded"}',
+			})
+			run.patchDetails({ progress_json: '{"steps":[]}' })
+			expect(run.getDetails().progress_json).toBe('{"steps":[]}')
+			run.patchDetails({ progress_json: progress })
+			run.eraseAll()
+			expect(run.getDetails().progress_json).toBe("{}")
+		} finally {
+			close()
+		}
+	})
+
 	it("prunes expired crash-recovery strikes outside the rolling window", () => {
 		const s1 = recordWindowedRecoveryStrike([], 1000)
 		expect(s1).toEqual({ strikes: [1000], strikesInWindow: 1, exhausted: false })
