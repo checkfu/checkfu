@@ -62,14 +62,14 @@
 		"compactions": 1
 	},
 	"codebase": {
-		"ts_source_lines": 261292,
-		"ts_test_lines": 251161,
+		"ts_source_lines": 261349,
+		"ts_test_lines": 253470,
 		"durable_object_classes": 18,
-		"files_mentioning_harness": 142,
+		"files_mentioning_harness": 133,
 		"in_memory_store_doubles": 7,
 		"openapi_json_copies": 3,
-		"pi_own_test_lines": 860,
-		"api_workerd_test_line_share": 0.3204
+		"pi_own_test_lines": 1865,
+		"api_workerd_test_line_share": 0.3206
 	},
 	"live_stage": null
 }
