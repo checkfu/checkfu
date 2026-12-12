@@ -425,7 +425,7 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
-	it("fans out signed Checkfu lifecycle events to matching webhooks and never leaks artifact publication tokens", async () => {
+	it("fans out signed Checkfu lifecycle events to matching webhooks", async () => {
 		const harness = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "Hello webhook!", 8, 4),
 		)
@@ -488,17 +488,7 @@ describe("Webhooks HTTP API", () => {
 							files: [{ path: "index.html", content: "<h1>Hi</h1>" }],
 						},
 					})
-					const art = (yield* Effect.promise(() => artRes.json())) as { id: string }
-
-					const pubRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/artifacts/${art.id}/publication`,
-						headers: AUTH_HEADERS,
-						body: {},
-					})
-					const published = (yield* Effect.promise(() => pubRes.json())) as {
-						readonly publication: { readonly address: string }
-					}
+					expect(artRes.status).toBe(201)
 
 					let deliveredEvents: Array<string> = []
 					for (let attempt = 0; attempt < 100; attempt++) {
@@ -513,7 +503,7 @@ describe("Webhooks HTTP API", () => {
 						deliveredEvents = list.data.map((d) => d.event_type)
 						if (
 							deliveredEvents.includes("session.status_idled") &&
-							deliveredEvents.includes("artifact.published")
+							deliveredEvents.includes("artifact.created")
 						) {
 							break
 						}
@@ -526,7 +516,6 @@ describe("Webhooks HTTP API", () => {
 					expect(deliveredEvents).toContain("session.status_run_started")
 					expect(deliveredEvents).toContain("session.status_idled")
 					expect(deliveredEvents).toContain("artifact.created")
-					expect(deliveredEvents).toContain("artifact.published")
 
 					const filteredDeliveriesRes = yield* sendRequest(apiFetch, {
 						method: "GET",
@@ -538,10 +527,7 @@ describe("Webhooks HTTP API", () => {
 					)) as { readonly data: ReadonlyArray<WebhookDeliveryJson> }
 					expect(filteredDeliveries.data).toEqual([])
 
-					const pubToken = published.publication.address.split("-").at(-1) ?? ""
-					expect(pubToken.length).toBeGreaterThan(8)
 					for (const req of harness.webhookDeliveries.sentRequests) {
-						expect(req.body).not.toContain(pubToken)
 						const delivery = JSON.parse(req.body) as {
 							readonly id: string
 							readonly data: { readonly type: string; readonly id: string }

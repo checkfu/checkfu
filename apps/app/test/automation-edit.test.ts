@@ -724,12 +724,10 @@ it("opens the Artifact manifest declared by a saved Automation instead of the ow
 		id,
 		name: "Report",
 		version: 4,
-		capabilities: {},
 		made_from: null,
 		file_count: 1,
 		total_bytes: 4,
 		files: [file("current-only.txt")],
-		publication: null,
 		created_at: automation.created_at,
 		updated_at: automation.updated_at,
 	})

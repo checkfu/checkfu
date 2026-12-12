@@ -573,13 +573,11 @@ it.skipIf(!required && !chrome).each([
 			id,
 			type: "artifact",
 			name: "Published reports",
-			capabilities: {},
 			version: 2,
 			made_from: null,
 			file_count: records.length,
 			total_bytes: records.length * file.size,
 			files: records,
-			publication: null,
 			created_at: date,
 			updated_at: date,
 		}
@@ -590,7 +588,6 @@ it.skipIf(!required && !chrome).each([
 			file_count: 1,
 			files: [file],
 			total_bytes: 12,
-			capabilities: {},
 			made_from: null,
 			created_at: date,
 		}

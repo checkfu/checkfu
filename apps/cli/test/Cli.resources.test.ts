@@ -134,7 +134,6 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(agentUpdateHelp.stdout).toContain("--current-version")
 					for (const command of [
 						["agents", "retrieve"],
-						["artifacts", "publish"],
 						["artifacts:versions", "retrieve"],
 					]) {
 						const help = yield* cli.run([...command, "--help"], { env: {} })

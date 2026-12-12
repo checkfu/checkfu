@@ -21,19 +21,10 @@ import stack, {
 	CLOUDFLARE_STATE_OBSERVABILITY,
 	checkfuStack,
 	forRetainedStage,
-	publishDomainOnlyWhenRouted,
 } from "../../../alchemy.run.ts"
 import ApiWorker, { API_WORKER_PROPS } from "../src/ApiWorker.ts"
 import { SESSION_HOST_WORKER_PROPS } from "../src/Harness/SessionHostWorker.ts"
 import { ARTIFACT_BUCKET_PROPS, artifactBucketProps } from "../src/Artifacts/ArtifactStore.ts"
-import { CONTENT_WORKER_PROPS } from "../src/Content/ContentWorker.ts"
-import {
-	API_DOMAIN_ENV,
-	DETACH_ALL,
-	MCP_DOMAIN_ENV,
-	PUBLISH_DOMAIN_ENV,
-	publishDomain,
-} from "../src/CustomDomain.ts"
 import { JURISDICTION_ENV } from "../src/Placement.ts"
 import { sandboxMachineProps } from "../src/Sandbox/CloudflareSandboxes.do.ts"
 import { RETIRED_DURABLE_OBJECTS, keepDurableObjects } from "../src/Protection.ts"
@@ -71,12 +62,6 @@ describe("Alchemy stack and worker entry", () => {
 			})
 			expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
 			expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
-				enabled: true,
-				logs: { enabled: true, invocationLogs: false },
-				issues: { enabled: true },
-			})
-			expect(CONTENT_WORKER_PROPS.compatibility.date).toBe(API_WORKER_PROPS.compatibility.date)
-			expect(CONTENT_WORKER_PROPS.observability).toEqual({
 				enabled: true,
 				logs: { enabled: true, invocationLogs: false },
 				issues: { enabled: true },
@@ -250,103 +235,6 @@ describe("Alchemy stack and worker entry", () => {
 		60_000,
 	)
 
-	it.live(
-		"gives no Worker the publish domain in dev, where nothing routes it, and refuses API settings that could sit inside it",
-		() =>
-			Effect.gen(function* () {
-				const scratch = yield* Effect.acquireRelease(
-					Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-stack-"))),
-					(dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
-				)
-				yield* Effect.acquireRelease(
-					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
-					() => Effect.sync(() => vi.unstubAllEnvs()),
-				)
-				const planned = (stage: string, env: Record<string, string>) =>
-					Effect.sync(() => {
-						for (const [name, value] of Object.entries(env)) {
-							vi.stubEnv(name, value)
-						}
-					}).pipe(
-						Effect.andThen(
-							Alchemist.plan({
-								stack: checkfuStack(Effect.void),
-								stage,
-								operation: "deploy",
-								dev: true,
-							}),
-						),
-						Effect.map(({ native }) => {
-							const content = native.resources["ContentWorker"]
-							const api = native.resources["ApiWorker"]
-							return {
-								routes: content?.action === "create" ? content.props.routes : content?.action,
-								record: native.resources["PublishWildcard"] !== undefined,
-								told: [content, api].map((worker) =>
-									worker?.action === "create"
-										? Object.keys(worker.props.env ?? {}).includes(PUBLISH_DOMAIN_ENV)
-										: worker?.action,
-								),
-							}
-						}),
-						Effect.scoped,
-						Effect.provide(Alchemist.layer()),
-						Effect.provideService(Alchemy.AlchemyContext, {
-							dotAlchemy: join(scratch, stage),
-							dev: true,
-							adopt: false,
-						}),
-						Effect.exit,
-						Effect.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : exit.value)),
-					)
-				const none = { routes: undefined, record: false, told: [false, false] }
-				expect(yield* planned("unset", {})).toEqual(none)
-				expect(
-					yield* planned("set", {
-						[PUBLISH_DOMAIN_ENV]: "pages.example",
-						[API_DOMAIN_ENV]: DETACH_ALL,
-						[MCP_DOMAIN_ENV]: DETACH_ALL,
-					}),
-				).toEqual(none)
-				expect(
-					yield* planned("inside", {
-						[PUBLISH_DOMAIN_ENV]: "pages.example",
-						[API_DOMAIN_ENV]: "api.pages.example",
-						[MCP_DOMAIN_ENV]: DETACH_ALL,
-					}),
-				).toContain(`${API_DOMAIN_ENV} is inside ${PUBLISH_DOMAIN_ENV} pages.example`)
-				expect(
-					yield* planned("implicit", {
-						[PUBLISH_DOMAIN_ENV]: "pages.example",
-						[API_DOMAIN_ENV]: "",
-						[MCP_DOMAIN_ENV]: "",
-					}),
-				).toContain(
-					`${API_DOMAIN_ENV} must be a hostname outside ${PUBLISH_DOMAIN_ENV} pages.example, or none`,
-				)
-			}),
-		60_000,
-	)
-
-	it.effect("passes the publish domain to the Workers only outside dev", () =>
-		Effect.gen(function* () {
-			const seen = (dev: boolean) =>
-				publishDomainOnlyWhenRouted(publishDomain).pipe(
-					Effect.provideService(Alchemy.AlchemyContext, {
-						dotAlchemy: "/nonexistent/.alchemy",
-						dev,
-						adopt: false,
-					}),
-					Effect.provideService(
-						ConfigProvider.ConfigProvider,
-						ConfigProvider.fromUnknown({ [PUBLISH_DOMAIN_ENV]: "Pages.example" }),
-					),
-				)
-			expect(yield* seen(false)).toBe("pages.example")
-			expect(yield* seen(true)).toBeUndefined()
-		}),
-	)
-
 	it.effect("checks the shipped baseline in live, production and managed stages", () =>
 		Effect.gen(function* () {
 			const checked = (dev: boolean, stage: string, managed = false) => {
@@ -446,19 +334,16 @@ describe("Alchemy stack and worker entry", () => {
 						adopt: false,
 					}),
 				)
-				const retained = [
-					"SessionDO",
-					"AutomationDO",
-					"AutomationRunDO",
-					"Checkfu.AgentAggregate",
-					"Checkfu.SessionAggregate",
-				]
+				const retained = ["SessionDO", "AutomationDO", "AutomationRunDO"]
 				const omitted = [
 					"Checkfu.AgentVersionByNumberViewViewV12",
 					"Checkfu.AgentVersionByNumberViewViewV12Run",
 				]
-				const protect = (classes: ReadonlyArray<string>) =>
-					keepDurableObjects(RETIRED_DURABLE_OBJECTS).pipe(
+				const protect = (
+					classes: ReadonlyArray<string>,
+					retired: Readonly<Record<string, string>> = RETIRED_DURABLE_OBJECTS,
+				) =>
+					keepDurableObjects(retired).pipe(
 						Effect.provideService(Alchemy.Stack, Context.get(plan.context, Alchemy.Stack)),
 						Effect.provide(
 							Alchemy.inMemoryState({
@@ -501,6 +386,10 @@ describe("Alchemy stack and worker entry", () => {
 				expect(Exit.isFailure(missing) && Cause.pretty(missing.cause)).toContain(
 					`ApiWorker/${forgotten}`,
 				)
+				const explicitlyRetired = yield* protect([...retained, forgotten], {
+					[`ApiWorker/${forgotten}`]: "retired in test",
+				})
+				expect(Exit.isSuccess(explicitlyRetired)).toBe(true)
 			}),
 		{ timeout: 60_000, tags: ["acceptance"] },
 	)

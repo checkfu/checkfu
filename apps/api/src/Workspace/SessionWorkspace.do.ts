@@ -78,7 +78,6 @@ import {
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
-	ARTIFACT_DATA_TOOL,
 	ARTIFACT_TOOL,
 	BASH_SECONDS,
 	BASH_TOOL,
@@ -90,7 +89,6 @@ import {
 	decodeCopyFileArguments,
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
-import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
 import type { ToolResultFile } from "@checkfu/pi/workspace"
 import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
@@ -175,20 +173,6 @@ export const writeFileIn = async (
 	throwIfCallStopped()
 	await fs.writeFile(path, content)
 }
-
-export const artifactDataResultWriter =
-	(
-		signal: AbortSignal,
-		withFiles: (write: (fs: WritableFiles) => Promise<string>) => Promise<string>,
-	) =>
-	(text: string): Promise<string> =>
-		withCallSignal(signal, () =>
-			withFiles(async (fs) => {
-				const path = `${ARTIFACT_DATA_RESULTS_PATH}/${crypto.randomUUID()}.json`
-				await writeFileIn(fs, path, text)
-				return path
-			}),
-		)
 
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
@@ -748,34 +732,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						} catch (error) {
 							return failed(messageOf(error))
 						}
-					}
-					const args = call.arguments
-					if (
-						call.name === "read" &&
-						Predicate.hasProperty(args, "path") &&
-						typeof args.path === "string" &&
-						args.path.startsWith(`${ARTIFACT_DATA_RESULTS_PATH}/`) &&
-						!args.path.slice(ARTIFACT_DATA_RESULTS_PATH.length + 1).includes("/")
-					) {
-						const { path } = args
-						const offset = Predicate.hasProperty(args, "byteOffset") ? args.byteOffset : undefined
-						const { readArtifactDataResult } = await import("./ArtifactDataTool.ts")
-						return onActive((on) =>
-							readArtifactDataResult(offset, (byteOffset, byteLength) =>
-								on.fs.readFile(path, { byteOffset, byteLength }),
-							),
-						)
-					}
-					if (call.name === ARTIFACT_DATA_TOOL.name) {
-						const { artifactData } = await import("./ArtifactDataTool.ts")
-						return artifactData(call.arguments, {
-							ask: (name, request) =>
-								askApi(api.sessionArtifactData(sessionId, turn, name, request), { signal }),
-							defaultKey: `workspace:${sessionId}:${turn}:${taskId}`,
-							writeResult: artifactDataResultWriter(signal, (write) =>
-								onActive((on) => write(on.fs)),
-							),
-						})
 					}
 					if (call.name === ARTIFACT_TOOL.name) {
 						const { saveArtifact } = await import("./ArtifactTool.ts")

@@ -7,14 +7,13 @@ import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
 import { SessionId } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/domain/Usage"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
 	"ApiRoleCaller",
 ) {}
 
-const client = (name: "ContentApi" | "PlainApi" | "AppApi") =>
+const client = (name: "PlainApi" | "AppApi") =>
 	Cloudflare.Workers.makeRpcStub<ApiShape>(
 		Effect.map(Cloudflare.Workers.WorkerEnvironment, Struct.get(name)),
 	)
@@ -34,7 +33,6 @@ const probe = <A, E extends Error, R>(
 const mount = "/mnt/artifacts/role-probe"
 const store = "role-probe"
 const path = "/probe.md"
-const missingArtifact = "art_00000000000000000000000000000000"
 
 type ApiClient = ReturnType<typeof client>
 const probes: Record<
@@ -115,26 +113,6 @@ const probes: Record<
 		probe(
 			api.credentialReconnectRequired("vault_role_probe", "vcrd_role_probe", 1, "invalid_grant"),
 		),
-	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
-	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
-	authorizePublicationAccess: (api) =>
-		probe(api.authorizePublicationAccess("role-probe", DEFAULT_WORKSPACE_ID)),
-	artifactData: (api) =>
-		probe(
-			api.artifactData(
-				{ kind: "publication", address: "role-probe" },
-				{
-					operation: "list",
-					collection: "notes",
-					id: "",
-					body: "",
-					page: "",
-					limit: "",
-					idempotency_key: "",
-					caller: "role-probe",
-				},
-			),
-		),
 	memoryMounts: (api, session) => probe(api.memoryMounts(session)),
 	machineCredentials: (api, session) => probe(api.machineCredentials(session)),
 	memoryList: (api, session) => probe(api.memoryList(session, store, [])),
@@ -181,18 +159,6 @@ const probes: Record<
 				JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
 			),
 		),
-	sessionArtifactData: (api, session) =>
-		probe(
-			api.sessionArtifactData(session, 1, "Probe", {
-				operation: "list",
-				collection: "notes",
-				id: "",
-				data: "",
-				page: "",
-				limit: 0,
-				key: "",
-			}),
-		),
 }
 
 const probeAll = (api: ApiClient, session: string) =>
@@ -212,16 +178,9 @@ export default ApiRoleCaller.make(
 		yield* worker.bind`role probes for ${target}`({
 			bindings: [
 				{ type: "service", name: "AppApi", service: target.workerName, props: { caller: "app" } },
-				{
-					type: "service",
-					name: "ContentApi",
-					service: target.workerName,
-					props: { caller: "content" },
-				},
 				{ type: "service", name: "PlainApi", service: target.workerName },
 			],
 		})
-		const content = client("ContentApi")
 		const plain = client("PlainApi")
 		const app = client("AppApi")
 		return {
@@ -270,7 +229,6 @@ export default ApiRoleCaller.make(
 				return HttpServerResponse.jsonUnsafe({
 					app: yield* probeAll(app, session),
 					harness: yield* probeAll(harness, session),
-					content: yield* probeAll(content, session),
 					plain: yield* probeAll(plain, session),
 				})
 			}),

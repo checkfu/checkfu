@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { byteSize, publicationLabel } from "../artifact-view.ts"
+import { byteSize } from "../artifact-view.ts"
 import { makeFiringLabel } from "../automation-firing-label.ts"
 import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
@@ -72,23 +72,17 @@ export const readCatalogPage = async (
 				cells: [idCell(store.id), lifecycle(store.archived_at), updated(store.updated_at)],
 			}))
 		case "artifacts":
-			return pageOf(await readers.artifacts(page, signal, name), (artifact) => {
-				const publication = publicationLabel(artifact.publication)
-				return {
-					id: artifact.id,
-					name: artifact.name,
-					cells: [
-						idCell(artifact.id),
-						text(`v${artifact.version}`, "muted"),
-						text(String(artifact.file_count), "muted"),
-						text(byteSize(artifact.total_bytes), "muted"),
-						publication === undefined
-							? { _tag: "Empty" }
-							: { _tag: "Badge", value: publication, tone: "green" },
-						updated(artifact.updated_at),
-					],
-				}
-			})
+			return pageOf(await readers.artifacts(page, signal, name), (artifact) => ({
+				id: artifact.id,
+				name: artifact.name,
+				cells: [
+					idCell(artifact.id),
+					text(`v${artifact.version}`, "muted"),
+					text(String(artifact.file_count), "muted"),
+					text(byteSize(artifact.total_bytes), "muted"),
+					updated(artifact.updated_at),
+				],
+			}))
 		case "automations": {
 			const response = await readers.automations(page, signal, includeArchived, name)
 			const firingLabel = makeFiringLabel()

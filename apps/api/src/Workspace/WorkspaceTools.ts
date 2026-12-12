@@ -17,18 +17,12 @@ export {
 } from "@checkfu/pi/workspace"
 import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
 export type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
-import {
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_PATH_LENGTH,
-	MAX_INLINE_FILE_BYTES,
-} from "@checkfu/sdk/Limits"
+import { MAX_ARTIFACT_PATH_LENGTH, MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { MAX_MOUNT_PATH_LENGTH } from "@checkfu/sdk/Schemas"
 import * as Predicate from "effect/Predicate"
 import { SESSION_OUTPUTS_PATH, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import { ArtifactToolArguments } from "./ArtifactTool.ts"
-import { ArtifactDataToolArguments } from "./ArtifactDataTool.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
 	MAX_TOOL_ARTIFACT_FILES,
@@ -77,14 +71,8 @@ export const COPY_FILE_TOOL: WorkspaceTool = {
 
 export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
-	description: `Save files from /workspace or /mnt/session/outputs as an artifact the user can open, share or publish after the session. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. Pages start at index.html. An optional artifact.json declares document collections, for example {"capabilities":{"database":{"collections":{"responses":{"visitors":"add"}}}}}. Visitor modes are none, read, add (submit only) and write. The page loads <script src="_/data.js"></script> and calls artifactData.collection("responses").add(value), .list(), .get(id), .put(id, value) or .delete(id) with the access granted when shared. Lists return data and next_page. Deletes and add-only submissions return receipts with the document ID. Other document reads and writes return the stored document. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths and artifact.json out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
+	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
-}
-
-export const ARTIFACT_DATA_TOOL: WorkspaceTool = {
-	name: "artifact_data",
-	description: `Read or write the data of an artifact you saved in this session with save_artifact: the documents its page reaches through artifactData. Use it to fill a dashboard's numbers or to read what a form collected. \`name\` is the artifact's name and \`collection\` one of its collections. \`operation\` is list, get, add, put or delete: list returns documents oldest first, up to \`limit\` (${DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE} when left out, at most ${MAX_ARTIFACT_DOCUMENT_PAGE_SIZE}), with a next_page to pass as \`page\`; get, put and delete take the document's \`id\`; add and put take \`data\`, any JSON value, and put stores it under an id you choose. Use the same \`key\` when repeating an add to avoid another document. Large responses give a workspace \`path\`. Use read on that path and pass next_byte_offset as byteOffset to retrieve subsequent JSON chunks. You may use any collection. A list can return fewer documents than requested. Continue until next_page is null.`,
-	parameters: toolParameters(ArtifactDataToolArguments),
 }
 
 const encoder = new TextEncoder()
@@ -180,7 +168,6 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 		BASH_TOOL,
 		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
-		ARTIFACT_DATA_TOOL,
 	]
 }
 

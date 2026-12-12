@@ -23,7 +23,6 @@ const labels: Record<typeof WorkspaceToolName.Type, string> = {
 	bash: "Run shell commands",
 	copy_file: "Copy files",
 	save_artifact: "Save artifacts",
-	artifact_data: "Access artifact data",
 	codemode: "Run code-mode tools",
 }
 const styles = stylex.create({

@@ -35,13 +35,6 @@ export const fileView = (file: {
 		: { kind: "binary" }
 }
 
-export const publicationLabel = (
-	publication: { readonly version: number | null } | null,
-): string | undefined =>
-	publication === null
-		? undefined
-		: `Published · ${publication.version === null ? "latest" : `v${publication.version}`}`
-
 export const byteSize = (bytes: number): string => {
 	let value = bytes
 	let unit = 0
@@ -51,13 +44,6 @@ export const byteSize = (bytes: number): string => {
 	}
 	const digits = unit === 0 || value >= 10 ? 0 : 1
 	return `${value.toFixed(digits)} ${UNITS[unit]}`
-}
-
-export const webUrl = (url: string): string | undefined => {
-	const parsed = URL.parse(url)
-	return parsed !== null && (parsed.protocol === "https:" || parsed.protocol === "http:")
-		? parsed.href
-		: undefined
 }
 
 export const previewable = (file: { readonly size: number }): boolean =>

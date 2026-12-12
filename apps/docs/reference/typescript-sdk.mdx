@@ -131,7 +131,7 @@ await client.agents.archive(agentId, { version: 2 })
 | `sessions`            | `events`, `outputs`, `resources`, `usage`, `usage.requests` |
 | `memoryStores`        | `memories`                                                  |
 | `files`               |                                                             |
-| `artifacts`           | `versions`, `data`                                          |
+| `artifacts`           | `versions`                                                  |
 | `vaults`              | `credentials`                                               |
 | `automations`         | `runs`                                                      |
 | `automationRuns`      |                                                             |
@@ -145,7 +145,6 @@ await client.agents.archive(agentId, { version: 2 })
 | `budgets`             |                                                             |
 | `usage`               |                                                             |
 | `audit`               |                                                             |
-| `erasureJobs`         |                                                             |
 
 Use `client.inboundBindings` to manage incoming automation endpoints, `client.inboundChannels` to manage conversations bound to agents, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 

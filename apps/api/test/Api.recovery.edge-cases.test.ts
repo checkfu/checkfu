@@ -41,7 +41,6 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/pi/testing/pi"
-import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 
 const makeRecoveryLayer = (
@@ -68,7 +67,6 @@ const makeRecoveryLayer = (
 	}
 	return webhooks.layer.pipe(
 		Layer.provideMerge(core),
-		Layer.provideMerge(ArtifactLinksTest),
 		Layer.provideMerge(VaultsTestLive),
 		Layer.provideMerge(TestRuntimeContext),
 		Layer.provideMerge(Layer.succeed(HarnessLimits, limits)),

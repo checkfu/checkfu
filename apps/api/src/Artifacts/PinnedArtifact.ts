@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { cacheArtifactManifests } from "./ArtifactManifestCache.ts"
 import { ArtifactStore } from "./ArtifactStore.ts"
-import type { ByteRange } from "../Content/ByteRange.ts"
+import type { ByteRange } from "../Files/ByteRange.ts"
 
 export class ArtifactBytesMissing extends Schema.TaggedError<
 	ArtifactBytesMissing,

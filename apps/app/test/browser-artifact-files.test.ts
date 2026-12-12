@@ -178,7 +178,6 @@ it.skipIf(!required && !chrome)(
 						expect((await read(1, "notes.txt")).content).toBe(notes)
 						expect(await owner.artifacts.retrieve(artifact.id)).toMatchObject({
 							version: 3,
-							publication: null,
 						})
 						expect(attempts).toHaveLength(3)
 						expect(attempts[1]?.body).toEqual(attempts[2]?.body)
@@ -223,30 +222,12 @@ it.skipIf(!required && !chrome)(
 							version: 1,
 							files: [{ path: "notes.txt", content: "The revised reading list." }],
 						})
-						const document = await owner.artifacts.data.put(artifact.id, "notes", "count", {
-							data: { books: 2 },
-						})
-						const { publication } = await owner.artifacts.publish(artifact.id, {
-							version: 1,
-							visibility: "private",
-						})
-						assert.ok(publication)
 						const page = `/artifacts/${artifact.id}?version=1&path=notes.txt`
 						const writes: Array<{ path: string; status: number }> = []
-						const edits: Array<{ body: unknown; status: number }> = []
 						await withDashboard(
 							async (input, init) => {
 								const request = new Request(input, init)
 								const path = new URL(request.url).pathname
-								if (
-									request.method === "POST" &&
-									path === `/v1/artifacts/${artifact.id}/publication`
-								) {
-									const body: unknown = await request.clone().json()
-									const response = await apiFetch(request)
-									edits.push({ body, status: response.status })
-									return response
-								}
 								const response = await apiFetch(request)
 								if (
 									request.method === "DELETE" &&
@@ -320,57 +301,14 @@ it.skipIf(!required && !chrome)(
 											),
 										"the older version preview",
 									)
-									await until(
-										() =>
-											evaluate<boolean>(
-												"document.querySelector('main')?.innerText.includes('Workspace API key required')",
-											),
-										"the private publication label",
-									)
-									await click("Follow latest")
-									await until(async () => edits.length === 1, "the publication edit")
-									expect(edits).toEqual([
-										{
-											status: 200,
-											body: {
-												version: "latest",
-												if_current: {
-													version: 2,
-													publication: {
-														address: publication.address,
-														version: 1,
-														access: publication.access,
-														grants: publication.grants,
-														visibility: "private",
-													},
-												},
-											},
-										},
-									])
-									const followed = (await owner.artifacts.retrieve(artifact.id)).publication
-									expect(followed).toMatchObject({
-										address: publication.address,
-										version: null,
-										visibility: "private",
-									})
-									await click("Unpublish")
-									await review(`Unpublish ${artifact.name}?`)
-									await cancelWithEscape("Unpublish")
-									expect((await owner.artifacts.retrieve(artifact.id)).publication).toEqual(
-										followed,
-									)
 
 									await click("Delete")
 									await review("every version of its files")
 									await cancelWithEscape("Delete")
-									expect(
-										await owner.artifacts.data.retrieve(artifact.id, "notes", "count"),
-									).toEqual(document)
 									expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
 
 									await click("Delete")
 									await review("The latest version is v2.")
-									await review("currently has 1 document")
 									await click("Delete artifact")
 									await until(
 										() =>
@@ -385,9 +323,6 @@ it.skipIf(!required && !chrome)(
 											owner.artifacts.versions.file(artifact.id, version, { file: "notes.txt" }),
 										).rejects.toMatchObject({ status: 404 })
 									}
-									await expect(
-										owner.artifacts.data.retrieve(artifact.id, "notes", "count"),
-									).rejects.toMatchObject({ status: 404 })
 								}),
 						)
 					} finally {
@@ -574,7 +509,6 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.files.list()).data.map(({ id }) => id)).toEqual([saved.id])
 									expect(await owner.artifacts.retrieve(artifact.id)).toMatchObject({
 										version: 1,
-										publication: null,
 									})
 									const version = await owner.artifacts.versions.file(artifact.id, 1, {
 										file: filename,
@@ -1219,7 +1153,6 @@ it.skipIf(!required && !chrome)(
 									expect(await owner.artifacts.retrieve(created.id)).toMatchObject({
 										name: shareName,
 										version: 1,
-										publication: null,
 									})
 									await click("Artifacts")
 									await until(

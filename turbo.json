@@ -57,7 +57,6 @@
 				"$TURBO_ROOT$/apps/api/src/Pi/PiToolSchema.ts",
 				"$TURBO_ROOT$/apps/api/src/Pi/PiSchemaFault.ts",
 				"$TURBO_ROOT$/apps/mcp/src/GeneratedRuntime.ts",
-				"$TURBO_ROOT$/apps/mcp/src/JsonSchemaCodec.ts",
 				"$TURBO_ROOT$/apps/mcp/src/generated/Tools.ts",
 				"$TURBO_ROOT$/packages/authoring/src/**",
 				"$TURBO_ROOT$/packages/domain/src/Mcp/McpServers.ts",

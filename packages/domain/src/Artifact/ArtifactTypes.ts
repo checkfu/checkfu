@@ -10,8 +10,6 @@ export const ManifestHash = Schema.String.check(
 	Schema.isMaxLength(MANIFEST_HASH_LENGTH),
 )
 
-export const PublicationToken = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))
-
 export const ArtifactWriteRequest = Schema.String.check(Schema.isMaxLength(64))
 
 export const ArtifactOriginSessionId = Schema.optionalKey(SessionId)

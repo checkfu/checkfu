@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs"
-import { makeArtifactDatabaseMemory } from "../../src/ArtifactData/ArtifactDatabaseMemory.ts"
-import { makeDataThrottleMemory } from "../../src/ArtifactData/DataThrottle.ts"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
 import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/pi/providers"
 import { customToolFaults } from "@checkfu/pi/openapi"
@@ -70,7 +68,6 @@ import { SessionInputsLive } from "../../src/Http/SessionInputs.ts"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
-import { ArtifactLinksTest } from "../../src/Content/ArtifactLinks.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
@@ -91,7 +88,6 @@ import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
 import { SessionArtifactSaves } from "../../src/SessionArtifactSaves.ts"
-import { artifactData } from "../../src/Workspace/ArtifactDataTool.ts"
 import { saveArtifact } from "../../src/Workspace/ArtifactTool.ts"
 import { SessionMemoryAccess } from "../../src/SessionMemoryAccess.ts"
 import { makeArtifactMount, makeFilesMount } from "../../src/Workspace/ArtifactMount.ts"
@@ -242,7 +238,6 @@ export const checkfuWithHarness = <E, R>(
 	const automationClient = makeAutomationClientMemory()
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
-	const artifactDatabase = makeArtifactDatabaseMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
@@ -284,8 +279,7 @@ export const checkfuWithHarness = <E, R>(
 		auditStore.layer,
 		fileStore.layer,
 		artifactStore.layer,
-		artifactDatabase.layer,
-		ArtifactBytesLive.pipe(Layer.provide([artifactStore.layer, artifactDatabase.layer])),
+		ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer)),
 		FileBytesLive.pipe(Layer.provide(fileStore.layer)),
 		OutputsUnsaved,
 		SessionInputsUnresolved,
@@ -329,8 +323,6 @@ export const makePiDurableTestLayer = (
 		executionEnv,
 		vaults,
 		wrapSessionClient,
-		artifactDatabase = makeArtifactDatabaseMemory(),
-		dataThrottleNow,
 		beforePrepare,
 		abortGrace = AbortGrace.defaultValue(),
 		interruptTimeout = "50 millis",
@@ -346,8 +338,6 @@ export const makePiDurableTestLayer = (
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
-		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
-		readonly dataThrottleNow?: Effect.Effect<number>
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly abortGrace?: Duration.Input
@@ -681,17 +671,6 @@ export const makePiDurableTestLayer = (
 	})
 	const artifactFiles = (sessionId: string, root = "/mnt/artifacts") =>
 		filesIn(makeArtifactMount(root, sessionArtifacts(sessionId), 100_000), root)
-	const sessionArtifactData = (sessionId: string, turn: number, args: unknown) =>
-		artifactData(args, {
-			ask: (name, request) =>
-				built().run(built().saves.sessionArtifactData(sessionId, turn, name, request)),
-			defaultKey: crypto.randomUUID(),
-			writeResult: async (text) => {
-				const path = `/mnt/artifact-data-results/${crypto.randomUUID()}.json`
-				workspaceFiles(sessionId).set(path, text)
-				return path
-			},
-		})
 	const saveSessionArtifact = (
 		sessionId: string,
 		turn: number,
@@ -943,7 +922,6 @@ export const makePiDurableTestLayer = (
 
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
 	const sessionClientMem = makeSessionClientMemory()
@@ -1044,7 +1022,6 @@ export const makePiDurableTestLayer = (
 			fileStore.layer,
 			artifactStore.layer,
 			listingStore,
-			ArtifactLinksTest,
 		]),
 	)
 	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
@@ -1060,9 +1037,7 @@ export const makePiDurableTestLayer = (
 			SecureRandom.layerWebCrypto,
 		]),
 	)
-	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
-		Layer.provide([artifactStore.layer, artifactDatabase.layer]),
-	)
+	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer))
 	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 
 	const closeAll = async () => {
@@ -1111,7 +1086,6 @@ export const makePiDurableTestLayer = (
 		CustomToolFaultsLive,
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		OpenApiImporterLive,
-		ArtifactLinksTest,
 	).pipe(
 		Layer.provideMerge(SessionRunnerRuntimeLive),
 		Layer.provideMerge(sessionClientLayer),
@@ -1119,8 +1093,6 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(tenantClient.layer),
 		Layer.provideMerge(artifactStore.layer),
 		Layer.provideMerge(fileStore.layer),
-		Layer.provideMerge(artifactDatabase.layer),
-		Layer.provideMerge(dataThrottle.layer),
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(
 			Layer.succeed(HarnessLimits, {
@@ -1173,8 +1145,6 @@ export const makePiDurableTestLayer = (
 		resets,
 		artifactStore,
 		fileStore,
-		artifactDatabase,
-		dataThrottle,
 		webhookDeliveries: webhookSupport.deliveries,
 		tenantClient,
 		sessionClient: sessionClientMem,
@@ -1207,7 +1177,6 @@ export const makePiDurableTestLayer = (
 		artifactFiles,
 		uploadedFiles,
 		saveSessionArtifact,
-		sessionArtifactData,
 		sessionArtifactSaves: () => built().saves,
 		runInWorld: <A>(effect: Effect.Effect<A>) => built().run(effect),
 	}

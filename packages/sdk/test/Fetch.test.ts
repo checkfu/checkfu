@@ -228,9 +228,9 @@ describe("the fetch client", () => {
 		expectTypeOf<
 			Requirement<FetchInput<"agents.retrieve">, "idempotencyKey">
 		>().toEqualTypeOf<"absent">()
-		expectTypeOf<Requirement<FetchInput<"artifacts.publish">, "body">>().toEqualTypeOf<"required">()
+		expectTypeOf<Requirement<FetchInput<"agents.create">, "body">>().toEqualTypeOf<"required">()
 		expectTypeOf<
-			Requirement<FetchInput<"artifacts.versions.link">, "body">
+			Requirement<FetchInput<"artifacts.versions.create">, "body">
 		>().toEqualTypeOf<"required">()
 		expectTypeOf<Requirement<FetchInput<"agents.archive">, "body">>().toEqualTypeOf<"absent">()
 		expectTypeOf<
@@ -239,9 +239,7 @@ describe("the fetch client", () => {
 
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch }))
-		await expect(request("artifacts.publish", { path: { artifact_id: "art_1" } })).rejects.toThrow(
-			"artifacts.publish needs a body.",
-		)
+		await expect(request("agents.create", {})).rejects.toThrow("agents.create needs a body.")
 		expect(sent).toEqual([])
 
 		expect(() => createFetchClient({ fetch, headers: { "Idempotency-Key": "shared" } })).toThrow(

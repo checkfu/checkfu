@@ -1,5 +1,3 @@
-import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
-import { makeDataThrottleMemory } from "@checkfu/api/ArtifactData/DataThrottle"
 import { ArtifactBytesLive } from "@checkfu/api/Artifacts/ArtifactBytesLive"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeAuditStoreMemory } from "@checkfu/api/Audit/AuditStore"
@@ -12,7 +10,6 @@ import {
 	VaultCustodySettler,
 	makeVaultCustodySettler,
 } from "@checkfu/api/Connection/VaultCustodySettler"
-import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
 import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
@@ -116,8 +113,6 @@ export const makeTestServer = Effect.gen(function* () {
 	const auditStore = makeAuditStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const artifactDatabase = makeArtifactDatabaseMemory()
-	const dataThrottle = makeDataThrottleMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const webhooksTest = makeWebhooksTestSupport(tenantClient.layer)
 	const connectionLayer = makeConnectionExecutorLayer({
@@ -163,7 +158,6 @@ export const makeTestServer = Effect.gen(function* () {
 			fileStore.layer,
 			artifactStore.layer,
 			listingStore,
-			ArtifactLinksTest,
 		]),
 	)
 	const WorkflowHttpLayer =
@@ -184,9 +178,7 @@ export const makeTestServer = Effect.gen(function* () {
 			SecureRandom.layerWebCrypto,
 		]),
 	)
-	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
-		Layer.provide([artifactStore.layer, artifactDatabase.layer]),
-	)
+	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer))
 	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 
 	const ApiLayer = Layer.mergeAll(
@@ -214,15 +206,12 @@ export const makeTestServer = Effect.gen(function* () {
 		),
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		Layer.succeed(OpenApiImporter, importOpenApi),
-		ArtifactLinksTest,
 	).pipe(
 		Layer.provideMerge(SessionRunnerRuntimeLive),
 		Layer.provideMerge(sessionClient.layer),
 		Layer.provideMerge(tenantClient.layer),
 		Layer.provideMerge(artifactStore.layer),
 		Layer.provideMerge(fileStore.layer),
-		Layer.provideMerge(artifactDatabase.layer),
-		Layer.provideMerge(dataThrottle.layer),
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
 		Layer.provide(

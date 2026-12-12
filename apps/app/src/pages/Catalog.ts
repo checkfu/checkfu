@@ -196,7 +196,7 @@ const configuration = {
 		title: "Artifacts",
 		description: "Versioned files and skills you can reuse in sessions and automations.",
 		create: "Create from a file",
-		headings: ["ID", "Version", "Files", "Size", "Published", "Updated"],
+		headings: ["ID", "Version", "Files", "Size", "Updated"],
 		empty: "No artifacts yet.",
 	},
 	vaults: {

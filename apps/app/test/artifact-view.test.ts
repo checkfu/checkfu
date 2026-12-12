@@ -1,14 +1,7 @@
 // @vitest-environment happy-dom
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-	byteSize,
-	downloadUrl,
-	fileView,
-	previewable,
-	publicationLabel,
-	webUrl,
-} from "../src/artifact-view.ts"
+import { byteSize, downloadUrl, fileView, previewable } from "../src/artifact-view.ts"
 import { artifactSearch } from "../src/artifact-search.ts"
 import { ArtifactFiles } from "../src/pages/ArtifactFiles.ts"
 import { mountView, stubApi } from "./native-dom.ts"
@@ -29,11 +22,9 @@ const openFile = (entry: ReturnType<typeof file>) => {
 		id: "art_1",
 		name: "Example",
 		version: 1,
-		capabilities: {},
 		files: [entry],
 		file_count: 1,
 		total_bytes: entry.size,
-		publication: null,
 		created_at: "2026-11-30T00:00:00Z",
 		updated_at: "2026-11-30T00:00:00Z",
 	}
@@ -80,26 +71,12 @@ describe("artifact file content", () => {
 })
 
 describe("artifact labels", () => {
-	it("names what a publication serves", () => {
-		expect(publicationLabel(null)).toBeUndefined()
-		expect(publicationLabel({ version: null })).toBe("Published · latest")
-		expect(publicationLabel({ version: 3 })).toBe("Published · v3")
-	})
-
 	it("formats sizes", () => {
 		expect(byteSize(0)).toBe("0 B")
 		expect(byteSize(1023)).toBe("1023 B")
 		expect(byteSize(1536)).toBe("1.5 KB")
 		expect(byteSize(4 * 1024 * 1024)).toBe("4.0 MB")
 		expect(byteSize(20 * 1024 * 1024)).toBe("20 MB")
-	})
-
-	it("opens only web addresses", () => {
-		expect(webUrl("https://example.com/p/a1-x/")).toBe("https://example.com/p/a1-x/")
-		expect(webUrl("http://localhost:1339/l/abc")).toBe("http://localhost:1339/l/abc")
-		expect(webUrl("javascript:alert(1)")).toBeUndefined()
-		expect(webUrl("data:text/html,hi")).toBeUndefined()
-		expect(webUrl("not a url")).toBeUndefined()
 	})
 })
 

@@ -1,11 +1,6 @@
-import { encodeCapabilities } from "@checkfu/domain/Artifact"
 import {
-	ARTIFACT_DECLARATION_FILE,
-	ARTIFACT_RESERVED_DIRECTORY,
-	ArtifactDeclaration,
 	ArtifactFile,
 	ArtifactPath,
-	MAX_ARTIFACT_DECLARATION_BYTES,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_FILE_BYTES,
 	MAX_ARTIFACT_TOTAL_BYTES,
@@ -36,13 +31,6 @@ export {
 } from "@checkfu/sdk/Schemas"
 
 export const DEFAULT_ARTIFACT_CONTENT_TYPE = "application/octet-stream"
-
-export const SOURCE_ARTIFACT_DECLARATION_MESSAGE = `${ARTIFACT_DECLARATION_FILE} is supplied by the source version. Leave it out when using made_from.`
-
-export const reservedArtifactPathProblem = (path: string): string | undefined =>
-	path === ARTIFACT_RESERVED_DIRECTORY || path.startsWith(`${ARTIFACT_RESERVED_DIRECTORY}/`)
-		? `File "${path}" is under ${ARTIFACT_RESERVED_DIRECTORY}/, which is reserved for what the platform serves beside an artifact's files.`
-		: undefined
 
 export const ArtifactManifest = Schema.Struct({
 	files: Schema.Array(ArtifactFile),
@@ -200,10 +188,6 @@ export const buildArtifactVersion = (
 		let totalBytes = 0
 		let inlineBytes = 0
 		for (const file of files) {
-			const reserved = reservedArtifactPathProblem(file.path)
-			if (reserved !== undefined) {
-				return yield* new InvalidArtifactFiles({ message: reserved })
-			}
 			if ("sha256" in file) {
 				const size = file.size ?? kept.get(file.sha256)
 				if (size === undefined) {
@@ -254,26 +238,3 @@ export const buildArtifactVersion = (
 		}
 		return { ...(yield* sealArtifactFiles(digest, entries)), blobs: [...blobs.values()] }
 	})
-
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true })
-const decodeDeclaration = Schema.decodeUnknownOption(ArtifactDeclaration, {
-	onExcessProperty: "error",
-})
-
-export const readDeclaration = (bytes: Uint8Array): Result.Result<string, string> => {
-	if (bytes.byteLength > MAX_ARTIFACT_DECLARATION_BYTES) {
-		return Result.fail(`it is larger than ${MAX_ARTIFACT_DECLARATION_BYTES} bytes`)
-	}
-	const parsed = Result.try(() => JSON.parse(utf8Decoder.decode(bytes)) as unknown)
-	if (Result.isFailure(parsed)) {
-		return Result.fail("it is not JSON")
-	}
-	const declaration = decodeDeclaration(parsed.success)
-	if (Option.isNone(declaration)) {
-		return Result.fail(
-			"it may hold only capabilities.database.collections, each a lowercase name with visitors set to none, read, add or write",
-		)
-	}
-	const text = encodeCapabilities(declaration.value.capabilities ?? {})
-	return text === undefined ? Result.fail("it declares too much") : Result.succeed(text)
-}

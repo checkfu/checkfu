@@ -25,7 +25,6 @@ import {
 	TestRuntimeContext,
 	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
-import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import {
 	createInMemoryPiDurableBackend,
 	recoverPiDurableTurn,
@@ -42,7 +41,6 @@ const makeRefusalLayer = (
 	const webhooks = makeWebhooksTestSupport(core)
 	const base = webhooks.layer.pipe(
 		Layer.provideMerge(core),
-		Layer.provideMerge(ArtifactLinksTest),
 		Layer.provideMerge(VaultsTestLive),
 		Layer.provideMerge(TestRuntimeContext),
 		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),

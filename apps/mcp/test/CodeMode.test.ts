@@ -13,12 +13,13 @@ describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 		expect(bytes).toBeLessThan(5 * 1024)
 	})
 
-	it("searches Forge-generated OpenAPI endpoints and returns compact schemas", () => {
+	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", () => {
 		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async () => ({ status: 200, body: {} }))
 		const results = mcp.search({ query: "session", method: "POST", limit: 5 })
 		expect(results.total).toBeGreaterThan(0)
 		expect(results.total).toBeLessThanOrEqual(5)
 		expect(results.endpoints.every((e) => e.method === "POST")).toBe(true)
+		expect(results.endpoints.every((e) => !("inputSchema" in e))).toBe(true)
 	})
 
 	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {

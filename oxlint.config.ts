@@ -318,7 +318,6 @@ export default defineConfig({
 			files: [
 				"apps/api/src/WorkerHost.ts",
 				"apps/app/src/json-boundary.ts",
-				"apps/mcp/src/JsonSchemaCodec.ts",
 				"packages/sdk/src/Boundary.ts",
 				"packages/sdk/src/JsonParse.ts",
 			],

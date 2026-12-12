@@ -501,7 +501,6 @@ const startAlchemyDevOnce = async (
 				...(options?.anthropicBaseUrl === undefined
 					? []
 					: [`CHECKFU_ANTHROPIC_BASE_URL=${options.anthropicBaseUrl}`]),
-				"CHECKFU_PUBLISH_DOMAIN=pages.example",
 				"CHECKFU_API_DOMAIN=none",
 				"CHECKFU_MCP_DOMAIN=none",
 				`CHECKFU_GITHUB_BASE_URL=${gitHubBaseUrl}`,
@@ -549,7 +548,6 @@ const startAlchemyDevOnce = async (
 	delete childEnv.CHECKFU_OPENROUTER_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL
-	delete childEnv.CHECKFU_PUBLISH_DOMAIN
 	delete childEnv.CHECKFU_API_DOMAIN
 	delete childEnv.CHECKFU_MCP_DOMAIN
 	delete childEnv.CHECKFU_GITHUB_BASE_URL

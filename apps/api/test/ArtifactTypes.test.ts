@@ -4,8 +4,7 @@ import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
-import * as Result from "effect/Result"
-import { buildArtifactVersion, readDeclaration } from "../src/Artifacts/ArtifactFiles.ts"
+import { buildArtifactVersion } from "../src/Artifacts/ArtifactFiles.ts"
 
 const ROOT = fileURLToPath(new URL("../../../packages/domain/src/Artifact/types/", import.meta.url))
 const TYPES = ["dashboard", "document", "slides"] as const
@@ -140,7 +139,7 @@ const content = (text: string) => ({
 })
 
 describe("The example artifact types", () => {
-	it.effect("are each a valid artifact with a page, a declaration and instructions", () =>
+	it.effect("are each a valid artifact with a page and instructions", () =>
 		Effect.gen(function* () {
 			const digest = yield* Digest.Digest
 			expect(
@@ -148,7 +147,6 @@ describe("The example artifact types", () => {
 					.filter((name) => !name.includes("."))
 					.toSorted(),
 			).toEqual([...TYPES])
-			const declared: Record<string, string> = {}
 			for (const type of TYPES) {
 				const names = readdirSync(`${ROOT}${type}`).toSorted()
 				expect([type, names]).toEqual([type, ["README.md", "artifact.json", "index.html"]])
@@ -157,14 +155,7 @@ describe("The example artifact types", () => {
 					names.map((path) => ({ path, content: fileOf(type, path) })),
 				)
 				expect(built.file_count).toBe(3)
-				const declaration = readDeclaration(new TextEncoder().encode(fileOf(type, "artifact.json")))
-				declared[type] = Result.isSuccess(declaration) ? declaration.success : "invalid"
 			}
-			expect(declared).toEqual({
-				dashboard: '{"database":{"collections":{"numbers":{"visitors":"read"}}}}',
-				document: "",
-				slides: "",
-			})
 		}).pipe(Effect.provide(Digest.layerWebCrypto)),
 	)
 

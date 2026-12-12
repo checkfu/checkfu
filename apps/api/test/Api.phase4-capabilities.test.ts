@@ -1,30 +1,15 @@
 import { AutomationId } from "@checkfu/domain/Automation"
-import { Harness } from "@checkfu/domain/Session"
-import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
-import {
-	commitAutomationUserState,
-	readAutomationUserState,
-} from "../src/Workflow/AutomationRunExecutor.ts"
+import { commitAutomationUserState } from "../src/Workflow/AutomationRunExecutor.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
-import * as Digest from "effect/crypto/Digest"
-import * as Mac from "effect/crypto/Mac"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
-import * as Headers from "effect/http/Headers"
-import * as Layer from "effect/Layer"
-import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
-import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
-import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
-import { linkKey } from "../src/Content/ArtifactLink.ts"
-import { serveContent } from "../src/Content/ContentHandler.ts"
-import { makeApiKeyWorkspaceVerifier } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	budgetPeriodKey,
@@ -34,7 +19,6 @@ import {
 } from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
-	TEST_API_KEY,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -62,7 +46,7 @@ const callApi =
 		})
 
 describe("Phase 3B + 4A-4E OSS capabilities", () => {
-	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and executes fenced physical erasure", async () => {
+	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and isolates workspace automations", async () => {
 		const deliveredCustomEvents: Array<{ readonly url: string; readonly body: string }> = []
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -414,108 +398,13 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						harness.auditStore.rows.set(firstKey, origRow)
 					}
 
-					// 5. 4E — Private Published Artifact visibility + auth + header hardening
-					const artRes = yield* call(
-						"POST",
-						"/v1/artifacts",
-						{
-							name: "Private Site",
-							files: [
-								{
-									path: "index.html",
-									content_type: "text/html",
-									encoding: "utf8",
-									content: "<h1>Secret Dashboard</h1>",
-								},
-							],
-						},
-						wsAHeaders,
-					)
-					expect(artRes.status).toBe(201)
-					const artId = (artRes.body as { readonly id: string }).id
-
-					const pubRes = yield* call(
-						"POST",
-						`/v1/artifacts/${artId}/publication`,
-						{ visibility: "private" },
-						wsAHeaders,
-					)
-					expect(pubRes.status).toBe(200)
-					const pub = (
-						pubRes.body as {
-							readonly publication: {
-								readonly address: string
-								readonly url: string
-								readonly visibility: string
-							}
-						}
-					).publication
-					expect(pub.visibility).toBe("private")
-
-					const mac = yield* Mac.Mac
-					const digest = yield* Digest.Digest
-					const store = yield* ArtifactStore
-					const resolveArtifactVersion = yield* ArtifactVersionResolver
-					const resolvePublication = yield* PublicationResolver
-					const verifyKey = yield* makeApiKeyWorkspaceVerifier
-					const serve = serveContent({
-						mac,
-						digest,
-						key: yield* linkKey("test-link-secret"),
-						store,
-						resolveArtifactVersion,
-						resolvePublication,
-						authorizePrivatePublication: verifyKey,
-						artifactData: () => Effect.succeed({ status: 404, body: "{}" }),
-						scope: "test",
-						nowMillis: Clock.currentTimeMillis,
-					})
-
-					// Anonymous request to private publication -> 401 + hardened headers
-					const anonRes = yield* serve({
-						method: "GET",
-						url: pub.url,
-						headers: Headers.empty,
-						text: Effect.succeed(""),
-					})
-					expect(anonRes.status).toBe(401)
-					expect(anonRes.headers["cache-control"]).toBe("private, no-store")
-					expect(anonRes.headers["access-control-allow-origin"]).toBeUndefined()
-
-					// Wrong-workspace scoped key -> 401
-					const betaKeyRes = yield* call("POST", "/v1/api_keys", {
-						name: "Beta Key",
-						workspace_id: wsB,
-					})
-					const betaSecret = (betaKeyRes.body as { readonly secret: string }).secret
-					const wrongWsRes = yield* serve({
-						method: "GET",
-						url: pub.url,
-						headers: Headers.fromInput({ authorization: `Bearer ${betaSecret}` }),
-						text: Effect.succeed(""),
-					})
-					expect(wrongWsRes.status).toBe(401)
-
-					// Matching workspace scoped key -> 200 with private hardening headers
-					const okPrivateRes = yield* serve({
-						method: "GET",
-						url: pub.url,
-						headers: Headers.fromInput({ authorization: `Bearer ${scopedKey.secret}` }),
-						text: Effect.succeed(""),
-					})
-					expect(okPrivateRes.status).toBe(200)
-					expect(okPrivateRes.headers["cache-control"]).toBe("private, no-store")
-					expect(okPrivateRes.headers["cross-origin-resource-policy"]).toBe("same-origin")
-					expect(okPrivateRes.headers["access-control-allow-origin"]).toBeUndefined()
-					expect(okPrivateRes.headers.vary).toBe("Authorization, X-Api-Key")
-
-					// 6. 3B — Extensible OSS Webhooks (`publishCustom`)
+					// 5. 3B — Extensible OSS Webhooks (`publishCustom`)
 					const whRes = yield* call(
 						"POST",
 						"/v1/webhooks",
 						{
 							url: "https://hooks.example.com/events",
-							event_types: ["erasure_job.completed", "budget.threshold_reached"],
+							event_types: ["budget.threshold_reached"],
 						},
 						wsAHeaders,
 					)
@@ -537,30 +426,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						deliveredCustomEvents.some((e) => e.body.includes("budget.threshold_reached")),
 					).toBe(true)
 
-					// 7. 4D — Fenced Physical Erasure (session + workspace + default protection)
-					const defaultErase = yield* call("POST", "/v1/erasure_jobs", {
-						scope_kind: "workspace",
-					})
-					expect(defaultErase.status).toBe(409)
-
-					const sessionErase = yield* call(
-						"POST",
-						"/v1/erasure_jobs",
-						{ scope_kind: "session", session_id: sessAId },
-						wsAHeaders,
-					)
-					expect(sessionErase.status).toBe(201)
-					expect(sessionErase.body).toMatchObject({
-						scope_kind: "session",
-						status: "completed",
-					})
-
-					// Usage ledger for erased session was purged
-					const usageAfterSessionErase = yield* call("GET", "/v1/usage", undefined, wsAHeaders)
-					expect(
-						(usageAfterSessionErase.body as { readonly data: ReadonlyArray<unknown> }).data,
-					).toEqual([])
-
+					// 6. Workspace isolation for automation state, samples, and drafts
 					const graph = { start: "done", nodes: { done: { type: "end" } } }
 					const savedWorkflow = yield* call(
 						"POST",
@@ -633,172 +499,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						status: 200,
 						body: { revision: 1, draft: { status: "saved", definition: privateDraft } },
 					})
-
-					// Now erase the entire Alpha workspace
-					const wsErase = yield* call(
-						"POST",
-						"/v1/erasure_jobs",
-						{ scope_kind: "workspace" },
-						wsAHeaders,
-					)
-					expect(wsErase.status).toBe(201)
-					expect(wsErase.body).toMatchObject({
-						scope_kind: "workspace",
-						status: "completed",
-					})
-
-					expect(yield* autoStub.getConfig()).toBeNull()
-					expect(yield* readAutomationUserState(autoStub)).toEqual({ revision: 0, values: {} })
-					expect(yield* autoStub.getSamplePin()).toBeNull()
-					expect(yield* autoStub.getDraft()).toBeNull()
-					expect((yield* call("GET", draftPath, undefined, wsAHeaders)).status).toBe(404)
-					expect(yield* commitAutomationUserState(autoStub, 1, { n: 99 })).toEqual({
-						ok: false,
-						reason: "conflict",
-					})
-
-					// Erased workspace returns 404 on retrieval
-					const erasedWsGet = yield* call("GET", `/v1/workspaces/${wsA}`)
-					expect(erasedWsGet.status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
-			)
-		} finally {
-			await harness.closeAll()
-		}
-	}, 30_000)
-
-	it("erases harness runtime state and deletes session history on session and workspace erasure jobs, blocking and retrying if harness erasure fails", async () => {
-		const harness = makePiDurableTestLayer(
-			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-			{
-				env: {
-					CHECKFU_API_KEY: TEST_API_KEY,
-					OPENAI_API_KEY: "sk-openai-test",
-					ANTHROPIC_API_KEY: "sk-anthropic-test",
-				},
-			},
-		)
-		const erasedCalls: Array<{ readonly session_id: string; readonly generation: number }> = []
-		let failNextErase = true
-		const spyHarnessLayer = Layer.effect(
-			Harness,
-			Effect.map(Harness, (underlying) => ({
-				...underlying,
-				eraseSession: (args) => {
-					erasedCalls.push(args)
-					if (failNextErase) {
-						failNextErase = false
-						return Effect.fail({ _tag: "HarnessUnavailable" as const })
-					}
-					return underlying.eraseSession(args)
-				},
-			})),
-		).pipe(Layer.provide(harness.layer))
-		const layer = Layer.merge(harness.layer, spyHarnessLayer)
-
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
-					const call = callApi(apiFetch)
-					const sessions = yield* SessionClient
-
-					const wsRes = yield* call("POST", "/v1/workspaces", { name: "Runtime Erase" })
-					expect(wsRes.status).toBe(201)
-					const wsId = (wsRes.body as { readonly id: string }).id
-					const wsHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsId }
-
-					const agentRes = yield* call(
-						"POST",
-						"/v1/agents",
-						{ name: "Switchable", model: "gpt-4o-mini" },
-						wsHeaders,
-					)
-					expect(agentRes.status).toBe(201)
-					const agentId = (agentRes.body as { readonly id: string }).id
-
-					const envRes = yield* call("POST", "/v1/environments", { name: "Env" }, wsHeaders)
-					expect(envRes.status).toBe(201)
-					const envId = (envRes.body as { readonly id: string }).id
-
-					const createSession = () =>
-						call("POST", "/v1/sessions", { agent: agentId, environment_id: envId }, wsHeaders).pipe(
-							Effect.map((res) => {
-								expect(res.status, JSON.stringify(res.body)).toBe(201)
-								return (res.body as { readonly id: string }).id
-							}),
-						)
-
-					const sessionOne = yield* createSession()
-					const switched = yield* call(
-						"POST",
-						`/v1/sessions/${sessionOne}/runtime`,
-						{ harness: "pi", model: "claude-sonnet-4-6" },
-						wsHeaders,
-					)
-					expect(switched.status, JSON.stringify(switched.body)).toBe(200)
-
-					// Attempt 1 fails in harness.eraseSession -> job is marked blocked, session is NOT deleted yet so generation is preserved for retry.
-					const blockedJob = yield* call(
-						"POST",
-						"/v1/erasure_jobs",
-						{ scope_kind: "session", session_id: sessionOne },
-						wsHeaders,
-					)
-					expect(blockedJob.status).toBe(201)
-					expect(blockedJob.body).toMatchObject({
-						scope_kind: "session",
-						status: "blocked",
-					})
-					expect(erasedCalls).toEqual([{ session_id: sessionOne, generation: 1 }])
-					const stateWhileBlocked = yield* sessions.forSession(sessionOne).getState()
-					expect(stateWhileBlocked.status).toBe("terminated")
-
-					// Retry succeeds and erases generation 1 + deletes session history.
-					const jobId = (blockedJob.body as { readonly id: string }).id
-					const retriedJob = yield* call(
-						"POST",
-						`/v1/erasure_jobs/${jobId}/retry`,
-						undefined,
-						wsHeaders,
-					)
-					expect(retriedJob.status).toBe(200)
-					expect(retriedJob.body).toMatchObject({
-						id: jobId,
-						status: "completed",
-					})
-					expect(erasedCalls).toEqual([
-						{ session_id: sessionOne, generation: 1 },
-						{ session_id: sessionOne, generation: 1 },
-					])
-					expect(
-						yield* sessions
-							.forSession(sessionOne)
-							.getMeta()
-							.pipe(Effect.catchDefect(() => Effect.succeed(null))),
-					).toBeNull()
-
-					// Workspace-scoped erasure also calls harness.eraseSession and deletes session history for remaining sessions.
-					const sessionTwo = yield* createSession()
-					const wsJob = yield* call(
-						"POST",
-						"/v1/erasure_jobs",
-						{ scope_kind: "workspace" },
-						wsHeaders,
-					)
-					expect(wsJob.status).toBe(201)
-					expect(wsJob.body).toMatchObject({
-						scope_kind: "workspace",
-						status: "completed",
-					})
-					expect(erasedCalls).toContainEqual({ session_id: sessionTwo, generation: 0 })
-					expect(
-						yield* sessions
-							.forSession(sessionTwo)
-							.getMeta()
-							.pipe(Effect.catchDefect(() => Effect.succeed(null))),
-					).toBeNull()
-				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await harness.closeAll()

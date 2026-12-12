@@ -1,24 +1,10 @@
-import {
-	ArtifactId,
-	decodeCapabilities,
-	decodeGrant,
-	decodeMadeFrom,
-	encodeGrant,
-	encodeMadeFrom,
-	grantAt,
-} from "@checkfu/domain/Artifact"
-import type { ArtifactAccessLevel, ArtifactDataGrant, MadeFrom } from "@checkfu/domain/Artifact"
+import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact"
+import type { MadeFrom } from "@checkfu/domain/Artifact"
 import type { FileId } from "@checkfu/domain/File"
 import { DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import {
-	ARTIFACT_DECLARATION_FILE,
-	MAX_ARTIFACT_DECLARATION_BYTES,
-	PublicationAddress,
-} from "@checkfu/sdk/Schemas"
-import type { ArtifactPublicationVisibility, WorkspaceId } from "@checkfu/sdk/Schemas"
-import * as Clock from "effect/Clock"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -28,16 +14,9 @@ import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
-import { ArtifactDatabase } from "../ArtifactData/ArtifactDatabase.ts"
-import {
-	MAX_INLINE_FILE_BYTES,
-	buildArtifactVersion,
-	readDeclaration,
-	SOURCE_ARTIFACT_DECLARATION_MESSAGE,
-} from "../Artifacts/ArtifactFiles.ts"
+import { MAX_INLINE_FILE_BYTES, buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import type {
 	ArtifactManifest,
 	ArtifactVersionEntry,
@@ -45,17 +24,6 @@ import type {
 	BuiltArtifactVersion,
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
-import {
-	encodePublicationVisibility,
-	publicationVisibility,
-} from "../Artifacts/ResolvePublication.ts"
-import {
-	DEFAULT_LINK_TTL_SECONDS,
-	newPublicationToken,
-	parsePublicationAddress,
-	publicationAddress,
-} from "../Content/ArtifactLink.ts"
-import { ArtifactLinks } from "../Content/ArtifactLinks.ts"
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -76,15 +44,10 @@ import {
 	reject,
 	retryAfterCommit,
 	reusedKey,
-	sha256Json,
 } from "./HttpHelpers.ts"
 import { hydratePage, listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
-
-const KEEP_ACCESS = "" as const
-const MAX_PUBLICATION_IDEMPOTENCY_ENTRIES = 4096
-const PUBLICATION_CONFLICT_MESSAGE = "The artifact version or public address settings have changed."
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -96,19 +59,9 @@ const encodeContent = (bytes: Uint8Array) => {
 	}
 }
 
-interface PublicationCondition {
-	readonly head_version: number
-	readonly token: string
-	readonly pinned_version: number
-	readonly access: ArtifactAccessLevel | typeof KEEP_ACCESS
-	readonly grant: string
-	readonly visibility?: ArtifactPublicationVisibility
-}
-
 interface LocatedVersion {
 	readonly version: number
 	readonly manifest: string
-	readonly capabilities: string
 	readonly made_from: string
 	readonly file_count: number
 	readonly total_bytes: number
@@ -118,7 +71,6 @@ interface LocatedVersion {
 const locatedVersionFromRow = (row: TenantArtifactVersionRecord): LocatedVersion => ({
 	version: row.version,
 	manifest: row.manifest,
-	capabilities: row.capabilities,
 	made_from: row.made_from,
 	file_count: row.file_count,
 	total_bytes: row.total_bytes,
@@ -131,48 +83,29 @@ const filesOf = (manifest: ArtifactManifest) => ({
 	files: manifest.files,
 })
 
-interface Publication {
-	readonly address: PublicationAddress
-	readonly url: string
-	readonly version: number | null
-	readonly access: ArtifactAccessLevel
-	readonly grants: ArtifactDataGrant
-	readonly visibility?: ArtifactPublicationVisibility
-	readonly published_at: DateTime.Utc
-}
-
 const artifactResource = (
 	id: ArtifactId,
 	state: TenantArtifactRecord,
 	manifest: ArtifactManifest,
-	publication: Publication | null,
 ) => ({
 	id,
 	type: "artifact" as const,
 	name: state.name,
 	version: state.version,
-	capabilities: decodeCapabilities(state.capabilities),
 	made_from: decodeMadeFrom(state.made_from),
 	...filesOf(manifest),
-	publication,
 	created_at: DateTime.makeUnsafe(state.created_at),
 	updated_at: DateTime.makeUnsafe(state.updated_at),
 })
 
-const artifactSummary = (
-	id: ArtifactId,
-	state: TenantArtifactRecord,
-	publication: Publication | null,
-) => ({
+const artifactSummary = (id: ArtifactId, state: TenantArtifactRecord) => ({
 	id,
 	type: "artifact" as const,
 	name: state.name,
 	version: state.version,
-	capabilities: decodeCapabilities(state.capabilities),
 	made_from: decodeMadeFrom(state.made_from),
 	file_count: state.file_count,
 	total_bytes: state.total_bytes,
-	publication,
 	created_at: DateTime.makeUnsafe(state.created_at),
 	updated_at: DateTime.makeUnsafe(state.updated_at),
 })
@@ -181,7 +114,6 @@ const versionResource = (id: ArtifactId, found: LocatedVersion, manifest: Artifa
 	type: "artifact_version" as const,
 	artifact_id: id,
 	version: found.version,
-	capabilities: decodeCapabilities(found.capabilities),
 	made_from: decodeMadeFrom(found.made_from),
 	...filesOf(manifest),
 	created_at: found.created_at,
@@ -191,7 +123,6 @@ const versionSummary = (id: ArtifactId, found: LocatedVersion) => ({
 	type: "artifact_version" as const,
 	artifact_id: id,
 	version: found.version,
-	capabilities: decodeCapabilities(found.capabilities),
 	made_from: decodeMadeFrom(found.made_from),
 	file_count: found.file_count,
 	total_bytes: found.total_bytes,
@@ -232,8 +163,6 @@ export const artifactListingRow = (
 export const artifactReads = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
-	const links = yield* ArtifactLinks
-	const { ownsVisibility, read: readVisibility } = yield* publicationVisibility
 
 	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
 		Effect.gen(function* () {
@@ -264,32 +193,9 @@ export const artifactReads = Effect.gen(function* () {
 			return manifest ?? (yield* missingBytes(id, { manifest: manifestHash }))
 		})
 
-	const publicationOf = (id: ArtifactId, state: TenantArtifactRecord) =>
-		Effect.gen(function* () {
-			if (state.publication_token === "") {
-				return null
-			}
-			const address = PublicationAddress.make(publicationAddress(id, state.publication_token))
-			const publication: Publication = {
-				address,
-				url: yield* links.publicationUrl(address),
-				version: state.pinned_version === 0 ? null : state.pinned_version,
-				access: state.public_access === "" ? "view" : state.public_access,
-				grants: decodeGrant(state.public_grant),
-				...(ownsVisibility ? { visibility: yield* readVisibility(id, state) } : {}),
-				published_at: DateTime.makeUnsafe(state.published_at),
-			}
-			return publication
-		})
-
 	const readArtifact = (id: ArtifactId, state: TenantArtifactRecord) =>
 		Effect.gen(function* () {
-			return artifactResource(
-				id,
-				state,
-				yield* loadManifest(id, state.manifest),
-				yield* publicationOf(id, state),
-			)
+			return artifactResource(id, state, yield* loadManifest(id, state.manifest))
 		})
 
 	const retrieve = (id: ArtifactId, workspaceId?: WorkspaceId) =>
@@ -299,9 +205,6 @@ export const artifactReads = Effect.gen(function* () {
 		requireActive,
 		missingBytes,
 		loadManifest,
-		publicationOf,
-		ownsVisibility,
-		readVisibility,
 		readArtifact,
 		retrieve,
 	}
@@ -317,23 +220,12 @@ export interface ResolvedFiles {
 	readonly unavailable: FileId | undefined
 }
 
-const unusableDeclaration = (why: string) =>
-	reject(400, `${ARTIFACT_DECLARATION_FILE} cannot be used: ${why}.`)
-
-const declaredBy = (bytes: Uint8Array) => {
-	const read = readDeclaration(bytes)
-	return Result.isFailure(read) ? unusableDeclaration(read.failure) : Effect.succeed(read.success)
-}
-
 export const checkSourceArtifactPaths = (
 	from: ArtifactId,
 	manifest: ArtifactManifest,
 	paths: ReadonlyArray<string>,
 ) =>
 	Effect.gen(function* () {
-		if (paths.includes(ARTIFACT_DECLARATION_FILE)) {
-			return yield* reject(400, SOURCE_ARTIFACT_DECLARATION_MESSAGE)
-		}
 		const taken = new Set(manifest.files.map((file) => file.path))
 		const clash = paths.find((path) => taken.has(path))
 		if (clash !== undefined) {
@@ -530,57 +422,6 @@ export const artifactWrites = Effect.gen(function* () {
 			return kept
 		})
 
-	const capabilitiesOf = (
-		id: ArtifactId,
-		built: BuiltArtifactVersion,
-		sources: ReadonlyMap<string, FileSource>,
-	) =>
-		Effect.gen(function* () {
-			const declared = built.manifest.files.find((file) => file.path === ARTIFACT_DECLARATION_FILE)
-			if (declared === undefined) {
-				return ""
-			}
-			if (declared.size > MAX_ARTIFACT_DECLARATION_BYTES) {
-				return yield* unusableDeclaration(
-					`it is larger than ${MAX_ARTIFACT_DECLARATION_BYTES} bytes`,
-				)
-			}
-			const inline = built.blobs.find((blob) => blob.sha256 === declared.sha256)?.bytes
-			if (inline !== undefined) {
-				return yield* declaredBy(inline)
-			}
-			if (declared.size === 0) {
-				return yield* declaredBy(new Uint8Array())
-			}
-			const held = yield* stored(store.getBlob(id, declared.sha256))
-			if (held !== null) {
-				return yield* declaredBy(held)
-			}
-			const source = sources.get(declared.sha256)
-			if (source === undefined) {
-				return yield* reject(404, `Artifact ${id} not found.`)
-			}
-			if ("artifact_id" in source) {
-				const copied = yield* stored(store.getBlob(source.artifact_id, declared.sha256))
-				return copied === null
-					? yield* missingBytes(source.artifact_id, { sha256: declared.sha256 })
-					: yield* declaredBy(copied)
-			}
-			const sent = yield* fileStore
-				.read(source.file_id, { offset: 0, length: declared.size })
-				.pipe(
-					Effect.catchTag("FileStoreError", (error) =>
-						Effect.andThen(
-							Effect.logError("File storage failed", error),
-							reject(503, "File storage is unavailable. Retry the request."),
-						),
-					),
-				)
-			return sent === null
-				? yield* reject(404, `File ${source.file_id} not found.`)
-				: yield* declaredBy(sent)
-		})
-
 	return {
 		build,
 		loadFiles,
@@ -588,7 +429,6 @@ export const artifactWrites = Effect.gen(function* () {
 		copyIn,
 		stage,
 		keptIn,
-		capabilitiesOf,
 		loadManifest,
 	}
 })
@@ -597,12 +437,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const store = yield* ArtifactStore
-		const database = Option.getOrUndefined(yield* Effect.serviceOption(ArtifactDatabase))
 		const automationExecutor = Option.getOrUndefined(
 			yield* Effect.serviceOption(AutomationRunExecutor),
 		)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-		const links = yield* ArtifactLinks
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const publishArtifactEvent = (input: {
@@ -648,9 +486,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				if (current === null || current.status !== "deleted") {
 					return
 				}
-				if (database !== undefined) {
-					yield* database.erase(id).pipe(Effect.ignore)
-				}
 				yield* store
 					.purge(id)
 					.pipe(
@@ -667,71 +502,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
 			})
 		}
-		const {
-			requireActive,
-			missingBytes,
-			loadManifest,
-			publicationOf,
-			ownsVisibility,
-			readVisibility,
-			readArtifact,
-			retrieve,
-		} = yield* artifactReads
+		const { requireActive, missingBytes, loadManifest, retrieve } = yield* artifactReads
 
-		const { build, fromFiles, copyIn, stage, keptIn, capabilitiesOf } = yield* artifactWrites
+		const { build, fromFiles, copyIn, stage, keptIn } = yield* artifactWrites
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
-
-		const publicationIdempotency = new Map<
-			string,
-			{ readonly fingerprint: string; readonly applied: boolean }
-		>()
-
-		const rememberPublicationClaim = (
-			key: string,
-			claim: { readonly fingerprint: string; readonly applied: boolean },
-		) => {
-			if (
-				!publicationIdempotency.has(key) &&
-				publicationIdempotency.size >= MAX_PUBLICATION_IDEMPOTENCY_ENTRIES
-			) {
-				const oldest = publicationIdempotency.keys().next().value
-				if (oldest !== undefined) {
-					publicationIdempotency.delete(oldest)
-				}
-			}
-			publicationIdempotency.set(key, claim)
-		}
-
-		const checkPublicationIdempotency = (
-			workspaceId: WorkspaceId,
-			id: ArtifactId,
-			idempotencyKey: string | undefined,
-			request:
-				| {
-						readonly operation: "publish"
-						readonly pinned_version: number
-						readonly access: string
-						readonly visibility?: ArtifactPublicationVisibility
-						readonly if_current?: PublicationCondition
-				  }
-				| { readonly operation: "unpublish"; readonly if_current?: string },
-		) =>
-			Effect.gen(function* () {
-				if (idempotencyKey === undefined) {
-					return { key: undefined, fingerprint: undefined, replayed: false } as const
-				}
-				const key = `${workspaceId}:${id}:${idempotencyKey}`
-				const fingerprint = yield* sha256Json(digest, request)
-				const existing = publicationIdempotency.get(key)
-				if (existing !== undefined) {
-					if (existing.fingerprint !== fingerprint) {
-						return yield* reusedKey
-					}
-					return { key, fingerprint, replayed: existing.applied } as const
-				}
-				rememberPublicationClaim(key, { fingerprint, applied: false })
-				return { key, fingerprint, replayed: false } as const
-			})
 
 		const manifestOf = (id: ArtifactId, hash: string, built?: BuiltArtifactVersion) =>
 			built !== undefined && built.manifest_hash === hash
@@ -751,7 +525,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const head: LocatedVersion = {
 						version,
 						manifest: state.manifest,
-						capabilities: state.capabilities,
 						made_from: state.made_from,
 						file_count: state.file_count,
 						total_bytes: state.total_bytes,
@@ -828,12 +601,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					{
 						...state,
 						version: 1,
-						capabilities: found.capabilities,
 						made_from: found.made_from,
 						updated_at: state.created_at,
 					},
 					manifest,
-					null,
 				)
 			})
 
@@ -863,7 +634,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						workspaceId,
 					)
 					const built = yield* build(resolved.files)
-					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					let reservation = 0
 					if (existing === null || existing.status === "") {
 						const reserved = yield* tenant.reserveArtifactV2({ id, workspace_id: workspaceId })
@@ -880,7 +650,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						reservation,
 						name: payload.name,
 						manifest: built.manifest_hash,
-						capabilities,
+						capabilities: "",
 						made_from: resolved.made_from,
 						creation_request: request,
 						file_count: built.file_count,
@@ -929,12 +699,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						...(query.page === undefined ? {} : { cursor: query.page }),
 						...(query.limit === undefined ? {} : { limit: query.limit }),
 					})
-					const summaries = yield* Effect.forEach(page.data, (state) => {
-						const artifactId = ArtifactId.make(state.id)
-						return Effect.map(publicationOf(artifactId, state), (publication) =>
-							artifactSummary(artifactId, state, publication),
-						)
-					})
+					const summaries = page.data.map((state) =>
+						artifactSummary(ArtifactId.make(state.id), state),
+					)
 					return listPage(summaries, page.next_cursor)
 				}).pipe(handled),
 			)
@@ -948,194 +715,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const workspaceId = yield* CurrentWorkspace
 					const pinned = yield* artifactVersion({ ...params, ...query }, workspaceId)
 					return { ...(yield* inspectSkill(pinned)), version: pinned.version }
-				}).pipe(handled),
-			)
-			.handle("publish", ({ params, payload, headers }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const id = params.artifact_id
-					yield* requireActive(id, workspaceId)
-					const visibility = payload.visibility
-					const expected = payload.if_current
-					if (
-						!ownsVisibility &&
-						(visibility !== undefined || expected?.publication?.visibility !== undefined)
-					) {
-						return yield* reject(
-							400,
-							"Set publication visibility through the host's site access controls.",
-						)
-					}
-					const pinned_version =
-						payload.version === undefined || payload.version === "latest" ? 0 : payload.version
-					const access = payload.access ?? KEEP_ACCESS
-					let condition: PublicationCondition | undefined
-					if (expected !== undefined) {
-						const publication = expected.publication
-						if (publication === null) {
-							condition = {
-								head_version: expected.version,
-								pinned_version: 0,
-								token: "",
-								access: KEEP_ACCESS,
-								grant: "",
-							}
-						} else {
-							const address = parsePublicationAddress(publication.address)
-							const grant = encodeGrant(publication.grants)
-							if (address?.artifactId !== id || grant === undefined) {
-								return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
-							}
-							condition = {
-								head_version: expected.version,
-								token: address.token,
-								pinned_version: publication.version ?? 0,
-								access: publication.access,
-								grant,
-								...(publication.visibility === undefined
-									? {}
-									: { visibility: publication.visibility }),
-							}
-						}
-					}
-					const precondition = condition === undefined ? {} : { if_current: condition }
-					const setting = visibility === undefined ? {} : { visibility }
-					const claim = yield* checkPublicationIdempotency(
-						workspaceId,
-						id,
-						headers["idempotency-key"],
-						{
-							operation: "publish",
-							pinned_version,
-							access,
-							...setting,
-							...precondition,
-						},
-					)
-					const state = yield* requireActive(id, workspaceId)
-					if (claim.replayed) {
-						return yield* readArtifact(id, state)
-					}
-					if (condition !== undefined) {
-						const currentVisibility = yield* readVisibility(id, state)
-						const matches =
-							state.version === condition.head_version &&
-							state.publication_token === condition.token &&
-							state.pinned_version === condition.pinned_version &&
-							state.public_access === condition.access &&
-							state.public_grant === condition.grant &&
-							(condition.visibility === undefined || condition.visibility === currentVisibility)
-						if (!matches) {
-							return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
-						}
-					}
-					const served = pinned_version === 0 ? state.version : pinned_version
-					if (served > state.version) {
-						return yield* reject(404, "Artifact version does not exist.")
-					}
-					const grant =
-						access === "read" || access === "write"
-							? (encodeGrant(
-									grantAt(
-										access,
-										decodeCapabilities((yield* locateVersion(id, state, served)).capabilities),
-									),
-								) ?? "")
-							: ""
-					const published = yield* tenant.publishArtifactV2({
-						id,
-						token: yield* newPublicationToken(random),
-						pinned_version,
-						access: access === KEEP_ACCESS ? "keep" : access,
-						grant: access === KEEP_ACCESS ? "keep" : grant,
-						visibility: visibility === undefined ? "keep" : encodePublicationVisibility(visibility),
-						condition:
-							condition === undefined
-								? { type: "any" }
-								: condition.token === ""
-									? { type: "unpublished" }
-									: { type: "published", token: condition.token },
-					})
-					if (published.status === "not_found") {
-						return yield* reject(404, `Artifact ${id} not found.`)
-					}
-					if (published.status === "version_not_found") {
-						return yield* reject(404, "Artifact version does not exist.")
-					}
-					if (published.status === "publication_conflict") {
-						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
-					}
-					if (published.status !== "ok") {
-						return yield* reject(500, "Failed to publish artifact.")
-					}
-					if (claim.key !== undefined && claim.fingerprint !== undefined) {
-						rememberPublicationClaim(claim.key, {
-							fingerprint: claim.fingerprint,
-							applied: true,
-						})
-					}
-					yield* publishArtifactEvent({
-						event_id: `evt_artifact_published_${id}_${published.artifact.published_at}`,
-						event_type: "artifact.published",
-						resource_id: id,
-						workspace_id: workspaceId,
-						occurred_at: published.artifact.updated_at,
-					})
-					return yield* readArtifact(id, published.artifact)
-				}).pipe(handled),
-			)
-			.handle("unpublish", ({ params, query, headers }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const id = params.artifact_id
-					yield* requireActive(id, workspaceId)
-					const expected = query.if_current
-					const address = expected === undefined ? undefined : parsePublicationAddress(expected)
-					if (
-						expected !== undefined &&
-						(address === undefined || address === null || address.artifactId !== id)
-					) {
-						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
-					}
-					const expectedToken =
-						address === undefined || address === null ? undefined : address.token
-					const condition = expectedToken === undefined ? {} : { if_current: expectedToken }
-					const claim = yield* checkPublicationIdempotency(
-						workspaceId,
-						id,
-						headers["idempotency-key"],
-						{
-							operation: "unpublish",
-							...condition,
-						},
-					)
-					const state = yield* requireActive(id, workspaceId)
-					if (claim.replayed) {
-						return yield* readArtifact(id, state)
-					}
-					if (expectedToken !== undefined && state.publication_token !== expectedToken) {
-						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
-					}
-					const unpublished = yield* tenant.unpublishArtifactV2(id)
-					if (unpublished.status !== "ok") {
-						return yield* reject(404, `Artifact ${id} not found.`)
-					}
-					if (claim.key !== undefined && claim.fingerprint !== undefined) {
-						rememberPublicationClaim(claim.key, {
-							fingerprint: claim.fingerprint,
-							applied: true,
-						})
-					}
-					yield* publishArtifactEvent({
-						event_id: `evt_artifact_unpublished_${id}_${unpublished.artifact.updated_at}`,
-						event_type: "artifact.unpublished",
-						resource_id: id,
-						workspace_id: workspaceId,
-						occurred_at: unpublished.artifact.updated_at,
-					})
-					return yield* readArtifact(id, unpublished.artifact)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
@@ -1163,9 +742,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 									occurred_at: deleted.updated_at,
 								})
 							}
-						}
-						if (database !== undefined) {
-							yield* database.erase(id).pipe(Effect.ignore)
 						}
 						yield* stored(store.purge(id))
 						purged = true
@@ -1203,14 +779,13 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						workspaceId,
 					)
 					const built = yield* build(resolved.files, yield* keptIn(id, sent, state.manifest))
-					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					yield* copyIn(id, resolved, null)
 					yield* stage(id, built, null)
 					const added = yield* tenant.addArtifactVersionV2({
 						id,
 						expected_version: payload.version,
 						manifest: built.manifest_hash,
-						capabilities,
+						capabilities: "",
 						made_from: resolved.made_from,
 						version_request: request,
 						file_count: built.file_count,
@@ -1306,29 +881,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						workspaceId,
 					)
 					return versionResource(params.artifact_id, found, manifest)
-				}).pipe(handled),
-			)
-			.handle("createLink", ({ params, payload }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const id = params.artifact_id
-					const { version } = params
-					if (version > (yield* requireActive(id, workspaceId)).version) {
-						return yield* reject(404, `Artifact ${id} has no version ${version}.`)
-					}
-					const expiresAt =
-						Math.floor((yield* Clock.currentTimeMillis) / 1000) +
-						(payload.expires_in ?? DEFAULT_LINK_TTL_SECONDS)
-					const access = payload.access ?? "view"
-					const url = yield* links.mint({ artifactId: id, version, expiresAt, access })
-					return {
-						type: "artifact_link" as const,
-						artifact_id: id,
-						version,
-						url,
-						access,
-						expires_at: DateTime.makeUnsafe(expiresAt * 1000),
-					}
 				}).pipe(handled),
 			)
 			.handleRaw("getFileContent", ({ params, query }) =>

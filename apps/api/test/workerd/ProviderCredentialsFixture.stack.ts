@@ -1,11 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
 import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
 import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
@@ -30,12 +28,10 @@ export const providerCredentialsFixture = (name: string) =>
 		}).pipe(
 			Effect.provide([
 				PiHarnessWithFixtureNetwork,
-				ContentWorkerLive,
 				ApiWorkerLive,
 				TenantWorkerLive,
 				RepoWorkerLive,
 			]),
-			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 		),
 	)

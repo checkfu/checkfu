@@ -11,7 +11,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"bash",
 	"copy_file",
 	"save_artifact",
-	"artifact_data",
 	"codemode",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]

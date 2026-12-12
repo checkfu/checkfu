@@ -32,24 +32,10 @@ export type ArtifactInspectSkillParams = RelaxOptionalProps<
 >
 /** Parameters for `artifacts.list`. */
 export type ArtifactListParams = RelaxOptionalProps<EndpointQuery<"artifacts", "list">>
-/** Parameters for `artifacts.publish`. */
-export type ArtifactPublishParams = RequestBody<"artifacts", "publish">
-/** Parameters for `artifacts.unpublish`. */
-export type ArtifactUnpublishParams = RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>
-/** Parameters for `artifacts.data.add`. */
-export type ArtifactDataAddParams = RequestBody<"artifact_data", "addDocument">
-/** Parameters for `artifacts.data.list`. */
-export type ArtifactDataListParams = RelaxOptionalProps<
-	EndpointQuery<"artifact_data", "listDocuments">
->
-/** Parameters for `artifacts.data.put`. */
-export type ArtifactDataPutParams = RequestBody<"artifact_data", "putDocument">
 /** Parameters for `artifacts.versions.create`. */
 export type ArtifactVersionsCreateParams = RequestBody<"artifacts", "createVersion">
 /** Parameters for `artifacts.versions.file`. */
 export type ArtifactVersionsFileParams = RelaxOptionalProps<EndpointQuery<"artifacts", "getFile">>
-/** Parameters for `artifacts.versions.link`. */
-export type ArtifactVersionsLinkParams = RequestBody<"artifacts", "createLink">
 /** Parameters for `artifacts.versions.list`. */
 export type ArtifactVersionsListParams = RelaxOptionalProps<
 	EndpointQuery<"artifacts", "listVersions">
@@ -126,10 +112,6 @@ export type EnvironmentCreateParams = RequestBody<"environments", "create">
 export type EnvironmentListParams = RelaxOptionalProps<EndpointQuery<"environments", "list">>
 /** Parameters for `environments.update`. */
 export type EnvironmentUpdateParams = RequestBody<"environments", "update">
-/** Parameters for `erasureJobs.create`. */
-export type ErasureJobCreateParams = RequestBody<"erasure_jobs", "create">
-/** Parameters for `erasureJobs.list`. */
-export type ErasureJobListParams = RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>
 /** Parameters for `files.list`. */
 export type FileListParams = RelaxOptionalProps<EndpointQuery<"files", "list">>
 /** Parameters for `inboundBindings.confirm`. */
@@ -312,14 +294,8 @@ export interface ParamsByOperation {
 	readonly "artifacts.create": ArtifactCreateParams
 	readonly "artifacts.inspectSkill": ArtifactInspectSkillParams
 	readonly "artifacts.list": ArtifactListParams
-	readonly "artifacts.publish": ArtifactPublishParams
-	readonly "artifacts.unpublish": ArtifactUnpublishParams
-	readonly "artifacts.data.add": ArtifactDataAddParams
-	readonly "artifacts.data.list": ArtifactDataListParams
-	readonly "artifacts.data.put": ArtifactDataPutParams
 	readonly "artifacts.versions.create": ArtifactVersionsCreateParams
 	readonly "artifacts.versions.file": ArtifactVersionsFileParams
-	readonly "artifacts.versions.link": ArtifactVersionsLinkParams
 	readonly "artifacts.versions.list": ArtifactVersionsListParams
 	readonly "audit.export": AuditExportParams
 	readonly "audit.list": AuditListParams
@@ -352,8 +328,6 @@ export interface ParamsByOperation {
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
-	readonly "erasureJobs.create": ErasureJobCreateParams
-	readonly "erasureJobs.list": ErasureJobListParams
 	readonly "files.list": FileListParams
 	readonly "inboundBindings.confirm": InboundBindingConfirmParams
 	readonly "inboundBindings.create": InboundBindingCreateParams

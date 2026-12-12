@@ -99,57 +99,9 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "artifacts", name: "list", httpMethod: "GET", path: "/v1/artifacts" },
 			{
 				group: "artifacts",
-				name: "publish",
-				httpMethod: "POST",
-				path: "/v1/artifacts/{artifact_id}/publication",
-			},
-			{
-				group: "artifacts",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/artifacts/{artifact_id}",
-			},
-			{
-				group: "artifacts",
-				name: "unpublish",
-				httpMethod: "DELETE",
-				path: "/v1/artifacts/{artifact_id}/publication",
-			},
-			{
-				group: "artifacts:data",
-				name: "add",
-				httpMethod: "POST",
-				path: "/v1/artifacts/{artifact_id}/data/{collection}",
-			},
-			{
-				group: "artifacts:data",
-				name: "delete",
-				httpMethod: "DELETE",
-				path: "/v1/artifacts/{artifact_id}/data/{collection}/{document_id}",
-			},
-			{
-				group: "artifacts:data",
-				name: "describe",
-				httpMethod: "GET",
-				path: "/v1/artifacts/{artifact_id}/data",
-			},
-			{
-				group: "artifacts:data",
-				name: "list",
-				httpMethod: "GET",
-				path: "/v1/artifacts/{artifact_id}/data/{collection}",
-			},
-			{
-				group: "artifacts:data",
-				name: "put",
-				httpMethod: "PUT",
-				path: "/v1/artifacts/{artifact_id}/data/{collection}/{document_id}",
-			},
-			{
-				group: "artifacts:data",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/artifacts/{artifact_id}/data/{collection}/{document_id}",
 			},
 			{
 				group: "artifacts:versions",
@@ -162,12 +114,6 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "file",
 				httpMethod: "GET",
 				path: "/v1/artifacts/{artifact_id}/versions/{version}/file",
-			},
-			{
-				group: "artifacts:versions",
-				name: "link",
-				httpMethod: "POST",
-				path: "/v1/artifacts/{artifact_id}/versions/{version}/links",
 			},
 			{
 				group: "artifacts:versions",
@@ -465,20 +411,6 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/environments/{environment_id}",
-			},
-			{ group: "erasure-jobs", name: "create", httpMethod: "POST", path: "/v1/erasure_jobs" },
-			{ group: "erasure-jobs", name: "list", httpMethod: "GET", path: "/v1/erasure_jobs" },
-			{
-				group: "erasure-jobs",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/erasure_jobs/{erasure_job_id}",
-			},
-			{
-				group: "erasure-jobs",
-				name: "retry",
-				httpMethod: "POST",
-				path: "/v1/erasure_jobs/{erasure_job_id}/retry",
 			},
 			{ group: "files", name: "delete", httpMethod: "DELETE", path: "/v1/files/{file_id}" },
 			{ group: "files", name: "list", httpMethod: "GET", path: "/v1/files" },
@@ -1041,7 +973,6 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(cliCommands).toContain('"flagName":"at-version","wireName":"version","location":"query"')
 		expect(cliCommands).toContain('"flagName":"at-version","wireName":"version","location":"path"')
-		expect(cliCommands).toContain('"flagName":"at-version","wireName":"version","location":"body"')
 		expect(cliCommands).toContain(
 			'"flagName":"current-version","wireName":"version","location":"query"',
 		)

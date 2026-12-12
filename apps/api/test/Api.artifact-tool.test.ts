@@ -9,7 +9,6 @@ import { FileStore } from "../src/Files/FileStore.ts"
 import { sessionFileId } from "../src/Files/OutputsSaverLive.ts"
 import { SessionArtifactSaves, sessionArtifactId } from "../src/SessionArtifactSaves.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import { artifactData } from "../src/Workspace/ArtifactDataTool.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILES,
@@ -76,7 +75,6 @@ const withSessions = async (
 			| "workspaceFiles"
 			| "saveOutputs"
 			| "saveSessionArtifact"
-			| "sessionArtifactData"
 			| "sessionArtifactSaves"
 			| "runInWorld"
 			| "artifactStore"
@@ -172,23 +170,6 @@ interface AttachedArtifact {
 	readonly artifact_id: string
 	readonly version?: number
 	readonly mount_path?: string
-}
-
-interface ToolReply {
-	readonly id: string
-	readonly data?: unknown
-	readonly path?: string
-	readonly next_page?: string | null
-}
-
-interface DataArguments {
-	readonly collection: string
-	readonly operation: string
-	readonly id?: string
-	readonly data?: unknown
-	readonly key?: string
-	readonly limit?: number
-	readonly page?: string | null
 }
 
 it(
@@ -801,362 +782,12 @@ describe("An artifact the agent saves", () => {
 			}),
 		))
 
-	it("records the capabilities a saved directory declares in its artifact.json", () =>
-		withSessions((apiFetch, { workspaceFiles, createSession, save }) =>
-			Effect.gen(function* () {
-				const session = yield* createSession
-				const files = workspaceFiles(session.id)
-				files.set("/workspace/form/index.html", "<form></form>")
-				files.set(
-					"/workspace/form/artifact.json",
-					JSON.stringify({
-						capabilities: { database: { collections: { responses: { visitors: "add" } } } },
-					}),
-				)
-				const id = idIn(yield* save(session.id, "Form", "/workspace/form"))
-				const artifact = yield* json<{ capabilities: unknown }>(
-					yield* request(apiFetch, "GET", `/v1/artifacts/${id}`),
-				)
-				expect(artifact.capabilities).toEqual({
-					database: { collections: { responses: { visitors: "add" } } },
-				})
-
-				files.set("/workspace/form/artifact.json", "{ not json")
-				expect(yield* save(session.id, "Form", "/workspace/form")).toBe(
-					"artifact.json cannot be used: it is not JSON.",
-				)
-			}),
-		))
-
-	it("lets the agent read and write the data of an artifact it saved, in any collection", () =>
-		withSessions((apiFetch, { workspaceFiles, createSession, save, sessionArtifactData }) =>
-			Effect.gen(function* () {
-				const session = yield* createSession
-				const files = workspaceFiles(session.id)
-				files.set("/workspace/board/index.html", "<h1>Numbers</h1>")
-				files.set(
-					"/workspace/board/artifact.json",
-					JSON.stringify({
-						capabilities: { database: { collections: { numbers: { visitors: "read" } } } },
-					}),
-				)
-				const id = idIn(yield* save(session.id, "Dashboard", "/workspace/board"))
-				const call = (args: unknown) =>
-					Effect.map(
-						Effect.promise(() => sessionArtifactData(session.id, 1, args)),
-						(result) => ({
-							error: result.isError,
-							text: result.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
-						}),
-					)
-				const done = (args: DataArguments) =>
-					Effect.map(call({ name: "Dashboard", ...args }), ({ error, text }) => {
-						expect(error ? text : "served").toBe("served")
-						return JSON.parse(text) as ToolReply
-					})
-
-				const revenue = yield* done({
-					collection: "numbers",
-					operation: "put",
-					id: "revenue",
-					data: { q3: 1200, growth: 0.18 },
-				})
-				expect(revenue).toMatchObject({
-					id: "revenue",
-					type: "artifact_document",
-					artifact_id: id,
-					collection: "numbers",
-					data: { q3: 1200, growth: 0.18 },
-				})
-				expect(yield* done({ collection: "numbers", operation: "get", id: "revenue" })).toEqual(
-					revenue,
-				)
-				const added = yield* done({ collection: "notes", operation: "add", data: null })
-				expect(added.data).toBeNull()
-				yield* done({ collection: "numbers", operation: "add", data: [1, 2] })
-				const first = yield* done({ collection: "numbers", operation: "list", limit: 1 })
-				expect(first.data).toEqual([revenue])
-				for (const limit of [undefined, 100]) {
-					const list = yield* done({
-						collection: "numbers",
-						operation: "list",
-						...(limit === undefined ? {} : { limit }),
-					})
-					expect(list.data).toHaveLength(2)
-					expect(list.next_page).toBeNull()
-				}
-				const rest = yield* done({
-					collection: "numbers",
-					operation: "list",
-					page: first.next_page ?? null,
-				})
-				expect(
-					(rest.data as ReadonlyArray<{ data: unknown }>).map((document) => document.data),
-				).toEqual([[1, 2]])
-				expect(yield* done({ collection: "notes", operation: "delete", id: added.id })).toEqual({
-					id: added.id,
-					type: "artifact_document_deleted",
-				})
-
-				const seen = yield* json<{ data: ReadonlyArray<{ id: string }> }>(
-					yield* request(apiFetch, "GET", `/v1/artifacts/${id}/data/numbers`),
-				)
-				expect(seen.data.map((document) => document.id)).toContain("revenue")
-				yield* request(apiFetch, "PUT", `/v1/artifacts/${id}/data/numbers/revenue`, {
-					data: "set by the owner",
-				})
-				expect((yield* done({ collection: "numbers", operation: "get", id: "revenue" })).data).toBe(
-					"set by the owner",
-				)
-
-				const refusal = (args: unknown) =>
-					Effect.map(call(args), ({ error, text }) => [error, text] as const)
-				const numbers = { name: "Dashboard", collection: "numbers" }
-				expect(yield* refusal({ ...numbers, operation: "get" })).toEqual([
-					true,
-					"get needs the document's id.",
-				])
-				expect(yield* refusal({ ...numbers, operation: "put", id: "a" })).toEqual([
-					true,
-					"put needs data: the JSON value to store.",
-				])
-				expect(yield* refusal({ ...numbers, operation: "get", id: "missing" })).toEqual([
-					true,
-					"Document missing not found in numbers.",
-				])
-				expect((yield* refusal({ ...numbers, operation: "get", id: "has.dot" }))[1]).toContain(
-					"id must be",
-				)
-				expect(
-					(yield* refusal({ name: "Dashboard", collection: "Numbers", operation: "list" }))[1],
-				).toContain("collection must be")
-				expect((yield* refusal({ ...numbers, operation: "everything" }))[1]).toContain(
-					"artifact_data needs name",
-				)
-				expect(
-					(yield* refusal({
-						...numbers,
-						operation: "put",
-						id: "big",
-						data: "x".repeat(70_000),
-					}))[1],
-				).toContain("at most 65536 bytes")
-				expect(
-					yield* refusal({ name: "Someone else's", collection: "numbers", operation: "list" }),
-				).toEqual([
-					true,
-					'No artifact named "Someone else\'s" has been saved in this session. Save it with save_artifact first.',
-				])
-
-				for (const value of [false, 0, ""]) {
-					expect(
-						(yield* done({ collection: "flags", operation: "put", id: "falsy", data: value })).data,
-					).toBe(value)
-				}
-				expect(
-					(yield* refusal({
-						...numbers,
-						operation: "add",
-						data: JSON.parse(`${"[".repeat(33)}1${"]".repeat(33)}`),
-					}))[1],
-				).toContain("nested at most 32 deep")
-				for (const limit of [0, 101, 1.5]) {
-					expect((yield* refusal({ ...numbers, operation: "list", limit }))[1]).toContain(
-						"limit an integer from 1 to 100",
-					)
-				}
-				for (const page of ["abc", "1e3", "-1", "007"]) {
-					expect(yield* refusal({ ...numbers, operation: "list", page })).toEqual([
-						true,
-						"page must be the next_page of an earlier list.",
-					])
-				}
-
-				for (const [name, bytes] of [
-					["first", 15_000],
-					["second", 15_000],
-					["third", 15_000],
-					["huge", 50_000],
-					["last", 10],
-				] as const) {
-					yield* done({
-						collection: "large",
-						operation: "put",
-						id: name,
-						data: "x".repeat(bytes),
-					})
-				}
-				const firstLarge = yield* done({ collection: "large", operation: "list", limit: 4 })
-				expect(firstLarge.path).toMatch(/^\/mnt\/artifact-data-results\/.*\.json$/u)
-				expect(firstLarge.next_page).toBeTypeOf("string")
-				const full = JSON.parse(files.get(firstLarge.path ?? "") ?? "null") as {
-					readonly data: ReadonlyArray<{ readonly id: string; readonly data: string }>
-					readonly next_page: string | null
-				}
-				expect(full.next_page).toBe(firstLarge.next_page)
-				expect(full.data.map(({ id, data }) => [id, data.length])).toEqual([
-					["first", 15_000],
-					["second", 15_000],
-					["third", 15_000],
-					["huge", 50_000],
-				])
-				const huge = yield* done({ collection: "large", operation: "get", id: "huge" })
-				expect(huge).toMatchObject({ id: "huge" })
-				expect(JSON.parse(files.get(huge.path ?? "") ?? "null")).toMatchObject({
-					id: "huge",
-					data: "x".repeat(50_000),
-				})
-				expect(
-					(yield* done({
-						collection: "large",
-						operation: "list",
-						page: firstLarge.next_page ?? null,
-					})).data,
-				).toMatchObject([{ id: "last" }])
-
-				const original = {
-					collection: "notes",
-					operation: "add",
-					data: "original",
-					key: "submission",
-				}
-				const submitted = yield* done(original)
-				yield* done({ collection: "notes", operation: "put", id: submitted.id, data: "edited" })
-				expect(yield* done(original)).toMatchObject({ id: submitted.id, data: "edited" })
-				expect(yield* refusal({ ...original, name: "Dashboard", data: "edited" })).toEqual([
-					true,
-					"Idempotency-Key was already used for a different request.",
-				])
-
-				const other = yield* createSession
-				expect(
-					(yield* Effect.promise(() =>
-						sessionArtifactData(other.id, 1, { ...numbers, operation: "list" }),
-					)).content,
-				).toEqual([
-					{
-						type: "text",
-						text: 'No artifact named "Dashboard" has been saved in this session. Save it with save_artifact first.',
-					},
-				])
-				expect((yield* request(apiFetch, "DELETE", `/v1/artifacts/${id}`)).status).toBe(200)
-				expect((yield* refusal({ ...numbers, operation: "list" }))[1]).toContain(
-					"No artifact named",
-				)
-			}),
-		))
-
-	it("reuses the returned add key after a committed response is lost", () =>
-		withSessions(
-			(apiFetch, { createSession, workspaceFiles, save, runInWorld, sessionArtifactSaves }) =>
-				Effect.gen(function* () {
-					const session = yield* createSession
-					workspaceFiles(session.id).set("/workspace/site/index.html", "report")
-					const id = idIn(yield* save(session.id, "Report", "/workspace/site"))
-					const data = { name: "Report", collection: "rows", operation: "add", data: "one" }
-					const saves = sessionArtifactSaves()
-					const firstKey = `pi:${session.id}:20`
-					let committed: string | null = null
-					const lost = yield* Effect.promise(() =>
-						artifactData(data, {
-							defaultKey: firstKey,
-							writeResult: async () => {
-								throw new Error("Unexpected large result")
-							},
-							ask: async (name, req) => {
-								const result = await runInWorld(saves.sessionArtifactData(session.id, 1, name, req))
-								if (result.ok) {
-									committed = result.id
-								}
-								throw new Error("Lost the committed response")
-							},
-						}),
-					)
-					expect(committed).toBeTypeOf("string")
-					expect(lost.content).toEqual([
-						{
-							type: "text",
-							text: `The add could have succeeded. Repeat it with key "${firstKey}" to avoid another document.`,
-						},
-					])
-					const retried = yield* Effect.promise(() =>
-						artifactData(
-							{ ...data, key: firstKey },
-							{
-								defaultKey: `pi:${session.id}:21`,
-								writeResult: async () => {
-									throw new Error("Unexpected large result")
-								},
-								ask: (name, req) => runInWorld(saves.sessionArtifactData(session.id, 1, name, req)),
-							},
-						),
-					)
-					expect(retried.isError).toBe(false)
-					const rows = yield* json<{ data: ReadonlyArray<{ id: string }> }>(
-						yield* request(apiFetch, "GET", `/v1/artifacts/${id}/data/rows`),
-					)
-					expect(rows.data.map((row) => row.id)).toEqual([committed])
-					expect(retried.content).toEqual([
-						{ type: "text", text: expect.stringContaining(JSON.stringify(committed)) },
-					])
-				}),
-		))
-
-	it("rejects invalid page sizes at the API binding and refuses writes from an interrupted turn", () =>
-		withSessions(
-			(apiFetch, { createSession, workspaceFiles, save, runInWorld, sessionArtifactSaves }) =>
-				Effect.gen(function* () {
-					const session = yield* createSession
-					workspaceFiles(session.id).set("/workspace/site/index.html", "<main>Report</main>")
-					const artifactId = idIn(yield* save(session.id, "Report", "/workspace/site"))
-					const operations = sessionArtifactSaves()
-					const requestData = {
-						operation: "list" as const,
-						collection: "notes",
-						id: "",
-						data: "",
-						page: "",
-						limit: -2,
-						key: "",
-					}
-					const ask = (
-						args:
-							| typeof requestData
-							| (Omit<typeof requestData, "operation"> & { operation: "put" }),
-					) =>
-						Effect.promise(() =>
-							runInWorld(operations.sessionArtifactData(session.id, 1, "Report", args)),
-						)
-					expect(yield* ask(requestData)).toEqual({
-						ok: false,
-						message: "Invalid session artifact data call.",
-					})
-					expect(
-						(yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/events`, {
-							events: [{ type: "user.interrupt" }],
-						})).status,
-					).toBe(200)
-					expect(
-						yield* ask({ ...requestData, operation: "put", limit: 0, id: "late", data: "null" }),
-					).toEqual({ ok: false, message: "The turn is no longer running." })
-					expect(
-						(yield* request(apiFetch, "GET", `/v1/artifacts/${artifactId}/data/notes/late`)).status,
-					).toBe(404)
-				}),
-		))
-
 	it("makes an artifact from a type attached to the session, adding only the directory's content", () =>
 		withSessions((apiFetch, { workspaceFiles, createSessionWith, save }) =>
 			Effect.gen(function* () {
 				const typeFiles = (page: string) => [
 					{ path: "index.html", content: page },
 					{ path: "README.md", content: "Put the text in content.md." },
-					{
-						path: "artifact.json",
-						content: JSON.stringify({
-							capabilities: { database: { collections: { comments: { visitors: "add" } } } },
-						}),
-					},
 				]
 				const type = yield* json<{ id: string }>(
 					yield* request(apiFetch, "POST", "/v1/artifacts", {
@@ -1171,22 +802,17 @@ describe("An artifact the agent saves", () => {
 				const mount = "/mnt/artifacts/document"
 				const first = yield* save(session.id, "Q3 notes", "/workspace/notes", `${mount}/`)
 				const id = idIn(first)
-				expect(first).toBe(`Saved "Q3 notes" as artifact ${id}, version 1, with 4 files.`)
+				expect(first).toBe(`Saved "Q3 notes" as artifact ${id}, version 1, with 3 files.`)
 				const made = yield* json<{
 					files: ReadonlyArray<{ path: string }>
-					capabilities: unknown
 					made_from: unknown
 				}>(yield* request(apiFetch, "GET", `/v1/artifacts/${id}`))
 				expect(made.files.map((file) => file.path)).toEqual([
 					"README.md",
-					"artifact.json",
 					"content.md",
 					"index.html",
 				])
 				expect(made.made_from).toEqual({ artifact_id: type.id, version: 1 })
-				expect(made.capabilities).toEqual({
-					database: { collections: { comments: { visitors: "add" } } },
-				})
 				const page = yield* request(
 					apiFetch,
 					"GET",
@@ -1219,10 +845,6 @@ describe("An artifact the agent saves", () => {
 				files.set("/workspace/clash/index.html", "<h1>mine</h1>")
 				expect(yield* save(session.id, "Clash", "/workspace/clash", mount)).toContain(
 					`index.html comes from artifact ${type.id} and cannot be replaced`,
-				)
-				files.set("/workspace/declares/artifact.json", "{}")
-				expect(yield* save(session.id, "Declares", "/workspace/declares", mount)).toContain(
-					"artifact.json is supplied by the source version",
 				)
 				expect(yield* save(session.id, "Other", "/workspace/notes", "/mnt/artifacts/slides")).toBe(
 					"/mnt/artifacts/slides is not an artifact attached to this session. made_from takes the mount path of one, such as /mnt/artifacts/document.",
