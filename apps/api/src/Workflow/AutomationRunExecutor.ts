@@ -1422,6 +1422,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			automation_run: {
 				automation_id: params.automationId,
 				run_id: params.rootRunId,
+				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 				node: params.nodeId,
 			},
 			initial_message: { text: rendered.text },
