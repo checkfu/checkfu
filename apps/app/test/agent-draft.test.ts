@@ -326,6 +326,22 @@ describe("agent drafts", () => {
 		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([moved, lookup])
 	})
 
+	it("keeps a browser toolset it cannot edit through an edit and a concurrent change", () => {
+		const lookup = tool("lookup")
+		const browser = {
+			type: "browser_toolset" as const,
+			configs: [{ name: "browser" as const, permission_policy: { type: "always_ask" as const } }],
+		}
+		const saved = agent(1, { tools: [lookup, browser] })
+		const decoded = Schema.decodeUnknownSync(Draft)
+		const draft = decoded({ ...draftOf(saved), name: "Renamed" })
+		expect(editSourceBody(draft).tools).toEqual([lookup, browser])
+		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
+		const moved = { type: "browser_toolset" as const }
+		const latest = agent(2, { system: "Be thorough.", tools: [lookup, moved] })
+		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([lookup, moved])
+	})
+
 	it("keeps a workspace tool policy edit on rebase and names a competing policy change", () => {
 		const initial = {
 			type: "agent_toolset",
