@@ -1,12 +1,18 @@
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { resolve } from "node:path"
+import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { SandboxError } from "../../src/Sandbox/Sandboxes.ts"
+import { SandboxError, sandboxCommand } from "../../src/Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
+import {
+	materializeSandboxMounts,
+	syncMemoryMountsBack,
+} from "../../src/Workspace/MountMaterializer.ts"
 import { cloneCommand } from "../../src/Workspace/Repositories.ts"
 import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WRITE_FILE } from "../../src/Sandbox/WriteFile.ts"
@@ -53,16 +59,26 @@ const containerSandbox = (container: string): Sandbox => {
 		incarnation: container,
 		exec: (command, options = {}) =>
 			Effect.promise(async () => {
-				const ran = await docker([
-					"exec",
-					...(options.cwd === undefined ? [] : ["--workdir", options.cwd]),
-					...Object.entries(options.env ?? {}).flatMap(([name, value]) => [
-						"--env",
-						`${name}=${value}`,
-					]),
-					container,
-					...(typeof command === "string" ? ["sh", "-c", command] : command),
-				])
+				const stdin =
+					options.stdin === undefined
+						? undefined
+						: typeof options.stdin === "string"
+							? new TextEncoder().encode(options.stdin)
+							: options.stdin
+				const ran = await docker(
+					[
+						"exec",
+						...(stdin === undefined ? [] : ["--interactive"]),
+						...(options.cwd === undefined ? [] : ["--workdir", options.cwd]),
+						...Object.entries(options.env ?? {}).flatMap(([name, value]) => [
+							"--env",
+							`${name}=${value}`,
+						]),
+						container,
+						...sandboxCommand(command, options),
+					],
+					stdin,
+				)
 				return {
 					exitCode: ran.exitCode,
 					stdout: ran.stdout.toString("utf8"),
@@ -1222,4 +1238,262 @@ assert before.st_ctime_ns != after.st_ctime_ns
 		await pause(500)
 		expect(await sh("wc -l < /workspace/commands/busy.log")).toBe(written)
 	}, 120_000)
+
+	it("syncs writable memory mounts as unprivileged agent without following symlinks, FIFOs, or TOCTOU swaps", async () => {
+		const rootSecret = "/root/checkfu-memory-root-secret.txt"
+		const waSecret = "/run/checkfu-workspace-agent/checkfu-memory-wa-secret.txt"
+		try {
+			await sh(
+				[
+					`printf 'ROOT-ONLY-SECRET\\n' > ${rootSecret} && chmod 0600 ${rootSecret}`,
+					`printf 'UID-1002-CONTROL-SECRET\\n' > ${waSecret} && chown workspace-agent:workspace-agent ${waSecret} && chmod 0600 ${waSecret}`,
+				].join(" && "),
+			)
+			const snapshot = await Effect.runPromise(
+				materializeSandboxMounts(sandbox, {
+					memoryStores: [
+						{
+							name: "notes",
+							access: "read_write",
+							files: [
+								{ relativePath: "seed.md", content: "initial\n" },
+								{ relativePath: "edit.md", content: "v1\n" },
+							],
+						},
+						{
+							name: "handbook",
+							access: "read_only",
+							files: [{ relativePath: "rules.md", content: "immutable\n" }],
+						},
+					],
+				}),
+			)
+			expect((await sh(`stat -c '%a %U:%G' ${MEMORY_MOUNT_ROOT}`)).trim()).toBe("755 root:root")
+			expect((await sh(`stat -c '%a %U:%G' ${MEMORY_MOUNT_ROOT}/notes`)).trim()).toBe(
+				"775 agent:agent",
+			)
+			expect((await sh(`stat -c '%a %U:%G' ${MEMORY_MOUNT_ROOT}/handbook`)).trim()).toBe(
+				"555 root:root",
+			)
+
+			// Verify unprivileged agent cannot touch read-only mounts or UID-1002 control files,
+			// while planting symlinks, symlinked directories, and a FIFO inside writable memory.
+			const agentAttempt = await Effect.runPromise(
+				sandbox.exec(
+					[
+						"sh",
+						"-c",
+						[
+							`! cat ${waSecret} 2>/dev/null`,
+							`! printf 'bad' > ${MEMORY_MOUNT_ROOT}/handbook/rules.md 2>/dev/null`,
+							`printf 'agent-updated\\n' > ${MEMORY_MOUNT_ROOT}/notes/edit.md`,
+							`mkdir -p ${MEMORY_MOUNT_ROOT}/notes/sub`,
+							`printf 'nested\\n' > ${MEMORY_MOUNT_ROOT}/notes/sub/new.md`,
+							`rm -f ${MEMORY_MOUNT_ROOT}/notes/seed.md`,
+							`ln -s ${rootSecret} ${MEMORY_MOUNT_ROOT}/notes/root-link.md`,
+							`ln -s ${waSecret} ${MEMORY_MOUNT_ROOT}/notes/wa-link.md`,
+							`ln -s /etc/hostname ${MEMORY_MOUNT_ROOT}/notes/etc-link.md`,
+							`ln -s /run/checkfu-workspace-agent ${MEMORY_MOUNT_ROOT}/notes/wa-dir`,
+							`ln -s /etc ${MEMORY_MOUNT_ROOT}/notes/etc-dir`,
+							`mkfifo ${MEMORY_MOUNT_ROOT}/notes/pipe.md`,
+						].join(" && "),
+					],
+					{ user: "agent" },
+				),
+			)
+			expect(agentAttempt.exitCode, agentAttempt.stderr).toBe(0)
+
+			let readFileCalls = 0
+			const execUsers: Array<string | undefined> = []
+			const auditedSandbox: Sandbox = {
+				...sandbox,
+				readFile: (path) => {
+					readFileCalls += 1
+					return sandbox.readFile(path)
+				},
+				exec: (command, options) => {
+					execUsers.push(options?.user)
+					return sandbox.exec(command, options)
+				},
+			}
+
+			const written: Array<{ readonly path: string; readonly content: string }> = []
+			const removed: Array<string> = []
+			const report = await Effect.runPromise(
+				syncMemoryMountsBack(auditedSandbox, snapshot, {
+					write: (_store, path, content) => {
+						written.push({ path, content })
+						return Effect.void
+					},
+					remove: (_store, path) => {
+						removed.push(path)
+						return Effect.void
+					},
+				}),
+			)
+
+			expect(readFileCalls).toBe(0)
+			expect(execUsers.length).toBeGreaterThan(0)
+			expect(execUsers.every((user) => user === "agent")).toBe(true)
+			expect(report.written.toSorted()).toEqual(["notes/edit.md", "notes/sub/new.md"])
+			expect(report.deleted).toEqual(["notes/seed.md"])
+			expect(report.skippedReadOnly).toEqual(["handbook"])
+			expect(removed).toEqual(["seed.md"])
+			expect(written).toEqual(
+				expect.arrayContaining([
+					{ path: "edit.md", content: "agent-updated\n" },
+					{ path: "sub/new.md", content: "nested\n" },
+				]),
+			)
+			const serialized = JSON.stringify(written)
+			expect(serialized).not.toContain("ROOT-ONLY-SECRET")
+			expect(serialized).not.toContain("UID-1002-CONTROL-SECRET")
+		} finally {
+			await sh(`rm -rf -- ${MEMORY_MOUNT_ROOT} ${rootSecret} ${waSecret}`)
+		}
+	}, 45_000)
+
+	it("rejects oversized memory files inside the Linux machine and bounds batched transfer with TOCTOU safety", async () => {
+		const rootSecret = "/root/checkfu-batch-root-secret.txt"
+		try {
+			await sh(`printf 'BATCH-ROOT-SECRET\\n' > ${rootSecret} && chmod 0600 ${rootSecret}`)
+			const snapshot = await Effect.runPromise(
+				materializeSandboxMounts(sandbox, {
+					memoryStores: [
+						{
+							name: "budget",
+							access: "read_write",
+							files: [{ relativePath: "base.md", content: "keep\n" }],
+						},
+					],
+				}),
+			)
+			// 50 MiB sparse file must be rejected via in-container fstat without transferring its bytes
+			await sh(`truncate -s 52428800 ${MEMORY_MOUNT_ROOT}/budget/sparse-50m.md`)
+			await sh(`chown agent:agent ${MEMORY_MOUNT_ROOT}/budget/sparse-50m.md`)
+
+			let readFileCalls = 0
+			let maxStdoutBytes = 0
+			let swappedLeaf = false
+			let swappedDir = false
+			const measuredSandbox: Sandbox = {
+				...sandbox,
+				readFile: (path) => {
+					readFileCalls += 1
+					return sandbox.readFile(path)
+				},
+				exec: (command, options) =>
+					Effect.gen(function* () {
+						if (
+							typeof command !== "string" &&
+							command[4] === "read" &&
+							typeof options?.stdin === "string"
+						) {
+							const batchPaths = JSON.parse(options.stdin) as ReadonlyArray<string>
+							if (!swappedLeaf && batchPaths.includes("sub/f8.md")) {
+								swappedLeaf = true
+								yield* sandbox.exec(
+									[
+										"sh",
+										"-c",
+										`rm -f ${MEMORY_MOUNT_ROOT}/budget/sub/f8.md && ln -s ${rootSecret} ${MEMORY_MOUNT_ROOT}/budget/sub/f8.md`,
+									],
+									{ user: "agent" },
+								)
+							}
+							if (!swappedDir && batchPaths.includes("swapdir/hostname")) {
+								swappedDir = true
+								yield* sandbox.exec(
+									[
+										"sh",
+										"-c",
+										`rm -rf ${MEMORY_MOUNT_ROOT}/budget/swapdir && ln -s /etc ${MEMORY_MOUNT_ROOT}/budget/swapdir`,
+									],
+									{ user: "agent" },
+								)
+							}
+						}
+						const result = yield* sandbox.exec(command, options)
+						const size = new TextEncoder().encode(result.stdout).byteLength
+						if (size > maxStdoutBytes) {
+							maxStdoutBytes = size
+						}
+						return result
+					}),
+			}
+
+			const written: Array<{ readonly path: string; readonly content: string }> = []
+			const removed: Array<string> = []
+			await expect(
+				Effect.runPromise(
+					syncMemoryMountsBack(measuredSandbox, snapshot, {
+						write: (_store, path, content) => {
+							written.push({ path, content })
+							return Effect.void
+						},
+						remove: (_store, path) => {
+							removed.push(path)
+							return Effect.void
+						},
+					}),
+				),
+			).rejects.toThrow(new RegExp(`exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes`))
+			expect(readFileCalls).toBe(0)
+			expect(maxStdoutBytes).toBeLessThan(4096)
+			expect(written).toEqual([])
+			expect(removed).toEqual([])
+
+			// Exact MAX_MEMORY_CONTENT_BYTES boundary succeeds; batched 8 x 80 KiB sync enforces
+			// per-batch stdout bounds and refuses leaf + parent-dir TOCTOU symlink swaps.
+			await sh(`rm -f ${MEMORY_MOUNT_ROOT}/budget/sparse-50m.md`)
+			await Effect.runPromise(
+				sandbox.exec(
+					[
+						"/usr/bin/python3",
+						"-I",
+						"-c",
+						`import os, sys
+root, limit = sys.argv[1], int(sys.argv[2])
+os.makedirs(os.path.join(root, "sub"), exist_ok=True)
+os.makedirs(os.path.join(root, "swapdir"), exist_ok=True)
+with open(os.path.join(root, "exact.md"), "wb") as f:
+    f.write(b"e" * limit)
+for i in range(1, 7):
+    with open(os.path.join(root, "sub", f"f{i}.md"), "wb") as f:
+        f.write(f"{i}:".encode() + b"x" * 79998)
+with open(os.path.join(root, "sub", "f8.md"), "wb") as f:
+    f.write(b"8:" + b"x" * 79998)
+with open(os.path.join(root, "swapdir", "hostname"), "wb") as f:
+    f.write(b"7:" + b"x" * 79998)
+`,
+						`${MEMORY_MOUNT_ROOT}/budget`,
+						String(MAX_MEMORY_CONTENT_BYTES),
+					],
+					{ user: "agent" },
+				),
+			)
+			maxStdoutBytes = 0
+			const report = await Effect.runPromise(
+				syncMemoryMountsBack(measuredSandbox, snapshot, {
+					write: (_store, path, content) => {
+						written.push({ path, content })
+						return Effect.void
+					},
+					remove: () => Effect.void,
+				}),
+			)
+			expect(swappedLeaf).toBe(true)
+			expect(swappedDir).toBe(true)
+			expect(readFileCalls).toBe(0)
+			expect(maxStdoutBytes).toBeLessThan(900_000)
+			expect(report.unchanged).toBe(1)
+			expect(report.written.toSorted()).toEqual([
+				"budget/exact.md",
+				...[1, 2, 3, 4, 5, 6].map((i) => `budget/sub/f${i}.md`),
+			])
+			expect(JSON.stringify(written)).not.toContain("BATCH-ROOT-SECRET")
+		} finally {
+			await sh(`rm -rf -- ${MEMORY_MOUNT_ROOT} ${rootSecret}`)
+		}
+	}, 45_000)
 })

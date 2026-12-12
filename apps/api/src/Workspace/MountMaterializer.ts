@@ -1,16 +1,25 @@
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
-import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
+import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import * as Effect from "effect/Effect"
+import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { SandboxError } from "../Sandbox/Sandboxes.ts"
-import type { Sandbox } from "../Sandbox/Sandboxes.ts"
+import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import type { SessionMemory } from "./SessionMemory.ts"
 
 const AGENT_UNIX_USER = "agent"
 const READ_CHUNK_BYTES = 256 * 1024
+const MAX_MEMORY_SCAN_FILES = MAX_MEMORIES_PER_STORE
+const MAX_MEMORY_SCAN_VISITED_ENTRIES = 10_000
+const MAX_MEMORY_SCAN_DEPTH = 64
+const MAX_MEMORY_SCAN_STDOUT_BYTES = 2 * 1024 * 1024
+const MAX_MEMORY_INLINE_BATCH_BYTES = 512 * 1024
+const MAX_MEMORY_READ_BATCH_BYTES = 512 * 1024
+const MAX_MEMORY_READ_BATCH_FILES = 32
 const textDecoder = new TextDecoder()
 
 export interface MaterializedSkill {
@@ -411,7 +420,7 @@ const setWritableDirectoryModes = (
 		yield* sandbox.exec([
 			"sh",
 			"-c",
-			'if id -u "$1" >/dev/null 2>&1; then chown -R "$1:$1" -- "$2"; fi',
+			'if id -u "$1" >/dev/null 2>&1; then chown -RP "$1:$1" -- "$2"; fi',
 			"sh",
 			AGENT_UNIX_USER,
 			root,
@@ -510,6 +519,8 @@ export const materializeSandboxMounts = (
 		if (memoryStores.length > 0) {
 			yield* sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT])
 			yield* sandbox.exec(["mkdir", "-p", "--", MEMORY_MOUNT_ROOT])
+			yield* sandbox.exec(["chmod", "0755", "--", MEMORY_MOUNT_ROOT])
+			yield* sandbox.exec(["chown", "root:root", "--", MEMORY_MOUNT_ROOT])
 			for (const store of memoryStores) {
 				assertSafeMountName("memory", store.name)
 				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
@@ -564,9 +575,372 @@ const decodeStrictMemoryUtf8 = (
 	}
 }
 
+const MEMORY_SYNC_SCRIPT = `import base64, errno, hashlib, json, os, stat, sys
+
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+SKIP_ERRNOS = {
+    errno.ELOOP,
+    errno.ENOTDIR,
+    errno.ENOENT,
+    errno.EISDIR,
+    errno.ENXIO,
+    errno.EOPNOTSUPP,
+}
+
+def read_bounded(fd, max_bytes, root_dev):
+    fst = os.fstat(fd)
+    if not stat.S_ISREG(fst.st_mode) or fst.st_dev != root_dev:
+        return ("skip", None)
+    if fst.st_size > max_bytes:
+        return ("too_large", fst.st_size)
+    buf = bytearray()
+    while len(buf) <= max_bytes:
+        chunk = os.read(fd, min(65536, max_bytes + 1 - len(buf)))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    if len(buf) > max_bytes:
+        return ("too_large", len(buf))
+    return ("ok", bytes(buf))
+
+def is_safe_segment(seg):
+    if seg in ("", ".", "..") or "/" in seg or "\\x00" in seg:
+        return False
+    try:
+        seg.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+mode = sys.argv[1]
+store_root = sys.argv[2].rstrip("/") or "/"
+root_fd = os.open(store_root, DIR_FLAGS)
+try:
+    root_dev = os.fstat(root_fd).st_dev
+    if mode == "scan":
+        max_bytes = int(sys.argv[3])
+        max_files = int(sys.argv[4])
+        max_visited = int(sys.argv[5])
+        max_depth = int(sys.argv[6])
+        max_inline_bytes = int(sys.argv[7])
+        max_stdout_bytes = int(sys.argv[8])
+        baseline = json.loads(sys.stdin.read() or "{}")
+        if not isinstance(baseline, dict):
+            raise ValueError("baseline must be a JSON object")
+        stdout_bytes = 0
+        inline_bytes = 0
+        file_count = 0
+        visited = 0
+
+        def emit(record):
+            global stdout_bytes
+            line = json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\\n"
+            encoded = line.encode("ascii")
+            stdout_bytes += len(encoded)
+            if stdout_bytes > max_stdout_bytes:
+                sys.stderr.write("Memory store scan output exceeds limit.\\n")
+                sys.exit(45)
+            sys.stdout.buffer.write(encoded)
+
+        stack = [(root_fd, "", 0, iter(sorted(os.listdir(root_fd))))]
+        root_fd = -1
+        try:
+            stop_scan = False
+            while stack and not stop_scan:
+                dir_fd, prefix, depth, names_iter = stack[-1]
+                try:
+                    name = next(names_iter)
+                except StopIteration:
+                    os.close(dir_fd)
+                    stack.pop()
+                    continue
+                visited += 1
+                if visited > max_visited:
+                    sys.stderr.write(f"Memory store exceeds {max_visited} directory entries.\\n")
+                    sys.exit(42)
+                if not is_safe_segment(name):
+                    continue
+                rel = name if not prefix else prefix + "/" + name
+                try:
+                    lst = os.lstat(name, dir_fd=dir_fd)
+                except OSError as e:
+                    if e.errno in (errno.ENOENT, errno.ENOTDIR):
+                        continue
+                    raise
+                if stat.S_ISLNK(lst.st_mode):
+                    continue
+                if stat.S_ISDIR(lst.st_mode):
+                    if depth + 1 > max_depth:
+                        sys.stderr.write(f"Memory store directory depth exceeds {max_depth}.\\n")
+                        sys.exit(43)
+                    try:
+                        sub_fd = os.open(name, DIR_FLAGS, dir_fd=dir_fd)
+                    except OSError as e:
+                        if e.errno in SKIP_ERRNOS:
+                            continue
+                        raise
+                    if os.fstat(sub_fd).st_dev != root_dev:
+                        os.close(sub_fd)
+                        continue
+                    try:
+                        children = iter(sorted(os.listdir(sub_fd)))
+                    except OSError:
+                        os.close(sub_fd)
+                        raise
+                    stack.append((sub_fd, rel, depth + 1, children))
+                    continue
+                if not stat.S_ISREG(lst.st_mode):
+                    continue
+                file_count += 1
+                if file_count > max_files:
+                    sys.stderr.write(f"Memory store exceeds {max_files} files.\\n")
+                    sys.exit(44)
+                try:
+                    file_fd = os.open(name, FILE_FLAGS, dir_fd=dir_fd)
+                except OSError as e:
+                    if e.errno in SKIP_ERRNOS:
+                        continue
+                    raise
+                try:
+                    kind, payload = read_bounded(file_fd, max_bytes, root_dev)
+                finally:
+                    os.close(file_fd)
+                if kind == "skip":
+                    continue
+                if kind == "too_large":
+                    emit({"status": "too_large", "path": rel, "size": payload})
+                    stop_scan = True
+                    continue
+                digest = hashlib.sha256(payload).hexdigest()
+                if baseline.get(rel) == digest:
+                    emit({"status": "unchanged", "path": rel, "sha256": digest})
+                elif inline_bytes + len(payload) <= max_inline_bytes:
+                    inline_bytes += len(payload)
+                    emit({
+                        "status": "inline",
+                        "path": rel,
+                        "sha256": digest,
+                        "b64": base64.b64encode(payload).decode("ascii"),
+                    })
+                else:
+                    emit({"status": "changed", "path": rel, "sha256": digest, "size": len(payload)})
+        finally:
+            while stack:
+                os.close(stack.pop()[0])
+        emit({"status": "done"})
+    elif mode == "read":
+        max_bytes = int(sys.argv[3])
+        max_batch_bytes = int(sys.argv[4])
+        paths = json.loads(sys.stdin.read() or "[]")
+        if not isinstance(paths, list):
+            raise ValueError("paths must be a JSON array")
+        batch_bytes = 0
+        emitted_any = False
+
+        def emit_read(record):
+            line = json.dumps(record, ensure_ascii=True, separators=(",", ":")) + "\\n"
+            sys.stdout.buffer.write(line.encode("ascii"))
+
+        for rel in paths:
+            if not isinstance(rel, str):
+                continue
+            segs = rel.split("/")
+            if not segs or not all(is_safe_segment(s) for s in segs):
+                emit_read({"status": "skipped", "path": rel})
+                continue
+            cur_fd = root_fd
+            skipped = False
+            try:
+                for seg in segs[:-1]:
+                    try:
+                        next_fd = os.open(seg, DIR_FLAGS, dir_fd=cur_fd)
+                    except OSError as e:
+                        if e.errno in SKIP_ERRNOS:
+                            skipped = True
+                            break
+                        raise
+                    if os.fstat(next_fd).st_dev != root_dev:
+                        os.close(next_fd)
+                        skipped = True
+                        break
+                    if cur_fd != root_fd:
+                        os.close(cur_fd)
+                    cur_fd = next_fd
+                if skipped:
+                    emit_read({"status": "skipped", "path": rel})
+                    continue
+                try:
+                    file_fd = os.open(segs[-1], FILE_FLAGS, dir_fd=cur_fd)
+                except OSError as e:
+                    if e.errno in SKIP_ERRNOS:
+                        emit_read({"status": "skipped", "path": rel})
+                        continue
+                    raise
+                try:
+                    kind, payload = read_bounded(file_fd, max_bytes, root_dev)
+                finally:
+                    os.close(file_fd)
+            finally:
+                if cur_fd != root_fd:
+                    os.close(cur_fd)
+            if kind == "skip":
+                emit_read({"status": "skipped", "path": rel})
+                continue
+            if kind == "too_large":
+                emit_read({"status": "too_large", "path": rel, "size": payload})
+                continue
+            if emitted_any and batch_bytes + len(payload) > max_batch_bytes:
+                emit_read({"status": "deferred", "path": rel})
+                continue
+            batch_bytes += len(payload)
+            emitted_any = True
+            digest = hashlib.sha256(payload).hexdigest()
+            emit_read({
+                "status": "ok",
+                "path": rel,
+                "sha256": digest,
+                "b64": base64.b64encode(payload).decode("ascii"),
+            })
+        emit_read({"status": "done"})
+    else:
+        sys.stderr.write(f"Unknown mode: {mode}\\n")
+        sys.exit(2)
+finally:
+    if root_fd >= 0:
+        os.close(root_fd)
+`
+
+const ScanRecordSchema = Schema.Union([
+	Schema.Struct({
+		status: Schema.Literal("unchanged"),
+		path: Schema.String,
+		sha256: Schema.String,
+	}),
+	Schema.Struct({
+		status: Schema.Literal("inline"),
+		path: Schema.String,
+		sha256: Schema.String,
+		b64: Schema.String,
+	}),
+	Schema.Struct({
+		status: Schema.Literal("changed"),
+		path: Schema.String,
+		sha256: Schema.String,
+		size: Schema.Finite,
+	}),
+	Schema.Struct({
+		status: Schema.Literal("too_large"),
+		path: Schema.String,
+		size: Schema.Finite,
+	}),
+	Schema.Struct({ status: Schema.Literal("done") }),
+])
+
+type ScanRecord = typeof ScanRecordSchema.Type
+
+const ReadRecordSchema = Schema.Union([
+	Schema.Struct({
+		status: Schema.Literal("ok"),
+		path: Schema.String,
+		sha256: Schema.String,
+		b64: Schema.String,
+	}),
+	Schema.Struct({
+		status: Schema.Literal("too_large"),
+		path: Schema.String,
+		size: Schema.Finite,
+	}),
+	Schema.Struct({ status: Schema.Literal("skipped"), path: Schema.String }),
+	Schema.Struct({ status: Schema.Literal("deferred"), path: Schema.String }),
+	Schema.Struct({ status: Schema.Literal("done") }),
+])
+
+const decodeScanRecordOption = Schema.decodeUnknownOption(ScanRecordSchema)
+const decodeReadRecordOption = Schema.decodeUnknownOption(ReadRecordSchema)
+
+const runMemorySyncScript = (
+	sandbox: Sandbox,
+	args: ReadonlyArray<string>,
+	stdin: string,
+): Effect.Effect<ExecResult, SandboxError> =>
+	sandbox.exec(["/usr/bin/python3", "-I", "-c", MEMORY_SYNC_SCRIPT, ...args], {
+		user: AGENT_UNIX_USER,
+		stdin,
+	})
+
+const parseJsonlRecords = <A extends { readonly status: string }>(
+	stdout: string,
+	decode: (value: unknown) => Option.Option<A>,
+	storeName: string,
+	phase: "scan" | "read",
+): Effect.Effect<ReadonlyArray<A>, SandboxError> => {
+	if (stdout === "" || !stdout.endsWith("\n")) {
+		return Effect.fail(
+			new SandboxError({
+				message: `Incomplete memory store ${phase} for '${storeName}': missing completion terminator.`,
+			}),
+		)
+	}
+	const lines = stdout.slice(0, -1).split("\n")
+	const records: Array<A> = []
+	for (const line of lines) {
+		let parsed: unknown
+		try {
+			parsed = JSON.parse(line)
+		} catch {
+			return Effect.fail(
+				new SandboxError({
+					message: `Incomplete memory store ${phase} for '${storeName}': malformed JSON record.`,
+				}),
+			)
+		}
+		const decoded = decode(parsed)
+		if (Option.isNone(decoded)) {
+			return Effect.fail(
+				new SandboxError({
+					message: `Incomplete memory store ${phase} for '${storeName}': unexpected record shape.`,
+				}),
+			)
+		}
+		records.push(decoded.value)
+	}
+	if (records.at(-1)?.status !== "done") {
+		return Effect.fail(
+			new SandboxError({
+				message: `Incomplete memory store ${phase} for '${storeName}': missing completion marker.`,
+			}),
+		)
+	}
+	return Effect.succeed(records.slice(0, -1))
+}
+
+const decodeMemoryBase64 = (
+	storeName: string,
+	relativePath: string,
+	encoded: string,
+): Effect.Effect<Uint8Array, SandboxError> => {
+	const decoded = Base64.decode(encoded)
+	if (Result.isFailure(decoded)) {
+		return Effect.fail(
+			new SandboxError({
+				message: `Memory file '${storeName}/${relativePath}' returned invalid base64 payload.`,
+			}),
+		)
+	}
+	return Effect.succeed(new Uint8Array(decoded.success))
+}
+
+const tooLargeError = (storeName: string, relativePath: string): SandboxError =>
+	new SandboxError({
+		message: `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`,
+	})
+
 /**
  * Compares `/mnt/memory/<store>` regular files against the turn-start SHA-256 baseline and writes
- * changed or removed files back to persistent memory stores. Ignores symlinks and read-only stores.
+ * changed or removed files back to persistent memory stores. Runs unprivileged as `agent` using
+ * `O_NOFOLLOW` directory-descriptor traversal and bounded reads so symlinks and oversized files
+ * cannot escape the mount or exhaust Durable Object memory.
  */
 export const syncMemoryMountsBack = (
 	sandbox: Sandbox,
@@ -582,7 +956,7 @@ export const syncMemoryMountsBack = (
 		const scannedStores: Array<{
 			readonly store: MemoryStoreBaseline
 			readonly storeRoot: string
-			readonly entries: ReadonlyArray<string>
+			readonly records: ReadonlyArray<Exclude<ScanRecord, { readonly status: "done" }>>
 		}> = []
 
 		for (const store of snapshot.memoryStores) {
@@ -590,29 +964,59 @@ export const syncMemoryMountsBack = (
 				skippedReadOnly.push(store.name)
 				continue
 			}
+			if (!isSafeMountName(store.name)) {
+				return yield* new SandboxError({
+					message: `Invalid memory mount name: ${store.name}`,
+				})
+			}
 			const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
-			const listing = yield* sandbox.exec([
-				"find",
-				"-P",
-				storeRoot,
-				"-mindepth",
-				"1",
-				"-type",
-				"f",
-				"-print0",
-			])
+			const baselineJson = JSON.stringify(Object.fromEntries(store.hashes))
+			const listing = yield* runMemorySyncScript(
+				sandbox,
+				[
+					"scan",
+					storeRoot,
+					String(MAX_MEMORY_CONTENT_BYTES),
+					String(MAX_MEMORY_SCAN_FILES),
+					String(MAX_MEMORY_SCAN_VISITED_ENTRIES),
+					String(MAX_MEMORY_SCAN_DEPTH),
+					String(MAX_MEMORY_INLINE_BATCH_BYTES),
+					String(MAX_MEMORY_SCAN_STDOUT_BYTES),
+				],
+				baselineJson,
+			)
 			if (listing.exitCode !== 0) {
 				return yield* new SandboxError({
 					message: `Failed to scan memory store '${store.name}' (exit ${listing.exitCode}): ${listing.stderr}`,
 				})
 			}
-			if (listing.stdout !== "" && !listing.stdout.endsWith("\0")) {
-				return yield* new SandboxError({
-					message: `Incomplete memory store scan for '${store.name}': missing NUL terminator.`,
-				})
+			const parsed = yield* parseJsonlRecords(
+				listing.stdout,
+				decodeScanRecordOption,
+				store.name,
+				"scan",
+			)
+			const records: Array<Exclude<ScanRecord, { readonly status: "done" }>> = []
+			const seen = new Set<string>()
+			for (const record of parsed) {
+				if (record.status === "done") {
+					continue
+				}
+				if (!isSafeMountRelativePath(record.path)) {
+					continue
+				}
+				if (record.status === "too_large") {
+					return yield* tooLargeError(store.name, record.path)
+				}
+				if (seen.has(record.path)) {
+					return yield* new SandboxError({
+						message: `Incomplete memory store scan for '${store.name}': duplicate path '${record.path}'.`,
+					})
+				}
+				seen.add(record.path)
+				records.push(record)
 			}
-			const entries = listing.stdout === "" ? [] : listing.stdout.slice(0, -1).split("\0")
-			scannedStores.push({ store, storeRoot, entries })
+			scannedStores.push({ store, storeRoot, records })
 		}
 
 		const nextBaselines: Array<MemoryStoreBaseline> = []
@@ -621,31 +1025,133 @@ export const syncMemoryMountsBack = (
 				nextBaselines.push(store)
 			}
 		}
-		for (const { store, storeRoot, entries } of scannedStores) {
+
+		for (const { store, storeRoot, records } of scannedStores) {
 			const currentPaths = new Set<string>()
 			const nextHashes = new Map<string, string>()
-			const prefix = `${storeRoot}/`
-			for (const entry of entries) {
-				if (entry === "" || !entry.startsWith(prefix)) {
-					continue
-				}
-				const relativePath = entry.slice(prefix.length)
-				if (!isSafeMountRelativePath(relativePath)) {
-					continue
-				}
-				currentPaths.add(relativePath)
-				const bytes = yield* sandbox.readFile(entry)
-				const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
-				const baselineHash = store.hashes.get(relativePath) ?? null
-				if (baselineHash === nextHash) {
-					unchanged += 1
+			const pendingReads: Array<{ readonly path: string; readonly size: number }> = []
+
+			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
+				Effect.gen(function* () {
+					currentPaths.add(relativePath)
+					const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
+					const baselineHash = store.hashes.get(relativePath) ?? null
+					if (baselineHash === nextHash) {
+						unchanged += 1
+						nextHashes.set(relativePath, nextHash)
+						return
+					}
+					const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
+					yield* writer.write(store.name, relativePath, text, baselineHash)
 					nextHashes.set(relativePath, nextHash)
+					written.push(`${store.name}/${relativePath}`)
+				})
+
+			for (const record of records) {
+				if (record.status === "unchanged") {
+					const baselineHash = store.hashes.get(record.path) ?? null
+					if (baselineHash !== null && baselineHash === record.sha256) {
+						currentPaths.add(record.path)
+						unchanged += 1
+						nextHashes.set(record.path, baselineHash)
+					} else {
+						pendingReads.push({ path: record.path, size: MAX_MEMORY_CONTENT_BYTES })
+					}
 					continue
 				}
-				const text = yield* decodeStrictMemoryUtf8(store.name, relativePath, bytes)
-				yield* writer.write(store.name, relativePath, text, baselineHash)
-				nextHashes.set(relativePath, nextHash)
-				written.push(`${store.name}/${relativePath}`)
+				if (record.status === "inline") {
+					const bytes = yield* decodeMemoryBase64(store.name, record.path, record.b64)
+					yield* writeDecoded(record.path, bytes)
+					continue
+				}
+				if (record.status === "changed") {
+					pendingReads.push({
+						path: record.path,
+						size: Math.min(Math.max(0, record.size), MAX_MEMORY_CONTENT_BYTES),
+					})
+				}
+			}
+
+			while (pendingReads.length > 0) {
+				const batch: Array<{ readonly path: string; readonly size: number }> = []
+				let batchBytes = 0
+				while (pendingReads.length > 0 && batch.length < MAX_MEMORY_READ_BATCH_FILES) {
+					const next = pendingReads[0]
+					if (
+						next === undefined ||
+						(batch.length > 0 && batchBytes + next.size > MAX_MEMORY_READ_BATCH_BYTES)
+					) {
+						break
+					}
+					pendingReads.shift()
+					batch.push(next)
+					batchBytes += next.size
+				}
+				const requestedPaths = batch.map((entry) => entry.path)
+				const requestedSet = new Set(requestedPaths)
+				const readResult = yield* runMemorySyncScript(
+					sandbox,
+					[
+						"read",
+						storeRoot,
+						String(MAX_MEMORY_CONTENT_BYTES),
+						String(MAX_MEMORY_READ_BATCH_BYTES),
+					],
+					JSON.stringify(requestedPaths),
+				)
+				if (readResult.exitCode !== 0) {
+					return yield* new SandboxError({
+						message: `Failed to read memory store '${store.name}' (exit ${readResult.exitCode}): ${readResult.stderr}`,
+					})
+				}
+				const batchRecords = yield* parseJsonlRecords(
+					readResult.stdout,
+					decodeReadRecordOption,
+					store.name,
+					"read",
+				)
+				const handled = new Set<string>()
+				const deferred: Array<{ readonly path: string; readonly size: number }> = []
+				let madeProgress = false
+
+				for (const item of batchRecords) {
+					if (item.status === "done") {
+						continue
+					}
+					if (!requestedSet.has(item.path) || handled.has(item.path)) {
+						return yield* new SandboxError({
+							message: `Incomplete memory store read for '${store.name}': unexpected entry '${item.path}'.`,
+						})
+					}
+					handled.add(item.path)
+					if (item.status === "deferred") {
+						deferred.push({ path: item.path, size: MAX_MEMORY_CONTENT_BYTES })
+						continue
+					}
+					madeProgress = true
+					if (item.status === "too_large") {
+						return yield* tooLargeError(store.name, item.path)
+					}
+					if (item.status === "skipped") {
+						continue
+					}
+					const bytes = yield* decodeMemoryBase64(store.name, item.path, item.b64)
+					yield* writeDecoded(item.path, bytes)
+				}
+
+				if (handled.size !== requestedSet.size) {
+					return yield* new SandboxError({
+						message: `Incomplete memory store read for '${store.name}': missing expected entry.`,
+					})
+				}
+				if (deferred.length > 0) {
+					if (!madeProgress) {
+						return yield* new SandboxError({
+							message: `Failed to make progress reading memory store '${store.name}'.`,
+						})
+					}
+					pendingReads.unshift(...deferred)
+				}
 			}
 
 			for (const [previousPath, previousHash] of store.hashes.entries()) {
