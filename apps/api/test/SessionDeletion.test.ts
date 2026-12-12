@@ -1,0 +1,1039 @@
+import { DatabaseSync } from "node:sqlite"
+import { Harness, SessionId } from "@checkfu/domain/Session"
+import type { HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
+import { describe, expect, it } from "vitest"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { RepoClient } from "../src/Repo/RepoClient.ts"
+import type { RepoClientService } from "../src/Repo/RepoClient.ts"
+import {
+	DELETION_CLEANUP_JOB_ID,
+	DELETION_CLEANUP_JOB_KIND,
+	makeSessionObjectController,
+} from "../src/Session/Session.do.ts"
+import type { SessionDeletionDriverService } from "../src/Session/Session.do.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import {
+	MAX_INLINE_TOOL_RESULT_BYTES,
+	SESSION_SCHEMA_VERSION,
+	makeSessionStore,
+	sessionDepCacheArchiveKey,
+	sessionDepCachePrefix,
+	sessionSpilloverPrefix,
+} from "../src/Session/SessionStore.ts"
+import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"
+import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+
+const WORKSPACE_ID = WorkspaceId.make("ws_deletion")
+
+const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
+	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
+		const stmt = db.prepare(query)
+		if (stmt.columns().length > 0) {
+			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
+		}
+		stmt.run(...bindings)
+		return []
+	},
+	transaction: <A>(fn: () => A): A => {
+		db.exec("BEGIN IMMEDIATE")
+		try {
+			const out = fn()
+			db.exec("COMMIT")
+			return out
+		} catch (error) {
+			db.exec("ROLLBACK")
+			throw error
+		}
+	},
+})
+
+const countRows = (db: DatabaseSync, table: string): number => {
+	const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { readonly c: number }
+	return row.c
+}
+
+const encodeUtf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+const makeFakeR2Port = (options?: {
+	readonly pageSize?: number
+	readonly failDeleteOnCall?: (callIndex: number, keys: ReadonlyArray<string>) => string | null
+}) => {
+	const objects = new Map<string, Uint8Array>()
+	const pageSize = options?.pageSize ?? 2
+	let listCalls = 0
+	let deleteCalls = 0
+	let inFlight = 0
+	let maxInFlight = 0
+
+	const track = async <A>(fn: () => Promise<A>): Promise<A> => {
+		inFlight += 1
+		maxInFlight = Math.max(maxInFlight, inFlight)
+		try {
+			return await fn()
+		} finally {
+			inFlight -= 1
+		}
+	}
+
+	const port: SessionSpilloverR2Port = {
+		put: (key, bytes) =>
+			track(async () => {
+				objects.set(key, new Uint8Array(bytes))
+			}),
+		get: (key) =>
+			track(async () => {
+				const found = objects.get(key)
+				return found === undefined ? null : new Uint8Array(found)
+			}),
+		list: ({ prefix, cursor, limit }) =>
+			track(async () => {
+				listCalls += 1
+				const effectiveLimit = Math.min(pageSize, Math.max(1, limit ?? pageSize))
+				const matching = Array.from(objects.keys())
+					.filter((key) => key.startsWith(prefix) && (cursor === undefined || key > cursor))
+					.toSorted()
+				const keys = matching.slice(0, effectiveLimit)
+				const truncated = matching.length > effectiveLimit
+				const lastKey = keys.at(-1)
+				return truncated && lastKey !== undefined
+					? { keys, truncated: true, cursor: lastKey }
+					: { keys, truncated: false }
+			}),
+		deleteMany: (keys) =>
+			track(async () => {
+				deleteCalls += 1
+				const failure = options?.failDeleteOnCall?.(deleteCalls, keys) ?? null
+				if (failure !== null) {
+					throw new Error(failure)
+				}
+				for (const key of keys) {
+					objects.delete(key)
+				}
+			}),
+	}
+
+	return {
+		port,
+		objects,
+		get listCalls() {
+			return listCalls
+		},
+		get deleteCalls() {
+			return deleteCalls
+		},
+		get maxInFlight() {
+			return maxInFlight
+		},
+	}
+}
+
+const makeStubHarness = (onDiscardWorkspace?: (sessionId: string) => void): Harness["Service"] => ({
+	runTurn: (_args: HarnessTurnInput): Effect.Effect<HarnessReply> =>
+		Effect.succeed({
+			thinking: null,
+			text: "ok",
+			input_tokens: 1,
+			output_tokens: 1,
+			stop_reason: { type: "end_turn" },
+		}),
+	interrupt: () => Effect.void,
+	storeRepositoryToken: () => Effect.void,
+	discardWorkspace: ({ session_id }) =>
+		Effect.sync(() => {
+			onDiscardWorkspace?.(session_id)
+		}),
+	eraseSession: () => Effect.void,
+})
+
+describe("Durable session deletion", () => {
+	it("upgrades v2 SQLite databases cleanly to v3 with durable deletion marker helpers", () => {
+		expect(() => assertMonotonicMigrations(SESSION_MIGRATIONS)).not.toThrow()
+		expect(SESSION_SCHEMA_VERSION).toBe(3)
+		expect(SESSION_MIGRATIONS).toHaveLength(SESSION_SCHEMA_VERSION)
+
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		try {
+			const v2Only = SESSION_MIGRATIONS.slice(0, 2)
+			const initial = applyMigrations(sql, v2Only, 1_700_000_000_000)
+			expect(initial.currentVersion).toBe(2)
+
+			const store = makeSessionStore(sql, { now: () => 1_700_000_001_000 })
+			expect(store.migrationReport.previousVersion).toBe(2)
+			expect(store.migrationReport.currentVersion).toBe(3)
+			expect(store.migrationReport.applied).toEqual([3])
+			expect(store.getDeletionMarker()).toBeNull()
+
+			const marker = store.recordDeletionMarker({
+				session_id: "sesn_mig_01",
+				workspace_id: WORKSPACE_ID,
+				created_at: 1_700_000_000_123,
+				lineage_id: "lin_mig_01",
+				ref_name: "refs/heads/main",
+				harness_home_ref: "refs/harness-home/sesn_mig_01",
+				spillover_prefix: sessionSpilloverPrefix(WORKSPACE_ID, "sesn_mig_01"),
+				dep_cache_key: sessionDepCacheArchiveKey(WORKSPACE_ID, "sesn_mig_01"),
+				dep_cache_prefix: sessionDepCachePrefix(WORKSPACE_ID, "sesn_mig_01"),
+				requested_at: 1_700_000_001_000,
+			})
+			expect(store.getDeletionMarker()).toEqual(marker)
+
+			store.eraseSessionData()
+			expect(store.getDeletionMarker()).toEqual(marker)
+
+			store.clearDeletionMarker()
+			expect(store.getDeletionMarker()).toBeNull()
+		} finally {
+			db.close()
+		}
+	})
+
+	it("survives Worker crash right after beginDeletion erase and completes all downstream cleanup from alarm", async () => {
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		let clockMs = 1_700_100_000_000
+		let scheduledAlarmAt: number | null = null
+		let deleteAlarmCalls = 0
+		const discardedWorkspaces: Array<string> = []
+		const repoDeleteCalls: Array<{
+			readonly lineageId: string
+			readonly refs: ReadonlyArray<string>
+		}> = []
+
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const r2 = makeFakeR2Port({ pageSize: 2 })
+
+		const recordingRepos: RepoClientService = {
+			forLineage: (lineageId) => {
+				const inner = repoMem.service.forLineage(lineageId)
+				return {
+					...inner,
+					deleteRefsAndGc: (refs) =>
+						Effect.suspend(() => {
+							repoDeleteCalls.push({ lineageId, refs: [...refs] })
+							return inner.deleteRefsAndGc(refs)
+						}),
+				}
+			},
+		}
+
+		const deletionDriver: SessionDeletionDriverService = {
+			discardWorkspace: (sessionId) =>
+				Effect.sync(() => {
+					discardedWorkspaces.push(sessionId)
+				}),
+		}
+
+		const controller = makeSessionObjectController({
+			sql,
+			alarmPlatform: {
+				setAlarm: (atMs) => {
+					scheduledAlarmAt = atMs
+				},
+				deleteAlarm: () => {
+					deleteAlarmCalls += 1
+					scheduledAlarmAt = null
+				},
+			},
+			now: () => clockMs,
+			spillover: r2.port,
+			tenants: tenantMem.service,
+			repos: recordingRepos,
+			deletionDriver,
+		})
+
+		const sessionId = "sesn_crash_1"
+		const siblingSessionId = "sesn_crash_12"
+		const lineageId = "lin_crash_shared"
+		const refName = "refs/heads/main"
+		const harnessHomeRef = `refs/harness-home/${sessionId}`
+		const siblingRef = `refs/heads/fork/${siblingSessionId}`
+
+		try {
+			// Seed SessionDO live tables across all tables + active outbox + recovery alarm.
+			await Effect.runPromise(
+				controller.init({
+					sessionId,
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_1",
+					agentVersion: 1,
+					environmentId: "env_1",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+					lineageId,
+					refName,
+					harnessHomeRef,
+				}),
+			)
+			const createdAt = controller.store.getMeta().createdAt
+
+			await Effect.runPromise(controller.patchDetails({ title: "Crash Delete Target" }))
+			await Effect.runPromise(controller.applyAction({ type: "start_turn", runId: "run_1" }))
+			await Effect.runPromise(
+				controller.putToolConfirmation({
+					id: "tc_1",
+					turn: 1,
+					tool_use_id: "tu_1",
+					tool_name: "bash",
+					input_json: "{}",
+					kind: "confirmation",
+				}),
+			)
+			await Effect.runPromise(
+				controller.putSessionOutputs({ turn: 1, saved_json: "[]", skipped_json: "[]" }),
+			)
+			await Effect.runPromise(
+				controller.beginModelRequest({
+					request_id: "req_1",
+					turn: 1,
+					provider: "openai",
+					model: "gpt-4o-mini",
+				}),
+			)
+			await Effect.runPromise(
+				controller.claimIdempotency({
+					key_hash: "kh_1",
+					fingerprint: "fp_1",
+					result_json: "{}",
+				}),
+			)
+			await Effect.runPromise(
+				controller.registerChild({ childSessionId: "sesn_child_1", parentTurn: 1, harness: "pi" }),
+			)
+			await Effect.runPromise(
+				controller.appendEvent({
+					eventId: "evt_big_1",
+					turn: 1,
+					type: "agent.tool_result",
+					payload: { output: "x".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 2048) },
+				}),
+			)
+			await Effect.runPromise(
+				controller.recordStep({
+					runId: "run_1",
+					turn: 1,
+					kind: "model_step",
+					payload: { ok: true },
+				}),
+			)
+			await Effect.runPromise(
+				controller.submitUserInput({
+					runId: "run_2",
+					inputId: "evt_queued_1",
+					text: "queued while running",
+					images: [],
+					maxPending: 8,
+				}),
+			)
+
+			// Seed TenantDO listing + directory row.
+			await Effect.runPromise(
+				tenantMem.service.forTenant(WORKSPACE_ID).recordListingRows(
+					[
+						{
+							kind: "session",
+							id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							created_at: createdAt,
+							agent_id: "agnt_1",
+							status: 0,
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: 1,
+							session_title_search: "crash delete target",
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
+							session_status: "running",
+							session_status_seq: createdAt,
+							session_requires_action: 0,
+						},
+					],
+					[],
+				),
+			)
+			await Effect.runPromise(
+				tenantMem.service.directory.registerSessionDirectory({
+					session_id: sessionId,
+					workspace_id: WORKSPACE_ID,
+					agent_id: "agnt_1",
+					environment_id: "env_1",
+				}),
+			)
+
+			// Seed RepoLineageDO with target refs + a sibling forked ref sharing the same lineage.
+			const repoStub = repoMem.service.forLineage(lineageId)
+			await Effect.runPromise(repoStub.init(WORKSPACE_ID, lineageId))
+			await Effect.runPromise(
+				repoStub.applyFileChanges({
+					refName,
+					author: "agent",
+					message: "target file",
+					writes: [{ path: "target.txt", bytes: encodeUtf8("target-only") }],
+				}),
+			)
+			await Effect.runPromise(
+				repoStub.applyFileChanges({
+					refName: harnessHomeRef,
+					author: "agent",
+					message: "home state",
+					writes: [{ path: "home.json", bytes: encodeUtf8("{}") }],
+				}),
+			)
+			await Effect.runPromise(
+				repoStub.applyFileChanges({
+					refName: siblingRef,
+					author: "agent",
+					message: "sibling file",
+					writes: [{ path: "keep.txt", bytes: encodeUtf8("keep-me") }],
+				}),
+			)
+
+			// Seed multi-page spillover objects (>1 page with pageSize=2) + dep-cache + sibling keys.
+			const spilloverPrefix = sessionSpilloverPrefix(WORKSPACE_ID, sessionId)
+			const depCacheKey = sessionDepCacheArchiveKey(WORKSPACE_ID, sessionId)
+			const depCachePrefix = sessionDepCachePrefix(WORKSPACE_ID, sessionId)
+			for (let i = 2; i <= 5; i += 1) {
+				r2.objects.set(`${spilloverPrefix}evt_big_${i}.json`, encodeUtf8(`payload-${i}`))
+			}
+			r2.objects.set(depCacheKey, encodeUtf8("tar-gz-target"))
+			r2.objects.set(`${depCachePrefix}extra`, encodeUtf8("dep-extra-1"))
+			r2.objects.set(`${depCachePrefix}chunk-2`, encodeUtf8("dep-extra-2"))
+
+			// Sibling keys that MUST survive deletion untouched.
+			const siblingDepKey = sessionDepCacheArchiveKey(WORKSPACE_ID, siblingSessionId)
+			const siblingDepExtra = `${sessionDepCachePrefix(WORKSPACE_ID, siblingSessionId)}extra`
+			const siblingSpillover = `${sessionSpilloverPrefix(WORKSPACE_ID, siblingSessionId)}evt.json`
+			const envSeedKey = `dep-cache/${WORKSPACE_ID}/seeds/env_1/seed.tar.gz`
+			r2.objects.set(siblingDepKey, encodeUtf8("sibling-tar-gz"))
+			r2.objects.set(siblingDepExtra, encodeUtf8("sibling-extra"))
+			r2.objects.set(siblingSpillover, encodeUtf8("sibling-spillover"))
+			r2.objects.set(envSeedKey, encodeUtf8("env-seed"))
+
+			expect(await Effect.runPromise(controller.pendingOutboxCount())).toBeGreaterThan(0)
+
+			// Simulate Worker calling beginDeletion and IMMEDIATELY CRASHING before driveDeletionCleanup!
+			clockMs += 5000
+			const begun = await Effect.runPromise(controller.beginDeletion({ workspaceId: WORKSPACE_ID }))
+			expect(begun.status).toBe("started")
+			if (begun.status !== "started") {
+				throw new Error("Expected deletion to start")
+			}
+
+			// Verify durable marker fields.
+			expect(begun.marker).toEqual({
+				session_id: sessionId,
+				workspace_id: WORKSPACE_ID,
+				created_at: createdAt,
+				lineage_id: lineageId,
+				ref_name: refName,
+				harness_home_ref: harnessHomeRef,
+				spillover_prefix: spilloverPrefix,
+				dep_cache_key: depCacheKey,
+				dep_cache_prefix: depCachePrefix,
+				requested_at: clockMs,
+			})
+			expect(controller.store.getDeletionMarker()).toEqual(begun.marker)
+
+			// Immediately after erase: snapshot is null, outbox is empty, ALL live tables are empty.
+			expect(await Effect.runPromise(controller.getSnapshot())).toBeNull()
+			expect(await Effect.runPromise(controller.pendingOutboxCount())).toBe(0)
+			for (const table of [
+				"session_meta",
+				"events",
+				"runs",
+				"steps",
+				"pending_inputs",
+				"children",
+				"tenant_outbox",
+				"session_details",
+				"tool_confirmations",
+				"session_outputs",
+				"session_model_requests",
+				"session_idempotency",
+			]) {
+				expect(countRows(db, table), `table ${table} must be empty`).toBe(0)
+			}
+
+			// Cleanup alarm MUST be armed, and outbox/recovery alarms MUST be cancelled.
+			expect(scheduledAlarmAt).toBe(clockMs)
+			const alarmRows = db.prepare("SELECT job_id, kind, max_attempts FROM alarm_jobs").all()
+			expect(alarmRows).toEqual([
+				{
+					job_id: DELETION_CLEANUP_JOB_ID,
+					kind: DELETION_CLEANUP_JOB_KIND,
+					max_attempts: 0,
+				},
+			])
+
+			// Nothing downstream has run yet (simulating crash before driveDeletionCleanup).
+			expect(repoDeleteCalls).toEqual([])
+			expect(discardedWorkspaces).toEqual([])
+			expect(
+				(await Effect.runPromise(tenantMem.service.directory.lookupSessionDirectory(sessionId)))
+					?.workspace_id,
+			).toBe(WORKSPACE_ID)
+			expect(r2.objects.has(depCacheKey)).toBe(true)
+
+			// Fire SessionDO alarm with ZERO incoming HTTP requests.
+			await controller.fireAlarm(clockMs)
+
+			// 1. TenantDO listing marked DELETED and directory removed.
+			const listed = await Effect.runPromise(
+				tenantMem.service.forTenant(WORKSPACE_ID).pageListingRows(
+					{
+						kind: "session",
+						workspace_id: WORKSPACE_ID,
+						agent_id: null,
+						order: "asc",
+						include_archived: true,
+					},
+					undefined,
+					100,
+				),
+			)
+			expect(listed.map((row) => row.id)).toEqual([])
+			expect(
+				await Effect.runPromise(tenantMem.service.directory.lookupSessionDirectory(sessionId)),
+			).toBeNull()
+
+			// 2. RepoLineageDO deleted both target refs and GC'd unreachable data while keeping sibling ref.
+			expect(repoDeleteCalls).toEqual([{ lineageId, refs: [refName, harnessHomeRef] }])
+			expect(await Effect.runPromise(repoStub.getRef(refName))).toBeNull()
+			expect(await Effect.runPromise(repoStub.getRef(harnessHomeRef))).toBeNull()
+			expect(await Effect.runPromise(repoStub.getRef(siblingRef))).not.toBeNull()
+
+			// 3. Optional workspace teardown invoked.
+			expect(discardedWorkspaces).toEqual([sessionId])
+
+			// 4. All multi-page spillover keys + exact dep-cache key + dep-cache prefix deleted.
+			expect(r2.listCalls).toBeGreaterThanOrEqual(3)
+			expect(r2.maxInFlight).toBeLessThanOrEqual(6)
+			for (const key of r2.objects.keys()) {
+				expect(key.startsWith(spilloverPrefix)).toBe(false)
+				expect(key).not.toBe(depCacheKey)
+				expect(key.startsWith(depCachePrefix)).toBe(false)
+			}
+
+			// 5. Sibling session & shared seed R2 objects MUST remain intact.
+			expect(r2.objects.has(siblingDepKey)).toBe(true)
+			expect(r2.objects.has(siblingDepExtra)).toBe(true)
+			expect(r2.objects.has(siblingSpillover)).toBe(true)
+			expect(r2.objects.has(envSeedKey)).toBe(true)
+
+			// 6. Final wipe cleared marker, alarm_jobs, and platform alarm.
+			expect(controller.store.getDeletionMarker()).toBeNull()
+			expect(countRows(db, "session_deletion")).toBe(0)
+			expect(countRows(db, "alarm_jobs")).toBe(0)
+			expect(scheduledAlarmAt).toBeNull()
+			expect(deleteAlarmCalls).toBeGreaterThanOrEqual(1)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("retries durably across transient TenantDO, RepoLineageDO, and R2 failures until all steps succeed", async () => {
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		let clockMs = 1_700_200_000_000
+		let scheduledAlarmAt: number | null = null
+
+		let failTenant = true
+		let failRepo = true
+		let failR2 = true
+
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+
+		const flakyTenants: TenantClientService = {
+			...tenantMem.service,
+			forTenant: (tenantId) => {
+				const inner = tenantMem.service.forTenant(tenantId)
+				return {
+					...inner,
+					recordListingRows: (rows, mounts) =>
+						Effect.suspend(() => {
+							if (failTenant) {
+								return Effect.die(new Error("TenantDO transient failure"))
+							}
+							return inner.recordListingRows(rows, mounts)
+						}),
+				}
+			},
+		}
+
+		const flakyRepos: RepoClientService = {
+			forLineage: (lineageId) => {
+				const inner = repoMem.service.forLineage(lineageId)
+				return {
+					...inner,
+					deleteRefsAndGc: (refs) =>
+						Effect.suspend(() => {
+							if (failRepo) {
+								return Effect.die(new Error("RepoLineageDO transient failure"))
+							}
+							return inner.deleteRefsAndGc(refs)
+						}),
+				}
+			},
+		}
+
+		const r2 = makeFakeR2Port({
+			pageSize: 2,
+			failDeleteOnCall: () => (failR2 ? "R2 delete transient failure" : null),
+		})
+
+		const controller = makeSessionObjectController({
+			sql,
+			alarmPlatform: {
+				setAlarm: (atMs) => {
+					scheduledAlarmAt = atMs
+				},
+				deleteAlarm: () => {
+					scheduledAlarmAt = null
+				},
+			},
+			now: () => clockMs,
+			spillover: r2.port,
+			tenants: flakyTenants,
+			repos: flakyRepos,
+		})
+
+		const sessionId = "sesn_retry_01"
+		const lineageId = "lin_retry_01"
+		const refName = "refs/heads/main"
+		const harnessHomeRef = `refs/harness-home/${sessionId}`
+
+		try {
+			await Effect.runPromise(
+				controller.init({
+					sessionId,
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_1",
+					agentVersion: 1,
+					environmentId: "env_1",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+					lineageId,
+					refName,
+					harnessHomeRef,
+				}),
+			)
+			const createdAt = controller.store.getMeta().createdAt
+			await Effect.runPromise(
+				tenantMem.service.forTenant(WORKSPACE_ID).recordListingRows(
+					[
+						{
+							kind: "session",
+							id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							created_at: createdAt,
+							agent_id: "agnt_1",
+							status: 0,
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: 1,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
+							session_status: "idle",
+							session_status_seq: createdAt,
+							session_requires_action: 0,
+						},
+					],
+					[],
+				),
+			)
+			await Effect.runPromise(
+				tenantMem.service.directory.registerSessionDirectory({
+					session_id: sessionId,
+					workspace_id: WORKSPACE_ID,
+					agent_id: "agnt_1",
+					environment_id: "env_1",
+				}),
+			)
+
+			const repoStub = repoMem.service.forLineage(lineageId)
+			await Effect.runPromise(repoStub.init(WORKSPACE_ID, lineageId))
+			await Effect.runPromise(
+				repoStub.applyFileChanges({
+					refName,
+					author: "agent",
+					message: "init",
+					writes: [{ path: "a.txt", bytes: encodeUtf8("hello") }],
+				}),
+			)
+
+			const spillKey = `${sessionSpilloverPrefix(WORKSPACE_ID, sessionId)}evt_1.json`
+			const depKey = sessionDepCacheArchiveKey(WORKSPACE_ID, sessionId)
+			r2.objects.set(spillKey, encodeUtf8("spill"))
+			r2.objects.set(depKey, encodeUtf8("dep"))
+
+			await Effect.runPromise(controller.beginDeletion({ workspaceId: WORKSPACE_ID }))
+			expect(scheduledAlarmAt).toBe(clockMs)
+
+			// Attempt 1: TenantDO fails -> marker and retry alarm stay persisted.
+			await controller.fireAlarm(clockMs)
+			expect(controller.store.getDeletionMarker()).not.toBeNull()
+			expect(scheduledAlarmAt).not.toBeNull()
+			expect(scheduledAlarmAt!).toBeGreaterThan(clockMs)
+			expect(r2.objects.has(spillKey)).toBe(true)
+
+			// Attempt 2: TenantDO recovers, RepoLineageDO fails -> marker and retry alarm stay persisted.
+			failTenant = false
+			clockMs = scheduledAlarmAt!
+			await controller.fireAlarm(clockMs)
+			expect(controller.store.getDeletionMarker()).not.toBeNull()
+			expect(scheduledAlarmAt).not.toBeNull()
+			expect(scheduledAlarmAt!).toBeGreaterThan(clockMs)
+			expect(r2.objects.has(spillKey)).toBe(true)
+
+			// Attempt 3: RepoLineageDO recovers, R2 delete fails -> marker and retry alarm stay persisted.
+			failRepo = false
+			clockMs = scheduledAlarmAt!
+			await controller.fireAlarm(clockMs)
+			expect(controller.store.getDeletionMarker()).not.toBeNull()
+			expect(scheduledAlarmAt).not.toBeNull()
+			expect(scheduledAlarmAt!).toBeGreaterThan(clockMs)
+			expect(r2.objects.has(spillKey)).toBe(true)
+
+			// Attempt 4: R2 recovers -> all remaining cleanup completes, marker + alarm are wiped.
+			failR2 = false
+			clockMs = scheduledAlarmAt!
+			await controller.fireAlarm(clockMs)
+
+			expect(controller.store.getDeletionMarker()).toBeNull()
+			expect(countRows(db, "session_deletion")).toBe(0)
+			expect(countRows(db, "alarm_jobs")).toBe(0)
+			expect(scheduledAlarmAt).toBeNull()
+			expect(r2.objects.has(spillKey)).toBe(false)
+			expect(r2.objects.has(depKey)).toBe(false)
+			expect(await Effect.runPromise(repoStub.getRef(refName))).toBeNull()
+			expect(
+				await Effect.runPromise(tenantMem.service.directory.lookupSessionDirectory(sessionId)),
+			).toBeNull()
+			const remainingListed = await Effect.runPromise(
+				tenantMem.service.forTenant(WORKSPACE_ID).pageListingRows(
+					{
+						kind: "session",
+						workspace_id: WORKSPACE_ID,
+						agent_id: null,
+						order: "asc",
+						include_archived: true,
+					},
+					undefined,
+					100,
+				),
+			)
+			expect(remainingListed).toEqual([])
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("SessionRunner.deleteSession records durable marker before cleanup, deletes spillover/dep-cache/refs/tenant, and leaves no dangling session_details row", async () => {
+		const clockMs = 1_700_300_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const discarded: Array<string> = []
+		const sessionMem = makeSessionClientMemory(() => clockMs, {
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			deletionDriver: {
+				discardWorkspace: (sessionId) =>
+					Effect.sync(() => {
+						discarded.push(sessionId)
+					}),
+			},
+		})
+
+		const observedOrder: Array<string> = []
+		const spySessionClient: SessionClientService = {
+			forSession: (sessionId) => {
+				const inner = sessionMem.service.forSession(sessionId)
+				return {
+					...inner,
+					beginDeletion: (input) =>
+						inner.beginDeletion(input).pipe(
+							Effect.tap((res) =>
+								Effect.sync(() => {
+									observedOrder.push(`beginDeletion:${res.status}`)
+									const marker = sessionMem.storeFor(sessionId).getDeletionMarker()
+									expect(marker).not.toBeNull()
+								}),
+							),
+						),
+					driveDeletionCleanup: () =>
+						Effect.suspend(() => {
+							observedOrder.push("driveDeletionCleanup:before")
+							expect(sessionMem.storeFor(sessionId).getDeletionMarker()).not.toBeNull()
+							return inner.driveDeletionCleanup().pipe(
+								Effect.tap((cleaned) =>
+									Effect.sync(() => {
+										observedOrder.push(`driveDeletionCleanup:${cleaned}`)
+									}),
+								),
+							)
+						}),
+				}
+			},
+		}
+
+		const sessionId = SessionId.make("sesn_e2e_1")
+		const siblingSessionId = "sesn_e2e_12"
+		const harness = makeStubHarness()
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const layer = SessionRunnerLive.pipe(
+						Layer.provide([
+							Layer.succeed(SessionClient, spySessionClient),
+							tenantMem.layer,
+							repoMem.layer,
+							SessionEventBusLive,
+							Layer.succeed(Harness, harness),
+						]),
+					)
+					const services = yield* Layer.buildWithScope(layer, scope)
+					const runner = yield* SessionRunner.pipe(Effect.provide(services))
+					try {
+						yield* runner.openSession({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+							title: "Delete E2E",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+
+						const meta = sessionMem.storeFor(sessionId).getMeta()
+						// Spill an oversized event into R2.
+						const spilled = yield* sessionMem.service.forSession(sessionId).appendEvent({
+							eventId: "evt_e2e_big",
+							turn: 1,
+							type: "agent.tool_result",
+							payload: { output: "z".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+						})
+						expect(spilled.spilloverR2Key).not.toBeNull()
+						expect(sessionMem.spilloverObjects.has(spilled.spilloverR2Key!)).toBe(true)
+
+						// Seed dep-cache + sibling keys in R2.
+						const depKey = sessionDepCacheArchiveKey(WORKSPACE_ID, sessionId)
+						const depExtra = `${sessionDepCachePrefix(WORKSPACE_ID, sessionId)}part`
+						const siblingDepKey = sessionDepCacheArchiveKey(WORKSPACE_ID, siblingSessionId)
+						sessionMem.spilloverObjects.set(depKey, encodeUtf8("dep-archive"))
+						sessionMem.spilloverObjects.set(depExtra, encodeUtf8("dep-part"))
+						sessionMem.spilloverObjects.set(siblingDepKey, encodeUtf8("sibling-keep"))
+
+						// Seed repo refs in RepoLineageDO.
+						const repoStub = repoMem.service.forLineage(meta.lineageId)
+						yield* repoStub.init(WORKSPACE_ID, meta.lineageId)
+						yield* repoStub.applyFileChanges({
+							refName: meta.refName,
+							author: "agent",
+							message: "work",
+							writes: [{ path: "file.txt", bytes: encodeUtf8("content") }],
+						})
+						yield* repoStub.applyFileChanges({
+							refName: meta.harnessHomeRef,
+							author: "agent",
+							message: "home",
+							writes: [{ path: "state.json", bytes: encodeUtf8("{}") }],
+						})
+
+						// Delete via SessionRunner.
+						const deleted = yield* runner.deleteSession(sessionId, WORKSPACE_ID)
+						expect(deleted).toBe(true)
+
+						// Marker was persisted BEFORE driveDeletionCleanup ran.
+						expect(observedOrder).toEqual([
+							"beginDeletion:started",
+							"driveDeletionCleanup:before",
+							"driveDeletionCleanup:true",
+						])
+
+						// Snapshot is null and NO dangling session_details row exists.
+						expect(yield* runner.getSession(sessionId, WORKSPACE_ID)).toBeNull()
+						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).toBeNull()
+						expect(sessionMem.storeFor(sessionId).getDetails().deleted).toBe(false)
+						const detailsCount = sessionMem
+							.dbFor(sessionId)
+							.prepare("SELECT COUNT(*) AS c FROM session_details")
+							.get() as { readonly c: number }
+						expect(detailsCount.c).toBe(0)
+
+						// Spillover + dep-cache cleaned; sibling dep-cache intact.
+						expect(sessionMem.spilloverObjects.has(spilled.spilloverR2Key!)).toBe(false)
+						expect(sessionMem.spilloverObjects.has(depKey)).toBe(false)
+						expect(sessionMem.spilloverObjects.has(depExtra)).toBe(false)
+						expect(sessionMem.spilloverObjects.has(siblingDepKey)).toBe(true)
+
+						// Repo refs deleted.
+						expect(yield* repoStub.getRef(meta.refName)).toBeNull()
+						expect(yield* repoStub.getRef(meta.harnessHomeRef)).toBeNull()
+
+						// Tenant listing & directory cleaned.
+						expect(yield* tenantMem.service.directory.lookupSessionDirectory(sessionId)).toBeNull()
+						const listed = yield* tenantMem.service.forTenant(WORKSPACE_ID).pageListingRows(
+							{
+								kind: "session",
+								workspace_id: WORKSPACE_ID,
+								agent_id: null,
+								order: "asc",
+								include_archived: true,
+							},
+							undefined,
+							100,
+						)
+						expect(listed).toEqual([])
+						expect(discarded).toContain(sessionId)
+
+						// Repeating deleteSession is cleanly idempotent (returns false).
+						expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(false)
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			sessionMem.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("SessionRunner.deleteSession succeeds when immediate cleanup hits a transient RepoLineageDO failure and alarm completes cleanup", async () => {
+		let clockMs = 1_700_400_000_000
+		let failRepo = true
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const flakyRepos: RepoClientService = {
+			forLineage: (lineageId) => {
+				const inner = repoMem.service.forLineage(lineageId)
+				return {
+					...inner,
+					deleteRefsAndGc: (refs) =>
+						Effect.suspend(() =>
+							failRepo
+								? Effect.die(new Error("RepoLineageDO temporarily unavailable"))
+								: inner.deleteRefsAndGc(refs),
+						),
+				}
+			},
+		}
+		const sessionMem = makeSessionClientMemory(() => clockMs, {
+			tenants: tenantMem.service,
+			repos: flakyRepos,
+		})
+		const sessionId = SessionId.make("sesn_e2e_retry_1")
+		const harness = makeStubHarness()
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const layer = SessionRunnerLive.pipe(
+						Layer.provide([
+							sessionMem.layer,
+							tenantMem.layer,
+							Layer.succeed(RepoClient, flakyRepos),
+							SessionEventBusLive,
+							Layer.succeed(Harness, harness),
+						]),
+					)
+					const services = yield* Layer.buildWithScope(layer, scope)
+					const runner = yield* SessionRunner.pipe(Effect.provide(services))
+					try {
+						yield* runner.openSession({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+							title: "Retry E2E",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+						const meta = sessionMem.storeFor(sessionId).getMeta()
+						const depKey = sessionDepCacheArchiveKey(WORKSPACE_ID, sessionId)
+						sessionMem.spilloverObjects.set(depKey, encodeUtf8("dep-archive"))
+						const repoStub = repoMem.service.forLineage(meta.lineageId)
+						yield* repoStub.init(WORKSPACE_ID, meta.lineageId)
+						yield* repoStub.applyFileChanges({
+							refName: meta.refName,
+							author: "agent",
+							message: "work",
+							writes: [{ path: "a.txt", bytes: encodeUtf8("data") }],
+						})
+
+						// Immediate best-effort driveDeletionCleanup fails on RepoLineageDO,
+						// yet deleteSession succeeds with durable marker & alarm still armed!
+						expect(yield* runner.deleteSession(sessionId, WORKSPACE_ID)).toBe(true)
+						expect(yield* runner.getSession(sessionId, WORKSPACE_ID)).toBeNull()
+						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).not.toBeNull()
+						expect(sessionMem.scheduledAlarms.has(sessionId)).toBe(true)
+						expect(sessionMem.spilloverObjects.has(depKey)).toBe(true)
+
+						// Once RepoLineageDO recovers, firing SessionDO's alarm completes everything.
+						failRepo = false
+						const dueAt = sessionMem.scheduledAlarms.get(sessionId)!
+						clockMs = Math.max(clockMs, dueAt)
+						yield* Effect.promise(() => sessionMem.controllerFor(sessionId).fireAlarm(clockMs))
+
+						expect(sessionMem.storeFor(sessionId).getDeletionMarker()).toBeNull()
+						expect(sessionMem.scheduledAlarms.has(sessionId)).toBe(false)
+						expect(sessionMem.spilloverObjects.has(depKey)).toBe(false)
+						expect(yield* repoStub.getRef(meta.refName)).toBeNull()
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			sessionMem.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+})

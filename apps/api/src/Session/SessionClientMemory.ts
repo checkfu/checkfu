@@ -1,8 +1,12 @@
 import { DatabaseSync } from "node:sqlite"
 import * as Layer from "effect/Layer"
+import type { RepoClientService } from "../Repo/RepoClient.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { SessionClient, makeSessionClientFromStores } from "./SessionClient.ts"
-import { makeSessionStore } from "./SessionStore.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { makeSessionObjectController } from "./Session.do.ts"
+import type { SessionDeletionDriverService, SessionObjectController } from "./Session.do.ts"
+import { SessionClient } from "./SessionClient.ts"
+import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionSpilloverR2Port, SessionStore } from "./SessionStore.ts"
 
 const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
@@ -27,10 +31,21 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 	},
 })
 
-/** Creates an in-memory SQLite-backed `SessionClient` layer and store map for tests. */
-export const makeSessionClientMemory = (now: () => number = Date.now) => {
+/** Optional collaborator services wired into in-memory `SessionDO` controllers for tests. */
+export interface SessionClientMemoryOptions {
+	readonly tenants?: TenantClientService
+	readonly repos?: RepoClientService
+	readonly deletionDriver?: SessionDeletionDriverService
+}
+
+/** Creates an in-memory SQLite-backed `SessionClient` layer, controllers, and store map for tests. */
+export const makeSessionClientMemory = (
+	now: () => number = Date.now,
+	options?: SessionClientMemoryOptions,
+) => {
 	const dbs = new Map<string, DatabaseSync>()
-	const stores = new Map<string, SessionStore>()
+	const controllers = new Map<string, SessionObjectController>()
+	const scheduledAlarms = new Map<string, number>()
 	const spilloverObjects = new Map<string, Uint8Array>()
 
 	const spillover: SessionSpilloverR2Port = {
@@ -41,20 +56,67 @@ export const makeSessionClientMemory = (now: () => number = Date.now) => {
 			const found = spilloverObjects.get(key)
 			return found === undefined ? null : new Uint8Array(found)
 		},
+		list: async ({ prefix, cursor, limit }) => {
+			const pageLimit = Math.max(1, limit ?? 1000)
+			const matching = Array.from(spilloverObjects.keys())
+				.filter((key) => key.startsWith(prefix) && (cursor === undefined || key > cursor))
+				.toSorted()
+			const keys = matching.slice(0, pageLimit)
+			const truncated = matching.length > pageLimit
+			const lastKey = keys.at(-1)
+			return truncated && lastKey !== undefined
+				? { keys, truncated: true, cursor: lastKey }
+				: { keys, truncated: false }
+		},
+		deleteMany: async (keys) => {
+			for (const key of keys) {
+				spilloverObjects.delete(key)
+			}
+		},
 	}
 
-	const storeFor = (sessionId: string): SessionStore => {
-		let store = stores.get(sessionId)
-		if (store === undefined) {
+	const controllerFor = (sessionId: string): SessionObjectController => {
+		let controller = controllers.get(sessionId)
+		if (controller === undefined) {
 			const db = new DatabaseSync(":memory:")
 			dbs.set(sessionId, db)
-			store = makeSessionStore(wrapNodeSqlite(db), { spillover, now })
-			stores.set(sessionId, store)
+			controller = makeSessionObjectController({
+				sql: wrapNodeSqlite(db),
+				alarmPlatform: {
+					setAlarm: (atMs) => {
+						scheduledAlarms.set(sessionId, atMs)
+					},
+					deleteAlarm: () => {
+						scheduledAlarms.delete(sessionId)
+					},
+				},
+				spillover,
+				now,
+				...(options?.tenants === undefined ? {} : { tenants: options.tenants }),
+				...(options?.repos === undefined ? {} : { repos: options.repos }),
+				...(options?.deletionDriver === undefined
+					? {}
+					: { deletionDriver: options.deletionDriver }),
+			})
+			controllers.set(sessionId, controller)
 		}
-		return store
+		return controller
 	}
 
-	const service = makeSessionClientFromStores(storeFor)
+	const storeFor = (sessionId: string): SessionStore => controllerFor(sessionId).store
+
+	const dbFor = (sessionId: string): DatabaseSync => {
+		controllerFor(sessionId)
+		const db = dbs.get(sessionId)
+		if (db === undefined) {
+			throw new Error(`Missing SQLite database for session ${sessionId}`)
+		}
+		return db
+	}
+
+	const service: SessionClientService = {
+		forSession: (sessionId) => controllerFor(sessionId),
+	}
 	const layer = Layer.succeed(SessionClient, service)
 
 	const close = () => {
@@ -62,7 +124,8 @@ export const makeSessionClientMemory = (now: () => number = Date.now) => {
 			db.close()
 		}
 		dbs.clear()
-		stores.clear()
+		controllers.clear()
+		scheduledAlarms.clear()
 		spilloverObjects.clear()
 	}
 
@@ -70,6 +133,9 @@ export const makeSessionClientMemory = (now: () => number = Date.now) => {
 		service,
 		layer,
 		storeFor,
+		dbFor,
+		controllerFor,
+		scheduledAlarms,
 		spilloverObjects,
 		close,
 	}

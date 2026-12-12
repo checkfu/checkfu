@@ -31,6 +31,8 @@ import type {
 
 export * from "./SessionRuntimeStore.ts"
 
+/** Current append-only SQLite schema version applied inside each `SessionDO`. */
+export const SESSION_SCHEMA_VERSION = SESSION_MIGRATIONS.length
 /** Byte threshold above which session event and step payloads spill to R2 storage. */
 export const MAX_INLINE_TOOL_RESULT_BYTES = 128 * 1024
 /** Maximum number of event rows returned in a single paginated `listEvents` response. */
@@ -39,6 +41,51 @@ export const MAX_EVENT_PAGE_LIMIT = 200
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 /** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
 export const MAX_OUTBOX_FLUSH_BATCH = 100
+
+/** Canonical R2 prefix for oversized event and step spillover objects belonging to a session. */
+export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): string =>
+	`session-spillover/${tenantId}/${sessionId}/`
+
+/** Canonical R2 object key for a session's private dependency-cache archive. */
+export const sessionDepCacheArchiveKey = (tenantId: string, sessionId: string): string =>
+	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
+
+/** Canonical R2 prefix for any per-session dependency-cache sub-objects. */
+export const sessionDepCachePrefix = (tenantId: string, sessionId: string): string =>
+	`dep-cache/${tenantId}/sessions/${sessionId}/`
+
+/** Strict zero-default payload schema for durable deletion markers persisted in `SessionDO.session_deletion`. */
+export const SessionDeletionMarkerPayload = Schema.Struct({
+	session_id: Schema.String,
+	workspace_id: Schema.String,
+	created_at: Schema.Int,
+	lineage_id: Schema.String,
+	ref_name: Schema.String,
+	harness_home_ref: Schema.String,
+	spillover_prefix: Schema.String,
+	dep_cache_key: Schema.String,
+	dep_cache_prefix: Schema.String,
+	requested_at: Schema.Int,
+})
+
+/** Decoded durable deletion marker persisted in `SessionDO.session_deletion`. */
+export type SessionDeletionMarker = typeof SessionDeletionMarkerPayload.Type
+
+/** Strict JSON decoder for durable deletion markers stored in `SessionDO.session_deletion`. */
+export const decodeSessionDeletionMarker = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionDeletionMarkerPayload),
+)
+
+/** Strict JSON encoder for durable deletion markers stored in `SessionDO.session_deletion`. */
+export const encodeSessionDeletionMarker = Schema.encodeSync(
+	Schema.fromJsonString(SessionDeletionMarkerPayload),
+)
+
+/** Atomic outcome returned by `SessionStore.beginDeletion` and `SessionDO.beginDeletion`. */
+export type BeginDeletionResult =
+	| { readonly status: "not_found" }
+	| { readonly status: "started"; readonly marker: SessionDeletionMarker }
+	| { readonly status: "already_deleting"; readonly marker: SessionDeletionMarker }
 
 /** Strict zero-default payload schema for `status_sync` rows in `SessionDO.tenant_outbox`. */
 export const SessionStatusSyncOutboxPayload = Schema.Struct({
@@ -188,10 +235,20 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
 
-/** Minimal R2 byte storage port used by `SessionStore` for oversized payload spillover. */
+/** Minimal R2 byte storage port used by `SessionStore` for spillover and durable deletion cleanup. */
 export interface SessionSpilloverR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly get: (key: string) => Promise<Uint8Array | null>
+	readonly list?: (options: {
+		readonly prefix: string
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Promise<{
+		readonly keys: ReadonlyArray<string>
+		readonly truncated: boolean
+		readonly cursor?: string
+	}>
+	readonly deleteMany?: (keys: ReadonlyArray<string>) => Promise<void>
 }
 
 /** Immutable and timestamp metadata persisted for a session in `session_meta`. */
@@ -390,6 +447,9 @@ export const makeSessionStore = (
 		readonly limitMicroUsd?: number
 		readonly maxSteps?: number
 	}): InitSessionResult => {
+		if (sqlOne(sql, "SELECT id FROM session_deletion WHERE id = 1") !== undefined) {
+			throw new Error("SessionDO deletion is in progress")
+		}
 		const existing = sqlOne(sql, "SELECT session_id FROM session_meta WHERE id = 1")
 		if (existing !== undefined) {
 			return { meta: getMeta(), state: getState() }
@@ -670,7 +730,7 @@ export const makeSessionStore = (
 		let payloadJson = rawJson
 		let spilloverR2Key: string | null = null
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-			spilloverR2Key = `session-spillover/${meta.tenantId}/${meta.sessionId}/${input.eventId}.json`
+			spilloverR2Key = `${sessionSpilloverPrefix(meta.tenantId, meta.sessionId)}${input.eventId}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			const decodedMeta = decodeSpilloverMetaFields(input.payload)
 			const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
@@ -787,7 +847,7 @@ export const makeSessionStore = (
 		let spilloverR2Key: string | null = null
 		const ts = now()
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-			spilloverR2Key = `session-spillover/${meta.tenantId}/${meta.sessionId}/step-${input.runId}-${ts}.json`
+			spilloverR2Key = `${sessionSpilloverPrefix(meta.tenantId, meta.sessionId)}step-${input.runId}-${ts}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			payloadJson = JSON.stringify({
 				spilled: true,
@@ -1146,7 +1206,7 @@ export const makeSessionStore = (
 				if (existingMeta === null) {
 					return { status: "not_found" }
 				}
-				spilloverR2Key = `session-spillover/${existingMeta.meta.tenantId}/${existingMeta.meta.sessionId}/${input.inputId}.json`
+				spilloverR2Key = `${sessionSpilloverPrefix(existingMeta.meta.tenantId, existingMeta.meta.sessionId)}${input.inputId}.json`
 				await options.spillover.put(spilloverR2Key, rawBytes)
 				const decodedMeta = decodeSpilloverMetaFields(input.eventPayload)
 				const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
@@ -1349,17 +1409,91 @@ export const makeSessionStore = (
 			}
 		})
 
+	const getDeletionMarker = (): SessionDeletionMarker | null => {
+		const row = sqlOne(sql, "SELECT payload_json FROM session_deletion WHERE id = 1")
+		return row === undefined ? null : decodeSessionDeletionMarker(rowString(row, "payload_json"))
+	}
+
+	const recordDeletionMarkerInTx = (marker: SessionDeletionMarker): SessionDeletionMarker => {
+		const existing = getDeletionMarker()
+		if (existing !== null) {
+			return existing
+		}
+		sql.exec(
+			"INSERT INTO session_deletion (id, payload_json, requested_at) VALUES (1, ?, ?)",
+			encodeSessionDeletionMarker(marker),
+			Math.floor(marker.requested_at),
+		)
+		return marker
+	}
+
+	const recordDeletionMarker = (marker: SessionDeletionMarker): SessionDeletionMarker =>
+		sql.transaction(() => recordDeletionMarkerInTx(marker))
+
+	const clearDeletionMarker = (): void => {
+		sql.exec("DELETE FROM session_deletion")
+	}
+
+	const eraseSessionDataInTx = (): void => {
+		runtimeStore.eraseRuntimeTables()
+		sql.exec("DELETE FROM events")
+		sql.exec("DELETE FROM runs")
+		sql.exec("DELETE FROM steps")
+		sql.exec("DELETE FROM pending_inputs")
+		sql.exec("DELETE FROM children")
+		sql.exec("DELETE FROM tenant_outbox")
+		sql.exec("DELETE FROM session_meta")
+	}
+
+	const eraseSessionData = (): void => {
+		sql.transaction(() => {
+			eraseSessionDataInTx()
+		})
+	}
+
+	const beginDeletion = (
+		input?: { readonly workspaceId?: string },
+		atMs?: number,
+	): BeginDeletionResult =>
+		sql.transaction(() => {
+			const existing = getDeletionMarker()
+			if (existing !== null) {
+				if (input?.workspaceId !== undefined && existing.workspace_id !== input.workspaceId) {
+					return { status: "not_found" as const }
+				}
+				eraseSessionDataInTx()
+				return { status: "already_deleting" as const, marker: existing }
+			}
+			const current = readMetaAndState()
+			if (current === null) {
+				return { status: "not_found" as const }
+			}
+			if (input?.workspaceId !== undefined && current.meta.tenantId !== input.workspaceId) {
+				return { status: "not_found" as const }
+			}
+			const requestedAt = Math.floor(atMs ?? now())
+			const marker: SessionDeletionMarker = {
+				session_id: current.meta.sessionId,
+				workspace_id: current.meta.tenantId,
+				created_at: Math.floor(current.meta.createdAt),
+				lineage_id: current.meta.lineageId,
+				ref_name: current.meta.refName,
+				harness_home_ref: current.meta.harnessHomeRef,
+				spillover_prefix: sessionSpilloverPrefix(current.meta.tenantId, current.meta.sessionId),
+				dep_cache_key: sessionDepCacheArchiveKey(current.meta.tenantId, current.meta.sessionId),
+				dep_cache_prefix: sessionDepCachePrefix(current.meta.tenantId, current.meta.sessionId),
+				requested_at: requestedAt,
+			}
+			recordDeletionMarkerInTx(marker)
+			eraseSessionDataInTx()
+			return { status: "started" as const, marker }
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
-			runtimeStore.eraseRuntimeTables()
-			sql.exec("DELETE FROM events")
-			sql.exec("DELETE FROM runs")
-			sql.exec("DELETE FROM steps")
-			sql.exec("DELETE FROM pending_inputs")
-			sql.exec("DELETE FROM children")
-			sql.exec("DELETE FROM tenant_outbox")
+			eraseSessionDataInTx()
+			sql.exec("DELETE FROM session_deletion")
 			sql.exec("DELETE FROM alarm_jobs")
-			sql.exec("DELETE FROM session_meta")
 		})
 	}
 
@@ -1394,6 +1528,11 @@ export const makeSessionStore = (
 		enqueueUsageSettlement,
 		countPendingOutbox,
 		flushTenantOutbox,
+		getDeletionMarker,
+		recordDeletionMarker,
+		clearDeletionMarker,
+		eraseSessionData,
+		beginDeletion,
 		eraseAll,
 	}
 }
