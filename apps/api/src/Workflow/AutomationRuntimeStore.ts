@@ -455,14 +455,56 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 	}
 }
 
+// A Durable Object row holds at most 2 MB. A UTF-16 code unit takes at most 3 bytes in UTF-8, so
+// a chunk of this many code units always fits.
+const PROGRESS_CHUNK_UNITS = 512 * 1024
+
+const progressChunks = (text: string): ReadonlyArray<string> => {
+	const chunks: Array<string> = []
+	let start = 0
+	while (start < text.length) {
+		let end = Math.min(start + PROGRESS_CHUNK_UNITS, text.length)
+		const last = text.charCodeAt(end - 1)
+		// Never split a surrogate pair across two rows.
+		if (end < text.length && last >= 0xd8_00 && last <= 0xdb_ff) {
+			end -= 1
+		}
+		chunks.push(text.slice(start, end))
+		start = end
+	}
+	return chunks
+}
+
 export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 	const ensureDetailsRow = () => {
 		sql.exec("INSERT OR IGNORE INTO run_details (id) VALUES (1)")
 	}
 
+	// A run's progress lists every step and output, so a long run outgrows a single row. Progress
+	// over one chunk lives in run_progress_chunks and the column is left empty.
+	const readProgress = (column: string): string => {
+		const chunks = sqlAll(sql, "SELECT chunk FROM run_progress_chunks ORDER BY seq")
+		return chunks.length === 0 ? column : chunks.map((row) => rowString(row, "chunk")).join("")
+	}
+
+	const writeProgress = (progress: string): string => {
+		sql.exec("DELETE FROM run_progress_chunks")
+		if (progress.length <= PROGRESS_CHUNK_UNITS) {
+			return progress
+		}
+		for (const [seq, chunk] of progressChunks(progress).entries()) {
+			sql.exec("INSERT INTO run_progress_chunks (seq, chunk) VALUES (?, ?)", seq, chunk)
+		}
+		return ""
+	}
+
 	const getDetails = (): AutomationRunDetailsRecord => {
 		const row = sqlOne(sql, "SELECT * FROM run_details WHERE id = 1")
-		return row === undefined ? DEFAULT_RUN_DETAILS : decodeRunDetails(row)
+		if (row === undefined) {
+			return DEFAULT_RUN_DETAILS
+		}
+		const details = decodeRunDetails(row)
+		return { ...details, progress_json: readProgress(details.progress_json) }
 	}
 
 	const patchDetails = (patch: Partial<AutomationRunDetailsRecord>): AutomationRunDetailsRecord =>
@@ -483,7 +525,7 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 					patch.recovery_json === undefined ? current.recovery_json : patch.recovery_json,
 			}
 			sql.exec(
-				"UPDATE run_details SET automation_version = ?, trigger_type = ?, delivery_body = ?, delivery_sealed = ?, delivery_erased = ?, cancel_requested = ?, position_json = ?, progress_json = ?, recovery_json = ? WHERE id = 1",
+				"UPDATE run_details SET automation_version = ?, trigger_type = ?, delivery_body = ?, delivery_sealed = ?, delivery_erased = ?, cancel_requested = ?, position_json = ?, recovery_json = ? WHERE id = 1",
 				next.automation_version,
 				next.trigger_type,
 				next.delivery_body,
@@ -491,14 +533,20 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 				next.delivery_erased ? 1 : 0,
 				next.cancel_requested ? 1 : 0,
 				next.position_json,
-				next.progress_json,
 				next.recovery_json,
 			)
+			if (patch.progress_json !== undefined) {
+				sql.exec(
+					"UPDATE run_details SET progress_json = ? WHERE id = 1",
+					writeProgress(patch.progress_json),
+				)
+			}
 			return next
 		})
 
 	const eraseRuntimeTables = (): void => {
 		sql.exec("DELETE FROM run_details")
+		sql.exec("DELETE FROM run_progress_chunks")
 	}
 
 	return {
