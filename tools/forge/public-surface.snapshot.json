@@ -12259,6 +12259,78 @@
 					}
 				}
 			},
+			"POST /v1/vaults/{vault_id}/catalog_credentials": {
+				"operationId": "vaults.createCatalogCredential",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					},
+					{
+						"in": "path",
+						"name": "vault_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["credential", "display_name", "metadata", "service", "settings", "token"],
+					"requiredFields": ["credential", "service", "token"],
+					"schemaHash": "be63f29215b274938b416630eb38b2b9de1adbb22753fa85e38167de8bbc31cc"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "db31caf2543fa006bc235dad59cbc623dfb181107354444c5369063bbe5e739a"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/vaults/{vault_id}/connect_sessions": {
 				"operationId": "vaults.createConnectSession",
 				"parameters": [
@@ -15926,6 +15998,7 @@
 					"UsageSeriesResponse",
 					"UsageTotals",
 					"VaultArchiveParams",
+					"VaultCatalogCredentialsCreateParams",
 					"VaultConnectSessionsCreateParams",
 					"VaultCreateParams",
 					"VaultCredentialsArchiveParams",
@@ -16023,6 +16096,7 @@
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
+					"CreateCatalogCredentialBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16203,6 +16277,7 @@
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
+					"CreateCatalogCredentialBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16354,6 +16429,7 @@
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
+					"CreateCatalogCredentialBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16534,6 +16610,7 @@
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
+					"CreateCatalogCredentialBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -17594,6 +17671,7 @@
 					"UsageSeriesResponse",
 					"UsageTotals",
 					"VaultArchiveParams",
+					"VaultCatalogCredentialsCreateParams",
 					"VaultConnectSessionsCreateParams",
 					"VaultCreateParams",
 					"VaultCredentialsArchiveParams",
@@ -19327,6 +19405,11 @@
 			"vaults.archive": {
 				"httpMethod": "POST",
 				"path": "/v1/vaults/{vault_id}/archive",
+				"kind": "unary"
+			},
+			"vaults.catalogCredentials.create": {
+				"httpMethod": "POST",
+				"path": "/v1/vaults/{vault_id}/catalog_credentials",
 				"kind": "unary"
 			},
 			"vaults.connectSessions.create": {
@@ -23889,6 +23972,59 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu vaults:catalog-credentials": {
+			"command": "checkfu vaults:catalog-credentials",
+			"args": [],
+			"flags": []
+		},
+		"checkfu vaults:catalog-credentials create": {
+			"command": "checkfu vaults:catalog-credentials create",
+			"args": [],
+			"flags": [
+				{
+					"name": "credential",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "display-name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
+				{
+					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "service",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "settings",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "vault-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},

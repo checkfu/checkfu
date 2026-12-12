@@ -461,6 +461,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		const strings = (node: Node): ReadonlyArray<Node> =>
 			node.anyOf === undefined ? [node] : node.anyOf.filter((member) => member.type === "string")
 		for (const [path, method] of [
+			["/v1/vaults/{vault_id}/catalog_credentials", "post"],
 			["/v1/vaults/{vault_id}/credentials", "post"],
 			["/v1/vaults/{vault_id}/credentials/{credential_id}", "post"],
 		] as const) {
@@ -895,6 +896,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/vaults/by-end-user/{end_user}",
 						"/v1/vaults/{vault_id}",
 						"/v1/vaults/{vault_id}/archive",
+						"/v1/vaults/{vault_id}/catalog_credentials",
 						"/v1/vaults/{vault_id}/connect_sessions",
 						"/v1/vaults/{vault_id}/credentials",
 						"/v1/vaults/{vault_id}/credentials/{credential_id}",

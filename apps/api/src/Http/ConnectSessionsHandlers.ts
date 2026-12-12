@@ -10,7 +10,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { connectSigningSecret, readConnectToken } from "../Connection/ConnectToken.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { CheckfuApi, CreateCredentialBody, statusOf } from "./Api.ts"
+import { CheckfuApi, CreateCatalogCredentialBody, statusOf } from "./Api.ts"
 import { CONNECT_PAGE_STYLE, formPage, messagePage, servicesPage } from "./ConnectPage.ts"
 import { handled } from "./HttpHelpers.ts"
 import { CredentialCreator } from "./VaultsHandlers.ts"
@@ -18,7 +18,9 @@ import { CredentialCreator } from "./VaultsHandlers.ts"
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
 
 const MAX_CONNECT_FORM_BYTES = 16 * 1024
-const decodeCredentialBody = Schema.decodeUnknownOption(Schema.toCodecJson(CreateCredentialBody))
+const decodeCredentialBody = Schema.decodeUnknownOption(
+	Schema.toCodecJson(CreateCatalogCredentialBody),
+)
 const unavailable = messagePage("Link not available", "This link is not valid or has expired.")
 const notAccepted = messagePage("Form not accepted", "Send the form from this page.")
 const noService = messagePage("Service not available", "This link cannot connect that service.")
@@ -27,7 +29,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const signingSecret = yield* connectSigningSecret
-		const createCredential = yield* CredentialCreator
+		const credentials = yield* CredentialCreator
 		const styleHash = Base64.encode(
 			new Uint8Array(
 				yield* Effect.promise(() =>
@@ -131,26 +133,21 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						page(status, formPage(service, values, message), session.return_url)
 					const credential = form.get("credential") ?? ""
 					const body = decodeCredentialBody({
-						auth: {
-							type: "catalog",
-							service: service.id,
-							credential,
-							settings: values,
-							token: form.get("token") ?? "",
-						},
+						service: service.id,
+						credential,
+						settings: values,
+						token: form.get("token") ?? "",
 					})
 					if (Option.isNone(body) || !service.credentials.some(({ id }) => id === credential)) {
 						return again(400, "Check the values and try again.")
 					}
-					const failure = yield* createCredential(
-						session.workspace_id,
-						session.vault_id,
-						body.value,
-					).pipe(
-						handled,
-						Effect.as(null),
-						Effect.catch((error) => Effect.succeed(error)),
-					)
+					const failure = yield* credentials
+						.createFromCatalog(session.workspace_id, session.vault_id, body.value)
+						.pipe(
+							handled,
+							Effect.as(null),
+							Effect.catch((error) => Effect.succeed(error)),
+						)
 					if (failure !== null) {
 						const status = statusOf(failure)
 						return again(

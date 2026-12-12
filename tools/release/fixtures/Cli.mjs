@@ -346,6 +346,20 @@ const connectSession = await run(
 )
 assert.equal(connectSession.type, "vault_connect_session")
 assert.match(new URL(connectSession.url).pathname, /^\/connect\/cns_tok_/u)
+await fails(
+	[
+		"vaults:catalog-credentials",
+		"create",
+		...vaultId,
+		"--service",
+		"no-such-service",
+		"--credential",
+		"api_key",
+	],
+	1,
+	/cannot be checked/,
+	{ token: "cli-catalog-token" },
+)
 const credential = await run(["vaults:credentials", "create", ...vaultId], {
 	display_name: "Example credential",
 	auth: {
