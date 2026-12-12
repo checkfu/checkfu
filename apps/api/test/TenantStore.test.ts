@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-	AUDIT_RETENTION_MS,
-	makeTenantStore,
-	parseTenantApiKey,
-	sha256Hex,
-} from "../src/Tenant/TenantStore.ts"
+import { makeTenantStore, parseTenantApiKey, sha256Hex } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {
@@ -46,7 +41,7 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("manages versioned agents, default environment, paginated sessions, and 30d audit retention", () => {
+	it("manages versioned agents, environments, paginated session listings, and audit chain records", () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1_000_000
 		try {
@@ -100,60 +95,92 @@ describe("TenantDO SQLite store", () => {
 			expect(store.getAgentVersionV2("agnt_1", 1)?.system).toBe("v1")
 			expect(store.getAgentVersionV2("agnt_1", 2)?.system).toBe("v2")
 
+			const makeListingRow = (
+				id: string,
+				createdAt: number,
+				status: string,
+				statusSeq: number,
+			) => ({
+				kind: "session",
+				id,
+				workspace_id: "ws_acme",
+				created_at: createdAt,
+				agent_id: "agnt_1",
+				status: 0,
+				resource_created_at: createdAt,
+				resource_name_search: null,
+				resource_name_version: null,
+				session_agent_version: 2,
+				session_title_search: null,
+				file_name_search: null,
+				file_session_id: null,
+				deployment_id: null,
+				run_trigger: null,
+				run_has_error: null,
+				run_status: null,
+				session_status: status,
+				session_status_seq: statusSeq,
+				session_requires_action: 0,
+			})
 			for (let i = 0; i < 5; i += 1) {
 				clock += 10
-				store.createSessionIndex({
-					id: `sess_${i}`,
-					agentId: "agnt_1",
-					environmentId: defaultEnv!.id,
-					...(i === 2 ? { reuseKey: "daily-triage" } : {}),
-				})
+				store.recordListingRows([makeListingRow(`sess_${i}`, clock, "idle", 1)], [])
 			}
-			const page1 = store.listSessionsIndex({ limit: 3 })
-			expect(page1.data.map((s) => s.id)).toEqual(["sess_4", "sess_3", "sess_2"])
-			expect(page1.nextCursor).not.toBeNull()
-			const page2 = store.listSessionsIndex({ limit: 3, cursor: page1.nextCursor! })
-			expect(page2.data.map((s) => s.id)).toEqual(["sess_1", "sess_0"])
-			expect(page2.nextCursor).toBeNull()
+			const listFilter = {
+				kind: "session",
+				workspace_id: "ws_acme",
+				include_archived: false,
+				agent_id: "agnt_1",
+				order: "desc" as const,
+			}
+			const page1 = store.pageListingRows(listFilter, undefined, 3)
+			expect(page1.map((s) => s.id)).toEqual(["sess_4", "sess_3", "sess_2"])
+			const page2 = store.pageListingRows(listFilter, page1.at(-1), 3)
+			expect(page2.map((s) => s.id)).toEqual(["sess_1", "sess_0"])
 
-			expect(store.findActiveSessionByReuseKey("daily-triage")?.id).toBe("sess_2")
-			expect(
-				store.syncSessionStatus({
-					sessionId: "sess_2",
-					status: "running",
-					turn: 3,
-					syncedAt: clock + 50,
-				}),
-			).toBe(true)
-			expect(store.getSessionIndex("sess_2")).toMatchObject({ status: "running", turn: 3 })
-			// Out-of-order stale sync is ignored.
-			store.syncSessionStatus({
-				sessionId: "sess_2",
-				status: "idle",
-				turn: 1,
-				syncedAt: clock + 10,
-			})
-			expect(store.getSessionIndex("sess_2")).toMatchObject({ status: "running", turn: 3 })
+			// Newer session_status_seq advances status; stale lower seq is ignored.
+			store.recordListingRows([makeListingRow("sess_2", clock, "running", 3)], [])
+			store.recordListingRows([makeListingRow("sess_2", clock, "idle", 2)], [])
+			const running = store.pageListingRows({ ...listFilter, statuses: ["running"] }, undefined, 10)
+			expect(running.map((s) => s.id)).toEqual(["sess_2"])
 
-			// 30-day audit retention cap.
-			store.appendAuditEvent({
-				id: "aud_old",
-				actor: "key_1",
+			// Hash-chained audit records paginate newest-first.
+			store.insertAuditChainRow({
+				id: "aud_1",
+				workspace_id: "ws_acme",
+				sequence: 1,
 				action: "session.create",
-				resourceKind: "session",
-				resourceId: "sess_0",
-				createdAt: 1000,
+				actor_id: "key_1",
+				resource_id: "sess_0",
+				detail_json: "{}",
+				previous_head_hash: "",
+				content_hash: "c1",
+				head_hash: "h1",
+				redaction_target_record_id: "",
+				redaction_original_hash: "",
+				redaction_replacement_hash: "",
+				occurred_at_ms: clock,
 			})
-			store.appendAuditEvent({
-				id: "aud_recent",
-				actor: "key_1",
+			store.insertAuditChainRow({
+				id: "aud_2",
+				workspace_id: "ws_acme",
+				sequence: 2,
 				action: "session.create",
-				resourceKind: "session",
-				resourceId: "sess_4",
-				createdAt: AUDIT_RETENTION_MS + 5000,
+				actor_id: "key_1",
+				resource_id: "sess_4",
+				detail_json: "{}",
+				previous_head_hash: "h1",
+				content_hash: "c2",
+				head_hash: "h2",
+				redaction_target_record_id: "",
+				redaction_original_hash: "",
+				redaction_replacement_hash: "",
+				occurred_at_ms: clock + 100,
 			})
-			expect(store.pruneAuditEvents(AUDIT_RETENTION_MS + 10_000)).toBe(1)
-			expect(store.listAuditEvents().map((e) => e.id)).toEqual(["aud_recent"])
+			expect(store.listAuditChainRows("ws_acme").records.map((r) => r.id)).toEqual([
+				"aud_2",
+				"aud_1",
+			])
 		} finally {
 			close()
 		}

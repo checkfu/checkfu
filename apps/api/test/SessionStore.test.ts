@@ -146,7 +146,6 @@ describe("SessionDO SQLite store", () => {
 				config_json: JSON.stringify({ networking: { type: "limited" } }),
 				metadata_json: "{}",
 			})
-			tenant.createSessionIndex({ id: "sess_parent", agentId: "agnt_1", environmentId: envId })
 
 			const session = makeSessionStore(sessionDb.sql, { now: () => clock })
 			session.initSession({
@@ -220,7 +219,33 @@ describe("SessionDO SQLite store", () => {
 						readonly turn: number
 						readonly syncedAt: number
 					}
-					tenant.syncSessionStatus(payload)
+					tenant.recordListingRows(
+						[
+							{
+								kind: "session",
+								id: payload.sessionId,
+								workspace_id: "t_acme",
+								created_at: payload.syncedAt,
+								agent_id: "agnt_1",
+								status: 0,
+								resource_created_at: null,
+								resource_name_search: null,
+								resource_name_version: null,
+								session_agent_version: null,
+								session_title_search: null,
+								file_name_search: null,
+								file_session_id: null,
+								deployment_id: null,
+								run_trigger: null,
+								run_has_error: null,
+								run_status: null,
+								session_status: payload.status,
+								session_status_seq: payload.syncedAt,
+								session_requires_action: null,
+							},
+						],
+						[],
+					)
 				} else {
 					const payload = JSON.parse(item.payloadJson) as {
 						readonly requestId: string
@@ -248,7 +273,19 @@ describe("SessionDO SQLite store", () => {
 			}, clock + 100)
 			expect(flushed.flushed).toBe(2)
 			expect(flushed.remaining).toBe(0)
-			expect(tenant.getSessionIndex("sess_parent")).toMatchObject({ status: "running", turn: 1 })
+			const runningSessions = tenant.pageListingRows(
+				{
+					kind: "session",
+					workspace_id: "t_acme",
+					include_archived: false,
+					agent_id: "agnt_1",
+					statuses: ["running"],
+					order: "desc",
+				},
+				undefined,
+				10,
+			)
+			expect(runningSessions.map((row) => row.id)).toEqual(["sess_parent"])
 			expect(tenant.listUsageLedgerRows({ workspace_id: "t_acme" }).totals).toMatchObject({
 				requests: 1,
 				cost_micro_usd: 250,

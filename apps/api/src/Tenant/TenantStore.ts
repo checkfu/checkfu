@@ -1,12 +1,5 @@
 import { applyMigrations } from "../Sqlite/Migrations.ts"
-import {
-	rowNullableNumber,
-	rowNullableString,
-	rowNumber,
-	rowString,
-	sqlAll,
-	sqlOne,
-} from "../Sqlite/SqlStorage.ts"
+import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { makeTenantControlPlaneStore } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
@@ -17,7 +10,6 @@ export * from "./TenantControlPlaneStore.ts"
 export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
-export const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const TENANT_KEY_PREFIX = "cfk_"
 
 export interface ParsedTenantApiKey {
@@ -247,21 +239,6 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 	return { clauses, bindings }
 }
 
-export interface SessionIndexRecord {
-	readonly id: string
-	readonly agentId: string
-	readonly environmentId: string
-	readonly status: string
-	readonly turn: number
-	readonly title: string | null
-	readonly archived: boolean
-	readonly reuseKey: string | null
-	readonly metadataJson: string
-	readonly createdAt: number
-	readonly updatedAt: number
-	readonly lastStatusSyncAt: number
-}
-
 export interface ApiKeyRecord {
 	readonly id: string
 	readonly prefix: string
@@ -273,59 +250,8 @@ export interface ApiKeyRecord {
 	readonly createdAt: number
 }
 
-export interface AuditEventRecord {
-	readonly seq: number
-	readonly id: string
-	readonly actor: string
-	readonly action: string
-	readonly resourceKind: string
-	readonly resourceId: string
-	readonly detailsJson: string
-	readonly createdAt: number
-}
-
-export interface PageResult<T> {
-	readonly data: ReadonlyArray<T>
-	readonly nextCursor: string | null
-}
-
-const encodeCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
-
-const decodeCursor = (
-	cursor: string | undefined,
-): { readonly createdAt: number; readonly id: string } | null => {
-	if (cursor === undefined || cursor.length === 0) {
-		return null
-	}
-	const sep = cursor.indexOf(":")
-	if (sep <= 0) {
-		return null
-	}
-	const createdAt = Number(cursor.slice(0, sep))
-	const id = cursor.slice(sep + 1)
-	if (!Number.isSafeInteger(createdAt) || id.length === 0) {
-		return null
-	}
-	return { createdAt, id }
-}
-
 const clampLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
 	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
-
-const decodeSessionIndex = (row: SqlRow): SessionIndexRecord => ({
-	id: rowString(row, "id"),
-	agentId: rowString(row, "agent_id"),
-	environmentId: rowString(row, "environment_id"),
-	status: rowString(row, "status"),
-	turn: rowNumber(row, "turn"),
-	title: rowNullableString(row, "title"),
-	archived: rowNumber(row, "archived") !== 0,
-	reuseKey: rowNullableString(row, "reuse_key"),
-	metadataJson: rowString(row, "metadata_json"),
-	createdAt: rowNumber(row, "created_at"),
-	updatedAt: rowNumber(row, "updated_at"),
-	lastStatusSyncAt: rowNumber(row, "last_status_sync_at"),
-})
 
 const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	id: rowString(row, "id"),
@@ -335,17 +261,6 @@ const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	expiresAt: rowNullableNumber(row, "expires_at"),
 	revokedAt: rowNullableNumber(row, "revoked_at"),
 	lastUsedAt: rowNullableNumber(row, "last_used_at"),
-	createdAt: rowNumber(row, "created_at"),
-})
-
-const decodeAuditEvent = (row: SqlRow): AuditEventRecord => ({
-	seq: rowNumber(row, "seq"),
-	id: rowString(row, "id"),
-	actor: rowString(row, "actor"),
-	action: rowString(row, "action"),
-	resourceKind: rowString(row, "resource_kind"),
-	resourceId: rowString(row, "resource_id"),
-	detailsJson: rowString(row, "details_json"),
 	createdAt: rowNumber(row, "created_at"),
 })
 
@@ -434,217 +349,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						limit,
 					)
 		return rows.map(decodeApiKey)
-	}
-
-	// --- Sessions Existence Index (TenantDO owns existence; SessionDO owns live state) ---
-	const createSessionIndex = (input: {
-		readonly id: string
-		readonly agentId: string
-		readonly environmentId: string
-		readonly title?: string | null
-		readonly reuseKey?: string | null
-		readonly metadataJson?: string
-	}): SessionIndexRecord => {
-		const ts = now()
-		sql.exec(
-			"INSERT OR IGNORE INTO sessions_index (id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at) VALUES (?, ?, ?, 'idle', 0, ?, 0, ?, ?, ?, ?, ?)",
-			input.id,
-			input.agentId,
-			input.environmentId,
-			input.title ?? null,
-			input.reuseKey ?? null,
-			input.metadataJson ?? "{}",
-			ts,
-			ts,
-			ts,
-		)
-		return (
-			getSessionIndex(input.id) ?? {
-				id: input.id,
-				agentId: input.agentId,
-				environmentId: input.environmentId,
-				status: "idle",
-				turn: 0,
-				title: input.title ?? null,
-				archived: false,
-				reuseKey: input.reuseKey ?? null,
-				metadataJson: input.metadataJson ?? "{}",
-				createdAt: ts,
-				updatedAt: ts,
-				lastStatusSyncAt: ts,
-			}
-		)
-	}
-
-	const getSessionIndex = (id: string): SessionIndexRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at FROM sessions_index WHERE id = ?",
-			id,
-		)
-		return row === undefined ? null : decodeSessionIndex(row)
-	}
-
-	const findActiveSessionByReuseKey = (reuseKey: string): SessionIndexRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at FROM sessions_index WHERE reuse_key = ? AND archived = 0",
-			reuseKey,
-		)
-		return row === undefined ? null : decodeSessionIndex(row)
-	}
-
-	const syncSessionStatus = (input: {
-		readonly sessionId: string
-		readonly status: string
-		readonly turn: number
-		readonly syncedAt: number
-	}): boolean => {
-		const existing = sqlOne(
-			sql,
-			"SELECT last_status_sync_at FROM sessions_index WHERE id = ?",
-			input.sessionId,
-		)
-		if (existing === undefined) {
-			return false
-		}
-		if (rowNumber(existing, "last_status_sync_at") > input.syncedAt) {
-			return true
-		}
-		sql.exec(
-			"UPDATE sessions_index SET status = ?, turn = ?, updated_at = ?, last_status_sync_at = ? WHERE id = ?",
-			input.status,
-			input.turn,
-			input.syncedAt,
-			input.syncedAt,
-			input.sessionId,
-		)
-		return true
-	}
-
-	const archiveSessionIndex = (id: string): boolean => {
-		if (getSessionIndex(id) === null) {
-			return false
-		}
-		sql.exec(
-			"UPDATE sessions_index SET archived = 1, status = 'terminated', updated_at = ? WHERE id = ?",
-			now(),
-			id,
-		)
-		return true
-	}
-
-	const deleteSessionIndex = (id: string): boolean => {
-		const existed = getSessionIndex(id) !== null
-		if (existed) {
-			sql.exec("DELETE FROM sessions_index WHERE id = ?", id)
-		}
-		return existed
-	}
-
-	const listSessionsIndex = (options?: {
-		readonly agentId?: string
-		readonly includeArchived?: boolean
-		readonly limit?: number
-		readonly cursor?: string
-	}): PageResult<SessionIndexRecord> => {
-		const limit = clampLimit(options?.limit)
-		const cur = decodeCursor(options?.cursor)
-		const clauses: Array<string> = []
-		const bindings: Array<string | number> = []
-		if (options?.includeArchived !== true) {
-			clauses.push("archived = 0")
-		}
-		if (options?.agentId !== undefined) {
-			clauses.push("agent_id = ?")
-			bindings.push(options.agentId)
-		}
-		if (cur !== null) {
-			clauses.push("(created_at < ? OR (created_at = ? AND id < ?))")
-			bindings.push(cur.createdAt, cur.createdAt, cur.id)
-		}
-		const where = clauses.length === 0 ? "" : `WHERE ${clauses.join(" AND ")}`
-		const rows = sqlAll(
-			sql,
-			`SELECT id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at FROM sessions_index ${where} ORDER BY created_at DESC, id DESC LIMIT ?`,
-			...bindings,
-			limit + 1,
-		)
-		const hasMore = rows.length > limit
-		const items = rows.slice(0, limit).map(decodeSessionIndex)
-		const last = items.at(-1)
-		return {
-			data: items,
-			nextCursor: hasMore && last !== undefined ? encodeCursor(last.createdAt, last.id) : null,
-		}
-	}
-
-	// --- Retention-Capped Audit Events (30 d) ---
-	const appendAuditEvent = (input: {
-		readonly id: string
-		readonly actor: string
-		readonly action: string
-		readonly resourceKind: string
-		readonly resourceId: string
-		readonly detailsJson?: string
-		readonly createdAt?: number
-	}): AuditEventRecord => {
-		const ts = input.createdAt ?? now()
-		const detailsJson = input.detailsJson ?? "{}"
-		sql.exec(
-			"INSERT INTO audit_events (id, actor, action, resource_kind, resource_id, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-			input.id,
-			input.actor,
-			input.action,
-			input.resourceKind,
-			input.resourceId,
-			detailsJson,
-			ts,
-		)
-		const row = sqlOne(
-			sql,
-			"SELECT seq, id, actor, action, resource_kind, resource_id, details_json, created_at FROM audit_events WHERE id = ?",
-			input.id,
-		)
-		if (row === undefined) {
-			throw new Error(`Audit event ${input.id} missing after insert`)
-		}
-		return decodeAuditEvent(row)
-	}
-
-	const listAuditEvents = (options?: {
-		readonly limit?: number
-		readonly afterSeq?: number
-	}): ReadonlyArray<AuditEventRecord> => {
-		const limit = clampLimit(options?.limit)
-		const rows =
-			options?.afterSeq === undefined
-				? sqlAll(
-						sql,
-						"SELECT seq, id, actor, action, resource_kind, resource_id, details_json, created_at FROM audit_events ORDER BY seq DESC LIMIT ?",
-						limit,
-					)
-				: sqlAll(
-						sql,
-						"SELECT seq, id, actor, action, resource_kind, resource_id, details_json, created_at FROM audit_events WHERE seq < ? ORDER BY seq DESC LIMIT ?",
-						options.afterSeq,
-						limit,
-					)
-		return rows.map(decodeAuditEvent)
-	}
-
-	const pruneAuditEvents = (nowMs: number = now(), retentionMs = AUDIT_RETENTION_MS): number => {
-		const cutoff = nowMs - retentionMs
-		const before = sqlOne(
-			sql,
-			"SELECT COUNT(*) AS count FROM audit_events WHERE created_at < ?",
-			cutoff,
-		)
-		const count = before === undefined ? 0 : rowNumber(before, "count")
-		if (count > 0) {
-			sql.exec("DELETE FROM audit_events WHERE created_at < ?", cutoff)
-		}
-		return count
 	}
 
 	const recordListingRows = (
@@ -1093,16 +797,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		verifyApiKeyHash,
 		revokeApiKey,
 		listApiKeys,
-		createSessionIndex,
-		getSessionIndex,
-		findActiveSessionByReuseKey,
-		syncSessionStatus,
-		archiveSessionIndex,
-		deleteSessionIndex,
-		listSessionsIndex,
-		appendAuditEvent,
-		listAuditEvents,
-		pruneAuditEvents,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,

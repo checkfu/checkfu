@@ -201,17 +201,6 @@ const makeTenantClientLayer = <E, R>(
 					verifyApiKey: (rawKey) => call("verifyApiKey", (s) => s.verifyApiKey(rawKey)),
 					createApiKey: (input) => call("createApiKey", (s) => s.createApiKey(input)),
 					revokeApiKey: (id) => call("revokeApiKey", (s) => s.revokeApiKey(id)),
-					createSessionIndex: (input) =>
-						call("createSessionIndex", (s) => s.createSessionIndex(input)),
-					getSessionIndex: (id) => call("getSessionIndex", (s) => s.getSessionIndex(id)),
-					findActiveSessionByReuseKey: (reuseKey) =>
-						call("findActiveSessionByReuseKey", (s) => s.findActiveSessionByReuseKey(reuseKey)),
-					syncSessionStatus: (input) =>
-						call("syncSessionStatus", (s) => s.syncSessionStatus(input)),
-					listSessionsIndex: (options) =>
-						call("listSessionsIndex", (s) => s.listSessionsIndex(options)),
-					appendAuditEvent: (input) => call("appendAuditEvent", (s) => s.appendAuditEvent(input)),
-					listAuditEvents: (options) => call("listAuditEvents", (s) => s.listAuditEvents(options)),
 					recordListingRows: (rows, mounts) =>
 						call("recordListingRows", (s) => s.recordListingRows(rows, mounts)),
 					pageListingRows: (filter, after, limit) =>
@@ -559,14 +548,6 @@ export const makeTenantClientFromStores = (
 					})
 				}),
 			revokeApiKey: (id) => Effect.sync(() => s().revokeApiKey(id)),
-			createSessionIndex: (input) => Effect.sync(() => s().createSessionIndex(input)),
-			getSessionIndex: (id) => Effect.sync(() => s().getSessionIndex(id)),
-			findActiveSessionByReuseKey: (reuseKey) =>
-				Effect.sync(() => s().findActiveSessionByReuseKey(reuseKey)),
-			syncSessionStatus: (input) => Effect.sync(() => s().syncSessionStatus(input)),
-			listSessionsIndex: (options) => Effect.sync(() => s().listSessionsIndex(options)),
-			appendAuditEvent: (input) => Effect.sync(() => s().appendAuditEvent(input)),
-			listAuditEvents: (options) => Effect.sync(() => s().listAuditEvents(options)),
 			recordListingRows: (rows, mounts) => Effect.sync(() => s().recordListingRows(rows, mounts)),
 			pageListingRows: (filter, after, limit) =>
 				Effect.sync(() => s().pageListingRows(filter, after, limit)),
