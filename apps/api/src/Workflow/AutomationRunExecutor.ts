@@ -124,7 +124,7 @@ const sha256Hex = async (text: string): Promise<string> => {
 	return out
 }
 
-const nodeVisitKey = (node: string, visit: number): string =>
+export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
 
 const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
