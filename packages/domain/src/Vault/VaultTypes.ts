@@ -65,6 +65,15 @@ export const OAuthCredentialAuth = Schema.Struct({
 })
 export type OAuthCredentialAuth = typeof OAuthCredentialAuth.Type
 
+export const ApiOAuthCredentialAuth = Schema.Struct({
+	type: Schema.Literal("api_oauth"),
+	scope: CredentialAuth.fields.scope.members[1],
+	send: CredentialAuth.fields.send,
+	// Absent for dashboard-authorized credentials, whose settings live with their grant.
+	refresh: Schema.optionalKey(Schema.NullOr(OAuthRefreshSettings)),
+})
+export type ApiOAuthCredentialAuth = typeof ApiOAuthCredentialAuth.Type
+
 export const EnvironmentVariableCredentialAuth = Schema.Struct({
 	type: Schema.Literal("environment_variable"),
 	name: MachineCredentialEnv,
@@ -73,10 +82,19 @@ export const EnvironmentVariableCredentialAuth = Schema.Struct({
 })
 export type EnvironmentVariableCredentialAuth = typeof EnvironmentVariableCredentialAuth.Type
 
-type StoredCredentialAuth = CredentialAuth | OAuthCredentialAuth | EnvironmentVariableCredentialAuth
+type StoredCredentialAuth =
+	| CredentialAuth
+	| OAuthCredentialAuth
+	| ApiOAuthCredentialAuth
+	| EnvironmentVariableCredentialAuth
 
 const storedAuthJson = Schema.fromJsonString(
-	Schema.Union([CredentialAuth, OAuthCredentialAuth, EnvironmentVariableCredentialAuth]),
+	Schema.Union([
+		CredentialAuth,
+		OAuthCredentialAuth,
+		ApiOAuthCredentialAuth,
+		EnvironmentVariableCredentialAuth,
+	]),
 )
 const encodeAuthJson = Schema.encodeSync(storedAuthJson)
 export const decodeStoredCredentialAuth = Schema.decodeOption(storedAuthJson)
@@ -91,6 +109,8 @@ const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
 	switch (auth.type) {
 		case "mcp_oauth":
 			return exactBearerAuth(auth.mcp_server_url)
+		case "api_oauth":
+			return { type: "static_secret", scope: auth.scope, send: auth.send }
 		case "environment_variable":
 			return {
 				type: "static_secret",

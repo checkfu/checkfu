@@ -5,7 +5,7 @@ import {
 	staticCredential,
 } from "./CredentialResolver.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
-import { grantAuthorization } from "./OAuthGrantStore.ts"
+import { grantAuthorization, grantServes } from "./OAuthGrantStore.ts"
 import type { makeOAuthGrantStore, OAuthFailure, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isRefreshRefused, REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
 import { classifyRefreshFailure } from "./OAuthRefreshOutcome.ts"
@@ -265,7 +265,11 @@ export const makeOAuthCredentials = (
 						? { held: base.held, valid }
 						: credentialRefused(CHANGED)
 				}
-				if (grant === null || grant.profile?.server_url !== new URL(url).href) {
+				if (
+					grant === null ||
+					grant.profile === null ||
+					!grantServes(base.held.auth, grant.profile, url)
+				) {
 					return credentialRefused(reauthorize(grant))
 				}
 				const { epoch, phase } = grant.lifecycle
