@@ -15,7 +15,7 @@ const decodeCursor = Schema.decodeUnknownResult(
 
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
 
-export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog", (handlers) =>
+export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog_entries", (handlers) =>
 	handlers
 		.handle("list", ({ query }) =>
 			Effect.gen(function* () {
@@ -62,8 +62,8 @@ export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog", (handlers
 			Effect.gen(function* () {
 				const { catalogEntry } = yield* loadCatalog
 				return (
-					catalogEntry(params.catalog_id) ??
-					(yield* reject(404, `Catalog entry ${params.catalog_id} not found.`))
+					catalogEntry(params.catalog_entry_id) ??
+					(yield* reject(404, `Catalog entry ${params.catalog_entry_id} not found.`))
 				)
 			}).pipe(handled),
 		),

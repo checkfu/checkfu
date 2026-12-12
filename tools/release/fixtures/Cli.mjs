@@ -85,10 +85,15 @@ const model = await run(["models", "retrieve", "--model-id", modelPage.data[0].i
 assert.deepEqual(model, modelPage.data[0])
 assert.deepEqual(model, await get(`models/${encodeURIComponent(model.id)}`))
 
-const catalogPage = await run(["catalog", "list", "--limit", "1"])
+const catalogPage = await run(["catalog-entries", "list", "--limit", "1"])
 assert.equal(catalogPage.data.length, 1)
-assert.deepEqual(catalogPage, await get("catalog?limit=1"))
-const catalogEntry = await run(["catalog", "retrieve", "--catalog-id", catalogPage.data[0].id])
+assert.deepEqual(catalogPage, await get("catalog_entries?limit=1"))
+const catalogEntry = await run([
+	"catalog-entries",
+	"retrieve",
+	"--catalog-entry-id",
+	catalogPage.data[0].id,
+])
 assert.equal(catalogEntry.id, catalogPage.data[0].id)
 
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
