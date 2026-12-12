@@ -4933,7 +4933,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "9b22d7a5153b2fbcaf906fb0394d9ab40453f49c749de568e0228e1013a0b041"
+						"schemaHash": "3edad99a7bd31bdb7644f8b8884197e7d01e03719893b28f10e5fa1052193f56"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4987,7 +4987,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -5022,7 +5021,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11098,7 +11097,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -11133,7 +11131,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11209,7 +11207,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -11244,7 +11241,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11306,7 +11303,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -11341,7 +11337,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11531,7 +11527,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -11566,7 +11561,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11921,7 +11916,6 @@
 							"archived_at",
 							"automation_run",
 							"created_at",
-							"end_user",
 							"environment_id",
 							"id",
 							"machine_credentials",
@@ -11956,7 +11950,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "0446a248ada4000f5ce288df86e736d6ec34816c50bc622b39ed4e51aeeb3012"
+						"schemaHash": "feffb6fe6c30fd51a8ea6b8edc6beea36adef0db12ca8cf7e4b0eecc7dfbba9e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14524,7 +14518,6 @@
 					"created_at",
 					"custody",
 					"display_name",
-					"end_user",
 					"id",
 					"metadata",
 					"type",
@@ -14540,7 +14533,7 @@
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "71b9982fd7e1ea51016e067c12ffc74ecf1c7413d68639eebffed0bc1355a490"
+				"schemaHash": "7aea28c527a1adde8ce3bda6708c8cbaec05bd6088036ec3bf0e65088a5d563c"
 			},
 			"VaultConnectSession": {
 				"fields": ["expires_at", "type", "url"],
@@ -15145,7 +15138,6 @@
 					"EffectSessionsResource",
 					"EffectWebhooks",
 					"emptySessionFold",
-					"EndUser",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -15710,7 +15702,6 @@
 					"EndpointQuery",
 					"EndpointSseEvent",
 					"EndpointSuccess",
-					"EndUser",
 					"Environment",
 					"EnvironmentArchiveParams",
 					"EnvironmentBrowser",
@@ -16874,7 +16865,6 @@
 					"EffectSessionsEventsResource",
 					"EffectSessionsResource",
 					"EffectWebhooks",
-					"EndUser",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -17414,7 +17404,6 @@
 					"EndpointQuery",
 					"EndpointSseEvent",
 					"EndpointSuccess",
-					"EndUser",
 					"Environment",
 					"EnvironmentArchiveParams",
 					"EnvironmentBrowser",
@@ -18004,7 +17993,6 @@
 					"defaultAutomationReplayNode",
 					"DeletedWorkspace",
 					"DenyMessage",
-					"EndUser",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
@@ -18422,7 +18410,6 @@
 					"CredentialSnapshot",
 					"CustomTool",
 					"DeletedWorkspace",
-					"EndUser",
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
