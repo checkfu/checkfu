@@ -250,11 +250,42 @@ const stageProcesses = (stage: string, alchemyDirectory: string): Array<number> 
 	)
 }
 
-const reapStage = (stage: string, alchemyDirectory: string): void => {
+// alchemy dev runs its Workers under a sidecar in a process group of its own, so a crash finds
+// them by parentage as well as by stage.
+const processTree = (root: number): Array<number> => {
+	let listing: string
+	try {
+		listing = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 10_000 })
+	} catch {
+		return []
+	}
+	const children = new Map<number, Array<number>>()
+	for (const line of listing.split("\n")) {
+		const [pid, parent] = line.trim().split(/\s+/).map(Number)
+		if (pid !== undefined && parent !== undefined && Number.isInteger(pid) && pid > 0) {
+			children.set(parent, [...(children.get(parent) ?? []), pid])
+		}
+	}
+	const tree: Array<number> = []
+	const pending = [root]
+	for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+		for (const child of children.get(next) ?? []) {
+			tree.push(child)
+			pending.push(child)
+		}
+	}
+	return tree
+}
+
+const reapStage = (
+	stage: string,
+	alchemyDirectory: string,
+	pids = stageProcesses(stage, alchemyDirectory),
+): void => {
 	if (process.platform === "win32") {
 		return
 	}
-	for (const pid of stageProcesses(stage, alchemyDirectory)) {
+	for (const pid of pids) {
 		try {
 			process.kill(pid, "SIGKILL")
 		} catch {
@@ -705,7 +736,14 @@ const startAlchemyDevOnce = async (
 			options?.signal?.removeEventListener("abort", aborted)
 			clearTimeout(startupTimer)
 			if (force) {
+				// A crash stops every Worker of the stage together. Killed one group at a time, a
+				// Worker could outlive another for a moment and record that Worker's failure.
+				const pids =
+					process.platform === "win32" || child.pid === undefined
+						? []
+						: [...processTree(child.pid), ...stageProcesses(stage, alchemyDirectory)]
 				killWorkerProcess(child)
+				reapStage(stage, alchemyDirectory, pids)
 				if (!(await waitForClose(closed, 5000))) {
 					throw new Error("The owned Worker process did not close after SIGKILL.")
 				}
