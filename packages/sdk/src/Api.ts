@@ -1856,15 +1856,38 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 		"A token for command line tools on the session's machine. The machine sees only a placeholder in the variable; the token is added to its HTTPS requests to allowed_hosts outside the machine.",
 })
 
+const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
+
+const CatalogCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("catalog"),
+	service: CatalogReference.annotate({ description: "Catalog entry ID" }),
+	credential: CatalogReference.annotate({
+		description: "ID of one of the entry's checkable API credentials",
+	}),
+	settings: Schema.optionalKey(
+		Schema.Record(CatalogReference, Schema.String.check(Schema.isMaxLength(512))).annotate({
+			description: "Values for the entry's API settings, by setting ID",
+		}),
+	),
+	token: CredentialSecret.annotate({
+		description: "Token checked with the service and then stored. Never returned.",
+	}),
+}).annotate({
+	description:
+		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
+})
+
 export const CreateCredentialBody = Schema.Struct({
 	auth: Schema.Union([
 		ScopedCredentialAuthInput,
 		OAuthCredentialAuthInput,
 		EnvironmentVariableCredentialAuthInput,
+		CatalogCredentialAuthInput,
 	]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
-			description: "Human-readable credential name",
+			description:
+				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
 		}),
 	),
 	metadata: Schema.optionalKey(
@@ -3105,6 +3128,157 @@ const Models = HttpApiGroup.make("models")
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover models for agent authoring")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+const CatalogKind = Schema.Literals(["api", "mcp", "provider", "channel"])
+const CatalogTier = Schema.Literals(["curated", "indexed"])
+
+const catalogSummary = {
+	id: Schema.String,
+	type: Schema.Literal("catalog_entry"),
+	name: Schema.String,
+	domain: Schema.NullOr(Schema.String),
+	kinds: Schema.Array(CatalogKind).annotate({
+		description: "The ways the service can be connected",
+	}),
+	tier: CatalogTier.annotate({
+		description:
+			"curated entries carry connection details; indexed entries are public MCP servers found in a registry",
+	}),
+	categories: Schema.Array(Schema.String),
+}
+
+const CatalogSummary = Schema.Struct(catalogSummary).annotate({ identifier: "CatalogSummary" })
+
+const CatalogSetting = Schema.Struct({
+	id: Schema.String,
+	label: Schema.String,
+	help: Schema.optionalKey(Schema.String),
+	placeholder: Schema.optionalKey(Schema.String),
+	default: Schema.optionalKey(Schema.String),
+	choices: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String })),
+	),
+}).annotate({ identifier: "CatalogSetting" })
+
+const CatalogEntry = Schema.Struct({
+	...catalogSummary,
+	api: Schema.optionalKey(
+		Schema.Struct({
+			settings: Schema.Array(CatalogSetting),
+			credentials: Schema.Array(
+				Schema.Struct({
+					id: Schema.String,
+					label: Schema.String,
+					checkable: Schema.Boolean.annotate({
+						description:
+							"Whether a vault credential can be created from this credential with auth.type catalog",
+					}),
+				}),
+			).annotate({ description: "Credentials that are one secret token" }),
+		}),
+	),
+	mcp: Schema.optionalKey(
+		Schema.Struct({
+			url: Schema.String.annotate({
+				description: "MCP server URL. A curated URL can hold {setting} placeholders.",
+			}),
+			settings: Schema.optionalKey(Schema.Array(CatalogSetting)),
+			authentication: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						kind: Schema.Literals(["oauth", "header", "basic", "manual"]),
+						label: Schema.String,
+						permissions: Schema.optionalKey(Schema.String),
+						client_setup: Schema.optionalKey(Schema.Array(Schema.String)),
+						header: Schema.optionalKey(Schema.String),
+						format: Schema.optionalKey(Schema.Literals(["raw", "bearer"])),
+					}),
+				),
+			),
+			registration: Schema.optionalKey(
+				Schema.Literals(["client_id_document", "dynamic", "preregistered", "key", "none"]),
+			),
+			checked: Schema.optionalKey(
+				Schema.String.annotate({ description: "Date the indexed server last answered" }),
+			),
+			status: Schema.optionalKey(Schema.Literals(["active", "stale", "gone"])),
+		}),
+	),
+	provider: Schema.optionalKey(
+		Schema.Struct({
+			formats: Schema.Array(Schema.String).annotate({
+				description: "Inference formats the provider speaks",
+			}),
+			settings: Schema.Array(CatalogSetting),
+		}),
+	),
+}).annotate({ identifier: "CatalogEntry" })
+
+const MAX_CATALOG_QUERY_LENGTH = 100
+
+const CatalogListPage = Schema.String.check(
+	Schema.isMaxLength(512),
+	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
+).annotate({
+	description:
+		"Page token returned by a previous list request with the same query, kind, and tier.",
+})
+
+const Catalog = HttpApiGroup.make("catalog")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/catalog", {
+			query: {
+				query: Schema.optionalKey(
+					Schema.String.check(Schema.isMaxLength(MAX_CATALOG_QUERY_LENGTH)).annotate({
+						description: "Case-insensitive text matched in the ID, name, and domain",
+					}),
+				),
+				kind: Schema.optionalKey(CatalogKind),
+				tier: Schema.optionalKey(CatalogTier),
+				page: Schema.optionalKey(CatalogListPage),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(CatalogSummary),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List catalog entries")
+			.annotate(
+				OpenApi.Description,
+				"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "catalog",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "catalog", endpoint: "list" },
+				"x-checkfu-mcp": { name: "catalog_listCatalog" },
+				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/catalog/:catalog_id", {
+			params: {
+				catalog_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
+					description: "Catalog entry ID. Percent-encode the slash in an indexed ID.",
+				}),
+			},
+			success: CatalogEntry,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a catalog entry")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "catalog",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "catalog", endpoint: "get" },
+				"x-checkfu-mcp": { name: "catalog_getCatalogEntry" },
+			}),
+	)
+	.annotate(OpenApi.Description, "Discover services and how to connect them")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
@@ -7622,6 +7796,7 @@ type CheckfuApiGroup =
 	| typeof Audit
 	| typeof Agents
 	| typeof Models
+	| typeof Catalog
 	| typeof ProviderCredentials
 	| typeof InboundBindings
 	| typeof InboundChannels
@@ -7650,6 +7825,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Audit,
 		Agents,
 		Models,
+		Catalog,
 		ProviderCredentials,
 		InboundBindings,
 		InboundChannels,

@@ -33,10 +33,6 @@ const expected = {
 				"Enter a valid toolset name and an OpenAPI JSON document or public HTTPS document URL.",
 		},
 	],
-	checkCatalogCredential: [
-		"app",
-		{ ok: false, message: "This catalog credential cannot be checked with a single secret." },
-	],
 	memoryMounts: ["harness", []],
 	machineCredentials: ["harness", []],
 	memoryList: ["harness", []],

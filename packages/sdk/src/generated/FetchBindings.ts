@@ -165,6 +165,8 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["budgets.resume", "POST", "/v1/budgets/{budget_id}/resume", 0],
 	["budgets.retrieve", "GET", "/v1/budgets/{budget_id}", 0],
 	["budgets.update", "POST", "/v1/budgets/{budget_id}", 24],
+	["catalog.list", "GET", "/v1/catalog", 0, ["query", "kind", "tier", "page", "limit"]],
+	["catalog.retrieve", "GET", "/v1/catalog/{catalog_id}", 0],
 	["environments.archive", "POST", "/v1/environments/{environment_id}/archive", 0, ["version"]],
 	["environments.create", "POST", "/v1/environments", 26],
 	["environments.createRunnerKey", "POST", "/v1/environments/{environment_id}/runner_key", 0],

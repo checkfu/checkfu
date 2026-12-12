@@ -46,6 +46,46 @@ The token is write-only. To rotate it, update the Credential with `{ token: ... 
 
 An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so a deployed Checkfu instance needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
 
+## Credentials from the catalog
+
+The catalog lists the services Checkfu knows how to connect. List or search it, read one entry for the settings and credentials its API accepts, then save a key by the entry's ID. Checkfu checks the key with the service and stores it with the service's address as a prefix scope and the service's send rule, so your application needs no vendor details.
+
+<CodeGroup>
+
+```ts TypeScript
+const found = await client.catalog.list({ query: "stripe", kind: "api" })
+const entry = await client.catalog.retrieve(found.data[0]!.id)
+const option = entry.api?.credentials.find(({ checkable }) => checkable)
+
+await client.vaults.credentials.create(vault.id, {
+	auth: {
+		type: "catalog",
+		service: entry.id,
+		credential: option!.id,
+		token: secret(process.env.SERVICE_API_KEY!),
+	},
+})
+```
+
+```sh curl
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog?query=stripe&kind=api" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog/stripe" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg token "$SERVICE_API_KEY" '{auth: {type: "catalog", service: "stripe", credential: "api_key", token: $token}}')"
+```
+
+</CodeGroup>
+
+`GET /v1/catalog` filters by `query` (text in the ID, name or domain), `kind` (`api`, `mcp`, `provider` or `channel`) and `tier`. Curated entries come first; `indexed` entries are public MCP servers from a registry, and their IDs contain a slash that must be percent-encoded in `GET /v1/catalog/{catalog_id}`. An entry's `api.settings` are the values to send as `auth.settings`, such as a hostname for a self-hosted service. Only a credential with `checkable: true` can be saved this way.
+
+A key the service rejects returns `400` with the service's message and stores nothing. A saved credential is an ordinary `static_secret` Credential: it reads back with its `scope` and `send` rule, and its `display_name` defaults to the service's name with the checked account in parentheses.
+
 ## OAuth tokens from your application
 
 If your application already ran OAuth for an MCP server, store its tokens as an `mcp_oauth` Credential. Checkfu sends the access token as a bearer token to that one URL. With `refresh` settings it gets a new access token about a minute before `expires_at`, or after the MCP server rejects the current one, and keeps the tokens the token endpoint returns. Credentials connected in the dashboard with OAuth read back as `mcp_oauth` too.

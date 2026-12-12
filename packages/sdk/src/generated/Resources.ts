@@ -607,6 +607,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"budgets", "update">,
 		EndpointJsonBody<"budgets", "update">
 	>
+	readonly "catalog.list": OperationShape<
+		EndpointParams<"catalog", "list">,
+		RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		RequestBody<"catalog", "list">,
+		EndpointSuccess<"catalog", "list">,
+		EndpointJsonSuccess<"catalog", "list">,
+		EndpointJsonBody<"catalog", "list">
+	>
+	readonly "catalog.retrieve": OperationShape<
+		EndpointParams<"catalog", "get">,
+		EndpointQuery<"catalog", "get">,
+		RequestBody<"catalog", "get">,
+		EndpointSuccess<"catalog", "get">,
+		EndpointJsonSuccess<"catalog", "get">,
+		EndpointJsonBody<"catalog", "get">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -4571,6 +4587,119 @@ export class EffectBudgetsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "budgets", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectCatalogResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"catalog", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"catalog", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"catalog", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"catalog", "list"> | WithResponse<EndpointSuccess<"catalog", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("catalog.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.catalog.list", "idempotent", options, () =>
+					this.#runtime.raw.catalog.list({
+						query: {
+							...(params?.["query"] === undefined ? {} : { query: params["query"] }),
+							...(params?.["kind"] === undefined ? {} : { kind: params["kind"] }),
+							...(params?.["tier"] === undefined ? {} : { tier: params["tier"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"catalog", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"catalog", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server. */
+	retrieve(
+		catalogId: PathParam<"catalog", "get", "catalog_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"catalog", "get">>, CheckfuSdkError>
+	retrieve(
+		catalogId: PathParam<"catalog", "get", "catalog_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"catalog", "get">, CheckfuSdkError>
+	retrieve(
+		catalogId: PathParam<"catalog", "get", "catalog_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"catalog", "get"> | WithResponse<EndpointSuccess<"catalog", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("catalog", "get", { catalog_id: catalogId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("catalog.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.catalog.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.catalog.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),
@@ -9681,6 +9810,7 @@ export class EffectResources {
 	readonly automationRuns: EffectAutomationRunsResource
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
+	readonly catalog: EffectCatalogResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
@@ -9702,6 +9832,7 @@ export class EffectResources {
 		this.automationRuns = new EffectAutomationRunsResource(runtime)
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
+		this.catalog = new EffectCatalogResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
@@ -10793,6 +10924,51 @@ export class BudgetsResource {
 	): APIPromise<EndpointJsonResult<"budgets", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectBudgetsResource(effectRuntime).update(budgetId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class CatalogResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"catalog", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"catalog", "list">>>,
+		ItemOf<EndpointJsonSuccess<"catalog", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectCatalogResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server. */
+	retrieve(
+		catalogId: PathParam<"catalog", "get", "catalog_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"catalog", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectCatalogResource(effectRuntime).retrieve(catalogId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -12570,6 +12746,7 @@ export class PromiseResources {
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
+	readonly catalog: CatalogResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
@@ -12591,6 +12768,7 @@ export class PromiseResources {
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
+		this.catalog = new CatalogResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)

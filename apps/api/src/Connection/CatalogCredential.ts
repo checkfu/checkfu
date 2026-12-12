@@ -12,13 +12,18 @@ import { MAX_CREDENTIAL_SECRET_LENGTH, MIN_CREDENTIAL_SECRET_LENGTH } from "@che
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Schema from "effect/Schema"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
-import type {
-	CatalogCredentialPreview,
-	CatalogCredentialRequest,
-} from "./CatalogCredentialPreview.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 
-type CatalogCredentialResult = typeof CatalogCredentialPreview.Type
+interface CatalogCredentialRequest {
+	readonly service: string
+	readonly credential: string
+	readonly token: string
+	readonly settings?: Readonly<Record<string, string>> | undefined
+}
+
+type CatalogCredentialResult =
+	| { readonly ok: true; readonly auth: CredentialAuth; readonly account: string | null }
+	| { readonly ok: false; readonly message: string }
 
 const failure = (message: string): CatalogCredentialResult => ({ ok: false, message })
 const unavailable = "This catalog credential cannot be checked with a single secret."
@@ -40,7 +45,8 @@ function attachment(service: string, credential: string): CredentialAuth["send"]
 			password: replaceWithToken(send.basic.password),
 		}
 	}
-	return send.headers === undefined
+	// Any other placement, such as a query parameter, has no vault send rule yet.
+	return "header" in send && send.headers === undefined
 		? { type: "header", name: send.header, value: replaceWithToken(send.value) }
 		: undefined
 }
@@ -68,8 +74,17 @@ function vendorMessage(body: string, status: number): string {
 	)
 }
 
+export function catalogCredentialCheckable(service: string, credential: string): boolean {
+	try {
+		const send = attachment(service, credential)
+		return send !== undefined && sendProblem(send) === undefined
+	} catch {
+		return false
+	}
+}
+
 export async function checkCatalogCredential(
-	{ service, credential, settings, token }: typeof CatalogCredentialRequest.Type,
+	{ service, credential, settings, token }: CatalogCredentialRequest,
 	network: typeof fetch,
 ): Promise<CatalogCredentialResult> {
 	if (

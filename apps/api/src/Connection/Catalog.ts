@@ -1,0 +1,195 @@
+import { apiSetup } from "@checkfu/integrations/api"
+import { catalog } from "@checkfu/integrations/catalog"
+import type { CatalogEntry } from "@checkfu/integrations/catalog"
+import { indexedConnectors } from "@checkfu/integrations/index"
+import { mcpSetup } from "@checkfu/integrations/mcp-setup"
+import type { McpSetup } from "@checkfu/integrations/mcp-setup"
+import { providers } from "@checkfu/integrations/providers"
+import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import { MAX_CREDENTIAL_DISPLAY_NAME_LENGTH } from "@checkfu/sdk/Schemas"
+import { catalogCredentialCheckable, checkCatalogCredential } from "./CatalogCredential.ts"
+
+type Kind = "api" | "mcp" | "provider" | "channel"
+type Tier = "curated" | "indexed"
+type Setting = McpSetup["settings"][number]
+
+interface Summary {
+	readonly id: string
+	readonly type: "catalog_entry"
+	readonly name: string
+	readonly domain: string | null
+	readonly kinds: ReadonlyArray<Kind>
+	readonly tier: Tier
+	readonly categories: ReadonlyArray<string>
+}
+
+const surfaces = [
+	["api", "connector", "api"],
+	["mcp", "connector", "mcp"],
+	["provider", "provider", "inference"],
+	["channel", "channel", "channel"],
+] as const
+
+const kindsOf = ({ capabilities }: CatalogEntry): ReadonlyArray<Kind> =>
+	surfaces.flatMap(([kind, capability, surface]) =>
+		capabilities.some(
+			(found) => found.supported && found.kind === capability && found.surface === surface,
+		)
+			? [kind]
+			: [],
+	)
+
+const byName = (left: Summary, right: Summary) => {
+	const a = left.name.toLowerCase()
+	const b = right.name.toLowerCase()
+	return a < b ? -1 : a > b ? 1 : left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+}
+
+const curated: ReadonlyArray<Summary> = catalog
+	.map((entry: CatalogEntry): Summary => ({
+		id: entry.id,
+		type: "catalog_entry",
+		name: entry.name,
+		domain: entry.domain ?? null,
+		kinds: kindsOf(entry),
+		tier: "curated",
+		categories: entry.categories ?? [],
+	}))
+	.filter(({ kinds }) => kinds.length > 0)
+	.toSorted(byName)
+
+const curatedIds = new Set(catalog.map(({ id }) => id))
+const indexedRecords = new Map(
+	indexedConnectors.flatMap((record) =>
+		record.status === "active" && !curatedIds.has(record.id) ? [[record.id, record] as const] : [],
+	),
+)
+const indexed: ReadonlyArray<Summary> = [...indexedRecords.values()]
+	.map(({ id, name, domain }): Summary => ({
+		id,
+		type: "catalog_entry",
+		name,
+		domain,
+		kinds: ["mcp"],
+		tier: "indexed",
+		categories: [],
+	}))
+	.toSorted(byName)
+
+const providerDefinitions = new Map<string, ProviderDefinition>(Object.entries(providers))
+const entries = [...curated, ...indexed]
+const summaries = new Map(entries.map((entry) => [entry.id, entry] as const))
+
+export const listCatalog = (filter: {
+	readonly query: string
+	readonly kind: Kind | undefined
+	readonly tier: Tier | undefined
+}): ReadonlyArray<Summary> => {
+	const text = filter.query.trim().toLowerCase()
+	return entries.filter(
+		({ id, name, domain, kinds, tier }) =>
+			(filter.tier === undefined || tier === filter.tier) &&
+			(filter.kind === undefined || kinds.includes(filter.kind)) &&
+			(text === "" || [id, name, domain ?? ""].some((value) => value.toLowerCase().includes(text))),
+	)
+}
+
+const setting = ({ id, label, help, placeholder, default: initial, choices }: Setting) => ({
+	id,
+	label,
+	...(help === undefined ? {} : { help }),
+	...(placeholder === undefined ? {} : { placeholder }),
+	...(initial === undefined ? {} : { default: initial }),
+	...(choices === undefined
+		? {}
+		: { choices: choices.map(({ value, label: text }) => ({ value, label: text })) }),
+})
+
+export const catalogEntry = (id: string) => {
+	const summary = summaries.get(id)
+	if (summary === undefined) {
+		return null
+	}
+	const record = indexedRecords.get(id)
+	if (summary.tier === "indexed") {
+		return record === undefined
+			? null
+			: {
+					...summary,
+					mcp: {
+						url: record.url,
+						registration: record.registration,
+						checked: record.checked,
+						status: record.status,
+					},
+				}
+	}
+	const api = apiSetup(id)
+	const mcp = mcpSetup(id)
+	const provider = providerDefinitions.get(id)
+	return {
+		...summary,
+		...(api === null
+			? {}
+			: {
+					api: {
+						settings: api.settings.map(setting),
+						credentials: api.credentials.map(({ id: credential, label }) => ({
+							id: credential,
+							label,
+							checkable: catalogCredentialCheckable(id, credential),
+						})),
+					},
+				}),
+		...(mcp === undefined
+			? {}
+			: {
+					mcp: {
+						url: mcp.url,
+						settings: mcp.settings.map(setting),
+						authentication: mcp.authentication.map((option) => ({
+							kind: option.kind,
+							label: option.label,
+							...(option.permissions === undefined ? {} : { permissions: option.permissions }),
+							...(option.kind === "oauth" && option.clientSetup !== undefined
+								? { client_setup: option.clientSetup }
+								: {}),
+							...(option.kind === "header" ? { header: option.header, format: option.format } : {}),
+						})),
+					},
+				}),
+		...(provider === undefined
+			? {}
+			: {
+					provider: {
+						formats: Object.keys(provider.routes),
+						settings: (provider.settings ?? []).map(setting),
+					},
+				}),
+	}
+}
+
+const displayName = (name: string, account: string | null) => {
+	if (account === null) {
+		return name
+	}
+	const room = MAX_CREDENTIAL_DISPLAY_NAME_LENGTH - Array.from(name).length - 3
+	return room < 1 ? name : `${name} (${Array.from(account).slice(0, room).join("")})`
+}
+
+export const checkedCatalogCredential = async (
+	request: Parameters<typeof checkCatalogCredential>[0],
+	network: typeof fetch,
+) => {
+	const checked = await checkCatalogCredential(request, network)
+	return checked.ok
+		? {
+				ok: true as const,
+				auth: checked.auth,
+				display_name: displayName(
+					summaries.get(request.service)?.name ?? request.service,
+					checked.account,
+				),
+			}
+		: checked
+}

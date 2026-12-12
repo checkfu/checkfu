@@ -4287,6 +4287,123 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
+const catalogListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog list",
+	apiGroup: "catalog",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "query",
+			flagName: "query",
+			wireName: "query",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "kind",
+			flagName: "kind",
+			wireName: "kind",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "tier",
+			flagName: "tier",
+			wireName: "tier",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const catalogListCommand = CommandMake(
+	"list",
+	{
+		query: FlagString("query").pipe(
+			FlagWithDescription("Case-insensitive text matched in the ID, name, and domain"),
+			FlagOptional,
+		),
+		kind: FlagLiterals("kind", ["api", "mcp", "provider", "channel"]).pipe(
+			FlagWithDescription("Query parameter kind"),
+			FlagOptional,
+		),
+		tier: FlagLiterals("tier", ["curated", "indexed"]).pipe(
+			FlagWithDescription("Query parameter tier"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription(
+				"Page token returned by a previous list request with the same query, kind, and tier.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(catalogListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
+	),
+)
+
+const catalogRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog retrieve",
+	apiGroup: "catalog",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "catalogId",
+			flagName: "catalog-id",
+			wireName: "catalog_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const catalogRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		catalogId: FlagString("catalog-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Catalog entry ID. Percent-encode the slash in an indexed ID."),
+		),
+	},
+	(flags) => invokeGeneratedOperation(catalogRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -8963,7 +9080,9 @@ const vaultsCredentialsCreateCommand = CommandMake(
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription("Human-readable credential name"),
+			FlagWithDescription(
+				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
+			),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -10134,6 +10253,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CatalogExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10165,6 +10285,7 @@ export const buildGeneratedResourceCommands = <
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
+	readonly catalog?: CatalogExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
@@ -10311,6 +10432,14 @@ export const buildGeneratedResourceCommands = <
 				budgetsRetrieveCommand,
 				budgetsUpdateCommand,
 				...(extras?.["budgets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("catalog").pipe(
+			CommandWithDescription("Manage catalog"),
+			CommandWithSubcommands([
+				catalogListCommand,
+				catalogRetrieveCommand,
+				...(extras?.["catalog"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("environments").pipe(

@@ -18,7 +18,6 @@ import {
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
-import { CatalogCredentialRequest } from "@checkfu/api/Connection/CatalogCredentialPreview"
 import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import {
@@ -79,9 +78,6 @@ const validSchedule = Schema.is(AutomationCronSchedule)
 const isWorkspaceId = Schema.is(WorkspaceId)
 const WORKSPACE_COOKIE = "checkfu_workspace"
 const openApiPreviewInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
-const catalogCredentialInput = Schema.decodeUnknownOption(
-	Schema.fromJsonString(CatalogCredentialRequest),
-)
 const utf8 = new TextEncoder()
 
 const workspaceFromCookie = (cookieHeader: string | null): string | undefined => {
@@ -291,28 +287,6 @@ export default {
 		}
 		if (unsafe && request.headers.get("origin") !== url.origin) {
 			return new Response(null, { status: 403 })
-		}
-		if (url.pathname === "/dashboard/catalog-credential-check") {
-			if (request.method !== "POST") {
-				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "POST" } })
-			}
-			if (!(await signedIn(request, env, now))) {
-				return new Response(null, { status: 401, headers: NO_STORE })
-			}
-			if (env.OWNER_API === undefined) {
-				return new Response(null, { status: 503, headers: NO_STORE })
-			}
-			const body = await boundedText(request, 32 * 1024)
-			if (body === undefined) {
-				return new Response(null, { status: 413, headers: NO_STORE })
-			}
-			const input = catalogCredentialInput(body)
-			if (input._tag === "None") {
-				return new Response(null, { status: 400, headers: NO_STORE })
-			}
-			const api = makeRpcStub<Pick<ApiShape, "checkCatalogCredential">>(env.OWNER_API)
-			const result = await Effect.runPromise(api.checkCatalogCredential(input.value))
-			return Response.json(result, { status: result.ok ? 200 : 422, headers: NO_STORE })
 		}
 		if (url.pathname === "/dashboard/openapi-preview") {
 			if (request.method !== "POST") {

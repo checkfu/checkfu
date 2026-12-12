@@ -6,9 +6,9 @@ import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
 import { expect, it, vi } from "vitest"
-import { checkCatalogCredential } from "../../api/src/Connection/CatalogCredential.ts"
 import { OpenApiDocumentFetch, previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../api/src/Http/ToolSchemas.ts"
+import { CatalogCredentialNetwork } from "../../api/src/Http/VaultsHandlers.ts"
 import { importOpenApi } from "../../api/src/OpenApi/OpenApiImport.ts"
 import { startGitHubEmulator } from "../../api/test/workerd/GitHubEmulator.ts"
 import {
@@ -104,10 +104,21 @@ it.skipIf(!required && !chrome)(
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
+		const accepted = "catalog-stripe-fixture"
+		const network = vi.fn<typeof fetch>(async (input) => {
+			const request = new Request(input)
+			expect(request.url).toBe("https://api.stripe.com/v1/account")
+			expect(request.redirect).toBe("manual")
+			return request.headers.get("authorization") === "Bearer " + accepted
+				? Response.json({ object: "account", id: "acct_fixture" })
+				: Response.json({ error: { message: "Invalid API key." } }, { status: 401 })
+		})
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const { apiFetch } = yield* makeTestServer
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(CatalogCredentialNetwork, network),
+					)
 					yield* Effect.promise(async () => {
 						const owner = new Checkfu({
 							dangerouslyAllowBrowser: true,
@@ -117,7 +128,6 @@ it.skipIf(!required && !chrome)(
 						})
 						try {
 							const vault = await owner.vaults.create({ display_name: "Payment API keys" })
-							const accepted = "catalog-stripe-fixture"
 							const linked = openApi("stripe")
 							assert.ok(linked)
 							const documentOperations = apiSetup("stripe")?.documentOperations
@@ -139,14 +149,6 @@ it.skipIf(!required && !chrome)(
 									},
 								})
 							})
-							const network = vi.fn<typeof fetch>(async (input) => {
-								const request = new Request(input)
-								expect(request.url).toBe("https://api.stripe.com/v1/account")
-								expect(request.redirect).toBe("manual")
-								return request.headers.get("authorization") === "Bearer " + accepted
-									? Response.json({ object: "account", id: "acct_fixture" })
-									: Response.json({ error: { message: "Invalid API key." } }, { status: 401 })
-							})
 							await withDashboard(
 								apiFetch,
 								(origin) =>
@@ -166,7 +168,7 @@ it.skipIf(!required && !chrome)(
 										expect((await owner.vaults.credentials.list(vault.id)).data).toEqual([])
 										await page.fill("#catalog-api-token", accepted)
 										await page.click("Check and save credential")
-										await page.text("Credential checked and saved for acct_fixture.")
+										await page.text("Credential checked and saved as Stripe (acct_fixture).")
 										expect((await owner.agents.list()).data).toEqual([])
 										await expect
 											.poll(async () => (await owner.vaults.credentials.list(vault.id)).data)
@@ -199,7 +201,6 @@ it.skipIf(!required && !chrome)(
 								undefined,
 								undefined,
 								{
-									checkCatalogCredential: (request) => checkCatalogCredential(request, network),
 									previewOpenApi: (request) => {
 										if (request["document_url"] !== undefined) {
 											expect(request["include"]).toEqual({ operations: documentOperations })

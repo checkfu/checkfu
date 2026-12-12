@@ -540,6 +540,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "catalog_getCatalogEntry",
+		title: "Retrieve a catalog entry",
+		description:
+			"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
+		method: "GET",
+		path: "/v1/catalog/{catalog_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "catalog_listCatalog",
+		title: "List catalog entries",
+		description:
+			"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
+		method: "GET",
+		path: "/v1/catalog",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "environments_archiveEnvironment",
 		title: "Archive an environment",
 		description: "Archive an environment",
