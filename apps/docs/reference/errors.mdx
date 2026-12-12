@@ -55,6 +55,7 @@ A `503` with the header `x-should-retry: true` means the write was saved but the
 | `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                                                          |
 | `mcp_server_credentials_ambiguous` | `400`        | Several Credentials match. Pick one with `mcp_server_credentials`.                                                                 |
 | `machine_credential_invalid`       | `400`        | The selected machine Credential cannot be used for the Session or automated Session configuration. Update the selection and retry. |
+| `workspace_paused`                 | `409`        | The operator [paused new work](/self-hosting/configuration#pause-a-workspace) in this workspace. Retry after it resumes.           |
 
 ## Retries
 

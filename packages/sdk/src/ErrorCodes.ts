@@ -14,6 +14,7 @@ export const ERROR_CODES = {
 	mcpServerCredentialInvalid: "mcp_server_credential_invalid",
 	mcpServerCredentialsAmbiguous: "mcp_server_credentials_ambiguous",
 	machineCredentialInvalid: "machine_credential_invalid",
+	workspacePaused: "workspace_paused",
 } as const
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]

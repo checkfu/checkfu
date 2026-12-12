@@ -76,3 +76,26 @@ If you set `CHECKFU_PUBLISH_DOMAIN`, it must be a zone apex, and you must also s
 	To change a hostname, deploy twice: first with `none`, then with the new name. A one-step change
 	detaches the old name first, and if the new one fails to attach, the Worker is left with neither.
 </Warning>
+
+## Pause a workspace
+
+```sh
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"admission": {"new_work": "paused", "reason": "maintenance"}}'
+# {"id": "ws_123", "admission": {"new_work": "paused", "reason": "maintenance", "changed_at": "..."}, ...}
+```
+
+A paused workspace starts no new work. Send `"new_work": "allowed"` to resume. Only the root `CHECKFU_API_KEY` can change `admission`; a named key gets `403`. Any key that can read the workspace sees it. `reason` is an optional code of up to 64 lowercase letters, digits, and underscores, and `changed_at` is `null` until the first change.
+
+While paused, these return `409` with the code [`workspace_paused`](/reference/errors#error-codes):
+
+- Creating a Session with `initial_events`, sending a `user.message`, and `POST /v1/sessions/{session_id}/runs`.
+- Running, testing, rerunning, or recovering an Automation, and resuming or deciding a waiting run.
+
+An incoming delivery that would start an Automation run gets `409` with the error `workspace_paused`, and a channel message to a Session is dropped. A turn that tries to start the Session's Linux machine gets a `workspace_paused` tool error.
+
+Pausing does not stop work that is already running. A turn in progress finishes, and a run in progress continues until its next step that needs a new Session turn, which fails with `workspace_paused`. Interrupt a Session or cancel a run to stop it sooner. Reads, archives, deletes, cancels, interrupts, answers to tool calls a turn is waiting on, and configuration changes keep working.
+
+Nothing is queued while paused. After the workspace resumes, send the refused request again.
