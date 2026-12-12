@@ -6,6 +6,7 @@ import type {
 	StreamOptions,
 } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { describe, expect, it } from "vitest"
 import type { SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
 import {
@@ -130,6 +131,30 @@ const run = async (
 	}
 }
 
+const settleWithin = <T>(promise: Promise<T>, label: string, ms = 500): Promise<T> =>
+	new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			reject(new Error(`timed out waiting for ${label}`))
+		}, ms)
+		promise.then(
+			(value) => {
+				clearTimeout(timer)
+				resolve(value)
+			},
+			(error: unknown) => {
+				clearTimeout(timer)
+				reject(error instanceof Error ? error : new Error(String(error)))
+			},
+		)
+	})
+
+const waitTick = (ms = 20): Promise<void> =>
+	new Promise<void>((resolve) => {
+		setTimeout(() => {
+			resolve()
+		}, ms)
+	})
+
 describe("retryTransientModelFailures", () => {
 	it("retries a 503 and records the answer's usage once", async () => {
 		const result = await run([
@@ -217,6 +242,179 @@ describe("retryTransientModelFailures", () => {
 			message: "OpenAI returned 503: Service unavailable (3 attempts)",
 		})
 		expect(result.settled.every(({ usage_known }) => !usage_known)).toBe(true)
+	})
+
+	it("settles with an error AssistantMessage without unhandled rejections when start throws synchronously", async () => {
+		const unhandled: Array<unknown> = []
+		const onUnhandled = (reason: unknown) => {
+			unhandled.push(reason)
+		}
+		process.on("unhandledRejection", onUnhandled)
+		try {
+			const retried = retryTransientModelFailures(
+				{
+					...base,
+					streamSimple: () => {
+						throw new Error("sync start boom")
+					},
+					stream: () => {
+						throw new Error("sync stream boom")
+					},
+				},
+				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
+			)
+			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
+			const stream = retried.streamSimple(model, context, {})
+			const events: Array<AssistantMessageEvent> = []
+			const settle = (async () => {
+				for await (const event of stream) {
+					events.push(event)
+				}
+				return stream.result()
+			})()
+			const message = await settleWithin(settle, "streamSimple to settle")
+			expect(message.stopReason).toBe("error")
+			expect(message.errorMessage).toBe("sync start boom")
+			expect(message.provider).toBe(model.provider)
+			expect(message.model).toBe(model.id)
+			expect(message.api).toBe(model.api)
+			expect(events.map((event) => event.type)).toEqual(["error"])
+
+			const direct = await settleWithin(retried.complete(model, context, {}), "complete to settle")
+			expect(direct.stopReason).toBe("error")
+			expect(direct.errorMessage).toBe("sync stream boom")
+
+			await waitTick()
+			expect(unhandled).toEqual([])
+		} finally {
+			process.off("unhandledRejection", onUnhandled)
+		}
+	})
+
+	it("settles with an error AssistantMessage without unhandled rejections when the upstream iterator rejects", async () => {
+		const unhandled: Array<unknown> = []
+		const onUnhandled = (reason: unknown) => {
+			unhandled.push(reason)
+		}
+		process.on("unhandledRejection", onUnhandled)
+		try {
+			const rejectingStream = (message: string): AssistantMessageEventStream => {
+				const fake: Pick<AssistantMessageEventStream, typeof Symbol.asyncIterator | "result"> = {
+					[Symbol.asyncIterator]: () => ({
+						next: () => Promise.reject(new Error(message)),
+					}),
+					result: () => Promise.reject(new Error(message)),
+				}
+				return fake as AssistantMessageEventStream
+			}
+			const retried = retryTransientModelFailures(
+				{
+					...base,
+					streamSimple: () => rejectingStream("async iterator boom"),
+					stream: () => rejectingStream("raw iterator boom"),
+				},
+				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
+			)
+			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
+			const stream = retried.streamSimple(model, context, {})
+			const message = await settleWithin(stream.result(), "rejecting streamSimple")
+			expect(message.stopReason).toBe("error")
+			expect(message.errorMessage).toBe("async iterator boom")
+			expect(message.provider).toBe(model.provider)
+			expect(message.model).toBe(model.id)
+
+			const completeResult = await settleWithin(
+				retried.completeSimple(model, context, {}),
+				"completeSimple",
+			)
+			expect(completeResult.stopReason).toBe("error")
+			expect(completeResult.errorMessage).toBe("async iterator boom")
+
+			const rawResult = await settleWithin(
+				retried.stream(model, context, {}).result(),
+				"rejecting stream",
+			)
+			expect(rawResult.stopReason).toBe("error")
+			expect(rawResult.errorMessage).toBe("raw iterator boom")
+
+			await waitTick()
+			expect(unhandled).toEqual([])
+		} finally {
+			process.off("unhandledRejection", onUnhandled)
+		}
+	})
+
+	it("preserves an already-emitted terminal event if iterator cleanup throws and settles empty streams", async () => {
+		const unhandled: Array<unknown> = []
+		const onUnhandled = (reason: unknown) => {
+			unhandled.push(reason)
+		}
+		process.on("unhandledRejection", onUnhandled)
+		try {
+			const reply = makeAssistantReply(model, null, "Completed before teardown failure", 12, 4)
+			const doneThenThrow = (): AssistantMessageEventStream => {
+				let step = 0
+				const fake: Pick<AssistantMessageEventStream, typeof Symbol.asyncIterator | "result"> = {
+					[Symbol.asyncIterator]: () => ({
+						next: () => {
+							step += 1
+							if (step === 1) {
+								return Promise.resolve({
+									value: { type: "done", reason: "stop", message: reply },
+									done: false,
+								})
+							}
+							return Promise.reject(new Error("post-done teardown failure"))
+						},
+					}),
+					result: () => Promise.resolve(reply),
+				}
+				return fake as AssistantMessageEventStream
+			}
+			const emptyStream = (): AssistantMessageEventStream => {
+				const stream = createAssistantMessageEventStream()
+				stream.end()
+				return stream
+			}
+			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
+
+			const retriedDone = retryTransientModelFailures(
+				{
+					...base,
+					streamSimple: () => doneThenThrow(),
+				},
+				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
+			)
+			const doneStream = retriedDone.streamSimple(model, context, {})
+			const events: Array<AssistantMessageEvent["type"]> = []
+			for await (const event of doneStream) {
+				events.push(event.type)
+			}
+			const doneMessage = await doneStream.result()
+			expect(events).toEqual(["done"])
+			expect(doneMessage.stopReason).toBe("stop")
+			expect(doneMessage.content).toEqual([
+				{ type: "text", text: "Completed before teardown failure" },
+			])
+
+			const retriedEmpty = retryTransientModelFailures(
+				{
+					...base,
+					streamSimple: () => emptyStream(),
+				},
+				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
+			)
+			const emptyMessage = await settleWithin(
+				retriedEmpty.streamSimple(model, context, {}).result(),
+				"empty stream",
+			)
+			expect(emptyMessage.stopReason).toBe("error")
+
+			await waitTick()
+			expect(unhandled).toEqual([])
+		} finally {
+			process.off("unhandledRejection", onUnhandled)
+		}
 	})
 })
 
