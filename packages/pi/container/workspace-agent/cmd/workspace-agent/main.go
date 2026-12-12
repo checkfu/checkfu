@@ -29,6 +29,7 @@ func run(args []string) int {
 	var (
 		socketPath     string
 		controlDir     string
+		tokenFile      string
 		workspaceDir   string
 		storageBaseURL string
 		devInsecure    bool
@@ -38,6 +39,7 @@ func run(args []string) int {
 
 	fs.StringVar(&socketPath, "socket", "", "Path to Unix domain control socket (default: <control-dir>/control.sock)")
 	fs.StringVar(&controlDir, "control-dir", "", "Path to 0700 control directory (default: "+server.DefaultControlDir+")")
+	fs.StringVar(&tokenFile, "token-file", "", "Path to the per-boot storage token (default: <control-dir>/"+server.DefaultTokenName+")")
 	fs.StringVar(&workspaceDir, "workspace", server.DefaultWorkspaceDir, "Default workspace directory to hydrate/commit")
 	fs.StringVar(&storageBaseURL, "storage-url", syncer.DefaultStorageOrigin, "Host storage proxy base URL")
 	fs.BoolVar(&devInsecure, "dev-insecure", false, "Allow relaxed control directory permissions for local development/testing")
@@ -57,6 +59,7 @@ func run(args []string) int {
 	srv, err := server.New(server.Config{
 		ControlDir:     controlDir,
 		SocketPath:     socketPath,
+		TokenFile:      tokenFile,
 		WorkspaceDir:   workspaceDir,
 		StorageBaseURL: storageBaseURL,
 		Concurrency:    concurrency,

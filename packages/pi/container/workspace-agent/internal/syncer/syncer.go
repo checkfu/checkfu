@@ -172,18 +172,23 @@ type Syncer struct {
 	memState map[string]*refState
 }
 
+// NewHTTPClient returns the bounded client a Syncer uses when Config.HTTPClient is nil.
+func NewHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = MaxConcurrency * 2
+	transport.MaxIdleConnsPerHost = MaxConcurrency
+	transport.MaxConnsPerHost = MaxConcurrency
+	return &http.Client{
+		Transport: transport,
+		Timeout:   2 * time.Minute,
+	}
+}
+
 // New creates a new Syncer.
 func New(cfg Config) *Syncer {
 	client := cfg.HTTPClient
 	if client == nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.MaxIdleConns = MaxConcurrency * 2
-		transport.MaxIdleConnsPerHost = MaxConcurrency
-		transport.MaxConnsPerHost = MaxConcurrency
-		client = &http.Client{
-			Transport: transport,
-			Timeout:   2 * time.Minute,
-		}
+		client = NewHTTPClient()
 	}
 	repoEndpoint := cfg.RepoEndpoint
 	if repoEndpoint == "" {

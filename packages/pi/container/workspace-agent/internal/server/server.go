@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,8 +48,10 @@ var (
 
 // Config configures the workspace-agent control server.
 type Config struct {
-	ControlDir     string
-	SocketPath     string
+	ControlDir string
+	SocketPath string
+	// TokenFile holds the machine's per-boot storage token (default: <control-dir>/storage-token).
+	TokenFile      string
 	WorkspaceDir   string
 	StorageBaseURL string
 	Concurrency    int
@@ -179,6 +182,23 @@ func New(cfg Config) (*Server, error) {
 	if storageBaseURL == "" {
 		storageBaseURL = syncer.DefaultStorageOrigin
 	}
+	storageURL, err := url.Parse(storageBaseURL)
+	if err != nil || storageURL.Host == "" {
+		_ = listener.Close()
+		return nil, fmt.Errorf("server: invalid storage URL %q", storageBaseURL)
+	}
+	tokenFile := cfg.TokenFile
+	if tokenFile == "" {
+		tokenFile = filepath.Join(absControlDir, DefaultTokenName)
+	}
+	syncClient := cfg.SyncHTTPClient
+	if syncClient == nil {
+		syncClient = syncer.NewHTTPClient()
+	}
+	depCacheClient := cfg.DepCacheHTTPClient
+	if depCacheClient == nil {
+		depCacheClient = depcache.NewHTTPClient()
+	}
 
 	s := &Server{
 		controlDir:   absControlDir,
@@ -191,11 +211,11 @@ func New(cfg Config) (*Server, error) {
 		syncer: syncer.New(syncer.Config{
 			StateDir:           stateDir,
 			RepoEndpoint:       storageBaseURL + "/repo",
-			HTTPClient:         cfg.SyncHTTPClient,
+			HTTPClient:         withToken(syncClient, storageURL.Host, tokenFile),
 			DefaultConcurrency: concurrency,
 		}),
 		depcache: depcache.NewWithConfig(depcache.Config{
-			HTTPClient:       cfg.DepCacheHTTPClient,
+			HTTPClient:       withToken(depCacheClient, storageURL.Host, tokenFile),
 			StorageBaseURL:   storageBaseURL,
 			MaxUnpackBytes:   cfg.MaxUnpackBytes,
 			MaxUnpackEntries: cfg.MaxUnpackEntries,

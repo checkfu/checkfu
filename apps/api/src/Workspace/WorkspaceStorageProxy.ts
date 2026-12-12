@@ -1,3 +1,4 @@
+import * as Mac from "effect/crypto/Mac"
 import * as Schema from "effect/Schema"
 import type { CommitRecord, RefRecord, RepoStore, TreeEntry } from "../Repo/RepoStore.ts"
 import { readRequestBodyBounded } from "./BoundedBody.ts"
@@ -41,6 +42,7 @@ const CreateCommitBodySchema = Schema.Struct({
 const decodeCheckBlobs = Schema.decodeUnknownSync(Schema.fromJsonString(CheckBlobsBodySchema))
 const decodeCreateCommit = Schema.decodeUnknownSync(Schema.fromJsonString(CreateCommitBodySchema))
 const utf8Decoder = new TextDecoder()
+const utf8Encoder = new TextEncoder()
 
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */
 export interface WorkspaceStorageScope {
@@ -180,6 +182,30 @@ export const makeKvUploadedBlobStore = (
 			}
 		},
 	}
+}
+
+/**
+ * Admits a machine request to a host-served internal origin only when it carries the machine's
+ * per-boot bearer token, which only root and the workspace agent's UID can read inside the machine.
+ * Returns the request without its `authorization` header, or a `401` response to send instead. A
+ * machine with no token (`undefined` or empty) is always refused.
+ */
+export const requireMachineToken = (
+	request: Request,
+	token: string | undefined,
+): { readonly admitted: Request } | { readonly refused: Response } => {
+	const offered = /^Bearer (\S+)$/u.exec(request.headers.get("authorization") ?? "")?.[1]
+	if (
+		token === undefined ||
+		token === "" ||
+		offered === undefined ||
+		!Mac.timingSafeEqual(utf8Encoder.encode(offered), utf8Encoder.encode(token))
+	) {
+		return { refused: jsonResponse({ error: "machine token required" }, 401) }
+	}
+	const headers = new Headers(request.headers)
+	headers.delete("authorization")
+	return { admitted: new Request(request, { headers }) }
 }
 
 /** Compute the canonical R2 key for a session's private dependency-cache archive. */

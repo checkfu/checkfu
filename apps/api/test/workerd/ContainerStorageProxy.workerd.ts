@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { request as httpRequest } from "node:http"
 import {
+	chmodSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -25,9 +26,18 @@ import {
 	MAX_COMMIT_BODY_BYTES,
 	sessionDepCacheKey,
 } from "../../src/Workspace/WorkspaceStorageProxy.ts"
+import { machineToken } from "./ContainerStorageProxyToken.ts"
 import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text).digest("hex")
+
+// Each fixture machine booted with `machineToken(session)`; its workspace agent presents it.
+const egressFetch = (url: string, init: RequestInit = {}) => {
+	const session = /\/egress\/([^/?]+)/u.exec(url)?.[1] ?? ""
+	const headers = new Headers(init.headers)
+	headers.set("authorization", `Bearer ${machineToken(session)}`)
+	return fetch(url, { ...init, headers })
+}
 
 const makeUnixSocketTransport = (socketPath: string): WorkspaceAgentTransport => ({
 	request: ({ method, path, body }) =>
@@ -159,9 +169,22 @@ describe("container outbound storage proxy under workerd", () => {
 		return parseResponseJson<A>("GET", path, res.status, raw)
 	}
 
-	const startWorkspaceAgent = async (sessionId: string, workspaceDir: string) => {
-		const controlDir = join(tempRoot, `c-${sessionId}`)
-		mkdirSync(controlDir, { mode: 0o700 })
+	const startWorkspaceAgent = async (
+		sessionId: string,
+		workspaceDir: string,
+		options: { readonly token?: string | null } = {},
+	) => {
+		const controlDir = mkdtempSync(join(tempRoot, `c-${sessionId}-`))
+		chmodSync(controlDir, 0o700)
+		if (options.token !== null) {
+			writeFileSync(
+				join(controlDir, "storage-token"),
+				`${options.token ?? machineToken(sessionId)}\n`,
+				{
+					mode: 0o400,
+				},
+			)
+		}
 		const socketPath = join(controlDir, "c.sock")
 		const proc = spawn(
 			binPath,
@@ -245,12 +268,12 @@ describe("container outbound storage proxy under workerd", () => {
 		})
 
 		// Container A can read its own blob on its own ref through platform-set sandboxEgress.
-		const ownRead = await fetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaA}`)
+		const ownRead = await egressFetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaA}`)
 		expect(ownRead.status).toBe(200)
 		expect(await ownRead.text()).toBe(contentA)
 
 		// Container A asking for a blob of lineage B gets 404, even with forged headers.
-		const crossLineage = await fetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaB}`, {
+		const crossLineage = await egressFetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaB}`, {
 			headers: {
 				authorization: "Bearer forged-token",
 				"x-checkfu-session": "sess_b",
@@ -260,16 +283,16 @@ describe("container outbound storage proxy under workerd", () => {
 		expect(crossLineage.status).toBe(404)
 
 		// Container A asking for a blob only on a sibling ref inside lineage A also gets 404.
-		const crossRefBlob = await fetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaSibling}`)
+		const crossRefBlob = await egressFetch(`${baseUrl}/egress/sess_a/repo/blobs/${shaSibling}`)
 		expect(crossRefBlob.status).toBe(404)
 
 		// Container A asking for another ref's tree or attempting to commit to another ref gets 403.
-		const crossRefTree = await fetch(
+		const crossRefTree = await egressFetch(
 			`${baseUrl}/egress/sess_a/repo/tree?ref=${encodeURIComponent("refs/heads/sibling")}`,
 		)
 		expect(crossRefTree.status).toBe(403)
 
-		const crossRefCommit = await fetch(`${baseUrl}/egress/sess_a/repo/commits`, {
+		const crossRefCommit = await egressFetch(`${baseUrl}/egress/sess_a/repo/commits`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
@@ -278,6 +301,49 @@ describe("container outbound storage proxy under workerd", () => {
 			}),
 		})
 		expect(crossRefCommit.status).toBe(403)
+	}, 60_000)
+
+	it("refuses storage requests without the machine's boot token", async () => {
+		const seeded = await postAdmin<{ readonly commitId: string }>("/admin/seed-lineage", {
+			tenantId: "ten_token",
+			lineageId: "lin_token",
+			refName: "refs/heads/main",
+			writes: [{ path: "kept.txt", text: "kept\n" }],
+		})
+		await postAdmin("/admin/configure-storage", {
+			sessionId: "sess_token",
+			tenantId: "ten_token",
+			lineageId: "lin_token",
+			refName: "refs/heads/main",
+		})
+		for (const authorization of [undefined, "Bearer boot-sess_other", "Basic boot-sess_token"]) {
+			for (const path of ["/repo/tree", "/dep-cache/session"]) {
+				const refused = await fetch(`${baseUrl}/egress/sess_token${path}`, {
+					headers: authorization === undefined ? {} : { authorization },
+				})
+				expect(refused.status, `${authorization ?? "no token"} ${path}`).toBe(401)
+			}
+		}
+		expect((await egressFetch(`${baseUrl}/egress/sess_token/repo/tree`)).status).toBe(200)
+
+		const bareDir = join(tempRoot, "ws-token-none")
+		mkdirSync(bareDir, { mode: 0o755 })
+		const withoutToken = await startWorkspaceAgent("sess_token", bareDir, { token: null })
+		try {
+			await expect(withoutToken.client.hydrate({ ref: "refs/heads/main" })).rejects.toThrow(/401/u)
+		} finally {
+			withoutToken.stop()
+		}
+		const wsDir = join(tempRoot, "ws-token")
+		mkdirSync(wsDir, { mode: 0o755 })
+		const agent = await startWorkspaceAgent("sess_token", wsDir)
+		try {
+			const hydrated = await agent.client.hydrate({ ref: "refs/heads/main" })
+			expect(hydrated.commit_id).toBe(seeded.commitId)
+			expect(readFileSync(join(wsDir, "kept.txt"), "utf8")).toBe("kept\n")
+		} finally {
+			agent.stop()
+		}
 	}, 60_000)
 
 	it("does not follow a symlink to /etc/passwd on commit or hydrate and re-collects failed commits", async () => {
@@ -396,13 +462,13 @@ describe("container outbound storage proxy under workerd", () => {
 			)
 
 			// Direct session writes to shared seed endpoints or other sessions are strictly refused (403).
-			const seedPut = await fetch(`${baseUrl}/egress/sess_dep_a/dep-cache/seed`, {
+			const seedPut = await egressFetch(`${baseUrl}/egress/sess_dep_a/dep-cache/seed`, {
 				method: "PUT",
 				body: new TextEncoder().encode("poisoned-seed"),
 			})
 			expect(seedPut.status).toBe(403)
 
-			const seedPathPut = await fetch(
+			const seedPathPut = await egressFetch(
 				`${baseUrl}/egress/sess_dep_a/dep-cache/seeds/env_1/seed.tar.gz`,
 				{
 					method: "PUT",
@@ -411,12 +477,12 @@ describe("container outbound storage proxy under workerd", () => {
 			)
 			expect(seedPathPut.status).toBe(403)
 
-			const seedDelete = await fetch(`${baseUrl}/egress/sess_dep_a/dep-cache/seed`, {
+			const seedDelete = await egressFetch(`${baseUrl}/egress/sess_dep_a/dep-cache/seed`, {
 				method: "DELETE",
 			})
 			expect(seedDelete.status).toBe(403)
 
-			const otherSessionPut = await fetch(
+			const otherSessionPut = await egressFetch(
 				`${baseUrl}/egress/sess_dep_a/dep-cache/sessions/sess_dep_b.tar.gz`,
 				{
 					method: "PUT",
@@ -442,7 +508,7 @@ describe("container outbound storage proxy under workerd", () => {
 			const ownStored = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(ownKey)}`)
 			expect(ownStored.status).toBe(200)
 
-			const otherSessionRead = await fetch(`${baseUrl}/egress/sess_dep_b/dep-cache/session`)
+			const otherSessionRead = await egressFetch(`${baseUrl}/egress/sess_dep_b/dep-cache/session`)
 			expect(otherSessionRead.status).toBe(404)
 		} finally {
 			agent.stop()
@@ -481,7 +547,7 @@ describe("container outbound storage proxy under workerd", () => {
 		})
 
 		// POST /repo/blobs/check must report sibling-only blobs as missing (no existence oracle).
-		const checkRes = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
+		const checkRes = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ sha256s: [shaOwn, shaSibling, shaAbsent] }),
@@ -490,7 +556,7 @@ describe("container outbound storage proxy under workerd", () => {
 		expect(await checkRes.json()).toEqual({ missing: [shaSibling, shaAbsent] })
 
 		// POST /repo/commits must reject referencing a sibling ref's blob, keeping GET 404.
-		const stealCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+		const stealCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
@@ -502,11 +568,11 @@ describe("container outbound storage proxy under workerd", () => {
 			}),
 		})
 		expect(stealCommit.status).toBe(403)
-		const stillHidden = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`)
+		const stillHidden = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`)
 		expect(stillHidden.status).toBe(404)
 
 		// Uploading known-preimage sibling bytes must return 201 (not 409) so PUT cannot probe sibling dedup.
-		const putSiblingPreimage = await fetch(
+		const putSiblingPreimage = await egressFetch(
 			`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`,
 			{
 				method: "PUT",
@@ -516,18 +582,21 @@ describe("container outbound storage proxy under workerd", () => {
 		expect(putSiblingPreimage.status).toBe(201)
 
 		// Session uploads a new blob, checks it as present, and gets 409 only on its own duplicate upload.
-		const putNew = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`, {
+		const putNew = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`, {
 			method: "PUT",
 			body: uploadedBytes,
 		})
 		expect(putNew.status).toBe(201)
-		const putNewAgain = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`, {
-			method: "PUT",
-			body: uploadedBytes,
-		})
+		const putNewAgain = await egressFetch(
+			`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`,
+			{
+				method: "PUT",
+				body: uploadedBytes,
+			},
+		)
 		expect(putNewAgain.status).toBe(409)
 
-		const checkAfterPut = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
+		const checkAfterPut = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ sha256s: [shaOwn, shaUploaded] }),
@@ -536,12 +605,14 @@ describe("container outbound storage proxy under workerd", () => {
 		expect(await checkAfterPut.json()).toEqual({ missing: [] })
 
 		// Uncommitted uploaded blob is still not served by GET /repo/blobs/:sha256.
-		const beforeCommitRead = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`)
+		const beforeCommitRead = await egressFetch(
+			`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`,
+		)
 		expect(beforeCommitRead.status).toBe(404)
 
 		// Forged, negative, float, and mismatched tree entry sizes are rejected with 400.
 		for (const badSize of [-1, 1.5, uploadedBytes.byteLength + 1, uploadedBytes.byteLength - 1]) {
-			const forgedCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+			const forgedCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
@@ -553,7 +624,7 @@ describe("container outbound storage proxy under workerd", () => {
 		}
 
 		// Valid commit with exact verified size succeeds and makes the blob readable on the session ref.
-		const validCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+		const validCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
@@ -566,7 +637,9 @@ describe("container outbound storage proxy under workerd", () => {
 		})
 		expect(validCommit.status).toBe(201)
 
-		const afterCommitRead = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`)
+		const afterCommitRead = await egressFetch(
+			`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`,
+		)
 		expect(afterCommitRead.status).toBe(200)
 		expect(await afterCommitRead.text()).toBe(uploadedText)
 	}, 60_000)
@@ -588,7 +661,7 @@ describe("container outbound storage proxy under workerd", () => {
 			},
 		]
 		for (const item of unconfiguredPaths) {
-			const res = await fetch(`${baseUrl}${item.path}`, {
+			const res = await egressFetch(`${baseUrl}${item.path}`, {
 				method: item.method,
 				...(item.body === undefined ? {} : { body: item.body }),
 			})
@@ -628,22 +701,22 @@ describe("container outbound storage proxy under workerd", () => {
 			seedKey,
 		})
 
-		const streamedSeed = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/seed`)
+		const streamedSeed = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/seed`)
 		expect(streamedSeed.status).toBe(200)
 		expect(new Uint8Array(await streamedSeed.arrayBuffer())).toEqual(seedArchive)
 
-		const sessionPut = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`, {
+		const sessionPut = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`, {
 			method: "PUT",
 			body: seedArchive,
 		})
 		expect(sessionPut.status).toBe(200)
-		const streamedSession = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`)
+		const streamedSession = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`)
 		expect(streamedSession.status).toBe(200)
 		expect(new Uint8Array(await streamedSession.arrayBuffer())).toEqual(seedArchive)
 
 		// Digest count cap (400) and body byte caps (413) on blobs/check and commits.
 		const dummySha = sha256Hex("bounds\n")
-		const tooManyDigests = await fetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
+		const tooManyDigests = await egressFetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
@@ -652,14 +725,14 @@ describe("container outbound storage proxy under workerd", () => {
 		})
 		expect(tooManyDigests.status).toBe(400)
 
-		const oversizedCheck = await fetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
+		const oversizedCheck = await egressFetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: " ".repeat(MAX_BLOBS_CHECK_BODY_BYTES + 16),
 		})
 		expect(oversizedCheck.status).toBe(413)
 
-		const oversizedCommit = await fetch(`${baseUrl}/egress/sess_bounds/repo/commits`, {
+		const oversizedCommit = await egressFetch(`${baseUrl}/egress/sess_bounds/repo/commits`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: " ".repeat(MAX_COMMIT_BODY_BYTES + 16),

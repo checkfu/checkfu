@@ -67,6 +67,7 @@ const workerdGroups = {
 		"PlatformSandboxes",
 		"SandboxMount",
 		"EnvironmentLayers",
+		"WorkspaceAgentMachine",
 	]),
 } as const
 
