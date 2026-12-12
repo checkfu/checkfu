@@ -338,7 +338,13 @@ if [ -e "$dir" ] || [ -L "$dir" ]; then
 	exit 0
 fi
 parent=$(dirname -- "$dir")
-mkdir -p -- "$parent"
+if [ ! -e "$parent" ] && [ ! -L "$parent" ]; then
+	mkdir -p -- "$parent"
+	if [ "$(id -u)" -eq 0 ] && [ "$parent" != "/" ] && [ "\${parent#/workspace}" != "$parent" ] && id -u agent >/dev/null 2>&1; then
+		chown agent:agent -- "$parent"
+		chmod 2775 -- "$parent"
+	fi
+fi
 next=$(mktemp -d "$parent/.clone-XXXXXX")
 trap 'rm -rf -- "$next"' EXIT
 trap 'exit 143' TERM INT HUP
@@ -370,6 +376,9 @@ else
 			git checkout -q --detach FETCH_HEAD
 		fi
 	)
+fi
+if [ "$(id -u)" -eq 0 ] && id -u agent >/dev/null 2>&1; then
+	chown -hR agent:agent -- "$next"
 fi
 mv -- "$next" "$dir"`
 

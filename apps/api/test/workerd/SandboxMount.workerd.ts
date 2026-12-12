@@ -1,8 +1,13 @@
-import { spawn, spawnSync } from "node:child_process"
+import { execFile, spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { resolve } from "node:path"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { promisify } from "node:util"
+import { gzipSync } from "node:zlib"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
+import { createTarPacker } from "modern-tar"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -182,6 +187,47 @@ const pause = (ms: number): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, ms)
 	})
+
+const packDepTarGz = async (): Promise<string> => {
+	const { readable, controller } = createTarPacker()
+	const chunks: Array<Uint8Array> = []
+	const reading = (async () => {
+		const reader = readable.getReader()
+		try {
+			for (;;) {
+				const next = await reader.read()
+				if (next.done) {
+					break
+				}
+				chunks.push(next.value)
+			}
+		} finally {
+			reader.releaseLock()
+		}
+	})()
+	await controller
+		.add({ name: "node_modules/pkg/", type: "directory", mode: 0o755, size: 0 })
+		.close()
+	const depFiles = [
+		{ name: "node_modules/pkg/index.js", content: "module.exports = 'v1'\n", mode: 0o644 },
+		{ name: "node_modules/pkg/bin/tool.sh", content: "#!/bin/sh\necho dep-ok\n", mode: 0o755 },
+	]
+	for (const file of depFiles) {
+		const bytes = text(file.content)
+		const entry = controller.add({
+			name: file.name,
+			type: "file",
+			size: bytes.byteLength,
+			mode: file.mode,
+		})
+		const writer = entry.getWriter()
+		await writer.write(bytes)
+		await writer.close()
+	}
+	controller.finalize()
+	await reading
+	return Buffer.from(gzipSync(Buffer.concat(chunks))).toString("base64")
+}
 
 describe("a session's machine, in a container of its image", () => {
 	let container = ""
@@ -374,7 +420,7 @@ describe("a session's machine, in a container of its image", () => {
 			].join("\n"),
 		)
 		expect(await sh("cd /workspace/repo && stat -c '%a %F' bin/run.sh empty README.md")).toBe(
-			"755 regular file\n700 directory\n644 regular file\n",
+			"755 regular file\n2700 directory\n644 regular file\n",
 		)
 		expect(await sh("cd /workspace/repo && readlink latest && ./latest")).toBe("bin/run.sh\nran\n")
 		expect(await sh("sha256sum < /workspace/large.bin | cut -d' ' -f1")).toBe(`${sha256(large)}\n`)
@@ -918,7 +964,15 @@ assert before.st_ctime_ns != after.st_ctime_ns
 			checkout: { type: "branch" as const, name: "main" },
 		}
 		expect((await clone(mount)).exitCode).toBe(0)
-		expect(await sh("git -C /workspace/repos/api branch --show-current")).toBe("main\n")
+		expect(
+			(
+				await Effect.runPromise(
+					sandbox.exec(["git", "-C", "/workspace/repos/api", "branch", "--show-current"], {
+						user: "agent",
+					}),
+				)
+			).stdout,
+		).toBe("main\n")
 		await sh("echo edit > /workspace/repos/api/notes.txt")
 		expect((await clone(mount)).exitCode).toBe(0)
 		expect(await sh("cat /workspace/repos/api/notes.txt")).toBe("edit\n")
@@ -938,7 +992,7 @@ assert before.st_ctime_ns != after.st_ctime_ns
 		await sh("rm -rf /workspace/repos/web")
 		expect((await clone({ ...mount, mount_path: "/workspace/repos/web" })).exitCode).toBe(0)
 		expect(await sh("ls -A /workspace/repos")).toBe(".cloning-web\napi\nweb\n")
-		expect(await sh("stat -c %a /workspace/repos/web")).toBe("755\n")
+		expect(await sh("stat -c %a /workspace/repos/web")).toBe("2755\n")
 		await sh("rm -rf /workspace/repos /srv/origin")
 	}, 30_000)
 
@@ -1496,4 +1550,378 @@ with open(os.path.join(root, "swapdir", "hostname"), "wb") as f:
 			await sh(`rm -rf -- ${MEMORY_MOUNT_ROOT} ${rootSecret}`)
 		}
 	}, 45_000)
+
+	it("drops untrusted shell commands to UID 1001 agent while allowing writes to UID 1002 hydrated and dep-cache files", async () => {
+		const image = (await docker(["inspect", "--format={{.Config.Image}}", container])).stdout
+			.toString()
+			.trim()
+		const started = await docker(["run", "--detach", "--rm", image, "sleep", "infinity"])
+		expect(started.exitCode, started.stderr.toString()).toBe(0)
+		const isolated = started.stdout.toString("utf8").trim()
+		const isolatedSandbox = containerSandbox(isolated)
+		const isoSh = async (script: string): Promise<string> => {
+			const ran = await Effect.runPromise(isolatedSandbox.exec(["bash", "-c", script]))
+			expect(ran.exitCode, ran.stderr).toBe(0)
+			return ran.stdout
+		}
+		const tempHostDir = mkdtempSync(join(tmpdir(), "checkfu-ws-agent-bin-"))
+		const goPackageDir = resolve(import.meta.dirname, "../../../../packages/workspace-agent")
+		const execFileAsync = promisify(execFile)
+
+		try {
+			// Verify image base directory ownership and setgid permissions before anything runs.
+			expect(
+				(
+					await isoSh(
+						"stat -c '%u:%g %a' /workspace /mnt/session/outputs /run/checkfu-workspace-agent /run/checkfu-harness",
+					)
+				).trim(),
+			).toBe(["1001:1001 2775", "1001:1001 2775", "1002:1002 700", "1000:1000 700"].join("\n"))
+
+			// Build Linux checkfu-workspace-agent matching the container architecture and install it.
+			const arch = (await isoSh("uname -m")).trim()
+			const goArch = arch === "aarch64" || arch === "arm64" ? "arm64" : "amd64"
+			const hostBin = join(tempHostDir, "checkfu-workspace-agent")
+			await execFileAsync("go", ["build", "-o", hostBin, "./cmd/workspace-agent"], {
+				cwd: goPackageDir,
+				env: { ...process.env, CGO_ENABLED: "0", GOOS: "linux", GOARCH: goArch, GOMAXPROCS: "2" },
+				timeout: 90_000,
+			})
+			const copied = await docker([
+				"cp",
+				hostBin,
+				`${isolated}:/usr/local/bin/checkfu-workspace-agent`,
+			])
+			expect(copied.exitCode, copied.stderr.toString()).toBe(0)
+			await isoSh("chmod 0755 /usr/local/bin/checkfu-workspace-agent")
+
+			// Start an in-container mock storage server (root-owned state) + real UID 1002 workspace-agent.
+			const depSeedBase64 = await packDepTarGz()
+			const mockServerScript = `
+const http = require("node:http");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const blobs = new Map();
+const seedFiles = [
+  { path: "src/app.ts", body: "export const version = 1\\n", mode: 0o644 },
+  { path: "scripts/run.sh", body: "#!/bin/sh\\necho script-ran\\n", mode: 0o755 },
+];
+const entries = seedFiles.map((f) => {
+  const buf = Buffer.from(f.body);
+  const sha = crypto.createHash("sha256").update(buf).digest("hex");
+  blobs.set(sha, buf);
+  return { path: f.path, sha256: sha, size: buf.length, mode: f.mode };
+});
+const depSeed = Buffer.from(${JSON.stringify(depSeedBase64)}, "base64");
+let lastCommit = null;
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://127.0.0.1");
+  if (req.method === "GET" && url.pathname === "/repo/tree") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ref: "refs/heads/main", commit_id: "c1", tree_id: "t1", entries }));
+    return;
+  }
+  if (req.method === "GET" && url.pathname.startsWith("/repo/blobs/")) {
+    const buf = blobs.get(url.pathname.slice("/repo/blobs/".length));
+    if (!buf) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    res.end(buf);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/repo/blobs/check") {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const { sha256s = [] } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ missing: sha256s.filter((s) => !blobs.has(s)) }));
+    });
+    return;
+  }
+  if (req.method === "PUT" && url.pathname.startsWith("/repo/blobs/")) {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      blobs.set(url.pathname.slice("/repo/blobs/".length), Buffer.concat(chunks));
+      res.writeHead(201);
+      res.end();
+    });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/repo/commits") {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      lastCommit = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      fs.writeFileSync("/run/checkfu-last-commit.json", JSON.stringify(lastCommit));
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ commit_id: "c2", tree_id: "t2", ref: lastCommit.ref }));
+    });
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/dep-cache/seed") {
+    res.writeHead(200, { "content-type": "application/gzip" });
+    res.end(depSeed);
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(18443, "127.0.0.1");
+`
+			await Effect.runPromise(isolatedSandbox.writeFile("/run/mock-storage.cjs", mockServerScript))
+			await isoSh("chmod 0600 /run/mock-storage.cjs")
+			const mockStarted = await docker([
+				"exec",
+				"--detach",
+				isolated,
+				"node",
+				"/run/mock-storage.cjs",
+			])
+			expect(mockStarted.exitCode, mockStarted.stderr.toString()).toBe(0)
+
+			const agentStarted = await docker([
+				"exec",
+				"--detach",
+				isolated,
+				"setpriv",
+				"--reuid=workspace-agent",
+				"--regid=workspace-agent",
+				"--init-groups",
+				"--",
+				"/usr/local/bin/checkfu-workspace-agent",
+				"--control-dir",
+				"/run/checkfu-workspace-agent",
+				"--workspace",
+				"/workspace",
+				"--storage-url",
+				"http://127.0.0.1:18443",
+			])
+			expect(agentStarted.exitCode, agentStarted.stderr.toString()).toBe(0)
+
+			await expect
+				.poll(
+					async () => {
+						const probe = await Effect.runPromise(
+							isolatedSandbox.exec([
+								"curl",
+								"--silent",
+								"--fail",
+								"--unix-socket",
+								"/run/checkfu-workspace-agent/control.sock",
+								"http://localhost/health",
+							]),
+						)
+						return probe.exitCode === 0 ? (JSON.parse(probe.stdout) as unknown) : null
+					},
+					{ timeout: 10_000, interval: 100 },
+				)
+				.toMatchObject({ ok: true, uid: 1002, gid: 1002 })
+
+			// Hydrate repo files + restore dep-cache via UID 1002 workspace-agent.
+			const hydrateOut = await isoSh(
+				'curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock -X POST -H "content-type: application/json" -d \'{"ref":"refs/heads/main"}\' http://localhost/hydrate',
+			)
+			expect(JSON.parse(hydrateOut)).toMatchObject({ total_files: 2, downloaded_files: 2 })
+			const depOut = await isoSh(
+				"curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock -X POST -H \"content-type: application/json\" -d '{}' http://localhost/dep-cache/restore",
+			)
+			expect(JSON.parse(depOut)).toMatchObject({ restored: true, source: "seed" })
+
+			// Verify UID 1002 hydrated and unpacked paths inherited GID 1001 (agent) and group-write bits.
+			expect(
+				(
+					await isoSh(
+						"stat -c '%u:%g %a' /workspace/src /workspace/src/app.ts /workspace/scripts/run.sh /workspace/node_modules/pkg /workspace/node_modules/pkg/index.js /workspace/node_modules/pkg/bin/tool.sh",
+					)
+				).trim(),
+			).toBe(
+				[
+					"1002:1001 2775",
+					"1002:1001 664",
+					"1002:1001 775",
+					"1002:1001 2775",
+					"1002:1001 664",
+					"1002:1001 775",
+				].join("\n"),
+			)
+
+			// Materialize read-only mounts and one writable memory store.
+			await Effect.runPromise(
+				materializeSandboxMounts(isolatedSandbox, {
+					skills: [{ name: "sec", content: "# Read-only skill\n" }],
+					uploads: [{ relativePath: "input.csv", content: "k,v\n1,2\n" }],
+					artifacts: [{ name: "report", files: [{ relativePath: "out.txt", content: "ok\n" }] }],
+					memoryStores: [
+						{
+							name: "ro-mem",
+							access: "read_only",
+							files: [{ relativePath: "rules.md", content: "fixed\n" }],
+						},
+						{
+							name: "rw-mem",
+							access: "read_write",
+							files: [{ relativePath: "notes.md", content: "v1\n" }],
+						},
+					],
+				}),
+			)
+
+			// Wire WorkspaceMachine with workspaceAgent already hydrated (preventing tar unpack overwrite).
+			const kept = new Map<string, unknown>()
+			const machine = makeWorkspaceMachine({
+				sandboxes: {
+					open: () => Effect.succeed(isolatedSandbox),
+					remove: () => Effect.void,
+				},
+				key: "sess_uid_isolation",
+				store: {
+					get: <A>(k: string) => kept.get(k) as A | undefined,
+					put: (k, v) => {
+						kept.set(k, v)
+					},
+					delete: (k) => {
+						kept.delete(k)
+					},
+				},
+				disk: { read: () => undefined, replace: async () => {} },
+				workspaceAgent: {
+					refName: "refs/heads/main",
+					client: {
+						health: async () => ({
+							ok: true,
+							uid: 1002,
+							gid: 1002,
+							version: "0.1.0",
+							workspace: "/workspace",
+							concurrency: 6,
+						}),
+						hydrate: async () => ({
+							ref: "refs/heads/main",
+							commit_id: "c1",
+							target_dir: "/workspace",
+							total_files: 2,
+							downloaded_files: 0,
+							skipped_files: 2,
+							removed_files: 0,
+							bytes_downloaded: 0,
+							duration_ms: 1,
+						}),
+						commit: async () => ({
+							commit_id: "c2",
+							ref: "refs/heads/main",
+							changed_files: 0,
+							deleted_files: 0,
+							uploaded_blobs: 0,
+							hashed_files: 0,
+							total_files: 2,
+							scan_ms: 1,
+							commit_ms: 1,
+						}),
+						restoreDepCache: async () => ({ restored: true, source: "seed" }),
+						saveDepCache: async () => ({ saved: true }),
+					},
+				},
+				directory: "/workspace",
+				stored: storedFiles(new Map([["/workspace", { kind: "dir", mode: 0o755 }]])),
+				settled: async () => {},
+				touched: () => {},
+			})
+			const runUntrusted = async (script: string, cwd = "/workspace") => {
+				const result = await machine.command(
+					["bash", "-c", script],
+					{ cwd, seconds: 15 },
+					undefined,
+				)
+				const [part] = result.content
+				return { text: part?.type === "text" ? part.text : "", isError: result.isError }
+			}
+			const runInternal = async (script: string) => {
+				const result = await machine.command(
+					["bash", "-c", script],
+					{ cwd: "/", seconds: 15, internal: true },
+					undefined,
+				)
+				const [part] = result.content
+				return { text: part?.type === "text" ? part.text : "", isError: result.isError }
+			}
+
+			// 1. Internal command still runs as root (UID 0) and uses root-only /run/checkfu-internal-calls.
+			expect(await runInternal("id -u")).toEqual({ text: "0", isError: false })
+			expect((await isoSh("stat -c '%u:%g %a' /run/checkfu-internal-calls")).trim()).toBe("0:0 700")
+
+			// 2. Untrusted agent shell command drops to UID 1001 (agent), GID 1001, HOME=/home/agent, NoNewPrivs=1.
+			expect(
+				await runUntrusted(
+					'printf \'%s:%s:%s:%s\' "$(id -u)" "$(id -g)" "$HOME" "$(awk \'/^NoNewPrivs:/{print $2}\' /proc/self/status)"',
+				),
+			).toEqual({
+				text: "1001:1001:/home/agent:1",
+				isError: false,
+			})
+
+			// 3. Untrusted agent MUST fail to access UID 1002/1000/root control dirs, RO mounts, or system binaries/certs.
+			for (const forbidden of [
+				"ls /run/checkfu-workspace-agent",
+				"curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock http://localhost/health",
+				"ls /run/checkfu-harness",
+				"ls /run/checkfu-internal-calls",
+				"echo pwn >> /mnt/skills/sec/SKILL.md",
+				"touch /mnt/skills/sec/injected.txt",
+				"echo pwn >> /mnt/session/uploads/input.csv",
+				"echo pwn >> /mnt/artifacts/report/out.txt",
+				"echo pwn >> /mnt/memory/ro-mem/rules.md",
+				"echo pwn >> /etc/ssl/certs/ca-certificates.crt",
+				"echo pwn >> /usr/local/bin/checkfu-workspace-agent",
+			]) {
+				const attempt = await runUntrusted(forbidden)
+				expect(attempt.isError, `expected forbidden command to fail: ${forbidden}`).toBe(true)
+			}
+
+			// 4. Untrusted agent CAN read RO mounts, edit writable memory/outputs, AND edit/create/exec
+			//    hydrated workspace files and unpacked dep-cache files without EACCES!
+			expect(await runUntrusted("cat /mnt/skills/sec/SKILL.md")).toEqual({
+				text: "# Read-only skill",
+				isError: false,
+			})
+			expect(
+				await runUntrusted(
+					[
+						"set -e",
+						String.raw`printf 'export const version = 2\n' > /workspace/src/app.ts`,
+						String.raw`printf 'export const created = true\n' > /workspace/src/created-by-agent.ts`,
+						"/workspace/scripts/run.sh",
+						String.raw`printf "module.exports = 'v2'\n" > /workspace/node_modules/pkg/index.js`,
+						String.raw`printf 'extra\n' > /workspace/node_modules/pkg/extra.js`,
+						"/workspace/node_modules/pkg/bin/tool.sh",
+						String.raw`printf 'deliverable\n' > /mnt/session/outputs/result.txt`,
+						String.raw`printf 'v2\n' > /mnt/memory/rw-mem/notes.md`,
+					].join("\n"),
+				),
+			).toEqual({
+				text: "script-ran\ndep-ok",
+				isError: false,
+			})
+
+			// 5. Commit through UID 1002 workspace-agent picks up agent edits with canonical 0644/0755 modes.
+			const commitOut = await isoSh(
+				'curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock -X POST -H "content-type: application/json" -d \'{"ref":"refs/heads/main","message":"agent edits"}\' http://localhost/commit',
+			)
+			expect(JSON.parse(commitOut)).toMatchObject({ changed_files: 2, total_files: 3 })
+			const committed = JSON.parse(await isoSh("cat /run/checkfu-last-commit.json")) as {
+				readonly entries: ReadonlyArray<{ readonly path: string; readonly mode: number }>
+			}
+			const modesByPath = Object.fromEntries(
+				committed.entries.map((entry) => [entry.path, entry.mode]),
+			)
+			expect(modesByPath).toEqual({
+				"scripts/run.sh": 0o755,
+				"src/app.ts": 0o644,
+				"src/created-by-agent.ts": 0o644,
+			})
+		} finally {
+			rmSync(tempHostDir, { recursive: true, force: true })
+			await docker(["rm", "--force", isolated])
+		}
+	}, 120_000)
 })

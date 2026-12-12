@@ -16,12 +16,12 @@ RUN apt-get update \
 	&& useradd --uid 1002 --gid 1002 --no-create-home --shell /usr/sbin/nologin workspace-agent \
 	&& usermod -aG agent harness \
 	&& usermod -aG agent workspace-agent \
-	&& mkdir -p /run/checkfu-harness /run/checkfu-workspace-agent /workspace \
+	&& mkdir -p /run/checkfu-harness /run/checkfu-workspace-agent /workspace /mnt/session/outputs \
 	&& chown harness:harness /run/checkfu-harness \
 	&& chmod 0700 /run/checkfu-harness \
 	&& chown workspace-agent:workspace-agent /run/checkfu-workspace-agent \
 	&& chmod 0700 /run/checkfu-workspace-agent \
-	&& chown agent:agent /workspace \
-	&& chmod 0775 /workspace
+	&& chown agent:agent /workspace /mnt/session/outputs \
+	&& chmod 2775 /workspace /mnt/session/outputs
 COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /usr/local/bin/uv
 WORKDIR /

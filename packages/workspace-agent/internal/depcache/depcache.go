@@ -600,7 +600,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 	if err != nil {
 		return UnpackStats{}, fmt.Errorf("depcache: resolve targetDir: %w", err)
 	}
-	if err := os.MkdirAll(absTarget, 0o755); err != nil {
+	if err := os.MkdirAll(absTarget, 0o775); err != nil {
 		return UnpackStats{}, fmt.Errorf("depcache: create targetDir: %w", err)
 	}
 	realTarget, err := filepath.EvalSymlinks(absTarget)
@@ -679,11 +679,11 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 			}
 			mode := fs.FileMode(hdr.Mode & 0o777)
 			if mode == 0 {
-				mode = 0o755
+				mode = 0o775
 			}
-			// Always keep owner rwx so subsequent entries inside the directory can be extracted.
-			mode |= 0o700
-			_ = root.Chmod(relPath, mode)
+			// Always keep owner and group rwx so subsequent entries and UID 1001 (agent) can write inside.
+			mode |= 0o770
+			_ = safefs.ChmodDir(root, relPath, mode)
 
 		case tar.TypeReg, tar.TypeRegA:
 			if hdr.Size < 0 {
@@ -709,7 +709,11 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 
 			mode := fs.FileMode(hdr.Mode & 0o777)
 			if mode == 0 {
-				mode = 0o644
+				mode = 0o664
+			} else {
+				// Mirror owner rwx bits to group so UID 1001 (agent) can write unpacked dep files
+				// while preserving explicitly read-only modes (e.g. 0444).
+				mode |= (mode & 0o700) >> 3
 			}
 
 			// Stage into a fresh temp file inside root and atomically rename into place
@@ -945,8 +949,12 @@ func ensureSafeDirsInRoot(root *os.Root, relDir string, pendingSymlinks map[stri
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("depcache: lstat %q: %w", cur, err)
 		}
-		if err := root.Mkdir(cur, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("depcache: mkdir %q: %w", cur, err)
+		if err := root.Mkdir(cur, 0o775); err != nil {
+			if !errors.Is(err, fs.ErrExist) {
+				return fmt.Errorf("depcache: mkdir %q: %w", cur, err)
+			}
+		} else if err := safefs.ChmodDir(root, cur, 0o775); err != nil {
+			return fmt.Errorf("depcache: chmod dir %q: %w", cur, err)
 		}
 	}
 	return nil

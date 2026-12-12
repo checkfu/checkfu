@@ -121,6 +121,39 @@ func ReadDirNoBlock(root *os.Root, relDir string) ([]fs.DirEntry, error) {
 	return entries, nil
 }
 
+// ChmodDir updates the permission bits of relDir inside root using an open
+// O_DIRECTORY|O_NONBLOCK file descriptor (never following symlinks or blocking
+// on FIFOs), bypassing process umask while preserving any inherited setgid bit.
+func ChmodDir(root *os.Root, relDir string, perm fs.FileMode) error {
+	linfo, err := root.Lstat(relDir)
+	if err != nil {
+		return err
+	}
+	if !linfo.IsDir() {
+		return syscall.ENOTDIR
+	}
+
+	f, err := root.OpenFile(relDir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	finfo, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !finfo.IsDir() || !os.SameFile(linfo, finfo) {
+		return syscall.ENOTDIR
+	}
+
+	want := perm.Perm() | (finfo.Mode() & os.ModeSetgid)
+	if finfo.Mode()&(fs.ModePerm|os.ModeSetgid) == want {
+		return nil
+	}
+	return f.Chmod(want)
+}
+
 // WalkDir walks the directory tree rooted at startRel inside root using
 // non-blocking, symlink-safe ReadDirNoBlock calls and slash-separated relative paths.
 func WalkDir(root *os.Root, startRel string, fn fs.WalkDirFunc) error {

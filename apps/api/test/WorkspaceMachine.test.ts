@@ -32,7 +32,9 @@ const makePlatform = () => {
 		removed: 0,
 		commands: [] as Array<ReadonlyArray<string>>,
 		envs: [] as Array<Readonly<Record<string, string>> | undefined>,
+		users: [] as Array<string | undefined>,
 		stopped: [] as Array<string>,
+		stopUsers: [] as Array<string | undefined>,
 		onStop: (): void => {},
 		onWrite: (): void => {},
 		answer: (): Promise<ExecResult> => Promise.resolve({ exitCode: 0, stdout: "", stderr: "0" }),
@@ -92,11 +94,13 @@ const makePlatform = () => {
 					}
 					if (script.includes(': >"$call.stop"')) {
 						state.stopped.push(args[0] ?? "")
+						state.stopUsers.push(options?.user)
 						state.onStop()
 						return done()
 					}
 					state.commands.push(command)
 					state.envs.push(options?.env)
+					state.users.push(options?.user)
 					return state.answer()
 				}),
 			readFile: (path) => alive(() => disk.staged.get(path) ?? new Uint8Array()),
@@ -1183,6 +1187,39 @@ describe("workspace machine", () => {
 			isError: true,
 		})
 		expect(state.commands.length).toBe(before)
+	})
+
+	it("drops untrusted commands and their stop helper to agent while keeping internal and setup commands root", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => ({ script: "true" }) })
+		const running = deferred()
+		let holdSleep = false
+		state.answer = async () => {
+			if (holdSleep) {
+				await running.held
+				return { exitCode: 143, stdout: "", stderr: "0 0" }
+			}
+			return { exitCode: 0, stdout: "", stderr: "0 0" }
+		}
+		await machine.command(["true"], { cwd: "/", seconds: 5, internal: true }, undefined)
+		await machine.command(["id", "-u"], { cwd: "/workspace", seconds: 5 }, undefined)
+		holdSleep = true
+		const abort = new AbortController()
+		const pending = machine.command(
+			["sleep", "30"],
+			{ cwd: "/workspace", seconds: 30 },
+			abort.signal,
+		)
+		await pause(10)
+		abort.abort()
+		await pause(10)
+		running.release()
+		await pending
+		expect(state.users).toEqual([undefined, undefined, "agent", "agent"])
+		expect(state.stopUsers).toEqual(["agent"])
+		expect(state.commands[0]?.[2]).toContain("/run/checkfu-internal-calls")
+		expect(state.commands[1]?.[2]).toContain("/run/checkfu-internal-calls")
+		expect(state.commands[2]?.[2]).toContain("/tmp/checkfu-calls")
+		expect(state.envs[2]).toMatchObject({ HOME: "/home/agent", USER: "agent", LOGNAME: "agent" })
 	})
 
 	it("emits structured lifecycle events for start, save, restore, save failure, and replacement", async () => {

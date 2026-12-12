@@ -26,11 +26,11 @@ RUN groupadd --gid 1001 agent && \
 	groupadd --gid 1002 workspace-agent && \
 	useradd --uid 1002 --gid 1002 --create-home --shell /usr/sbin/nologin workspace-agent && \
 	usermod -aG agent workspace-agent && \
-	mkdir -p /run/checkfu-workspace /workspace /mnt/session/outputs && \
-	chown workspace-agent:workspace-agent /run/checkfu-workspace && \
-	chmod 0700 /run/checkfu-workspace && \
-	chown workspace-agent:agent /workspace /mnt/session/outputs && \
-	chmod 0775 /workspace /mnt/session/outputs
+	mkdir -p /run/checkfu-workspace /run/checkfu-workspace-agent /workspace /mnt/session/outputs && \
+	chown workspace-agent:workspace-agent /run/checkfu-workspace /run/checkfu-workspace-agent && \
+	chmod 0700 /run/checkfu-workspace /run/checkfu-workspace-agent && \
+	chown agent:agent /workspace /mnt/session/outputs && \
+	chmod 2775 /workspace /mnt/session/outputs
 USER root
 WORKDIR /
 CMD ["sleep", "infinity"]
