@@ -272,7 +272,7 @@ jobs:
       matrix:
         leg:
           - name: outbox-crash
-            cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts
+            cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts -t "DIAG repro"
             machineImages: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
