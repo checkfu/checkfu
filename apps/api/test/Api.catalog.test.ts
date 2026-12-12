@@ -293,7 +293,10 @@ describe("Catalog", () => {
 
 describe("Catalog credentials", () => {
 	const body = (token: string, extra: CatalogAuthFields = {}) => ({
-		auth: { type: "catalog", service: "stripe", credential: "api_key", token, ...extra },
+		service: "stripe",
+		credential: "api_key",
+		token,
+		...extra,
 	})
 	const createVault = (call: Parameters<Parameters<ReturnType<typeof world>["run"]>[0]>[0]) =>
 		Effect.map(call("POST", "/v1/vaults", { display_name: "Keys" }), (res) => {
@@ -317,8 +320,9 @@ describe("Catalog credentials", () => {
 				stripe.mockClear()
 				const vault = yield* createVault(call)
 				const path = `/v1/vaults/${vault}/credentials`
+				const check = `/v1/vaults/${vault}/catalog_credentials`
 				const key = { ...AUTH_HEADERS, "idempotency-key": "catalog-key-1" }
-				const created = yield* call("POST", path, body(TOKEN), key)
+				const created = yield* call("POST", check, body(TOKEN), key)
 				expect(created.status).toBe(201)
 				const credential = created.body as Credential
 				expect(credential).toMatchObject({
@@ -330,7 +334,7 @@ describe("Catalog credentials", () => {
 				expect(stripe).toHaveBeenCalledTimes(1)
 				expect((yield* call("GET", `${path}/${credential.id}`)).body).toEqual(credential)
 
-				const again = yield* call("POST", path, body(TOKEN), key)
+				const again = yield* call("POST", check, body(TOKEN), key)
 				expect(again).toEqual(created)
 				const byHand = yield* call(
 					"POST",
@@ -341,7 +345,7 @@ describe("Catalog credentials", () => {
 				expect(byHand).toEqual(created)
 				const swapped = yield* call(
 					"POST",
-					path,
+					check,
 					{ ...body(TOKEN), display_name: "Another name" },
 					key,
 				)
@@ -363,8 +367,15 @@ describe("Catalog credentials", () => {
 					"Bearer " + TOKEN,
 				])
 
-				const named = yield* call("POST", path, { ...body(TOKEN), display_name: "Billing" })
-				expect(named).toMatchObject({ status: 201, body: { display_name: "Billing" } })
+				const named = yield* call("POST", check, {
+					...body(TOKEN),
+					display_name: "Billing",
+					metadata: { team: "billing" },
+				})
+				expect(named).toMatchObject({
+					status: 201,
+					body: { display_name: "Billing", metadata: { team: "billing" } },
+				})
 				expect(transcript.join("\n")).not.toContain(TOKEN)
 			}),
 		)
@@ -377,7 +388,8 @@ describe("Catalog credentials", () => {
 				stripe.mockClear()
 				const vault = yield* createVault(call)
 				const path = `/v1/vaults/${vault}/credentials`
-				const rejected = yield* call("POST", path, body(WRONG))
+				const check = `/v1/vaults/${vault}/catalog_credentials`
+				const rejected = yield* call("POST", check, body(WRONG))
 				expect(rejected).toMatchObject({
 					status: 400,
 					body: { error: { message: expect.stringContaining("Invalid API key") } },
@@ -407,7 +419,7 @@ describe("Catalog credentials", () => {
 					{ service: "stripe", credential: "no_such_credential" },
 					uncheckable,
 				]) {
-					expect(yield* call("POST", path, body(WRONG, auth))).toMatchObject({
+					expect(yield* call("POST", check, body(WRONG, auth))).toMatchObject({
 						status: 400,
 						body: { error: { message: unavailable } },
 					})
@@ -418,8 +430,14 @@ describe("Catalog credentials", () => {
 					body("short"),
 					body(WRONG, { scope: { match: "prefix", targets: ["https://api.example.com/"] } }),
 				]) {
-					expect((yield* call("POST", path, invalid)).status).toBe(400)
+					expect((yield* call("POST", check, invalid)).status).toBe(400)
 				}
+				const absent = yield* call(
+					"POST",
+					"/v1/vaults/vault_absent/catalog_credentials",
+					body(TOKEN),
+				)
+				expect(absent.status).toBe(404)
 				expect(stripe).toHaveBeenCalledTimes(1)
 				expect(vaults.calls).toEqual([])
 				expect((yield* call("GET", path)).body).toEqual({ data: [], next_page: null })
@@ -433,11 +451,11 @@ describe("Catalog credentials", () => {
 		await run((call) =>
 			Effect.gen(function* () {
 				const vault = yield* createVault(call)
-				const path = `/v1/vaults/${vault}/credentials`
+				const check = `/v1/vaults/${vault}/catalog_credentials`
 				for (let index = 0; index < MAX_VAULT_CREDENTIALS; index++) {
-					expect((yield* call("POST", path, body(TOKEN))).status).toBe(201)
+					expect((yield* call("POST", check, body(TOKEN))).status).toBe(201)
 				}
-				const over = yield* call("POST", path, body(TOKEN))
+				const over = yield* call("POST", check, body(TOKEN))
 				expect(over.status).toBe(409)
 				expect(JSON.stringify(over.body)).toContain(String(MAX_VAULT_CREDENTIALS))
 			}),

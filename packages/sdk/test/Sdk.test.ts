@@ -2611,7 +2611,6 @@ describe("@checkfu/sdk", () => {
 				"files.content",
 				"connect_pages.show",
 				"connect_pages.submit",
-				"connect_sessions.create",
 				"files.upload",
 				"inbound_deliveries.challenge",
 				"inbound_deliveries.receive",

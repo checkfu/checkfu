@@ -55,7 +55,7 @@ import {
 } from "./HttpHelpers.ts"
 import type { RetryHintState } from "./HttpHelpers.ts"
 import { CatalogLive } from "./CatalogHandlers.ts"
-import { ConnectPagesLive, ConnectSessionsLive } from "./ConnectSessionsHandlers.ts"
+import { ConnectPagesLive } from "./ConnectSessionsHandlers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
 import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
@@ -87,7 +87,7 @@ export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
 	(request) => {
 		const path = requestPath(request)
 		const verification = request.method === "GET" && path.startsWith("/v1/incoming/")
-		return path === "/health" || path.startsWith("/v1/connect/") || verification
+		return path === "/health" || path.startsWith("/connect/") || verification
 	},
 )
 
@@ -124,7 +124,6 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	ArtifactsLive,
 	FilesLive,
 	VaultsLive,
-	ConnectSessionsLive,
 	ConnectPagesLive,
 	WebhooksLive,
 	MemoryStoresLive,

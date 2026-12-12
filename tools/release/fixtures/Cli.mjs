@@ -340,6 +340,26 @@ const sameEndUserVault = await run(["vaults", "upsert-by-end-user", "--end-user"
 assert.equal(sameEndUserVault.created, false)
 assert.equal(sameEndUserVault.vault.id, endUserVault.vault.id)
 await run(["vaults", "delete", "--vault-id", endUserVault.vault.id])
+const connectSession = await run(
+	["vaults:connect-sessions", "create", ...vaultId, "--expires-in-seconds", "60"],
+	{ services: ["stripe"] },
+)
+assert.equal(connectSession.type, "vault_connect_session")
+assert.match(new URL(connectSession.url).pathname, /^\/connect\/cns_tok_/u)
+await fails(
+	[
+		"vaults:catalog-credentials",
+		"create",
+		...vaultId,
+		"--service",
+		"no-such-service",
+		"--credential",
+		"api_key",
+	],
+	1,
+	/cannot be checked/,
+	{ token: "cli-catalog-token" },
+)
 const credential = await run(["vaults:credentials", "create", ...vaultId], {
 	display_name: "Example credential",
 	auth: {
