@@ -36,6 +36,7 @@ export const WorkspaceToolName = Schema.Literals([
 	"bash",
 	"copy_file",
 	"save_artifact",
+	"send_channel_message",
 	"codemode",
 ])
 export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)

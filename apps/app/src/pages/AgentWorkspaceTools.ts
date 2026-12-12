@@ -23,6 +23,7 @@ const labels: Record<typeof WorkspaceToolName.Type, string> = {
 	bash: "Run shell commands",
 	copy_file: "Copy files",
 	save_artifact: "Save artifacts",
+	send_channel_message: "Message channel conversations",
 	codemode: "Run code-mode tools",
 }
 const styles = stylex.create({
@@ -116,8 +117,10 @@ export const AgentWorkspaceTools = Html.component({
 	view: (h, selected) => {
 		const { toolset, issue } = h.props
 		const defaultAvailability = toolset?.default_config?.enabled === false ? "Disabled" : "Enabled"
-		const defaultApproval =
-			toolset?.default_config?.permission_policy?.type === "always_ask"
+		const defaultPolicy = toolset?.default_config?.permission_policy?.type
+		const defaultApproval = (name: typeof WorkspaceToolName.Type) =>
+			defaultPolicy === "always_ask" ||
+			(defaultPolicy === undefined && name === "send_channel_message")
 				? "Require approval"
 				: "Run automatically"
 
@@ -171,7 +174,7 @@ export const AgentWorkspaceTools = Html.component({
 							h.option
 								.attr("value", "inherit")
 								.children(
-									`${defaultLabel} (${name === null ? "Run automatically" : defaultApproval})`,
+									`${defaultLabel} (${name === null ? "Run automatically" : defaultApproval(name)})`,
 								),
 							h.option.attr("value", "always_allow").children("Run automatically"),
 							h.option.attr("value", "always_ask").children("Require approval"),
