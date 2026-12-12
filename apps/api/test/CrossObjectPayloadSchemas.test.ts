@@ -5,6 +5,10 @@ import type * as SchemaAST from "effect/SchemaAST"
 import { describe, expect, it } from "vitest"
 import { ApiCalls } from "../src/Api.ts"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
+import {
+	SessionStatusSyncOutboxPayload,
+	SessionUsageSettlementOutboxPayload,
+} from "../src/Session/SessionStore.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../src/Webhooks/FanoutPayloads.ts"
 
 /**
@@ -145,6 +149,13 @@ describe("Cross-object RPC payload schemas", () => {
 		for (const [name, schema] of Object.entries(WEBHOOK_FANOUT_PAYLOADS)) {
 			violations.push(...findCodeDerivedDefaults(schema.ast, `WEBHOOK_FANOUT_PAYLOADS.${name}`))
 		}
+		violations.push(
+			...findCodeDerivedDefaults(SessionStatusSyncOutboxPayload.ast, "SessionOutbox.status_sync"),
+			...findCodeDerivedDefaults(
+				SessionUsageSettlementOutboxPayload.ast,
+				"SessionOutbox.usage_settlement",
+			),
+		)
 
 		expect(violations).toEqual([])
 	})
