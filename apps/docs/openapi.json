@@ -141962,6 +141962,34 @@
 						"minLength": 1,
 						"maxLength": 255
 					},
+					"source": {
+						"type": "string",
+						"enum": ["curated", "indexed", "custom"],
+						"description": "Where the provider's address comes from: curated for a provider Checkfu defines, indexed for one taken from the provider index when the key was saved, custom for one the workspace described"
+					},
+					"base_url": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Address saved with an indexed or custom provider's key. The key is sent nowhere else. Null for a curated provider."
+					},
+					"format": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["openai-completions", "openai-responses", "anthropic-messages"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Inference format an indexed or custom provider is called with. Null for a curated provider."
+					},
 					"metadata": {
 						"type": "object",
 						"additionalProperties": {
@@ -141988,6 +142016,9 @@
 					"type",
 					"provider",
 					"display_name",
+					"source",
+					"base_url",
+					"format",
 					"metadata",
 					"created_at",
 					"updated_at"

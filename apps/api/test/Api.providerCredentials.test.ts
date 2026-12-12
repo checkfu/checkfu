@@ -93,6 +93,9 @@ describe("Provider credentials", () => {
 							type: "provider_credential",
 							provider: "openai",
 							display_name: "Research",
+							source: "curated",
+							base_url: null,
+							format: null,
 							metadata: { team: "letters" },
 						},
 					})

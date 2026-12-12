@@ -1,4 +1,8 @@
-import { catalogInferenceRoutes, WIRE_REQUEST_PATHS } from "@checkfu/pi/catalog-providers"
+import {
+	catalogInferenceRoutes,
+	deriveStoredProvider,
+	WIRE_REQUEST_PATHS,
+} from "@checkfu/pi/catalog-providers"
 import type { CatalogInferenceRoute } from "@checkfu/pi/catalog-providers"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
@@ -32,6 +36,7 @@ import type {
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
+import { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 
 interface ProviderDispatch {
 	readonly response: Response
@@ -60,8 +65,15 @@ const decodeSecretIdRow = Schema.decodeUnknownOption(
 )
 const decodeRow = (row: unknown) => Option.getOrNull(decodeMetadata(row))
 
-const metadataColumns =
-	"id, 'provider_credential' AS type, provider, display_name, metadata, created_at, updated_at"
+const decodeDefinition = Schema.decodeUnknownOption(
+	Schema.Struct({ definition: Schema.NullOr(Schema.fromJsonString(StoredProviderDefinition)) }),
+)
+const encodeDefinition = Schema.encodeSync(Schema.fromJsonString(StoredProviderDefinition))
+
+const metadataColumns = `id, 'provider_credential' AS type, provider, display_name,
+	COALESCE(json_extract(definition, '$.source'), 'curated') AS source,
+	json_extract(definition, '$.base_url') AS base_url, json_extract(definition, '$.format') AS format,
+	metadata, created_at, updated_at`
 
 export const PROVIDER_CREDENTIALS_TABLE = `
 	CREATE TABLE IF NOT EXISTS provider_credentials (
@@ -73,7 +85,8 @@ export const PROVIDER_CREDENTIALS_TABLE = `
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL,
 		request_fingerprint TEXT,
-		secret TEXT
+		secret TEXT,
+		definition TEXT
 	)
 `
 
@@ -122,6 +135,9 @@ export const makeProviderCredentials = (
 		}
 		if (!hasColumn("request_fingerprint")) {
 			sql.exec("ALTER TABLE provider_credentials ADD COLUMN request_fingerprint TEXT")
+		}
+		if (!hasColumn("definition")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN definition TEXT")
 		}
 		sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
 		sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
@@ -251,6 +267,7 @@ export const makeProviderCredentials = (
 			secret: CredentialSecret,
 			fingerprint: string | null,
 			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+			definition: StoredProviderDefinition | null = null,
 		): ProviderCredential | null =>
 			sql.transaction(() => {
 				const at = new Date(now()).toISOString()
@@ -258,8 +275,8 @@ export const makeProviderCredentials = (
 					Array.from(
 						sql.exec(
 							`INSERT INTO provider_credentials
-							 (id, workspace_id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret)
-							 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
+							 (id, workspace_id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret, definition)
+							 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
 							id,
 							workspaceId,
 							provider,
@@ -269,6 +286,7 @@ export const makeProviderCredentials = (
 							at,
 							fingerprint,
 							cipher.seal(Redacted.value(secret), aad(id)),
+							definition === null ? null : encodeDefinition(definition),
 						),
 					)[0],
 				)
@@ -374,7 +392,17 @@ export const makeProviderCredentials = (
 			provider: ProviderCredentialProvider,
 			request: Request,
 		): Promise<Response> => {
-			const route = catalogInferenceRoutes(provider).find(({ url }) => url === request.url)
+			// A key saved with an address goes to that address only, whatever the catalog says later.
+			const stored = Option.getOrUndefined(
+				decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
+			)
+			const routes =
+				stored === undefined
+					? []
+					: stored.definition === null
+						? catalogInferenceRoutes(provider)
+						: (deriveStoredProvider(provider, stored.definition)?.routes ?? [])
+			const route = routes.find(({ url }) => url === request.url)
 			return request.method === "POST" && route !== undefined
 				? forwardWithCredential(id, provider, request, route)
 				: Promise.resolve(

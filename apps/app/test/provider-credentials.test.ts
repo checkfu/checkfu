@@ -75,6 +75,9 @@ const useSavedCredential = async ({
 				body: {
 					...row,
 					type: "provider_credential",
+					source: "curated",
+					base_url: null,
+					format: null,
 					metadata: {},
 					created_at: date,
 					updated_at: date,
@@ -89,6 +92,9 @@ const useSavedCredential = async ({
 				data: Array.from(keys.values(), (row) => ({
 					...row,
 					type: "provider_credential",
+					source: "curated",
+					base_url: null,
+					format: null,
 					metadata: {},
 					created_at: date,
 					updated_at: date,

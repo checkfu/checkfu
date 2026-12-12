@@ -5,6 +5,7 @@ import {
 	ProviderCredential,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
+	ProviderWireFormat,
 	ResourceMetadata,
 	ResourceMetadataPatch,
 	WorkspaceId,
@@ -17,6 +18,16 @@ export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
 export const MODEL_PROVIDER_HEADER = "x-checkfu-model-provider"
 export const SYSTEM_ONE_URL = "https://api.typesafe.ai/v1/systemone"
 export const SYSTEM_ONE_ATTEMPT_TIMEOUT_MS = 10_000
+
+/** The one address a workspace's key for a provider outside the deployment's own may be sent to. */
+export const StoredProviderDefinition = Schema.Struct({
+	source: Schema.Literals(["indexed", "custom"]),
+	base_url: Schema.String,
+	format: ProviderWireFormat,
+	header: Schema.String,
+	value: Schema.String,
+})
+export type StoredProviderDefinition = typeof StoredProviderDefinition.Type
 
 export const ProviderCredentialCalls = {
 	listProviderCredentials: {
@@ -38,6 +49,7 @@ export const ProviderCredentialCalls = {
 			ResourceMetadata,
 			CredentialSecret.value,
 			Schema.NullOr(Schema.String),
+			Schema.NullOr(StoredProviderDefinition),
 			Schema.optionalKey(WorkspaceId),
 		]),
 		result: Schema.NullOr(ProviderCredential),
