@@ -1294,6 +1294,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 	})
 
+	// The run's recovery alarm strikes a run that is silent for a whole interval. A third of that
+	// interval lets two reports be lost before a working run is struck.
+	const RUN_KEEP_ALIVE_MS = 10_000
+	const keepRunAlive = (runId: string) =>
+		automations
+			.forRun(runId)
+			.keepRunAlive()
+			.pipe(
+				Effect.catchDefect(() => Effect.void),
+				Effect.delay(RUN_KEEP_ALIVE_MS),
+				Effect.forever,
+			)
+
 	const executeGraphRun = (params: {
 		readonly runId: string
 		readonly rootRunId: string
@@ -2522,6 +2535,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					)
 				}),
 			),
+			Effect.raceFirst(keepRunAlive(params.runId)),
 		)
 
 	const executeLightweightGraph = (
