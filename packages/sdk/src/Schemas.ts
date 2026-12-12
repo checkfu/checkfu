@@ -172,19 +172,6 @@ export const VaultId = Schema.String.check(Schema.isMinLength(1), SinglePathSegm
 )
 export type VaultId = typeof VaultId.Type
 
-export const EndUser = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(255),
-	Schema.isPattern(/^(?!\.\.?$)[^/\\\p{Cc}]+$/u, {
-		message:
-			"an end user is one path segment without slashes, backslashes or control characters, and is not . or ..",
-	}),
-).annotate({
-	description:
-		"Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters.",
-})
-export type EndUser = typeof EndUser.Type
-
 export const AgentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_AGENT_NAME_LENGTH),
@@ -1617,7 +1604,6 @@ export const SessionSnapshot = Schema.Struct({
 	vault_ids: Schema.Array(VaultId).annotate({
 		description: "Vaults whose credentials the session may use, in the order given at create",
 	}),
-	end_user: Schema.optionalKey(Schema.NullOr(EndUser)),
 	mcp_server_credentials: McpServerCredentials,
 	machine_credentials: MachineCredentials.annotate({
 		description:
@@ -2434,7 +2420,6 @@ export const VaultSnapshot = Schema.Struct({
 	id: VaultId,
 	type: Schema.Literal("vault"),
 	display_name: NonEmptyString,
-	end_user: Schema.optionalKey(Schema.NullOr(EndUser)),
 	metadata: ResourceMetadata,
 	custody: VaultCustody,
 	created_at: Schema.DateTimeUtc,

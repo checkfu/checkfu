@@ -46303,20 +46303,6 @@
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
 										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
 										"mcp_server_credentials": {
 											"type": "array",
 											"items": {
@@ -50734,20 +50720,6 @@
 														},
 														"description": "Vaults whose credentials the session may use, in the order given at create"
 													},
-													"end_user": {
-														"anyOf": [
-															{
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 255,
-																"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-																"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
 													"mcp_server_credentials": {
 														"type": "array",
 														"items": {
@@ -53416,20 +53388,6 @@
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
 										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
 										"mcp_server_credentials": {
 											"type": "array",
 											"items": {
@@ -56047,20 +56005,6 @@
 												"minLength": 1
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -60325,20 +60269,6 @@
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
 										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
 										"mcp_server_credentials": {
 											"type": "array",
 											"items": {
@@ -64302,20 +64232,6 @@
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
 										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
 										"mcp_server_credentials": {
 											"type": "array",
 											"items": {
@@ -67063,20 +66979,6 @@
 												"minLength": 1
 											},
 											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"end_user": {
-											"anyOf": [
-												{
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 255,
-													"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-													"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-												},
-												{
-													"type": "null"
-												}
-											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -136956,20 +136858,6 @@
 					"display_name": {
 						"type": "string",
 						"minLength": 1
-					},
-					"end_user": {
-						"anyOf": [
-							{
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 255,
-								"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-								"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-							},
-							{
-								"type": "null"
-							}
-						]
 					},
 					"metadata": {
 						"type": "object",

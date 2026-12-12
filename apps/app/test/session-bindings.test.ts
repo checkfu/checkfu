@@ -40,7 +40,6 @@ const agent: JsonAgent = {
 }
 
 const vault = (id: string, archived = false): JsonVault => ({
-	end_user: null,
 	id,
 	type: "vault",
 	metadata: {},
@@ -252,7 +251,6 @@ describe("session credential bindings", () => {
 
 	it("shows the credential a session was given for each server that has one", async () => {
 		const session: JsonSession = {
-			end_user: null,
 			id: "sesn_1",
 			type: "session",
 			status: "idle",
