@@ -1973,6 +1973,27 @@ const OAuthCredentialAuthInput = Schema.Struct({
 		"OAuth tokens for one MCP server URL. Checkfu refreshes the access token before it expires and after the server rejects it.",
 })
 
+const ApiOAuthCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("api_oauth"),
+	scope: Schema.Struct({
+		match: Schema.Literal("prefix"),
+		targets: CredentialTargetsInput,
+	}).annotate({ description: "HTTPS URL prefixes the access token is sent to" }),
+	send: Schema.optionalKey(
+		CredentialSendInput.annotate({
+			description:
+				"How the access token is attached to requests. Defaults to an Authorization: Bearer {token} header.",
+		}),
+	),
+	...OAuthTokensInput,
+	access_token: CredentialSecret.annotate({
+		description: "Access token filled into the send rule. Never returned.",
+	}),
+}).annotate({
+	description:
+		"OAuth tokens for an HTTP API. Checkfu sends the access token to requests under the scope's prefixes, refreshes it before it expires and after the API rejects it.",
+})
+
 const OAuthTokens = Schema.Struct(OAuthTokensInput)
 /** Decoded input type for OAuth access tokens, expiration, and optional refresh settings. */
 export type OAuthTokens = typeof OAuthTokens.Type
@@ -2027,6 +2048,7 @@ export const CreateCredentialBody = Schema.Struct({
 		ScopedCredentialAuthInput,
 		OAuthCredentialAuthInput,
 		EnvironmentVariableCredentialAuthInput,
+		ApiOAuthCredentialAuthInput,
 	]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
@@ -2120,9 +2142,14 @@ export const UpdateCredentialBody = Schema.Struct({
 		}),
 	),
 	auth: Schema.optionalKey(
-		Schema.Struct({ type: Schema.Literal("mcp_oauth"), ...OAuthTokenReplacementInput }).annotate({
+		Schema.Struct({
+			type: Schema.Literals(["mcp_oauth", "api_oauth"]).annotate({
+				description: "The credential's type, which cannot change",
+			}),
+			...OAuthTokenReplacementInput,
+		}).annotate({
 			description:
-				"Replacement OAuth tokens for an mcp_oauth credential. They replace all earlier tokens; the MCP server URL and refresh settings stay fixed.",
+				"Replacement OAuth tokens for an mcp_oauth or api_oauth credential. They replace all earlier tokens; the targets, send rule and refresh settings stay fixed.",
 			"x-forge-sensitive": true,
 		}),
 	),
@@ -2168,6 +2195,20 @@ export const OAuthCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "OAuthVaultCredential" })
 
+/** Response schema for an OAuth vault credential sent to HTTP API address prefixes. */
+export const ApiOAuthCredentialResource = Schema.Struct({
+	...CredentialSnapshot.fields,
+	auth: Schema.Struct({
+		type: Schema.Literal("api_oauth"),
+		scope: Schema.Struct({ match: Schema.Literal("prefix"), targets: Schema.Array(Schema.String) }),
+		send: CredentialSend,
+		expires_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "When the current access token expires, or null when unknown",
+		}),
+		refresh: OAuthCredentialResource.fields.auth.fields.refresh,
+	}),
+}).annotate({ identifier: "ApiOAuthVaultCredential" })
+
 /** Response schema for an environment-variable vault credential injected outside the sandbox. */
 export const EnvironmentVariableCredentialResource = Schema.Struct({
 	...CredentialSnapshot.fields,
@@ -2182,6 +2223,7 @@ export const EnvironmentVariableCredentialResource = Schema.Struct({
 /** Union response schema covering all vault credential resource variants. */
 export const CredentialResponse = Schema.Union([
 	OAuthCredentialResource,
+	ApiOAuthCredentialResource,
 	EnvironmentVariableCredentialResource,
 	CredentialResource,
 ])

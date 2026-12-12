@@ -106,20 +106,29 @@ const withTokens =
 		scope: tokens.scope,
 	})
 
-const bindsTo = (
-	held: { readonly auth: Parameters<typeof credentialBinding>[0] },
+export const grantServes = (
+	auth: Parameters<typeof credentialBinding>[0],
 	profile: OAuthProfile,
+	url?: string,
 ): boolean => {
-	const binding = credentialBinding(held.auth)
+	const binding = credentialBinding(auth)
+	if (binding.match === "prefix") {
+		return binding.targets.includes(profile.server_url)
+	}
 	return (
-		binding.match === "exact" &&
 		binding.targets.length === 1 &&
 		binding.send.type === "header" &&
 		binding.send.name.toLowerCase() === BEARER_SEND.name.toLowerCase() &&
 		binding.send.value.toLowerCase() === BEARER_SEND.value.toLowerCase() &&
-		matchesBinding(binding, profile.server_url)
+		matchesBinding(binding, profile.server_url) &&
+		(url === undefined || new URL(url).href === profile.server_url)
 	)
 }
+
+const bindsTo = (
+	held: { readonly auth: Parameters<typeof credentialBinding>[0] },
+	profile: OAuthProfile,
+): boolean => grantServes(held.auth, profile)
 
 export const liveGrant = (read: ReadGrant | { readonly type: "unavailable" }): boolean =>
 	read.type === "held" &&

@@ -53,7 +53,7 @@ const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
 const isApiManagedOAuth = (auth: string) => {
 	const kind = Option.getOrNull(decodeStoredCredentialAuth(auth))
-	return kind?.type === "mcp_oauth" && kind.refresh !== undefined
+	return (kind?.type === "mcp_oauth" || kind?.type === "api_oauth") && kind.refresh !== undefined
 }
 
 const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>, url: string): McpPreview => {

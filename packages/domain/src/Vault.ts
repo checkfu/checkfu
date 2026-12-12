@@ -28,6 +28,7 @@ export {
 	encodeCredentialAuth,
 } from "./Vault/VaultTypes.ts"
 export type {
+	ApiOAuthCredentialAuth,
 	EnvironmentVariableCredentialAuth,
 	OAuthCredentialAuth,
 	OAuthRefreshSettings,

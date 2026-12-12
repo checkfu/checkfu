@@ -388,6 +388,132 @@ describe("Vaults", () => {
 		)
 	})
 
+	it("stores OAuth tokens for HTTP API prefixes with their send rule, and replaces them only as api_oauth", async () => {
+		const { run, vaults, transcript, logs } = world()
+		const ACCESS = "api_access_SECRET_do_not_leak_3c71"
+		const REFRESH = "api_refresh_SECRET_do_not_leak_9a04"
+		const CLIENT_SECRET = "api_client_SECRET_do_not_leak_e5d2"
+		const NEXT_ACCESS = "api_access_ROTATED_do_not_leak_47b9"
+		const NEXT_REFRESH = "api_refresh_ROTATED_do_not_leak_1f8c"
+		const refresh = {
+			refresh_token: REFRESH,
+			token_endpoint: "https://oauth.api.example/token",
+			client_id: "api-client",
+			client_secret: CLIENT_SECRET,
+			token_endpoint_auth: "client_secret_post",
+		}
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const path = `/v1/vaults/${vault.id}/credentials`
+				const scope = { match: "prefix", targets: ["https://api.example/v1"] }
+				const created = yield* call("POST", path, {
+					auth: {
+						type: "api_oauth",
+						scope,
+						access_token: ACCESS,
+						expires_at: "2030-01-01T00:00:00.000Z",
+						refresh,
+					},
+				})
+				const auth = {
+					type: "api_oauth",
+					scope,
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					expires_at: "2030-01-01T00:00:00.000Z",
+					refresh: {
+						token_endpoint: refresh.token_endpoint,
+						client_id: refresh.client_id,
+						token_endpoint_auth: "client_secret_post",
+						scope: null,
+						resource: null,
+					},
+				}
+				expect(created).toMatchObject({ status: 201, body: { auth, custody: "held" } })
+				const id = (created.body as CredentialBody).id
+				expect(yield* call("GET", `${path}/${id}`)).toMatchObject({ status: 200, body: { auth } })
+				expect(vaults.grantOf(id)).toMatchObject({
+					type: "held",
+					grant: {
+						lifecycle: { phase: "ready" },
+						access_token: ACCESS,
+						refresh_token: REFRESH,
+						profile: { server_url: "https://api.example/v1", supplied: true },
+					},
+				})
+
+				const queried = yield* call("POST", path, {
+					auth: {
+						type: "api_oauth",
+						scope: { match: "prefix", targets: ["https://query.example/"] },
+						send: { type: "query", name: "access_token" },
+						access_token: ACCESS,
+					},
+				})
+				expect(queried).toMatchObject({
+					status: 201,
+					body: {
+						auth: {
+							type: "api_oauth",
+							send: { type: "query", name: "access_token" },
+							expires_at: null,
+							refresh: null,
+						},
+					},
+				})
+				for (const refused of [
+					{ type: "api_oauth", scope: { match: "exact", targets: ["https://api.example/mcp"] } },
+					{ type: "api_oauth", scope: { match: "prefix", targets: ["http://api.example/"] } },
+				]) {
+					expect(
+						(yield* call("POST", path, { auth: { ...refused, access_token: ACCESS } })).status,
+					).toBe(400)
+				}
+
+				for (const wrong of [
+					{ token: NEXT_ACCESS },
+					{
+						auth: {
+							type: "mcp_oauth",
+							access_token: NEXT_ACCESS,
+							refresh_token: NEXT_REFRESH,
+							client_secret: CLIENT_SECRET,
+						},
+					},
+					{ auth: { type: "api_oauth", access_token: NEXT_ACCESS } },
+				]) {
+					expect((yield* call("POST", `${path}/${id}`, wrong)).status).toBe(400)
+				}
+				const rotated = yield* call("POST", `${path}/${id}`, {
+					auth: {
+						type: "api_oauth",
+						access_token: NEXT_ACCESS,
+						refresh_token: NEXT_REFRESH,
+						client_secret: CLIENT_SECRET,
+					},
+				})
+				expect(rotated).toMatchObject({
+					status: 200,
+					body: { id, auth: { ...auth, expires_at: null } },
+				})
+				expect(vaults.grantOf(id)).toMatchObject({
+					type: "held",
+					grant: { access_token: NEXT_ACCESS, refresh_token: NEXT_REFRESH },
+				})
+				const staticCredential = (yield* createCredential(call, vault.id)).body as CredentialBody
+				expect(
+					(yield* call("POST", `${path}/${staticCredential.id}`, {
+						auth: { type: "api_oauth", access_token: NEXT_ACCESS },
+					})).status,
+				).toBe(400)
+				const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
+				for (const secret of [ACCESS, REFRESH, CLIENT_SECRET, NEXT_ACCESS, NEXT_REFRESH]) {
+					expect(written).not.toContain(secret)
+				}
+			}),
+		)
+	})
+
 	it("lists vaults in creation order, a page at a time, leaving out archived and deleted ones unless asked", async () => {
 		const { run } = world()
 		await run(({ call }) =>
