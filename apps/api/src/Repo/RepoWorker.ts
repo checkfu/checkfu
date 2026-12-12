@@ -9,6 +9,7 @@ import { RepoWorker } from "./RepoWorkerDef.ts"
 
 export { RepoWorker }
 
+/** Worker deployment properties for the lean `RepoWorker` hosting `RepoLineageDO`. */
 export const REPO_WORKER_PROPS = {
 	main: import.meta.url,
 	workersDev: false,
@@ -19,6 +20,7 @@ export const REPO_WORKER_PROPS = {
 	observability: { enabled: true, issues: { enabled: true } },
 } satisfies Cloudflare.WorkerProps
 
+/** Runtime implementation for `RepoWorker`, binding `RepoLineageDO` and R2 storage. */
 export const repoWorkerImplementation = Effect.gen(function* () {
 	yield* RepoLineageDO
 	return {
@@ -33,4 +35,5 @@ export const repoWorkerImplementation = Effect.gen(function* () {
 	),
 )
 
+/** Default Worker entrypoint for `RepoWorker`. */
 export default RepoWorker.make(REPO_WORKER_PROPS, repoWorkerImplementation)

@@ -1,30 +1,38 @@
 import type { DoSql } from "./SqlStorage.ts"
 
+/** Lease duration (ms) applied when claiming due outbox rows before delivery. */
 export const OUTBOX_CLAIM_WINDOW_MS = 60_000
+/** Initial retry backoff delay (ms) after the first failed outbox delivery attempt. */
 export const OUTBOX_MIN_BACKOFF_MS = 1000
+/** Maximum exponential backoff delay (ms) between outbox delivery retries (1 hour). */
 export const OUTBOX_MAX_BACKOFF_MS = 3_600_000
+/** Attempt threshold at which an outbox row is reported via `onStuck` while continuing retries. */
 export const OUTBOX_STUCK_ATTEMPTS = 12
 
 const DEFAULT_OUTBOX_CONCURRENCY = 6
 const MAX_OUTBOX_ERROR_LENGTH = 512
 
+/** Computes bounded exponential backoff in milliseconds for a 1-based retry attempt count. */
 export const outboxBackoffMs = (attempts: number): number =>
 	Math.min(
 		OUTBOX_MAX_BACKOFF_MS,
 		OUTBOX_MIN_BACKOFF_MS * 2 ** Math.min(16, Math.max(0, attempts - 1)),
 	)
 
+/** Minimum metadata required for a row drained by `drainSqlOutbox`. */
 export interface SqlOutboxItem {
 	readonly queuedAt: number
 	readonly attempts: number
 }
 
+/** Failure metadata passed to `recordFailure` when an outbox item delivery throws. */
 export interface SqlOutboxFailureUpdate {
 	readonly attempts: number
 	readonly nextAttemptAt: number
 	readonly lastError: string
 }
 
+/** Callbacks and bounds configuring a single SQLite outbox drain pass. */
 export interface SqlOutboxDrainOptions<TItem extends SqlOutboxItem> {
 	readonly sql: DoSql
 	readonly nowMs: number
@@ -41,6 +49,7 @@ export interface SqlOutboxDrainOptions<TItem extends SqlOutboxItem> {
 	readonly onStuck?: (item: TItem, error: unknown, attempts: number) => void
 }
 
+/** Summary counts and lag metrics returned by a single `drainSqlOutbox` execution. */
 export interface SqlOutboxDrainResult {
 	readonly attempted: number
 	readonly flushed: number
@@ -50,6 +59,7 @@ export interface SqlOutboxDrainResult {
 	readonly maxLagMs: number
 }
 
+/** Claims due outbox rows in one SQLite transaction, delivers them with bounded concurrency, and reschedules failures. */
 export const drainSqlOutbox = async <TItem extends SqlOutboxItem>(
 	options: SqlOutboxDrainOptions<TItem>,
 ): Promise<SqlOutboxDrainResult> => {

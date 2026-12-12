@@ -9,12 +9,15 @@ import type { RepoLineageShape } from "./RepoLineage.do.ts"
 import type { RepoStore } from "./RepoStore.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
 
+/** RPC stub shape exposed by a `RepoLineageDO` instance. */
 export type RepoStub = RepoLineageShape
 
+/** Service interface resolving per-lineage `RepoLineageDO` RPC stubs. */
 export interface RepoClientService {
 	readonly forLineage: (lineageId: string) => RepoStub
 }
 
+/** Effect service tag for calling `RepoLineageDO` instances by lineage ID. */
 export class RepoClient extends Context.Service<RepoClient, RepoClientService>()(
 	"@checkfu/api/RepoClient",
 ) {}
@@ -67,10 +70,12 @@ const makeRepoClientLayer = <E, R>(
 		}),
 	)
 
+/** Production `RepoClient` layer routing calls to `RepoLineageDO` on `RepoWorker`. */
 export const RepoClientLive = makeRepoClientLayer(
 	RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker)),
 )
 
+/** Local `RepoClient` layer binding directly to an in-worker `RepoLineageDO` namespace. */
 export const RepoClientLocalLive = makeRepoClientLayer(RepoLineageDO)
 
 /**
