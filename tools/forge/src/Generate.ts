@@ -118,6 +118,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			relativePath: `${generatedDirectories.mcp}/${file.path}`,
 			content: file.content,
 		})),
+		{
+			relativePath: `${generatedDirectories.docs}/catalog-coverage.mdx`,
+			content: catalogCoverage(),
+		},
 		...generateDocsTables(forge, openApiJson).map((file) => ({
 			relativePath: `${generatedDirectories.docs}/${file.path}`,
 			content: file.content,
@@ -210,21 +214,14 @@ export const generateAllArtifacts = (): ReadonlyArray<EmittedArtifact> =>
 
 const packageCoverageBlock =
 	/^<!-- catalog-coverage:start -->\n([\s\S]*?)^<!-- catalog-coverage:end -->$/mu
-const guideCoverageBlock =
-	/^\{\/\* catalog-coverage:start \*\/\}\n[\s\S]*?^\{\/\* catalog-coverage:end \*\/\}$/mu
-const coverageGuide = "apps/docs/guides/incoming-integrations.mdx"
 
-const integrationCoverage = (repoRoot: string): EmittedArtifact => {
+const catalogCoverage = (): string => {
 	const installed = new URL("../README.md", import.meta.resolve("@checkfu/integrations/catalog"))
 	const coverage = packageCoverageBlock.exec(readFileSync(installed, "utf8"))?.[1]
-	const guide = readFileSync(join(repoRoot, coverageGuide), "utf8")
-	if (coverage === undefined || !guideCoverageBlock.test(guide)) {
-		throw new Error(
-			"Expected a catalog coverage block in the Integrations README and incoming integrations guide.",
-		)
+	if (coverage === undefined) {
+		throw new Error("Expected a catalog coverage block in the Integrations README.")
 	}
-	const block = `{/* catalog-coverage:start */}\n\n${coverage.trimEnd()}\n\n{/* catalog-coverage:end */}`
-	return { relativePath: coverageGuide, content: guide.replace(guideCoverageBlock, () => block) }
+	return `${coverage.trim()}\n`
 }
 
 export interface GenerateResult {
@@ -239,8 +236,8 @@ export const runGenerate = (options?: {
 	const repoRoot = options?.repoRoot ?? REPO_ROOT
 	const check = options?.check ?? false
 	const artifacts = generateAllArtifacts()
-	checkOutputPaths(repoRoot, [...artifacts, { relativePath: coverageGuide, content: "" }])
-	const formatted = formatArtifacts([...artifacts, integrationCoverage(repoRoot)], repoRoot)
+	checkOutputPaths(repoRoot, artifacts)
+	const formatted = formatArtifacts(artifacts, repoRoot)
 	const stale = staleArtifacts(repoRoot, formatted)
 
 	if (!check) {
