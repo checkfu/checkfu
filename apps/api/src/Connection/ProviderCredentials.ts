@@ -1,4 +1,5 @@
 import {
+	CATALOG_PROVIDERS,
 	catalogInferenceRoutes,
 	deriveStoredProvider,
 	WIRE_REQUEST_PATHS,
@@ -107,6 +108,22 @@ export type ProviderCredentialUpdate =
 	| { readonly status: "missing" }
 	| { readonly status: "metadata_limit" }
 
+/** How long a key check waits for the provider before saving the key unchecked. */
+const KEY_CHECK_TIMEOUT_MS = 5000
+
+const keyHeldFor = (token: string, url: string, route: CatalogInferenceRoute): HeldSecret => ({
+	token,
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: [url] },
+		send: {
+			type: "header",
+			name: route.header,
+			value: route.value.replace("{key}", TOKEN_PLACEHOLDER),
+		},
+	},
+})
+
 const pageCursor = (credential: ProviderCredential) =>
 	`${Date.parse(credential.created_at)}:${credential.id}`
 
@@ -180,18 +197,7 @@ export const makeProviderCredentials = (
 		if (!opened.ok) {
 			return { response: new Response(CREDENTIAL_LOCKED_MESSAGE, { status: 503 }) }
 		}
-		const held: HeldSecret = {
-			token: opened.value,
-			auth: {
-				type: "static_secret",
-				scope: { match: "exact", targets: [request.url] },
-				send: {
-					type: "header",
-					name: route.header,
-					value: route.value.replace("{key}", TOKEN_PLACEHOLDER),
-				},
-			},
-		}
+		const held = keyHeldFor(opened.value, request.url, route)
 		const headers = new Headers({ [CREDENTIAL_HEADER]: id })
 		for (const name of inferenceHeaders) {
 			const value = request.headers.get(name)
@@ -217,8 +223,55 @@ export const makeProviderCredentials = (
 	const forwardWithCredential = async (...args: Parameters<typeof dispatchWithCredential>) =>
 		(await dispatchWithCredential(...args)).response
 
+	// Only a 401 is a definite answer: a key limited to inference may get 403 for the list.
+	// Any other status, a timeout or a provider without a model list leaves the key to the first turn.
+	const refusesKey = async (
+		provider: string,
+		definition: StoredProviderDefinition | null,
+		secret: string,
+	): Promise<boolean> => {
+		const route =
+			definition === null
+				? CATALOG_PROVIDERS.get(provider)?.modelList
+				: deriveStoredProvider(provider, definition)?.modelList
+		if (route === undefined) {
+			return false
+		}
+		const held = keyHeldFor(secret, route.url, route)
+		const call = makeCredentialedFetch({ read: () => held, ended: () => false }, network)
+		const request = new Request(route.url, {
+			headers: { [CREDENTIAL_HEADER]: "key-check", accept: "application/json" },
+			signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
+		})
+		const result = await call(request, "binary").catch(() => null)
+		if (result === null || "refused" in result) {
+			return false
+		}
+		void result.response.body?.cancel().catch(() => undefined)
+		return result.response.status === 401
+	}
+
+	const storedDefinition = (id: ProviderCredentialId) =>
+		Option.getOrUndefined(
+			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
+		)?.definition
+
 	return {
 		get,
+		/** Whether the provider refuses a key before it is saved for a new credential. */
+		refusesNewKey: refusesKey,
+		/** Whether the provider refuses a key that would replace a saved credential's key. */
+		refusesReplacementKey: async (
+			id: ProviderCredentialId,
+			secret: string,
+			workspaceId?: WorkspaceId,
+		): Promise<boolean> => {
+			const current = get(id, workspaceId)
+			const definition = storedDefinition(id)
+			return current !== null && definition !== undefined
+				? refusesKey(current.provider, definition, secret)
+				: false
+		},
 		list: (
 			cursor: string | null,
 			limit: number,

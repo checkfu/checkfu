@@ -342,23 +342,31 @@ const makeConnection = connectionInit.pipe(
 				definition: StoredProviderDefinition | null,
 				workspaceId?: WorkspaceId,
 			) =>
-				Effect.sync(() =>
-					providers().create(
-						id,
-						provider,
-						name,
-						metadata,
-						Redacted.make(secret),
-						fingerprint,
-						workspaceId,
-						definition,
-					),
+				Effect.promise(async () =>
+					(await providers().refusesNewKey(provider, definition, secret))
+						? ("key_refused" as const)
+						: providers().create(
+								id,
+								provider,
+								name,
+								metadata,
+								Redacted.make(secret),
+								fingerprint,
+								workspaceId,
+								definition,
+							),
 				),
 			updateProviderCredential: (
 				id: ProviderCredentialId,
 				change: ProviderCredentialChange,
 				workspaceId?: WorkspaceId,
-			) => Effect.sync(() => providers().update(id, change, workspaceId)),
+			) =>
+				Effect.promise(async () =>
+					change.secret !== undefined &&
+					(await providers().refusesReplacementKey(id, change.secret, workspaceId))
+						? ({ status: "key_refused" } as const)
+						: providers().update(id, change, workspaceId),
+				),
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
