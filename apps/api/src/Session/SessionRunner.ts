@@ -214,7 +214,13 @@ export interface SessionRunnerService {
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
 		}>
-	}) => Effect.Effect<{ readonly started: boolean; readonly turn: number }>
+		/** Refuses to start the turn when the workspace already runs its limit of sessions. */
+		readonly enforce_running_limit?: boolean
+	}) => Effect.Effect<{
+		readonly started: boolean
+		readonly turn: number
+		readonly concurrency_limited?: { readonly limit: number }
+	}>
 	readonly sendUserMessage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
@@ -223,6 +229,8 @@ export interface SessionRunnerService {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly event_id?: string
+		/** Refuses to start a turn when the workspace already runs its limit of sessions. */
+		readonly enforce_running_limit?: boolean
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -233,6 +241,7 @@ export interface SessionRunnerService {
 		| { readonly status: "not_found" }
 		| { readonly status: "terminated" }
 		| { readonly status: "workspace_paused" }
+		| { readonly status: "concurrency_limited"; readonly limit: number }
 		| { readonly status: "queue_full"; readonly awaiting_action?: true }
 	>
 	readonly sendSystemMessage: (input: {
@@ -550,21 +559,31 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentVersion: number,
 		environmentId: string,
 		includeWebhooks: boolean,
+		claimSessionId: string | null,
 	): Effect.Effect<
 		| { readonly paused: true }
+		| { readonly paused: false; readonly limited: number }
 		| {
 				readonly paused: false
+				readonly limited: null
 				readonly preloadedReads: PreloadedTurnReadsValue
 				readonly preloadedWebhooks: PreloadedWebhookFirstPageValue | undefined
+				readonly runningClaimSeq: number | null
 		  }
 	> =>
 		Effect.gen(function* () {
 			const isDefaultWorkspace = workspaceId === DEFAULT_WORKSPACE_ID
-			if (!isDefaultWorkspace && (yield* tenants.workspacePaused(workspaceId))) {
-				return { paused: true as const }
+			let limit: number | null = null
+			if (!isDefaultWorkspace) {
+				const admission = yield* tenants.workspaceAdmission(workspaceId)
+				if (admission.paused) {
+					return { paused: true as const }
+				}
+				limit = admission.max_running_sessions
 			}
 			const webhookLimit =
 				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
+			const nowMs = yield* Clock.currentTimeMillis
 			const ctx = yield* tenants.forTenant(workspaceId).readTurnContext({
 				workspace_id: workspaceId,
 				agent_id: agentId,
@@ -572,12 +591,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 				environment_id: environmentId,
 				include_workspace_paused: isDefaultWorkspace,
 				webhook_limit: webhookLimit,
+				...(claimSessionId === null
+					? {}
+					: { claim_running: { session_id: claimSessionId, seq: nowMs, limit } }),
 			})
 			if (ctx.workspace_paused) {
 				return { paused: true as const }
 			}
+			if (ctx.concurrency_limited !== null) {
+				return { paused: false as const, limited: ctx.concurrency_limited }
+			}
 			return {
 				paused: false as const,
+				limited: null,
 				preloadedReads: {
 					workspaceId,
 					agentId,
@@ -587,8 +613,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 					environmentRecord: ctx.environment,
 				},
 				preloadedWebhooks: toPreloadedWebhookPage(workspaceId, ctx.webhooks),
+				runningClaimSeq: ctx.running_claim_seq,
 			}
 		})
+
+	const releaseRunningClaim = (workspaceId: string, sessionId: string, seq: number | null) =>
+		seq === null
+			? Effect.void
+			: tenants
+					.forTenant(workspaceId)
+					.releaseRunningClaim({ session_id: sessionId, seq })
+					.pipe(Effect.ignore)
 
 	const syncTenantIndex = (
 		workspaceId: string,
@@ -1867,8 +1902,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.meta.agentVersion,
 						snapshot.meta.environmentId,
 						true,
+						null,
 					)
-					if (turnCtx.paused) {
+					if (turnCtx.paused || turnCtx.limited !== null) {
 						return null
 					}
 					const drained = yield* stub.drainPendingInputs({ runId: yield* nextUuid() })
@@ -2054,15 +2090,24 @@ export const makeSessionRunner = Effect.gen(function* () {
 						meta.agentVersion,
 						meta.environmentId,
 						true,
+						input.enforce_running_limit === true ? input.session_id : null,
 					)
 					if (turnCtx.paused) {
 						return null
+					}
+					if (turnCtx.limited !== null) {
+						return { limited: turnCtx.limited }
 					}
 					const transition = yield* stub.applyAction({
 						type: "start_turn",
 						runId: yield* nextUuid(),
 					})
 					if (!transition.turnStarted) {
+						yield* releaseRunningClaim(
+							input.workspace_id,
+							input.session_id,
+							turnCtx.runningClaimSeq,
+						)
 						return { alreadyStarted: true as const, turn: transition.state.turn }
 					}
 					const turn = transition.state.turn
@@ -2117,6 +2162,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			)
 			if (started === null) {
 				return { started: false, turn: 0 }
+			}
+			if ("limited" in started) {
+				return { started: false, turn: 0, concurrency_limited: { limit: started.limited } }
 			}
 			if (started.alreadyStarted) {
 				return { started: false, turn: started.turn }
@@ -2189,6 +2237,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						!snapshot.details.paused
 					let preloadedReads: PreloadedTurnReadsValue | undefined
 					let preloadedWebhooks: PreloadedWebhookFirstPageValue | undefined
+					let runningClaimSeq: number | null = null
 					if (willStartTurn) {
 						const turnCtx = yield* readTurnStartContext(
 							input.workspace_id,
@@ -2196,12 +2245,20 @@ export const makeSessionRunner = Effect.gen(function* () {
 							snapshot.meta.agentVersion,
 							snapshot.meta.environmentId,
 							true,
+							input.enforce_running_limit === true ? input.session_id : null,
 						)
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
 						}
+						if (turnCtx.limited !== null) {
+							return {
+								result: { status: "concurrency_limited" as const, limit: turnCtx.limited },
+								fork: null,
+							}
+						}
 						preloadedReads = turnCtx.preloadedReads
 						preloadedWebhooks = turnCtx.preloadedWebhooks
+						runningClaimSeq = turnCtx.runningClaimSeq
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
 						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
@@ -2214,6 +2271,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						maxPending: MAX_PENDING_USER_MESSAGES,
 						eventPayload,
 					})
+					if (submitted.status !== "started") {
+						yield* releaseRunningClaim(input.workspace_id, input.session_id, runningClaimSeq)
+					}
 					if (submitted.status === "not_found") {
 						return { result: { status: "not_found" as const }, fork: null }
 					}

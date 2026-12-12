@@ -31,3 +31,10 @@ export const DEFAULT_MODEL_USAGE_PAGE_SIZE = 10
 export const MAX_EVENTS_BODY_BYTES = 784 * 1024
 
 export const MAX_WORK_BODY_BYTES = 16 * 1024 * 1024
+/** Request-rate ceilings, in requests per minute, a workspace can select. */
+export const WORKSPACE_REQUESTS_PER_MINUTE = [3000, 15_000, 60_000] as const
+/** One of the request-rate ceilings a workspace can select. */
+export type WorkspaceRequestsPerMinute = (typeof WORKSPACE_REQUESTS_PER_MINUTE)[number]
+export const DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE: WorkspaceRequestsPerMinute = 3000
+export const MAX_WORKSPACE_RUNNING_SESSIONS = 10_000
+export const DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS = 100

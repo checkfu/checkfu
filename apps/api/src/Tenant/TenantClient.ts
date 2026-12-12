@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
@@ -80,6 +81,17 @@ export interface TenantClientService {
 	 * asks this first. A failed read fails the caller, so nothing starts on an unknown answer.
 	 */
 	readonly workspacePaused: (workspaceId: string) => Effect.Effect<boolean>
+	/**
+	 * What a turn start needs from the workspace in one read: whether new work is paused and how
+	 * many sessions may run at once. A failed read fails the caller, like `workspacePaused`.
+	 */
+	readonly workspaceAdmission: (workspaceId: string) => Effect.Effect<TenantWorkspaceAdmission>
+}
+
+/** A workspace's admission state as read on the turn path. */
+export interface TenantWorkspaceAdmission {
+	readonly paused: boolean
+	readonly max_running_sessions: number
 }
 
 /** Effect service tag for accessing `TenantDO` stubs and directory lookups. */
@@ -125,6 +137,12 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 		directory,
 		workspacePaused: (workspaceId) =>
 			Effect.map(directory.getWorkspace(workspaceId), (workspace) => workspace?.paused === true),
+		workspaceAdmission: (workspaceId) =>
+			Effect.map(directory.getWorkspace(workspaceId), (workspace) => ({
+				paused: workspace?.paused === true,
+				max_running_sessions:
+					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+			})),
 		getWebhookById: (webhookId) =>
 			Effect.flatMap(resolveWebhookWorkspace(webhookId), (workspaceId) =>
 				forTenant(workspaceId).getWebhookEndpoint(webhookId),
@@ -290,6 +308,8 @@ const makeTenantClientLayer = <E, R>(
 					settleWorkspaceBudgets: (input) =>
 						call("settleWorkspaceBudgets", (s) => s.settleWorkspaceBudgets(input)),
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
+					releaseRunningClaim: (input) =>
+						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
 					getErasureJob: (id) => call("getErasureJob", (s) => s.getErasureJob(id)),
 					openErasureJob: (input) => call("openErasureJob", (s) => s.openErasureJob(input)),
 					advanceErasureJobStage: (input) =>
@@ -662,6 +682,7 @@ export const makeTenantClientFromStores = (
 						now_ms: input.now_ms ?? nowMs,
 					}),
 				),
+			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
 			getErasureJob: (id) => Effect.sync(() => s().getErasureJob(id)),
 			openErasureJob: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>

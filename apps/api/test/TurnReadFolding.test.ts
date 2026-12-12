@@ -104,6 +104,11 @@ const makeCountingTenants = (base: TenantClientService) => {
 		forTenant: (id) => wrap(id, base.forTenant(id)),
 		directory: dir(),
 		workspacePaused: (id) => Effect.map(dir().getWorkspace(id), (ws) => ws?.paused === true),
+		workspaceAdmission: (id) =>
+			Effect.map(dir().getWorkspace(id), (ws) => ({
+				paused: ws?.paused === true,
+				max_running_sessions: ws?.max_running_sessions ?? 100,
+			})),
 		resolveSessionWorkspace: (id) =>
 			Effect.map(dir().lookupSessionDirectory(id), (r) => r?.workspace_id ?? DEFAULT_WORKSPACE_ID),
 		resolveAgentWorkspace: (id) => orDef(dir().lookupAgentWorkspace(id)),

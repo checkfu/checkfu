@@ -257,7 +257,9 @@ import {
 	WorkspaceDescription,
 	WorkspaceId,
 	WorkspaceName,
+	WorkspaceMaxRunningSessions,
 	WorkspaceNewWork,
+	WorkspaceRequestsPerMinute,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
@@ -577,7 +579,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
 	"@checkfu/api/WorkspaceScope",
 	{
-		error: [ERRORS[400], ERRORS[403], ERRORS[404], ERRORS[409]],
+		error: [ERRORS[400], ERRORS[403], ERRORS[404], ERRORS[409], ERRORS[429]],
 	},
 ) {}
 
@@ -7922,6 +7924,15 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		}).annotate({
 			description:
 				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared.",
+		}),
+	),
+	limits: Schema.optionalKey(
+		Schema.Struct({
+			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
+			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+		}).annotate({
+			description:
+				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",
 		}),
 	),
 })

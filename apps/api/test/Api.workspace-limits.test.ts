@@ -1,0 +1,219 @@
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import { expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import { SessionId } from "@checkfu/domain/Session"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { WorkspaceRateLimiter } from "../src/Http/WorkspaceRateLimit.ts"
+import type { WorkspaceRateLimiterService } from "../src/Http/WorkspaceRateLimit.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const idOf = (body: unknown) =>
+	Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(body).id
+const secretOf = (body: unknown) =>
+	Schema.decodeUnknownSync(Schema.Struct({ secret: Schema.String }))(body).secret
+const limitsOf = (body: unknown) =>
+	Schema.decodeUnknownSync(
+		Schema.Struct({
+			limits: Schema.Struct({
+				requests_per_minute: Schema.Finite,
+				max_running_sessions: Schema.Finite,
+			}),
+		}),
+	)(body).limits
+const message = (text: string) => ({ type: "user.message", content: [{ type: "text", text }] })
+const LIMITED = { status: 429, body: { error: { code: "workspace_concurrency_limited" } } }
+
+type Call = (
+	method: string,
+	path: string,
+	payload?: unknown,
+	headers?: Readonly<Record<string, string>>,
+) => Effect.Effect<Reply>
+
+type Reply = { readonly status: number; readonly body: unknown; readonly retryAfter: string | null }
+
+const inWorld = async (
+	handler: Parameters<typeof makePiDurableTestLayer>[0],
+	body: (call: Call) => Effect.Effect<void, never, SessionClient>,
+	limiter: WorkspaceRateLimiterService = WorkspaceRateLimiter.defaultValue(),
+): Promise<void> => {
+	const base = makePiDurableTestLayer(handler)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(WorkspaceRateLimiter, limiter),
+				)
+				yield* body((method, path, payload, headers = AUTH_HEADERS) =>
+					Effect.gen(function* () {
+						const res = yield* sendRequest(apiFetch, {
+							method,
+							path,
+							...(payload === undefined ? {} : { body: payload }),
+							headers: { ...headers },
+						})
+						return {
+							status: res.status,
+							body: yield* Effect.promise(() => res.json()),
+							retryAfter: res.headers.get("retry-after"),
+						}
+					}),
+				)
+			}).pipe(Effect.scoped, Effect.provide(base.layer)),
+		)
+	} finally {
+		await base.closeAll()
+	}
+}
+
+it("lets only the root key change a workspace's limits", { timeout: 30_000 }, async () => {
+	await inWorld(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		(call) =>
+			Effect.gen(function* () {
+				const workspace = idOf((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+				const path = `/v1/workspaces/${workspace}`
+				expect(limitsOf((yield* call("GET", path)).body)).toEqual({
+					requests_per_minute: 3000,
+					max_running_sessions: 100,
+				})
+				const key = yield* call("POST", "/v1/api_keys", { name: "alpha", workspace_id: workspace })
+				const named = { ...AUTH_HEADERS, authorization: `Bearer ${secretOf(key.body)}` }
+				const limits = { max_running_sessions: 1 }
+				expect((yield* call("POST", path, { limits }, named)).status).toBe(403)
+				expect((yield* call("POST", path, { limits: { requests_per_minute: 1234 } })).status).toBe(
+					400,
+				)
+				const raised = yield* call("POST", path, { limits: { requests_per_minute: 60_000 } })
+				expect(limitsOf(raised.body)).toEqual({
+					requests_per_minute: 60_000,
+					max_running_sessions: 100,
+				})
+				expect(limitsOf((yield* call("POST", path, { limits })).body)).toEqual({
+					requests_per_minute: 60_000,
+					max_running_sessions: 1,
+				})
+				const defaultPath = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+				const fixedRate = { limits: { requests_per_minute: 15_000 } }
+				expect((yield* call("POST", defaultPath, fixedRate)).status).toBe(400)
+				expect(
+					limitsOf((yield* call("POST", defaultPath, { limits })).body).max_running_sessions,
+				).toBe(1)
+			}),
+	)
+})
+
+for (const target of ["named", "default"] as const) {
+	it(
+		`refuses a turn past the ${target} workspace's running-session limit and admits it once a slot frees`,
+		{ timeout: 60_000 },
+		async () => {
+			const held = Promise.withResolvers<void>()
+			await inWorld(
+				async (model) => {
+					await held.promise
+					return makeAssistantReply(model, null, "ok", 1, 1)
+				},
+				(call) =>
+					Effect.gen(function* () {
+						const workspace =
+							target === "default"
+								? DEFAULT_WORKSPACE_ID
+								: idOf((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+						const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+						const post = (path: string, payload?: unknown) => call("POST", path, payload, headers)
+						const get = (path: string) => call("GET", path, undefined, headers)
+						expect(
+							(yield* call("POST", `/v1/workspaces/${workspace}`, {
+								limits: { max_running_sessions: 1 },
+							})).status,
+						).toBe(200)
+						const agent = idOf(
+							(yield* post("/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+						)
+						const environment_id = idOf((yield* post("/v1/environments", { name: "E" })).body)
+						const first = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
+						const second = idOf((yield* post("/v1/sessions", { agent, environment_id })).body)
+						const send = (session: string, text: string) =>
+							post(`/v1/sessions/${session}/events`, { events: [message(text)] })
+
+						expect((yield* send(first, "Hold")).status).toBeLessThan(300)
+						expect(yield* send(second, "Blocked")).toMatchObject(LIMITED)
+						const created = yield* post("/v1/sessions", {
+							agent,
+							environment_id,
+							initial_events: [message("Blocked")],
+						})
+						expect(created).toMatchObject(LIMITED)
+						expect((yield* send(first, "Queued behind the held turn")).status).toBeLessThan(300)
+						expect((yield* get(`/v1/sessions/${second}`)).body).toMatchObject({
+							status: "idle",
+							turn: 0,
+						})
+
+						held.resolve()
+						const sessions = yield* SessionClient
+						const admitted = yield* sessions
+							.forSession(SessionId.make(first))
+							.flushTenantOutbox()
+							.pipe(
+								Effect.andThen(send(second, "Admitted")),
+								Effect.repeat({
+									schedule: Schedule.spaced("20 millis"),
+									times: 250,
+									until: (res) => res.status < 300,
+								}),
+							)
+						expect(admitted.status).toBeLessThan(300)
+					}),
+			)
+		},
+	)
+}
+
+it(
+	"refuses a workspace's requests past its chosen per-minute ceiling with a retry hint",
+	{ timeout: 30_000 },
+	async () => {
+		const seen: Array<readonly [string, number]> = []
+		const blocked = new Set<string>()
+		await inWorld(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			(call) =>
+				Effect.gen(function* () {
+					const workspace = idOf((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+					const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: workspace }
+					const rate = { limits: { requests_per_minute: 15_000 } }
+					expect((yield* call("POST", `/v1/workspaces/${workspace}`, rate)).status).toBe(200)
+					expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+					expect(seen.at(-1)).toEqual([workspace, 15_000])
+					expect((yield* call("GET", "/v1/agents")).status).toBe(200)
+					expect(seen.at(-1)).toEqual([DEFAULT_WORKSPACE_ID, 3000])
+
+					blocked.add(workspace)
+					const refused = yield* call("GET", "/v1/agents", undefined, headers)
+					expect(refused).toMatchObject({
+						status: 429,
+						body: { error: { code: "workspace_rate_limited" } },
+						retryAfter: "60",
+					})
+					expect((yield* call("GET", "/v1/agents")).status).toBe(200)
+				}),
+			{
+				admit: (workspaceId, requestsPerMinute) =>
+					Effect.sync(() => {
+						seen.push([workspaceId, requestsPerMinute])
+						return !blocked.has(workspaceId)
+					}),
+			},
+		)
+	},
+)

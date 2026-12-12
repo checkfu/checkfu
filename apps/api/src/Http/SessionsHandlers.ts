@@ -159,6 +159,7 @@ import {
 	present,
 	randomId,
 	reject,
+	rejectConcurrencyLimited,
 	rejectWorkspacePaused,
 	settled,
 	sha256Json,
@@ -225,6 +226,12 @@ const deleteUnfinished = (id: string, step: string) =>
 
 const SSE_KEEPALIVE_FRAME = ": keepalive\n\n"
 const reusedEventId = reject(409, "Event id was already used for a different event.")
+const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: number) =>
+	reject(
+		429,
+		`Session ${sessionId} was created, but its first turn did not start: workspace ${workspaceId} already runs its limit of ${limit} sessions at once. Retry with the same Idempotency-Key, or send the events to /v1/sessions/${sessionId}/events, when a running session goes idle.`,
+		{ code: ERROR_CODES.workspaceConcurrencyLimited },
+	)
 
 const sessionEventCommandId = (
 	digest: Digest.Digest["Service"],
@@ -1796,7 +1803,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										storeImages(intake, pending, [id, "initial", index], workspaceId),
 									)
 								}
-								yield* runner.sendInitialMessages({
+								const resent = yield* runner.sendInitialMessages({
 									session_id: id,
 									workspace_id: workspaceId,
 									messages: messages.map((blocks, idx) => {
@@ -1807,7 +1814,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											...(imgs.length > 0 ? { images: imgs } : {}),
 										}
 									}),
+									enforce_running_limit: true,
 								})
+								if (resent.concurrency_limited !== undefined) {
+									return yield* rejectFirstTurnLimited(
+										workspaceId,
+										id,
+										resent.concurrency_limited.limit,
+									)
+								}
 							}
 							const pinned = yield* resolvePinnedAgent(
 								existingSnap.agent_id,
@@ -1983,7 +1998,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 
 					if (firstMessage !== undefined) {
-						yield* runner.sendInitialMessages({
+						const sent = yield* runner.sendInitialMessages({
 							session_id: id,
 							workspace_id: workspaceId,
 							messages: messages.map((blocks, idx) => {
@@ -1994,7 +2009,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									...(imgs.length > 0 ? { images: imgs } : {}),
 								}
 							}),
+							enforce_running_limit: true,
 						})
+						if (sent.concurrency_limited !== undefined) {
+							return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
+						}
 					}
 
 					const creationReceipt = {
@@ -2934,6 +2953,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
 								event_id: eventId,
+								enforce_running_limit: true,
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`)
@@ -2943,6 +2963,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}
 							if (res.status === "workspace_paused") {
 								return yield* rejectWorkspacePaused(workspaceId)
+							}
+							if (res.status === "concurrency_limited") {
+								return yield* rejectConcurrencyLimited(workspaceId, res.limit)
 							}
 							if (res.status === "queue_full") {
 								if (res.awaiting_action === true) {
@@ -3142,6 +3165,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						text: payload.prompt,
 						blocks: sendContent,
 						event_id: eventId,
+						enforce_running_limit: true,
 					})
 					if (sent.status === "not_found") {
 						return yield* reject(404, `Session ${params.session_id} not found.`)
@@ -3151,6 +3175,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					if (sent.status === "workspace_paused") {
 						return yield* rejectWorkspacePaused(workspaceId)
+					}
+					if (sent.status === "concurrency_limited") {
+						return yield* rejectConcurrencyLimited(workspaceId, sent.limit)
 					}
 					if (sent.status === "queue_full") {
 						if (sent.awaiting_action === true) {

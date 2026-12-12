@@ -46,12 +46,16 @@ export interface RunnerSendInitialMessagesInput {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 	}>
+	/** Refuses to start the turn when the workspace already runs its limit of sessions. */
+	readonly enforce_running_limit?: boolean
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendInitialMessages`. */
 export interface RunnerSendInitialMessagesResult {
 	readonly started: boolean
 	readonly turn: number
+	/** Set when the first turn did not start because the workspace runs its limit of sessions. */
+	readonly concurrency_limited?: { readonly limit: number }
 }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserMessage`. */
@@ -63,6 +67,8 @@ export interface RunnerSendUserMessageInput {
 	readonly images?: ReadonlyArray<MessageImage>
 	readonly incoming_event?: unknown
 	readonly event_id?: string
+	/** Refuses to start a turn when the workspace already runs its limit of sessions. */
+	readonly enforce_running_limit?: boolean
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
@@ -76,6 +82,7 @@ export type RunnerSendUserMessageResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "terminated" }
 	| { readonly status: "workspace_paused" }
+	| { readonly status: "concurrency_limited"; readonly limit: number }
 	| { readonly status: "queue_full"; readonly awaiting_action?: true }
 
 /** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */

@@ -32,6 +32,10 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 		reason: ws.admission_reason === "" ? null : ws.admission_reason,
 		changed_at: ws.admission_changed_at === 0 ? null : DateTime.makeUnsafe(ws.admission_changed_at),
 	},
+	limits: {
+		requests_per_minute: ws.requests_per_minute,
+		max_running_sessions: ws.max_running_sessions,
+	},
 	...resourceMetadataFields(ws.metadata_json),
 	created_at: DateTime.makeUnsafe(ws.created_at),
 	updated_at: DateTime.makeUnsafe(ws.updated_at),
@@ -249,6 +253,21 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							"Only the deployment's root API key can pause or resume a workspace.",
 						)
 					}
+					if (payload.limits !== undefined && (yield* ApiCaller) !== "root") {
+						return yield* reject(
+							403,
+							"Only the deployment's root API key can change a workspace's limits.",
+						)
+					}
+					if (
+						payload.limits?.requests_per_minute !== undefined &&
+						params.workspace_id === DEFAULT_WORKSPACE_ID
+					) {
+						return yield* reject(
+							400,
+							"The default workspace's request rate is fixed. Create a workspace to choose another rate.",
+						)
+					}
 					return yield* handled(
 						Effect.gen(function* () {
 							const state = yield* requireLive(params.workspace_id)
@@ -280,6 +299,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 												reason: payload.admission.reason ?? "",
 											},
 										}),
+								...(payload.limits === undefined ? {} : { limits: payload.limits }),
 							})
 							if (!updated.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)
@@ -290,6 +310,20 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									action: updated.workspace.paused ? "workspace.paused" : "workspace.resumed",
 									resource_id: params.workspace_id,
 									detail: { reason: updated.workspace.admission_reason },
+								})
+							}
+							if (
+								updated.workspace.requests_per_minute !== state.requests_per_minute ||
+								updated.workspace.max_running_sessions !== state.max_running_sessions
+							) {
+								yield* appendWorkspaceAudit({
+									workspace_id: params.workspace_id,
+									action: "workspace.limits_changed",
+									resource_id: params.workspace_id,
+									detail: {
+										requests_per_minute: updated.workspace.requests_per_minute,
+										max_running_sessions: updated.workspace.max_running_sessions,
+									},
 								})
 							}
 							return workspaceResource(updated.workspace)

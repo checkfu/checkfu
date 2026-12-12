@@ -48,7 +48,7 @@ import {
 	redactApiErrorEnvelope,
 	statusOf,
 } from "./Api.ts"
-import type { ApiError, ErrorStatus, HandlerError, HandlerErrorStatus } from "./Api.ts"
+import type { ApiError, ErrorCode, ErrorStatus, HandlerError, HandlerErrorStatus } from "./Api.ts"
 
 export const MAX_REQUEST_BODY_BYTES = 160 * 1024
 const ESCAPED_UNIT_BYTES = 6
@@ -148,6 +148,14 @@ export const rejectWorkspacePaused = (workspaceId: string) =>
 		code: ERROR_CODES.workspacePaused,
 	})
 
+/** Refuses a request that would start one more running session than the workspace allows. */
+export const rejectConcurrencyLimited = (workspaceId: string, limit: number) =>
+	reject(
+		429,
+		`Workspace ${workspaceId} already runs its limit of ${limit} sessions at once. Retry when a running session goes idle.`,
+		{ code: ERROR_CODES.workspaceConcurrencyLimited },
+	)
+
 export const present = <A, S extends HandlerErrorStatus>(
 	result: Option.Option<A | null>,
 	status: S,
@@ -209,13 +217,13 @@ export const DEFAULT_RETRY_AFTER_SECONDS = 30
 export const retryAfterSeconds = (retryAt: number, now: number): number =>
 	Math.max(1, Math.ceil((retryAt - now) / 1000))
 
-export const rateLimited = (message: string, retryAt?: number) =>
+export const rateLimited = (message: string, retryAt?: number, code?: ErrorCode) =>
 	Effect.gen(function* () {
 		if (retryAt !== undefined) {
 			const hint = yield* RetryHint
 			hint.after = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
 		}
-		return yield* reject(429, message)
+		return yield* reject(429, message, code === undefined ? undefined : { code })
 	})
 
 export const retryAfterCommit = (message: string) =>

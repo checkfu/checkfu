@@ -243,4 +243,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS webhook_sub_history_occurred_at_idx ON webhook_subscription_history (occurred_at, seq)",
 		],
 	},
+	{
+		version: 17,
+		name: "workspace_limits",
+		statements: [
+			"ALTER TABLE workspaces ADD COLUMN requests_per_minute INTEGER NOT NULL DEFAULT 3000",
+			"ALTER TABLE workspaces ADD COLUMN max_running_sessions INTEGER NOT NULL DEFAULT 100",
+		],
+	},
 ]

@@ -1,3 +1,9 @@
+import {
+	DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
+	WORKSPACE_REQUESTS_PER_MINUTE,
+} from "@checkfu/sdk/Limits"
+import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import { rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
@@ -31,6 +37,10 @@ export type TenantWorkspaceRecord = {
 	readonly admission_reason: string
 	/** Milliseconds of the last admission change, 0 when it never changed. */
 	readonly admission_changed_at: number
+	/** Requests per minute the workspace may make before API calls are refused. */
+	readonly requests_per_minute: WorkspaceRequestsPerMinute
+	/** Sessions that may run a turn at once. */
+	readonly max_running_sessions: number
 	readonly revision: number
 	readonly created_at: number
 	readonly updated_at: number
@@ -339,6 +349,10 @@ export const computeCalendarPeriodOrder = (key: string): number => {
 	return Number(digits.length === 6 ? `${digits}00` : digits)
 }
 
+const decodeRequestsPerMinute = (value: number): WorkspaceRequestsPerMinute =>
+	WORKSPACE_REQUESTS_PER_MINUTE.find((tier) => tier === value) ??
+	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE
+
 const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 	const rawStatus = rowString(row, "status")
 	const status: WorkspaceStatusValue =
@@ -355,6 +369,8 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		paused: rowString(row, "admission") === "paused",
 		admission_reason: rowString(row, "admission_reason"),
 		admission_changed_at: rowNumber(row, "admission_changed_at"),
+		requests_per_minute: decodeRequestsPerMinute(rowNumber(row, "requests_per_minute")),
+		max_running_sessions: rowNumber(row, "max_running_sessions"),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
@@ -505,7 +521,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
+			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeWorkspace(row)
@@ -601,6 +617,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					paused: false,
 					admission_reason: "",
 					admission_changed_at: 0,
+					requests_per_minute: DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
+					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
 					revision: 1,
 					created_at: ts,
 					updated_at: ts,
@@ -616,6 +634,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly description: string | null
 		readonly metadata_json: string | null
 		readonly admission?: { readonly paused: boolean; readonly reason: string }
+		readonly limits?: {
+			readonly requests_per_minute?: WorkspaceRequestsPerMinute
+			readonly max_running_sessions?: number
+		}
 		readonly now_ms?: number
 	}): TenantWorkspaceMutationResult =>
 		sql.transaction(() => {
@@ -638,11 +660,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const paused = input.admission?.paused ?? existing.paused
 			const reason = input.admission?.reason ?? existing.admission_reason
 			const admitted = paused === existing.paused && reason === existing.admission_reason
+			const requestsPerMinute = input.limits?.requests_per_minute ?? existing.requests_per_minute
+			const maxRunningSessions = input.limits?.max_running_sessions ?? existing.max_running_sessions
 			if (
 				nextName === existing.name &&
 				nextDescription === existing.description &&
 				nextMetadata === existing.metadata_json &&
-				admitted
+				admitted &&
+				requestsPerMinute === existing.requests_per_minute &&
+				maxRunningSessions === existing.max_running_sessions
 			) {
 				return { ok: true as const, workspace: existing }
 			}
@@ -650,7 +676,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const admissionChangedAt = admitted ? existing.admission_changed_at : ts
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, requests_per_minute = ?, max_running_sessions = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -658,6 +684,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				paused ? "paused" : "",
 				reason,
 				admissionChangedAt,
+				requestsPerMinute,
+				maxRunningSessions,
 				nextRevision,
 				ts,
 				input.id,
@@ -672,6 +700,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					paused,
 					admission_reason: reason,
 					admission_changed_at: admissionChangedAt,
+					requests_per_minute: requestsPerMinute,
+					max_running_sessions: maxRunningSessions,
 					revision: nextRevision,
 					updated_at: ts,
 				},
@@ -849,7 +879,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, revision, created_at, updated_at, archived_at
+			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at
 			 FROM workspaces WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
