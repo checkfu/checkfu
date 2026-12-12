@@ -6,6 +6,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { placedStub, placement } from "../Placement.ts"
+import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import { sha256Hex } from "./TenantStore.ts"
@@ -179,238 +180,355 @@ const makeTenantClientLayer = <E, R>(
 			const namespace = yield* resolveNamespace
 			const where = yield* Effect.orDie(placement)
 			const runtime = yield* Cloudflare.Worker
+			const telemetry = yield* readTurnTelemetryReporter
 			const stubs = placedStub(namespace, where)
 			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
 				effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 
 			const stubFor = (tenantId: string): TenantStub => {
 				const call = <A, E>(
+					method: keyof TenantStub & string,
 					fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E, RuntimeContext>,
-				): Effect.Effect<A> => Effect.suspend(() => run(fn(stubs(tenantId))))
+				): Effect.Effect<A> =>
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"TenantDO",
+						method,
+						Effect.suspend(() => run(fn(stubs(tenantId)))),
+					)
 				return {
-					ensureTenant: (id, name) => call((s) => s.ensureTenant(id, name)),
-					ensureDefaultEnvironment: (id) => call((s) => s.ensureDefaultEnvironment(id)),
-					verifyApiKey: (rawKey) => call((s) => s.verifyApiKey(rawKey)),
-					createApiKey: (input) => call((s) => s.createApiKey(input)),
-					revokeApiKey: (id) => call((s) => s.revokeApiKey(id)),
-					putAgent: (input) => call((s) => s.putAgent(input)),
-					getAgent: (id) => call((s) => s.getAgent(id)),
-					listAgents: (options) => call((s) => s.listAgents(options)),
-					putEnvironment: (input) => call((s) => s.putEnvironment(input)),
-					getEnvironment: (id) => call((s) => s.getEnvironment(id)),
-					createSessionIndex: (input) => call((s) => s.createSessionIndex(input)),
-					getSessionIndex: (id) => call((s) => s.getSessionIndex(id)),
+					ensureTenant: (id, name) => call("ensureTenant", (s) => s.ensureTenant(id, name)),
+					ensureDefaultEnvironment: (id) =>
+						call("ensureDefaultEnvironment", (s) => s.ensureDefaultEnvironment(id)),
+					verifyApiKey: (rawKey) => call("verifyApiKey", (s) => s.verifyApiKey(rawKey)),
+					createApiKey: (input) => call("createApiKey", (s) => s.createApiKey(input)),
+					revokeApiKey: (id) => call("revokeApiKey", (s) => s.revokeApiKey(id)),
+					putAgent: (input) => call("putAgent", (s) => s.putAgent(input)),
+					getAgent: (id) => call("getAgent", (s) => s.getAgent(id)),
+					listAgents: (options) => call("listAgents", (s) => s.listAgents(options)),
+					putEnvironment: (input) => call("putEnvironment", (s) => s.putEnvironment(input)),
+					getEnvironment: (id) => call("getEnvironment", (s) => s.getEnvironment(id)),
+					createSessionIndex: (input) =>
+						call("createSessionIndex", (s) => s.createSessionIndex(input)),
+					getSessionIndex: (id) => call("getSessionIndex", (s) => s.getSessionIndex(id)),
 					findActiveSessionByReuseKey: (reuseKey) =>
-						call((s) => s.findActiveSessionByReuseKey(reuseKey)),
-					syncSessionStatus: (input) => call((s) => s.syncSessionStatus(input)),
-					listSessionsIndex: (options) => call((s) => s.listSessionsIndex(options)),
-					putBudget: (input) => call((s) => s.putBudget(input)),
-					isBlockedByBudget: (input) => call((s) => s.isBlockedByBudget(input)),
-					settleUsageBatch: (items) => call((s) => s.settleUsageBatch(items)),
-					appendAuditEvent: (input) => call((s) => s.appendAuditEvent(input)),
-					listAuditEvents: (options) => call((s) => s.listAuditEvents(options)),
-					recordListingRows: (rows, mounts) => call((s) => s.recordListingRows(rows, mounts)),
+						call("findActiveSessionByReuseKey", (s) => s.findActiveSessionByReuseKey(reuseKey)),
+					syncSessionStatus: (input) =>
+						call("syncSessionStatus", (s) => s.syncSessionStatus(input)),
+					listSessionsIndex: (options) =>
+						call("listSessionsIndex", (s) => s.listSessionsIndex(options)),
+					putBudget: (input) => call("putBudget", (s) => s.putBudget(input)),
+					isBlockedByBudget: (input) =>
+						call("isBlockedByBudget", (s) => s.isBlockedByBudget(input)),
+					settleUsageBatch: (items) => call("settleUsageBatch", (s) => s.settleUsageBatch(items)),
+					appendAuditEvent: (input) => call("appendAuditEvent", (s) => s.appendAuditEvent(input)),
+					listAuditEvents: (options) => call("listAuditEvents", (s) => s.listAuditEvents(options)),
+					recordListingRows: (rows, mounts) =>
+						call("recordListingRows", (s) => s.recordListingRows(rows, mounts)),
 					pageListingRows: (filter, after, limit) =>
-						call((s) => s.pageListingRows(filter, after, limit)),
-					getListingRow: (kind, id, wsId) => call((s) => s.getListingRow(kind, id, wsId)),
-					insertAuditChainRow: (row) => call((s) => s.insertAuditChainRow(row)),
-					listAuditChainRows: (wsId, options) => call((s) => s.listAuditChainRows(wsId, options)),
+						call("pageListingRows", (s) => s.pageListingRows(filter, after, limit)),
+					getListingRow: (kind, id, wsId) =>
+						call("getListingRow", (s) => s.getListingRow(kind, id, wsId)),
+					insertAuditChainRow: (row) =>
+						call("insertAuditChainRow", (s) => s.insertAuditChainRow(row)),
+					listAuditChainRows: (wsId, options) =>
+						call("listAuditChainRows", (s) => s.listAuditChainRows(wsId, options)),
 					listAuditChainRowsChronological: (wsId, action) =>
-						call((s) => s.listAuditChainRowsChronological(wsId, action)),
+						call("listAuditChainRowsChronological", (s) =>
+							s.listAuditChainRowsChronological(wsId, action),
+						),
 					deleteAuditChainRowsByWorkspace: (wsId) =>
-						call((s) => s.deleteAuditChainRowsByWorkspace(wsId)),
-					recordUsageLedgerRow: (entry) => call((s) => s.recordUsageLedgerRow(entry)),
+						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
+					recordUsageLedgerRow: (entry) =>
+						call("recordUsageLedgerRow", (s) => s.recordUsageLedgerRow(entry)),
 					listUsageLedgerRows: (filter, options) =>
-						call((s) => s.listUsageLedgerRows(filter, options)),
+						call("listUsageLedgerRows", (s) => s.listUsageLedgerRows(filter, options)),
 					listUsageLedgerRowsChronological: (filter) =>
-						call((s) => s.listUsageLedgerRowsChronological(filter)),
+						call("listUsageLedgerRowsChronological", (s) =>
+							s.listUsageLedgerRowsChronological(filter),
+						),
 					deleteUsageLedgerRowsBySession: (wsId, sessionId) =>
-						call((s) => s.deleteUsageLedgerRowsBySession(wsId, sessionId)),
+						call("deleteUsageLedgerRowsBySession", (s) =>
+							s.deleteUsageLedgerRowsBySession(wsId, sessionId),
+						),
 					deleteUsageLedgerRowsByWorkspace: (wsId) =>
-						call((s) => s.deleteUsageLedgerRowsByWorkspace(wsId)),
-					getWorkspace: (id) => call((s) => s.getWorkspace(id)),
-					ensureDefaultWorkspace: () => call((s) => s.ensureDefaultWorkspace()),
-					createWorkspace: (input) => call((s) => s.createWorkspace(input)),
-					updateWorkspace: (input) => call((s) => s.updateWorkspace(input)),
-					archiveWorkspace: (id) => call((s) => s.archiveWorkspace(id)),
-					restoreWorkspace: (id) => call((s) => s.restoreWorkspace(id)),
+						call("deleteUsageLedgerRowsByWorkspace", (s) =>
+							s.deleteUsageLedgerRowsByWorkspace(wsId),
+						),
+					getWorkspace: (id) => call("getWorkspace", (s) => s.getWorkspace(id)),
+					ensureDefaultWorkspace: () =>
+						call("ensureDefaultWorkspace", (s) => s.ensureDefaultWorkspace()),
+					createWorkspace: (input) => call("createWorkspace", (s) => s.createWorkspace(input)),
+					updateWorkspace: (input) => call("updateWorkspace", (s) => s.updateWorkspace(input)),
+					archiveWorkspace: (id) => call("archiveWorkspace", (s) => s.archiveWorkspace(id)),
+					restoreWorkspace: (id) => call("restoreWorkspace", (s) => s.restoreWorkspace(id)),
 					beginWorkspaceErasure: (id, allowDefault) =>
-						call((s) => s.beginWorkspaceErasure(id, allowDefault)),
-					completeWorkspaceErasure: (id) => call((s) => s.completeWorkspaceErasure(id)),
-					listWorkspaces: (options) => call((s) => s.listWorkspaces(options)),
-					createNamedApiKey: (input) => call((s) => s.createNamedApiKey(input)),
-					getNamedApiKey: (id) => call((s) => s.getNamedApiKey(id)),
-					getNamedApiKeyByHash: (hash) => call((s) => s.getNamedApiKeyByHash(hash)),
-					archiveNamedApiKey: (id) => call((s) => s.archiveNamedApiKey(id)),
-					listNamedApiKeys: (options) => call((s) => s.listNamedApiKeys(options)),
-					getAuditChainHead: (wsId) => call((s) => s.getAuditChainHead(wsId)),
-					appendAuditChainRecord: (input) => call((s) => s.appendAuditChainRecord(input)),
-					getWorkspaceBudget: (id) => call((s) => s.getWorkspaceBudget(id)),
-					createWorkspaceBudget: (input) => call((s) => s.createWorkspaceBudget(input)),
-					updateWorkspaceBudget: (input) => call((s) => s.updateWorkspaceBudget(input)),
-					pauseWorkspaceBudget: (id, wsId) => call((s) => s.pauseWorkspaceBudget(id, wsId)),
-					resumeWorkspaceBudget: (id, wsId) => call((s) => s.resumeWorkspaceBudget(id, wsId)),
-					archiveWorkspaceBudget: (id, wsId) => call((s) => s.archiveWorkspaceBudget(id, wsId)),
-					listWorkspaceBudgets: (options) => call((s) => s.listWorkspaceBudgets(options)),
-					getMatchingActiveBudgetIds: (input) => call((s) => s.getMatchingActiveBudgetIds(input)),
-					recordWorkspaceBudgetSpend: (input) => call((s) => s.recordWorkspaceBudgetSpend(input)),
-					isBlockedByWorkspaceBudget: (input) => call((s) => s.isBlockedByWorkspaceBudget(input)),
+						call("beginWorkspaceErasure", (s) => s.beginWorkspaceErasure(id, allowDefault)),
+					completeWorkspaceErasure: (id) =>
+						call("completeWorkspaceErasure", (s) => s.completeWorkspaceErasure(id)),
+					listWorkspaces: (options) => call("listWorkspaces", (s) => s.listWorkspaces(options)),
+					createNamedApiKey: (input) =>
+						call("createNamedApiKey", (s) => s.createNamedApiKey(input)),
+					getNamedApiKey: (id) => call("getNamedApiKey", (s) => s.getNamedApiKey(id)),
+					getNamedApiKeyByHash: (hash) =>
+						call("getNamedApiKeyByHash", (s) => s.getNamedApiKeyByHash(hash)),
+					archiveNamedApiKey: (id) => call("archiveNamedApiKey", (s) => s.archiveNamedApiKey(id)),
+					listNamedApiKeys: (options) =>
+						call("listNamedApiKeys", (s) => s.listNamedApiKeys(options)),
+					getAuditChainHead: (wsId) => call("getAuditChainHead", (s) => s.getAuditChainHead(wsId)),
+					appendAuditChainRecord: (input) =>
+						call("appendAuditChainRecord", (s) => s.appendAuditChainRecord(input)),
+					getWorkspaceBudget: (id) => call("getWorkspaceBudget", (s) => s.getWorkspaceBudget(id)),
+					createWorkspaceBudget: (input) =>
+						call("createWorkspaceBudget", (s) => s.createWorkspaceBudget(input)),
+					updateWorkspaceBudget: (input) =>
+						call("updateWorkspaceBudget", (s) => s.updateWorkspaceBudget(input)),
+					pauseWorkspaceBudget: (id, wsId) =>
+						call("pauseWorkspaceBudget", (s) => s.pauseWorkspaceBudget(id, wsId)),
+					resumeWorkspaceBudget: (id, wsId) =>
+						call("resumeWorkspaceBudget", (s) => s.resumeWorkspaceBudget(id, wsId)),
+					archiveWorkspaceBudget: (id, wsId) =>
+						call("archiveWorkspaceBudget", (s) => s.archiveWorkspaceBudget(id, wsId)),
+					listWorkspaceBudgets: (options) =>
+						call("listWorkspaceBudgets", (s) => s.listWorkspaceBudgets(options)),
+					getMatchingActiveBudgetIds: (input) =>
+						call("getMatchingActiveBudgetIds", (s) => s.getMatchingActiveBudgetIds(input)),
+					recordWorkspaceBudgetSpend: (input) =>
+						call("recordWorkspaceBudgetSpend", (s) => s.recordWorkspaceBudgetSpend(input)),
+					isBlockedByWorkspaceBudget: (input) =>
+						call("isBlockedByWorkspaceBudget", (s) => s.isBlockedByWorkspaceBudget(input)),
 					isRunawayOverWorkspaceBudget: (input) =>
-						call((s) => s.isRunawayOverWorkspaceBudget(input)),
-					getErasureJob: (id) => call((s) => s.getErasureJob(id)),
-					openErasureJob: (input) => call((s) => s.openErasureJob(input)),
-					advanceErasureJobStage: (input) => call((s) => s.advanceErasureJobStage(input)),
-					markErasureJobBlocked: (input) => call((s) => s.markErasureJobBlocked(input)),
-					retryErasureJob: (id, wsId) => call((s) => s.retryErasureJob(id, wsId)),
-					completeErasureJob: (input) => call((s) => s.completeErasureJob(input)),
-					listErasureJobs: (options) => call((s) => s.listErasureJobs(options)),
+						call("isRunawayOverWorkspaceBudget", (s) => s.isRunawayOverWorkspaceBudget(input)),
+					getErasureJob: (id) => call("getErasureJob", (s) => s.getErasureJob(id)),
+					openErasureJob: (input) => call("openErasureJob", (s) => s.openErasureJob(input)),
+					advanceErasureJobStage: (input) =>
+						call("advanceErasureJobStage", (s) => s.advanceErasureJobStage(input)),
+					markErasureJobBlocked: (input) =>
+						call("markErasureJobBlocked", (s) => s.markErasureJobBlocked(input)),
+					retryErasureJob: (id, wsId) =>
+						call("retryErasureJob", (s) => s.retryErasureJob(id, wsId)),
+					completeErasureJob: (input) =>
+						call("completeErasureJob", (s) => s.completeErasureJob(input)),
+					listErasureJobs: (options) => call("listErasureJobs", (s) => s.listErasureJobs(options)),
 					registerWebhookDirectory: (webhookId, wsId) =>
-						call((s) => s.registerWebhookDirectory(webhookId, wsId)),
-					lookupWebhookWorkspace: (webhookId) => call((s) => s.lookupWebhookWorkspace(webhookId)),
-					getWebhookEndpoint: (id) => call((s) => s.getWebhookEndpoint(id)),
-					createWebhookEndpoint: (input) => call((s) => s.createWebhookEndpoint(input)),
-					updateWebhookEndpoint: (input) => call((s) => s.updateWebhookEndpoint(input)),
+						call("registerWebhookDirectory", (s) => s.registerWebhookDirectory(webhookId, wsId)),
+					lookupWebhookWorkspace: (webhookId) =>
+						call("lookupWebhookWorkspace", (s) => s.lookupWebhookWorkspace(webhookId)),
+					getWebhookEndpoint: (id) => call("getWebhookEndpoint", (s) => s.getWebhookEndpoint(id)),
+					createWebhookEndpoint: (input) =>
+						call("createWebhookEndpoint", (s) => s.createWebhookEndpoint(input)),
+					updateWebhookEndpoint: (input) =>
+						call("updateWebhookEndpoint", (s) => s.updateWebhookEndpoint(input)),
 					pauseWebhookEndpoint: (id, wsId, nowMs) =>
-						call((s) => s.pauseWebhookEndpoint(id, wsId, nowMs)),
+						call("pauseWebhookEndpoint", (s) => s.pauseWebhookEndpoint(id, wsId, nowMs)),
 					resumeWebhookEndpoint: (id, wsId, nowMs) =>
-						call((s) => s.resumeWebhookEndpoint(id, wsId, nowMs)),
-					rotateWebhookSecret: (input) => call((s) => s.rotateWebhookSecret(input)),
+						call("resumeWebhookEndpoint", (s) => s.resumeWebhookEndpoint(id, wsId, nowMs)),
+					rotateWebhookSecret: (input) =>
+						call("rotateWebhookSecret", (s) => s.rotateWebhookSecret(input)),
 					expirePreviousWebhookSecret: (id, forRev) =>
-						call((s) => s.expirePreviousWebhookSecret(id, forRev)),
-					recordWebhookOutcome: (input) => call((s) => s.recordWebhookOutcome(input)),
-					deleteWebhookEndpoint: (id, wsId) => call((s) => s.deleteWebhookEndpoint(id, wsId)),
-					listWebhookEndpoints: (options) => call((s) => s.listWebhookEndpoints(options)),
+						call("expirePreviousWebhookSecret", (s) => s.expirePreviousWebhookSecret(id, forRev)),
+					recordWebhookOutcome: (input) =>
+						call("recordWebhookOutcome", (s) => s.recordWebhookOutcome(input)),
+					deleteWebhookEndpoint: (id, wsId) =>
+						call("deleteWebhookEndpoint", (s) => s.deleteWebhookEndpoint(id, wsId)),
+					listWebhookEndpoints: (options) =>
+						call("listWebhookEndpoints", (s) => s.listWebhookEndpoints(options)),
 					getWebhookSubscriptionAt: (webhookId, occurredAt) =>
-						call((s) => s.getWebhookSubscriptionAt(webhookId, occurredAt)),
+						call("getWebhookSubscriptionAt", (s) =>
+							s.getWebhookSubscriptionAt(webhookId, occurredAt),
+						),
 					listWebhookSubscriptionHistory: (webhookId) =>
-						call((s) => s.listWebhookSubscriptionHistory(webhookId)),
+						call("listWebhookSubscriptionHistory", (s) =>
+							s.listWebhookSubscriptionHistory(webhookId),
+						),
 					registerVaultDirectory: (vaultId, wsId) =>
-						call((s) => s.registerVaultDirectory(vaultId, wsId)),
-					lookupVaultWorkspace: (vaultId) => call((s) => s.lookupVaultWorkspace(vaultId)),
+						call("registerVaultDirectory", (s) => s.registerVaultDirectory(vaultId, wsId)),
+					lookupVaultWorkspace: (vaultId) =>
+						call("lookupVaultWorkspace", (s) => s.lookupVaultWorkspace(vaultId)),
 					registerMcpEventSubscriptionDirectory: (subId, wsId) =>
-						call((s) => s.registerMcpEventSubscriptionDirectory(subId, wsId)),
+						call("registerMcpEventSubscriptionDirectory", (s) =>
+							s.registerMcpEventSubscriptionDirectory(subId, wsId),
+						),
 					lookupMcpEventSubscriptionWorkspace: (subId) =>
-						call((s) => s.lookupMcpEventSubscriptionWorkspace(subId)),
+						call("lookupMcpEventSubscriptionWorkspace", (s) =>
+							s.lookupMcpEventSubscriptionWorkspace(subId),
+						),
 					deleteMcpEventSubscriptionDirectory: (subId) =>
-						call((s) => s.deleteMcpEventSubscriptionDirectory(subId)),
-					getVault: (id) => call((s) => s.getVault(id)),
-					createVault: (input) => call((s) => s.createVault(input)),
-					updateVault: (input) => call((s) => s.updateVault(input)),
-					archiveVault: (input) => call((s) => s.archiveVault(input)),
-					deleteVault: (input) => call((s) => s.deleteVault(input)),
-					confirmVaultSealed: (id) => call((s) => s.confirmVaultSealed(id)),
-					listVaults: (options) => call((s) => s.listVaults(options)),
-					listPendingVaultSeals: () => call((s) => s.listPendingVaultSeals()),
-					getCredential: (id) => call((s) => s.getCredential(id)),
+						call("deleteMcpEventSubscriptionDirectory", (s) =>
+							s.deleteMcpEventSubscriptionDirectory(subId),
+						),
+					getVault: (id) => call("getVault", (s) => s.getVault(id)),
+					createVault: (input) => call("createVault", (s) => s.createVault(input)),
+					updateVault: (input) => call("updateVault", (s) => s.updateVault(input)),
+					archiveVault: (input) => call("archiveVault", (s) => s.archiveVault(input)),
+					deleteVault: (input) => call("deleteVault", (s) => s.deleteVault(input)),
+					confirmVaultSealed: (id) => call("confirmVaultSealed", (s) => s.confirmVaultSealed(id)),
+					listVaults: (options) => call("listVaults", (s) => s.listVaults(options)),
+					listPendingVaultSeals: () =>
+						call("listPendingVaultSeals", (s) => s.listPendingVaultSeals()),
+					getCredential: (id) => call("getCredential", (s) => s.getCredential(id)),
 					getActiveCredentialByUrlClaim: (urlClaim) =>
-						call((s) => s.getActiveCredentialByUrlClaim(urlClaim)),
+						call("getActiveCredentialByUrlClaim", (s) => s.getActiveCredentialByUrlClaim(urlClaim)),
 					listActiveCredentialsInVault: (vaultId) =>
-						call((s) => s.listActiveCredentialsInVault(vaultId)),
-					createCredential: (input) => call((s) => s.createCredential(input)),
-					confirmCredentialStored: (input) => call((s) => s.confirmCredentialStored(input)),
-					rotateCredential: (input) => call((s) => s.rotateCredential(input)),
-					updateCredential: (input) => call((s) => s.updateCredential(input)),
-					archiveCredential: (input) => call((s) => s.archiveCredential(input)),
-					deleteCredential: (input) => call((s) => s.deleteCredential(input)),
-					confirmCredentialErased: (input) => call((s) => s.confirmCredentialErased(input)),
-					listCredentials: (options) => call((s) => s.listCredentials(options)),
-					listPendingCredentialErasures: () => call((s) => s.listPendingCredentialErasures()),
-					getMcpEventSubscription: (id) => call((s) => s.getMcpEventSubscription(id)),
+						call("listActiveCredentialsInVault", (s) => s.listActiveCredentialsInVault(vaultId)),
+					createCredential: (input) => call("createCredential", (s) => s.createCredential(input)),
+					confirmCredentialStored: (input) =>
+						call("confirmCredentialStored", (s) => s.confirmCredentialStored(input)),
+					rotateCredential: (input) => call("rotateCredential", (s) => s.rotateCredential(input)),
+					updateCredential: (input) => call("updateCredential", (s) => s.updateCredential(input)),
+					archiveCredential: (input) =>
+						call("archiveCredential", (s) => s.archiveCredential(input)),
+					deleteCredential: (input) => call("deleteCredential", (s) => s.deleteCredential(input)),
+					confirmCredentialErased: (input) =>
+						call("confirmCredentialErased", (s) => s.confirmCredentialErased(input)),
+					listCredentials: (options) => call("listCredentials", (s) => s.listCredentials(options)),
+					listPendingCredentialErasures: () =>
+						call("listPendingCredentialErasures", (s) => s.listPendingCredentialErasures()),
+					getMcpEventSubscription: (id) =>
+						call("getMcpEventSubscription", (s) => s.getMcpEventSubscription(id)),
 					configureMcpEventSubscription: (input) =>
-						call((s) => s.configureMcpEventSubscription(input)),
-					listMcpEventSubscriptions: (options) => call((s) => s.listMcpEventSubscriptions(options)),
-					claimMcpEventLease: (input) => call((s) => s.claimMcpEventLease(input)),
-					settleMcpEventLease: (input) => call((s) => s.settleMcpEventLease(input)),
-					expireMcpEventLease: (input) => call((s) => s.expireMcpEventLease(input)),
-					revokeMcpEventSubscription: (id) => call((s) => s.revokeMcpEventSubscription(id)),
-					claimMcpEventCleanup: (input) => call((s) => s.claimMcpEventCleanup(input)),
-					settleMcpEventCleanup: (input) => call((s) => s.settleMcpEventCleanup(input)),
-					expireMcpEventCleanup: (input) => call((s) => s.expireMcpEventCleanup(input)),
-					authorizeMcpEventDelivery: (input) => call((s) => s.authorizeMcpEventDelivery(input)),
-					eraseMcpEventSubscription: (id) => call((s) => s.eraseMcpEventSubscription(id)),
+						call("configureMcpEventSubscription", (s) => s.configureMcpEventSubscription(input)),
+					listMcpEventSubscriptions: (options) =>
+						call("listMcpEventSubscriptions", (s) => s.listMcpEventSubscriptions(options)),
+					claimMcpEventLease: (input) =>
+						call("claimMcpEventLease", (s) => s.claimMcpEventLease(input)),
+					settleMcpEventLease: (input) =>
+						call("settleMcpEventLease", (s) => s.settleMcpEventLease(input)),
+					expireMcpEventLease: (input) =>
+						call("expireMcpEventLease", (s) => s.expireMcpEventLease(input)),
+					revokeMcpEventSubscription: (id) =>
+						call("revokeMcpEventSubscription", (s) => s.revokeMcpEventSubscription(id)),
+					claimMcpEventCleanup: (input) =>
+						call("claimMcpEventCleanup", (s) => s.claimMcpEventCleanup(input)),
+					settleMcpEventCleanup: (input) =>
+						call("settleMcpEventCleanup", (s) => s.settleMcpEventCleanup(input)),
+					expireMcpEventCleanup: (input) =>
+						call("expireMcpEventCleanup", (s) => s.expireMcpEventCleanup(input)),
+					authorizeMcpEventDelivery: (input) =>
+						call("authorizeMcpEventDelivery", (s) => s.authorizeMcpEventDelivery(input)),
+					eraseMcpEventSubscription: (id) =>
+						call("eraseMcpEventSubscription", (s) => s.eraseMcpEventSubscription(id)),
 					registerFileDirectory: (fileId, wsId) =>
-						call((s) => s.registerFileDirectory(fileId, wsId)),
-					lookupFileWorkspace: (fileId) => call((s) => s.lookupFileWorkspace(fileId)),
-					deleteFileDirectory: (fileId) => call((s) => s.deleteFileDirectory(fileId)),
+						call("registerFileDirectory", (s) => s.registerFileDirectory(fileId, wsId)),
+					lookupFileWorkspace: (fileId) =>
+						call("lookupFileWorkspace", (s) => s.lookupFileWorkspace(fileId)),
+					deleteFileDirectory: (fileId) =>
+						call("deleteFileDirectory", (s) => s.deleteFileDirectory(fileId)),
 					registerEnvironmentDirectory: (envId, wsId) =>
-						call((s) => s.registerEnvironmentDirectory(envId, wsId)),
-					lookupEnvironmentWorkspace: (envId) => call((s) => s.lookupEnvironmentWorkspace(envId)),
-					deleteEnvironmentDirectory: (envId) => call((s) => s.deleteEnvironmentDirectory(envId)),
+						call("registerEnvironmentDirectory", (s) =>
+							s.registerEnvironmentDirectory(envId, wsId),
+						),
+					lookupEnvironmentWorkspace: (envId) =>
+						call("lookupEnvironmentWorkspace", (s) => s.lookupEnvironmentWorkspace(envId)),
+					deleteEnvironmentDirectory: (envId) =>
+						call("deleteEnvironmentDirectory", (s) => s.deleteEnvironmentDirectory(envId)),
 					registerAgentDirectory: (agentId, wsId) =>
-						call((s) => s.registerAgentDirectory(agentId, wsId)),
-					lookupAgentWorkspace: (agentId) => call((s) => s.lookupAgentWorkspace(agentId)),
-					deleteAgentDirectory: (agentId) => call((s) => s.deleteAgentDirectory(agentId)),
+						call("registerAgentDirectory", (s) => s.registerAgentDirectory(agentId, wsId)),
+					lookupAgentWorkspace: (agentId) =>
+						call("lookupAgentWorkspace", (s) => s.lookupAgentWorkspace(agentId)),
+					deleteAgentDirectory: (agentId) =>
+						call("deleteAgentDirectory", (s) => s.deleteAgentDirectory(agentId)),
 					registerArtifactDirectory: (artifactId, wsId) =>
-						call((s) => s.registerArtifactDirectory(artifactId, wsId)),
+						call("registerArtifactDirectory", (s) => s.registerArtifactDirectory(artifactId, wsId)),
 					lookupArtifactWorkspace: (artifactId) =>
-						call((s) => s.lookupArtifactWorkspace(artifactId)),
+						call("lookupArtifactWorkspace", (s) => s.lookupArtifactWorkspace(artifactId)),
 					deleteArtifactDirectory: (artifactId) =>
-						call((s) => s.deleteArtifactDirectory(artifactId)),
+						call("deleteArtifactDirectory", (s) => s.deleteArtifactDirectory(artifactId)),
 					registerMemoryStoreDirectory: (storeId, wsId) =>
-						call((s) => s.registerMemoryStoreDirectory(storeId, wsId)),
+						call("registerMemoryStoreDirectory", (s) =>
+							s.registerMemoryStoreDirectory(storeId, wsId),
+						),
 					lookupMemoryStoreWorkspace: (storeId) =>
-						call((s) => s.lookupMemoryStoreWorkspace(storeId)),
+						call("lookupMemoryStoreWorkspace", (s) => s.lookupMemoryStoreWorkspace(storeId)),
 					deleteMemoryStoreDirectory: (storeId) =>
-						call((s) => s.deleteMemoryStoreDirectory(storeId)),
-					registerSessionDirectory: (input) => call((s) => s.registerSessionDirectory(input)),
-					lookupSessionDirectory: (sessionId) => call((s) => s.lookupSessionDirectory(sessionId)),
-					deleteSessionDirectory: (sessionId) => call((s) => s.deleteSessionDirectory(sessionId)),
+						call("deleteMemoryStoreDirectory", (s) => s.deleteMemoryStoreDirectory(storeId)),
+					registerSessionDirectory: (input) =>
+						call("registerSessionDirectory", (s) => s.registerSessionDirectory(input)),
+					lookupSessionDirectory: (sessionId) =>
+						call("lookupSessionDirectory", (s) => s.lookupSessionDirectory(sessionId)),
+					deleteSessionDirectory: (sessionId) =>
+						call("deleteSessionDirectory", (s) => s.deleteSessionDirectory(sessionId)),
 					registerAutomationDirectory: (automationId, wsId) =>
-						call((s) => s.registerAutomationDirectory(automationId, wsId)),
+						call("registerAutomationDirectory", (s) =>
+							s.registerAutomationDirectory(automationId, wsId),
+						),
 					lookupAutomationWorkspace: (automationId) =>
-						call((s) => s.lookupAutomationWorkspace(automationId)),
+						call("lookupAutomationWorkspace", (s) => s.lookupAutomationWorkspace(automationId)),
 					deleteAutomationDirectory: (automationId) =>
-						call((s) => s.deleteAutomationDirectory(automationId)),
-					getFile: (id) => call((s) => s.getFile(id)),
-					reserveFile: (input) => call((s) => s.reserveFile(input)),
+						call("deleteAutomationDirectory", (s) => s.deleteAutomationDirectory(automationId)),
+					getFile: (id) => call("getFile", (s) => s.getFile(id)),
+					reserveFile: (input) => call("reserveFile", (s) => s.reserveFile(input)),
 					expireFileReservation: (id, reservation) =>
-						call((s) => s.expireFileReservation(id, reservation)),
-					createFile: (input) => call((s) => s.createFile(input)),
-					deleteFile: (id) => call((s) => s.deleteFile(id)),
-					listFiles: (options) => call((s) => s.listFiles(options)),
-					listExpiredFiles: (limit) => call((s) => s.listExpiredFiles(limit)),
-					getEnvironmentV2: (id) => call((s) => s.getEnvironmentV2(id)),
-					createEnvironmentV2: (input) => call((s) => s.createEnvironmentV2(input)),
-					updateEnvironmentV2: (input) => call((s) => s.updateEnvironmentV2(input)),
-					setEnvironmentRunnerKey: (input) => call((s) => s.setEnvironmentRunnerKey(input)),
-					archiveEnvironmentV2: (input) => call((s) => s.archiveEnvironmentV2(input)),
-					deleteEnvironmentV2: (id) => call((s) => s.deleteEnvironmentV2(id)),
-					listEnvironmentsV2: (options) => call((s) => s.listEnvironmentsV2(options)),
-					getAgentV2: (id) => call((s) => s.getAgentV2(id)),
+						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
+					createFile: (input) => call("createFile", (s) => s.createFile(input)),
+					deleteFile: (id) => call("deleteFile", (s) => s.deleteFile(id)),
+					listFiles: (options) => call("listFiles", (s) => s.listFiles(options)),
+					listExpiredFiles: (limit) => call("listExpiredFiles", (s) => s.listExpiredFiles(limit)),
+					getEnvironmentV2: (id) => call("getEnvironmentV2", (s) => s.getEnvironmentV2(id)),
+					createEnvironmentV2: (input) =>
+						call("createEnvironmentV2", (s) => s.createEnvironmentV2(input)),
+					updateEnvironmentV2: (input) =>
+						call("updateEnvironmentV2", (s) => s.updateEnvironmentV2(input)),
+					setEnvironmentRunnerKey: (input) =>
+						call("setEnvironmentRunnerKey", (s) => s.setEnvironmentRunnerKey(input)),
+					archiveEnvironmentV2: (input) =>
+						call("archiveEnvironmentV2", (s) => s.archiveEnvironmentV2(input)),
+					deleteEnvironmentV2: (id) =>
+						call("deleteEnvironmentV2", (s) => s.deleteEnvironmentV2(id)),
+					listEnvironmentsV2: (options) =>
+						call("listEnvironmentsV2", (s) => s.listEnvironmentsV2(options)),
+					getAgentV2: (id) => call("getAgentV2", (s) => s.getAgentV2(id)),
 					getAgentVersionV2: (agentId, version) =>
-						call((s) => s.getAgentVersionV2(agentId, version)),
-					createAgentV2: (input) => call((s) => s.createAgentV2(input)),
-					updateAgentV2: (input) => call((s) => s.updateAgentV2(input)),
-					archiveAgentV2: (input) => call((s) => s.archiveAgentV2(input)),
-					listAgentsV2: (options) => call((s) => s.listAgentsV2(options)),
-					listAgentVersionsV2: (options) => call((s) => s.listAgentVersionsV2(options)),
-					getArtifactV2: (id) => call((s) => s.getArtifactV2(id)),
+						call("getAgentVersionV2", (s) => s.getAgentVersionV2(agentId, version)),
+					createAgentV2: (input) => call("createAgentV2", (s) => s.createAgentV2(input)),
+					updateAgentV2: (input) => call("updateAgentV2", (s) => s.updateAgentV2(input)),
+					archiveAgentV2: (input) => call("archiveAgentV2", (s) => s.archiveAgentV2(input)),
+					listAgentsV2: (options) => call("listAgentsV2", (s) => s.listAgentsV2(options)),
+					listAgentVersionsV2: (options) =>
+						call("listAgentVersionsV2", (s) => s.listAgentVersionsV2(options)),
+					getArtifactV2: (id) => call("getArtifactV2", (s) => s.getArtifactV2(id)),
 					getArtifactVersionV2: (artifactId, version) =>
-						call((s) => s.getArtifactVersionV2(artifactId, version)),
-					reserveArtifactV2: (input) => call((s) => s.reserveArtifactV2(input)),
+						call("getArtifactVersionV2", (s) => s.getArtifactVersionV2(artifactId, version)),
+					reserveArtifactV2: (input) =>
+						call("reserveArtifactV2", (s) => s.reserveArtifactV2(input)),
 					expireArtifactReservationV2: (id, reservation) =>
-						call((s) => s.expireArtifactReservationV2(id, reservation)),
-					createArtifactV2: (input) => call((s) => s.createArtifactV2(input)),
-					addArtifactVersionV2: (input) => call((s) => s.addArtifactVersionV2(input)),
-					publishArtifactV2: (input) => call((s) => s.publishArtifactV2(input)),
-					unpublishArtifactV2: (id) => call((s) => s.unpublishArtifactV2(id)),
-					deleteArtifactV2: (id) => call((s) => s.deleteArtifactV2(id)),
-					listArtifactsV2: (options) => call((s) => s.listArtifactsV2(options)),
-					listArtifactVersionsV2: (options) => call((s) => s.listArtifactVersionsV2(options)),
-					getMemoryStoreV2: (id) => call((s) => s.getMemoryStoreV2(id)),
-					createMemoryStoreV2: (input) => call((s) => s.createMemoryStoreV2(input)),
-					updateMemoryStoreV2: (input) => call((s) => s.updateMemoryStoreV2(input)),
-					archiveMemoryStoreV2: (input) => call((s) => s.archiveMemoryStoreV2(input)),
-					deleteMemoryStoreV2: (id) => call((s) => s.deleteMemoryStoreV2(id)),
-					listMemoryStoresV2: (options) => call((s) => s.listMemoryStoresV2(options)),
-					getMemoryV2: (storeId, memoryId) => call((s) => s.getMemoryV2(storeId, memoryId)),
-					getMemoryByPathV2: (storeId, path) => call((s) => s.getMemoryByPathV2(storeId, path)),
-					writeMemoryV2: (input) => call((s) => s.writeMemoryV2(input)),
-					deleteMemoryV2: (input) => call((s) => s.deleteMemoryV2(input)),
-					listMemoriesV2: (options) => call((s) => s.listMemoriesV2(options)),
-					claimAutomationResourceRefs: (input) => call((s) => s.claimAutomationResourceRefs(input)),
+						call("expireArtifactReservationV2", (s) =>
+							s.expireArtifactReservationV2(id, reservation),
+						),
+					createArtifactV2: (input) => call("createArtifactV2", (s) => s.createArtifactV2(input)),
+					addArtifactVersionV2: (input) =>
+						call("addArtifactVersionV2", (s) => s.addArtifactVersionV2(input)),
+					publishArtifactV2: (input) =>
+						call("publishArtifactV2", (s) => s.publishArtifactV2(input)),
+					unpublishArtifactV2: (id) =>
+						call("unpublishArtifactV2", (s) => s.unpublishArtifactV2(id)),
+					deleteArtifactV2: (id) => call("deleteArtifactV2", (s) => s.deleteArtifactV2(id)),
+					listArtifactsV2: (options) => call("listArtifactsV2", (s) => s.listArtifactsV2(options)),
+					listArtifactVersionsV2: (options) =>
+						call("listArtifactVersionsV2", (s) => s.listArtifactVersionsV2(options)),
+					getMemoryStoreV2: (id) => call("getMemoryStoreV2", (s) => s.getMemoryStoreV2(id)),
+					createMemoryStoreV2: (input) =>
+						call("createMemoryStoreV2", (s) => s.createMemoryStoreV2(input)),
+					updateMemoryStoreV2: (input) =>
+						call("updateMemoryStoreV2", (s) => s.updateMemoryStoreV2(input)),
+					archiveMemoryStoreV2: (input) =>
+						call("archiveMemoryStoreV2", (s) => s.archiveMemoryStoreV2(input)),
+					deleteMemoryStoreV2: (id) =>
+						call("deleteMemoryStoreV2", (s) => s.deleteMemoryStoreV2(id)),
+					listMemoryStoresV2: (options) =>
+						call("listMemoryStoresV2", (s) => s.listMemoryStoresV2(options)),
+					getMemoryV2: (storeId, memoryId) =>
+						call("getMemoryV2", (s) => s.getMemoryV2(storeId, memoryId)),
+					getMemoryByPathV2: (storeId, path) =>
+						call("getMemoryByPathV2", (s) => s.getMemoryByPathV2(storeId, path)),
+					writeMemoryV2: (input) => call("writeMemoryV2", (s) => s.writeMemoryV2(input)),
+					deleteMemoryV2: (input) => call("deleteMemoryV2", (s) => s.deleteMemoryV2(input)),
+					listMemoriesV2: (options) => call("listMemoriesV2", (s) => s.listMemoriesV2(options)),
+					claimAutomationResourceRefs: (input) =>
+						call("claimAutomationResourceRefs", (s) => s.claimAutomationResourceRefs(input)),
 					clearAutomationResourceRefs: (automationId) =>
-						call((s) => s.clearAutomationResourceRefs(automationId)),
+						call("clearAutomationResourceRefs", (s) => s.clearAutomationResourceRefs(automationId)),
 				}
 			}
 

@@ -19,6 +19,11 @@ import { SelfHostedSandboxesLive } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
 import { customToolFaults } from "@checkfu/pi/openapi"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
+import {
+	readTurnTelemetryReporter,
+	traceRpcEffect,
+	turnTelemetryWorkerEnv,
+} from "../Sqlite/TurnTelemetry.ts"
 
 export const SESSION_HOST_WORKER_PROPS = {
 	...TURN_WORKER_PROPS,
@@ -34,6 +39,7 @@ export const SESSION_HOST_WORKER_PROPS = {
 export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 	Effect.gen(function* () {
 		const where = yield* placement
+		const telemetry = yield* readTurnTelemetryReporter
 		const piSession = placedStub(yield* PiSession, where)
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
@@ -72,9 +78,21 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(connection(vaultId).mcpAuthorizationStatus(credentialId)),
 			watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
 			recoverTurn: (conversation, operationId, segment) =>
-				Effect.orDie(piSession(conversation).recoverTurn(operationId, segment)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"recoverTurn",
+					Effect.orDie(piSession(conversation).recoverTurn(operationId, segment)),
+				),
 			closeUnsubmittedTurn: (conversation, operationId) =>
-				Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"closeUnsubmittedTurn",
+					Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
+				),
 			toolAuthorization: (vault, credential) =>
 				Effect.orDie(connection(vault).toolAuthorization(credential)),
 			mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
@@ -88,26 +106,95 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			downloadChannelFile: (vault, ...args) =>
 				Effect.orDie(connection(vault).downloadChannelFile(...args)),
 			catalogPoll: (vault, ...args) => Effect.orDie(connection(vault).catalogPoll(...args)),
-			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
+			runTurn: (conversation, request) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"runTurn",
+					Effect.orDie(piSession(conversation).runTurn(request)),
+				),
 			modelAcceptsImages,
 			abortTurn: (conversation, operationId) =>
-				Effect.orDie(piSession(conversation).abortTurn(operationId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"abortTurn",
+					Effect.orDie(piSession(conversation).abortTurn(operationId)),
+				),
 			eraseConversation: (conversation) =>
-				Effect.orDie(piSession(conversation).eraseConversation()),
-			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"eraseConversation",
+					Effect.orDie(piSession(conversation).eraseConversation()),
+				),
+			enterHarnessWorkspace: (session, token) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"enter",
+					Effect.orDie(workspace(session).enter(token)),
+				),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
-				Effect.orDie(workspace(session).runTool(call, token, taskId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"runTool",
+					Effect.orDie(workspace(session).runTool(call, token, taskId)),
+				),
 			stopHarnessWorkspaceTask: (session, token, taskId) =>
-				Effect.orDie(workspace(session).stopTask(token, taskId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"stopTask",
+					Effect.orDie(workspace(session).stopTask(token, taskId)),
+				),
 			saveToolResultFiles: (session, files, token, taskId) =>
-				Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
-			listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"saveToolResultFiles",
+					Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
+				),
+			listOutputs: (sessionId, turn) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"listOutputs",
+					Effect.orDie(workspace(sessionId).listOutputs(turn)),
+				),
 			readOutputs: (sessionId, turn, files) =>
-				Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"readOutputs",
+					Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
+				),
 			pauseUsage: (conversation, operationId, pause, segment) =>
-				Effect.orDie(piSession(conversation).pauseUsage(operationId, pause, segment)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"pauseUsage",
+					Effect.orDie(piSession(conversation).pauseUsage(operationId, pause, segment)),
+				),
 			answerCall: (conversation, toolUseId, answer) =>
-				Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"answerCall",
+					Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
+				),
 			customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
 			importOpenApi: (document, include, options) =>
 				Effect.promise(() => import("../OpenApi/OpenApiImport.ts")).pipe(
@@ -118,7 +205,13 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					),
 				),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
-				Effect.orDie(workspace(sessionId).prepare(token, repositories, config, environmentId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"prepare",
+					Effect.orDie(workspace(sessionId).prepare(token, repositories, config, environmentId)),
+				),
 			leaseWork: (environmentId, runner, capacity, waitMs) =>
 				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
 			heartbeatWork: (environmentId, runner, leased) =>
@@ -129,10 +222,30 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(environmentWork(environmentId).result(runner, item, result)),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
-			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
+			interruptWorkspace: (sessionId, token) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"interrupt",
+					Effect.orDie(workspace(sessionId).interrupt(token)),
+				),
 			checkpointWorkspace: (sessionId, token) =>
-				Effect.orDie(workspace(sessionId).checkpoint(token)),
-			discardWorkspace: (sessionId) => Effect.orDie(workspace(sessionId).discard(sessionId)),
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"checkpoint",
+					Effect.orDie(workspace(sessionId).checkpoint(token)),
+				),
+			discardWorkspace: (sessionId) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"discard",
+					Effect.orDie(workspace(sessionId).discard(sessionId)),
+				),
 			readSkill: (markdown) => Effect.promise(() => readSkill(markdown)),
 			fetch: yield* sandboxEgress((sessionId, request) =>
 				Effect.orDie(workspace(sessionId).fetch(request)),
@@ -170,7 +283,11 @@ export default SessionHostWorker.make(
 		return {
 			...SESSION_HOST_WORKER_PROPS,
 			...aiProps,
-			env: { ...aiProps.env, ...(yield* mcpLocalRuntimeEnv) },
+			env: {
+				...aiProps.env,
+				...(yield* mcpLocalRuntimeEnv),
+				...(yield* turnTelemetryWorkerEnv),
+			},
 		}
 	}),
 	sessionHostImplementation,

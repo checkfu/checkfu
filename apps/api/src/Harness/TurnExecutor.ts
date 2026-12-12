@@ -12,6 +12,7 @@ import { harnessCall } from "../HarnessCall.ts"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
 import { Metrics, turnOutcomeKind } from "../Metrics.ts"
 import type { MetricsService } from "../Metrics.ts"
+import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 import { failedHarnessTurn } from "@checkfu/pi/session-protocol"
 import type {
@@ -142,7 +143,61 @@ export const makeTurnExecutor = (
 export const TurnExecutorLive = Layer.effect(
 	TurnExecutor,
 	Effect.gen(function* () {
-		const pi = yield* Workers.bindWorker(SessionHostWorker)
+		const telemetry = yield* readTurnTelemetryReporter
+		const raw = yield* Workers.bindWorker(SessionHostWorker)
+		const pi: HarnessTurnWorker =
+			telemetry === undefined
+				? raw
+				: {
+						runTurn: (conversation, request) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"runTurn",
+								raw.runTurn(conversation, request),
+							),
+						recoverTurn: (conversation, operationId, segment) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"recoverTurn",
+								raw.recoverTurn(conversation, operationId, segment),
+							),
+						abortTurn: (conversation, operationId) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"abortTurn",
+								raw.abortTurn(conversation, operationId),
+							),
+						eraseConversation: (conversation) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"eraseConversation",
+								raw.eraseConversation(conversation),
+							),
+						pauseUsage: (conversation, operationId, pause, segment) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"pauseUsage",
+								raw.pauseUsage(conversation, operationId, pause, segment),
+							),
+						answerCall: (conversation, toolUseId, answer) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"answerCall",
+								raw.answerCall(conversation, toolUseId, answer),
+							),
+					}
 		return makeTurnExecutor(pi, yield* Metrics)
 	}),
 )

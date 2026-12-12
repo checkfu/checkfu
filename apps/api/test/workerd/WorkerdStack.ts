@@ -402,6 +402,7 @@ interface WorkerdDevOptions {
 	}
 	readonly waitForApply?: boolean
 	readonly webhookEgressUrl?: string
+	readonly turnTelemetryUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
 	readonly canonicalOpenAI?: boolean
@@ -514,6 +515,9 @@ const startAlchemyDevOnce = async (
 				...(options?.webhookEgressUrl === undefined
 					? []
 					: [`CHECKFU_WEBHOOK_EGRESS_URL=${options.webhookEgressUrl}`]),
+				...(options?.turnTelemetryUrl === undefined
+					? []
+					: [`CHECKFU_TURN_TELEMETRY_URL=${options.turnTelemetryUrl}`]),
 				"",
 			].join("\n"),
 			{ flag: "wx", mode: 0o600 },
@@ -548,6 +552,7 @@ const startAlchemyDevOnce = async (
 	delete childEnv.CHECKFU_OPENROUTER_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL
+	delete childEnv.CHECKFU_TURN_TELEMETRY_URL
 	delete childEnv.CHECKFU_API_DOMAIN
 	delete childEnv.CHECKFU_MCP_DOMAIN
 	delete childEnv.CHECKFU_GITHUB_BASE_URL

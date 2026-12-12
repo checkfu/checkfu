@@ -9,6 +9,7 @@ import { TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
 import { optionalSecret } from "./Secrets.ts"
+import { turnTelemetryWorkerEnv } from "./Sqlite/TurnTelemetry.ts"
 
 const apiPublicDir = import.meta.url.endsWith(".ts") ? "../public" : "../../public"
 
@@ -45,6 +46,7 @@ export const apiWorkerProps = Effect.gen(function* () {
 		...(yield* apiWorkerConfiguredProvidersEnv),
 		...webhookEgressProps.env,
 		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
+		...(yield* turnTelemetryWorkerEnv),
 	}
 	return {
 		...API_WORKER_PROPS,

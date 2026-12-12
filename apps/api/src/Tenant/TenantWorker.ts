@@ -4,6 +4,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
+import { turnTelemetryWorkerEnv } from "../Sqlite/TurnTelemetry.ts"
 import { TenantDO, TenantDOLive } from "./Tenant.do.ts"
 import { TenantWorker } from "./TenantWorkerDef.ts"
 
@@ -26,4 +27,10 @@ export const tenantWorkerImplementation = Effect.gen(function* () {
 	}
 }).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))))
 
-export default TenantWorker.make(TENANT_WORKER_PROPS, tenantWorkerImplementation)
+export default TenantWorker.make(
+	Effect.map(turnTelemetryWorkerEnv, (telemetryEnv) => ({
+		...TENANT_WORKER_PROPS,
+		...(Object.keys(telemetryEnv).length === 0 ? {} : { env: telemetryEnv }),
+	})),
+	tenantWorkerImplementation,
+)

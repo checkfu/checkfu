@@ -1,0 +1,137 @@
+{
+	"schema_version": 1,
+	"scenarios": {
+		"plain_turn": {
+			"objects": {
+				"SessionDO": {
+					"rowsRead": 113,
+					"rowsWritten": 57,
+					"statements": 117,
+					"kvReads": 0,
+					"kvWrites": 0
+				},
+				"PiSession": {
+					"rowsRead": 596,
+					"rowsWritten": 222,
+					"statements": 214,
+					"kvReads": 34,
+					"kvWrites": 6
+				},
+				"TenantDO": {
+					"rowsRead": 17,
+					"rowsWritten": 32,
+					"statements": 21,
+					"kvReads": 0,
+					"kvWrites": 0
+				}
+			},
+			"totalRpcCalls": 97,
+			"rpcByEdge": {
+				"ApiWorker->SessionDO.appendEvent": 6,
+				"ApiWorker->SessionDO.applyAction": 4,
+				"ApiWorker->SessionDO.beginModelRequest": 1,
+				"ApiWorker->SessionDO.claimIdempotency": 2,
+				"ApiWorker->SessionDO.getDetails": 16,
+				"ApiWorker->SessionDO.getMeta": 14,
+				"ApiWorker->SessionDO.getModelRequest": 1,
+				"ApiWorker->SessionDO.getSessionOutputs": 1,
+				"ApiWorker->SessionDO.getState": 13,
+				"ApiWorker->SessionDO.listEvents": 1,
+				"ApiWorker->SessionDO.patchDetails": 5,
+				"ApiWorker->SessionDO.settleModelRequest": 1,
+				"ApiWorker->SessionHostWorker.checkpointWorkspace": 1,
+				"ApiWorker->SessionHostWorker.listOutputs": 1,
+				"ApiWorker->SessionHostWorker.prepareWorkspace": 1,
+				"ApiWorker->SessionHostWorker.recoverTurn": 1,
+				"ApiWorker->SessionHostWorker.runTurn": 1,
+				"ApiWorker->TenantDO.getAgentVersionV2": 5,
+				"ApiWorker->TenantDO.getEnvironmentV2": 1,
+				"ApiWorker->TenantDO.getMatchingActiveBudgetIds": 1,
+				"ApiWorker->TenantDO.isBlockedByWorkspaceBudget": 1,
+				"ApiWorker->TenantDO.isRunawayOverWorkspaceBudget": 1,
+				"ApiWorker->TenantDO.listWebhookEndpoints": 2,
+				"ApiWorker->TenantDO.lookupAgentWorkspace": 1,
+				"ApiWorker->TenantDO.lookupEnvironmentWorkspace": 1,
+				"ApiWorker->TenantDO.lookupSessionDirectory": 1,
+				"ApiWorker->TenantDO.recordListingRows": 2,
+				"ApiWorker->TenantDO.recordUsageLedgerRow": 1,
+				"ApiWorker->TenantDO.syncSessionStatus": 2,
+				"PiSession->ApiWorker.beginModelUsage": 1,
+				"PiSession->ApiWorker.settleModelUsage": 1,
+				"PiSession->SessionWorkspace.enter": 1,
+				"SessionHostWorker->PiSession.recoverTurn": 1,
+				"SessionHostWorker->PiSession.runTurn": 1,
+				"SessionHostWorker->SessionWorkspace.checkpoint": 1,
+				"SessionHostWorker->SessionWorkspace.listOutputs": 1,
+				"SessionHostWorker->SessionWorkspace.prepare": 1
+			}
+		},
+		"tool_call_turn": {
+			"objects": {
+				"SessionDO": {
+					"rowsRead": 140,
+					"rowsWritten": 76,
+					"statements": 146,
+					"kvReads": 0,
+					"kvWrites": 0
+				},
+				"PiSession": {
+					"rowsRead": 770,
+					"rowsWritten": 316,
+					"statements": 271,
+					"kvReads": 63,
+					"kvWrites": 10
+				},
+				"TenantDO": {
+					"rowsRead": 17,
+					"rowsWritten": 36,
+					"statements": 25,
+					"kvReads": 0,
+					"kvWrites": 0
+				}
+			},
+			"totalRpcCalls": 117,
+			"rpcByEdge": {
+				"ApiWorker->SessionDO.appendEvent": 8,
+				"ApiWorker->SessionDO.applyAction": 6,
+				"ApiWorker->SessionDO.beginModelRequest": 2,
+				"ApiWorker->SessionDO.claimIdempotency": 2,
+				"ApiWorker->SessionDO.getDetails": 16,
+				"ApiWorker->SessionDO.getMeta": 17,
+				"ApiWorker->SessionDO.getModelRequest": 2,
+				"ApiWorker->SessionDO.getSessionOutputs": 1,
+				"ApiWorker->SessionDO.getState": 15,
+				"ApiWorker->SessionDO.getToolConfirmation": 1,
+				"ApiWorker->SessionDO.listEvents": 1,
+				"ApiWorker->SessionDO.patchDetails": 5,
+				"ApiWorker->SessionDO.settleModelRequest": 2,
+				"ApiWorker->SessionHostWorker.checkpointWorkspace": 1,
+				"ApiWorker->SessionHostWorker.listOutputs": 1,
+				"ApiWorker->SessionHostWorker.prepareWorkspace": 1,
+				"ApiWorker->SessionHostWorker.recoverTurn": 1,
+				"ApiWorker->SessionHostWorker.runTurn": 1,
+				"ApiWorker->TenantDO.getAgentVersionV2": 5,
+				"ApiWorker->TenantDO.getEnvironmentV2": 1,
+				"ApiWorker->TenantDO.getMatchingActiveBudgetIds": 2,
+				"ApiWorker->TenantDO.isBlockedByWorkspaceBudget": 2,
+				"ApiWorker->TenantDO.isRunawayOverWorkspaceBudget": 2,
+				"ApiWorker->TenantDO.listWebhookEndpoints": 2,
+				"ApiWorker->TenantDO.lookupAgentWorkspace": 1,
+				"ApiWorker->TenantDO.lookupEnvironmentWorkspace": 1,
+				"ApiWorker->TenantDO.lookupSessionDirectory": 1,
+				"ApiWorker->TenantDO.recordListingRows": 2,
+				"ApiWorker->TenantDO.recordUsageLedgerRow": 2,
+				"ApiWorker->TenantDO.syncSessionStatus": 2,
+				"PiSession->ApiWorker.beginModelUsage": 2,
+				"PiSession->ApiWorker.settleModelUsage": 2,
+				"PiSession->SessionWorkspace.enter": 1,
+				"PiSession->SessionWorkspace.runTool": 1,
+				"SessionHostWorker->PiSession.recoverTurn": 1,
+				"SessionHostWorker->PiSession.runTurn": 1,
+				"SessionHostWorker->SessionWorkspace.checkpoint": 1,
+				"SessionHostWorker->SessionWorkspace.listOutputs": 1,
+				"SessionHostWorker->SessionWorkspace.prepare": 1
+			}
+		}
+	}
+}

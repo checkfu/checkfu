@@ -12,6 +12,7 @@ import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
+import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
 export const CloudflareDecisionGatewayLive = Layer.effect(
@@ -29,38 +30,83 @@ export const CloudflareDecisionGatewayLive = Layer.effect(
 export const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,
 	Effect.gen(function* () {
+		const telemetry = yield* readTurnTelemetryReporter
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				harnessCall(
-					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, config, environmentId),
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"prepareWorkspace",
+						Effect.suspend(() =>
+							harness.prepareWorkspace(sessionId, token, repositories, config, environmentId),
+						),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				harnessCall(
-					Effect.suspend(() => harness.storeRepositoryToken(sessionId, resourceId, token, replace)),
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"storeRepositoryToken",
+						Effect.suspend(() =>
+							harness.storeRepositoryToken(sessionId, resourceId, token, replace),
+						),
+					),
 				).pipe(Effect.withSpan("SessionWorkspaces.storeRepositoryToken")),
 			interruptWorkspace: (sessionId, token) =>
-				harnessCall(Effect.suspend(() => harness.interruptWorkspace(sessionId, token))).pipe(
-					Effect.withSpan("SessionWorkspaces.interruptWorkspace"),
-				),
+				harnessCall(
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"interruptWorkspace",
+						Effect.suspend(() => harness.interruptWorkspace(sessionId, token)),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.interruptWorkspace")),
 			checkpointWorkspace: (sessionId, token) =>
-				harnessCall(Effect.suspend(() => harness.checkpointWorkspace(sessionId, token))).pipe(
-					Effect.withSpan("SessionWorkspaces.checkpointWorkspace"),
-				),
+				harnessCall(
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"checkpointWorkspace",
+						Effect.suspend(() => harness.checkpointWorkspace(sessionId, token)),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.checkpointWorkspace")),
 			listOutputs: (sessionId, turn) =>
-				harnessCall(Effect.suspend(() => harness.listOutputs(sessionId, turn))).pipe(
-					Effect.withSpan("SessionWorkspaces.listOutputs"),
-				),
+				harnessCall(
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"listOutputs",
+						Effect.suspend(() => harness.listOutputs(sessionId, turn)),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.listOutputs")),
 			readOutputs: (sessionId, turn, files) =>
-				harnessCall(Effect.suspend(() => harness.readOutputs(sessionId, turn, files))).pipe(
-					Effect.withSpan("SessionWorkspaces.readOutputs"),
-				),
+				harnessCall(
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"readOutputs",
+						Effect.suspend(() => harness.readOutputs(sessionId, turn, files)),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.readOutputs")),
 			discardWorkspace: (sessionId) =>
-				harnessCall(Effect.suspend(() => harness.discardWorkspace(sessionId))).pipe(
-					Effect.withSpan("SessionWorkspaces.discardWorkspace"),
-				),
+				harnessCall(
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionHostWorker",
+						"discardWorkspace",
+						Effect.suspend(() => harness.discardWorkspace(sessionId)),
+					),
+				).pipe(Effect.withSpan("SessionWorkspaces.discardWorkspace")),
 		}
 	}),
 )
