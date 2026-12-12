@@ -25,8 +25,8 @@ import {
 	stringifyTerminalSafeJson,
 } from "../src/TerminalOutput.ts"
 import { evaluateTransform, formatOutput } from "../src/Transform.ts"
-import { configurationChanges } from "../src/Project/Resources.ts"
-import type { Agent } from "@checkfu/sdk/Api"
+import { configurationChanges, desiredBody } from "../src/Project/Resources.ts"
+import type { Agent, Environment } from "@checkfu/sdk/Api"
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
@@ -1554,5 +1554,88 @@ describe("agent OpenAPI toolsets", () => {
 				),
 			),
 		).toEqual(["tools"])
+	})
+})
+
+describe("environment desiredBody", () => {
+	const saved = (config: Environment["config"]) =>
+		({
+			type: "environment",
+			id: "env_1",
+			name: "Cloud",
+			description: null,
+			config,
+			runner_key: null,
+			metadata: {},
+			version: 1,
+			created_at: "2026-12-01T00:00:00Z",
+			updated_at: "2026-12-01T00:00:00Z",
+			archived_at: null,
+		}) as unknown as Environment
+
+	it("preserves browser, packages, setup, and type when networking is omitted", () => {
+		const existing = saved({
+			type: "cloud",
+			networking: { type: "unrestricted" },
+		})
+		const desired = desiredBody(
+			{
+				kind: "environment",
+				body: {
+					name: "Cloud",
+					config: { type: "cloud", browser: { type: "cloud" } },
+				},
+			},
+			existing,
+		)
+		expect(desired.body).toMatchObject({
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+				browser: { type: "cloud" },
+			},
+		})
+		expect(Object.keys(configurationChanges(existing, desired.body))).toEqual(["config"])
+
+		const selfHosted = saved({
+			type: "self_hosted",
+			networking: { type: "unrestricted" },
+		})
+		const typeDrift = desiredBody(
+			{
+				kind: "environment",
+				body: { name: "Cloud", config: { type: "cloud" } },
+			},
+			selfHosted,
+		)
+		expect(typeDrift.body).toMatchObject({
+			config: { type: "cloud", networking: { type: "unrestricted" } },
+		})
+		expect(Object.keys(configurationChanges(selfHosted, typeDrift.body))).toEqual(["config"])
+	})
+
+	it("clears browser when networking is explicitly specified without browser", () => {
+		const existing = saved({
+			type: "cloud",
+			networking: { type: "unrestricted" },
+			browser: { type: "cloud" },
+		})
+		const desired = desiredBody(
+			{
+				kind: "environment",
+				body: {
+					name: "Cloud",
+					config: { type: "cloud", networking: { type: "unrestricted" } },
+				},
+			},
+			existing,
+		)
+		expect(desired.body).toMatchObject({
+			config: { type: "cloud", networking: { type: "unrestricted" } },
+		})
+		expect(
+			desired.kind === "environment" ? desired.body.config?.browser : undefined,
+		).toBeUndefined()
+		expect(Object.keys(configurationChanges(existing, desired.body))).toEqual(["config"])
 	})
 })
