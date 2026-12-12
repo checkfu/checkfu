@@ -74,17 +74,67 @@ export interface SseFrame {
 }
 
 const DEFAULT_BASE_URL = "https://api.checkfu.com"
-const RETRYABLE_STATUSES = new Set([408, 409, 429, 500, 502, 503, 504])
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
 
 const normalizeBaseUrl = (raw: string): string => {
 	const trimmed = raw.replace(/\/+$/u, "")
 	return trimmed.endsWith("/v1") ? trimmed.slice(0, -3) : trimmed
 }
 
-const sleepMs = (ms: number): Promise<void> =>
-	new Promise<void>((resolve) => {
-		setTimeout(resolve, ms)
+const abortError = (signal: AbortSignal | null | undefined, fallback: string): Error => {
+	const reason: unknown = signal?.reason
+	if (reason instanceof Error) {
+		return reason
+	}
+	if (typeof reason === "string" && reason.length > 0) {
+		return new Error(reason)
+	}
+	return reason === undefined ? new Error(fallback) : new Error(fallback, { cause: reason })
+}
+
+const sleepMs = (ms: number, signal?: AbortSignal | null): Promise<void> =>
+	new Promise<void>((resolve, reject) => {
+		if (signal?.aborted) {
+			reject(abortError(signal, "Request aborted"))
+			return
+		}
+		const onAbort = () => {
+			clearTimeout(timer)
+			reject(abortError(signal, "Request aborted"))
+		}
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort)
+			resolve()
+		}, ms)
+		signal?.addEventListener("abort", onAbort, { once: true })
 	})
+
+const cancelResponseBody = async (response: Response): Promise<void> => {
+	try {
+		await response.body?.cancel()
+	} catch {
+		// Best-effort cleanup of unread response streams.
+	}
+}
+
+const parseSseFrame = (rawBlock: string): SseFrame | null => {
+	let id: string | null = null
+	let event: string | null = null
+	const dataLines: Array<string> = []
+	for (const line of rawBlock.split("\n")) {
+		if (line.startsWith("id:")) {
+			id = line.slice(3).trim()
+		} else if (line.startsWith("event:")) {
+			event = line.slice(6).trim()
+		} else if (line.startsWith("data:")) {
+			dataLines.push(line.slice(5).trimStart())
+		}
+	}
+	if (dataLines.length === 0) {
+		return null
+	}
+	return { id, event, data: dataLines.join("\n") }
+}
 
 const timingSafeEqualBytes = (a: Uint8Array, b: Uint8Array): boolean => {
 	if (a.byteLength !== b.byteLength) {
@@ -188,6 +238,7 @@ export interface CheckfuSessionHandle {
 
 export class CheckfuLite {
 	readonly baseURL: string
+	readonly #baseFetch: typeof globalThis.fetch
 	readonly #fetchImpl: typeof globalThis.fetch
 	readonly #headers: Readonly<Record<string, string>>
 	readonly #maxRetries: number
@@ -205,72 +256,96 @@ export class CheckfuLite {
 			...(options.headers ?? {}),
 			...(token === undefined || token.length === 0 ? {} : { authorization: `Bearer ${token}` }),
 		}
-		const baseFetch: typeof globalThis.fetch =
-			options.fetch ?? ((input, init) => globalThis.fetch(input, init))
+		this.#baseFetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
 		this.#fetchImpl = async (input, init) => {
-			const rawUrl = typeof input === "string" ? input : "href" in input ? input.href : input.url
-			const resolvedUrl =
-				rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
-					? rawUrl
-					: `${this.baseURL}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`
-			const method = (init?.method ?? "GET").toUpperCase()
-			const reqHeaders = new Headers(init?.headers)
-			const canRetry =
-				method === "GET" ||
-				method === "HEAD" ||
-				method === "PUT" ||
-				method === "DELETE" ||
-				reqHeaders.has("idempotency-key")
-			let attempt = 0
-			for (;;) {
-				const controller = new AbortController()
-				const callerSignal = init?.signal
-				const onCallerAbort = () => controller.abort(callerSignal?.reason)
-				if (callerSignal !== undefined && callerSignal !== null) {
-					if (callerSignal.aborted) {
-						controller.abort(callerSignal.reason)
-					} else {
-						callerSignal.addEventListener("abort", onCallerAbort, { once: true })
-					}
-				}
-				const timer = setTimeout(
-					() => controller.abort(new Error("Request timed out")),
-					this.#timeoutMs,
-				)
-				try {
-					const { mode: _mode, ...restInit } = init ?? {}
-					const response = await baseFetch(resolvedUrl, {
-						...restInit,
-						signal: controller.signal,
-					})
-					if (
-						!RETRYABLE_STATUSES.has(response.status) ||
-						!canRetry ||
-						attempt >= this.#maxRetries
-					) {
-						return response
-					}
-					attempt += 1
-				} catch (error) {
-					if (!canRetry || attempt >= this.#maxRetries || callerSignal?.aborted) {
-						throw error
-					}
-					attempt += 1
-				} finally {
-					clearTimeout(timer)
-					if (callerSignal !== undefined && callerSignal !== null) {
-						callerSignal.removeEventListener("abort", onCallerAbort)
-					}
-				}
-				if (this.#retryBaseDelayMs > 0) {
-					await sleepMs(this.#retryBaseDelayMs * 2 ** (attempt - 1))
-				}
-			}
+			const { response } = await this.#fetchWithRetry(input, init)
+			return response
 		}
 		this.#client = createFetchClient({
 			fetch: this.#fetchImpl,
 			headers: this.#headers,
 		})
+	}
+
+	async #fetchWithRetry(
+		input: RequestInfo | URL,
+		init?: RequestInit,
+		options?: { readonly retainCallerSignal?: boolean },
+	): Promise<{ readonly response: Response; readonly releaseSignal: () => void }> {
+		const rawUrl = typeof input === "string" ? input : "href" in input ? input.href : input.url
+		const resolvedUrl =
+			rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+				? rawUrl
+				: `${this.baseURL}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`
+		const method = (init?.method ?? "GET").toUpperCase()
+		const reqHeaders = new Headers(init?.headers)
+		const canRetry =
+			method === "GET" ||
+			method === "HEAD" ||
+			method === "PUT" ||
+			method === "DELETE" ||
+			reqHeaders.has("idempotency-key")
+		const retainCallerSignal = options?.retainCallerSignal === true
+		let attempt = 0
+		for (;;) {
+			const controller = new AbortController()
+			const callerSignal = init?.signal
+			const onCallerAbort = () => controller.abort(callerSignal?.reason)
+			if (callerSignal !== undefined && callerSignal !== null) {
+				if (callerSignal.aborted) {
+					controller.abort(callerSignal.reason)
+				} else {
+					callerSignal.addEventListener("abort", onCallerAbort, { once: true })
+				}
+			}
+			let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(
+				() => controller.abort(new Error("Request timed out")),
+				this.#timeoutMs,
+			)
+			const clearTimer = () => {
+				if (timer !== undefined) {
+					clearTimeout(timer)
+					timer = undefined
+				}
+			}
+			let keepCallerListener = false
+			try {
+				const { mode: _mode, ...restInit } = init ?? {}
+				const response = await this.#baseFetch(resolvedUrl, {
+					...restInit,
+					redirect: "manual",
+					signal: controller.signal,
+				})
+				clearTimer()
+				if (!RETRYABLE_STATUSES.has(response.status) || !canRetry || attempt >= this.#maxRetries) {
+					if (retainCallerSignal && callerSignal !== undefined && callerSignal !== null) {
+						keepCallerListener = true
+					}
+					const releaseSignal = () => {
+						if (keepCallerListener && callerSignal !== undefined && callerSignal !== null) {
+							callerSignal.removeEventListener("abort", onCallerAbort)
+							keepCallerListener = false
+						}
+					}
+					return { response, releaseSignal }
+				}
+				await cancelResponseBody(response)
+				attempt += 1
+			} catch (error) {
+				if (!canRetry || attempt >= this.#maxRetries || callerSignal?.aborted) {
+					throw error
+				}
+				attempt += 1
+			} finally {
+				clearTimer()
+				if (!keepCallerListener && callerSignal !== undefined && callerSignal !== null) {
+					callerSignal.removeEventListener("abort", onCallerAbort)
+				}
+			}
+			if (this.#retryBaseDelayMs > 0) {
+				await sleepMs(this.#retryBaseDelayMs * 2 ** (attempt - 1), callerSignal)
+			}
+		}
 	}
 
 	request<Op extends JsonOperationId>(
@@ -292,12 +367,19 @@ export class CheckfuLite {
 		if (options?.lastEventId !== undefined) {
 			headers.set("last-event-id", options.lastEventId)
 		}
-		const response = await this.#fetchImpl(path, {
-			method: "GET",
-			headers,
-			...(options?.signal === undefined ? {} : { signal: options.signal }),
-		})
+		const signal = options?.signal
+		const { response, releaseSignal } = await this.#fetchWithRetry(
+			path,
+			{
+				method: "GET",
+				headers,
+				...(signal === undefined ? {} : { signal }),
+			},
+			{ retainCallerSignal: true },
+		)
 		if (!response.ok) {
+			releaseSignal()
+			await cancelResponseBody(response)
 			throw new CheckfuFetchError(
 				response.status,
 				null,
@@ -305,42 +387,139 @@ export class CheckfuLite {
 			)
 		}
 		if (response.body === null) {
+			releaseSignal()
 			return
 		}
-		const reader = response.body.getReader()
+		let reader: ReadableStreamDefaultReader<Uint8Array>
+		try {
+			reader = response.body.getReader()
+		} catch (error) {
+			releaseSignal()
+			throw error
+		}
 		const decoder = new TextDecoder()
 		let buffer = ""
+		let pendingCarriageReturn = false
+		let done = false
+		let abortReject: ((reason?: unknown) => void) | null = null
+		const onSignalAbort = () => {
+			const reject = abortReject
+			abortReject = null
+			reject?.(abortError(signal, "SSE stream aborted"))
+		}
+		if (signal !== undefined && !signal.aborted) {
+			signal.addEventListener("abort", onSignalAbort, { once: true })
+		}
+		const appendDecoded = (chunkText: string, flush: boolean): void => {
+			let text = chunkText
+			if (pendingCarriageReturn) {
+				if (text.length > 0) {
+					if (text.startsWith("\n")) {
+						text = text.slice(1)
+					}
+					buffer += "\n"
+					pendingCarriageReturn = false
+				} else if (flush) {
+					buffer += "\n"
+					pendingCarriageReturn = false
+				}
+			}
+			if (text.length === 0) {
+				return
+			}
+			if (!flush && text.endsWith("\r")) {
+				pendingCarriageReturn = true
+				text = text.slice(0, -1)
+			}
+			if (text.length > 0) {
+				buffer += text.replaceAll(/\r\n?/gu, "\n")
+			}
+		}
+		const readChunk = (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+			if (signal === undefined) {
+				return reader.read()
+			}
+			if (signal.aborted) {
+				return Promise.reject(abortError(signal, "SSE stream aborted"))
+			}
+			return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+				abortReject = reject
+				reader.read().then(
+					(result) => {
+						if (abortReject === reject) {
+							abortReject = null
+						}
+						resolve(result)
+					},
+					(error: unknown) => {
+						if (abortReject === reject) {
+							abortReject = null
+						}
+						reject(error)
+					},
+				)
+			})
+		}
 		try {
 			for (;;) {
-				const chunk = await reader.read()
+				const chunk = await readChunk()
 				if (chunk.done) {
+					done = true
 					break
 				}
-				buffer += decoder.decode(chunk.value, { stream: true })
+				appendDecoded(decoder.decode(chunk.value, { stream: true }), false)
 				let boundary = buffer.indexOf("\n\n")
 				while (boundary !== -1) {
+					if (signal?.aborted) {
+						throw abortError(signal, "SSE stream aborted")
+					}
 					const rawBlock = buffer.slice(0, boundary)
 					buffer = buffer.slice(boundary + 2)
-					let id: string | null = null
-					let event: string | null = null
-					const dataLines: Array<string> = []
-					for (const line of rawBlock.split(/\r?\n/u)) {
-						if (line.startsWith("id:")) {
-							id = line.slice(3).trim()
-						} else if (line.startsWith("event:")) {
-							event = line.slice(6).trim()
-						} else if (line.startsWith("data:")) {
-							dataLines.push(line.slice(5).trimStart())
-						}
-					}
-					if (dataLines.length > 0) {
-						yield { id, event, data: dataLines.join("\n") }
+					const frame = parseSseFrame(rawBlock)
+					if (frame !== null) {
+						yield frame
 					}
 					boundary = buffer.indexOf("\n\n")
 				}
 			}
+			appendDecoded(decoder.decode(), true)
+			let boundary = buffer.indexOf("\n\n")
+			while (boundary !== -1) {
+				if (signal?.aborted) {
+					throw abortError(signal, "SSE stream aborted")
+				}
+				const rawBlock = buffer.slice(0, boundary)
+				buffer = buffer.slice(boundary + 2)
+				const frame = parseSseFrame(rawBlock)
+				if (frame !== null) {
+					yield frame
+				}
+				boundary = buffer.indexOf("\n\n")
+			}
+			if (buffer.length > 0) {
+				if (signal?.aborted) {
+					throw abortError(signal, "SSE stream aborted")
+				}
+				const trailing = parseSseFrame(buffer)
+				if (trailing !== null) {
+					yield trailing
+				}
+			}
 		} finally {
-			reader.releaseLock()
+			abortReject = null
+			if (signal !== undefined) {
+				signal.removeEventListener("abort", onSignalAbort)
+			}
+			releaseSignal()
+			try {
+				if (!done) {
+					await reader.cancel()
+				}
+			} catch {
+				// Best-effort cancellation on early break, abort, or stream error.
+			} finally {
+				reader.releaseLock()
+			}
 		}
 	}
 
@@ -434,12 +613,14 @@ export class CheckfuLite {
 					},
 				)
 				if (!response.ok) {
+					await cancelResponseBody(response)
 					throw new CheckfuFetchError(
 						response.status,
 						null,
 						`Failed to send session event (HTTP ${response.status}).`,
 					)
 				}
+				await cancelResponseBody(response)
 			},
 			listEvents: async (sessionId, afterSeq) => {
 				const query = afterSeq === undefined ? "" : `?page=${encodeURIComponent(String(afterSeq))}`
@@ -452,6 +633,7 @@ export class CheckfuLite {
 					},
 				)
 				if (!response.ok) {
+					await cancelResponseBody(response)
 					throw new CheckfuFetchError(
 						response.status,
 						null,
