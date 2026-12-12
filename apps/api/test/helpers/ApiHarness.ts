@@ -31,6 +31,8 @@ import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/Au
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
 import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
+import { AutomationRunExecutor } from "../../src/Workflow/AutomationRunExecutorService.ts"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
@@ -260,6 +262,11 @@ export const checkfuWithHarness = <E, R>(
 		]),
 	)
 	const automationRunExecutorLayer = AutomationRunExecutorLive.pipe(
+		Layer.tap((ctx) =>
+			Effect.sync(() => {
+				automationClient.setDriver(Context.get(ctx, AutomationRunExecutor))
+			}),
+		),
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,
@@ -1031,6 +1038,11 @@ export const makePiDurableTestLayer = (
 		]),
 	)
 	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+		Layer.tap((ctx) =>
+			Effect.sync(() => {
+				automationClient.setDriver(Context.get(ctx, AutomationRunExecutor))
+			}),
+		),
 		Layer.provide([
 			automationClient.layer,
 			tenantClient.layer,

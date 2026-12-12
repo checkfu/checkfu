@@ -52,9 +52,11 @@ import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { AutomationDOLive } from "./Workflow/Automation.do.ts"
-import { AutomationRunDOLive } from "./Workflow/AutomationRun.do.ts"
+import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
 import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
+import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
+import type { AutomationRunExecutorService } from "./Workflow/AutomationRunExecutorService.ts"
 import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
@@ -176,6 +178,7 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
 let recoveryRunner: SessionRunnerService | undefined
+let automationRunDriverExecutor: AutomationRunExecutorService | undefined
 
 const SessionRecoveryDriverLive = Layer.succeed(SessionRecoveryDriver, {
 	recoverSession: (sessionId, workspaceId) =>
@@ -199,6 +202,20 @@ const SessionDeletionDriverLive = Layer.effect(
 	})),
 ).pipe(Layer.provide(SessionWorkspacesLive))
 
+const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
+	resumeAfterWait: (input) =>
+		Effect.suspend(() => {
+			if (automationRunDriverExecutor === undefined) {
+				return Effect.die(
+					new Error(
+						"AutomationRunExecutor is not initialized yet for alarm-driven automation wait resume.",
+					),
+				)
+			}
+			return automationRunDriverExecutor.resumeAfterWait(input)
+		}),
+})
+
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
@@ -215,7 +232,10 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
-		Layer.mergeAll(AutomationDOLive, AutomationRunDOLive).pipe(Layer.provide(PlacedObjectHost)),
+		Layer.mergeAll(
+			AutomationDOLive,
+			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
+		).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )
 
@@ -398,6 +418,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
 	recoveryRunner = yield* SessionRunner.pipe(Effect.provide(services))
+	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	const handler = yield* makeApiHandler.pipe(
 		Scope.provide(scope),

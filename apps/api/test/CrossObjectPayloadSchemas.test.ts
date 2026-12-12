@@ -12,6 +12,15 @@ import {
 	SessionUsageSettlementOutboxPayload,
 } from "../src/Session/SessionStore.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../src/Webhooks/FanoutPayloads.ts"
+import {
+	AutomationWaitSignalPayload,
+	AutomationWaitTimeoutPayload,
+} from "../src/Workflow/AutomationRun.do.ts"
+import {
+	StoredActiveWaitSchema,
+	StoredPendingJoinSchema,
+	StoredRunPositionSchema,
+} from "../src/Workflow/AutomationRunExecutor.ts"
 
 /**
  * Recursively inspects an Effect 4 `SchemaAST.AST` graph and reports any code-derived
@@ -159,6 +168,17 @@ describe("Cross-object RPC payload schemas", () => {
 				SessionUsageSettlementOutboxPayload.ast,
 				"SessionOutbox.usage_settlement",
 			),
+			...findCodeDerivedDefaults(
+				AutomationWaitTimeoutPayload.ast,
+				"AutomationRun.wait_timeout_payload",
+			),
+			...findCodeDerivedDefaults(
+				AutomationWaitSignalPayload.ast,
+				"AutomationRun.wait_signal_payload",
+			),
+			...findCodeDerivedDefaults(StoredActiveWaitSchema.ast, "AutomationRun.active_wait"),
+			...findCodeDerivedDefaults(StoredPendingJoinSchema.ast, "AutomationRun.pending_join"),
+			...findCodeDerivedDefaults(StoredRunPositionSchema.ast, "AutomationRun.position"),
 		)
 
 		expect(violations).toEqual([])

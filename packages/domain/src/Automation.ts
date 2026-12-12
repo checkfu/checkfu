@@ -60,6 +60,7 @@ export {
 	DEFAULT_DECIDE_MODEL,
 	DEFAULT_GRAPH,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	WORKFLOW_PARKED,
 	answerCount,
 	automationTriggerType,
 	decodeGraph,
@@ -71,6 +72,7 @@ export {
 	isDefaultGraph,
 	isReservedWorkflowHttpHeader,
 	isWorkflowListReference,
+	isWorkflowParked,
 	isWorkflowResource,
 	questionExits,
 	renderStartingMessage,
@@ -83,7 +85,11 @@ export {
 	workflowOutputBranches,
 	workflowRecoveryPoint,
 } from "./Automation/Graph.ts"
-export type { AutomationGraph } from "./Automation/Graph.ts"
+export type {
+	AutomationGraph,
+	AutomationGuardSnapshot,
+	WorkflowParked,
+} from "./Automation/Graph.ts"
 export {
 	GitHubTriggerEvent,
 	GitHubTriggerNumber,

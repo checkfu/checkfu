@@ -69,6 +69,12 @@ export interface AutomationRunExecutorService {
 		readonly wait_id?: string
 		readonly payload: unknown
 	}) => Effect.Effect<{ readonly resolved: boolean }>
+	readonly resumeAfterWait: (input: {
+		readonly runId: string
+		readonly waitId: string
+		readonly resolution: string
+		readonly timedOut: boolean
+	}) => Effect.Effect<void>
 	readonly requestCancel: (runId: string) => Effect.Effect<{ readonly cancelled: boolean }>
 	readonly recoverRun: (input: {
 		readonly automation_id: AutomationId
