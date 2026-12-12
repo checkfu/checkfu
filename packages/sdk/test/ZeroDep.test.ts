@@ -20,6 +20,7 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 			readonly stop_reason?: { readonly type: string }
 		}> = []
 		let seq = 0
+		let turn = 0
 
 		const client = createCheckfuClient({
 			apiKey: "ck_zero_dep_test",
@@ -62,16 +63,17 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 					}
 					const first = body.events[0]
 					if (first?.type === "user.message") {
+						turn += 1
 						timeline.push(
 							{
-								id: "call_double",
+								id: `call_double_${turn}`,
 								seq: (seq += 1),
 								type: "agent.custom_tool_use",
 								name: "double",
-								input: { x: 21 },
+								input: { x: turn === 1 ? 21 : 100 },
 							},
 							{
-								id: "idle_1",
+								id: `idle_pause_${turn}`,
 								seq: (seq += 1),
 								type: "session.status_idle",
 								stop_reason: { type: "requires_action" },
@@ -80,13 +82,13 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 					} else if (first?.type === "user.custom_tool_result") {
 						timeline.push(
 							{
-								id: "msg_1",
+								id: `msg_${turn}`,
 								seq: (seq += 1),
 								type: "agent.message",
 								content: [{ type: "text", text: `Doubled=${first.content?.[0]?.text ?? ""}` }],
 							},
 							{
-								id: "idle_2",
+								id: `idle_done_${turn}`,
 								seq: (seq += 1),
 								type: "session.status_idle",
 								stop_reason: { type: "end_turn" },
@@ -139,6 +141,33 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 		})
 		expect(run.text).toBe("Doubled=42")
 		expect(run.stopReason).toBe("end_turn")
+
+		// Verify a second turn on the same session does not re-execute turn 1's tool call.
+		let turn2Invocations = 0
+		const trackedDouble = defineTool<{ readonly x: number }, number>({
+			name: "double",
+			description: "Doubles a number",
+			inputSchema: { type: "object", properties: { x: { type: "number" } }, required: ["x"] },
+			parse: (raw) => {
+				if (!isLocalToolJsonObject(raw) || typeof raw["x"] !== "number") {
+					throw new Error("Expected numeric x")
+				}
+				return { x: raw["x"] }
+			},
+			execute: ({ x }: { readonly x: number }) => {
+				turn2Invocations += 1
+				return x * 2
+			},
+		})
+		const run2 = await client.runWithLocalTools({
+			sessionId: "sess_1",
+			prompt: "Double 100",
+			tools: [trackedDouble],
+			pollIntervalMs: 0,
+		})
+		expect(turn2Invocations).toBe(1)
+		expect(run2.text).toBe("Doubled=200")
+		expect(run2.stopReason).toBe("end_turn")
 	})
 
 	it("verifies HMAC-SHA256 webhook signatures with Web Crypto and zero external dependencies", async () => {
