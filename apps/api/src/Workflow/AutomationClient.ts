@@ -90,6 +90,7 @@ export const AutomationClientLive = Layer.effect(
 				keepRunAlive: () => call((s) => s.keepRunAlive()),
 				recordStep: (input) => call((s) => s.recordStep(input)),
 				listSteps: (limit) => call((s) => s.listSteps(limit)),
+				getWait: (waitId) => call((s) => s.getWait(waitId)),
 				openWait: (input) => call((s) => s.openWait(input)),
 				resolveWait: (waitId, signalPayloadJson) =>
 					call((s) => s.resolveWait(waitId, signalPayloadJson)),
@@ -97,6 +98,7 @@ export const AutomationClientLive = Layer.effect(
 					call((s) => s.openForkBranch(branchId, forkNodeId)),
 				settleForkBranch: (branchId, status, outputJson) =>
 					call((s) => s.settleForkBranch(branchId, status, outputJson)),
+				listForkBranches: (forkNodeId) => call((s) => s.listForkBranches(forkNodeId)),
 				finishRun: (status, outputsJson, error) =>
 					call((s) => s.finishRun(status, outputsJson, error)),
 				getDetails: () => call((s) => s.getDetails()),
@@ -165,6 +167,7 @@ export const makeAutomationClientFromStores = (
 			keepRunAlive: () => Effect.void,
 			recordStep: (input) => runSync(() => s().recordStep(input)),
 			listSteps: (limit) => runSync(() => s().listSteps(limit)),
+			getWait: (waitId) => runSync(() => s().getWait(waitId)),
 			openWait: (input) => runSync(() => s().openWait(input)),
 			resolveWait: (waitId, signalPayloadJson) =>
 				runSync(() => s().resolveWait(waitId, signalPayloadJson, false)),
@@ -172,6 +175,7 @@ export const makeAutomationClientFromStores = (
 				runSync(() => s().openForkBranch(branchId, forkNodeId)),
 			settleForkBranch: (branchId, status, outputJson) =>
 				runSync(() => s().settleForkBranch(branchId, status, outputJson)),
+			listForkBranches: (forkNodeId) => runSync(() => s().listForkBranches(forkNodeId)),
 			finishRun: (status, outputsJson, error) =>
 				runSync(() => s().finishRun(status, outputsJson, error)),
 			getDetails: () => runSync(() => s().getDetails()),

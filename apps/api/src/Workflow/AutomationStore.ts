@@ -9,7 +9,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
-import type { DoSql } from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import {
 	RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
 	recordWindowedRecoveryStrike,
@@ -312,6 +312,15 @@ export interface RunWaitRecord {
 	readonly resolvedAt: number | null
 }
 
+export interface RunForkBranchRecord {
+	readonly branchId: string
+	readonly forkNodeId: string
+	readonly status: "running" | "completed" | "failed"
+	readonly outputJson: string | null
+	readonly createdAt: number
+	readonly finishedAt: number | null
+}
+
 export interface RunStepRecord {
 	readonly stepSeq: number
 	readonly nodeId: string
@@ -322,6 +331,22 @@ export interface RunStepRecord {
 	readonly error: string | null
 	readonly startedAt: number
 	readonly finishedAt: number | null
+}
+
+const decodeWaitRow = (row: SqlRow): RunWaitRecord => {
+	const rawStatus = rowString(row, "status")
+	const status: RunWaitRecord["status"] =
+		rawStatus === "resolved" || rawStatus === "timed_out" ? rawStatus : "open"
+	return {
+		waitId: rowString(row, "wait_id"),
+		nodeId: rowString(row, "node_id"),
+		kind: rowString(row, "kind"),
+		status,
+		deadlineAt: rowNullableNumber(row, "deadline_at"),
+		signalPayloadJson: rowNullableString(row, "signal_payload_json"),
+		createdAt: rowNumber(row, "created_at"),
+		resolvedAt: rowNullableNumber(row, "resolved_at"),
+	}
 }
 
 export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now) => {
@@ -446,6 +471,15 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			finishedAt: rowNullableNumber(row, "finished_at"),
 		}))
 
+	const getWait = (waitId: string): RunWaitRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT wait_id, node_id, kind, status, deadline_at, signal_payload_json, created_at, resolved_at FROM run_waits WHERE wait_id = ?",
+			waitId,
+		)
+		return row === undefined ? null : decodeWaitRow(row)
+	}
+
 	const openWait = (input: {
 		readonly waitId: string
 		readonly nodeId: string
@@ -462,7 +496,10 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 				input.deadlineAt ?? null,
 				ts,
 			)
-			sql.exec("UPDATE run_meta SET status = 'waiting', updated_at = ? WHERE id = 1", ts)
+			sql.exec(
+				"UPDATE run_meta SET status = 'waiting', updated_at = ? WHERE id = 1 AND status NOT IN ('completed', 'failed', 'cancelled')",
+				ts,
+			)
 		})
 		return {
 			waitId: input.waitId,
@@ -477,6 +514,13 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 	}
 
 	const resolveWait = (waitId: string, signalPayloadJson: string, timedOut = false): boolean => {
+		const meta = getRun()
+		if (
+			meta !== null &&
+			(meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled")
+		) {
+			return false
+		}
 		const existing = sqlOne(sql, "SELECT status FROM run_waits WHERE wait_id = ?", waitId)
 		if (existing === undefined || rowString(existing, "status") !== "open") {
 			return false
@@ -495,7 +539,10 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 				"SELECT COUNT(*) AS count FROM run_waits WHERE status = 'open'",
 			)
 			if ((remainingOpen === undefined ? 0 : rowNumber(remainingOpen, "count")) === 0) {
-				sql.exec("UPDATE run_meta SET status = 'running', updated_at = ? WHERE id = 1", ts)
+				sql.exec(
+					"UPDATE run_meta SET status = 'running', updated_at = ? WHERE id = 1 AND status = 'waiting'",
+					ts,
+				)
 			}
 		})
 		return true
@@ -503,7 +550,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 
 	const openForkBranch = (branchId: string, forkNodeId: string): void => {
 		sql.exec(
-			"INSERT INTO run_branches (branch_id, fork_node_id, status, output_json, created_at, finished_at) VALUES (?, ?, 'running', NULL, ?, NULL)",
+			"INSERT OR IGNORE INTO run_branches (branch_id, fork_node_id, status, output_json, created_at, finished_at) VALUES (?, ?, 'running', NULL, ?, NULL)",
 			branchId,
 			forkNodeId,
 			now(),
@@ -515,18 +562,24 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		status: "completed" | "failed",
 		outputJson: string,
 	): ForkBranchSettleResult => {
-		const row = sqlOne(sql, "SELECT fork_node_id FROM run_branches WHERE branch_id = ?", branchId)
+		const row = sqlOne(
+			sql,
+			"SELECT fork_node_id, status FROM run_branches WHERE branch_id = ?",
+			branchId,
+		)
 		if (row === undefined) {
 			throw new Error(`Unknown branch ${branchId}`)
 		}
 		const forkNodeId = rowString(row, "fork_node_id")
-		sql.exec(
-			"UPDATE run_branches SET status = ?, output_json = ?, finished_at = ? WHERE branch_id = ?",
-			status,
-			outputJson,
-			now(),
-			branchId,
-		)
+		if (rowString(row, "status") === "running") {
+			sql.exec(
+				"UPDATE run_branches SET status = ?, output_json = ?, finished_at = ? WHERE branch_id = ?",
+				status,
+				outputJson,
+				now(),
+				branchId,
+			)
+		}
 		const open = sqlOne(
 			sql,
 			"SELECT COUNT(*) AS count FROM run_branches WHERE fork_node_id = ? AND status = 'running'",
@@ -534,6 +587,25 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		)
 		return { allSettled: (open === undefined ? 0 : rowNumber(open, "count")) === 0 }
 	}
+
+	const listForkBranches = (forkNodeId: string): ReadonlyArray<RunForkBranchRecord> =>
+		sqlAll(
+			sql,
+			"SELECT branch_id, fork_node_id, status, output_json, created_at, finished_at FROM run_branches WHERE fork_node_id = ? ORDER BY created_at ASC, branch_id ASC",
+			forkNodeId,
+		).map((row) => {
+			const rawStatus = rowString(row, "status")
+			const status: RunForkBranchRecord["status"] =
+				rawStatus === "completed" || rawStatus === "failed" ? rawStatus : "running"
+			return {
+				branchId: rowString(row, "branch_id"),
+				forkNodeId: rowString(row, "fork_node_id"),
+				status,
+				outputJson: rowNullableString(row, "output_json"),
+				createdAt: rowNumber(row, "created_at"),
+				finishedAt: rowNullableNumber(row, "finished_at"),
+			}
+		})
 
 	const recordRecoveryStrike = (atMs: number = now()): RecoveryStrikeResult => {
 		const meta = getRun()
@@ -558,14 +630,20 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		error?: string | null,
 	): void => {
 		const ts = now()
-		sql.exec(
-			"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
-			status,
-			outputsJson,
-			error ?? null,
-			ts,
-			ts,
-		)
+		sql.transaction(() => {
+			sql.exec(
+				"UPDATE run_meta SET status = ?, outputs_json = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
+				status,
+				outputsJson,
+				error ?? null,
+				ts,
+				ts,
+			)
+			sql.exec(
+				"UPDATE run_waits SET status = 'resolved', resolved_at = ? WHERE status = 'open'",
+				ts,
+			)
+		})
 	}
 
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
@@ -588,10 +666,12 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		getRun,
 		recordStep,
 		listSteps,
+		getWait,
 		openWait,
 		resolveWait,
 		openForkBranch,
 		settleForkBranch,
+		listForkBranches,
 		recordRecoveryStrike,
 		finishRun,
 		eraseAll,

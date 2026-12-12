@@ -1,30 +1,90 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { makeAutomationRunStore } from "./AutomationStore.ts"
 import type {
 	AutomationRunDetailsRecord,
 	AutomationRunMeta,
 	AutomationRunStore,
+	RunForkBranchRecord,
 	RunStepRecord,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
 
-const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
-const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
-const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
+/** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
+export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
+/** Stable `alarm_jobs.kind` for an automation run's recovery tick alarm. */
+export const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
+/** Stable `alarm_jobs.kind` for an automation run's per-wait timeout/delay alarm. */
+export const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
 
-const WaitTimeoutPayloadSchema = Schema.Struct({
-	waitId: Schema.optionalKey(Schema.String),
+/** Strict zero-default payload stored in `alarm_jobs.payload_json` for wait timeout/delay jobs. */
+export const AutomationWaitTimeoutPayload = Schema.Struct({
+	waitId: Schema.String,
 })
-const decodeWaitTimeoutPayload = Schema.decodeUnknownSync(
-	Schema.fromJsonString(WaitTimeoutPayloadSchema),
+
+/** Strict zero-default payload stored in `run_waits.signal_payload_json` for wait resolution. */
+export const AutomationWaitSignalPayload = Schema.Struct({
+	resolution: Schema.optionalKey(Schema.String),
+	timed_out: Schema.optionalKey(Schema.Boolean),
+})
+
+const RecoveryPositionWaitSchema = Schema.Struct({
+	active_wait: Schema.optionalKey(
+		Schema.NullOr(
+			Schema.Struct({
+				wait_id: Schema.String,
+			}),
+		),
+	),
+	pending_join: Schema.optionalKey(
+		Schema.NullOr(
+			Schema.Struct({
+				wait_id: Schema.String,
+			}),
+		),
+	),
+})
+
+const decodeWaitTimeoutPayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AutomationWaitTimeoutPayload),
+)
+const decodeWaitSignalPayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AutomationWaitSignalPayload),
+)
+const decodeRecoveryPositionWait = Schema.decodeUnknownOption(
+	Schema.fromJsonString(RecoveryPositionWaitSchema),
 )
 
+/** Payload delivered by `AutomationRunDO` alarms to re-drive the executor after wait resolution. */
+export interface AutomationRunWaitResumeInput {
+	readonly runId: string
+	readonly waitId: string
+	readonly resolution: string
+	readonly timedOut: boolean
+}
+
+/** Service interface invoked by `AutomationRunDO` alarms to resume waiting runs autonomously. */
+export interface AutomationRunDriverService {
+	readonly resumeAfterWait: (input: AutomationRunWaitResumeInput) => Effect.Effect<void>
+}
+
+/** Effect service tag providing alarm-driven automation run re-drive to `AutomationRunDO`. */
+export class AutomationRunDriver extends Context.Service<
+	AutomationRunDriver,
+	AutomationRunDriverService
+>()("@checkfu/api/Workflow/AutomationRunDriver") {}
+
+/** RPC surface exposed by a per-run `AutomationRunDO` Durable Object. */
 export type AutomationRunObjectShape = {
 	readonly initRun: (input: {
 		readonly runId: string
@@ -45,6 +105,7 @@ export type AutomationRunObjectShape = {
 		readonly stepSchemaVersion?: number
 	}) => Effect.Effect<RunStepRecord>
 	readonly listSteps: (limit?: number) => Effect.Effect<ReadonlyArray<RunStepRecord>>
+	readonly getWait: (waitId: string) => Effect.Effect<RunWaitRecord | null>
 	readonly openWait: (input: {
 		readonly waitId: string
 		readonly nodeId: string
@@ -58,6 +119,9 @@ export type AutomationRunObjectShape = {
 		status: "completed" | "failed",
 		outputJson: string,
 	) => Effect.Effect<{ readonly allSettled: boolean }>
+	readonly listForkBranches: (
+		forkNodeId: string,
+	) => Effect.Effect<ReadonlyArray<RunForkBranchRecord>>
 	readonly finishRun: (
 		status: "completed" | "failed" | "cancelled",
 		outputsJson: string,
@@ -70,121 +134,293 @@ export type AutomationRunObjectShape = {
 	readonly erase: () => Effect.Effect<void>
 }
 
+/** Configuration accepted by `makeAutomationRunObjectController` for live `AutomationRunDO` and tests. */
+export interface AutomationRunObjectControllerOptions {
+	readonly sql: DoSql
+	readonly alarmPlatform: AlarmPlatformPort
+	readonly now?: () => number
+	readonly driver?: AutomationRunDriverService
+	readonly waitUntil?: (promise: Promise<unknown>) => void
+	readonly runEffect?: <A>(effect: Effect.Effect<A>) => Promise<A>
+}
+
+/** Controller exposing `AutomationRunObjectShape` plus direct alarm execution and store access. */
+export type AutomationRunObjectController = AutomationRunObjectShape & {
+	readonly fireAlarm: (atMs?: number) => Promise<void>
+	readonly store: AutomationRunStore
+}
+
+const findUnresumedResolvedWait = (
+	currentStore: AutomationRunStore,
+): {
+	readonly wait: RunWaitRecord
+	readonly resolution: string
+	readonly timedOut: boolean
+} | null => {
+	const details = currentStore.getDetails()
+	const pos = Option.getOrUndefined(decodeRecoveryPositionWait(details.position_json))
+	const candidateWaitId = pos?.active_wait?.wait_id ?? pos?.pending_join?.wait_id
+	if (candidateWaitId === undefined) {
+		return null
+	}
+	const wait = currentStore.getWait(candidateWaitId)
+	if (wait === null || wait.status === "open") {
+		return null
+	}
+	const timedOut = wait.status === "timed_out"
+	const parsedSignal =
+		wait.signalPayloadJson === null
+			? undefined
+			: Option.getOrUndefined(decodeWaitSignalPayload(wait.signalPayloadJson))
+	const fallbackResolution = timedOut
+		? wait.kind === "delay"
+			? "elapsed"
+			: "timed_out"
+		: "received"
+	return {
+		wait,
+		resolution: parsedSignal?.resolution ?? fallbackResolution,
+		timedOut: parsedSignal?.timed_out ?? timedOut,
+	}
+}
+
+/**
+ * Constructs the full `AutomationRunObjectShape` and alarm-driven wait/recovery controller over a
+ * SQLite `DoSql` handle, alarm platform port, and optional `AutomationRunDriver`.
+ */
+export const makeAutomationRunObjectController = (
+	options: AutomationRunObjectControllerOptions,
+): AutomationRunObjectController => {
+	const runEffect =
+		options.runEffect ?? (<A>(effect: Effect.Effect<A>) => Effect.runPromise(effect))
+	const readNow = (fallbackClock: Effect.Effect<number>): Effect.Effect<number> =>
+		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
+
+	let storeInstance: AutomationRunStore | undefined
+	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+
+	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
+	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+
+	const syncRecoveryAlarm = async (nowMs: number) => {
+		const meta = store().getRun()
+		if (meta !== null && meta.status === "running") {
+			await alarms().schedule({
+				jobId: RUN_RECOVERY_JOB_ID,
+				kind: RUN_RECOVERY_JOB_KIND,
+				dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+				policy: "retry",
+			})
+		} else {
+			await alarms().cancel(RUN_RECOVERY_JOB_ID)
+		}
+	}
+
+	const invokeDriver = async (input: AutomationRunWaitResumeInput): Promise<void> => {
+		if (options.driver === undefined) {
+			return
+		}
+		const effect = options.driver.resumeAfterWait(input)
+		const retained =
+			options.waitUntil === undefined
+				? effect
+				: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
+		await runEffect(retained)
+	}
+
+	const fireAlarm = async (atMs?: number): Promise<void> => {
+		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
+		const currentStore = store()
+		const currentAlarms = alarms()
+		await currentAlarms.runDue(nowMs, {
+			[RUN_RECOVERY_JOB_KIND]: async () => {
+				const meta = currentStore.getRun()
+				if (meta === null || meta.status !== "running") {
+					return
+				}
+				const unresumed = findUnresumedResolvedWait(currentStore)
+				const outcome = currentStore.recordRecoveryStrike(nowMs)
+				if (outcome.exhausted) {
+					return
+				}
+				await syncRecoveryAlarm(nowMs)
+				if (unresumed !== null) {
+					try {
+						await invokeDriver({
+							runId: meta.runId,
+							waitId: unresumed.wait.waitId,
+							resolution: unresumed.resolution,
+							timedOut: unresumed.timedOut,
+						})
+					} catch {
+						// Recovery alarm remains armed for bounded retry.
+					}
+				}
+			},
+			[WAIT_TIMEOUT_JOB_KIND]: async (job) => {
+				const payload = Option.getOrUndefined(decodeWaitTimeoutPayload(job.payloadJson))
+				if (payload === undefined) {
+					return
+				}
+				const wait = currentStore.getWait(payload.waitId)
+				if (wait === null || wait.status !== "open") {
+					return
+				}
+				const timeoutOutcome = wait.kind === "delay" ? "elapsed" : "timed_out"
+				const resolved = currentStore.resolveWait(
+					payload.waitId,
+					JSON.stringify({ resolution: timeoutOutcome, timed_out: true }),
+					true,
+				)
+				if (!resolved) {
+					return
+				}
+				await syncRecoveryAlarm(nowMs)
+				const meta = currentStore.getRun()
+				if (meta !== null) {
+					try {
+						await invokeDriver({
+							runId: meta.runId,
+							waitId: payload.waitId,
+							resolution: timeoutOutcome,
+							timedOut: true,
+						})
+					} catch {
+						// Recovery alarm remains armed to retry re-drive if driver failed or is unavailable.
+					}
+				}
+			},
+		})
+	}
+
+	const shape: AutomationRunObjectShape = {
+		initRun: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const meta = store().initRun(input)
+					await syncRecoveryAlarm(nowMs)
+					return meta
+				}),
+			),
+		getRun: () => Effect.sync(() => store().getRun()),
+		keepRunAlive: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => syncRecoveryAlarm(nowMs)),
+			),
+		recordStep: (input) => Effect.sync(() => store().recordStep(input)),
+		listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
+		getWait: (waitId) => Effect.sync(() => store().getWait(waitId)),
+		openWait: (input) =>
+			Effect.promise(async () => {
+				const wait = store().openWait(input)
+				await alarms().cancel(RUN_RECOVERY_JOB_ID)
+				if (input.deadlineAt !== undefined && input.deadlineAt !== null) {
+					await alarms().schedule({
+						jobId: `wait:${input.waitId}`,
+						kind: WAIT_TIMEOUT_JOB_KIND,
+						dueAt: input.deadlineAt,
+						policy: "retry",
+						payload: { waitId: input.waitId },
+					})
+				}
+				return wait
+			}),
+		resolveWait: (waitId, signalPayloadJson) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const resolved = store().resolveWait(waitId, signalPayloadJson, false)
+					if (resolved) {
+						await alarms().cancel(`wait:${waitId}`)
+						await syncRecoveryAlarm(nowMs)
+					}
+					return resolved
+				}),
+			),
+		openForkBranch: (branchId, forkNodeId) =>
+			Effect.sync(() => store().openForkBranch(branchId, forkNodeId)),
+		settleForkBranch: (branchId, status, outputJson) =>
+			Effect.sync(() => store().settleForkBranch(branchId, status, outputJson)),
+		listForkBranches: (forkNodeId) => Effect.sync(() => store().listForkBranches(forkNodeId)),
+		finishRun: (status, outputsJson, error) =>
+			Effect.promise(async () => {
+				store().finishRun(status, outputsJson, error)
+				await alarms().cancel(RUN_RECOVERY_JOB_ID)
+				await alarms().cancelByKind(WAIT_TIMEOUT_JOB_KIND)
+			}),
+		getDetails: () => Effect.sync(() => store().getDetails()),
+		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		erase: () =>
+			Effect.promise(async () => {
+				store().eraseAll()
+				if (options.alarmPlatform.deleteAlarm !== undefined) {
+					await options.alarmPlatform.deleteAlarm()
+				}
+			}),
+	}
+
+	return {
+		...shape,
+		fireAlarm,
+		get store() {
+			return store()
+		},
+	}
+}
+
+/** Durable Object binding for authoritative per-run automation state, waits, branches, and alarms. */
 export class AutomationRunDO extends Cloudflare.DurableObject<
 	AutomationRunDO,
 	AutomationRunObjectShape
 >()("AutomationRunDO") {}
 
+/** Live `AutomationRunDO` Durable Object implementation with alarm-driven wait re-drive. */
 export const AutomationRunDOLive = AutomationRunDO.make(
-	Effect.map(Cloudflare.DurableObjectState, (state) => {
-		const { storage } = state.raw
-		const sql = wrapDurableObjectSql(storage)
-		let storeInstance: AutomationRunStore | undefined
-		let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+	Effect.map(
+		Effect.gen(function* () {
+			const state = yield* Cloudflare.DurableObjectState
+			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
+			return { state, driver }
+		}),
+		({ state, driver }) =>
+			Effect.gen(function* () {
+				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+				const { storage } = state.raw
+				const sql = wrapDurableObjectSql(storage)
 
-		const store = () => (storeInstance ??= makeAutomationRunStore(sql))
-		const alarms = () =>
-			(alarmsInstance ??= makeAlarmJobs(sql, {
-				setAlarm: (at) => storage.setAlarm(at),
-				deleteAlarm: () => storage.deleteAlarm(),
-			}))
-
-		const syncRecoveryAlarm = async (nowMs: number) => {
-			const meta = store().getRun()
-			if (meta !== null && meta.status === "running") {
-				await alarms().schedule({
-					jobId: RUN_RECOVERY_JOB_ID,
-					kind: RUN_RECOVERY_JOB_KIND,
-					dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
-					policy: "retry",
+				const controller = makeAutomationRunObjectController({
+					sql,
+					alarmPlatform: {
+						setAlarm: (at) => storage.setAlarm(at),
+						deleteAlarm: () => storage.deleteAlarm(),
+					},
+					...(driver === undefined ? {} : { driver }),
+					waitUntil: (p) => state.raw.waitUntil(p),
+					runEffect: runWith,
 				})
-			} else {
-				await alarms().cancel(RUN_RECOVERY_JOB_ID)
-			}
-		}
 
-		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-			Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-				Effect.promise(async () => {
-					const currentStore = store()
-					const currentAlarms = alarms()
-					await currentAlarms.runDue(nowMs, {
-						[RUN_RECOVERY_JOB_KIND]: async () => {
-							const outcome = currentStore.recordRecoveryStrike(nowMs)
-							if (!outcome.exhausted) {
-								await syncRecoveryAlarm(nowMs)
-							}
-						},
-						[WAIT_TIMEOUT_JOB_KIND]: async (job) => {
-							const payload = decodeWaitTimeoutPayload(job.payloadJson)
-							if (payload.waitId !== undefined) {
-								currentStore.resolveWait(payload.waitId, JSON.stringify({ timed_out: true }), true)
-								await syncRecoveryAlarm(nowMs)
-							}
-						},
-					})
-				}),
-			)
+				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						Effect.promise(() => controller.fireAlarm(nowMs)),
+					)
 
-		return Effect.succeed<AutomationRunObjectShape & Cloudflare.DurableObjectShape>({
-			alarm,
-			initRun: (input) =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						const meta = store().initRun(input)
-						await syncRecoveryAlarm(nowMs)
-						return meta
-					}),
-				),
-			getRun: () => Effect.sync(() => store().getRun()),
-			keepRunAlive: () =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(() => syncRecoveryAlarm(nowMs)),
-				),
-			recordStep: (input) => Effect.sync(() => store().recordStep(input)),
-			listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
-			openWait: (input) =>
-				Effect.promise(async () => {
-					const wait = store().openWait(input)
-					await alarms().cancel(RUN_RECOVERY_JOB_ID)
-					if (input.deadlineAt !== undefined && input.deadlineAt !== null) {
-						await alarms().schedule({
-							jobId: `wait:${input.waitId}`,
-							kind: WAIT_TIMEOUT_JOB_KIND,
-							dueAt: input.deadlineAt,
-							policy: "retry",
-							payload: { waitId: input.waitId },
-						})
-					}
-					return wait
-				}),
-			resolveWait: (waitId, signalPayloadJson) =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						const resolved = store().resolveWait(waitId, signalPayloadJson, false)
-						if (resolved) {
-							await alarms().cancel(`wait:${waitId}`)
-							await syncRecoveryAlarm(nowMs)
-						}
-						return resolved
-					}),
-				),
-			openForkBranch: (branchId, forkNodeId) =>
-				Effect.sync(() => store().openForkBranch(branchId, forkNodeId)),
-			settleForkBranch: (branchId, status, outputJson) =>
-				Effect.sync(() => store().settleForkBranch(branchId, status, outputJson)),
-			finishRun: (status, outputsJson, error) =>
-				Effect.promise(async () => {
-					store().finishRun(status, outputsJson, error)
-					await alarms().cancel(RUN_RECOVERY_JOB_ID)
-				}),
-			getDetails: () => Effect.sync(() => store().getDetails()),
-			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
-			erase: () =>
-				Effect.promise(async () => {
-					store().eraseAll()
-					await storage.deleteAlarm()
-				}),
-		})
-	}),
+				return {
+					alarm,
+					initRun: controller.initRun,
+					getRun: controller.getRun,
+					keepRunAlive: controller.keepRunAlive,
+					recordStep: controller.recordStep,
+					listSteps: controller.listSteps,
+					getWait: controller.getWait,
+					openWait: controller.openWait,
+					resolveWait: controller.resolveWait,
+					openForkBranch: controller.openForkBranch,
+					settleForkBranch: controller.settleForkBranch,
+					listForkBranches: controller.listForkBranches,
+					finishRun: controller.finishRun,
+					getDetails: controller.getDetails,
+					patchDetails: controller.patchDetails,
+					erase: controller.erase,
+				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
+			}),
+	),
 )

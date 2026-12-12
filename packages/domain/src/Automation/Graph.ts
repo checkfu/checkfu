@@ -1504,6 +1504,28 @@ const resourceRequest = (
 		}),
 	)
 
+export const WORKFLOW_PARKED: unique symbol = Symbol.for(
+	"@checkfu/domain/Automation/WorkflowParked",
+)
+export type WorkflowParked = { readonly [WORKFLOW_PARKED]: true }
+export const isWorkflowParked = (value: unknown): value is WorkflowParked =>
+	typeof value === "object" && value !== null && WORKFLOW_PARKED in value
+
+export type AutomationGuardSnapshot = Omit<NonNullable<AutomationRunStep["guard"]>, "approval">
+
+export interface AutomationWaitContext {
+	readonly startedAt: number
+	readonly guard?: AutomationGuardSnapshot
+}
+
+export interface AutomationChildContext {
+	readonly node: string
+	readonly visit: number
+	readonly startedAt: number
+	readonly itemIndex?: number
+	readonly priorItems?: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
+}
+
 export interface InlineWorkflowBranch {
 	readonly activity: string
 	readonly name: string
@@ -1515,7 +1537,7 @@ export interface InlineWorkflowBranch {
 
 type WorkflowBranchJoin<R> = Effect.Effect<
 	{
-		readonly join: Effect.Effect<Json, JudgmentFailure, R>
+		readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R>
 		readonly branch_id?: string
 	},
 	JudgmentFailure,
@@ -1532,6 +1554,7 @@ type ParallelFailure = JudgmentFailure & {
 
 export interface AutomationEffects<R> {
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+	readonly stepPositionOffset?: number
 	readonly reserveSteps?: (activity: string, count: number) => Effect.Effect<boolean, never, R>
 	readonly resource?: (
 		id: string,
@@ -1567,7 +1590,18 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationWait,
 		visit: number,
-	) => Effect.Effect<AutomationWaitResolution, never, R>
+		context?: AutomationWaitContext,
+	) => Effect.Effect<AutomationWaitResolution | WorkflowParked, never, R>
+	readonly resumeGuard?: (
+		id: string,
+		visit: number,
+	) =>
+		| {
+				readonly guard: AutomationGuardSnapshot
+				readonly resolution: AutomationWaitResolution
+		  }
+		| undefined
+	readonly resumeStepStartedAt?: (id: string, visit: number) => number | undefined
 	readonly http: (
 		id: string,
 		request: RenderedAutomationHttp,
@@ -1585,8 +1619,43 @@ export interface AutomationEffects<R> {
 		request: RenderedAutomationChild,
 		position: number,
 		mode?: "iterate" | { readonly branch: number },
+		context?: AutomationChildContext,
 	) => WorkflowBranchJoin<R>
+	readonly resumedEachChild?: (
+		node: string,
+		visit: number,
+	) =>
+		| {
+				readonly itemIndex: number
+				readonly priorItems: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
+				readonly currentResult: Result.Result<EachItemResult, WorkflowActionFailure>
+		  }
+		| undefined
 	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
+	readonly parallelFork?: (input: {
+		readonly id: string
+		readonly node: string
+		readonly visit: number
+		readonly position: number
+		readonly startedAt: number
+		readonly branches: ReadonlyArray<{
+			readonly name: string
+			readonly index: number
+			readonly spec: Extract<AutomationNode, { readonly type: "parallel" }>["branches"][string]
+			readonly reused?: Json
+			readonly childRequest?: RenderedAutomationChild
+			readonly childError?: JudgmentFailure
+		}>
+	}) => Effect.Effect<
+		| ReadonlyArray<{
+				readonly name: string
+				readonly result: Result.Result<Json, JudgmentFailure>
+				readonly branch_id?: string
+		  }>
+		| WorkflowParked,
+		never,
+		R
+	>
 	readonly settledParallelBranches?: (node: string) => Readonly<Record<string, Json>> | undefined
 	readonly finishInlineFork?: (
 		position: number,
@@ -1870,6 +1939,7 @@ const startChildAction = <R>(
 	effects: AutomationEffects<R> | undefined,
 	position: number,
 	mode?: "iterate" | { readonly branch: number },
+	context?: AutomationChildContext,
 ) => {
 	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
 	const body = JSON.stringify(input)
@@ -1879,6 +1949,7 @@ const startChildAction = <R>(
 				{ automation_id: node.automation_id, body, timeout: node.timeout ?? 86_400 },
 				position,
 				mode,
+				context,
 			)
 		: Effect.fail({
 				error_type: "workflow_child_input_too_large",
@@ -1895,8 +1966,9 @@ const childAction = <R>(
 	effects: AutomationEffects<R> | undefined,
 	position: number,
 	mode?: "iterate",
+	context?: AutomationChildContext,
 ) =>
-	startChildAction(activity, node, delivery, steps, effects, position, mode)?.pipe(
+	startChildAction(activity, node, delivery, steps, effects, position, mode, context)?.pipe(
 		Effect.flatMap(({ join }) => join),
 	)
 
@@ -1910,56 +1982,91 @@ const runEach = <R>(
 	effects: AutomationEffects<R>,
 	connections: AutomationGraph["connections"],
 	position: number,
-): Effect.Effect<WorkflowActionResult, WorkflowActionFailure, R> =>
+	visit: number,
+	startedAt: number,
+): Effect.Effect<WorkflowActionResult | WorkflowParked, WorkflowActionFailure, R> =>
 	Effect.gen(function* () {
-		const results = yield* Effect.forEach(
-			items,
-			(
-				item,
-				index,
-			): Effect.Effect<Result.Result<EachItemResult, WorkflowActionFailure>, never, R> => {
+		let results: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
+		const actionDo = node.do
+		if (actionDo.type === "run") {
+			const resumed = effects.resumedEachChild?.(nodeId, visit)
+			const collected: Array<Result.Result<EachItemResult, WorkflowActionFailure>> = []
+			for (const [index, item] of items.entries()) {
+				if (resumed !== undefined && index < resumed.itemIndex) {
+					const prior = resumed.priorItems[index]
+					if (prior !== undefined) {
+						collected.push(prior)
+						continue
+					}
+				}
+				if (resumed !== undefined && index === resumed.itemIndex) {
+					collected.push(resumed.currentResult)
+					continue
+				}
 				const activity = `${id}/${index}`
 				const delivery = { ...context, item, index }
-				if (isWorkflowResource(node.do)) {
-					const request = resourceRequest(node.do, delivery, steps)
-					if (request === undefined) {
-						return Effect.succeed(Result.fail(invalidResourceInput))
-					}
-					return Effect.result(
-						(effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)).pipe(
-							Effect.map(({ exit, output }): EachItemResult => ({
-								output: { exit, output },
-								resource_exit: exit,
-							})),
-						),
-					)
-				}
-				if (node.do.type === "run") {
-					const child = childAction(
-						activity,
-						node.do,
-						delivery,
-						steps,
-						effects,
-						position,
-						"iterate",
-					)
-					return Effect.result(
-						(child ?? Effect.fail(unavailableAction)).pipe(
-							Effect.map((output): EachItemResult => ({ output })),
-						),
-					)
-				}
-				const action = renderAction(activity, node.do, delivery, steps, effects, connections)
-				return Effect.result(
-					action.execute ?? Effect.fail<WorkflowActionFailure>(unavailableAction),
+				const child = childAction(
+					activity,
+					actionDo,
+					delivery,
+					steps,
+					effects,
+					position,
+					"iterate",
+					{
+						node: nodeId,
+						visit,
+						startedAt,
+						itemIndex: index,
+						priorItems: collected,
+					},
 				)
-			},
-			{
-				concurrency:
-					node.do.type === "sessions" || node.do.type === "run" ? 1 : (node.concurrency ?? 1),
-			},
-		)
+				const childRes = yield* Effect.result(child ?? Effect.fail(unavailableAction))
+				if (Result.isSuccess(childRes) && isWorkflowParked(childRes.success)) {
+					return childRes.success
+				}
+				collected.push(
+					Result.isFailure(childRes)
+						? Result.fail(childRes.failure)
+						: Result.succeed<EachItemResult>({ output: childRes.success }),
+				)
+			}
+			results = collected
+		} else {
+			results = yield* Effect.forEach(
+				items,
+				(
+					item,
+					index,
+				): Effect.Effect<Result.Result<EachItemResult, WorkflowActionFailure>, never, R> => {
+					const activity = `${id}/${index}`
+					const delivery = { ...context, item, index }
+					if (isWorkflowResource(actionDo)) {
+						const request = resourceRequest(actionDo, delivery, steps)
+						if (request === undefined) {
+							return Effect.succeed(Result.fail(invalidResourceInput))
+						}
+						return Effect.result(
+							(
+								effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)
+							).pipe(
+								Effect.map(({ exit, output }): EachItemResult => ({
+									output: { exit, output },
+									resource_exit: exit,
+								})),
+							),
+						)
+					}
+					const action = renderAction(activity, actionDo, delivery, steps, effects, connections)
+					return Effect.result(
+						action.execute ?? Effect.fail<WorkflowActionFailure>(unavailableAction),
+					)
+				},
+				{
+					concurrency: actionDo.type === "sessions" ? 1 : (node.concurrency ?? 1),
+				},
+			)
+		}
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
 		const attempts: Array<AutomationActionAttempt> = []
@@ -2016,54 +2123,132 @@ const runEach = <R>(
 	})
 
 const runParallelBranches = <R>(
+	nodeId: string,
 	id: string,
 	node: Extract<AutomationNode, { readonly type: "parallel" }>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R>,
 	position: number,
+	visit: number,
+	startedAt: number,
 ) =>
 	Effect.gen(function* () {
 		// Admit branches in declaration order before waiting for any of them.
 		const declared = Object.entries(node.branches)
 		const settled = effects.settledParallelBranches?.(id) ?? {}
-		const started = yield* Effect.forEach(declared, ([name, branch], index) => {
-			const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
-			const start: WorkflowBranchJoin<R> =
-				reused !== undefined
-					? Effect.succeed({ join: Effect.succeed(reused) })
-					: "start" in branch
-						? (effects.inlineBranch?.({
-								activity: id,
-								name,
-								start: branch.start,
-								position,
-								branch: index + 1,
-								expected: declared.length,
-							}) ?? Effect.fail(unavailableAction))
-						: (startChildAction(id, branch, context, steps, effects, position, {
-								branch: index + 1,
-							}) ?? Effect.fail(unavailableAction))
-			return Effect.result(start).pipe(Effect.map((result) => ({ name, result })))
-		})
-		const branches = yield* Effect.forEach(
-			started,
-			({ name, result }) => {
-				const join = Result.isFailure(result) ? Effect.fail(result.failure) : result.success.join
-				return Effect.result(join).pipe(Effect.map((joined) => ({ name, result: joined })))
-			},
-			{ concurrency: "unbounded" },
-		)
+		let branches: ReadonlyArray<{
+			readonly name: string
+			readonly result: Result.Result<Json, JudgmentFailure>
+			readonly branch_id?: string
+		}>
+		if (effects.parallelFork !== undefined) {
+			const prepared = declared.map(([name, spec], index) => {
+				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
+				if (reused !== undefined || "start" in spec) {
+					return { name, index: index + 1, spec, ...(reused === undefined ? {} : { reused }) }
+				}
+				const input = mapArgument(spec.input ?? null, (text) =>
+					resolveTemplate(text, context, steps),
+				)
+				const body = JSON.stringify(input)
+				if (utf8.encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
+					return {
+						name,
+						index: index + 1,
+						spec,
+						childError: {
+							error_type: "workflow_child_input_too_large",
+							message: "The child automation input is too large.",
+							unrecoverable: false,
+						} satisfies JudgmentFailure,
+					}
+				}
+				return {
+					name,
+					index: index + 1,
+					spec,
+					childRequest: {
+						automation_id: spec.automation_id,
+						body,
+						timeout: spec.timeout ?? 86_400,
+					},
+				}
+			})
+			const forked = yield* effects.parallelFork({
+				id,
+				node: nodeId,
+				visit,
+				position,
+				startedAt,
+				branches: prepared,
+			})
+			if (isWorkflowParked(forked)) {
+				return forked
+			}
+			branches = forked
+		} else {
+			const started = yield* Effect.forEach(declared, ([name, branch], index) => {
+				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
+				const start: WorkflowBranchJoin<R> =
+					reused !== undefined
+						? Effect.succeed({ join: Effect.succeed(reused) })
+						: "start" in branch
+							? (effects.inlineBranch?.({
+									activity: id,
+									name,
+									start: branch.start,
+									position,
+									branch: index + 1,
+									expected: declared.length,
+								}) ?? Effect.fail(unavailableAction))
+							: (startChildAction(id, branch, context, steps, effects, position, {
+									branch: index + 1,
+								}) ?? Effect.fail(unavailableAction))
+				return Effect.result(start).pipe(Effect.map((result) => ({ name, result })))
+			})
+			const joinedBranches = yield* Effect.forEach(
+				started,
+				({ name, result }) => {
+					const branchId = Result.isSuccess(result) ? result.success.branch_id : undefined
+					const join = Result.isFailure(result) ? Effect.fail(result.failure) : result.success.join
+					return Effect.result(join).pipe(
+						Effect.map((joined) => ({
+							name,
+							result: joined,
+							...(branchId === undefined ? {} : { branch_id: branchId }),
+						})),
+					)
+				},
+				{ concurrency: "unbounded" },
+			)
+			const settledBranches: Array<{
+				readonly name: string
+				readonly result: Result.Result<Json, JudgmentFailure>
+				readonly branch_id?: string
+			}> = []
+			for (const entry of joinedBranches) {
+				if (Result.isSuccess(entry.result) && isWorkflowParked(entry.result.success)) {
+					return entry.result.success
+				}
+				settledBranches.push({
+					name: entry.name,
+					result: Result.isFailure(entry.result)
+						? Result.fail(entry.result.failure)
+						: Result.succeed(entry.result.success),
+					...(entry.branch_id === undefined ? {} : { branch_id: entry.branch_id }),
+				})
+			}
+			branches = settledBranches
+		}
 		const branch_exits = Object.fromEntries(
 			branches.map(({ name, result }) => [
 				name,
 				Result.isFailure(result) ? ("error" as const) : ("out" as const),
 			]),
 		)
-		const branchRuns = started.flatMap(({ name, result }) =>
-			Result.isSuccess(result) && result.success.branch_id !== undefined
-				? [[name, result.success.branch_id] as const]
-				: [],
+		const branchRuns = branches.flatMap(({ name, branch_id }) =>
+			branch_id !== undefined ? [[name, branch_id] as const] : [],
 		)
 		const trace = {
 			branch_exits,
@@ -2127,11 +2312,12 @@ const guardAction = <R>(
 	context: AutomationTriggerContext,
 	request: Json,
 	judge: Judge<R>,
-	wait: AutomationEffects<R>["wait"] | undefined,
+	effects: AutomationEffects<R> | undefined,
 	visit: number,
+	startedAt: number,
 ): Effect.Effect<
 	{
-		readonly verdict: "run" | "refused" | "cancelled"
+		readonly verdict: "run" | "refused" | "cancelled" | "parked"
 		readonly guard?: AutomationRunStep["guard"]
 	},
 	JudgmentFailure,
@@ -2140,6 +2326,22 @@ const guardAction = <R>(
 	Effect.gen(function* () {
 		if (config === undefined) {
 			return { verdict: "run" as const }
+		}
+		const resumed = effects?.resumeGuard?.(id, visit)
+		if (resumed !== undefined) {
+			const approval =
+				resumed.resolution === "elapsed" || resumed.resolution === "received"
+					? "timed_out"
+					: resumed.resolution
+			return {
+				verdict:
+					approval === "approved"
+						? ("run" as const)
+						: approval === "cancelled"
+							? ("cancelled" as const)
+							: ("refused" as const),
+				guard: { ...resumed.guard, approval },
+			}
 		}
 		const guard = yield* checkGuard(
 			judge,
@@ -2151,10 +2353,10 @@ const guardAction = <R>(
 		if (guard.answer === "refuse") {
 			return { verdict: "refused" as const, guard }
 		}
-		if (guard.answer === "run" || wait === undefined) {
+		if (guard.answer === "run" || effects?.wait === undefined) {
 			return { verdict: "run" as const, guard }
 		}
-		const resolution = yield* wait(
+		const resolution = yield* effects.wait(
 			id,
 			{
 				kind: "approval",
@@ -2162,7 +2364,11 @@ const guardAction = <R>(
 				message: `Approve the action in step ${id}?`,
 			},
 			visit,
+			{ startedAt, guard },
 		)
+		if (isWorkflowParked(resolution)) {
+			return { verdict: "parked" as const }
+		}
 		const approval =
 			resolution === "elapsed" || resolution === "received" ? "timed_out" : resolution
 		return {
@@ -2263,16 +2469,21 @@ export const walkGraph = <R>(
 		let loadedContext: AutomationTriggerContext | undefined
 		const context = () => (loadedContext ??= readContext())
 		const steps: Array<AutomationRunStep> = []
-		const inputs: Array<AutomationRunStep> = [
-			...(effects?.priorSteps ?? []),
-			...(inherited?.inputs ?? []),
-		]
+		const priorSteps = effects?.priorSteps ?? []
+		const positionOffset = effects?.stepPositionOffset ?? 0
+		const inputs: Array<AutomationRunStep> = [...priorSteps, ...(inherited?.inputs ?? [])]
 		let at: string | null = previewNode ?? graph.start
-		let spent = 0
+		let spent = priorSteps.length
 		let startedAt = 0
 		let visit = 1
 		const visits = new Map<string, number>()
 		const repeats = new Map<string, number>()
+		for (const step of priorSteps) {
+			visits.set(step.node, Math.max(visits.get(step.node) ?? 0, step.visit ?? 1))
+			if (step.repeat !== undefined) {
+				repeats.set(step.node, Math.max(repeats.get(step.node) ?? 0, step.repeat.attempt))
+			}
+		}
 		const append = (step: AutomationRunStep, hydrated?: Json) =>
 			Effect.gen(function* () {
 				const calls =
@@ -2287,7 +2498,7 @@ export const walkGraph = <R>(
 				const recorded =
 					effects === undefined
 						? traced
-						: yield* effects.finishStep(steps.length + 1, startedAt, traced)
+						: yield* effects.finishStep(positionOffset + steps.length + 1, startedAt, traced)
 				steps.push(recorded)
 				const { stored_output: _reference, ...input } = recorded
 				inputs.push(hydrated === undefined ? input : { ...input, output: hydrated })
@@ -2336,7 +2547,7 @@ export const walkGraph = <R>(
 				break
 			}
 			if (effects !== undefined) {
-				const started = yield* effects.startStep(steps.length + 1)
+				const started = yield* effects.startStep(positionOffset + steps.length + 1)
 				if (started.stop === "cancelled") {
 					return { kind: "cancelled", steps } satisfies GraphOutcome
 				}
@@ -2346,7 +2557,7 @@ export const walkGraph = <R>(
 				if (!(yield* reserveSteps(activity, 1))) {
 					return { kind: "failed", steps, ...stepLimit } satisfies GraphOutcome
 				}
-				startedAt = started.at
+				startedAt = effects.resumeStepStartedAt?.(id, visit) ?? started.at
 			}
 			if (node.type === "model") {
 				if (effects?.model === undefined) {
@@ -2525,7 +2736,10 @@ export const walkGraph = <R>(
 						unrecoverable: false,
 					} satisfies GraphOutcome
 				}
-				const result: AutomationWaitResolution = yield* effects.wait(id, request, visit)
+				const result = yield* effects.wait(id, request, visit, { startedAt })
+				if (isWorkflowParked(result)) {
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
 				if (result === "cancelled") {
 					yield* append({ node: id, type: node.type, exit: result })
 					return { kind: "cancelled", steps } satisfies GraphOutcome
@@ -2730,7 +2944,7 @@ export const walkGraph = <R>(
 						node.do.type === "tool" && effects?.recordToolCalls === true ? items.length : 0
 					const output = yield* Effect.result(
 						effects === undefined
-							? Effect.succeed<WorkflowActionResult>({ output: [] })
+							? Effect.succeed<WorkflowActionResult | WorkflowParked>({ output: [] })
 							: runEach(
 									id,
 									activity,
@@ -2740,10 +2954,15 @@ export const walkGraph = <R>(
 									inputs,
 									effects,
 									graph.connections,
-									steps.length + 1,
+									positionOffset + steps.length + 1,
+									visit,
+									startedAt,
 								),
 					)
 					if (Result.isSuccess(output)) {
+						if (isWorkflowParked(output.success)) {
+							return { kind: "waiting", steps } satisfies GraphOutcome
+						}
 						yield* appendOutput(
 							{
 								node: id,
@@ -2792,9 +3011,22 @@ export const walkGraph = <R>(
 				const result = yield* Effect.result(
 					!enoughSteps
 						? Effect.fail<ParallelFailure>({ ...stepLimit, branch_exits: {} })
-						: runParallelBranches(activity, node, context(), inputs, effects, steps.length + 1),
+						: runParallelBranches(
+								id,
+								activity,
+								node,
+								context(),
+								inputs,
+								effects,
+								positionOffset + steps.length + 1,
+								visit,
+								startedAt,
+							),
 				)
 				if (Result.isSuccess(result)) {
+					if (isWorkflowParked(result.success)) {
+						return { kind: "waiting", steps } satisfies GraphOutcome
+					}
 					yield* appendOutput(
 						{ node: id, type: "parallel", exit: "out", branch_exits: result.success.branch_exits },
 						result.success,
@@ -2821,13 +3053,25 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "run") {
-				const child = childAction(activity, node, context(), inputs, effects, steps.length + 1)
+				const child = childAction(
+					activity,
+					node,
+					context(),
+					inputs,
+					effects,
+					positionOffset + steps.length + 1,
+					undefined,
+					{ node: id, visit, startedAt },
+				)
 				if (child === undefined) {
 					yield* append({ node: id, type: "run", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const result = yield* Effect.result(child)
 				if (Result.isSuccess(result)) {
+					if (isWorkflowParked(result.success)) {
+						return { kind: "waiting", steps } satisfies GraphOutcome
+					}
 					yield* append({ node: id, type: "run", exit: "out", output: result.success })
 					at = node.then.out
 				} else {
@@ -2877,7 +3121,7 @@ export const walkGraph = <R>(
 					} satisfies GraphOutcome
 				}
 				const guarded = yield* Effect.result(
-					guardAction(id, node.guard, context(), action.summary, judge, effects?.wait, visit),
+					guardAction(id, node.guard, context(), action.summary, judge, effects, visit, startedAt),
 				)
 				let result: Result.Result<WorkflowActionResult, WorkflowActionFailure>
 				let guard: AutomationRunStep["guard"]
@@ -2887,6 +3131,9 @@ export const walkGraph = <R>(
 				} else {
 					guard = guarded.success.guard
 					const { verdict } = guarded.success
+					if (verdict === "parked") {
+						return { kind: "waiting", steps } satisfies GraphOutcome
+					}
 					if (verdict !== "run") {
 						yield* append({
 							node: id,

@@ -4,8 +4,16 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { AutomationClient, makeAutomationClientFromStores } from "./AutomationClient.ts"
-import { makeAutomationRunStore, makeAutomationStore } from "./AutomationStore.ts"
+import type { AutomationClientService } from "./AutomationClient.ts"
+import { makeAutomationRunObjectController } from "./AutomationRun.do.ts"
+import type {
+	AutomationRunDriverService,
+	AutomationRunObjectController,
+} from "./AutomationRun.do.ts"
+import { makeAutomationStore } from "./AutomationStore.ts"
 import type { AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
+
+const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
@@ -29,19 +37,61 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 	},
 })
 
-export const makeAutomationClientMemory = (now?: () => number) => {
+export interface AutomationClientMemoryOptions {
+	readonly autoFireAlarms?: boolean
+	readonly driver?: AutomationRunDriverService
+}
+
+export const makeAutomationClientMemory = (
+	now?: () => number,
+	options?: AutomationClientMemoryOptions,
+) => {
 	const dbs = new Map<string, DatabaseSync>()
 	const automationStores = new Map<string, AutomationStore>()
-	const runStores = new Map<string, AutomationRunStore>()
+	const runControllers = new Map<string, AutomationRunObjectController>()
+	const runTimers = new Map<string, ReturnType<typeof setTimeout>>()
+	const scheduledAlarmAt = new Map<string, number | null>()
+	const autoFireAlarms = options?.autoFireAlarms ?? true
+	let activeDriver: AutomationRunDriverService | undefined = options?.driver
+	let latestClock: Clock.Clock | undefined
+	let closed = false
+
 	let clockNow: () => number = now ?? Date.now
 	const readNow = () => clockNow()
 	const runSync = <A>(fn: () => A): Effect.Effect<A> =>
 		now !== undefined
 			? Effect.sync(fn)
-			: Effect.flatMap(Clock.currentTimeMillis, (ms) => {
-					clockNow = () => ms
-					return Effect.sync(fn)
+			: Effect.clockWith((clock) => {
+					latestClock = clock
+					return Effect.flatMap(clock.currentTimeMillis, (ms) => {
+						clockNow = () => ms
+						return Effect.sync(fn)
+					})
 				})
+
+	const withCapturedClock = <A>(effect: Effect.Effect<A>): Effect.Effect<A> =>
+		now !== undefined
+			? effect
+			: Effect.clockWith((clock) => {
+					latestClock = clock
+					return Effect.flatMap(clock.currentTimeMillis, (ms) => {
+						clockNow = () => ms
+						return effect
+					})
+				})
+
+	const runDriverEffect = <A>(effect: Effect.Effect<A>): Promise<A> =>
+		Effect.runPromise(
+			latestClock === undefined ? effect : Effect.provideService(effect, Clock.Clock, latestClock),
+		)
+
+	const clearRunTimer = (runId: string) => {
+		const timer = runTimers.get(runId)
+		if (timer !== undefined) {
+			clearTimeout(timer)
+			runTimers.delete(runId)
+		}
+	}
 
 	const automationStoreFor = (automationId: string): AutomationStore => {
 		let store = automationStores.get(automationId)
@@ -54,27 +104,112 @@ export const makeAutomationClientMemory = (now?: () => number) => {
 		return store
 	}
 
-	const runStoreFor = (runId: string): AutomationRunStore => {
-		let store = runStores.get(runId)
-		if (store === undefined) {
+	const runControllerFor = (runId: string): AutomationRunObjectController => {
+		let controller = runControllers.get(runId)
+		if (controller === undefined) {
 			const db = new DatabaseSync(":memory:")
 			dbs.set(`run:${runId}`, db)
-			store = makeAutomationRunStore(wrapNodeSqlite(db), readNow)
-			runStores.set(runId, store)
+			controller = makeAutomationRunObjectController({
+				sql: wrapNodeSqlite(db),
+				now: readNow,
+				driver: {
+					resumeAfterWait: (input) =>
+						activeDriver === undefined ? Effect.void : activeDriver.resumeAfterWait(input),
+				},
+				runEffect: runDriverEffect,
+				alarmPlatform: {
+					setAlarm: (atMs) => {
+						scheduledAlarmAt.set(runId, atMs)
+						clearRunTimer(runId)
+						if (!autoFireAlarms || closed) {
+							return
+						}
+						const delayMs = Math.max(0, atMs - readNow())
+						if (delayMs > MAX_TIMER_DELAY_MS) {
+							return
+						}
+						const timer = setTimeout(() => {
+							runTimers.delete(runId)
+							if (closed || !runControllers.has(runId)) {
+								return
+							}
+							const target = runControllers.get(runId)
+							if (target !== undefined) {
+								void target.fireAlarm(atMs).catch(() => undefined)
+							}
+						}, delayMs)
+						timer.unref?.()
+						runTimers.set(runId, timer)
+					},
+					deleteAlarm: () => {
+						scheduledAlarmAt.set(runId, null)
+						clearRunTimer(runId)
+					},
+				},
+			})
+			runControllers.set(runId, controller)
 		}
-		return store
+		return controller
 	}
 
-	const service = makeAutomationClientFromStores(automationStoreFor, runStoreFor, runSync)
+	const runStoreFor = (runId: string): AutomationRunStore => runControllerFor(runId).store
+
+	const baseService = makeAutomationClientFromStores(automationStoreFor, runStoreFor, runSync)
+
+	const service: AutomationClientService = {
+		forAutomation: baseService.forAutomation,
+		forRun: (runId) => {
+			const c = () => runControllerFor(runId)
+			return {
+				initRun: (input) => withCapturedClock(Effect.suspend(() => c().initRun(input))),
+				getRun: () => withCapturedClock(Effect.suspend(() => c().getRun())),
+				keepRunAlive: () => withCapturedClock(Effect.suspend(() => c().keepRunAlive())),
+				recordStep: (input) => withCapturedClock(Effect.suspend(() => c().recordStep(input))),
+				listSteps: (limit) => withCapturedClock(Effect.suspend(() => c().listSteps(limit))),
+				getWait: (waitId) => withCapturedClock(Effect.suspend(() => c().getWait(waitId))),
+				openWait: (input) => withCapturedClock(Effect.suspend(() => c().openWait(input))),
+				resolveWait: (waitId, signalPayloadJson) =>
+					withCapturedClock(Effect.suspend(() => c().resolveWait(waitId, signalPayloadJson))),
+				openForkBranch: (branchId, forkNodeId) =>
+					withCapturedClock(Effect.suspend(() => c().openForkBranch(branchId, forkNodeId))),
+				settleForkBranch: (branchId, status, outputJson) =>
+					withCapturedClock(
+						Effect.suspend(() => c().settleForkBranch(branchId, status, outputJson)),
+					),
+				listForkBranches: (forkNodeId) =>
+					withCapturedClock(Effect.suspend(() => c().listForkBranches(forkNodeId))),
+				finishRun: (status, outputsJson, error) =>
+					withCapturedClock(Effect.suspend(() => c().finishRun(status, outputsJson, error))),
+				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),
+				patchDetails: (patch) => withCapturedClock(Effect.suspend(() => c().patchDetails(patch))),
+				erase: () => withCapturedClock(Effect.suspend(() => c().erase())),
+			}
+		},
+	}
+
 	const layer = Layer.succeed(AutomationClient, service)
 
+	const setDriver = (driver: AutomationRunDriverService | undefined) => {
+		activeDriver = driver
+	}
+
+	const fireRunAlarm = (runId: string, atMs?: number) => runControllerFor(runId).fireAlarm(atMs)
+
+	const getScheduledRunAlarm = (runId: string): number | null => scheduledAlarmAt.get(runId) ?? null
+
 	const close = () => {
+		closed = true
+		for (const timer of runTimers.values()) {
+			clearTimeout(timer)
+		}
+		runTimers.clear()
 		for (const db of dbs.values()) {
 			db.close()
 		}
 		dbs.clear()
 		automationStores.clear()
-		runStores.clear()
+		runControllers.clear()
+		scheduledAlarmAt.clear()
 	}
 
 	return {
@@ -82,6 +217,10 @@ export const makeAutomationClientMemory = (now?: () => number) => {
 		layer,
 		automationStoreFor,
 		runStoreFor,
+		runControllerFor,
+		setDriver,
+		fireRunAlarm,
+		getScheduledRunAlarm,
 		close,
 	}
 }
