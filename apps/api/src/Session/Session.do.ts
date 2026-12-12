@@ -12,6 +12,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
@@ -48,7 +49,11 @@ import type { SessionClientService } from "./SessionClient.ts"
 import { SessionDO } from "./SessionDoDef.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
 import { SessionEventBus, makeSessionEventBus } from "./SessionEventBus.ts"
-import type { SessionEventBusService, SessionEventStreamChunk } from "./SessionEventBus.ts"
+import type {
+	SessionEventBusOptions,
+	SessionEventBusService,
+	SessionEventStreamChunk,
+} from "./SessionEventBus.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import {
@@ -158,6 +163,7 @@ export interface SessionObjectControllerOptions {
 	readonly recoveryDriver?: SessionRecoveryDriverService
 	readonly deletionDriver?: SessionDeletionDriverService
 	readonly eventBus?: SessionEventBusService
+	readonly eventBusOptions?: SessionEventBusOptions
 	readonly recoveryTickMs?: number
 	readonly waitUntil?: (promise: Promise<unknown>) => void
 	readonly runEffect?: <A>(effect: Effect.Effect<A>) => Promise<A>
@@ -183,7 +189,7 @@ export const makeSessionObjectController = (
 		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
 
 	const instanceScope = Scope.makeUnsafe()
-	const localBus = makeSessionEventBus()
+	const localBus = makeSessionEventBus(options.eventBusOptions)
 	const inDoEventBus: SessionEventBusService = {
 		publish: () => Effect.void,
 		open: localBus.open,
@@ -894,9 +900,19 @@ export const makeSessionObjectController = (
 		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
 		subscribeEvents: (sessionId) =>
 			Stream.unwrap(
-				Effect.acquireRelease(localBus.open(sessionId), (sub) => sub.close).pipe(
-					Effect.map((sub) =>
-						Stream.concat(
+				Effect.acquireRelease(Effect.result(localBus.open(sessionId)), (opened) =>
+					Result.isSuccess(opened) ? opened.success.close : Effect.void,
+				).pipe(
+					Effect.map((opened) => {
+						if (Result.isFailure(opened)) {
+							return Stream.succeed<SessionEventStreamChunk>({
+								_tag: "rejected",
+								reason: "too_many_subscribers",
+								limit: opened.failure.maxSubscribers,
+							})
+						}
+						const sub = opened.success
+						return Stream.concat(
 							Stream.succeed<SessionEventStreamChunk>({
 								_tag: "ready",
 								latestSeq: store().getLatestSeq(),
@@ -904,8 +920,8 @@ export const makeSessionObjectController = (
 							sub.stream.pipe(
 								Stream.map((row): SessionEventStreamChunk => ({ _tag: "event", row })),
 							),
-						),
-					),
+						)
+					}),
 				),
 			),
 		recordStep: (input) => Effect.promise(() => store().recordStep(input)),

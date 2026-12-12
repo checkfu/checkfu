@@ -1016,4 +1016,154 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			).toBeGreaterThanOrEqual(1)
 		},
 	)
+
+	it(
+		"avoids SSE subscription leaks on invalid cursors or early cancels and skips N+1 getSnapshot RPCs during event_deltas catch-up",
+		{ timeout: 60_000 },
+		async () => {
+			const session = await createSession()
+			const streamPath = `/v1/sessions/${session.id}/events/stream`
+
+			const sendTurnAndWaitIdle = async (replyText: string) => {
+				const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: {
+						events: [
+							{ type: "user.message", content: [{ type: "text", text: `[reply:${replyText}]` }] },
+						],
+					},
+				})
+				expect(sent.status).toBe(200)
+				const deadline = Date.now() + 20_000
+				while (Date.now() < deadline) {
+					const head = await apiJson<{ readonly status: string }>(`/v1/sessions/${session.id}`)
+					if (head.body.status === "idle") {
+						return
+					}
+					await sleep(150)
+				}
+				throw new Error(`Timed out waiting for turn "${replyText}" to settle`)
+			}
+
+			// Seed 2 completed turns (~12 committed historical events) before reconnecting with event_deltas.
+			await sendTurnAndWaitIdle("Historical turn one.")
+			await sendTurnAndWaitIdle("Historical turn two.")
+			await sleep(250)
+
+			// 1. Invalid cursors (query and Last-Event-ID) must return 400 with 0 SessionDO.subscribeEvents RPCs.
+			collector.reset()
+			const badQuery = await fetch(`${baseUrl}${streamPath}?after=not-a-number`, {
+				headers: AUTH_HEADERS,
+			})
+			expect(badQuery.status).toBe(400)
+			const badHeader = await fetch(`${baseUrl}${streamPath}`, {
+				headers: { ...AUTH_HEADERS, "last-event-id": "-5" },
+			})
+			expect(badHeader.status).toBe(400)
+			await sleep(200)
+			const badCursorTelemetry = collector.snapshot()
+			expect(badCursorTelemetry.rpcByEdge["ApiWorker->SessionDO.subscribeEvents"] ?? 0).toBe(0)
+			expect(badCursorTelemetry.rpcByEdge["ApiWorker->SessionDO.getLatestSeq"] ?? 0).toBe(0)
+
+			// 2. Historical catch-up with event_deltas[]=agent.message must issue exactly 1 getSnapshot RPC (not 1 + 12).
+			const openDeltaStream = async (qs: string) => {
+				const res = await fetch(`${baseUrl}${streamPath}${qs}`, { headers: AUTH_HEADERS })
+				const reader = res.body?.getReader()
+				const decoder = new TextDecoder()
+				let buf = ""
+				const readUntilIdleCount = async (targetCount: number) => {
+					const frames: Array<{ readonly id: string; readonly event: string }> = []
+					let idles = 0
+					const deadline = Date.now() + 20_000
+					while (reader !== undefined && Date.now() < deadline) {
+						const sep = buf.indexOf("\n\n")
+						if (sep >= 0) {
+							const block = buf.slice(0, sep)
+							buf = buf.slice(sep + 2)
+							const lines = block.split("\n")
+							const id = lines.find((line) => line.startsWith("id: "))?.slice(4)
+							const event = lines.find((line) => line.startsWith("event: "))?.slice(7)
+							if (id !== undefined && event !== undefined) {
+								frames.push({ id, event })
+								if (event === "session.status_idle") {
+									idles += 1
+									if (idles >= targetCount) {
+										return frames
+									}
+								}
+							}
+							continue
+						}
+						const part = await reader.read()
+						if (part.done) {
+							throw new Error(`SSE ended before ${targetCount} idles: ${JSON.stringify(frames)}`)
+						}
+						buf += decoder.decode(part.value, { stream: true })
+					}
+					throw new Error(`Timed out waiting for ${targetCount} idles: ${JSON.stringify(frames)}`)
+				}
+				return { res, readUntilIdleCount, cancel: () => reader?.cancel() }
+			}
+
+			collector.reset()
+			const deltaStream = await openDeltaStream("?event_deltas%5B%5D=agent.message")
+			expect(deltaStream.res.status).toBe(200)
+			const historicalFrames = await deltaStream.readUntilIdleCount(2)
+			expect(historicalFrames).toHaveLength(12)
+			await sleep(250)
+			const catchUpTelemetry = collector.snapshot()
+			expect(catchUpTelemetry.rpcByEdge["ApiWorker->SessionDO.getSnapshot"] ?? 0).toBe(1)
+			expect(catchUpTelemetry.rpcByEdge["ApiWorker->SessionDO.getLatestSeq"] ?? 0).toBe(0)
+			expect(catchUpTelemetry.rpcByEdge["ApiWorker->SessionDO.subscribeEvents"] ?? 0).toBe(1)
+
+			// 3. Post-catch-up live events on the same event_deltas stream still deliver in order and refresh snapshot.
+			collector.reset()
+			const liveSend = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{ type: "user.message", content: [{ type: "text", text: "[reply:Live turn three.]" }] },
+					],
+				},
+			})
+			expect(liveSend.status).toBe(200)
+			const liveFrames = await deltaStream.readUntilIdleCount(1)
+			expect(liveFrames.map((frame) => frame.event)).toEqual([
+				"user.message",
+				"session.status_running",
+				"span.model_request_start",
+				"agent.message",
+				"span.model_request_end",
+				"session.status_idle",
+			])
+			expect(liveFrames.map((frame) => Number(frame.id))).toEqual([13, 14, 15, 16, 17, 18])
+			await deltaStream.cancel()
+			await sleep(250)
+			const liveTelemetry = collector.snapshot()
+			expect(liveTelemetry.rpcByEdge["ApiWorker->SessionDO.getSnapshot"] ?? 0).toBeGreaterThan(1)
+
+			// 4. Cancelling streams immediately before reading releases SessionDO subscriptions cleanly.
+			for (let attempt = 0; attempt < 8; attempt += 1) {
+				const cancelledEarly = await fetch(`${baseUrl}${streamPath}?after=18`, {
+					headers: AUTH_HEADERS,
+				})
+				expect(cancelledEarly.status).toBe(200)
+				await cancelledEarly.body?.cancel()
+			}
+			const afterCancels = await openDeltaStream("?after=18")
+			expect(afterCancels.res.status).toBe(200)
+			const turnFourSend = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{ type: "user.message", content: [{ type: "text", text: "[reply:Turn four live.]" }] },
+					],
+				},
+			})
+			expect(turnFourSend.status).toBe(200)
+			const turnFourFrames = await afterCancels.readUntilIdleCount(1)
+			expect(turnFourFrames.map((frame) => Number(frame.id))).toEqual([19, 20, 21, 22, 23, 24])
+			await afterCancels.cancel()
+		},
+	)
 })

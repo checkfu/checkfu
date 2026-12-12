@@ -1,4 +1,6 @@
+import type * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
@@ -11,9 +13,32 @@ import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 
+/** Default maximum queued events per live subscriber before evicting slow readers. */
+export const DEFAULT_MAX_EVENT_BUS_QUEUE_SIZE = 256
+
+/** Default maximum concurrent live subscribers permitted per session. */
+export const DEFAULT_MAX_EVENT_BUS_SUBSCRIBERS = 64
+
+/** Configuration bounds for `makeSessionEventBus`. */
+export interface SessionEventBusOptions {
+	readonly maxQueueSize?: number
+	readonly maxSubscribers?: number
+}
+
+/** Typed error raised when a session already has `maxSubscribers` active live subscribers. */
+export class SessionEventBusLimitExceeded extends Data.TaggedError("SessionEventBusLimitExceeded")<{
+	readonly sessionId: string
+	readonly maxSubscribers: number
+}> {}
+
 /** Wire-safe chunk emitted by `SessionDO.subscribeEvents()` so RPC streams resolve immediately even on idle sessions. */
 export type SessionEventStreamChunk =
 	| { readonly _tag: "ready"; readonly latestSeq?: number }
+	| {
+			readonly _tag: "rejected"
+			readonly reason: "too_many_subscribers"
+			readonly limit: number
+	  }
 	| { readonly _tag: "event"; readonly row: SessionEventRow }
 
 /** Active subscription handle for streaming live events from a session. */
@@ -26,8 +51,12 @@ export interface SessionEventSubscription {
 /** Service interface for publishing and subscribing to live session events. */
 export interface SessionEventBusService {
 	readonly publish: (sessionId: string, event: SessionEventRow) => Effect.Effect<void>
-	readonly subscribe: (sessionId: string) => Stream.Stream<SessionEventRow>
-	readonly open: (sessionId: string) => Effect.Effect<SessionEventSubscription>
+	readonly subscribe: (
+		sessionId: string,
+	) => Stream.Stream<SessionEventRow, SessionEventBusLimitExceeded>
+	readonly open: (
+		sessionId: string,
+	) => Effect.Effect<SessionEventSubscription, SessionEventBusLimitExceeded>
 }
 
 /** Effect service tag for the in-process session event pub/sub bus. */
@@ -35,20 +64,21 @@ export class SessionEventBus extends Context.Service<SessionEventBus, SessionEve
 	"@checkfu/api/Session/SessionEventBus",
 ) {}
 
-/** Creates an in-memory `SessionEventBusService` fanout map keyed by session ID. */
-export const makeSessionEventBus = (): SessionEventBusService => {
-	const subscribers = new Map<string, Set<Queue.Queue<SessionEventRow>>>()
+/** Creates a bounded in-memory `SessionEventBusService` fanout map keyed by session ID. */
+export const makeSessionEventBus = (
+	options: SessionEventBusOptions = {},
+): SessionEventBusService => {
+	const maxQueueSize = Math.max(
+		1,
+		Math.floor(options.maxQueueSize ?? DEFAULT_MAX_EVENT_BUS_QUEUE_SIZE),
+	)
+	const maxSubscribers = Math.max(
+		1,
+		Math.floor(options.maxSubscribers ?? DEFAULT_MAX_EVENT_BUS_SUBSCRIBERS),
+	)
+	const subscribers = new Map<string, Set<Queue.Queue<SessionEventRow, Cause.Done>>>()
 
-	const addSubscriber = (sessionId: string, queue: Queue.Queue<SessionEventRow>) => {
-		let set = subscribers.get(sessionId)
-		if (set === undefined) {
-			set = new Set()
-			subscribers.set(sessionId, set)
-		}
-		set.add(queue)
-	}
-
-	const removeSubscriber = (sessionId: string, queue: Queue.Queue<SessionEventRow>) => {
+	const removeSubscriber = (sessionId: string, queue: Queue.Queue<SessionEventRow, Cause.Done>) => {
 		const set = subscribers.get(sessionId)
 		if (set !== undefined) {
 			set.delete(queue)
@@ -58,13 +88,35 @@ export const makeSessionEventBus = (): SessionEventBusService => {
 		}
 	}
 
-	const open = (sessionId: string): Effect.Effect<SessionEventSubscription> =>
+	const closeQueue = (sessionId: string, queue: Queue.Queue<SessionEventRow, Cause.Done>) => {
+		removeSubscriber(sessionId, queue)
+		// End with Cause.Done BEFORE shutdown so buffered items are freed immediately and readers observe clean EOF.
+		Queue.endUnsafe(queue)
+		Queue.shutdownUnsafe(queue)
+	}
+
+	const open = (
+		sessionId: string,
+	): Effect.Effect<SessionEventSubscription, SessionEventBusLimitExceeded> =>
 		Effect.gen(function* () {
-			const queue = yield* Queue.unbounded<SessionEventRow>()
-			addSubscriber(sessionId, queue)
-			const close = Effect.gen(function* () {
-				removeSubscriber(sessionId, queue)
-				yield* Queue.shutdown(queue)
+			let set = subscribers.get(sessionId)
+			if (set !== undefined && set.size >= maxSubscribers) {
+				return yield* new SessionEventBusLimitExceeded({ sessionId, maxSubscribers })
+			}
+			const queue = yield* Queue.bounded<SessionEventRow, Cause.Done>(maxQueueSize)
+			set = subscribers.get(sessionId)
+			if (set !== undefined && set.size >= maxSubscribers) {
+				Queue.endUnsafe(queue)
+				Queue.shutdownUnsafe(queue)
+				return yield* new SessionEventBusLimitExceeded({ sessionId, maxSubscribers })
+			}
+			if (set === undefined) {
+				set = new Set()
+				subscribers.set(sessionId, set)
+			}
+			set.add(queue)
+			const close = Effect.sync(() => {
+				closeQueue(sessionId, queue)
 			})
 			return {
 				stream: Stream.fromQueue(queue).pipe(Stream.ensuring(close)),
@@ -74,13 +126,19 @@ export const makeSessionEventBus = (): SessionEventBusService => {
 
 	return {
 		publish: (sessionId, event) =>
-			Effect.gen(function* () {
+			Effect.sync(() => {
 				const set = subscribers.get(sessionId)
 				if (set === undefined || set.size === 0) {
 					return
 				}
+				const evicted: Array<Queue.Queue<SessionEventRow, Cause.Done>> = []
 				for (const queue of set) {
-					yield* Queue.offer(queue, event).pipe(Effect.ignore)
+					if (!Queue.offerUnsafe(queue, event)) {
+						evicted.push(queue)
+					}
+				}
+				for (const queue of evicted) {
+					closeQueue(sessionId, queue)
 				}
 			}),
 		open,
@@ -89,7 +147,7 @@ export const makeSessionEventBus = (): SessionEventBusService => {
 }
 
 /** Live `SessionEventBus` layer providing an in-process session event fanout bus. */
-export const SessionEventBusLive = Layer.sync(SessionEventBus, makeSessionEventBus)
+export const SessionEventBusLive = Layer.sync(SessionEventBus, () => makeSessionEventBus())
 
 const isEventChunk = (
 	chunk: SessionEventStreamChunk,
@@ -105,15 +163,24 @@ const isEventChunk = (
 export const makeSessionEventBusRemote = (
 	sessions: SessionClientService,
 ): SessionEventBusService => {
-	const open = (sessionId: string): Effect.Effect<SessionEventSubscription> =>
+	const open = (
+		sessionId: string,
+	): Effect.Effect<SessionEventSubscription, SessionEventBusLimitExceeded> =>
 		Effect.suspend(() => {
 			const subScope = Scope.makeUnsafe()
 			const close = Scope.close(subScope, Exit.void)
 			const raw = sessions.forSession(sessionId).subscribeEvents(sessionId)
 			return Stream.peel(raw, Sink.head<SessionEventStreamChunk>()).pipe(
 				Effect.provideService(Scope.Scope, subScope),
-				Effect.onError((cause) => Scope.close(subScope, Exit.failCause(cause))),
-				Effect.map(([head, rest]) => {
+				Effect.flatMap(([head, rest]) => {
+					if (Option.isSome(head) && head.value._tag === "rejected") {
+						return Effect.fail(
+							new SessionEventBusLimitExceeded({
+								sessionId,
+								maxSubscribers: head.value.limit,
+							}),
+						)
+					}
 					const latestSeq =
 						Option.isSome(head) && head.value._tag === "ready" ? head.value.latestSeq : undefined
 					const afterReady =
@@ -125,12 +192,13 @@ export const makeSessionEventBusRemote = (
 						Stream.map((chunk) => chunk.row),
 						Stream.ensuring(close),
 					)
-					return {
+					return Effect.succeed({
 						stream,
 						close,
 						...(latestSeq === undefined ? {} : { latestSeq }),
-					} satisfies SessionEventSubscription
+					} satisfies SessionEventSubscription)
 				}),
+				Effect.onError((cause) => Scope.close(subScope, Exit.failCause(cause))),
 			)
 		})
 
