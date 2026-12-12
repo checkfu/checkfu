@@ -1,4 +1,4 @@
-import { toolResultFilePath } from "@checkfu/pi/workspace"
+import { REPLAY_SAFE_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -111,6 +111,7 @@ import {
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
+const LOCAL_WRITES = "local-writes"
 
 const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 	await fs.stat(WORKING_DIRECTORY).catch(async (error: unknown) => {
@@ -437,7 +438,33 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					return bound
 				}
 				const vaultConnection = placedStub(connections, where)
+				let cachedLocalWrites: boolean | undefined
+				const hasVfsTable = (): boolean =>
+					storage.sql
+						.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vfs_nodes' LIMIT 1")
+						.toArray().length > 0
+				const hasLocalWrites = (): boolean => {
+					if (cachedLocalWrites !== undefined) {
+						return cachedLocalWrites
+					}
+					const persisted = storage.kv.get<boolean>(LOCAL_WRITES)
+					if (persisted !== undefined) {
+						cachedLocalWrites = persisted
+						return persisted
+					}
+					const legacy = hasVfsTable()
+					cachedLocalWrites = legacy
+					return legacy
+				}
 				const open = async () => {
+					const persistedLocalWrites = storage.kv.get<boolean>(LOCAL_WRITES)
+					if (persistedLocalWrites === undefined) {
+						const legacy = hasVfsTable()
+						storage.kv.put(LOCAL_WRITES, legacy)
+						cachedLocalWrites = legacy
+					} else {
+						cachedLocalWrites = persistedLocalWrites
+					}
 					const [{ Workspace, PASSTHROUGH_WALK_LIMIT }, { createPiTools }, { makeMemoryMount }] =
 						await Promise.all([
 							import("@cloudflare/computer"),
@@ -910,6 +937,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return failed(messageOf(error))
 						})
 					}
+					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name) && cachedLocalWrites !== true) {
+						storage.kv.put(LOCAL_WRITES, true)
+						cachedLocalWrites = true
+					}
 					return withCallSignal(signal, () =>
 						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
 					)
@@ -1079,7 +1110,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							storage.kv.get(DISCARDED) === true
 								? { ok: true, files: [], skipped: [] }
 								: ((await fence.run({ turn }, (signal) =>
-										withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
+										!machine.engaged() && !hasLocalWrites()
+											? Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
+											: withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
 									)) ?? null),
 						),
 					readOutputs: (
@@ -1187,6 +1220,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									}
 								}
 							})
+							cachedLocalWrites = undefined
 						}),
 				}
 			}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
