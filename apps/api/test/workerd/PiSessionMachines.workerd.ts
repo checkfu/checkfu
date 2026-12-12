@@ -1057,7 +1057,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"sets up a later session's machine from the layer the first one built, without running setup in either",
-		{ timeout: 300_000 },
+		{ timeout: 300_000, tags: ["acceptance"] },
 		async () => {
 			const count = countLogged(workerLogs)
 			const builtBefore = count("Environment layer built")
