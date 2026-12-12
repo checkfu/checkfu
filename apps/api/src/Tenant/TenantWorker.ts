@@ -10,6 +10,7 @@ import { TenantWorker } from "./TenantWorkerDef.ts"
 
 export { TenantWorker }
 
+/** Deployment properties for the lean `TenantWorker` hosting `TenantDO`. */
 export const TENANT_WORKER_PROPS = {
 	main: import.meta.url,
 	workersDev: false,
@@ -20,6 +21,7 @@ export const TENANT_WORKER_PROPS = {
 	observability: { enabled: true, issues: { enabled: true } },
 } satisfies Cloudflare.WorkerProps
 
+/** Worker runtime implementation binding `TenantDO` and exposing a health check response. */
 export const tenantWorkerImplementation = Effect.gen(function* () {
 	yield* TenantDO
 	return {
@@ -27,6 +29,7 @@ export const tenantWorkerImplementation = Effect.gen(function* () {
 	}
 }).pipe(Effect.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))))
 
+/** Default Cloudflare Worker entrypoint exporting `TenantWorker` and `TenantDO`. */
 export default TenantWorker.make(
 	Effect.map(turnTelemetryWorkerEnv, (telemetryEnv) => ({
 		...TENANT_WORKER_PROPS,

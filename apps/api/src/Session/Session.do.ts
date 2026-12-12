@@ -45,6 +45,7 @@ const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 
+/** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (input: {
 		readonly sessionId: string
@@ -183,10 +184,12 @@ export type SessionObjectShape = {
 	readonly erase: () => Effect.Effect<void>
 }
 
+/** Durable Object binding for authoritative per-session state, events, and step journals. */
 export class SessionDO extends Cloudflare.DurableObject<SessionDO, SessionObjectShape>()(
 	"SessionDO",
 ) {}
 
+/** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
 	Effect.map(
 		Effect.gen(function* () {

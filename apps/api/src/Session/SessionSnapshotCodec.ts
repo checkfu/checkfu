@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema"
 import type { SessionCoreState } from "./SessionState.ts"
 import type { SessionDetailsRecord, SessionMeta } from "./SessionStore.ts"
 
+/** Streaming preview cursor identifiers persisted inside session extended context. */
 export interface SessionPreviewStateRecord {
 	readonly request_id: string | null
 	readonly stopped_request_id: string | null
@@ -33,6 +34,7 @@ export interface SessionPreviewStateRecord {
 	readonly finished_thinking_id: string | null
 }
 
+/** Decoded JSON payload stored in `session_details.system_context_json`. */
 export interface SessionExtendedContext {
 	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
@@ -59,11 +61,13 @@ export interface SessionExtendedContext {
 	readonly unstopped_turn?: number
 }
 
+/** Zero-initialized model token usage baseline. */
 export const EMPTY_MODEL_USAGE = {
 	input_tokens: 0,
 	output_tokens: 0,
 } satisfies ModelUsage
 
+/** Empty streaming preview state with all request and message identifiers cleared. */
 export const EMPTY_PREVIEW_STATE = {
 	request_id: null,
 	stopped_request_id: null,
@@ -71,6 +75,7 @@ export const EMPTY_PREVIEW_STATE = {
 	finished_thinking_id: null,
 } satisfies SessionPreviewStateRecord
 
+/** Default `SessionExtendedContext` returned when no extended context JSON is stored. */
 export const DEFAULT_EXTENDED_CONTEXT: SessionExtendedContext = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
@@ -157,9 +162,11 @@ const decodeSessionRuntimeOpt = Schema.decodeUnknownOption(
 	Schema.fromJsonString(SessionRuntimeSchema),
 )
 
+/** Decodes the serialized `resources_json` column into validated session resource entries. */
 export const decodeSessionResourcesJson = (raw: string): ReadonlyArray<SessionResource> =>
 	raw === "" ? [] : Option.getOrElse(decodeSessionResourcesOpt(raw), () => [])
 
+/** Decodes `system_context_json` into a normalized `SessionExtendedContext` with safe defaults. */
 export const decodeSessionExtendedContext = (raw: string): SessionExtendedContext => {
 	if (raw === "") {
 		return DEFAULT_EXTENDED_CONTEXT
@@ -215,6 +222,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
+/** Appends a completed turn exchange to retained history within turn and character budgets. */
 export const retainPublishedTurn = (
 	history: ReadonlyArray<PublishedTurn>,
 	turn: number,
@@ -238,6 +246,7 @@ export const retainPublishedTurn = (
 	return kept.toReversed()
 }
 
+/** Decodes an optional serialized `runtime_json` payload into a `SessionRuntime` object. */
 export const decodeSessionRuntimeJson = (raw: string | null): SessionRuntime | undefined => {
 	if (raw === null || raw === "") {
 		return undefined
@@ -255,6 +264,7 @@ const decodeModelSpendLimitOpt = Schema.decodeUnknownOption(
 	Schema.fromJsonString(ModelSpendLimitWireSchema),
 )
 
+/** Decodes a serialized model spend limit in micro-USD, falling back to `fallback` when absent. */
 export const decodeModelSpendLimitMicroUsd = (
 	raw: string | null,
 	fallback?: number,
@@ -269,6 +279,7 @@ export const decodeModelSpendLimitMicroUsd = (
 	return fallback
 }
 
+/** Assembles a public `SessionViewSnapshot` from `SessionDO` metadata, core state, and details. */
 export const buildSessionViewSnapshot = (
 	meta: SessionMeta,
 	state: SessionCoreState,

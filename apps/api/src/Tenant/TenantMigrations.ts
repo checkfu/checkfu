@@ -1,6 +1,7 @@
 import { ALARM_JOBS_STATEMENTS } from "../Sqlite/AlarmJobs.ts"
 import type { DoMigration } from "../Sqlite/Migrations.ts"
 
+/** Append-only SQLite schema migrations applied inside each `TenantDO`. */
 export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	{
 		version: 1,

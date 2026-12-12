@@ -10,8 +10,10 @@ export * from "./TenantControlPlaneStore.ts"
 export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
+/** Prefix prepended to tenant-routed API keys (`cfk_<tenantId>.<secret>`). */
 export const TENANT_KEY_PREFIX = "cfk_"
 
+/** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
 	readonly tenantId: string
 	readonly secret: string
@@ -43,6 +45,7 @@ export const parseTenantApiKey = (rawKey: string): ParsedTenantApiKey | null => 
 	}
 }
 
+/** Computes the lowercase hex-encoded SHA-256 digest of a UTF-8 string. */
 export const sha256Hex = async (text: string): Promise<string> => {
 	const digest = new Uint8Array(
 		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
@@ -54,6 +57,7 @@ export const sha256Hex = async (text: string): Promise<string> => {
 	return out
 }
 
+/** Denormalized index row upserted into `TenantDO` for cross-resource listing queries. */
 export interface TenantListingUpsertRow {
 	readonly kind: string
 	readonly id: string
@@ -77,11 +81,13 @@ export interface TenantListingUpsertRow {
 	readonly session_requires_action: number | null
 }
 
+/** Association linking a session to a mounted memory store for listing filters. */
 export interface TenantListingMemoryMount {
 	readonly session_id: string
 	readonly memory_store_id: string
 }
 
+/** Filter and ordering parameters for paginating `TenantDO` listing index rows. */
 export interface TenantListingFilter {
 	readonly kind: string
 	readonly workspace_id?: string
@@ -105,11 +111,13 @@ export interface TenantListingFilter {
 	readonly order: "asc" | "desc"
 }
 
+/** Keyset entry returned from a paginated `TenantDO` listing query. */
 export interface TenantListingEntry {
 	readonly id: string
 	readonly created_at: number
 }
 
+/** Persisted row in a workspace's tamper-evident audit hash chain. */
 export interface TenantAuditChainRow {
 	readonly id: string
 	readonly workspace_id: string
@@ -127,6 +135,7 @@ export interface TenantAuditChainRow {
 	readonly occurred_at_ms: number
 }
 
+/** Settled model usage ledger row recorded per request inside `TenantDO`. */
 export interface TenantUsageLedgerRow {
 	readonly id: string
 	readonly workspace_id: string
@@ -140,6 +149,7 @@ export interface TenantUsageLedgerRow {
 	readonly occurred_at_ms: number
 }
 
+/** Time-range and resource scope filters for querying tenant usage ledger rows. */
 export interface TenantUsageLedgerFilter {
 	readonly workspace_id: string
 	readonly from_ms?: number
@@ -148,6 +158,7 @@ export interface TenantUsageLedgerFilter {
 	readonly session_id?: string
 }
 
+/** Aggregated request, token, and micro-USD cost totals for a usage ledger query. */
 export interface TenantUsageTotals {
 	readonly requests: number
 	readonly input_tokens: number
@@ -156,11 +167,13 @@ export interface TenantUsageTotals {
 	readonly cost_micro_usd: number
 }
 
+/** Cursor-paginated page of workspace audit hash chain rows. */
 export interface TenantAuditChainPage {
 	readonly records: ReadonlyArray<TenantAuditChainRow>
 	readonly next_page: string | null
 }
 
+/** Paginated usage ledger entries paired with aggregate totals across the matching filter. */
 export interface TenantUsageListResult {
 	readonly totals: TenantUsageTotals
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
@@ -239,6 +252,7 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 	return { clauses, bindings }
 }
 
+/** Persisted tenant API key metadata record (excluding raw secret material). */
 export interface ApiKeyRecord {
 	readonly id: string
 	readonly prefix: string
@@ -264,6 +278,7 @@ const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	createdAt: rowNumber(row, "created_at"),
 })
 
+/** Creates the composite SQLite store powering a single `TenantDO` instance. */
 export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const migrationReport = applyMigrations(sql, TENANT_MIGRATIONS, now())
 
@@ -812,4 +827,5 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	}
 }
 
+/** Return type of `makeTenantStore` unifying API keys, listings, usage, control-plane, resource, and vault stores. */
 export type TenantStore = ReturnType<typeof makeTenantStore>

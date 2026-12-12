@@ -150,6 +150,7 @@ const shouldDrainQueue = (pendingCount: number, stopReason: StopReason): boolean
 		stopReason.type === "retries_exhausted" ||
 		stopReason.type === "interrupted")
 
+/** Input payload required to initialize and open a new session. */
 export interface OpenSessionInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
@@ -187,6 +188,7 @@ export interface OpenSessionInput {
 	}
 }
 
+/** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
 	readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
 	readonly getSession: (
@@ -330,6 +332,7 @@ export interface SessionRunnerService {
 	}) => Effect.Effect<{ readonly abortRunaway: boolean }>
 }
 
+/** Effect service tag for the session turn coordinator. */
 export class SessionRunner extends Context.Service<SessionRunner, SessionRunnerService>()(
 	"@checkfu/api/Session/SessionRunner",
 ) {}
@@ -412,6 +415,7 @@ const resolveAutomationUnattended = (
 		}
 	}).pipe(Effect.catchDefect(() => Effect.succeed<Unattended>({ custom_tools: "refuse" })))
 
+/** Constructs the `SessionRunnerService` coordinating `SessionDO`, `TenantDO`, and execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
@@ -3005,4 +3009,5 @@ export const makeSessionRunner = Effect.gen(function* () {
 	} satisfies SessionRunnerService
 })
 
+/** Live `SessionRunner` layer constructed from `makeSessionRunner`. */
 export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)

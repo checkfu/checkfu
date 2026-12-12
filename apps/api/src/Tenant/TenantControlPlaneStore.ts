@@ -1,14 +1,21 @@
 import { rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
+/** Default workspace identifier used as the directory `TenantDO` key. */
 export const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
+/** Display name assigned to the auto-provisioned default workspace. */
 export const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
+/** Grace window in milliseconds during which a rotated webhook secret remains valid. */
 export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
+/** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
 export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+/** Settled-spend multiplier over hard limit that triggers runaway budget abort. */
 export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 
+/** Lifecycle status of a tenant workspace. */
 export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
 
+/** Persisted workspace metadata row stored in the directory `TenantDO`. */
 export type TenantWorkspaceRecord = {
 	readonly id: string
 	readonly status: WorkspaceStatusValue
@@ -22,25 +29,30 @@ export type TenantWorkspaceRecord = {
 	readonly archived_at: number
 }
 
+/** Cursor-paginated page of workspace records. */
 export type TenantWorkspacePage = {
 	readonly data: ReadonlyArray<TenantWorkspaceRecord>
 	readonly next_cursor: string | null
 }
 
+/** Result of creating a workspace with idempotency and collision reporting. */
 export type TenantWorkspaceCreateResult =
 	| { readonly ok: true; readonly workspace: TenantWorkspaceRecord; readonly created: boolean }
 	| { readonly ok: false; readonly error: "idempotency_reused" | "already_exists" }
 
+/** Error codes returned when a workspace update or archive mutation is rejected. */
 export type TenantWorkspaceMutationError =
 	| "not_found"
 	| "erasing"
 	| "archived"
 	| "default_protected"
 
+/** Outcome of mutating a workspace record. */
 export type TenantWorkspaceMutationResult =
 	| { readonly ok: true; readonly workspace: TenantWorkspaceRecord }
 	| { readonly ok: false; readonly error: TenantWorkspaceMutationError }
 
+/** Persisted named API key record scoped to a workspace. */
 export type TenantNamedApiKeyRecord = {
 	readonly id: string
 	readonly status: "active" | "archived"
@@ -52,11 +64,13 @@ export type TenantNamedApiKeyRecord = {
 	readonly archived_at: number
 }
 
+/** Cursor-paginated page of named workspace API keys. */
 export type TenantNamedApiKeyPage = {
 	readonly data: ReadonlyArray<TenantNamedApiKeyRecord>
 	readonly next_cursor: string | null
 }
 
+/** Current tamper-evident hash chain head for a workspace's audit log. */
 export type TenantAuditChainHeadRecord = {
 	readonly workspace_id: string
 	readonly sequence: number
@@ -65,6 +79,7 @@ export type TenantAuditChainHeadRecord = {
 	readonly updated_at: number
 }
 
+/** Input payload for atomically appending an entry to a workspace's audit hash chain. */
 export type TenantAuditChainAppendInput = {
 	readonly id: string
 	readonly workspace_id: string
@@ -82,16 +97,23 @@ export type TenantAuditChainAppendInput = {
 	readonly occurred_at_ms: number
 }
 
+/** Compare-and-swap result of appending a row to the workspace audit hash chain. */
 export type TenantAuditChainAppendResult =
 	| { readonly ok: true; readonly sequence: number; readonly head_hash: string }
 	| { readonly ok: false; readonly actual_sequence: number }
 
+/** Resource granularity at which a workspace budget is scoped. */
 export type TenantWorkspaceBudgetScopeKind = "workspace" | "agent" | "session"
+/** Usage metric measured by a workspace budget. */
 export type TenantWorkspaceBudgetMetric = "total_spend_micro_usd" | "total_tokens"
+/** Reset cadence for a workspace budget accounting window. */
 export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
+/** Enforcement action taken when a workspace budget reaches its limit. */
 export type TenantWorkspaceBudgetAction = "alert" | "block"
+/** Lifecycle status of a workspace budget. */
 export type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
 
+/** Persisted workspace budget policy and current-period spend counter row. */
 export type TenantWorkspaceBudgetRecord = {
 	readonly id: string
 	readonly workspace_id: string
@@ -112,19 +134,25 @@ export type TenantWorkspaceBudgetRecord = {
 	readonly archived_at: number
 }
 
+/** Cursor-paginated page of workspace budget records. */
 export type TenantWorkspaceBudgetPage = {
 	readonly data: ReadonlyArray<TenantWorkspaceBudgetRecord>
 	readonly next_cursor: string | null
 }
 
+/** Outcome of creating, updating, or archiving a workspace budget. */
 export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
 
+/** Target scope of a tenant erasure job. */
 export type TenantErasureScopeKind = "session" | "workspace"
+/** Active execution stage of a multi-phase erasure job. */
 export type TenantErasureStage = "fencing" | "purging_objects" | "purging_storage" | "purging_index"
+/** Lifecycle status of an erasure job from pending through completion or block. */
 export type TenantErasureStatus = "pending" | TenantErasureStage | "completed" | "blocked"
 
+/** Persisted erasure job tracking purge progress for a session or workspace. */
 export type TenantErasureJobRecord = {
 	readonly id: string
 	readonly workspace_id: string
@@ -141,11 +169,13 @@ export type TenantErasureJobRecord = {
 	readonly completed_at: number
 }
 
+/** Cursor-paginated page of erasure job records. */
 export type TenantErasureJobPage = {
 	readonly data: ReadonlyArray<TenantErasureJobRecord>
 	readonly next_cursor: string | null
 }
 
+/** Outcome of creating, advancing, or retrying an erasure job. */
 export type TenantErasureMutationResult =
 	| { readonly ok: true; readonly job: TenantErasureJobRecord }
 	| {
@@ -153,6 +183,7 @@ export type TenantErasureMutationResult =
 			readonly error: "not_found" | "already_exists" | "invalid" | "completed" | "not_retryable"
 	  }
 
+/** Operational status of a workspace webhook endpoint. */
 export type TenantWebhookStatus =
 	| "active"
 	| "paused"
@@ -160,8 +191,10 @@ export type TenantWebhookStatus =
 	| "disabled_sustained_failure"
 	| "deleted"
 
+/** Delivery outcome classification recorded against a webhook endpoint. */
 export type TenantWebhookOutcomeKind = "delivered" | "redirect" | "failed"
 
+/** Persisted webhook endpoint configuration, secret revision state, and failure counters. */
 export type TenantWebhookEndpointRecord = {
 	readonly id: string
 	readonly workspace_id: string
@@ -182,6 +215,7 @@ export type TenantWebhookEndpointRecord = {
 	readonly updated_at: number
 }
 
+/** Historical revision entry tracking webhook subscription activation and subscribed event types. */
 export type TenantWebhookSubscriptionEntry = {
 	readonly seq: number
 	readonly webhook_id: string
@@ -191,11 +225,13 @@ export type TenantWebhookSubscriptionEntry = {
 	readonly event_types: string
 }
 
+/** Cursor-paginated page of webhook endpoint records. */
 export type TenantWebhookPage = {
 	readonly data: ReadonlyArray<TenantWebhookEndpointRecord>
 	readonly next_cursor: string | null
 }
 
+/** Result of creating a webhook endpoint with idempotency and validation feedback. */
 export type TenantWebhookCreateResult =
 	| {
 			readonly ok: true
@@ -204,10 +240,12 @@ export type TenantWebhookCreateResult =
 	  }
 	| { readonly ok: false; readonly error: "idempotency_reused" | "already_exists" | "invalid_url" }
 
+/** Outcome of updating, pausing, resuming, or deleting a webhook endpoint. */
 export type TenantWebhookMutationResult =
 	| { readonly ok: true; readonly webhook: TenantWebhookEndpointRecord }
 	| { readonly ok: false; readonly error: "not_found" | "deleted" | "invalid_url" }
 
+/** Outcome of rotating a webhook endpoint signing secret and starting its grace window. */
 export type TenantWebhookRotateResult =
 	| {
 			readonly ok: true
@@ -250,6 +288,7 @@ const parsePositionCursor = (
 const clampPageLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
 	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
 
+/** Computes the UTC period key (`YYYY-MM-DD`, `YYYY-MM`, or `lifetime`) for a budget window. */
 export const computeBudgetPeriodKey = (
 	windowKind: TenantWorkspaceBudgetWindowKind,
 	nowMs: number,
@@ -261,6 +300,7 @@ export const computeBudgetPeriodKey = (
 	return windowKind === "daily" ? iso.slice(0, 10) : iso.slice(0, 7)
 }
 
+/** Converts a calendar budget period key into a monotonically comparable numeric sort order. */
 export const computeCalendarPeriodOrder = (key: string): number => {
 	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
 		return 0
@@ -421,6 +461,7 @@ const parseSavedRotation = (
 const shouldAbortRunaway = (settled: number, limit: number): boolean =>
 	limit <= 0 ? settled > 0 : settled >= limit * RUNAWAY_BUDGET_ABORT_MULTIPLIER
 
+/** Creates the SQLite store for workspaces, named API keys, audit heads, budgets, erasures, and webhooks. */
 export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date.now) => {
 	// =========================================================================
 	// 1. Workspaces (stored in directory TenantDO(ws_default))
@@ -2388,4 +2429,5 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}
 }
 
+/** Return type of `makeTenantControlPlaneStore` exposing control-plane table operations. */
 export type TenantControlPlaneStore = ReturnType<typeof makeTenantControlPlaneStore>

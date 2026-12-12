@@ -18,11 +18,13 @@ import type {
 
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 
+/** Parses the JSON `config_json` field of a `TenantEnvironmentRecord` into an `EnvironmentConfig`. */
 export const parseTenantEnvironmentConfig = (
 	env: TenantEnvironmentRecord | null,
 ): EnvironmentConfig | null =>
 	env === null ? null : Option.getOrNull(decodeEnvironmentConfig(env.config_json))
 
+/** Converts a stored `TenantAgentVersionRecord` into a public `AgentVersionSnapshot`. */
 export const tenantAgentVersionToSnapshot = (
 	record: TenantAgentVersionRecord,
 ): AgentVersionSnapshot => ({
@@ -48,6 +50,7 @@ export const tenantAgentVersionToSnapshot = (
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
 
+/** Converts the current head `TenantAgentRecord` into an `AgentVersionSnapshot`. */
 export const tenantAgentHeadToVersionSnapshot = (
 	record: TenantAgentRecord,
 ): AgentVersionSnapshot => ({

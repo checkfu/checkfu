@@ -31,9 +31,13 @@ import type {
 
 export * from "./SessionRuntimeStore.ts"
 
+/** Byte threshold above which session event and step payloads spill to R2 storage. */
 export const MAX_INLINE_TOOL_RESULT_BYTES = 128 * 1024
+/** Maximum number of event rows returned in a single paginated `listEvents` response. */
 export const MAX_EVENT_PAGE_LIMIT = 200
+/** Maximum serialized byte budget returned in a single paginated `listEvents` response. */
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
+/** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
 export const MAX_OUTBOX_FLUSH_BATCH = 100
 
 /** Strict zero-default payload schema for `status_sync` rows in `SessionDO.tenant_outbox`. */
@@ -88,11 +92,13 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
 
+/** Minimal R2 byte storage port used by `SessionStore` for oversized payload spillover. */
 export interface SessionSpilloverR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly get: (key: string) => Promise<Uint8Array | null>
 }
 
+/** Immutable and timestamp metadata persisted for a session in `session_meta`. */
 export interface SessionMeta {
 	readonly sessionId: string
 	readonly tenantId: string
@@ -109,6 +115,7 @@ export interface SessionMeta {
 	readonly updatedAt: number
 }
 
+/** Persisted row in the per-session append-only `events` log. */
 export interface SessionEventRow {
 	readonly seq: number
 	readonly eventId: string
@@ -121,12 +128,14 @@ export interface SessionEventRow {
 	readonly createdAt: number
 }
 
+/** Paginated slice of session events with its continuation sequence cursor. */
 export interface SessionEventPage {
 	readonly data: ReadonlyArray<SessionEventRow>
 	readonly nextAfterSeq: number | null
 	readonly hasMore: boolean
 }
 
+/** Queued asynchronous outbox record awaiting delivery from `SessionDO` to `TenantDO`. */
 export interface SessionOutboxItem {
 	readonly seq: number
 	readonly kind: "status_sync" | "usage_settlement"
@@ -135,6 +144,7 @@ export interface SessionOutboxItem {
 	readonly attempts: number
 }
 
+/** Child session branch registration tracked in the parent `SessionDO`. */
 export interface ChildSessionRecord {
 	readonly childSessionId: string
 	readonly parentTurn: number
@@ -145,6 +155,7 @@ export interface ChildSessionRecord {
 	readonly finishedAt: number | null
 }
 
+/** Point-in-time event log and repo commit snapshot exported when forking a session. */
 export interface SessionForkSnapshot {
 	readonly events: ReadonlyArray<SessionEventRow>
 	readonly commitIdAtSeq: string | null
@@ -152,8 +163,10 @@ export interface SessionForkSnapshot {
 	readonly lineageId: string
 }
 
+/** Summary report produced when flushing `SessionDO.tenant_outbox` rows. */
 export type OutboxFlushResult = SqlOutboxDrainResult
 
+/** Initial metadata and core state returned by `initSession`. */
 export interface InitSessionResult {
 	readonly meta: SessionMeta
 	readonly state: SessionCoreState
@@ -254,6 +267,7 @@ const decodeChild = (row: SqlRow): ChildSessionRecord => ({
 	finishedAt: rowNullableNumber(row, "finished_at"),
 })
 
+/** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
 	sql: DoSql,
 	options?: {
@@ -929,4 +943,5 @@ export const makeSessionStore = (
 	}
 }
 
+/** Return type of `makeSessionStore` combining core, journal, outbox, and runtime operations. */
 export type SessionStore = ReturnType<typeof makeSessionStore>

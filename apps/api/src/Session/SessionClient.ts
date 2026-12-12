@@ -9,12 +9,15 @@ import { SessionDO } from "./Session.do.ts"
 import type { SessionObjectShape } from "./Session.do.ts"
 import type { SessionStore } from "./SessionStore.ts"
 
+/** Typed RPC stub for interacting with a single `SessionDO` instance. */
 export type SessionStub = SessionObjectShape
 
+/** Service interface for resolving per-session `SessionDO` stubs. */
 export interface SessionClientService {
 	readonly forSession: (sessionId: string) => SessionStub
 }
 
+/** Effect service tag for accessing per-session `SessionDO` stubs. */
 export class SessionClient extends Context.Service<SessionClient, SessionClientService>()(
 	"@checkfu/api/SessionClient",
 ) {}
@@ -102,8 +105,10 @@ const makeSessionClientLayer = <E, R>(
 		}),
 	)
 
+/** Live `SessionClient` layer routing calls to deployed `SessionDO` Durable Object stubs. */
 export const SessionClientLive = makeSessionClientLayer(SessionDO)
 
+/** Builds a `SessionClientService` backed directly by local `SessionStore` instances. */
 export const makeSessionClientFromStores = (
 	getStore: (sessionId: string) => SessionStore,
 ): SessionClientService => ({

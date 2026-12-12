@@ -27,6 +27,7 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 	},
 })
 
+/** Creates an in-memory SQLite-backed `SessionClient` layer and store map for tests. */
 export const makeSessionClientMemory = (now: () => number = Date.now) => {
 	const dbs = new Map<string, DatabaseSync>()
 	const stores = new Map<string, SessionStore>()
