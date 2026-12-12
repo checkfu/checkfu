@@ -1323,9 +1323,19 @@ describe("PiSession real Durable Object under workerd", () => {
 					entry,
 				)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
+				if (worker === "ApiWorker") {
+					expect(measured.eagerBytes, describeEager(worker, measured)).toBeLessThanOrEqual(
+						WORKER_LIMITS.apiStartupEagerBytes,
+					)
+				}
 				if (worker === "PiHarnessWorker") {
 					expect(measured.eagerBytes, describeEager(worker, measured)).toBeLessThanOrEqual(
 						WORKER_LIMITS.piHarnessEagerBytes,
+					)
+				}
+				if (worker === "RepoWorker") {
+					expect(measured.eagerBytes, describeEager(worker, measured)).toBeLessThanOrEqual(
+						WORKER_LIMITS.repoEagerBytes,
 					)
 				}
 				allViolations.push(...evaluateWorkerBudget(worker, measured, baselines.get(worker)))
