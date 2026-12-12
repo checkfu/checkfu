@@ -55,6 +55,7 @@ import {
 import type { PiDurableBackend } from "./PiDurableEngine.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import type { McpResultWorkspace } from "./PiMcp.ts"
+import { retryTransientModelFailures } from "./PiModelRetry.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
@@ -459,13 +460,15 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 				installTools()
 				const models = withCompactionShortCircuit(
 					previewModelRequests(
-						recordModelRequests(
-							withStreamLoopGuard(capOutputTokens(harnessModels)),
-							sessionId,
-							admittedTurn,
-							(model) => sessionProviders.pricingFor(model),
-							meteredUsage,
-							currentToolLimitReached,
+						retryTransientModelFailures(
+							recordModelRequests(
+								withStreamLoopGuard(capOutputTokens(harnessModels)),
+								sessionId,
+								admittedTurn,
+								(model) => sessionProviders.pricingFor(model),
+								meteredUsage,
+								currentToolLimitReached,
+							),
 						),
 						sessionId,
 						admittedExecution,

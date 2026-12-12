@@ -249,6 +249,45 @@ describe("PiSession real Durable Object under workerd", () => {
 		90_000,
 	)
 
+	it("retries a 503 that came before any output and answers once", async () => {
+		const session = await createSession()
+		const prompt = "Answer after one unavailable response."
+		fakeOpenAI.setHandler((request) =>
+			request.lastUserText === prompt &&
+			fakeOpenAI.requests.filter(({ lastUserText }) => lastUserText === prompt).length === 1
+				? { kind: "http_error", status: 503, message: "Service unavailable" }
+				: {
+						kind: "reply",
+						text: `Echo: ${request.lastUserText}`,
+						inputTokens: 17,
+						outputTokens: 9,
+					},
+		)
+		try {
+			expect(await replyAfterTurn(session.id, prompt, 1)).toBe(`Echo: ${prompt}`)
+			expect(
+				fakeOpenAI.requests.filter(({ lastUserText }) => lastUserText === prompt),
+			).toHaveLength(2)
+			const events = await listAllEvents(session.id)
+			expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+			expect(events.filter(({ type }) => type === "agent.message")).toHaveLength(1)
+			expect(
+				events.filter(({ type }) => type === "span.model_request_end").map((e) => e.model_usage),
+			).toEqual([{ input_tokens: 17, output_tokens: 9 }])
+			expect(events.findLast(({ type }) => type === "session.status_idle")?.stop_reason).toEqual({
+				type: "end_turn",
+			})
+		} finally {
+			fakeOpenAI.setHandler((req) => ({
+				kind: "reply",
+				text: `Echo: ${req.lastUserText}`,
+				inputTokens: 17,
+				outputTokens: 9,
+			}))
+			await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+		}
+	}, 90_000)
+
 	const answer = (sessionId: string, callId: string, text: string) =>
 		apiJson(`/v1/sessions/${sessionId}/events`, {
 			method: "POST",

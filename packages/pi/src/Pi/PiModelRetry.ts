@@ -1,0 +1,164 @@
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
+import type { MutableModels } from "@earendil-works/pi-ai/models"
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
+import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry"
+import { logWarning } from "../Log.ts"
+import {
+	providerFailureOf,
+	providerFailureStatus,
+	providerRetryAfterMs,
+	withProviderFailure,
+} from "../Providers/ProviderFailures.ts"
+import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+
+/** How often and how long a model request that failed before any output is tried again. */
+export interface ModelRetryPolicy {
+	/** Further attempts after the first. */
+	readonly maxRetries: number
+	/** Backoff before the first retry; it doubles for each later one, then half of it is jittered. */
+	readonly baseDelayMs: number
+	/** The longest `Retry-After` honoured. A provider that asks for more is not retried. */
+	readonly maxRetryAfterMs: number
+	readonly random: () => number
+}
+
+/** Two retries, about 1 s and 2 s apart, waiting at most 20 s when the provider asks. */
+export const MODEL_RETRY_POLICY: ModelRetryPolicy = {
+	maxRetries: 2,
+	baseDelayMs: 1000,
+	maxRetryAfterMs: 20_000,
+	random: Math.random,
+}
+
+/**
+ * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
+ * only a failure classified retryable, with an HTTP status or a transient transport error, is.
+ */
+export const modelRetryDelayMs = (
+	message: AssistantMessage,
+	attempt: number,
+	policy: ModelRetryPolicy,
+): number | undefined => {
+	if (
+		attempt > policy.maxRetries ||
+		message.stopReason !== "error" ||
+		isContextOverflow(message) ||
+		isRefusalAssistantMessage(message) ||
+		!providerFailureOf(message).retryable ||
+		(providerFailureStatus(message) === undefined && !isRetryableAssistantError(message))
+	) {
+		return undefined
+	}
+	const asked = providerRetryAfterMs(message) ?? 0
+	if (asked > policy.maxRetryAfterMs) {
+		return undefined
+	}
+	const backoff = policy.baseDelayMs * 2 ** (attempt - 1)
+	return Math.max(asked, Math.round(backoff / 2 + (policy.random() * backoff) / 2))
+}
+
+const pause = (ms: number, signal: AbortSignal | undefined): Promise<boolean> =>
+	new Promise((resolve) => {
+		if (signal?.aborted === true) {
+			resolve(false)
+			return
+		}
+		const stop = () => {
+			clearTimeout(timer)
+			resolve(false)
+		}
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", stop)
+			resolve(true)
+		}, ms)
+		signal?.addEventListener("abort", stop, { once: true })
+	})
+
+const countAttempts = (message: AssistantMessage, attempts: number): void => {
+	const failure = providerFailureOf(message)
+	withProviderFailure(message, { ...failure, message: `${failure.message} (${attempts} attempts)` })
+}
+
+/**
+ * Decorates a `MutableModels` registry to retry a request that failed transiently before streaming anything, with
+ * jittered exponential backoff that honours `Retry-After`. A request that streamed output is never sent again. Each
+ * attempt goes through the decorated registry, so each is admitted and recorded on its own.
+ */
+export const retryTransientModelFailures = (
+	models: MutableModels,
+	policy: ModelRetryPolicy = MODEL_RETRY_POLICY,
+): MutableModels => {
+	const retrying = <TApi extends Api>(
+		model: Model<TApi>,
+		signal: AbortSignal | undefined,
+		start: () => AssistantMessageEventStream,
+	) => {
+		const output = createAssistantMessageEventStream()
+		void (async () => {
+			let started = false
+			for (let attempt = 1; ; attempt++) {
+				let streamed = false
+				let retry: { readonly failed: AssistantMessage; readonly delay: number } | undefined
+				for await (const event of start()) {
+					if (event.type === "start") {
+						if (!started) {
+							started = true
+							output.push(event)
+						}
+						continue
+					}
+					if (event.type === "error") {
+						const delay = streamed ? undefined : modelRetryDelayMs(event.error, attempt, policy)
+						if (delay !== undefined) {
+							retry = { failed: event.error, delay }
+							continue
+						}
+						if (attempt > 1 && event.reason === "error") {
+							countAttempts(event.error, attempt)
+						}
+					} else if (event.type !== "done") {
+						streamed = true
+					}
+					output.push(event)
+				}
+				if (retry === undefined) {
+					output.end()
+					return
+				}
+				const failure = providerFailureOf(retry.failed)
+				logWarning("pi model request retry", {
+					provider: model.provider,
+					model: model.id,
+					error_type: failure.error_type,
+					status: providerFailureStatus(retry.failed),
+					attempt,
+					delay_ms: retry.delay,
+				})
+				if (!(await pause(retry.delay, signal))) {
+					const { errorMessage: _errorMessage, ...failed } = retry.failed
+					output.push({
+						type: "error",
+						reason: "aborted",
+						error: { ...failed, stopReason: "aborted" },
+					})
+					output.end()
+					return
+				}
+			}
+		})()
+		return output
+	}
+	const retried: MutableModels = {
+		...models,
+		streamSimple: (model, context, options) =>
+			retrying(model, options?.signal, () => models.streamSimple(model, context, options)),
+		stream: (model, context, options) =>
+			retrying(model, options?.signal, () => models.stream(model, context, options)),
+		completeSimple: (model, context, options) =>
+			retried.streamSimple(model, context, options).result(),
+		complete: (model, context, options) => retried.stream(model, context, options).result(),
+	}
+	return retried
+}
