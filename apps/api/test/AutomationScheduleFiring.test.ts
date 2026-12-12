@@ -62,7 +62,7 @@ describe("the schedule alarm after a firing", () => {
 				scheduledAt: following,
 			})
 			expect(scheduleRearm({ started: result, scheduledAt: DUE, following: null })).toEqual({
-				type: "stop",
+				type: "exhausted",
 			})
 		}
 	})
@@ -137,7 +137,7 @@ describe("firing a schedule alarm", () => {
 				scheduled_at: DUE,
 			},
 		])
-		expect(rearm).toEqual({ type: "stop" })
+		expect(rearm).toEqual({ type: "exhausted" })
 	})
 
 	it("starts nothing when the schedule was removed", () => {

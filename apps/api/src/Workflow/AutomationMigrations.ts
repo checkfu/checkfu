@@ -44,6 +44,11 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS admission_runs_slot_idx ON admission_runs (slot_id, admitted_at)",
 		],
 	},
+	{
+		version: 5,
+		name: "automation_schedule_retry",
+		statements: ["ALTER TABLE automation_details ADD COLUMN schedule_retry_at INTEGER"],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
