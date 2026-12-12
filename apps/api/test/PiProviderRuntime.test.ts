@@ -1,4 +1,5 @@
 import { ConnectionLive } from "../src/Connection/Connection.do.ts"
+import { CustodyCipherLive } from "../src/Connection/CustodyCipherLive.ts"
 import * as Stream from "effect/Stream"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -272,7 +273,11 @@ describe("PiProviderRuntime", () => {
 								leasedWork: () => Effect.die(new Error("plan only")),
 								reportWork: () => Effect.die(new Error("plan only")),
 							})
-						}).pipe(Effect.provide(providerLayer.pipe(Layer.provide(ConnectionLive)))),
+						}).pipe(
+							Effect.provide(
+								providerLayer.pipe(Layer.provide(ConnectionLive), Layer.provide(CustodyCipherLive)),
+							),
+						),
 					)
 					const stack = Alchemy.Stack(
 						"PiProviderRuntimePlanTest",

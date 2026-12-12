@@ -6,7 +6,7 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "../src/Connection/SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant } from "../src/Connection/SuppliedOAuth.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
-import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { makeCustodyDatabase, testCustodyEncryption } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 
 const server = "https://tools.example/mcp"
@@ -50,13 +50,20 @@ afterEach(async () => {
 const fixture = (grant: SuppliedOAuthGrant, tokenEndpoint: (request: Request) => Response) => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => grants.sealed(),
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		},
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
+	expect(supplyOAuthGrant(db.sql, credential, auth, grant, "create", { encryption })).toEqual({
+		refused: null,
 	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
-	expect(supplyOAuthGrant(db.sql, credential, auth, grant, "create")).toEqual({ refused: null })
 	const sent: Array<Request> = []
 	const credentials = makeOAuthCredentials(custody, grants, {
 		fetch: async (input, init) => {
@@ -194,6 +201,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 
 	it("replaces the tokens and refresh settings on rotation and leaves a retried create alone", async () => {
 		const f = fixture({ ...supplied, expires_at: 9000 }, rotation)
+		const encryption = testCustodyEncryption()
 		expect(
 			supplyOAuthGrant(
 				f.db.sql,
@@ -201,6 +209,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 				auth,
 				{ ...supplied, access_token: "other" },
 				"create",
+				{ encryption },
 			),
 		).toEqual({ refused: null })
 		expect(f.grants.read(credential)).toMatchObject({ grant: { access_token: ACCESS } })
@@ -211,6 +220,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 				auth,
 				{ ...supplied, access_token: NEW_ACCESS, expires_at: null, refresh: null },
 				"replace",
+				{ encryption },
 			),
 		).toEqual({ refused: null })
 		const lease = await f.credentials.resolve(credential, server)
@@ -220,7 +230,9 @@ describe("OAuth tokens supplied through the vault API", () => {
 			refresh: null,
 		})
 		f.custody.erase(credential)
-		expect(supplyOAuthGrant(f.db.sql, credential, auth, supplied, "replace")).toEqual({
+		expect(
+			supplyOAuthGrant(f.db.sql, credential, auth, supplied, "replace", { encryption }),
+		).toEqual({
 			refused: "erased",
 		})
 		expect(suppliedOAuthSummary(f.grants.read(credential))).toBeNull()

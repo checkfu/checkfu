@@ -1,11 +1,13 @@
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import {
 	Connection,
 	ConnectionLive,
 	ConnectionNetwork,
 } from "../../src/Connection/Connection.do.ts"
+import { CustodyCipherLive, vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import { placedStub, placement } from "../../src/Placement.ts"
@@ -20,7 +22,7 @@ export default SessionHostWorker.make(
 			main: import.meta.url,
 			compatibility: { date: COMPATIBILITY_DATE },
 			workersDev: false,
-			env: { OAUTH_PROVIDER_URL: proxy },
+			env: { OAUTH_PROVIDER_URL: proxy, ...(yield* vaultEncryptionEnv) },
 		}
 	}),
 	Effect.gen(function* () {
@@ -53,6 +55,13 @@ export default SessionHostWorker.make(
 				dispatchWorkflowModel: (...args) =>
 					Effect.orDie(credentials().dispatchWorkflowModel(...args)),
 			})
-		}).pipe(Effect.provide(ConnectionLive), Effect.provideService(ConnectionNetwork, network))
+		}).pipe(
+			Effect.provide(
+				ConnectionLive.pipe(
+					Layer.provide(CustodyCipherLive),
+					Layer.provide(Layer.succeed(ConnectionNetwork, network)),
+				),
+			),
+		)
 	}),
 )

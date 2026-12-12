@@ -4,6 +4,7 @@ import type { OAuthTokenPair } from "../../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../../src/Connection/SecretCustody.ts"
 import type { CustodySql } from "../../src/Connection/SecretCustody.ts"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
+import { testCustodyEncryption } from "./CustodyDatabase.ts"
 
 export const target = "https://tools.example.test/mcp"
 export const profile = {
@@ -41,12 +42,17 @@ export const openOAuthCustodyFixture = (
 		readonly now?: () => number
 	},
 ) => {
-	const custody = makeSecretCustody(sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => grants.sealed(),
-	})
-	const grants = makeOAuthGrantStore(sql, custody)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		},
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(sql, custody, encryption)
 	const credentials = makeOAuthCredentials(custody, grants, {
 		fetch: options.fetch,
 		now: options.now ?? (() => 2000),

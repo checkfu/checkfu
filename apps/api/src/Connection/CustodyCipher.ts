@@ -1,4 +1,11 @@
+import { Buffer } from "node:buffer"
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
 import * as Context from "effect/Context"
+
+export const VAULT_ENCRYPTION_ENVELOPE_PREFIX = "enc:v1:"
+export const VAULT_ENCRYPTION_KEY_MISSING_MESSAGE =
+	"Cannot store credential because no vault encryption key is configured."
+export const VAULT_ENCRYPTION_KEYS_ENV = "CHECKFU_VAULT_ENCRYPTION_KEYS"
 
 export type CustodyOpenResult =
 	| { readonly ok: true; readonly value: string }
@@ -16,8 +23,119 @@ export const plaintextCustodyCipher: CustodyCipherService = {
 	isSealed: () => false,
 }
 
+export const unconfiguredCustodyCipher: CustodyCipherService = {
+	seal: () => {
+		throw new Error(VAULT_ENCRYPTION_KEY_MISSING_MESSAGE)
+	},
+	open: (stored) =>
+		stored.startsWith("enc:") ? { ok: false, reason: "locked" } : { ok: true, value: stored },
+	isSealed: (stored) => stored.startsWith("enc:"),
+}
+
+export const canSealCustody = (cipher: CustodyCipherService): boolean =>
+	cipher !== unconfiguredCustodyCipher && cipher !== plaintextCustodyCipher
+
+export const parseVaultEncryptionKeys = (raw: string | null | undefined): ReadonlyArray<string> => {
+	if (raw === null || raw === undefined) {
+		return []
+	}
+	const seen = new Set<string>()
+	const keys: Array<string> = []
+	for (const part of raw.split(",")) {
+		const trimmed = part.trim()
+		if (trimmed.length === 0 || seen.has(trimmed)) {
+			continue
+		}
+		seen.add(trimmed)
+		keys.push(trimmed)
+	}
+	return keys
+}
+
+const deriveCustodyKey = (secret: string): Buffer =>
+	createHash("sha256").update(`checkfu.custody.v1:${secret}`, "utf8").digest()
+
+const cleanVaultEncryptionKeys = (keys: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const seen = new Set<string>()
+	const cleaned: Array<string> = []
+	for (const key of keys) {
+		const trimmed = key.trim()
+		if (trimmed.length === 0 || seen.has(trimmed)) {
+			continue
+		}
+		seen.add(trimmed)
+		cleaned.push(trimmed)
+	}
+	return cleaned
+}
+
+const isAesGcmSealed = (stored: string): boolean =>
+	stored.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)
+
+export const makeAesGcmCustodyCipher = (options: {
+	readonly keys: ReadonlyArray<string>
+	readonly mode?: "encrypt" | "decrypt_only"
+}): CustodyCipherService => {
+	const mode = options.mode ?? "encrypt"
+	const cleaned = cleanVaultEncryptionKeys(options.keys)
+	if (cleaned.length === 0 && mode !== "decrypt_only") {
+		return unconfiguredCustodyCipher
+	}
+	const keyBuffers = cleaned.map(deriveCustodyKey)
+	const seal = (plaintext: string, aad: string): string => {
+		if (mode === "decrypt_only") {
+			return plaintext
+		}
+		const active = keyBuffers[0]
+		if (active === undefined) {
+			throw new Error(VAULT_ENCRYPTION_KEY_MISSING_MESSAGE)
+		}
+		const iv = randomBytes(12)
+		const cipher = createCipheriv("aes-256-gcm", active, iv)
+		cipher.setAAD(Buffer.from(aad, "utf8"))
+		const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()])
+		const tag = cipher.getAuthTag()
+		return `${VAULT_ENCRYPTION_ENVELOPE_PREFIX}${iv.toString("base64")}:${Buffer.concat([encrypted, tag]).toString("base64")}`
+	}
+	const open = (stored: string, aad: string): CustodyOpenResult => {
+		if (!stored.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)) {
+			return stored.startsWith("enc:")
+				? { ok: false, reason: "locked" }
+				: { ok: true, value: stored }
+		}
+		const rest = stored.slice(VAULT_ENCRYPTION_ENVELOPE_PREFIX.length)
+		const colon = rest.indexOf(":")
+		if (colon <= 0 || rest.indexOf(":", colon + 1) !== -1) {
+			return { ok: false, reason: "locked" }
+		}
+		const iv = Buffer.from(rest.slice(0, colon), "base64")
+		const combined = Buffer.from(rest.slice(colon + 1), "base64")
+		if (iv.length !== 12 || combined.length < 16) {
+			return { ok: false, reason: "locked" }
+		}
+		const ciphertext = combined.subarray(0, combined.length - 16)
+		const tag = combined.subarray(combined.length - 16)
+		const aadBuffer = Buffer.from(aad, "utf8")
+		for (const key of keyBuffers) {
+			try {
+				const decipher = createDecipheriv("aes-256-gcm", key, iv)
+				decipher.setAAD(aadBuffer)
+				decipher.setAuthTag(tag)
+				const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+					"utf8",
+				)
+				return { ok: true, value: plain }
+			} catch {
+				// Try the next key.
+			}
+		}
+		return { ok: false, reason: "locked" }
+	}
+	return { seal, open, isSealed: isAesGcmSealed }
+}
+
 export const CustodyCipher = Context.Reference<CustodyCipherService>("@checkfu/api/CustodyCipher", {
-	defaultValue: () => plaintextCustodyCipher,
+	defaultValue: () => unconfiguredCustodyCipher,
 })
 
 export interface CustodyEncryption {
@@ -26,7 +144,7 @@ export interface CustodyEncryption {
 }
 
 export const defaultCustodyEncryption: CustodyEncryption = {
-	cipher: plaintextCustodyCipher,
+	cipher: unconfiguredCustodyCipher,
 	scope: "",
 }
 

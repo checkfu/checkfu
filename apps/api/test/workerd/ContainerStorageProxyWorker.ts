@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema"
 import { ArtifactBucket } from "../../src/Artifacts/ArtifactStore.ts"
 import { TRACE_SAMPLING_RATE } from "../../src/Compatibility.ts"
 import { ConnectionLive } from "../../src/Connection/Connection.do.ts"
+import { CustodyCipherLive, vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import {
 	SESSION_HOST_WORKER_PROPS,
@@ -226,15 +227,16 @@ const containerStorageProxyImplementation = Effect.gen(function* () {
 		fetch,
 	}
 }).pipe(
-	Effect.provide([
-		Layer.provideMerge(
-			PiSessionLive,
-			Layer.provide(SessionWorkspaceLive, [NoopSandboxes, SelfHostedSandboxesLive]),
-		),
-		Cloudflare.R2.ReadWriteBucketBinding,
-		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-	]),
-	Effect.provide(ConnectionLive),
+	Effect.provide(
+		Layer.mergeAll(
+			Layer.provideMerge(
+				PiSessionLive,
+				Layer.provide(SessionWorkspaceLive, [NoopSandboxes, SelfHostedSandboxesLive]),
+			),
+			Cloudflare.R2.ReadWriteBucketBinding,
+			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+		).pipe(Layer.provideMerge(ConnectionLive), Layer.provide(CustodyCipherLive)),
+	),
 )
 
 export default SessionHostWorker.make(
@@ -245,6 +247,10 @@ export default SessionHostWorker.make(
 			main: import.meta.url,
 			dev: { port: 1394 },
 			...aiProps,
+			env: {
+				...aiProps.env,
+				...(yield* vaultEncryptionEnv),
+			},
 		}
 	}),
 	containerStorageProxyImplementation,

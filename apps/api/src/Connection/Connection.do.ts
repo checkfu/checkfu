@@ -30,20 +30,24 @@ import type { ChannelImageRequest, ChannelImageSource } from "./VaultChannelFile
 import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
 import type { VaultCatalogPollInput } from "./VaultCatalogPoll.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
+import type { CustodySql, HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import { makeOAuthCredentials } from "./OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import { makeOAuthOwner } from "./OAuthOwner.ts"
 import type { OAuthConnectionStart } from "./OAuthCalls.ts"
-import { CustodyCipher, sumRewrapResults } from "./CustodyCipher.ts"
-import type { CustodyRewrapDirection, CustodyRewrapResult } from "./CustodyCipher.ts"
+import { CustodyCipher, canSealCustody, sumRewrapResults } from "./CustodyCipher.ts"
+import type {
+	CustodyEncryption,
+	CustodyRewrapDirection,
+	CustodyRewrapResult,
+} from "./CustodyCipher.ts"
 
 const isProviderCredentialId = Schema.is(ProviderCredentialId)
 
 export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/ConnectionNetwork", {
 	defaultValue: () => fetch,
 })
-import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type {
@@ -81,6 +85,40 @@ export const dispatchConnectionFetch = (
 		return handlers.mcpProxyDispatch(request)
 	}
 	return handlers.machineDispatch(request)
+}
+
+export const rewrapPlaintextVaultCustody = (
+	sql: CustodySql,
+	encryption: CustodyEncryption,
+): CustodyRewrapResult => {
+	if (!canSealCustody(encryption.cipher)) {
+		return { updated: 0, skipped: 0, locked: 0 }
+	}
+	return sql.transaction(() => {
+		const flat: CustodySql = { exec: sql.exec, transaction: (run) => run() }
+		const secrets = makeSecretCustody(flat, undefined, encryption)
+		const grants = makeOAuthGrantStore(flat, secrets, encryption)
+		const attempts = makeOAuthAuthorizations(flat, grants, Date.now, encryption)
+		return sumRewrapResults([
+			secrets.rewrap("seal"),
+			grants.rewrap("seal"),
+			attempts.rewrap("seal"),
+		])
+	})
+}
+
+export const rewrapPlaintextProviderCredentials = (
+	sql: CustodySql,
+	encryption: CustodyEncryption,
+): CustodyRewrapResult => {
+	if (!canSealCustody(encryption.cipher)) {
+		return { updated: 0, skipped: 0, locked: 0 }
+	}
+	return sql.transaction(() => {
+		const flat: CustodySql = { exec: sql.exec, transaction: (run) => run() }
+		const store = makeProviderCredentials(flat, fetch, Date.now, encryption)
+		return store.rewrap("seal")
+	})
 }
 
 export const runAttemptExpiryAlarm = (
@@ -124,39 +162,59 @@ const makeConnection = connectionInit.pipe(
 		}
 		let made: ReturnType<typeof makeSecretCustody> | undefined
 		let grantsMade: ReturnType<typeof makeOAuthGrantStore> | undefined
-		const grants = (): ReturnType<typeof makeOAuthGrantStore> =>
+		let vaultRewrapped = false
+		const ensureVaultRewrapped = (): void => {
+			if (vaultRewrapped) {
+				return
+			}
+			rewrapPlaintextVaultCustody(sql, encryption())
+			vaultRewrapped = true
+		}
+		const openGrants = (): ReturnType<typeof makeOAuthGrantStore> =>
 			(grantsMade ??= makeOAuthGrantStore(
 				sql,
 				{
-					read: (credentialId) => custody().read(credentialId),
-					ended: (credentialId) => custody().ended(credentialId),
-					locked: (credentialId) => custody().locked(credentialId),
+					read: (credentialId) => openCustody().read(credentialId),
+					ended: (credentialId) => openCustody().ended(credentialId),
+					locked: (credentialId) => openCustody().locked(credentialId),
 				},
 				encryption(),
 			))
-		const custody = (): ReturnType<typeof makeSecretCustody> =>
+		const openCustody = (): ReturnType<typeof makeSecretCustody> =>
 			(made ??= makeSecretCustody(
 				sql,
 				{
 					replaced: (credentialId) => {
-						grants().replaced(credentialId)
-						attempts().erased(credentialId)
+						openGrants().replaced(credentialId)
+						openAttempts().erased(credentialId)
 					},
 					erased: (credentialId) => {
-						grants().erased(credentialId)
-						attempts().erased(credentialId)
+						openGrants().erased(credentialId)
+						openAttempts().erased(credentialId)
 					},
 					sealed: () => {
-						grants().sealed()
-						attempts().sealed()
+						openGrants().sealed()
+						openAttempts().sealed()
 						mcpProxy().sealed()
 					},
 				},
 				encryption(),
 			))
 		let attemptsMade: ReturnType<typeof makeOAuthAuthorizations> | undefined
-		const attempts = (): ReturnType<typeof makeOAuthAuthorizations> =>
-			(attemptsMade ??= makeOAuthAuthorizations(sql, grants(), Date.now, encryption()))
+		const openAttempts = (): ReturnType<typeof makeOAuthAuthorizations> =>
+			(attemptsMade ??= makeOAuthAuthorizations(sql, openGrants(), Date.now, encryption()))
+		const grants = (): ReturnType<typeof makeOAuthGrantStore> => {
+			ensureVaultRewrapped()
+			return openGrants()
+		}
+		const custody = (): ReturnType<typeof makeSecretCustody> => {
+			ensureVaultRewrapped()
+			return openCustody()
+		}
+		const attempts = (): ReturnType<typeof makeOAuthAuthorizations> => {
+			ensureVaultRewrapped()
+			return openAttempts()
+		}
 		const credentialAccess = async (credentialId: string): Promise<CredentialAccess> => {
 			const vaultId = state.raw.id.name
 			return vaultId === undefined ? "ended" : run(ownerApi.credentialAccess(vaultId, credentialId))
@@ -250,11 +308,22 @@ const makeConnection = connectionInit.pipe(
 		const poll = () =>
 			(pollMade ??= makeVaultCatalogPoll(custody(), network, credentials().resolve))
 		let providerStore: ReturnType<typeof makeProviderCredentials> | undefined
-		const providers = () => {
+		let providersRewrapped = false
+		const openProviders = () => {
 			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
 				throw new Error("Provider credentials require their own connection object.")
 			}
 			return (providerStore ??= makeProviderCredentials(sql, network, Date.now, encryption()))
+		}
+		const providers = () => {
+			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
+				throw new Error("Provider credentials require their own connection object.")
+			}
+			if (!providersRewrapped) {
+				rewrapPlaintextProviderCredentials(sql, encryption())
+				providersRewrapped = true
+			}
+			return openProviders()
 		}
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			runAttemptExpiryAlarm(attempts(), storage)
@@ -357,15 +426,23 @@ const makeConnection = connectionInit.pipe(
 			rewrapSecrets: (direction: CustodyRewrapDirection): Effect.Effect<CustodyRewrapResult> =>
 				Effect.sync(() => {
 					if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
-						return providers().rewrap(direction)
+						const result = openProviders().rewrap(direction)
+						if (direction !== "open") {
+							providersRewrapped = true
+						}
+						return result
 					}
-					return sql.transaction(() =>
+					const result = sql.transaction(() =>
 						sumRewrapResults([
-							custody().rewrap(direction),
-							grants().rewrap(direction),
-							attempts().rewrap(direction),
+							openCustody().rewrap(direction),
+							openGrants().rewrap(direction),
+							openAttempts().rewrap(direction),
 						]),
 					)
+					if (direction !== "open") {
+						vaultRewrapped = true
+					}
+					return result
 				}),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
@@ -398,9 +475,10 @@ const makeConnection = connectionInit.pipe(
 				mode: PutMode,
 			): Effect.Effect<PutOutcome> =>
 				Effect.promise(async () => {
+					ensureVaultRewrapped()
 					const outcome = supplyOAuthGrant(sql, credentialId, auth, grant, mode, {
 						encryption: encryption(),
-						replaced: (id) => attempts().erased(id),
+						replaced: (id) => openAttempts().erased(id),
 					})
 					if (mode === "replace" && outcome.refused === null) {
 						changed(credentialId)

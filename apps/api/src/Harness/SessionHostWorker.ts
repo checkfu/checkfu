@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE, TURN_WORKER_PROPS } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
+import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { listPublicMcpTools } from "../Connection/PublicMcpTools.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
@@ -267,14 +268,15 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 	})
 
 export const sessionHostImplementation = sessionHostRoutes().pipe(
-	Effect.provide([
-		Layer.provideMerge(
-			PiSessionLive,
-			Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
-		),
-		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-	]),
-	Effect.provide(ConnectionLive),
+	Effect.provide(
+		Layer.mergeAll(
+			Layer.provideMerge(
+				PiSessionLive,
+				Layer.provide(SessionWorkspaceLive, [SandboxesCloudflare, SelfHostedSandboxesLive]),
+			),
+			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+		).pipe(Layer.provideMerge(ConnectionLive), Layer.provide(CustodyCipherLive)),
+	),
 )
 
 export default SessionHostWorker.make(
@@ -287,6 +289,7 @@ export default SessionHostWorker.make(
 				...aiProps.env,
 				...(yield* mcpLocalRuntimeEnv),
 				...(yield* turnTelemetryWorkerEnv),
+				...(yield* vaultEncryptionEnv),
 			},
 		}
 	}),

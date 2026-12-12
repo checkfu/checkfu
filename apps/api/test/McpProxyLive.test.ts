@@ -20,7 +20,11 @@ import {
 	NATIVE_RELAY_ORIGIN,
 } from "../src/Workspace/MachineEgress.ts"
 import { cloneCommand } from "../src/Workspace/Repositories.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const GITHUB_MCP_URL = "https://mcp.github.example/mcp"
 const LINEAR_MCP_URL = "https://mcp.linear.example/mcp"
@@ -63,15 +67,20 @@ const createLiveConnectionFixture = (options?: {
 	databases.push(db)
 	const now = options?.now ?? (() => 2000)
 
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => {
-			grants.sealed()
-			proxy.sealed()
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => {
+				grants.sealed()
+				proxy.sealed()
+			},
 		},
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	const retained: Array<Promise<void>> = []
 	const credentials = makeOAuthCredentials(custody, grants, {
 		fetch:

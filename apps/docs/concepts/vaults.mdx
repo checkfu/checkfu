@@ -190,6 +190,8 @@ Choose trusted services for Credential targets. A service receives the credentia
 
 The API hands each token straight to the Vault's `Connection` Durable Object, which has no public address. That object checks the Credential's scope for each outbound request and scrubs the token to `[redacted]` in responses. The Session's Linux machine never holds the token. See [Architecture](/self-hosting/architecture).
 
+Vault secrets, OAuth grants, model provider credentials, and workspace repository tokens are encrypted at rest with AES-256-GCM using the stage's `VaultEncryptionSecret` (generated and persisted automatically by `checkfu deploy`). Checkfu refuses to store credentials if no encryption key is configured, and automatically rewraps legacy plaintext rows from earlier deployments on first access. You can also manage or rotate keys explicitly with `CHECKFU_VAULT_ENCRYPTION_KEYS` (comma-separated, newest key first); see [Vault encryption keys](/self-hosting/configuration#vault-encryption-keys). Losing the stage's encryption key locks stored credentials until the key is restored.
+
 ## Archive or delete
 
 Archiving or deleting a Credential immediately blocks new MCP requests from using its secret and starts erasing it from storage (archiving or deleting a Vault does this for all of its Credentials). Erasure finishes in the background. Archiving a Credential returns it with `custody: "erasing"` until storage confirms, then `"erased"`. Archiving a Vault returns it with `custody` counts of Credentials still storing, held or erasing. Read it again to follow erasure. Deleting a Vault returns `{ "id": "...", "type": "vault_deleted" }`, and deleting a Credential returns `{ "id": "...", "type": "vault_credential_deleted" }`.

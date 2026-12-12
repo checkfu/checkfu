@@ -14,7 +14,9 @@ import {
 	makeProviderCredentials,
 	PROVIDER_CREDENTIALS_TABLE,
 } from "../src/Connection/ProviderCredentials.ts"
-import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { makeCustodyDatabase, testCustodyEncryption } from "./helpers/CustodyDatabase.ts"
+
+const encryption = testCustodyEncryption("provider-credentials")
 
 const first = ProviderCredentialId.make("pcrd_00000000000000000000000000000001")
 const second = ProviderCredentialId.make("pcrd_00000000000000000000000000000002")
@@ -45,6 +47,7 @@ it("uses the requested key and returns only credential metadata and scrubbed res
 			return new Response(echoed, { headers: { "x-echo": echoed } })
 		},
 		() => 0,
+		encryption,
 	)
 	try {
 		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
@@ -73,7 +76,7 @@ it(
 	async () => {
 		const db = makeCustodyDatabase()
 		const network = vi.fn<typeof fetch>(async () => new Response())
-		const store = makeProviderCredentials(db.sql, network, () => 0)
+		const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 		try {
 			store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
 			expect(
@@ -105,7 +108,7 @@ it(
 it("forwards a catalog provider's inference address and refuses every other address and method", async () => {
 	const db = makeCustodyDatabase()
 	const network = vi.fn<typeof fetch>(async () => new Response("ok"))
-	const store = makeProviderCredentials(db.sql, network, () => 0)
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 	const chat = `${providers.groq.routes["openai-completions"].base_url}/chat/completions`
 	try {
 		expect(catalogInferenceRoutes("groq").map(({ url }) => url)).toEqual([chat])
@@ -191,13 +194,13 @@ it("lists active credential metadata in index order after many revocations", () 
 		const tieFirst = sample("2")
 		const tieLast = sample("3")
 		let now = 0
-		const store = makeProviderCredentials(sql, fetch, () => now)
+		const store = makeProviderCredentials(sql, fetch, () => now, encryption)
 		expect(store.list(null, 50)).toEqual({ data: [], next_page: null })
 		store.create(tieLast, "openai", "C", {}, Redacted.make(tokenA), null)
 		store.create(tieFirst, "openai", "B", {}, Redacted.make(tokenA), null)
 		now = 1000
 		store.create(newer, "openai", "A", {}, Redacted.make(tokenA), null)
-		const reopened = makeProviderCredentials(sql, fetch, () => now)
+		const reopened = makeProviderCredentials(sql, fetch, () => now, encryption)
 		expect(reopened.list(null, 50).data).toEqual(
 			[
 				[newer, "A", 1000],
@@ -235,7 +238,7 @@ it("lists active credential metadata in index order after many revocations", () 
 		])
 		reopened.remove(tieFirst)
 		expect(
-			makeProviderCredentials(sql, fetch, () => now)
+			makeProviderCredentials(sql, fetch, () => now, encryption)
 				.list(null, 50)
 				.data.map(({ id }) => id),
 		).toEqual([newer, tieLast])
@@ -252,7 +255,7 @@ it("replays a keyed create, patches metadata, and rotates the key in place", asy
 	const db = makeCustodyDatabase()
 	const network = vi.fn<typeof fetch>(async () => new Response())
 	let now = 0
-	const store = makeProviderCredentials(db.sql, network, () => now)
+	const store = makeProviderCredentials(db.sql, network, () => now, encryption)
 	try {
 		const created = store.create(
 			first,
@@ -314,7 +317,7 @@ it("does not follow or expose the location of a redirect", async () => {
 		async () =>
 			new Response(null, { status: 302, headers: { location: `https://example.com/${tokenA}` } }),
 	)
-	const store = makeProviderCredentials(db.sql, network, () => 0)
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 	try {
 		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
 		const response = await store.dispatch(first, "openai", request())
@@ -377,7 +380,7 @@ it.each([
 		const network = vi.fn<typeof fetch>(async () =>
 			Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
 		)
-		const store = makeProviderCredentials(db.sql, network, () => 0)
+		const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 		try {
 			store.create(first, provider, "Team key", {}, Redacted.make(tokenA), null)
 			const models = createProviderModels({
@@ -436,7 +439,7 @@ it.for([
 		const network = vi.fn<typeof fetch>(async () =>
 			Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
 		)
-		const store = makeProviderCredentials(db.sql, network, () => 0)
+		const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 		const base_url = "https://llm.acme.example/v1"
 		try {
 			const created = store.create(
@@ -500,7 +503,7 @@ it.for([
 it("keeps a curated key on the catalog addresses when its provider has no saved address", async () => {
 	const db = makeCustodyDatabase()
 	const network = vi.fn<typeof fetch>(async () => new Response("{}"))
-	const store = makeProviderCredentials(db.sql, network, () => 0)
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
 	try {
 		expect(store.create(first, "openai", "Curated", {}, Redacted.make(tokenA), null)).toMatchObject(
 			{ source: "curated", base_url: null, format: null },

@@ -15,8 +15,12 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { Connection } from "../Connection/Connection.do.ts"
-import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
-import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
+import { CustodyCipher, canSealCustody, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
+import type {
+	CustodyCipherService,
+	CustodyRewrapDirection,
+	CustodyRewrapResult,
+} from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
@@ -134,6 +138,53 @@ export interface WorkspaceKvStore {
 	readonly put: (key: string, value: unknown) => void
 	readonly delete: (key: string) => boolean | void
 }
+
+export interface WorkspaceTokenKvStore {
+	readonly get: <A>(key: string) => A | undefined
+	readonly put: (key: string, value: unknown) => void
+	readonly list: <A = unknown>(options?: {
+		readonly prefix?: string
+	}) => Iterable<readonly [string, A]>
+}
+
+const rewrapWorkspaceRepositoryTokens = (
+	kv: WorkspaceTokenKvStore,
+	sessionId: string,
+	cipher: CustodyCipherService,
+	direction: CustodyRewrapDirection,
+): CustodyRewrapResult => {
+	if (kv.get(DISCARDED) === true) {
+		return { updated: 0, skipped: 0, locked: 0 }
+	}
+	let updated = 0
+	let skipped = 0
+	let lockedCount = 0
+	for (const [key, value] of kv.list<unknown>({ prefix: TOKEN_PREFIX })) {
+		if (typeof value !== "string") {
+			continue
+		}
+		const resourceId = key.slice(TOKEN_PREFIX.length)
+		const next = rewrapCustodyValue(cipher, value, repoTokenAad(sessionId, resourceId), direction)
+		if (next.status === "updated") {
+			kv.put(key, next.value)
+			updated += 1
+		} else if (next.status === "locked") {
+			lockedCount += 1
+		} else {
+			skipped += 1
+		}
+	}
+	return { updated, skipped, locked: lockedCount }
+}
+
+export const rewrapPlaintextRepositoryTokens = (
+	kv: WorkspaceTokenKvStore,
+	sessionId: string,
+	cipher: CustodyCipherService,
+): CustodyRewrapResult =>
+	canSealCustody(cipher)
+		? rewrapWorkspaceRepositoryTokens(kv, sessionId, cipher, "seal")
+		: { updated: 0, skipped: 0, locked: 0 }
 
 export const readPersistedMountState = (kv: WorkspaceKvStore) =>
 	decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
@@ -452,7 +503,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
-				const hasRepoToken = (id: string): boolean => storage.kv.get(tokenKey(id)) !== undefined
+				let tokensRewrapped = false
+				const ensureTokensRewrapped = (): void => {
+					if (tokensRewrapped || !canSealCustody(cipher)) {
+						return
+					}
+					storage.transactionSync(() => {
+						rewrapPlaintextRepositoryTokens(storage.kv, sessionId, cipher)
+					})
+					tokensRewrapped = true
+				}
+				const hasRepoToken = (id: string): boolean => {
+					ensureTokensRewrapped()
+					return storage.kv.get(tokenKey(id)) !== undefined
+				}
 				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
 					repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
 				const machine = makeWorkspaceMachine({
@@ -523,6 +587,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							fetch: withRepositoryCredentials({
 								repositories: mounted,
 								token: (resourceId) => {
+									ensureTokensRewrapped()
 									const stored = storage.kv.get<string>(tokenKey(resourceId))
 									if (stored === undefined) {
 										return undefined
@@ -1045,6 +1110,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						replace: boolean,
 					): Effect.Effect<void> =>
 						Effect.gen(function* () {
+							ensureTokensRewrapped()
 							const stored = storage.kv.get<string>(tokenKey(resourceId)) !== undefined
 							if (storage.kv.get(DISCARDED) !== true && (replace || !stored)) {
 								storage.kv.put(
@@ -1065,33 +1131,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					): Effect.Effect<CustodyRewrapResult> =>
 						Effect.sync(() =>
 							storage.transactionSync(() => {
-								if (storage.kv.get(DISCARDED) === true) {
-									return { updated: 0, skipped: 0, locked: 0 }
+								const result = rewrapWorkspaceRepositoryTokens(
+									storage.kv,
+									sessionId,
+									cipher,
+									direction,
+								)
+								if (direction !== "open") {
+									tokensRewrapped = true
 								}
-								let updated = 0
-								let skipped = 0
-								let lockedCount = 0
-								for (const [key, value] of storage.kv.list<unknown>({ prefix: TOKEN_PREFIX })) {
-									if (typeof value !== "string") {
-										continue
-									}
-									const resourceId = key.slice(TOKEN_PREFIX.length)
-									const next = rewrapCustodyValue(
-										cipher,
-										value,
-										repoTokenAad(sessionId, resourceId),
-										direction,
-									)
-									if (next.status === "updated") {
-										storage.kv.put(key, next.value)
-										updated += 1
-									} else if (next.status === "locked") {
-										lockedCount += 1
-									} else {
-										skipped += 1
-									}
-								}
-								return { updated, skipped, locked: lockedCount }
+								return result
 							}),
 						),
 					discard: (discarded: string) =>

@@ -34,7 +34,11 @@ import { McpEventRunner, McpEventRunnerLive } from "../src/Incoming/McpEventRunn
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 
 type SessionMcp = ReturnType<typeof makeSessionMcp>
@@ -203,7 +207,7 @@ describe("A vault speaking MCP", () => {
 
 	it("connects again with the new token once a credential's token is replaced", async () => {
 		const server = await scripted()
-		const custody = makeSecretCustody(makeCustodyDatabase().sql)
+		const custody = makeSecretCustody(makeCustodyDatabase().sql, undefined, testCustodyEncryption())
 		const vault = makeVaultMcp(custody)
 		const connection = makeVaultConnection(custody, vault)
 		const ROTATED = "tok_rotated_SECRET_9f8e"
@@ -1113,8 +1117,9 @@ describe("Vault MCP event transport", () => {
 
 	const connections = (network: typeof fetch, held = exactToken(TOKEN, URL_)) => {
 		const database = makeCustodyDatabase()
-		const custody = makeSecretCustody(database.sql)
-		const grants = makeOAuthGrantStore(database.sql, custody)
+		const encryption = testCustodyEncryption()
+		const custody = makeSecretCustody(database.sql, undefined, encryption)
+		const grants = makeOAuthGrantStore(database.sql, custody, encryption)
 		const credentials = makeOAuthCredentials(custody, grants, {
 			fetch: network,
 			now: () => 1,

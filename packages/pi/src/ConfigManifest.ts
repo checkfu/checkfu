@@ -108,6 +108,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		description: "Optional bearer token authenticating outbound webhook egress proxy requests.",
 	},
 	{
+		name: "CHECKFU_VAULT_ENCRYPTION_KEYS",
+		kind: "secret",
+		required: false,
+		category: "runtime",
+		workers: ["PiHarnessWorker"],
+		description:
+			"Optional comma-separated vault encryption keys (newest first) used ahead of VaultEncryptionSecret for explicit key management and rotation.",
+	},
+	{
 		name: "WebhookSigningSecret",
 		kind: "secret",
 		required: true,
@@ -122,6 +131,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		category: "platform",
 		workers: ["ApiWorker"],
 		description: "Alchemy-managed random master secret sealing inbound integration credentials.",
+	},
+	{
+		name: "VaultEncryptionSecret",
+		kind: "secret",
+		required: true,
+		category: "platform",
+		workers: ["PiHarnessWorker"],
+		description:
+			"Alchemy-managed random master secret encrypting vault secrets, OAuth grants, provider credentials, and workspace repository tokens at rest.",
 	},
 
 	// --- Environment Variables ---
