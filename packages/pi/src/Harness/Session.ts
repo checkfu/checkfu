@@ -8,7 +8,7 @@ import type {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 } from "./TurnContract.ts"
-import type { PreviewPacket } from "./TurnPreviews.ts"
+import type { PreviewPacket } from "../Protocol/PreviewEvents.ts"
 
 export interface HarnessSession {
 	readonly runTurn: (request: HarnessTurnRequest) => Effect.Effect<HarnessTurnOutcome>

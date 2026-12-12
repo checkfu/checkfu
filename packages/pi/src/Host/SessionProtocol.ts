@@ -1,23 +1,10 @@
-export { chatGatewayEffortFormat, harnessCapabilities } from "../Harness/Capabilities.ts"
-export type {
-	HarnessCapability,
-	HarnessHost,
-	HarnessStatus,
-	NativeHarnessCapabilities,
-} from "../Harness/Capabilities.ts"
 export {
 	ACTIVE_HARNESS_IDS,
 	HARNESS_IDS,
-	PARKED_HARNESS_IDS,
 	isActiveAgentHarness,
 	isAgentHarness,
-	isParkedAgentHarness,
 } from "../Protocol/HarnessIds.ts"
-export type {
-	ActiveAgentHarness,
-	AgentHarness,
-	ParkedAgentHarness,
-} from "../Protocol/HarnessIds.ts"
+export type { ActiveAgentHarness, AgentHarness } from "../Protocol/HarnessIds.ts"
 export { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 export { canonicalSessionOf, conversationName } from "../Harness/RuntimeConversation.ts"
 export { MAX_HARNESS_TOOL_IMAGE_CHARS, toolImageWireSize } from "../Protocol/ImageInput.ts"
@@ -56,7 +43,7 @@ export {
 	Subagents,
 	subagentCredentialConflict,
 } from "../Protocol/Subagents.ts"
-export type { PreviewPacket, PreviewRequest } from "../Harness/TurnPreviews.ts"
+export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
 export {
 	AgentToolsText,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,

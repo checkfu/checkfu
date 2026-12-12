@@ -24,7 +24,6 @@ import {
 } from "../Protocol/SessionFields.ts"
 import { CredentialReference } from "../Providers/Credentials.ts"
 import * as Schema from "effect/Schema"
-import { harnessCapabilities } from "./Capabilities.ts"
 
 const TURN_OPERATION_PREFIX = "turn:"
 
@@ -70,10 +69,8 @@ export const MAX_IMAGE_INPUT_BYTES = 1_500_000
 /** The harness-side capability. The selected model must also accept images. */
 export const harnessAcceptsImages = (
 	harness: string,
-	source: "user_message" | "custom_tool_result",
-): boolean =>
-	isAgentHarness(harness) &&
-	harnessCapabilities[harness].images[source === "user_message" ? "user" : "toolResult"]
+	_source: "user_message" | "custom_tool_result",
+): boolean => isAgentHarness(harness)
 
 /** Use one operation ID per numbered turn and reuse it when retrying that turn. */
 export const HarnessTurnRequest = Schema.Struct({
