@@ -1651,6 +1651,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				params.rootRunId,
 				params.isInlineBranch ? params.runId : undefined,
 			)
+			// A recovery run carries the steps before its recovery point, whose outputs the source run stored.
+			const recoverySource =
+				params.trigger.recovery === undefined
+					? undefined
+					: makeOutputStorage(
+							params.workspaceId,
+							params.automationId,
+							params.trigger.recovery.run_id,
+						)
 			const hydrateSteps = (
 				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
 			): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
@@ -1658,10 +1667,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return Effect.succeed(stepsToHydrate)
 				}
 				return Effect.forEach(stepsToHydrate, (step) => {
-					if (step.stored_output === undefined || step.output !== undefined) {
+					const stored = step.stored_output
+					if (stored === undefined || step.output !== undefined) {
 						return Effect.succeed(step)
 					}
-					return outputStorage.restore({ stored_output: step.stored_output }).pipe(
+					const own = outputStorage.restore({ stored_output: stored })
+					return (
+						recoverySource === undefined
+							? own
+							: own.pipe(Effect.catch(() => recoverySource.restore({ stored_output: stored })))
+					).pipe(
 						Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
 						Effect.orElseSucceed(() => step),
 					)
@@ -1673,7 +1688,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? undefined
 					: yield* hydrateSteps(persistedInheritedSteps)
 			const effectivePriorSteps =
-				recordedSteps.length > 0 ? hydratedRecordedSteps : params.priorSteps
+				recordedSteps.length > 0
+					? hydratedRecordedSteps
+					: params.priorSteps === undefined
+						? undefined
+						: yield* hydrateSteps(params.priorSteps)
 			const stepPositionOffset = recordedSteps.length
 			let totalStepsBudget = Math.max(recordedSteps.length, params.priorSteps?.length ?? 0)
 			let anyStoredOutputs = recordedSteps.some((step) => step.stored_output !== undefined)
