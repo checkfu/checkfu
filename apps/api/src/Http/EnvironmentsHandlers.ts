@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@checkfu/domain/Environment"
+import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
 import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	StoredResourceMetadata,
@@ -41,7 +42,8 @@ const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 	const problem =
 		config.type === "self_hosted" && config.networking.type !== "unrestricted"
 			? SELF_HOSTED_NETWORKING
-			: setupNetworkingProblem(config)
+			: (browserNetworkingProblem(config.browser, config.networking) ??
+				setupNetworkingProblem(config))
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
 

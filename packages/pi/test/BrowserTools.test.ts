@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { browserExtension } from "../src/Pi/PiBrowser.ts"
 import {
+	BROWSER_LIMITED_NETWORKING_PROBLEM,
+	browserAllowedDomainsOf,
+	browserNetworkingPolicyOf,
+	browserNetworkingProblem,
+	browserPolicyKey,
+} from "../src/Protocol/BrowserNetworking.ts"
+import {
 	browserPermission,
 	browserToolOf,
 	browserToolsetOf,
@@ -114,5 +121,82 @@ describe("browser live view", () => {
 				targets: [{ targetId: "blank", url: "https://live/blank", pageUrl: "about:blank" }],
 			}).tabs.map((tab) => tab.id),
 		).toEqual(["blank"])
+	})
+})
+
+describe("browser networking guardrails", () => {
+	it("normalizes bare public hostnames and filters localhost, private IPs, wildcards, and URLs", () => {
+		expect(
+			browserAllowedDomainsOf([
+				" Allowed.Example. ",
+				"allowed.example",
+				"docs.example.test",
+				"localhost",
+				"sub.localhost",
+				"127.0.0.1",
+				"0177.0.0.1",
+				"127.1",
+				"169.254.169.254",
+				"10.0.0.1",
+				"172.16.0.1",
+				"192.168.1.1",
+				"[::1]",
+				"::1",
+				"metadata.google.internal",
+				"printer.local",
+				"singlelabel",
+				"*.example.com",
+				"https://example.com",
+				"example.com:443",
+				"example.com/path",
+			]),
+		).toEqual(["allowed.example", "docs.example.test"])
+	})
+
+	it("fails closed when networking is null/undefined or limited without valid public hosts", () => {
+		expect(browserNetworkingPolicyOf(null)).toEqual({ type: "blocked" })
+		expect(browserNetworkingPolicyOf(undefined)).toEqual({ type: "blocked" })
+		expect(
+			browserNetworkingPolicyOf({
+				type: "limited",
+				allow_mcp_servers: true,
+				allow_package_managers: true,
+				allowed_hosts: [],
+			}),
+		).toEqual({ type: "blocked" })
+		expect(
+			browserNetworkingPolicyOf({
+				type: "limited",
+				allow_mcp_servers: false,
+				allow_package_managers: false,
+				allowed_hosts: ["localhost", "127.0.0.1"],
+			}),
+		).toEqual({ type: "blocked" })
+		expect(browserNetworkingPolicyOf({ type: "unrestricted" })).toEqual({ type: "unrestricted" })
+		expect(browserPolicyKey({ type: "limited", allowed_domains: ["b.example", "a.example"] })).toBe(
+			browserPolicyKey({ type: "limited", allowed_domains: ["a.example", "b.example"] }),
+		)
+		expect(
+			browserNetworkingProblem(
+				{ type: "cloud" },
+				{
+					type: "limited",
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+					allowed_hosts: [],
+				},
+			),
+		).toBe(BROWSER_LIMITED_NETWORKING_PROBLEM)
+		expect(
+			browserNetworkingProblem(
+				{ type: "cloud" },
+				{
+					type: "limited",
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+					allowed_hosts: ["allowed.example"],
+				},
+			),
+		).toBeUndefined()
 	})
 })

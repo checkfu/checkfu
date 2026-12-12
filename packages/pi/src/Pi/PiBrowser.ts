@@ -20,17 +20,17 @@ const NO_BROWSER =
 
 const BROWSER_PROMPT = `You have a real web browser. Its tabs, cookies and sign-ins carry over between calls for as long as the browser lives. When a page needs something only a person can do (signing in, a second factor, a CAPTCHA), open that page first and then call ${BROWSER_HANDOFF_TOOL}. Never ask the user to type a password into the chat.`
 
-const unavailable = (name: string, description: string): ToolRegistration => ({
+const unavailable = (name: string, description: string, message: string): ToolRegistration => ({
 	name,
 	description,
-	parameters: obj({}),
+	parameters: obj({}, { open: true }),
 	callers: ["model"],
 	replay: "safe",
-	execute: async () => ({ output: [{ type: "text", text: NO_BROWSER }], isError: true }),
+	execute: async () => ({ output: [{ type: "text", text: message }], isError: true }),
 })
 
 /** The handoff does nothing itself: the permission gate parks the call until a person answers. */
-const handoffTool = (available: boolean): ToolRegistration => ({
+const handoffTool = (available: boolean, unavailableMessage: string): ToolRegistration => ({
 	name: BROWSER_HANDOFF_TOOL,
 	description:
 		"Ask a person to take over the browser for a step only a person can do, such as entering a password, approving a second factor or solving a CAPTCHA. Leave the browser on the page where that step happens before calling. Your turn waits until the person reports back.",
@@ -52,16 +52,18 @@ const handoffTool = (available: boolean): ToolRegistration => ({
 						},
 					],
 				}
-			: { output: [{ type: "text", text: NO_BROWSER }], isError: true },
+			: { output: [{ type: "text", text: unavailableMessage }], isError: true },
 })
 
 /**
  * The browser tools a declared `browser_toolset` turns on. `tool` is the Cloudflare browser
- * tool, absent on a deployment without the bindings; the tools then say so instead of vanishing.
+ * tool, absent on a deployment without the bindings or when environment networking blocks all
+ * browser hosts; the tools then report `unavailableMessage` instead of vanishing.
  */
 export const browserExtension = (
 	enabled: ReadonlyArray<BrowserToolName>,
 	tool: ToolRegistration | undefined,
+	unavailableMessage: string = NO_BROWSER,
 ): Extension =>
 	defineExtension({
 		name: BROWSER_EXTENSION,
@@ -74,7 +76,7 @@ export const browserExtension = (
 		],
 		tools: enabled.map((name) =>
 			name === BROWSER_HANDOFF_TOOL
-				? handoffTool(tool !== undefined)
-				: (tool ?? unavailable(BROWSER_TOOL, "Drive a web browser.")),
+				? handoffTool(tool !== undefined, unavailableMessage)
+				: (tool ?? unavailable(BROWSER_TOOL, "Drive a web browser.", unavailableMessage)),
 		),
 	})

@@ -60,17 +60,6 @@ type SessionAutomationMcp = (
 	signal: AbortSignal,
 ) => Promise<SessionAutomationMcpReply>
 
-const eraseObjectStorage = (state: {
-	readonly storage: {
-		readonly deleteAlarm: () => Promise<void>
-		readonly deleteAll: () => Promise<void>
-	}
-}): Effect.Effect<void> =>
-	Effect.promise(async () => {
-		await state.storage.deleteAlarm()
-		await state.storage.deleteAll()
-	})
-
 const inCheckfuSession = <Usage extends { readonly session_id: string }>(usage: Usage) => ({
 	...usage,
 	session_id: SessionId.make(usage.session_id),
@@ -374,7 +363,7 @@ export const PiSessionLive = PiSession.make(
 							run(api.sessionAutomationMcp(session, turn, body), { signal }),
 					),
 				})
-				return { ...session, eraseConversation: () => eraseObjectStorage(raw) }
+				return session
 			}),
 		)
 	}),
