@@ -1,0 +1,58 @@
+import { apiOAuth, apiRequest } from "@checkfu/integrations/api"
+import { sendProblem } from "@checkfu/sdk/CredentialTarget"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import { catalogEntry } from "./Catalog.ts"
+import type { ApiAuthorization } from "./OAuthCalls.ts"
+import { oauthEndpoint, oauthScopes } from "./OAuthHttp.ts"
+
+export interface ApiSignIn {
+	readonly name: string
+	readonly auth: CredentialAuth
+	readonly api: ApiAuthorization
+}
+
+export const apiSignIn = (
+	service: string,
+	settings: Readonly<Record<string, string>>,
+): ApiSignIn | null => {
+	const entry = catalogEntry(service)
+	if (entry === null || entry.tier !== "curated" || !entry.kinds.includes("api")) {
+		return null
+	}
+	try {
+		const option = apiOAuth(service, settings).find(
+			(candidate) =>
+				candidate.ready &&
+				candidate.send.headers === undefined &&
+				candidate.scopeSeparator === " " &&
+				(candidate.refresh?.url === undefined || candidate.refresh.url === candidate.tokenUrl),
+		)
+		if (option === undefined || !option.ready) {
+			return null
+		}
+		const base = new URL(apiRequest(service, { method: "GET", path: "/" }, settings).url)
+		base.pathname = base.pathname.replace(/\/$/u, "") || "/"
+		const send: CredentialAuth["send"] = {
+			type: "header",
+			name: option.send.header,
+			value: option.send.value.replace("{access_token}", "{token}"),
+		}
+		if (parsePublicHttpsWebhookUrl(base.href) === null || sendProblem(send) !== undefined) {
+			return null
+		}
+		return {
+			name: entry.name,
+			auth: { type: "static_secret", scope: { match: "prefix", targets: [base.href] }, send },
+			api: {
+				authorization_endpoint: oauthEndpoint(option.authorizationUrl).href,
+				token_endpoint: oauthEndpoint(option.tokenUrl).href,
+				client_auth: option.clientAuth,
+				scope: oauthScopes(option.scopes.join(" ")).join(" "),
+				params: option.authorizationParams,
+			},
+		}
+	} catch {
+		return null
+	}
+}

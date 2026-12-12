@@ -26,6 +26,7 @@ interface Env {
 const TTL = 300
 const ID = /^[A-Za-z0-9_-]{1,128}$/u
 const RANDOM = /^[A-Za-z0-9_-]{43}$/u
+const SERVICE = /^[a-z][a-z0-9_-]{0,79}$/u
 const CALLBACK = /^\/connections\/callback(?:\/[a-f0-9]{64})?$/u
 const CLIENT = /^\/\.well-known\/oauth-client(?:\/[a-f0-9]{64})?$/u
 const HEADERS = {
@@ -209,7 +210,7 @@ export const ownerOAuthRoutes = async (
 			// The callback is cross-site. A POST from the landed dashboard document
 			// carries the original Strict session; the callback GET never exchanges a code.
 			return new Response(
-				`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connecting your MCP server</title><style>html{color-scheme:light dark;font:16px system-ui}body{max-width:34rem;margin:12vh auto;padding:2rem}h1{font-size:1.5rem}p{line-height:1.6}button{font:inherit;padding:.6rem 1rem;cursor:pointer}a{color:inherit}</style><script src="/connections/finish.js" defer></script><main><h1>Connecting your MCP server</h1><p>You’ll return to your vault shortly. If this page doesn’t continue, select Finish connection.</p><form method="post" action="/connections/confirm"><input type="hidden" name="vault" value="${route.vault}"><input type="hidden" name="attempt" value="${route.attempt}"><button type="submit">Finish connection</button></form><p><a href="/vaults/${route.vault}">Cancel</a></p></main></html>`,
+				`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Finishing sign-in</title><style>html{color-scheme:light dark;font:16px system-ui}body{max-width:34rem;margin:12vh auto;padding:2rem}h1{font-size:1.5rem}p{line-height:1.6}button{font:inherit;padding:.6rem 1rem;cursor:pointer}a{color:inherit}</style><script src="/connections/finish.js" defer></script><main><h1>Finishing sign-in</h1><p>You’ll return to your vault shortly. If this page doesn’t continue, select Finish connection.</p><form method="post" action="/connections/confirm"><input type="hidden" name="vault" value="${route.vault}"><input type="hidden" name="attempt" value="${route.attempt}"><button type="submit">Finish connection</button></form><p><a href="/vaults/${route.vault}">Cancel</a></p></main></html>`,
 				{
 					status: 200,
 					headers: {
@@ -268,6 +269,10 @@ export const ownerOAuthRoutes = async (
 			const vault = one(fields, "vault_id")
 			const credential = one(fields, "credential_id")
 			const server = one(fields, "server_url")
+			const service = one(fields, "service")
+			const settings = [...fields.keys()].flatMap((name) =>
+				name.startsWith("setting.") ? [[name.slice(8), fields.get(name) ?? ""] as const] : [],
+			)
 			const scope = one(fields, "scope") ?? ""
 			const clientId = one(fields, "client_id") ?? ""
 			const secret = one(fields, "client_secret") ?? ""
@@ -275,8 +280,11 @@ export const ownerOAuthRoutes = async (
 			if (
 				vault === undefined ||
 				!ID.test(vault) ||
-				server === undefined ||
-				server.length > 65_536 ||
+				(server === undefined) === (service === undefined) ||
+				(server?.length ?? 0) > 65_536 ||
+				(service !== undefined && !SERVICE.test(service)) ||
+				(service === undefined && settings.length > 0) ||
+				settings.some(([name, value]) => !SERVICE.test(name) || value.length > 512) ||
 				(credential !== undefined && credential !== "" && !ID.test(credential)) ||
 				[scope, clientId, secret, name].some((value) => value.length > 65_536) ||
 				(clientId === "" && secret !== "")
@@ -296,7 +304,9 @@ export const ownerOAuthRoutes = async (
 					scope,
 					vault_id: vault,
 					credential_id: credential || null,
-					server_url: server,
+					...(service === undefined
+						? { server_url: server ?? "" }
+						: { service, settings: Object.fromEntries(settings) }),
 					display_name: name || null,
 					...(clientId === "" ? {} : { client: { id: clientId, secret: secret || null } }),
 				}),
