@@ -8,6 +8,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./container-image": "./src/ContainerImage.ts",
+		"./config-manifest": "./src/ConfigManifest.ts",
 		"./session-protocol": "./src/Host/SessionProtocol.ts",
 		"./providers": "./src/Host/Providers.ts",
 		"./provider-runtime": "./src/Host/ProviderRuntime.ts",

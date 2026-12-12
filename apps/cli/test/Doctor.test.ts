@@ -14,6 +14,11 @@ describe("checkfu doctor", () => {
 			const report = JSON.parse(result.stdout) as {
 				base_url: string
 				auth: string
+				config: {
+					required_secrets: ReadonlyArray<string>
+					provider_secrets: ReadonlyArray<string>
+					provider_vars: ReadonlyArray<string>
+				}
 				provider_credentials: ReadonlyArray<unknown>
 				harnesses: ReadonlyArray<{
 					harness: string
@@ -22,6 +27,8 @@ describe("checkfu doctor", () => {
 				}>
 			}
 			expect(report.auth).toBe("ok")
+			expect(report.config.required_secrets).toContain("CHECKFU_API_KEY")
+			expect(report.config.provider_secrets).toContain("OPENAI_API_KEY")
 			expect(report.harnesses.map((item) => item.harness)).toEqual(["pi"])
 		}),
 	)
