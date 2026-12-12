@@ -172,7 +172,16 @@ export const recordSettledToolEvents = (
 		const sessionClient = yield* SessionClient
 		const bus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
 		const stub = sessionClient.forSession(args.session_id)
-		for (const [index, event] of events.entries()) {
+		for (const event of events) {
+			if (event.type === "tool_result" && event.mcp !== true) {
+				const confirmation = yield* retryRecording(
+					stub.getToolConfirmation(toolConfirmationId(args.session_id, event.tool_use_id)),
+					args.session_id,
+				)
+				if (confirmation?.kind === "custom_tool") {
+					continue
+				}
+			}
 			const storedType =
 				event.type === "tool_use"
 					? event.mcp_server_name !== undefined
@@ -183,7 +192,7 @@ export const recordSettledToolEvents = (
 						: "agent.tool_result"
 			const eventId = submittedSessionEventId(
 				args.session_id,
-				`tool:${args.turn}:${args.segment}:${index}:${storedType}`,
+				`tool:${args.turn}:${event.tool_use_id}:${storedType}`,
 			)
 			const row = yield* retryRecording(
 				stub.appendEvent({
