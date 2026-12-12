@@ -39,7 +39,7 @@ Written once for each call to the Pi runtime to run a turn, so a turn that is re
 
 Written for each tool call whose result was an error.
 
-- `tool`: a built-in tool's name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `artifact_data` or `codemode`), `mcp` for any tool from an MCP server, or `custom` for any other tool.
+- `tool`: a built-in tool's name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact` or `codemode`), `mcp` for any tool from an MCP server, or `custom` for any other tool.
 - `reason`: `blocked`, `unavailable` or `invalid_arguments` when Checkfu refused the call; `unconfirmed` when the result could not be confirmed; otherwise `error`.
 
 ### `command_rejected`

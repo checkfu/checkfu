@@ -46,11 +46,6 @@ const decodeResourceId = Schema.decodeSync(
 const decodeCoverage = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ commands: Schema.Array(Schema.String) })),
 )
-const decodePublication = Schema.decodeUnknownSync(
-	Schema.Struct({
-		publication: Schema.NullOr(Schema.Struct({ address: Schema.String })),
-	}),
-)
 const execute = promisify(execFile)
 const consumerNode = process.env["CHECKFU_TEST_NODE"] ?? process.execPath
 let scratch: string
@@ -86,48 +81,6 @@ const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
 		["install", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs],
 		{ cwd: directory, stdio: "pipe", timeout: 60_000 },
 	)
-
-const revokeDocumentedAddress = async (
-	apiFetch: (request: Request) => Promise<Response>,
-	request: Request,
-	replace: boolean,
-) => {
-	const route = new URL(request.url)
-	const artifact = new URL(route.pathname.replace(/\/publication$/u, ""), route)
-	const headers = { authorization: `Bearer ${TEST_API_KEY}`, "content-type": "application/json" }
-	const current = async () => {
-		const response = await apiFetch(new Request(artifact, { headers }))
-		expect(response.status).toBe(200)
-		return decodePublication(await response.json()).publication
-	}
-	const original = await current()
-	if (original === null) {
-		throw new Error("The example did not publish an address.")
-	}
-	if (replace) {
-		const publication = new URL(route.pathname, route)
-		const removed = await apiFetch(new Request(publication, { method: "DELETE", headers }))
-		expect(removed.status).toBe(200)
-		await removed.body?.cancel()
-		const published = await apiFetch(
-			new Request(publication, { method: "POST", headers, body: "{}" }),
-		)
-		expect(published.status).toBe(200)
-		await published.body?.cancel()
-	}
-	const before = await current()
-	const result = await apiFetch(request)
-	return {
-		result,
-		revocation: {
-			original,
-			before,
-			after: await current(),
-			query: [...route.searchParams],
-			status: result.status,
-		},
-	}
-}
 
 beforeAll(async () => {
 	scratch = await mkdtemp(join(tmpdir(), "checkfu-npm-contract-"))
@@ -1751,16 +1704,12 @@ it(
 	async ({ task }) => {
 		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
 		expect(guide).toContain(
-			'checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2',
+			'checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2',
 		)
-		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
 		const workflowRequests: Array<string> = []
-		let trackDashboard = false
 		let directStreamsOpened = 0
 		let directStreamsClosed = 0
 		const directStreamClosed = Promise.withResolvers<void>()
-		let publicationCase: { readonly replace: boolean } | undefined
-		const revocations: Array<Awaited<ReturnType<typeof revokeDocumentedAddress>>["revocation"]> = []
 		const exercise = async (url: string) => {
 			const config = join(scratch, "config")
 			const hostile = join(scratch, "hostile")
@@ -1847,107 +1796,27 @@ it(
 				{ cwd: consumer, env: env(), timeout: 30_000 },
 			)
 			expect(JSON.parse(sdk.stdout)).toMatchObject({ versions: [2, 1] })
-			const dashboardExample = guide.split("```ts dashboard.mts\n")[1]?.split("\n```")[0]
-			if (dashboardExample === undefined) {
-				throw new Error("Expected a named dashboard.mts example.")
-			}
-			const dashboardProject = join(consumer, "dashboard-example")
-			const templatePath = "packages/domain/src/Artifact/types/dashboard"
-			const templateFiles = ["index.html", "artifact.json", "README.md"]
-			const templateDirectory = join(dashboardProject, "checkfu", templatePath)
-			await mkdir(templateDirectory, { recursive: true })
-			await writeFile(
-				join(dashboardProject, "package.json"),
-				'{"name":"dashboard-example","private":true}',
-			)
-			for (const name of templateFiles) {
-				await copyFile(join(repoRoot, templatePath, name), join(templateDirectory, name))
-			}
-			await writeFile(join(dashboardProject, "dashboard.mts"), dashboardExample)
-			trackDashboard = true
-			const dashboard = await execute(
-				consumerNode,
-				[fileURLToPath(import.meta.resolve("tsx/cli")), "dashboard.mts"],
-				{
-					cwd: dashboardProject,
-					env: env({ CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_BASE_URL: url }),
-					timeout: 20_000,
-				},
-			).finally(() => {
-				trackDashboard = false
-			})
-			expect(dashboard.stdout.trim()).toMatch(/^https?:\/\//u)
-			expect(dashboardRequests).toHaveLength(5)
-			expect(dashboardRequests[0]).toMatchObject({
-				method: "POST",
-				path: "/v1/artifacts",
-				body: {
-					name: "dashboard",
-					files: templateFiles.map((path) => ({ path, content: expect.any(String) })),
-				},
-			})
-			expect(dashboardRequests[1]).toMatchObject({
-				method: "POST",
-				path: "/v1/artifacts",
-				body: {
-					name: "Weekly numbers",
-					made_from: { artifact_id: expect.stringMatching(/^art_/u), version: 1 },
-				},
-			})
-			const dashboardPath = dashboardRequests[2]?.path.split("/data/")[0]
-			expect(dashboardPath).toMatch(/^\/v1\/artifacts\/art_/u)
-			expect(dashboardRequests.slice(2)).toEqual([
-				{
-					method: "PUT",
-					path: `${dashboardPath}/data/numbers/title`,
-					body: { data: "Weekly numbers" },
-				},
-				{
-					method: "PUT",
-					path: `${dashboardPath}/data/numbers/revenue`,
-					body: { data: { label: "Revenue", value: 1200, unit: "USD" } },
-				},
-				{ method: "POST", path: `${dashboardPath}/publication`, body: { access: "read" } },
-			])
 			const publishExample = guide.split("```ts publish.mts\n")[1]?.split("\n```")[0]
 			if (publishExample === undefined) {
 				throw new Error("Expected a named publish.mts example.")
 			}
-			await writeFile(join(dashboardProject, "publish.mts"), publishExample)
-			const runPublish = (replace: boolean) => {
-				publicationCase = { replace }
-				return execute(
-					consumerNode,
-					[fileURLToPath(import.meta.resolve("tsx/cli")), "publish.mts"],
-					{
-						cwd: dashboardProject,
-						env: env({ CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_BASE_URL: url }),
-						timeout: 20_000,
-					},
-				).finally(() => {
-					publicationCase = undefined
-				})
-			}
-			expect((await runPublish(false)).stdout).toContain("\nunpublished\n")
-			await expect(runPublish(true)).rejects.toMatchObject({ code: 1 })
-			expect(revocations).toHaveLength(2)
-			const [matching, stale] = revocations
-			if (matching === undefined || stale === undefined) {
-				throw new Error("Expected two revocation requests from the example.")
-			}
-			expect(matching).toMatchObject({
-				query: [["if_current", matching.original.address]],
-				before: matching.original,
-				after: null,
-				status: 200,
-			})
-			expect(stale.before?.address).toBeDefined()
-			expect(stale.before?.address).not.toBe(stale.original.address)
-			expect(stale).toMatchObject({
-				query: [["if_current", stale.original.address]],
-				after: stale.before,
-				status: 409,
-			})
+			const artifactProject = join(consumer, "artifact-example")
+			await mkdir(artifactProject, { recursive: true })
+			await writeFile(
+				join(artifactProject, "package.json"),
+				'{"name":"artifact-example","private":true}',
+			)
+			await writeFile(join(artifactProject, "publish.mts"), publishExample)
+			const published = await execute(
+				consumerNode,
+				[fileURLToPath(import.meta.resolve("tsx/cli")), "publish.mts"],
+				{
+					cwd: artifactProject,
+					env: env({ CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_BASE_URL: url }),
+					timeout: 20_000,
+				},
+			)
+			expect(published.stdout).toContain("version: 2")
 			// Each command has its own deadline in Cli.mjs. The subprocess budget covers the
 			// full sequence of separate Node invocations, including workspace and project operations.
 			const journey = await execute(
@@ -1993,27 +1862,7 @@ it(
 					{ once: true },
 				)
 			}
-			if (trackDashboard) {
-				dashboardRequests.push({
-					method: request.method,
-					path: route.pathname,
-					body: request.body === null ? undefined : await request.clone().json(),
-				})
-			}
-			if (
-				publicationCase === undefined ||
-				request.method !== "DELETE" ||
-				!route.pathname.endsWith("/publication")
-			) {
-				return apiFetch(request)
-			}
-			const { result, revocation } = await revokeDocumentedAddress(
-				apiFetch,
-				request,
-				publicationCase.replace,
-			)
-			revocations.push(revocation)
-			return result
+			return apiFetch(request)
 		}
 		await withTestApi(
 			exercise,

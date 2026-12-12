@@ -1,9 +1,9 @@
 ---
-title: "Publish an Artifact"
-description: "Share an Artifact with a viewing link, publish it as a site, and take it down."
+title: "Version an Artifact"
+description: "Create an Artifact, add a new version reusing unchanged files by hash, and read files back."
 ---
 
-This script creates an [Artifact](/concepts/artifacts), adds a second version, creates a temporary viewing link, publishes it to a permanent URL, and unpublishes it.
+This script creates an [Artifact](/concepts/artifacts), adds a second version while carrying forward unchanged files by SHA-256, and reads a file back from version 2.
 
 ## Install the SDK
 
@@ -14,7 +14,7 @@ npm install @checkfu/sdk
 Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`. Save the following as `publish.mts` and run `npx tsx publish.mts`.
 
 ```ts publish.mts
-import Checkfu, { PublicationAddress } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 const page = (text: string) =>
@@ -40,83 +40,21 @@ const style = artifact.files.find((file) => file.path === "style.css")!
 const v2 = await client.artifacts.versions.create(artifact.id, {
 	version: artifact.version,
 	files: [
-		{ path: "index.html", content: page("Uploads are faster, and dashboards are new.") },
+		{ path: "index.html", content: page("Uploads are faster, and versions are immutable.") },
 		{ path: "style.css", sha256: style.sha256 },
 	],
 })
 
-// 3. Share version 2 for one hour.
-const link = await client.artifacts.versions.link(artifact.id, v2.version, { expires_in: 3600 })
-console.log("link:", link.url)
-
-// 4. Publish. The address serves the latest version.
-const published = await client.artifacts.publish(
-	artifact.id,
-	{},
-	{ idempotencyKey: crypto.randomUUID() },
-)
-console.log("published:", published.publication?.url)
-
-// 5. Unpublish that address.
-await client.artifacts.unpublish(artifact.id, {
-	if_current: PublicationAddress.make(published.publication!.address),
+// 3. Read version 2 back.
+const downloaded = await client.artifacts.versions.bytes(artifact.id, v2.version, {
+	file: "index.html",
 })
-console.log("unpublished")
+console.log("version:", v2.version, "bytes:", downloaded.byteLength)
 ```
 
-Comment out step 5 if you want to open the published URL before taking it down. If the address has changed by then, the unpublish request returns a conflict and leaves the replacement published. The viewing link stays pinned to version 2 even after you add version 3, while the publication follows each new version.
-
-To pin a publication to a specific version, publish again with `{ version: 1 }` (the public address stays the same; see [Publish an artifact](/api-reference/artifacts/publish-an-artifact)). Publishing again after unpublishing assigns a new address.
-
-## Publish a live dashboard
-
-The starter `dashboard` type renders one card per document in the `numbers` collection and refreshes every 30 seconds. The script reads the three template files from the checkout at `./checkfu`, creates a dashboard from the type, and publishes it with `read` access so the page can query its data.
-
-Save this as `dashboard.mts` in your npm project and run `npx tsx dashboard.mts` from the project root.
-
-```ts dashboard.mts
-import { readFile } from "node:fs/promises"
-import Checkfu, { ArtifactId } from "@checkfu/sdk"
-
-const client = new Checkfu()
-const dir = "checkfu/packages/domain/src/Artifact/types/dashboard"
-
-const type = await client.artifacts.create({
-	name: "dashboard",
-	files: await Promise.all(
-		["index.html", "artifact.json", "README.md"].map(async (path) => ({
-			path,
-			content: await readFile(`${dir}/${path}`, "utf8"),
-		})),
-	),
-})
-
-const dashboard = await client.artifacts.create({
-	name: "Weekly numbers",
-	made_from: { artifact_id: ArtifactId.make(type.id), version: type.version },
-})
-
-await client.artifacts.data.put(dashboard.id, "numbers", "title", { data: "Weekly numbers" })
-await client.artifacts.data.put(dashboard.id, "numbers", "revenue", {
-	data: { label: "Revenue", value: 1200, unit: "USD" },
-})
-
-const published = await client.artifacts.publish(
-	dashboard.id,
-	{ access: "read" },
-	{ idempotencyKey: crypto.randomUUID() },
-)
-console.log(published.publication?.url)
-```
-
-To update a number, `put` its document again under the same ID; the live page refreshes within 30 seconds.
-
-The CLI uses `--at-version` to create a viewing link for a specific version.
+Use the CLI to list versions or retrieve a specific version's files with `--at-version`.
 
 ```sh
-checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2
-checkfu artifacts publish --artifact-id "$ARTIFACT_ID"
-checkfu artifacts unpublish --artifact-id "$ARTIFACT_ID" --if-current "$ADDRESS"
+checkfu artifacts:versions list --artifact-id "$ARTIFACT_ID"
+checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2
 ```
-
-Set `ADDRESS` to the `publication.address` returned by publish before taking it down.

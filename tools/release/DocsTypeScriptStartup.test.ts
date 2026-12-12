@@ -21,7 +21,6 @@ const tsx = fileURLToPath(import.meta.resolve("tsx/cli"))
 it.each([
 	["../../apps/docs/quickstart.mdx", "quickstart"],
 	[guide, "publish"],
-	[guide, "dashboard"],
 ])("starts %s from its documented filename (%s)", { timeout: 25_000 }, (file, name) => {
 	const example = readExample(file, name)
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-docs-tsx-"))
@@ -31,7 +30,7 @@ it.each([
 		writeFileSync(join(sdk, "package.json"), '{"type":"module","exports":"./index.js"}')
 		writeFileSync(
 			join(sdk, "index.js"),
-			'export const ArtifactId = {}, PublicationAddress = {}; export default class { constructor() { console.log("SDK constructed"); process.exit(42) } }',
+			'export const ArtifactId = {}; export default class { constructor() { console.log("SDK constructed"); process.exit(42) } }',
 		)
 		writeFileSync(join(directory, example.name), example.source)
 		const connection = join(directory, "config.json")
