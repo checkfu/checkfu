@@ -283,7 +283,12 @@ const collectAutomationResourceRefs = (
 			if (node.environment_id !== undefined && node.environment_id !== "") {
 				environmentIds.add(node.environment_id)
 			}
-		} else if (node.type === "sessions" && node.agent_id !== undefined && node.agent_id !== "") {
+		} else if (
+			node.type === "sessions" &&
+			node.agent_id !== "" &&
+			!hasWorkflowTemplateReference(node.agent_id)
+		) {
+			// A templated Agent is resolved, and checked against the workspace, when the step runs.
 			agentIds.add(node.agent_id)
 		}
 	}
