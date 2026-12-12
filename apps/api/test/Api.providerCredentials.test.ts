@@ -191,7 +191,7 @@ describe("Provider credentials", () => {
 		}
 	})
 
-	it("saves an indexed or described provider with its address", async () => {
+	it("saves an indexed or described provider with its address and runs an agent on it", async () => {
 		const { run, close, transcript } = world()
 		const path = "/v1/provider_credentials"
 		const indexed = indexedProviders.find(
@@ -284,6 +284,32 @@ describe("Provider credentials", () => {
 						expect([body, refused.status]).toEqual([body, 400])
 						expect(JSON.stringify(refused.body)).toContain(reason)
 					}
+
+					const agent = yield* call("POST", "/v1/agents", {
+						name: "Acme agent",
+						model: { id: "acme/any-model-the-vendor-names", provider_credential_id: customId },
+					})
+					expect(agent).toMatchObject({
+						status: 201,
+						body: {
+							model: { id: "acme/any-model-the-vendor-names", provider_credential_id: customId },
+						},
+					})
+					expect(
+						(yield* call("POST", "/v1/agents", {
+							name: "No such provider",
+							model: { id: "acme-two/model" },
+						})).status,
+					).toBe(400)
+					expect(
+						(yield* call("POST", "/v1/agents", {
+							name: "Other provider's key",
+							model: {
+								id: `${indexed.id}/model`,
+								provider_credential_id: customId,
+							},
+						})).status,
+					).toBe(400)
 				}),
 			)
 			expect(transcript.join("\n")).not.toContain(KEY)

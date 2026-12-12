@@ -74,6 +74,7 @@ import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
+import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
@@ -890,12 +891,17 @@ export const SessionHarnessLive = boundedHarness(
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
-					const resolved = resolveModelSpecifier(modelId, { customProviders })
+					const providers = yield* providersForModel(
+						modelId,
+						customProviders,
+						sessionView?.workspace_id ?? DEFAULT_WORKSPACE_ID,
+					)
+					const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
 					if (resolved === null) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",
-							message: `Unsupported model "${modelId}". Supported providers: ${supportedProvidersDescription(customProviders)}.`,
+							message: `Unsupported model "${modelId}". Supported providers: ${supportedProvidersDescription(providers)}.`,
 							terminal: true,
 						})
 					}

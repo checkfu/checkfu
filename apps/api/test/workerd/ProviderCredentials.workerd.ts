@@ -20,8 +20,9 @@ const startProviderWorker = (
 		readonly custodyUrl: string
 		readonly fallbackMessagesUrl: string
 	},
+	stage?: string,
 ) =>
-	startAlchemyDev(baseUrl, baseUrl, undefined, {
+	startAlchemyDev(baseUrl, baseUrl, stage, {
 		canonicalOpenAI: true,
 		oauthProviderUrl: harnesses?.custodyUrl ?? baseUrl + "/responses",
 		...(harnesses === undefined
@@ -46,6 +47,8 @@ const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
 const deepSeekEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
+const describedBaseUrl = "https://llm.described-fixture.example/v1"
+const describedEndpoint = `${describedBaseUrl}/responses`
 const rejectedCredentialPrefix = "rejected-model-credential-"
 
 const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
@@ -58,6 +61,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		[openRouterMessagesEndpoint, `${messagesUrl}/api/v1/messages`],
 		[`${openRouterMessagesEndpoint}?beta=true`, `${messagesUrl}/api/v1/messages`],
 		[openRouterChatEndpoint, `${messagesUrl}/api/v1/chat/completions`],
+		[describedEndpoint, `${openAIUrl}/responses`],
 	])
 	const calls: Array<{
 		readonly url: string | undefined
@@ -327,6 +331,107 @@ it(
 		} finally {
 			await worker?.stop()
 			await provider.close()
+		}
+	},
+)
+
+it(
+	"runs turns on a described provider at its saved address, before and after a restart",
+	{
+		tags: ["acceptance"],
+		timeout: 600_000,
+	},
+	async ({ signal }) => {
+		const provider = await startFakeOpenAIResponsesServer((request) => ({
+			kind: "reply",
+			text: `Echo: ${request.lastUserText}`,
+		}))
+		const custody = await startCustodyProxy(provider.baseUrl, provider.baseUrl)
+		const harnesses = { custodyUrl: custody.url, fallbackMessagesUrl: provider.baseUrl }
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startProviderWorker(provider.baseUrl, signal, harnesses)
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Described provider test",
+			})
+			const key = "described-provider-fixture-key"
+			const definition = {
+				name: "Described fixture",
+				base_url: describedBaseUrl,
+				format: "openai-responses",
+				auth: "header",
+				header: "x-api-key",
+			}
+			const save = (provider: string, base_url: string) =>
+				api.apiFetch("/v1/provider_credentials", {
+					method: "POST",
+					body: {
+						provider,
+						display_name: "Described",
+						key,
+						definition: { ...definition, base_url },
+					},
+				})
+			// The fake listens on loopback, which the public route refuses whatever the scheme.
+			for (const address of [provider.baseUrl, provider.baseUrl.replace("http:", "https:")]) {
+				expect((await save("described-loopback", address)).status).toBe(400)
+			}
+			const saved = await save("described-fixture", describedBaseUrl)
+			const text = await saved.text()
+			expect(saved.status, text).toBe(201)
+			expect(text).not.toContain(key)
+			const credential = JSON.parse(text) as { readonly id: string }
+			expect(credential).toMatchObject({
+				provider: "described-fixture",
+				source: "custom",
+				base_url: describedBaseUrl,
+				format: "openai-responses",
+			})
+			const model = "described-fixture/any-model-the-vendor-names"
+			const agent = await api.createResource("/v1/agents", {
+				name: "Described provider agent",
+				harness: "pi",
+				model: { id: model, provider_credential_id: credential.id },
+			})
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			const routed = () =>
+				custody.calls.map(({ url, apiKey, authorization }) => ({ url, apiKey, authorization }))
+			const sent = { url: describedEndpoint, apiKey: key, authorization: undefined }
+
+			const first = "Read the first title aloud."
+			expect(await api.replyAfterTurn(session.id, first, 1)).toBe(`Echo: ${first}`)
+			expect(routed()).toEqual([sent])
+			expect(custody.calls[0]?.body).toContain(first)
+			expect(provider.requests.map(({ body }) => body.model)).toEqual([
+				"any-model-the-vendor-names",
+			])
+
+			// A new runtime has only what the session object stored.
+			const { stage } = worker
+			await worker.crash()
+			worker = await startProviderWorker(provider.baseUrl, signal, harnesses, stage)
+			const second = "Read the second title aloud."
+			expect(await api.replyAfterTurn(session.id, second, 2)).toBe(`Echo: ${second}`)
+			expect(routed()).toEqual([sent, sent])
+			expect(custody.calls[1]?.body).toContain(second)
+			const failures = (await api.listAllEvents(session.id)).filter(
+				({ type }) => type === "session.error",
+			)
+			expect(failures).toEqual([])
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await Promise.all([custody.close(), provider.close()])
+			}
 		}
 	},
 )

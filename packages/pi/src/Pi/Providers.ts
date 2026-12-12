@@ -1,7 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import * as Effect from "effect/Effect"
-import type { ProviderCredentialCheck, ProviderRuntimeConfig } from "../Providers/Catalog.ts"
+import type {
+	ProviderCredentialCheck,
+	ProviderRuntimeConfig,
+	ProviderSpec,
+} from "../Providers/Catalog.ts"
+import { allProviders } from "../Providers/Providers.ts"
 import { createProviderModels, modelPriceEvidence } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
@@ -14,6 +19,8 @@ interface PiProviderSessionContext {
 interface PiProviderOperationContext {
 	readonly currentOperationId: () => string | null
 	readonly managedProviderFetch?: ProviderRuntimeConfig["managedProviderFetch"]
+	/** Providers whose definition a workspace saved with a credential this session runs on. */
+	readonly storedProviders?: ReadonlyArray<ProviderSpec>
 }
 
 /** Per-session provider factory exposing model construction, pricing evidence, and credential checks. */
@@ -30,13 +37,20 @@ export interface PiProviderRuntimeService {
 
 const operationConfig = (config: ProviderRuntimeConfig, operation?: PiProviderOperationContext) => {
 	const operationFetch = operation?.managedProviderFetch
-	return operationFetch === undefined
-		? config
-		: {
-				...config,
-				managedProviderFetch: (provider: string) =>
-					operationFetch(provider) ?? config.managedProviderFetch?.(provider),
-			}
+	const known = new Set(allProviders(config.customProviders).map(({ id }) => id))
+	const stored = (operation?.storedProviders ?? []).filter(({ id }) => !known.has(id))
+	return {
+		...config,
+		...(stored.length === 0
+			? {}
+			: { customProviders: [...(config.customProviders ?? []), ...stored] }),
+		...(operationFetch === undefined
+			? {}
+			: {
+					managedProviderFetch: (provider: string) =>
+						operationFetch(provider) ?? config.managedProviderFetch?.(provider),
+				}),
+	}
 }
 
 /** Builds a `PiProviderRuntimeService` backed by a fixed `ProviderRuntimeConfig`. */
