@@ -1,8 +1,28 @@
+import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as HttpApi from "effect/http-api/HttpApi"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
-import { makeApiHandler } from "../src/Http/Router.ts"
-import { SessionTokenSigningSecret } from "../src/Http/SessionsHandlers.ts"
+import { AgentsLive } from "../src/Http/AgentsHandlers.ts"
+import { CheckfuApi } from "../src/Http/Api.ts"
+import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
+import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
+import {
+	resolveSessionTokenSigningSecret,
+	SessionsLive,
+	SessionTokenSigningSecret,
+	verifyConfiguredSessionToken,
+} from "../src/Http/SessionsHandlers.ts"
+import { WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { verifySessionToken } from "../src/Session/SessionToken.ts"
+import {
+	deriveWebhookSigningSecret,
+	makeWebhookMasterKey,
+	WebhookSigningMasterKey,
+} from "../src/Webhooks/WebhookSigning.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -118,6 +138,118 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					expect(forked.title).toBe("Forked Branch")
 					expect(forked.metadata["forked_from_session_id"]).toBe(sess1.id)
 					expect(forked.metadata["forked_at_seq"]).toBe("2")
+				}).pipe(Effect.provide(world.layer), Effect.scoped),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	})
+
+	it("derives ses_tok_ secret from WebhookSigningMasterKey by default and fails closed when unconfigured", async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const sessionsApi = HttpApi.make(CheckfuApi.identifier)
+			.add(CheckfuApi.groups.agents, CheckfuApi.groups.sessions)
+			.annotateMerge(CheckfuApi.annotations)
+		const makeSessionsHandler = makeApiHandlerFor(
+			HttpApiBuilder.layer(sessionsApi).pipe(
+				Layer.provide([AgentsLive, SessionsLive]),
+				Layer.provide([
+					WorkspaceScopeLive,
+					AuthenticationLive.pipe(Layer.provide([Mac.layerWebCrypto, Digest.layerWebCrypto])),
+				]),
+			),
+		)
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					// 1. Default handler with WebhookSigningMasterKey + Mac and NO SessionTokenSigningSecret override
+					const { fetch } = yield* makeApiHandler
+					const agentRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Derived Token Agent", model: "claude-sonnet-4-6" },
+					})
+					expect(agentRes.status).toBe(201)
+					const agent = (yield* Effect.promise(() => agentRes.json())) as { readonly id: string }
+					const sessRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/sessions",
+						headers: AUTH_HEADERS,
+						body: { agent: agent.id },
+					})
+					expect(sessRes.status).toBe(201)
+					const sess = (yield* Effect.promise(() => sessRes.json())) as { readonly id: string }
+
+					const tokRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${sess.id}/token`,
+						headers: AUTH_HEADERS,
+						body: { scopes: ["events:read"], ttl_seconds: 300 },
+					})
+					expect(tokRes.status).toBe(201)
+					const tok = (yield* Effect.promise(() => tokRes.json())) as { readonly token: string }
+					expect(tok.token.startsWith("ses_tok_")).toBe(true)
+
+					// Must NEVER verify with the former hardcoded public literal or empty secret
+					expect(
+						yield* Effect.promise(() =>
+							verifySessionToken(tok.token, "checkfu-session-token-signing-secret"),
+						),
+					).toBeNull()
+					expect(yield* Effect.promise(() => verifySessionToken(tok.token, ""))).toBeNull()
+
+					// Must verify with the domain-separated secret derived from WebhookSigningMasterKey
+					const mac = yield* Mac.Mac
+					const { key } = yield* WebhookSigningMasterKey
+					const derived = yield* deriveWebhookSigningSecret(mac, yield* key, {
+						webhookId: "session-token",
+						secretRevision: 1,
+						secretSalt: "session-token",
+					})
+					const verified = yield* Effect.promise(() => verifySessionToken(tok.token, derived))
+					expect(verified).not.toBeNull()
+					expect(verified?.sessionId).toBe(sess.id)
+					expect(verified?.scopes).toEqual(["events:read"])
+					expect(yield* resolveSessionTokenSigningSecret).toBe(derived)
+					expect(yield* verifyConfiguredSessionToken(tok.token)).toEqual(verified)
+
+					// 2. SessionsLive with neither SessionTokenSigningSecret nor WebhookSigningMasterKey fails closed (500)
+					type SessionsServices = Effect.Services<typeof makeSessionsHandler>
+					const unconfigured = yield* Effect.updateContext(
+						makeSessionsHandler,
+						(ctx: Context.Context<SessionsServices | WebhookSigningMasterKey | Mac.Mac>) =>
+							Context.omit(Mac.Mac)(Context.omit(WebhookSigningMasterKey)(ctx)),
+					)
+					const unconfiguredRes = yield* sendRequest(unconfigured.fetch, {
+						method: "POST",
+						path: `/v1/sessions/${sess.id}/token`,
+						headers: AUTH_HEADERS,
+						body: { scopes: ["events:read"] },
+					})
+					expect(unconfiguredRes.status).toBe(500)
+					expect(
+						yield* Effect.updateContext(
+							verifyConfiguredSessionToken(tok.token),
+							(ctx: Context.Context<WebhookSigningMasterKey | Mac.Mac>) =>
+								Context.omit(Mac.Mac)(Context.omit(WebhookSigningMasterKey)(ctx)),
+						),
+					).toBeNull()
+
+					// 3. Empty master key also fails closed (500)
+					const emptyMaster = yield* makeApiHandler.pipe(
+						Effect.provideService(WebhookSigningMasterKey, { key: makeWebhookMasterKey("") }),
+					)
+					const emptyMasterRes = yield* sendRequest(emptyMaster.fetch, {
+						method: "POST",
+						path: `/v1/sessions/${sess.id}/token`,
+						headers: AUTH_HEADERS,
+						body: { scopes: ["events:read"] },
+					})
+					expect(emptyMasterRes.status).toBe(500)
 				}).pipe(Effect.provide(world.layer), Effect.scoped),
 			)
 		} finally {

@@ -1,4 +1,6 @@
 import { FileId } from "@checkfu/domain/File"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -25,9 +27,11 @@ export const makeWorkBodies = Effect.gen(function* () {
 		id: FileId,
 		body: Stream.Stream<Uint8Array, FileStoreError>,
 		size: number,
+		workspaceId?: WorkspaceId,
 	): Effect.Effect<StoreFileOutcome, FileStoreError> =>
 		storeFile({
 			id,
+			...(workspaceId === undefined ? {} : { workspace_id: workspaceId }),
 			filename: "work-body",
 			content_type: "application/octet-stream",
 			origin: null,
@@ -38,9 +42,16 @@ export const makeWorkBodies = Effect.gen(function* () {
 		})
 
 	const held = (id: string) =>
-		Effect.map(tenants.getFileById(id), (state) =>
-			state !== null && state.status === "ready" && state.internal ? state : null,
-		)
+		Effect.gen(function* () {
+			const state = yield* tenants.getFileById(id)
+			if (state === null || state.status !== "ready" || !state.internal) {
+				return null
+			}
+			if (state.expires_at !== null && state.expires_at <= (yield* Clock.currentTimeMillis)) {
+				return null
+			}
+			return state
+		})
 
 	const open = (id: string) =>
 		Effect.gen(function* () {
@@ -69,10 +80,10 @@ export const makeWorkBodies = Effect.gen(function* () {
 		drop,
 		outputId: (environmentId: string, itemId: string) =>
 			Effect.map(idempotentId(digest, "file", ["work", "output", environmentId, itemId]), fileIdOf),
-		store: (bytes: Uint8Array) =>
+		store: (bytes: Uint8Array, workspaceId?: WorkspaceId) =>
 			Effect.gen(function* () {
 				const id = FileId.make(yield* randomId(random, "file"))
-				const outcome = yield* put(id, Stream.succeed(bytes), bytes.byteLength)
+				const outcome = yield* put(id, Stream.succeed(bytes), bytes.byteLength, workspaceId)
 				return outcome._tag === "Stored" ? id : null
 			}),
 		take: (id: string) =>

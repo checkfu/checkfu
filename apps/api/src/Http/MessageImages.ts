@@ -6,6 +6,7 @@ import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/pi/session
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
@@ -76,6 +77,7 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 ) {
 	const text: Array<TextBlock> = []
 	const pending: Array<PendingImage> = []
+	const nowMs = yield* Clock.currentTimeMillis
 	for (const block of blocks) {
 		if (block.type === "text") {
 			text.push(block)
@@ -103,7 +105,13 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 			return yield* reject(404, `File ${fileId} not found.`)
 		}
 		const state = yield* intake.tenants.forTenant(workspaceId).getFile(fileId)
-		if (state === null || state.status !== "ready" || state.workspace_id !== workspaceId) {
+		if (
+			state === null ||
+			state.status !== "ready" ||
+			state.internal ||
+			state.workspace_id !== workspaceId ||
+			(state.expires_at !== null && state.expires_at <= nowMs)
+		) {
 			return yield* reject(404, `File ${source.file_id} not found.`)
 		}
 		const mediaType = state.content_type.split(";", 1)[0]?.trim().toLowerCase() ?? ""

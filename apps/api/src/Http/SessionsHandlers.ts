@@ -72,8 +72,9 @@ import { AgentId } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { mintSessionToken } from "../Session/SessionToken.ts"
-import type { SessionTokenScope } from "../Session/SessionToken.ts"
+import { mintSessionToken, verifySessionToken } from "../Session/SessionToken.ts"
+import type { SessionTokenClaims, SessionTokenScope } from "../Session/SessionToken.ts"
+import { deriveWebhookSigningSecret, WebhookSigningMasterKey } from "../Webhooks/WebhookSigning.ts"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -92,6 +93,7 @@ import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
+import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Cache from "effect/Cache"
@@ -1136,8 +1138,50 @@ const askedResource = (resource: CreateSessionResource) => {
 
 export const SessionTokenSigningSecret = Context.Reference<string>(
 	"@checkfu/api/SessionTokenSigningSecret",
-	{ defaultValue: () => "checkfu-session-token-signing-secret" },
+	{ defaultValue: () => "" },
 )
+
+const makeSessionTokenSigningSecretResolver = Effect.gen(function* () {
+	const configured = yield* SessionTokenSigningSecret
+	const mac = yield* Effect.serviceOption(Mac.Mac)
+	const masterKey = yield* Effect.serviceOption(WebhookSigningMasterKey)
+	return (): Effect.Effect<string | null> =>
+		Effect.gen(function* () {
+			if (configured.trim().length > 0) {
+				return configured
+			}
+			const explicit = yield* SessionTokenSigningSecret
+			if (explicit.trim().length > 0) {
+				return explicit
+			}
+			if (Option.isNone(mac) || Option.isNone(masterKey)) {
+				return null
+			}
+			const derived = yield* Effect.flatMap(masterKey.value.key, (master) =>
+				deriveWebhookSigningSecret(mac.value, master, {
+					webhookId: "session-token",
+					secretRevision: 1,
+					secretSalt: "session-token",
+				}),
+			).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			return derived !== null && derived.length > 0 ? derived : null
+		})
+})
+
+export const resolveSessionTokenSigningSecret: Effect.Effect<string | null> = Effect.flatMap(
+	makeSessionTokenSigningSecretResolver,
+	(resolve) => resolve(),
+)
+
+export const verifyConfiguredSessionToken = (
+	token: string,
+	nowSec?: number,
+): Effect.Effect<SessionTokenClaims | null> =>
+	Effect.flatMap(resolveSessionTokenSigningSecret, (secret) =>
+		secret === null
+			? Effect.succeed(null)
+			: Effect.promise(() => verifySessionToken(token, secret, nowSec)),
+	)
 
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
@@ -1146,7 +1190,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const runner = yield* SessionRunner
 		const eventBus = yield* SessionEventBus
 		const automationsOpt = yield* Effect.serviceOption(AutomationClient)
-		const sessionTokenSecret = yield* SessionTokenSigningSecret
+		const resolveSessionTokenSecret = yield* makeSessionTokenSigningSecretResolver
 		const customProviders = yield* configuredApiCustomProviders
 		const harness = yield* Harness
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
@@ -3022,6 +3066,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						payload.scopes !== undefined && payload.scopes.length > 0
 							? payload.scopes
 							: ["events:read", "events:write", "actions:respond"]
+					const signingSecret = yield* resolveSessionTokenSecret()
+					if (signingSecret === null) {
+						yield* Effect.logError("Session token signing secret is not configured.")
+						return yield* reject(500, "Session token signing is not configured.")
+					}
 					const token = yield* Effect.promise(() =>
 						mintSessionToken(
 							{
@@ -3031,7 +3080,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								iat,
 								exp,
 							},
-							sessionTokenSecret,
+							signingSecret,
 						),
 					)
 					return {

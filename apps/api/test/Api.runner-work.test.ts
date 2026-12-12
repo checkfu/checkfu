@@ -1,13 +1,18 @@
+import { FileId } from "@checkfu/domain/File"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Stream from "effect/Stream"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import { makeStoreFile } from "../src/Files/StoreFile.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makePlatformSandboxes } from "../src/Sandbox/PlatformSandboxes.ts"
 import { selfHostedPlatform } from "../src/SelfHosted/SelfHostedPlatform.ts"
 import { makeWorkBodies } from "../src/SelfHosted/WorkBodies.ts"
 import { RunnerWork, makeLocalRunnerWork } from "../src/SelfHosted/RunnerWork.ts"
 import type { WorkItem, WorkResult } from "../src/SelfHosted/WorkQueue.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -386,6 +391,194 @@ describe("Runner work endpoints", () => {
 						status: 404,
 						body: { error: { message: expect.stringContaining("never uploaded") } },
 					})
+				}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			)
+		} finally {
+			await base.closeAll()
+		}
+	})
+
+	it("blocks internal work bodies in artifacts and message images and isolates them to the environment workspace", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		const PNG_BYTES = Uint8Array.from(
+			atob(
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+			),
+			(ch) => ch.charCodeAt(0),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const local = yield* makeLocalRunnerWork
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(RunnerWork, local.service),
+					)
+					const bodies = yield* makeWorkBodies
+					const storeFile = yield* makeStoreFile
+					const tenants = yield* TenantClient
+
+					const call = (
+						method: string,
+						path: string,
+						headers: Record<string, string>,
+						body?: unknown,
+						rawBody?: string,
+					) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers,
+								...(body === undefined ? {} : { body }),
+								...(rawBody === undefined ? {} : { rawBody }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as Body & {
+									readonly file_id: string
+								},
+							}
+						})
+
+					// 1. Store an internal file via WorkBodies.put in ws_default + an internal image file
+					const internalId = FileId.make("file_0123456789abcdef01234567")
+					const storedInternal = yield* bodies.put(
+						internalId,
+						Stream.succeed(PNG_BYTES),
+						PNG_BYTES.byteLength,
+					)
+					expect(storedInternal._tag).toBe("Stored")
+
+					const internalPngId = FileId.make("file_abcdef0123456789abcdef01")
+					const storedInternalPng = yield* storeFile({
+						id: internalPngId,
+						filename: "internal.png",
+						content_type: "image/png",
+						origin: null,
+						body: Stream.succeed(PNG_BYTES),
+						size: PNG_BYTES.byteLength,
+						internal: true,
+					})
+					expect(storedInternalPng._tag).toBe("Stored")
+
+					// Artifacts MUST reject internal files with 404
+					const leakArtifact = yield* call("POST", "/v1/artifacts", AUTH_HEADERS, {
+						name: "Leak",
+						files: [{ path: "leak.bin", file_id: internalId }],
+					})
+					expect(leakArtifact.status).toBe(404)
+
+					// Message images MUST reject internal files (both octet-stream and image/png) with 404
+					const agent = (yield* call("POST", "/v1/agents", AUTH_HEADERS, {
+						name: "Viewer",
+						model: "gpt-4o-mini",
+					})).body.id
+					const session = (yield* call("POST", "/v1/sessions", AUTH_HEADERS, { agent })).body.id
+					const leakImageOctet = yield* call(
+						"POST",
+						`/v1/sessions/${session}/events`,
+						AUTH_HEADERS,
+						{
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "image", source: { type: "file", file_id: internalId } }],
+								},
+							],
+						},
+					)
+					expect(leakImageOctet.status).toBe(404)
+					const leakImagePng = yield* call("POST", `/v1/sessions/${session}/events`, AUTH_HEADERS, {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "image", source: { type: "file", file_id: internalPngId } }],
+							},
+						],
+					})
+					expect(leakImagePng.status).toBe(404)
+
+					// 2. Runner output upload for an environment in workspace wsB stores file under wsB (NOT ws_default)
+					const wsB = (yield* call("POST", "/v1/workspaces", AUTH_HEADERS, { name: "WS B" })).body
+						.id
+					const wsBHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const envB = (yield* call("POST", "/v1/environments", wsBHeaders, {
+						name: "Self Hosted B",
+						config: { type: "self_hosted" },
+					})).body.id
+					const keyB = (yield* call("POST", `/v1/environments/${envB}/runner_key`, wsBHeaders)).body
+						.key
+					const runnerB = { authorization: `Bearer ${keyB}` }
+
+					const submitted = yield* Effect.forkChild(
+						local.submit(envB, {
+							session_id: "sesn_wsb",
+							op: "exec",
+							argv: ["echo", "secret-ws-b"],
+							cwd: null,
+							env: {},
+							stdin_base64: null,
+							stdin_file: null,
+						}),
+					)
+					yield* Effect.yieldNow
+					const leased = yield* call("POST", `/v1/environments/${envB}/work/lease`, runnerB, {
+						runner_id: "runner-b",
+						wait_seconds: 0,
+					})
+					expect(leased.status).toBe(200)
+					const itemB = leased.body.items[0]!.id
+					const uploaded = yield* call(
+						"PUT",
+						`/v1/environments/${envB}/work/${itemB}/output`,
+						{
+							...runnerB,
+							"content-type": "application/octet-stream",
+							"content-length": "11",
+						},
+						undefined,
+						"secret-ws-b",
+					)
+					expect(uploaded.status).toBe(200)
+					const outputFileId = uploaded.body.file_id
+					expect(yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).getFile(outputFileId)).toBeNull()
+					const storedInWsB = yield* tenants.forTenant(wsB).getFile(outputFileId)
+					expect(storedInWsB).not.toBeNull()
+					expect(storedInWsB?.workspace_id).toBe(wsB)
+					expect(storedInWsB?.internal).toBe(true)
+
+					// Reporting and taking the output still works seamlessly across workspaces
+					const reported = yield* call(
+						"POST",
+						`/v1/environments/${envB}/work/${itemB}/result`,
+						runnerB,
+						{
+							runner_id: "runner-b",
+							exit_code: 0,
+							stdout_file: outputFileId,
+							stderr: "",
+						},
+					)
+					expect(reported.status).toBe(200)
+					yield* Fiber.join(submitted)
+					const taken = yield* bodies.take(outputFileId)
+					expect(taken).not.toBeNull()
+					expect(new TextDecoder().decode(taken!)).toBe("secret-ws-b")
+
+					// Direct WorkBodies.put with explicit workspaceId also isolates to wsB
+					const directId = FileId.make("file_222222222222222222222222")
+					const directBytes = new TextEncoder().encode("direct-ws-b")
+					const directOutcome = yield* bodies.put(
+						directId,
+						Stream.succeed(directBytes),
+						directBytes.byteLength,
+						WorkspaceId.make(wsB),
+					)
+					expect(directOutcome._tag).toBe("Stored")
+					expect(yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).getFile(directId)).toBeNull()
+					expect((yield* tenants.forTenant(wsB).getFile(directId))?.workspace_id).toBe(wsB)
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {

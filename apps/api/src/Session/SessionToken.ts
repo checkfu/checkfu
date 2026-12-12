@@ -65,6 +65,9 @@ export const signToken = async (
 	payload: string,
 	signingSecret: string,
 ): Promise<string> => {
+	if (signingSecret.length === 0) {
+		throw new Error("Token signing secret must not be empty.")
+	}
 	const encoded = toBase64Url(new TextEncoder().encode(payload))
 	const key = await importHmacKey(signingSecret)
 	const sigBytes = new Uint8Array(
@@ -79,7 +82,7 @@ export const verifyToken = async (
 	token: string,
 	signingSecret: string,
 ): Promise<string | null> => {
-	if (!token.startsWith(prefix)) {
+	if (signingSecret.length === 0 || !token.startsWith(prefix)) {
 		return null
 	}
 	const rest = token.slice(prefix.length)
