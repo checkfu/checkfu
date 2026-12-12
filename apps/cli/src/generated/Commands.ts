@@ -9371,9 +9371,7 @@ const vaultsCredentialsCreateCommand = CommandMake(
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription(
-				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
-			),
+			FlagWithDescription("Human-readable credential name."),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(

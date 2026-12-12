@@ -12359,7 +12359,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata"],
 					"requiredFields": ["auth"],
-					"schemaHash": "39753da5e2d66d5c176c74a8f4cce222d0aaaf22fa168a3ab23ec09cdc2b472c"
+					"schemaHash": "6d2f7550c10a223737c6c1ceae97f3b8d7f4d93b8fbf143a566bad61a22be10c"
 				},
 				"responses": {
 					"201": {

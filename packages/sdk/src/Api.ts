@@ -2001,7 +2001,27 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 
 const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
 
-const catalogCredentialFields = {
+/** Request body schema for creating a credential inside a vault. */
+export const CreateCredentialBody = Schema.Struct({
+	auth: Schema.Union([
+		ScopedCredentialAuthInput,
+		OAuthCredentialAuthInput,
+		EnvironmentVariableCredentialAuthInput,
+	]),
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({
+			description: "Human-readable credential name.",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+	),
+})
+/** Decoded request body type for creating a vault credential. */
+export type CreateCredentialBody = typeof CreateCredentialBody.Type
+
+/** Request body schema for checking a catalog service's token and storing it in a vault. */
+export const CreateCatalogCredentialBody = Schema.Struct({
 	service: CatalogReference.annotate({ description: "Catalog entry ID" }),
 	credential: CatalogReference.annotate({
 		description: "ID of one of the entry's checkable API credentials",
@@ -2014,40 +2034,6 @@ const catalogCredentialFields = {
 	token: CredentialSecret.annotate({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
-}
-
-const CatalogCredentialAuthInput = Schema.Struct({
-	type: Schema.Literal("catalog"),
-	...catalogCredentialFields,
-}).annotate({
-	description:
-		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
-})
-
-/** Request body schema for creating a credential inside a vault. */
-export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([
-		ScopedCredentialAuthInput,
-		OAuthCredentialAuthInput,
-		EnvironmentVariableCredentialAuthInput,
-		CatalogCredentialAuthInput,
-	]),
-	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
-			description:
-				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
-		}),
-	),
-	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
-	),
-})
-/** Decoded request body type for creating a vault credential. */
-export type CreateCredentialBody = typeof CreateCredentialBody.Type
-
-/** Request body schema for checking a catalog service's token and storing it in a vault. */
-export const CreateCatalogCredentialBody = Schema.Struct({
-	...catalogCredentialFields,
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description:

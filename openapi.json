@@ -117502,49 +117502,6 @@
 												"required": ["type", "name", "allowed_hosts", "token"],
 												"additionalProperties": false,
 												"description": "A token for command line tools on the session's machine. The machine sees only a placeholder in the variable; the token is added to its HTTPS requests to allowed_hosts outside the machine."
-											},
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
-														"enum": ["catalog"]
-													},
-													"service": {
-														"type": "string",
-														"pattern": "^[a-z][a-z0-9_-]{0,79}$",
-														"description": "Catalog entry ID"
-													},
-													"credential": {
-														"type": "string",
-														"pattern": "^[a-z][a-z0-9_-]{0,79}$",
-														"description": "ID of one of the entry's checkable API credentials"
-													},
-													"settings": {
-														"type": "object",
-														"patternProperties": {
-															"^[a-z][a-z0-9_-]{0,79}$": {
-																"type": "string",
-																"maxLength": 512
-															}
-														},
-														"additionalProperties": false,
-														"description": "Values for the entry's API settings, by setting ID"
-													},
-													"token": {
-														"type": "string",
-														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
-														"format": "password",
-														"writeOnly": true,
-														"x-forge-sensitive": true,
-														"minLength": 8,
-														"maxLength": 16384,
-														"pattern": "^[!-~]+$"
-													}
-												},
-												"required": ["type", "service", "credential", "token"],
-												"additionalProperties": false,
-												"description": "A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule."
 											}
 										]
 									},
@@ -117559,7 +117516,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one."
+										"description": "Human-readable credential name."
 									},
 									"metadata": {
 										"type": "object",

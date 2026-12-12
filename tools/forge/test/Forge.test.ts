@@ -1029,7 +1029,6 @@ describe("Cloudflare Forge pipeline", () => {
 									{ properties: { type: { enum: ["static_secret"] }, token } },
 									{ properties: { type: { enum: ["mcp_oauth"] }, access_token: token } },
 									{ properties: { type: { enum: ["environment_variable"] }, token } },
-									{ properties: { type: { enum: ["catalog"] }, token } },
 								],
 							},
 						},

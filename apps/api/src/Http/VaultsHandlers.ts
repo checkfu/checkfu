@@ -229,10 +229,6 @@ const suppliedGrant = (
 		} satisfies SuppliedOAuthGrant
 	})
 
-type StoredCredentialBody = Omit<CreateCredentialBody, "auth"> & {
-	readonly auth: Exclude<CreateCredentialBody["auth"], { readonly type: "catalog" }>
-}
-
 export const CredentialCreator = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const connections = yield* ConnectionExecutor
@@ -243,7 +239,7 @@ export const CredentialCreator = Effect.gen(function* () {
 	const create = Effect.fnUntraced(function* (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
-		payload: StoredCredentialBody,
+		payload: CreateCredentialBody,
 		idempotencyKey?: string,
 	) {
 		const input = payload.auth
@@ -805,22 +801,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
-					const key = headers["idempotency-key"]
-					const { auth, ...named } = payload
-					if (auth.type !== "catalog") {
-						return yield* createdCredential(
-							workspaceId,
-							yield* credentials.create(workspaceId, params.vault_id, { ...named, auth }, key),
-						)
-					}
-					const { type: _, ...request } = auth
 					return yield* createdCredential(
 						workspaceId,
-						yield* credentials.createFromCatalog(
+						yield* credentials.create(
 							workspaceId,
 							params.vault_id,
-							{ ...named, ...request },
-							key,
+							payload,
+							headers["idempotency-key"],
 						),
 					)
 				}).pipe(handled),

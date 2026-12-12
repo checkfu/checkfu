@@ -438,6 +438,8 @@ describe("Catalog credentials", () => {
 					body(TOKEN),
 				)
 				expect(absent.status).toBe(404)
+				const asAuth = yield* call("POST", path, { auth: { type: "catalog", ...body(TOKEN) } })
+				expect(asAuth.status).toBe(400)
 				expect(stripe).toHaveBeenCalledTimes(1)
 				expect(vaults.calls).toEqual([])
 				expect((yield* call("GET", path)).body).toEqual({ data: [], next_page: null })
