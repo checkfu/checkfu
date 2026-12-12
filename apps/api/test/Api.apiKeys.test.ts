@@ -12,6 +12,7 @@ import { CheckfuApi } from "../src/Http/Api.ts"
 import { AuthenticationLive, NamedApiKeysEnabled } from "../src/Http/ApiKeyAuth.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -53,27 +54,33 @@ const run = async <A, E>(
 			payload?: unknown,
 			headers?: Readonly<Record<string, string>>,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>,
+		tenants: TenantClient["Service"],
 	) => Effect.Effect<A, E>,
+	wrapLayer?: Layer.Layer<TenantClient, never, TenantClient>,
 ): Promise<A> => {
 	const base = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "unused", 1, 1),
 	)
+	const layer = wrapLayer === undefined ? base.layer : Layer.provideMerge(wrapLayer, base.layer)
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
+				const tenants = yield* TenantClient
 				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* body((method, path, payload, headers = AUTH_HEADERS) =>
-					Effect.gen(function* () {
-						const res = yield* sendRequest(apiFetch, {
-							method,
-							path,
-							...(payload === undefined ? {} : { body: payload }),
-							headers: { ...headers },
-						})
-						return { status: res.status, body: yield* Effect.promise(() => res.json()) }
-					}),
+				return yield* body(
+					(method, path, payload, headers = AUTH_HEADERS) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								...(payload === undefined ? {} : { body: payload }),
+								headers: { ...headers },
+							})
+							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
+						}),
+					tenants,
 				)
-			}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
 		await base.closeAll()
@@ -221,5 +228,65 @@ describe("Named API keys", () => {
 		} finally {
 			await base.closeAll()
 		}
+	})
+
+	it("rejects forged or erased tenant-routed cfk_ tokens without instantiating TenantDO", async () => {
+		const seenTenants: Array<string> = []
+		const spy = Layer.effect(
+			TenantClient,
+			Effect.map(TenantClient, (inner) => ({
+				...inner,
+				forTenant: (id: string) => {
+					seenTenants.push(id)
+					return inner.forTenant(id)
+				},
+			})),
+		)
+		await run(
+			(call, tenants) =>
+				Effect.gen(function* () {
+					const mkKey = (ws: string, id: string, rawKey: string) =>
+						tenants
+							.forTenant(ws)
+							.createApiKey({ id, prefix: rawKey.slice(0, 20), rawKey, name: id })
+					const defKey = `cfk_${DEFAULT_WORKSPACE_ID}.defaultsecret0123456789`
+					yield* mkKey(DEFAULT_WORKSPACE_ID, "key_def", defKey)
+					expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(defKey))).status).toBe(
+						200,
+					)
+
+					const wsA = (
+						(yield* call("POST", "/v1/workspaces", { name: "Active" })).body as { id: string }
+					).id
+					const wsE = (
+						(yield* call("POST", "/v1/workspaces", { name: "Erased" })).body as { id: string }
+					).id
+					expect((yield* call("DELETE", `/v1/workspaces/${wsE}`)).status).toBe(200)
+					const actKey = `cfk_${wsA}.activesecret0123456789`
+					yield* mkKey(wsA, "key_act", actKey)
+					seenTenants.length = 0
+
+					for (const [id, tok] of [
+						[
+							"nonexistent_tenant_xyz",
+							"cfk_nonexistent_tenant_xyz.0123456789abcdef0123456789abcdef",
+						],
+						[wsE, `cfk_${wsE}.0123456789abcdef0123456789abcdef`],
+					] as const) {
+						expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(tok))).status).toBe(401)
+						expect(seenTenants).not.toContain(id)
+					}
+					for (const [path, key, code] of [
+						["/v1/auth/verify", actKey, 200],
+						[`/v1/workspaces/${wsA}`, actKey, 200],
+						[`/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, actKey, 403],
+						[`/v1/workspaces/${wsA}`, defKey, 403],
+					] as const) {
+						expect((yield* call("GET", path, undefined, bearer(key))).status).toBe(code)
+					}
+					expect(seenTenants).toContain(wsA)
+				}),
+			spy,
+		)
 	})
 })

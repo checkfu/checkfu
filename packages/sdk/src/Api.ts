@@ -7895,7 +7895,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			headers: IdempotencyHeaders,
 			payload: CreateWorkspaceBody,
 			success: Workspace.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Create a workspace")
 			.annotate(
@@ -7932,7 +7932,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 		HttpApiEndpoint.get("get", "/v1/workspaces/:workspace_id", {
 			params: workspaceParams,
 			success: Workspace,
-			error: HandlerErrors,
+			error: [...HandlerErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Retrieve a workspace")
 			.annotate(OpenApi.Description, "Retrieve a workspace by ID.")
@@ -7966,7 +7966,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 		HttpApiEndpoint.post("archive", "/v1/workspaces/:workspace_id/archive", {
 			params: workspaceParams,
 			success: Workspace,
-			error: HandlerErrors,
+			error: [...HandlerErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Archive a workspace")
 			.annotate(
@@ -7985,7 +7985,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 		HttpApiEndpoint.post("restore", "/v1/workspaces/:workspace_id/restore", {
 			params: workspaceParams,
 			success: Workspace,
-			error: HandlerErrors,
+			error: [...HandlerErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Restore a workspace")
 			.annotate(OpenApi.Description, "Restore an archived workspace to active status.")
@@ -8001,7 +8001,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 		HttpApiEndpoint.delete("delete", "/v1/workspaces/:workspace_id", {
 			params: workspaceParams,
 			success: DeletedWorkspace,
-			error: HandlerErrors,
+			error: [...HandlerErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Delete a workspace")
 			.annotate(

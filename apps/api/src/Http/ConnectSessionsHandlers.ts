@@ -62,12 +62,11 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				claims.workspace_id === DEFAULT_WORKSPACE_ID
 					? "active"
 					: (yield* tenants.directory.getWorkspace(claims.workspace_id))?.status
+			if (workspace !== "active") {
+				return page(410, unavailable)
+			}
 			const vault = yield* tenants.forTenant(claims.workspace_id).getVault(claims.vault_id)
-			if (
-				workspace !== "active" ||
-				vault?.status !== "active" ||
-				vault.workspace_id !== claims.workspace_id
-			) {
+			if (vault?.status !== "active" || vault.workspace_id !== claims.workspace_id) {
 				return page(410, unavailable)
 			}
 			const { connectableServices } = yield* loadCatalog
