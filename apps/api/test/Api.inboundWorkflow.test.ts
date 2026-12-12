@@ -1,5 +1,12 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
+import teams from "@checkfu/integrations/services/microsoft-teams"
+import {
+	channelSigningKeys,
+	fakeService,
+	signedChannelDelivery,
+} from "@checkfu/integrations/testing"
+import type { ChannelSigningKeys } from "@checkfu/integrations/testing"
 import {
 	channelBridgeOptions,
 	readChannelBridgeReply,
@@ -28,7 +35,7 @@ import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
+import { ChannelNetwork, DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
 import {
 	InboundChannelVault,
@@ -123,6 +130,8 @@ it(
 									replyForm: () => Effect.die("Unexpected form message reply."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
+									clientId: () => Effect.die("Unexpected client credentials lookup."),
+									grant: () => Effect.die("Unexpected client credentials grant."),
 									checkPrivate: (_, __, { identity, space }) =>
 										Effect.succeed(
 											identity === "123456" && space === "654321"
@@ -1690,6 +1699,8 @@ it(
 									}
 								}),
 							checkCustom: () => Effect.succeed(null),
+							clientId: () => Effect.die("Unexpected client credentials lookup."),
+							grant: () => Effect.die("Unexpected client credentials grant."),
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
@@ -2101,6 +2112,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 								Layer.succeed(
 									InboundChannelVault,
 									makeInboundChannelVault({
+										basicUser: () => Effect.succeed(null),
 										hasCredential: () => Effect.succeed(true),
 										authorization: () => Effect.succeed("scoped-registration-fixture"),
 										send: (_, request) =>
@@ -2494,6 +2506,7 @@ it(
 				Effect.gen(function* () {
 					const host = yield* callbackHost
 					const vault = makeInboundChannelVault({
+						basicUser: () => Effect.succeed(null),
 						hasCredential: (_workspace, _credential, destination) =>
 							Effect.succeed(destination === undefined || destination === origin),
 						authorization: () => Effect.succeed("fixture-bridge-revision"),
@@ -2647,6 +2660,288 @@ it(
 					yield* advance
 					expect(replies).toHaveLength(1)
 				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"admits a token-proven Teams message and replies with a minted bearer to the verified address",
+	{ timeout: 120_000 },
+	async () => {
+		let now = Date.parse("2026-12-12T12:00:00.000Z")
+		const appId = "8e0b8d4a-1111-4222-8333-444455556666"
+		const tenant = "2432b57b-0abd-43db-aa7b-16eadd115d34"
+		const tokenUrl = `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`
+		const keysUrl = "https://login.botframework.com/v1/.well-known/keys"
+		const serviceUrl = "https://smba.trafficmanager.net/amer"
+		const conversation = "a:1fixture-personal-conversation"
+		const minted = "minted-bearer-fixture"
+		const keys = await channelSigningKeys("microsoft-teams", { nowMs: now })
+		if (keys === null) {
+			throw new Error("Microsoft Teams has no token proof.")
+		}
+		const [fixtureKey] = keys.keySet.keys
+		const rotatedPair = await channelSigningKeys("microsoft-teams", { nowMs: now })
+		const [rotatedKey] = rotatedPair?.keySet.keys ?? []
+		if (fixtureKey === undefined || rotatedPair === null || rotatedKey === undefined) {
+			throw new Error("The fixture key pairs have no public key.")
+		}
+		const rotatedPublic = { ...rotatedKey, kid: "fixture-key-2" }
+		const rotated = { ...rotatedPair, keySet: { ...rotatedPair.keySet, keys: [rotatedPublic] } }
+		let served = [fixtureKey]
+		const service = fakeService(teams, { credentials: { bot: { access_token: minted } } })
+		const grants: Array<URLSearchParams> = []
+		let keyFetches = 0
+		let keysDown = true
+		const network: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			if (request.url === keysUrl) {
+				keyFetches += 1
+				return keysDown
+					? new Response("unavailable", { status: 500 })
+					: Response.json({ keys: served })
+			}
+			return service(request)
+		}
+		const messages: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			messages.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						basicUser: (_workspace, _credential, destination) =>
+							Effect.succeed(destination === tokenUrl ? appId : null),
+						hasCredential: (_workspace, _credential, destination) =>
+							Effect.succeed(destination === undefined || destination === tokenUrl),
+						authorization: () => Effect.succeed("teams-revision"),
+						send: (_credential, request, _invocation, revision) =>
+							Effect.sync(() => {
+								expect(revision).toBe("teams-revision")
+								expect(request).toMatchObject({ url: tokenUrl, method: "POST" })
+								grants.push(new URLSearchParams(request.body))
+								return {
+									ok: true,
+									status: 200,
+									body: JSON.stringify({
+										token_type: "Bearer",
+										expires_in: 3600,
+										access_token: minted,
+									}),
+									location: null,
+									content_type: "application/json",
+								}
+							}),
+						file: () => Effect.die("A token-proven delivery carries no files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(ChannelNetwork, network),
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* api("POST", path, input)
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string; bot_user_id: string }
+					})
+					const agent = yield* create("/v1/agents", { name: "Teams agent", model: "gpt-4o-mini" })
+					const environment = yield* create("/v1/environments", { name: "Teams environment" })
+					const input = {
+						type: "microsoft-teams",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						space: tenant,
+						settings: { tenant },
+						credential: { vault_id: "vault-fixture", credential_id: "teams-bot-fixture" },
+					}
+					for (const refused of [
+						{ ...input, signing_secret: "a-signing-secret-for-teams" },
+						{ ...input, settings: undefined },
+						{ ...input, settings: { tenant: "botframework.com" } },
+						{ ...input, team_id: "T123" },
+					]) {
+						expect((yield* api("POST", "/v1/inbound_channels", refused)).status).toBe(400)
+					}
+					expect(grants).toHaveLength(0)
+					const binding = yield* create("/v1/inbound_channels", input)
+					expect(binding.bot_user_id).toBe(appId)
+					expect(grants.map((grant) => Object.fromEntries(grant))).toEqual([
+						{
+							grant_type: "client_credentials",
+							client_id: appId,
+							scope: "https://api.botframework.com/.default",
+						},
+					])
+
+					let sequence = 0
+					const deliver = Effect.fnUntraced(function* (
+						overrides: { readonly kind?: "direct" | "shared"; readonly route?: string } = {},
+						options: {
+							readonly keys?: ChannelSigningKeys
+							readonly edit?: (body: JsonObject) => JsonObject
+						} = {},
+					) {
+						sequence += 1
+						const signed = yield* Effect.promise(() =>
+							signedChannelDelivery(
+								"microsoft-teams",
+								{
+									text: `Message ${sequence}`,
+									id: `activity-${sequence}`,
+									space: conversation,
+									route: tenant,
+									base: serviceUrl,
+									...overrides,
+								},
+								"",
+								{
+									nowMs: now,
+									jwt: { keys: options.keys ?? keys, audience: appId },
+								},
+							),
+						)
+						if (!signed.ok) {
+							return yield* Effect.die(new Error(signed.reason))
+						}
+						const signedBody = (yield* Effect.promise(() => signed.request.json())) as JsonObject
+						const body = options.edit?.(signedBody) ?? signedBody
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: JSON.stringify(body),
+							headers: Object.fromEntries(signed.request.headers),
+						})
+						return {
+							status: response.status,
+							body: (yield* Effect.promise(() => response.json())) as JsonObject,
+						}
+					})
+					const settle = (count: number) =>
+						Effect.gen(function* () {
+							for (let step = 0; step < 60 && service.calls.length < count; step += 1) {
+								now += 1000
+								yield* host.fire
+								yield* Effect.sleep("50 millis")
+							}
+							expect(service.calls).toHaveLength(count)
+						})
+
+					expect((yield* deliver()).status).toBe(503)
+					expect(keyFetches).toBe(1)
+					keysDown = false
+					expect(yield* deliver()).toEqual({ status: 200, body: { status: "accepted" } })
+					expect(keyFetches).toBe(2)
+					yield* settle(1)
+					expect(messages).toEqual(["Message 2"])
+					expect(service.calls[0]).toMatchObject({
+						kind: "reply",
+						credential: "bot",
+						method: "POST",
+						url: `${serviceUrl}/v3/conversations/${encodeURIComponent(conversation)}/activities`,
+						body: { type: "message", text: "Reply to Message 2" },
+					})
+					expect(grants).toHaveLength(1)
+
+					expect(
+						yield* deliver(
+							{ kind: "shared" },
+							{
+								edit: ({ entities: _mention, ...body }) => body,
+							},
+						),
+					).toEqual({ status: 200, body: { status: "ignored" } })
+					expect(yield* deliver({ route: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" })).toEqual({
+						status: 200,
+						body: { status: "ignored" },
+					})
+					expect(yield* deliver({ kind: "shared" })).toEqual({
+						status: 200,
+						body: { status: "accepted" },
+					})
+					yield* settle(2)
+					expect(messages).toEqual(["Message 2", "Message 5"])
+					expect(keyFetches).toBe(2)
+					expect(grants).toHaveLength(1)
+
+					now += 3_300_000
+					expect((yield* deliver()).status).toBe(200)
+					yield* settle(3)
+					expect(grants).toHaveLength(2)
+					expect(keyFetches).toBe(2)
+
+					now += 86_400_000
+					keysDown = true
+					expect((yield* deliver()).status).toBe(503)
+					expect(keyFetches).toBe(3)
+					keysDown = false
+					expect((yield* deliver()).status).toBe(200)
+					expect(keyFetches).toBe(4)
+					yield* settle(4)
+					expect(messages).toEqual(["Message 2", "Message 5", "Message 6", "Message 8"])
+
+					now += 300_001
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					served = [fixtureKey, rotatedPublic]
+					now += 60_000
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					now += 240_001
+					expect(yield* deliver({}, { keys: rotated })).toEqual({
+						status: 200,
+						body: { status: "accepted" },
+					})
+					expect(keyFetches).toBe(6)
+					expect((yield* deliver()).status).toBe(200)
+					expect(keyFetches).toBe(6)
+					yield* settle(6)
+					expect(messages.slice(4)).toEqual(["Message 12", "Message 13"])
+				}).pipe(
+					(test) =>
+						Effect.clockWith((clock) =>
+							test.pipe(
+								Effect.provideService(Clock.Clock, {
+									currentTimeMillisUnsafe: () => now,
+									currentTimeMillis: Effect.sync(() => now),
+									currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+									currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+									monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+									monotonicTimeNanos: clock.monotonicTimeNanos,
+									sleep: (duration) => clock.sleep(duration),
+								}),
+							),
+						),
+					Effect.provide(layer),
+					Effect.scoped,
+				),
 			)
 		} finally {
 			await closeAll()

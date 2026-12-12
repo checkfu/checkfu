@@ -4,7 +4,7 @@ import { channels } from "@checkfu/integrations/channels"
 import type { ChannelDefinition } from "@checkfu/integrations/channels"
 import { forms, fromForm } from "@checkfu/integrations/validate"
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
-import { webhooks } from "@checkfu/integrations/webhooks"
+import { webhookKeysUrl, webhooks } from "@checkfu/integrations/webhooks"
 import type { WebhookDefinition } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 
@@ -21,6 +21,11 @@ export function catalogChannel(source: string) {
 		return undefined
 	}
 	return { channel: entry.channel, surface: entry.surface }
+}
+
+export function tokenChannel(source: string) {
+	const keys = catalogChannel(source) === undefined ? null : webhookKeysUrl(source)
+	return keys === null ? undefined : { keys }
 }
 
 export function signedDirectChannel(source: string): boolean {

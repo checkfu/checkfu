@@ -5800,6 +5800,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "settings",
+			flagName: "settings",
+			wireName: "settings",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -5874,11 +5882,21 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithDescription("The credential identity or organization that owns the conversation."),
 			FlagOptional,
 		),
-		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),
+		space: FlagString("space").pipe(
+			FlagWithDescription(
+				"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID.",
+			),
+			FlagOptional,
+		),
 		recipient: FlagString("recipient").pipe(
 			FlagWithDescription(
 				"Receiving number for a catalog channel using a credentialed message lookup.",
 			),
+			FlagOptional,
+		),
+		settings: FlagString("settings").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field settings (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		credential: FlagString("credential").pipe(

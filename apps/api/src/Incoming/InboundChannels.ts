@@ -9,21 +9,26 @@ import {
 	channelResourceRequests,
 	channelResourceSubscriptionDestinations,
 	channelResourceSubscriptionLifetime,
+	channelReplyRequest,
 	channelResourceValidation,
 	createChannelResourceSubscription,
 	formMessageTransport,
 	prepareFormMessageLookup,
+	readChannelReply,
 	receiveChannelDeliveries,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
+	ChannelAddress,
 	ChannelResourceSubscriptionInput,
 	ChannelDelivery,
 	ChannelMessage,
 } from "@checkfu/integrations/channel-messages"
+import { credentialHeaders } from "@checkfu/integrations/api"
 import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
+import type { WebhookJwtOptions } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
-import { statusOf } from "@checkfu/sdk/Api"
+import { InboundChannel as InboundChannelSchema, statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import {
 	MAX_MESSAGE_IMAGES,
@@ -63,13 +68,23 @@ import {
 	customChannel,
 	signedDirectChannel,
 	sharedChannelDelivery,
+	tokenChannel,
 } from "./CatalogChannels.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
-import { INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
+import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
 import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
+import {
+	clientCredentialsGrant,
+	clientCredentialsRequest,
+	fetchKeySet,
+	fetchWithoutRedirect,
+	readBearer,
+	tokenKeyId,
+} from "./TokenChannels.ts"
+import type { Bearer, ClientCredentialsGrant, KeySet } from "./TokenChannels.ts"
 
 type ChannelInput = Omit<
 	CreateInboundChannel,
@@ -84,6 +99,7 @@ type CreateChannelResult =
 	| "invalid_custom_options"
 	| "invalid_verification_token"
 	| "invalid_reply_signing_secret"
+	| "invalid_settings"
 	| "unsupported_channel"
 	| null
 export type ChannelReply =
@@ -183,6 +199,7 @@ interface DeliveryJob {
 	readonly receivedAt: number
 	readonly file?: ChannelImageRequest
 	readonly image?: MessageImage | null
+	readonly address?: ChannelAddress
 }
 
 interface ResourceDeliveryJob {
@@ -197,9 +214,13 @@ interface ReplyJob {
 	readonly turn: number
 	readonly receivedAt: number
 	readonly state: "pending" | "sending" | "sent" | "uncertain"
+	readonly address?: ChannelAddress
 }
 
 const BINDING = "binding"
+const KEYS = "keys"
+const KEYS_REFETCHED = "keys-refetched"
+const KEY_REFETCH_MS = 5 * 60 * 1000
 const REVOKED = "revoked"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
@@ -246,6 +267,11 @@ const resourceUnavailable: ChannelReply = {
 	body: { error: "Resource delivery is temporarily unavailable." },
 }
 const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
+const keysUnavailable: ChannelReply = {
+	status: 503,
+	body: { error: "The vendor's signing keys are temporarily unavailable." },
+}
+const isBotUser = Schema.is(InboundChannelSchema.fields.bot_user_id)
 
 function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
 	return channel.identity_id === undefined || channel.recipient === undefined
@@ -280,7 +306,31 @@ function deliveryRoute(
 	source: CatalogChannelSource,
 	event: ChannelDelivery,
 	message: ChannelMessage,
-): { readonly deliveryId: string; readonly thread: string; readonly retrySeconds?: number } | null {
+): {
+	readonly deliveryId: string
+	readonly thread: string
+	readonly retrySeconds?: number
+	readonly address?: ChannelAddress
+} | null {
+	if (typeof source === "string" && tokenChannel(source) !== undefined) {
+		const { route, base } = message
+		return event.proof !== "jwt" ||
+			event.account !== undefined ||
+			event.admission !== undefined ||
+			route !== channel.space ||
+			base === undefined ||
+			message.thread !== null ||
+			message.id.length === 0 ||
+			message.id.length > 512 ||
+			message.space.length === 0 ||
+			message.space.length > 512
+			? null
+			: {
+					deliveryId: message.id,
+					thread: message.space,
+					address: { space: message.space, thread: null, route, base },
+				}
+	}
 	const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
 	if (surface?.shared_conversation !== undefined && channel.identity_id !== undefined) {
 		return sharedChannelDelivery(channel, event, message)
@@ -367,6 +417,7 @@ const channelObject = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const secrets = yield* InboundSecrets
 	const random = yield* SecureRandom.SecureRandom
+	const network = yield* ChannelNetwork
 
 	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
 		const tenant = tenants.forTenant(workspace)
@@ -464,6 +515,7 @@ const channelObject = Effect.gen(function* () {
 		secrets,
 		random,
 		target,
+		network,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -480,10 +532,113 @@ const channelObject = Effect.gen(function* () {
 				secrets,
 				random,
 				target,
+				network,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
+			let bearer: (Bearer & { readonly authorization: string }) | undefined
+
+			const keysFor = Effect.fnUntraced(function* (
+				keys: { readonly url: string; readonly maxAgeSeconds: number },
+				now: number,
+				kid: string | null,
+			) {
+				const stored = yield* storage.get<KeySet>(KEYS)
+				const cached =
+					stored !== undefined &&
+					stored.url === keys.url &&
+					stored.fetchedAtMs <= now &&
+					now - stored.fetchedAtMs < keys.maxAgeSeconds * 1000
+						? stored
+						: undefined
+				if (cached !== undefined) {
+					if (kid === null || cached.keys.some((key) => key.kid === kid)) {
+						return cached
+					}
+					const refetched = (yield* storage.get<number>(KEYS_REFETCHED)) ?? 0
+					if (now - Math.max(cached.fetchedAtMs, refetched) < KEY_REFETCH_MS) {
+						return cached
+					}
+					yield* storage.put(KEYS_REFETCHED, now)
+				}
+				const fetched = yield* Effect.promise(() => fetchKeySet(network, keys.url, now))
+				if (fetched !== null) {
+					yield* storage.put(KEYS, fetched)
+				}
+				return fetched ?? cached ?? null
+			})
+
+			const bearerFor = Effect.fnUntraced(function* (
+				owned: Binding,
+				grant: ClientCredentialsGrant,
+				callId: string,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				if (bearer?.authorization === owned.authorization && now < bearer.expiresAt) {
+					return bearer.token
+				}
+				const minted = yield* vault.grant(
+					owned,
+					clientCredentialsRequest(grant, owned.channel.bot_user_id),
+					callId,
+					owned.authorization,
+				)
+				const read =
+					minted === null ? null : yield* Effect.promise(() => readBearer(minted.response, now))
+				if (read === null) {
+					return null
+				}
+				bearer = { ...read, authorization: owned.authorization }
+				return read.token
+			})
+
+			const replyWithBearer = Effect.fnUntraced(function* (
+				owned: Binding,
+				source: string,
+				address: ChannelAddress,
+				text: string,
+				callId: string,
+			) {
+				const grant = yield* Effect.promise(() =>
+					clientCredentialsGrant(source, owned.channel.settings),
+				)
+				const prepared = yield* Effect.try({
+					try: () => channelReplyRequest(source, address, text),
+					catch: () => "invalid_reply" as const,
+				}).pipe(Effect.option)
+				if (
+					grant === null ||
+					Option.isNone(prepared) ||
+					prepared.value.credential !== grant.credential
+				) {
+					return false
+				}
+				const token = yield* bearerFor(owned, grant, `${callId}:token`)
+				if (token === null) {
+					return false
+				}
+				const { request } = prepared.value
+				const headers = new Headers(request.headers)
+				for (const [name, value] of credentialHeaders(source, grant.credential, {
+					access_token: token,
+				})) {
+					headers.set(name, value)
+				}
+				const response = yield* Effect.promise(() =>
+					fetchWithoutRedirect(
+						network,
+						new Request(request, { headers, signal: AbortSignal.timeout(30_000) }),
+					),
+				)
+				if (response === null) {
+					return false
+				}
+				if (response.status === 401) {
+					bearer = undefined
+				}
+				return (yield* Effect.promise(() => readChannelReply(source, response))).ok
+			})
 			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
 				const session = SessionId.make(
 					yield* idempotentId(digest, "sess", [
@@ -646,45 +801,47 @@ const channelObject = Effect.gen(function* () {
 								id: replyId,
 								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
 							}
-				const sent = yield* resource !== undefined
-					? vault.resource.reply(
-							owned,
-							source,
-							job.thread,
-							{
-								inputs: resource.config.inputs,
-								tenant: resource.config.tenant,
-								sender: owned.channel.bot_user_id,
-							},
-							truncateText(text, maxReplyCharacters),
-							key,
-						)
-					: form !== null
-						? vault.replyForm(
+				const sent = yield* job.address !== undefined && typeof source === "string"
+					? replyWithBearer(owned, source, job.address, truncateText(text, maxReplyCharacters), key)
+					: resource !== undefined
+						? vault.resource.reply(
 								owned,
 								source,
-								form,
-								owned.channel.space,
-								truncateText(text, maxReplyCharacters),
-								key,
-							)
-						: vault.reply(
-								owned,
-								source,
+								job.thread,
 								{
-									space: owned.channel.space,
-									thread: owned.channel.identity_id === undefined ? job.thread : null,
-									...(owned.channel.identity_id === undefined ||
-									(!shared && catalog?.surface.signed_conversation === undefined)
-										? {}
-										: { route: owned.channel.identity_id }),
+									inputs: resource.config.inputs,
+									tenant: resource.config.tenant,
+									sender: owned.channel.bot_user_id,
 								},
 								truncateText(text, maxReplyCharacters),
 								key,
-								shared ? owned.channel.bot_user_id : undefined,
-								replySignature,
-								replyId,
 							)
+						: form !== null
+							? vault.replyForm(
+									owned,
+									source,
+									form,
+									owned.channel.space,
+									truncateText(text, maxReplyCharacters),
+									key,
+								)
+							: vault.reply(
+									owned,
+									source,
+									{
+										space: owned.channel.space,
+										thread: owned.channel.identity_id === undefined ? job.thread : null,
+										...(owned.channel.identity_id === undefined ||
+										(!shared && catalog?.surface.signed_conversation === undefined)
+											? {}
+											: { route: owned.channel.identity_id }),
+									},
+									truncateText(text, maxReplyCharacters),
+									key,
+									shared ? owned.channel.bot_user_id : undefined,
+									replySignature,
+									replyId,
+								)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
@@ -792,6 +949,7 @@ const channelObject = Effect.gen(function* () {
 					turn: sent.turn,
 					receivedAt: job.receivedAt,
 					state: "pending",
+					...(job.address === undefined ? {} : { address: job.address }),
 				}
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
@@ -1417,6 +1575,82 @@ const channelObject = Effect.gen(function* () {
 				return yield* sendResourceCreation(pendingBinding, resource, plan)
 			})
 
+			const createTokenChannel = Effect.fnUntraced(function* (
+				id: string,
+				input: ChannelInput,
+				secret: string,
+				workspaceId: WorkspaceId,
+				verificationToken: string | undefined,
+				replySigningSecret: string | undefined,
+			): Effect.fn.Return<CreateChannelResult> {
+				if (
+					input.application_id !== undefined ||
+					input.team_id !== undefined ||
+					input.identity_id !== undefined ||
+					input.recipient !== undefined ||
+					input.space.startsWith("+")
+				) {
+					return "invalid_coordinates"
+				}
+				if (input.options !== undefined) {
+					return "invalid_custom_options"
+				}
+				if (verificationToken !== undefined) {
+					return "invalid_verification_token"
+				}
+				if (replySigningSecret !== undefined) {
+					return "invalid_reply_signing_secret"
+				}
+				const grant = yield* Effect.promise(() =>
+					clientCredentialsGrant(input.type, input.settings),
+				)
+				if (grant === null) {
+					return "invalid_settings"
+				}
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const scope = { workspaceId, credential: input.credential }
+				const clientId = yield* vault.clientId(scope, grant.tokenUrl)
+				if (clientId === null || !isBotUser(clientId)) {
+					return "invalid_credential"
+				}
+				const now = yield* Clock.currentTimeMillis
+				const minted = yield* vault.grant(
+					scope,
+					clientCredentialsRequest(grant, clientId),
+					`channel:${id}:check`,
+				)
+				const read =
+					minted === null ? null : yield* Effect.promise(() => readBearer(minted.response, now))
+				if (minted === null || read === null) {
+					return "invalid_credential"
+				}
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					space: input.space,
+					...(input.settings === undefined ? {} : { settings: input.settings }),
+					bot_user_id: clientId,
+					path: `/v1/incoming/${id}`,
+				}
+				const inserted = yield* insert({
+					channel,
+					workspaceId,
+					credential: input.credential,
+					authorization: minted.authorization,
+					sealed: yield* secrets.seal(id, secret),
+					sessionInputs: channelSessionInputs(input),
+				})
+				if (!inserted) {
+					return null
+				}
+				bearer = { ...read, authorization: minted.authorization }
+				return channel
+			})
+
 			const create = Effect.fnUntraced(function* (
 				id: string,
 				input: ChannelInput,
@@ -1427,6 +1661,19 @@ const channelObject = Effect.gen(function* () {
 				resourceNonce: string | undefined,
 				replySigningSecret: string | undefined,
 			) {
+				if (tokenChannel(input.type) !== undefined && input.resource_subscription === undefined) {
+					return yield* createTokenChannel(
+						id,
+						input,
+						secret,
+						workspaceId,
+						verificationToken,
+						replySigningSecret,
+					)
+				}
+				if (input.settings !== undefined) {
+					return "invalid_settings" as const
+				}
 				if (input.resource_subscription !== undefined) {
 					if (replySigningSecret !== undefined) {
 						return "invalid_reply_signing_secret" as const
@@ -1866,7 +2113,10 @@ const channelObject = Effect.gen(function* () {
 			})
 
 			const customVerificationHeaders = Effect.map(binding, (owned) => {
-				if (owned !== undefined && formAddress(owned.channel) !== null) {
+				if (
+					owned !== undefined &&
+					(formAddress(owned.channel) !== null || tokenChannel(owned.channel.type) !== undefined)
+				) {
 					return webhookHeaders(owned.channel.type)
 				}
 				if (owned?.customOptions === undefined) {
@@ -1962,8 +2212,24 @@ const channelObject = Effect.gen(function* () {
 						headers: challenge.respond.headers,
 					} satisfies ChannelReply
 				}
+				const token = typeof source === "string" ? tokenChannel(source) : undefined
+				let jwt: WebhookJwtOptions | undefined
+				if (token !== undefined) {
+					const kid =
+						webhookHeaders(source)
+							.map((name) => tokenKeyId(request.headers.get(name)))
+							.find((id) => id !== null) ?? null
+					const keySet = yield* keysFor(token.keys, now, kid)
+					if (keySet === null) {
+						return keysUnavailable
+					}
+					jwt = { audience: owned.channel.bot_user_id, keySet }
+				}
 				const deliveries = yield* Effect.promise(() =>
-					receiveChannelDeliveries(source, request, secret, { nowMs: now }),
+					receiveChannelDeliveries(source, request, secret, {
+						nowMs: now,
+						...(jwt === undefined ? {} : { jwt }),
+					}),
 				)
 				if (deliveries === null) {
 					return unauthorized
@@ -1978,16 +2244,25 @@ const channelObject = Effect.gen(function* () {
 						if (route === null) {
 							continue
 						}
-						const file = channelImage(owned.channel.type, message.files ?? [])
+						const file =
+							route.address === undefined
+								? channelImage(owned.channel.type, message.files ?? [])
+								: undefined
 						if (file === undefined && message.text === "") {
 							continue
 						}
 						const text =
 							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
 						const deliveryId =
-							route.retrySeconds === undefined
-								? route.deliveryId
-								: yield* idempotentId(digest, "event", [owned.channel.id, route.deliveryId])
+							route.address !== undefined
+								? yield* idempotentId(digest, "event", [
+										owned.channel.id,
+										route.thread,
+										route.deliveryId,
+									])
+								: route.retrySeconds === undefined
+									? route.deliveryId
+									: yield* idempotentId(digest, "event", [owned.channel.id, route.deliveryId])
 						const result = yield* enqueue(
 							{
 								deliveryId,
@@ -1995,6 +2270,7 @@ const channelObject = Effect.gen(function* () {
 								text,
 								receivedAt: now,
 								...(file === undefined ? {} : { file }),
+								...(route.address === undefined ? {} : { address: route.address }),
 							},
 							route.retrySeconds,
 						)

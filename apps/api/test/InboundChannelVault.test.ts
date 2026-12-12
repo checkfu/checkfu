@@ -32,6 +32,7 @@ it.effect(
 			let receipt = { id: space, is_group: false }
 			let rotateAfterRead = false
 			const channel = makeInboundChannelVault({
+				basicUser: () => Effect.succeed(null),
 				hasCredential: (workspaceId, _, destination) =>
 					Effect.succeed(
 						workspaceId === scope.workspaceId &&
@@ -133,6 +134,7 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 					: credentialRefused("The selected authorization changed."),
 		)
 		const channel = makeInboundChannelVault({
+			basicUser: () => Effect.succeed(null),
 			hasCredential: (workspace) => Effect.succeed(present && workspace === scope.workspaceId),
 			authorization: () =>
 				available
@@ -212,6 +214,7 @@ it.effect("checks a private conversation against one held credential revision", 
 					: credentialRefused("The selected authorization changed."),
 		)
 		const channel = makeInboundChannelVault({
+			basicUser: () => Effect.succeed(null),
 			hasCredential: (workspace) => Effect.succeed(workspace === scope.workspaceId),
 			authorization: () => Effect.succeed(revision),
 			send: (credential, request, _, expected) =>
@@ -256,6 +259,7 @@ it.effect(
 			let rotateAfterIdentity = false
 			let replaceReplyScopeBeforeRevision = false
 			const channel = makeInboundChannelVault({
+				basicUser: () => Effect.succeed(null),
 				hasCredential: (workspace, _, destination) =>
 					Effect.succeed(
 						workspace === scope.workspaceId &&
@@ -414,6 +418,7 @@ it.effect(
 			const replyKeys: Array<string | null> = []
 			let blocksReplyKey = false
 			const channel = makeInboundChannelVault({
+				basicUser: () => Effect.succeed(null),
 				hasCredential: (workspace, _, target, options) =>
 					Effect.succeed(
 						workspace === scope.workspaceId &&
@@ -606,6 +611,7 @@ it.effect("governs resource subscription operations through the selected Vault r
 		let allowed = new Set([identityUrl])
 		const calls: Array<string> = []
 		const channel = makeInboundChannelVault({
+			basicUser: () => Effect.succeed(null),
 			hasCredential: (workspaceId, _, destination) =>
 				Effect.sync(() => {
 					if (destination === identityUrl && rotateDuringIdentityCheck) {
@@ -837,6 +843,7 @@ it.effect("recovers a resource registration through bounded Vault-scoped pages",
 		let mode: "success" | "duplicate" | "loop" | "denied" = "success"
 		const urls: Array<string> = []
 		const channel = makeInboundChannelVault({
+			basicUser: () => Effect.succeed(null),
 			hasCredential: (_, __, url) => Effect.succeed(mode !== "denied" || url !== next),
 			authorization: () => Effect.succeed(scope.authorization),
 			send: (_, request) =>

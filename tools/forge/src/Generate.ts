@@ -11,7 +11,7 @@ import {
 import { dirname, join, posix, relative, resolve } from "node:path"
 import * as HarnessLimits from "@checkfu/pi/session-protocol"
 import { channels } from "@checkfu/integrations/channels"
-import { webhooks } from "@checkfu/integrations/webhooks"
+import { webhookKeysUrl, webhooks } from "@checkfu/integrations/webhooks"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import * as SdkLimits from "@checkfu/sdk/Limits"
 import { parse } from "@cloudflare/forge"
@@ -60,6 +60,30 @@ const inboundSourceNames = (): string => {
 	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`
 }
 
+const tokenChannelServices = (): string => {
+	const catalogChannels: Readonly<
+		Record<string, { readonly channel: { readonly protocol: string } }>
+	> = channels
+	const ids = Object.keys(catalogChannels)
+		.filter(
+			(id) => catalogChannels[id]?.channel.protocol === "catalog" && webhookKeysUrl(id) !== null,
+		)
+		.sort()
+	const entries = ids.map(
+		(id) =>
+			`\t${JSON.stringify(id)}: async () => (await import(${JSON.stringify(`@checkfu/integrations/services/${id}`)})).default,`,
+	)
+	return [
+		"// Generated from the installed Integrations catalog: the definitions of catalog channels proven by a vendor-signed token, loaded on first use.",
+		'import type { ServiceDefinition } from "@checkfu/integrations/validate"',
+		"",
+		"export const tokenChannelServices = {",
+		...entries,
+		"} satisfies Readonly<Record<string, () => Promise<ServiceDefinition>>>",
+		"",
+	].join("\n")
+}
+
 const decodeSdkManifest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
 )
@@ -101,6 +125,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
+		},
+		{
+			relativePath: "apps/api/src/generated/TokenChannelServices.ts",
+			content: tokenChannelServices(),
 		},
 		{
 			relativePath: `${generatedDirectories.sdk}/Version.ts`,

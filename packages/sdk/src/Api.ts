@@ -3901,10 +3901,24 @@ const inboundChannelTarget = {
 	identity_id: Schema.optionalKey(channelResource).annotate({
 		description: "The credential identity or organization that owns the conversation.",
 	}),
-	space: Schema.Union([channelResource, channelPhone]),
+	space: Schema.Union([channelResource, channelPhone]).annotate({
+		description:
+			"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID.",
+	}),
 	recipient: Schema.optionalKey(channelPhone).annotate({
 		description: "Receiving number for a catalog channel using a credentialed message lookup.",
 	}),
+	settings: Schema.optionalKey(
+		Schema.Record(
+			Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)),
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+		)
+			.check(Schema.makeFilter((settings) => Object.keys(settings).length <= 8))
+			.annotate({
+				description:
+					"Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token.",
+			}),
+	),
 }
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
