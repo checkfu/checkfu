@@ -161,6 +161,25 @@ The end user's Vault is used as if its ID were first in `vault_ids`, and is crea
 
 Archiving or deleting the Vault frees its `end_user` for a new Vault.
 
+## Let an end user connect a service
+
+Your API key stays on your server. To let an end user add their own key, create a connect session there and send their browser to its `url`:
+
+```ts
+const connect = await client.connectSessions.create({
+	end_user: "user_8231",
+	services: ["stripe"],
+	return_url: "https://app.example.com/settings/connections",
+})
+// Redirect the end user's browser to connect.url
+```
+
+`POST /v1/connect_sessions` takes exactly one of `end_user`, whose Vault is created when there is none, and `vault_id`. `services` lists the [catalog](#credentials-from-the-catalog) entries the end user may connect; each needs a credential Checkfu can check. Leave it out to offer every such entry. The link works for `expires_in` seconds: 60 to 3600, and 900 when left out.
+
+The page at `url` is served by Checkfu and runs no scripts. It lists the allowed services, or shows the form at once when there is only one: a field for each of the service's settings and one for the key. Checkfu checks the key with the service and saves it into that Vault, the same way as a catalog Credential your server creates. The browser is then sent to `return_url`, a public HTTPS URL, with `status=connected` and `service=<id>` added to its query. Without a `return_url` the page confirms the connection. When the service refuses the key, the form is shown again with the service's message and nothing is saved.
+
+The `token` in the link is the only authorization the page needs. It is signed, names one Vault, and can only add a Credential there: it reads nothing and reaches no other Vault. Anyone holding the link can use it until it expires, so send it only to the end user it is for.
+
 ## Use Credentials with workspace commands
 
 Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session or Automation clone and push a mounted repository that has no `authorization_token`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
