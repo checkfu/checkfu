@@ -185,4 +185,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"DROP TABLE IF EXISTS environments",
 		],
 	},
+	{
+		version: 11,
+		name: "drop_final_dead_v1_tables",
+		statements: ["DROP TABLE IF EXISTS sessions_index", "DROP TABLE IF EXISTS audit_events"],
+	},
 ]

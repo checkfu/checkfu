@@ -6,12 +6,9 @@ import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
-import { AUDIT_RETENTION_MS, makeTenantStore, sha256Hex } from "./TenantStore.ts"
+import { makeTenantStore, sha256Hex } from "./TenantStore.ts"
 import type {
 	ApiKeyRecord,
-	AuditEventRecord,
-	PageResult,
-	SessionIndexRecord,
 	TenantAgentCreateResult,
 	TenantAgentMutationResult,
 	TenantAgentPage,
@@ -96,9 +93,6 @@ import type {
 	TenantWorkspaceRecord,
 } from "./TenantStore.ts"
 
-const AUDIT_PRUNE_JOB_ID = "tenant:audit-retention-prune"
-const AUDIT_PRUNE_JOB_KIND = "audit_retention_prune"
-const AUDIT_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000
 const WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
@@ -122,42 +116,6 @@ export type TenantObjectShape = {
 		readonly expiresAt?: number | null
 	}) => Effect.Effect<ApiKeyRecord>
 	readonly revokeApiKey: (id: string) => Effect.Effect<boolean>
-	readonly createSessionIndex: (input: {
-		readonly id: string
-		readonly agentId: string
-		readonly environmentId: string
-		readonly title?: string | null
-		readonly reuseKey?: string | null
-		readonly metadataJson?: string
-	}) => Effect.Effect<SessionIndexRecord>
-	readonly getSessionIndex: (id: string) => Effect.Effect<SessionIndexRecord | null>
-	readonly findActiveSessionByReuseKey: (
-		reuseKey: string,
-	) => Effect.Effect<SessionIndexRecord | null>
-	readonly syncSessionStatus: (input: {
-		readonly sessionId: string
-		readonly status: string
-		readonly turn: number
-		readonly syncedAt: number
-	}) => Effect.Effect<boolean>
-	readonly listSessionsIndex: (options?: {
-		readonly agentId?: string
-		readonly includeArchived?: boolean
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<PageResult<SessionIndexRecord>>
-	readonly appendAuditEvent: (input: {
-		readonly id: string
-		readonly actor: string
-		readonly action: string
-		readonly resourceKind: string
-		readonly resourceId: string
-		readonly detailsJson?: string
-	}) => Effect.Effect<AuditEventRecord>
-	readonly listAuditEvents: (options?: {
-		readonly limit?: number
-		readonly afterSeq?: number
-	}) => Effect.Effect<ReadonlyArray<AuditEventRecord>>
 	readonly recordListingRows: (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		memoryMounts: ReadonlyArray<TenantListingMemoryMount>,
@@ -964,34 +922,12 @@ export const TenantDOLive = TenantDO.make(
 					deleteAlarm: () => storage.deleteAlarm(),
 				}))
 
-			const ensureAuditPruneScheduled = async (nowMs: number) => {
-				store()
-				const pending = alarms().list(20)
-				if (!pending.some((job) => job.jobId === AUDIT_PRUNE_JOB_ID)) {
-					await alarms().schedule({
-						jobId: AUDIT_PRUNE_JOB_ID,
-						kind: AUDIT_PRUNE_JOB_KIND,
-						dueAt: nowMs + AUDIT_PRUNE_INTERVAL_MS,
-						policy: "best_effort",
-					})
-				}
-			}
-
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
 						const currentStore = store()
 						const currentAlarms = alarms()
 						await currentAlarms.runDue(nowMs, {
-							[AUDIT_PRUNE_JOB_KIND]: async () => {
-								currentStore.pruneAuditEvents(nowMs, AUDIT_RETENTION_MS)
-								await currentAlarms.schedule({
-									jobId: AUDIT_PRUNE_JOB_ID,
-									kind: AUDIT_PRUNE_JOB_KIND,
-									dueAt: nowMs + AUDIT_PRUNE_INTERVAL_MS,
-									policy: "best_effort",
-								})
-							},
 							[WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
 								const parsed = Option.getOrUndefined(decodeWebhookExpirePayload(job.payloadJson))
 								if (parsed !== undefined) {
@@ -1023,21 +959,6 @@ export const TenantDOLive = TenantDO.make(
 						})
 					}),
 				revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
-				createSessionIndex: (input) => Effect.sync(() => store().createSessionIndex(input)),
-				getSessionIndex: (id) => Effect.sync(() => store().getSessionIndex(id)),
-				findActiveSessionByReuseKey: (reuseKey) =>
-					Effect.sync(() => store().findActiveSessionByReuseKey(reuseKey)),
-				syncSessionStatus: (input) => Effect.sync(() => store().syncSessionStatus(input)),
-				listSessionsIndex: (options) => Effect.sync(() => store().listSessionsIndex(options)),
-				appendAuditEvent: (input) =>
-					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						Effect.promise(async () => {
-							const event = store().appendAuditEvent(input)
-							await ensureAuditPruneScheduled(nowMs)
-							return event
-						}),
-					),
-				listAuditEvents: (options) => Effect.sync(() => store().listAuditEvents(options)),
 				recordListingRows: (rows, memoryMounts) =>
 					Effect.sync(() => store().recordListingRows(rows, memoryMounts)),
 				pageListingRows: (filter, after, limit) =>

@@ -6,7 +6,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const API_SRC_ROOT = resolve(import.meta.dirname, "../src")
 
-/** Legacy v1 tables dropped by TenantMigrations v8–v10 (replaced by v2/control-plane owners). */
+/** Legacy v1 tables dropped by TenantMigrations v8–v11 (replaced by v2/control-plane owners). */
 const DROPPED_V1_TABLES = [
 	"artifacts_meta",
 	"artifact_versions",
@@ -25,7 +25,57 @@ const DROPPED_V1_TABLES = [
 	"agents",
 	"agent_versions",
 	"environments",
+	"sessions_index",
+	"audit_events",
 ] as const
+
+/**
+ * Exhaustive 1-to-1 ownership map for every live table in TenantDO after migrations.
+ * Adding a new table requires assigning a single canonical owner here; duplicate generations
+ * for the same resource are forbidden.
+ */
+const LIVE_TENANT_TABLE_OWNERS = {
+	schema_meta: "migrations",
+	alarm_jobs: "alarms",
+	idempotency_keys: "idempotency",
+	workspaces: "workspace",
+	api_keys: "tenant_routed_api_key",
+	named_api_keys: "workspace_named_api_key",
+	agents_v2: "agent",
+	agent_versions_v2: "agent_version",
+	agent_directory: "agent_directory",
+	environments_v2: "environment",
+	environment_directory: "environment_directory",
+	artifacts_v2: "artifact",
+	artifact_versions_v2: "artifact_version",
+	artifact_directory: "artifact_directory",
+	files_v2: "file",
+	file_directory: "file_directory",
+	memory_stores_v2: "memory_store",
+	memories_v2: "memory",
+	memory_store_directory: "memory_store_directory",
+	session_directory: "session_directory",
+	listing: "listing",
+	session_listing_memory: "session_listing_memory",
+	automation_directory: "automation_directory",
+	automation_resource_refs: "automation_resource_refs",
+	vaults: "vault",
+	vault_credentials: "vault_credential",
+	vault_directory: "vault_directory",
+	mcp_event_subscriptions: "mcp_event_subscription",
+	mcp_event_subscription_directory: "mcp_event_subscription_directory",
+	mcp_event_authorizations: "mcp_event_authorization",
+	webhook_endpoints: "webhook_endpoint",
+	webhook_directory: "webhook_directory",
+	webhook_subscription_history: "webhook_subscription_history",
+	webhook_outcome_dedup: "webhook_outcome_dedup",
+	workspace_budgets: "workspace_budget",
+	budget_spend_dedup: "budget_spend_dedup",
+	usage_ledger: "usage_ledger",
+	audit_records: "audit_record",
+	audit_chain_head: "audit_chain_head",
+	erasure_jobs_v2: "erasure_job",
+} as const satisfies Readonly<Record<string, string>>
 
 /** Legacy v1 TenantStore methods that must have zero production callers outside apps/api/src/Tenant/. */
 const RETIRED_PROD_METHODS = [
@@ -52,11 +102,11 @@ const collectTsFiles = (dir: string, acc: Array<string> = []): Array<string> => 
 }
 
 describe("TenantDO table ownership", () => {
-	it("drops all dead v1 metadata, usage, budget, agent, and environment tables under migrations v8–v10", () => {
+	it("drops every dead v1 table under migrations v8–v11 and assigns one owning table per live resource", () => {
 		const { sql, close } = makeTestDoSql()
 		try {
 			const store = makeTenantStore(sql)
-			expect(store.migrationReport.currentVersion).toBeGreaterThanOrEqual(10)
+			expect(store.migrationReport.currentVersion).toBeGreaterThanOrEqual(11)
 
 			const tables = new Set(
 				Array.from(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'"), (row) =>
@@ -69,6 +119,14 @@ describe("TenantDO table ownership", () => {
 					`Retired table "${dropped}" must not exist after migrations`,
 				).toBe(false)
 			}
+
+			const liveTables = [...tables].filter((name) => name !== "sqlite_sequence").sort()
+			const expectedTables = Object.keys(LIVE_TENANT_TABLE_OWNERS).sort()
+			expect(liveTables).toEqual(expectedTables)
+
+			// Verify every resource owner is assigned to exactly one table (no duplicate generations).
+			const owners = Object.values(LIVE_TENANT_TABLE_OWNERS)
+			expect(new Set(owners).size).toBe(owners.length)
 		} finally {
 			close()
 		}
