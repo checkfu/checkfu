@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -424,6 +425,134 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &zipErrRes)
 	if status != http.StatusBadRequest || zipErrRes.Code != "path_traversal" {
 		t.Fatalf("expected 400 path_traversal, got status=%d res=%+v", status, zipErrRes)
+	}
+}
+
+func TestServerRejectsReverseSymlinkEscapeAndArchiveLimitsAndSkipsFIFO(t *testing.T) {
+	var mu sync.Mutex
+	var depArchive []byte
+
+	storageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/dep-cache/session":
+			mu.Lock()
+			data := depArchive
+			mu.Unlock()
+			if len(data) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(data)
+		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
+			_, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/repo/blobs/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"missing": []string{}})
+		case r.Method == http.MethodPost && r.URL.Path == "/repo/commits":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"commit_id": "c1", "tree_id": "t1", "ref": syncer.DefaultRef})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer storageServer.Close()
+
+	base := shortTempDir(t)
+	ctrlDir := filepath.Join(base, "ctrl")
+	wsDir := filepath.Join(base, "ws")
+	if err := os.MkdirAll(filepath.Join(wsDir, "node_modules/pkg"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "ok.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatalf("write ok.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wsDir, "node_modules/pkg/index.js"), []byte("1"), 0o644); err != nil {
+		t.Fatalf("write index.js: %v", err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(wsDir, "hang.fifo"), 0o600); err != nil {
+		t.Fatalf("mkfifo root: %v", err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(wsDir, "node_modules/pkg/hang.fifo"), 0o600); err != nil {
+		t.Fatalf("mkfifo dep: %v", err)
+	}
+
+	srv, err := New(Config{
+		ControlDir:       ctrlDir,
+		WorkspaceDir:     wsDir,
+		StorageBaseURL:   storageServer.URL,
+		MaxUnpackBytes:   512,
+		MaxUnpackEntries: 10,
+	})
+	if err != nil {
+		t.Fatalf("New server: %v", err)
+	}
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- srv.Serve()
+	}()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Errorf("Shutdown failed (possible FIFO deadlock): %v", err)
+		}
+		if err := <-serveDone; err != nil {
+			t.Errorf("Serve exited with error: %v", err)
+		}
+	})
+
+	client := NewUnixHTTPClient(srv.SocketPath())
+
+	// 1. Reverse-order chained symlink escape returns 400 symlink_escape.
+	var symBuf bytes.Buffer
+	gz := gzip.NewWriter(&symBuf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/sub/", Mode: 0o755})
+	_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/sub/escape", Linkname: "up/../../etc/passwd", Mode: 0o777})
+	_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/sub/up", Linkname: "../..", Mode: 0o777})
+	_ = tw.Close()
+	_ = gz.Close()
+
+	mu.Lock()
+	depArchive = symBuf.Bytes()
+	mu.Unlock()
+
+	var symErr ErrorResponse
+	status := postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &symErr)
+	if status != http.StatusBadRequest || symErr.Code != "symlink_escape" {
+		t.Fatalf("expected 400 symlink_escape, got status=%d res=%+v", status, symErr)
+	}
+
+	// 2. Archive exceeding configured MaxUnpackBytes returns 413 archive_limit_exceeded.
+	var bigBuf bytes.Buffer
+	gz2 := gzip.NewWriter(&bigBuf)
+	tw2 := tar.NewWriter(gz2)
+	body := bytes.Repeat([]byte("X"), 1024)
+	_ = tw2.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/big.bin", Size: int64(len(body)), Mode: 0o644})
+	_, _ = tw2.Write(body)
+	_ = tw2.Close()
+	_ = gz2.Close()
+
+	mu.Lock()
+	depArchive = bigBuf.Bytes()
+	mu.Unlock()
+
+	var limitErr ErrorResponse
+	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &limitErr)
+	if status != http.StatusRequestEntityTooLarge || limitErr.Code != "archive_limit_exceeded" {
+		t.Fatalf("expected 413 archive_limit_exceeded, got status=%d res=%+v", status, limitErr)
+	}
+
+	// 3. Commit and dep-cache save with FIFOs present complete promptly without deadlocking dirLocks.
+	var commitRes syncer.CommitResponse
+	status = postJSON(t, client, "http://unix/commit", syncer.CommitRequest{Ref: syncer.DefaultRef}, &commitRes)
+	if status != http.StatusOK || commitRes.TotalFiles != 1 {
+		t.Fatalf("POST /commit with FIFO failed: status=%d res=%+v", status, commitRes)
+	}
+	var saveRes depcache.SaveResponse
+	status = postJSON(t, client, "http://unix/dep-cache/save", depcache.SaveRequest{}, &saveRes)
+	if status != http.StatusOK || !saveRes.Saved {
+		t.Fatalf("POST /dep-cache/save with FIFO failed: status=%d res=%+v", status, saveRes)
 	}
 }
 

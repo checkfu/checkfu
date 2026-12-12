@@ -6,12 +6,18 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -19,11 +25,11 @@ import (
 type mockStorageProxy struct {
 	server *httptest.Server
 
-	mu            sync.Mutex
-	objects       map[string][]byte
-	gets          map[string]int
-	puts          map[string]int
-	forbidPuts    bool
+	mu         sync.Mutex
+	objects    map[string][]byte
+	gets       map[string]int
+	puts       map[string]int
+	forbidPuts bool
 }
 
 func newMockStorageProxy(t *testing.T) *mockStorageProxy {
@@ -373,5 +379,473 @@ func mustWriteFile(t *testing.T, path, content string, mode os.FileMode) {
 	}
 	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+type testTarEntry struct {
+	hdr  tar.Header
+	body string
+}
+
+func makeTestArchive(t *testing.T, entries []testTarEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, e := range entries {
+		h := e.hdr
+		if h.Typeflag == tar.TypeReg {
+			h.Size = int64(len(e.body))
+		}
+		if h.Mode == 0 {
+			if h.Typeflag == tar.TypeDir {
+				h.Mode = 0o755
+			} else {
+				h.Mode = 0o644
+			}
+		}
+		if h.ModTime.IsZero() {
+			h.ModTime = time.Now().UTC()
+		}
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatalf("WriteHeader %q: %v", h.Name, err)
+		}
+		if h.Typeflag == tar.TypeReg {
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatalf("Write %q: %v", h.Name, err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestUnpackRejectsReverseOrderChainedSymlinkEscape(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name              string
+		entries           []testTarEntry
+		mustNotExistLinks []string
+	}{
+		{
+			name: "reverse_order_two_step_escape",
+			entries: []testTarEntry{
+				{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/sub/"}},
+				// Placed BEFORE node_modules/sub/up -> ../.. so Lstat("up") returns ENOENT on entry 1.
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/sub/escape", Linkname: "up/../../etc/passwd"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/sub/up", Linkname: "../.."}},
+			},
+			mustNotExistLinks: []string{"node_modules/sub/escape", "node_modules/sub/up"},
+		},
+		{
+			name: "reverse_order_three_hop_escape",
+			entries: []testTarEntry{
+				{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/a/b/"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/a/b/escape", Linkname: "hop1/../../../etc/passwd"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/a/b/hop1", Linkname: "hop2"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/a/b/hop2", Linkname: "../../.."}},
+			},
+			mustNotExistLinks: []string{"node_modules/a/b/escape", "node_modules/a/b/hop1", "node_modules/a/b/hop2"},
+		},
+		{
+			name: "reverse_order_symlink_cycle",
+			entries: []testTarEntry{
+				{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/loop/"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/loop/a", Linkname: "b"}},
+				{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/loop/b", Linkname: "a"}},
+			},
+			mustNotExistLinks: []string{"node_modules/loop/a", "node_modules/loop/b"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := t.TempDir()
+			ws := filepath.Join(parent, "workspace")
+			archive := makeTestArchive(t, tc.entries)
+
+			_, err := UnpackStream(ctx, bytes.NewReader(archive), ws)
+			if !errors.Is(err, ErrSymlinkEscape) {
+				t.Fatalf("UnpackStream error = %v, want ErrSymlinkEscape", err)
+			}
+			for _, rel := range tc.mustNotExistLinks {
+				if _, statErr := os.Lstat(filepath.Join(ws, filepath.FromSlash(rel))); !os.IsNotExist(statErr) {
+					t.Fatalf("escaping/cyclic symlink %q was left behind on disk (err=%v)", rel, statErr)
+				}
+			}
+		})
+	}
+}
+
+func TestUnpackOverwritesReadOnlyFile(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+
+	// Pre-populate a 0444 read-only regular file inside the workspace.
+	target := filepath.Join(ws, "node_modules/pkg/readonly.js")
+	mustWriteFile(t, target, "old-content", 0o644)
+	if err := os.Chmod(target, 0o444); err != nil {
+		t.Fatalf("chmod 0444: %v", err)
+	}
+
+	// First unpack replaces existing 0444 file with a new 0444 file.
+	archive1 := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/pkg/", Mode: 0o755}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o444}, body: "new-content-v2"},
+	})
+	if _, err := UnpackStream(ctx, bytes.NewReader(archive1), ws); err != nil {
+		t.Fatalf("UnpackStream over 0444 file failed: %v", err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "new-content-v2" {
+		t.Fatalf("readonly.js after 1st unpack = %q (err=%v), want new-content-v2", got, err)
+	}
+	info, err := os.Lstat(target)
+	if err != nil || info.Mode().Perm() != 0o444 {
+		t.Fatalf("readonly.js mode after 1st unpack = %04o (err=%v), want 0444", info.Mode().Perm(), err)
+	}
+
+	// Second unpack replaces the newly extracted 0444 file again with 0644 content.
+	archive2 := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o644}, body: "new-content-v3"},
+	})
+	if _, err := UnpackStream(ctx, bytes.NewReader(archive2), ws); err != nil {
+		t.Fatalf("second UnpackStream over 0444 file failed: %v", err)
+	}
+	got, err = os.ReadFile(target)
+	if err != nil || string(got) != "new-content-v3" {
+		t.Fatalf("readonly.js after 2nd unpack = %q (err=%v), want new-content-v3", got, err)
+	}
+	info, err = os.Lstat(target)
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("readonly.js mode after 2nd unpack = %04o (err=%v), want 0644", info.Mode().Perm(), err)
+	}
+}
+
+func TestPackStreamSkipsFIFOAndDoesNotBlockOnSwap(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	pkgDir := filepath.Join(ws, "node_modules/pkg")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	mustWriteFile(t, filepath.Join(pkgDir, "index.js"), "export const ok = 1;\n", 0o644)
+
+	// 1. Static FIFO in dependency directory must be skipped immediately.
+	staticFIFO := filepath.Join(pkgDir, "hang.fifo")
+	if err := syscall.Mkfifo(staticFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var buf bytes.Buffer
+		_, err := PackStream(ctx, ws, nil, &buf)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("PackStream with static FIFO failed: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("PackStream blocked on static FIFO")
+	}
+
+	// 2. Active TOCTOU swap between regular file and FIFO must never block PackStream.
+	targetPath := filepath.Join(pkgDir, "swapped.js")
+	mustWriteFile(t, targetPath, "regular-data", 0o644)
+	stopSwap := make(chan struct{})
+	var swapWG sync.WaitGroup
+	swapWG.Add(1)
+	go func() {
+		defer swapWG.Done()
+		regTmp := filepath.Join(ws, ".swap-reg")
+		fifoTmp := filepath.Join(ws, ".swap-fifo")
+		for {
+			select {
+			case <-stopSwap:
+				return
+			default:
+			}
+			_ = os.Remove(fifoTmp)
+			if err := syscall.Mkfifo(fifoTmp, 0o600); err == nil {
+				_ = os.Rename(fifoTmp, targetPath)
+			}
+			if err := os.WriteFile(regTmp, []byte("regular-data"), 0o644); err == nil {
+				_ = os.Rename(regTmp, targetPath)
+			}
+		}
+	}()
+
+	for i := 0; i < 25; i++ {
+		callDone := make(chan error, 1)
+		go func() {
+			var buf bytes.Buffer
+			_, err := PackStream(ctx, ws, nil, &buf)
+			callDone <- err
+		}()
+		select {
+		case err := <-callDone:
+			if err != nil {
+				close(stopSwap)
+				swapWG.Wait()
+				t.Fatalf("PackStream iteration %d during FIFO swap returned unexpected error: %v", i, err)
+			}
+		case <-time.After(1 * time.Second):
+			// Unblock any hung reader before failing so test cleanup can exit cleanly.
+			close(stopSwap)
+			swapWG.Wait()
+			if w, err := os.OpenFile(targetPath, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+				_ = w.Close()
+			}
+			t.Fatalf("PackStream deadlocked on FIFO swapped between Lstat and Open (iteration %d)", i)
+		}
+	}
+	close(stopSwap)
+	swapWG.Wait()
+}
+
+func TestDepcacheUsesNoHostPathOSCallsInsideWorkspace(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "depcache.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse depcache.go: %v", err)
+	}
+	forbidden := map[string]bool{
+		"Chmod":     true,
+		"Chtimes":   true,
+		"Rename":    true,
+		"RemoveAll": true,
+		"Remove":    true,
+		"Symlink":   true,
+		"Link":      true,
+		"Lstat":     true,
+		"Stat":      true,
+		"Readlink":  true,
+		"Open":      true,
+		"OpenFile":  true,
+		"Create":    true,
+		"WriteFile": true,
+		"ReadFile":  true,
+	}
+	var violations []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		ident, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if ident.Name == "os" && forbidden[sel.Sel.Name] {
+			pos := fset.Position(call.Pos())
+			violations = append(violations, pos.String()+": os."+sel.Sel.Name)
+		}
+		if ident.Name == "root" && sel.Sel.Name == "Open" {
+			pos := fset.Position(call.Pos())
+			violations = append(violations, pos.String()+": root.Open (must use safefs.OpenRegularNoBlock)")
+		}
+		return true
+	})
+	if len(violations) > 0 {
+		t.Fatalf("found forbidden host-path os.* calls in depcache.go:\n%v", violations)
+	}
+}
+
+func TestUnpackEnforcesDecompressionAndEntryLimits(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Cumulative extracted byte cap: 3 files of 500 bytes = 1500 bytes exceeds MaxBytes=1024.
+	t.Run("cumulative_byte_cap_exceeded", func(t *testing.T) {
+		ws := t.TempDir()
+		chunk := strings.Repeat("A", 500)
+		archive := makeTestArchive(t, []testTarEntry{
+			{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/a.bin"}, body: chunk},
+			{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/b.bin"}, body: chunk},
+			{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/c.bin"}, body: chunk},
+		})
+
+		_, err := UnpackStreamWithOptions(ctx, bytes.NewReader(archive), ws, UnpackOptions{
+			MaxBytes:   1024,
+			MaxEntries: 100,
+		})
+		if !errors.Is(err, ErrArchiveLimitExceeded) {
+			t.Fatalf("UnpackStreamWithOptions error = %v, want ErrArchiveLimitExceeded", err)
+		}
+		// Third file must not have been installed.
+		if _, statErr := os.Lstat(filepath.Join(ws, "node_modules/c.bin")); !os.IsNotExist(statErr) {
+			t.Fatalf("c.bin should not have been created after exceeding byte cap")
+		}
+	})
+
+	// 2. Single gzip bomb file: tiny compressed stream representing 2 MiB of zeroes rejected before writing.
+	t.Run("single_gzip_bomb_file_rejected", func(t *testing.T) {
+		ws := t.TempDir()
+		var bombBuf bytes.Buffer
+		gz, err := gzip.NewWriterLevel(&bombBuf, gzip.BestSpeed)
+		if err != nil {
+			t.Fatalf("gzip writer: %v", err)
+		}
+		tw := tar.NewWriter(gz)
+		const bombSize = 2 << 20 // 2 MiB of zeros compresses to ~2 KiB
+		if err := tw.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeReg,
+			Name:     "node_modules/bomb.bin",
+			Size:     bombSize,
+			Mode:     0o644,
+			ModTime:  time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("write bomb header: %v", err)
+		}
+		zeroBlock := make([]byte, 32*1024)
+		for rem := bombSize; rem > 0; {
+			n := len(zeroBlock)
+			if rem < n {
+				n = rem
+			}
+			if _, err := tw.Write(zeroBlock[:n]); err != nil {
+				t.Fatalf("write bomb body: %v", err)
+			}
+			rem -= n
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatalf("close tar: %v", err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatalf("close gzip: %v", err)
+		}
+
+		_, err = UnpackStreamWithOptions(ctx, bytes.NewReader(bombBuf.Bytes()), ws, UnpackOptions{
+			MaxBytes:   64 * 1024,
+			MaxEntries: 100,
+		})
+		if !errors.Is(err, ErrArchiveLimitExceeded) {
+			t.Fatalf("gzip bomb error = %v, want ErrArchiveLimitExceeded", err)
+		}
+	})
+
+	// 3. Oversized PAX metadata bomb exceeding raw decompressed stream cap.
+	t.Run("raw_decompressed_stream_cap_exceeded", func(t *testing.T) {
+		ws := t.TempDir()
+		var bombBuf bytes.Buffer
+		gz := gzip.NewWriter(&bombBuf)
+		tw := tar.NewWriter(gz)
+		if err := tw.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeReg,
+			Name:     "node_modules/pax.txt",
+			Size:     4,
+			Mode:     0o644,
+			Format:   tar.FormatPAX,
+			PAXRecords: map[string]string{
+				"CHECKFU.padding": strings.Repeat("Z", 256*1024),
+			},
+		}); err != nil {
+			t.Fatalf("write pax header: %v", err)
+		}
+		if _, err := tw.Write([]byte("test")); err != nil {
+			t.Fatalf("write pax body: %v", err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatalf("close tar: %v", err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatalf("close gzip: %v", err)
+		}
+
+		_, err := UnpackStreamWithOptions(ctx, bytes.NewReader(bombBuf.Bytes()), ws, UnpackOptions{
+			MaxBytes:   1024,
+			MaxEntries: 5,
+		})
+		if !errors.Is(err, ErrArchiveLimitExceeded) {
+			t.Fatalf("raw PAX bomb error = %v, want ErrArchiveLimitExceeded", err)
+		}
+	})
+
+	// 4. Entry count cap: 6 entries exceeds MaxEntries=5.
+	t.Run("entry_count_cap_exceeded", func(t *testing.T) {
+		ws := t.TempDir()
+		entries := make([]testTarEntry, 0, 6)
+		for i := 0; i < 6; i++ {
+			entries = append(entries, testTarEntry{
+				hdr:  tar.Header{Typeflag: tar.TypeReg, Name: fmt.Sprintf("node_modules/f-%d.txt", i)},
+				body: "x",
+			})
+		}
+		archive := makeTestArchive(t, entries)
+
+		_, err := UnpackStreamWithOptions(ctx, bytes.NewReader(archive), ws, UnpackOptions{
+			MaxBytes:   1 << 20,
+			MaxEntries: 5,
+		})
+		if !errors.Is(err, ErrArchiveLimitExceeded) {
+			t.Fatalf("entry cap error = %v, want ErrArchiveLimitExceeded", err)
+		}
+		if _, statErr := os.Lstat(filepath.Join(ws, "node_modules/f-5.txt")); !os.IsNotExist(statErr) {
+			t.Fatalf("f-5.txt should not have been created after exceeding entry cap")
+		}
+	})
+
+	// 5. Within caps succeeds cleanly.
+	t.Run("within_caps_succeeds", func(t *testing.T) {
+		ws := t.TempDir()
+		archive := makeTestArchive(t, []testTarEntry{
+			{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/ok.txt"}, body: strings.Repeat("B", 512)},
+		})
+		stats, err := UnpackStreamWithOptions(ctx, bytes.NewReader(archive), ws, UnpackOptions{
+			MaxBytes:   1024,
+			MaxEntries: 5,
+		})
+		if err != nil {
+			t.Fatalf("expected unpack within caps to succeed, got %v", err)
+		}
+		if stats.FilesExtracted != 1 || stats.BytesExtracted != 512 {
+			t.Fatalf("unexpected stats: %+v", stats)
+		}
+	})
+}
+
+func TestUnpackHardlinkAndSymlinkReplacementThroughRoot(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	modTime := time.Date(2025, 6, 15, 12, 30, 0, 0, time.UTC)
+
+	archive := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/pkg/", Mode: 0o755}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/orig.txt", Mode: 0o444, ModTime: modTime}, body: "hello-hardlink"},
+		{hdr: tar.Header{Typeflag: tar.TypeLink, Name: "node_modules/pkg/hard.txt", Linkname: "node_modules/pkg/orig.txt"}},
+		{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "node_modules/pkg/sym.txt", Linkname: "orig.txt"}},
+	})
+
+	if _, err := UnpackStream(ctx, bytes.NewReader(archive), ws); err != nil {
+		t.Fatalf("UnpackStream failed: %v", err)
+	}
+	origInfo, err := os.Lstat(filepath.Join(ws, "node_modules/pkg/orig.txt"))
+	if err != nil {
+		t.Fatalf("lstat orig: %v", err)
+	}
+	if origInfo.Mode().Perm() != 0o444 {
+		t.Fatalf("orig mode = %04o, want 0444", origInfo.Mode().Perm())
+	}
+	if !origInfo.ModTime().UTC().Equal(modTime) {
+		t.Fatalf("orig modtime = %v, want %v", origInfo.ModTime().UTC(), modTime)
+	}
+	hardInfo, err := os.Lstat(filepath.Join(ws, "node_modules/pkg/hard.txt"))
+	if err != nil || !os.SameFile(origInfo, hardInfo) {
+		t.Fatalf("hard.txt is not hardlinked to orig.txt (err=%v)", err)
+	}
+	linkTarget, err := os.Readlink(filepath.Join(ws, "node_modules/pkg/sym.txt"))
+	if err != nil || linkTarget != "orig.txt" {
+		t.Fatalf("sym.txt target = %q (err=%v), want orig.txt", linkTarget, err)
 	}
 }

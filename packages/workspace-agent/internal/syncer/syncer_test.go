@@ -7,16 +7,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/checkfu/checkfu/packages/workspace-agent/internal/scanner"
 )
 
 type mockRepoLineageServer struct {
@@ -542,5 +549,256 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(freshHomeDir, "state/mem.txt"))
 	if err != nil || string(got) != "session-note-2-updated" {
 		t.Fatalf("restored harness-home state/mem.txt = %q (err=%v)", got, err)
+	}
+}
+
+func TestUploadSingleBlobAndCommitDoNotBlockOnFIFO(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+
+	ws := t.TempDir()
+	legitBytes := []byte("hello world\n")
+	if err := os.WriteFile(filepath.Join(ws, "legit.txt"), legitBytes, 0o644); err != nil {
+		t.Fatalf("write legit.txt: %v", err)
+	}
+	// 1. Static FIFO in workspace must be skipped immediately by Commit.
+	if err := syscall.Mkfifo(filepath.Join(ws, "hang.fifo"), 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	commitDone := make(chan error, 1)
+	go func() {
+		res, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+		if err == nil && res.TotalFiles != 1 {
+			err = fmt.Errorf("TotalFiles = %d, want 1", res.TotalFiles)
+		}
+		commitDone <- err
+	}()
+	select {
+	case err := <-commitDone:
+		if err != nil {
+			t.Fatalf("Commit with static FIFO failed: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("Commit blocked on static FIFO")
+	}
+
+	// 2. Concurrent regular-file <-> FIFO swap between Lstat and Open must never block uploadSingleBlob.
+	payload := []byte("blob-payload")
+	sum := sha256.Sum256(payload)
+	sha := hex.EncodeToString(sum[:])
+	targetPath := filepath.Join(ws, "swapped.txt")
+	if err := os.WriteFile(targetPath, payload, 0o644); err != nil {
+		t.Fatalf("write swapped.txt: %v", err)
+	}
+
+	root, err := os.OpenRoot(ws)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	defer root.Close()
+
+	baseURL, err := url.Parse(mock.server.URL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+
+	stopSwap := make(chan struct{})
+	var swapWG sync.WaitGroup
+	swapWG.Add(1)
+	go func() {
+		defer swapWG.Done()
+		regTmp := filepath.Join(ws, ".swap-reg")
+		fifoTmp := filepath.Join(ws, ".swap-fifo")
+		for {
+			select {
+			case <-stopSwap:
+				return
+			default:
+			}
+			_ = os.Remove(fifoTmp)
+			if err := syscall.Mkfifo(fifoTmp, 0o600); err == nil {
+				_ = os.Rename(fifoTmp, targetPath)
+			}
+			if err := os.WriteFile(regTmp, payload, 0o644); err == nil {
+				_ = os.Rename(regTmp, targetPath)
+			}
+		}
+	}()
+
+	raceDone := make(chan struct{})
+	go func() {
+		defer close(raceDone)
+		entry := scanner.IndexEntry{Path: "swapped.txt", SHA256: sha, Size: int64(len(payload))}
+		for i := 0; i < 200; i++ {
+			_, _ = s.uploadSingleBlob(ctx, baseURL, root, entry)
+		}
+	}()
+
+	select {
+	case <-raceDone:
+		close(stopSwap)
+		swapWG.Wait()
+	case <-time.After(2 * time.Second):
+		close(stopSwap)
+		swapWG.Wait()
+		if w, err := os.OpenFile(targetPath, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+		t.Fatalf("uploadSingleBlob deadlocked on FIFO swapped between Lstat and Open")
+	}
+}
+
+func TestSyncerUsesNoHostPathOSCallsInsideWorkspace(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "syncer.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse syncer.go: %v", err)
+	}
+	// Functions operating exclusively on the 0700 control stateDir (never workspace paths).
+	stateOnlyFuncs := map[string]bool{
+		"loadState": true,
+		"saveState": true,
+	}
+	forbiddenWorkspaceCalls := map[string]bool{
+		"Chmod":     true,
+		"Chtimes":   true,
+		"Rename":    true,
+		"RemoveAll": true,
+		"Remove":    true,
+		"Symlink":   true,
+		"Link":      true,
+		"Lstat":     true,
+		"Stat":      true,
+		"Readlink":  true,
+		"Open":      true,
+		"OpenFile":  true,
+		"Create":    true,
+		"WriteFile": true,
+		"ReadFile":  true,
+	}
+	var violations []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		if stateOnlyFuncs[fn.Name.Name] {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			ident, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if ident.Name == "os" && forbiddenWorkspaceCalls[sel.Sel.Name] {
+				pos := fset.Position(call.Pos())
+				violations = append(violations, fmt.Sprintf("%s (%s): os.%s", pos.String(), fn.Name.Name, sel.Sel.Name))
+			}
+			if ident.Name == "root" && sel.Sel.Name == "Open" {
+				pos := fset.Position(call.Pos())
+				violations = append(violations, fmt.Sprintf("%s (%s): root.Open (must use safefs.OpenRegularNoBlock)", pos.String(), fn.Name.Name))
+			}
+			return true
+		})
+	}
+	if len(violations) > 0 {
+		t.Fatalf("found forbidden host-path os.* calls on workspace paths in syncer.go:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+func TestHydrateRootContainedOperationsAndSymlinkParentRejection(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+
+	// Outside directory simulating UID 1002's 0700 control directory.
+	outsideDir := t.TempDir()
+	outsideSecret := filepath.Join(outsideDir, "control-secret.txt")
+	if err := os.WriteFile(outsideSecret, []byte("do-not-delete"), 0o600); err != nil {
+		t.Fatalf("write outside secret: %v", err)
+	}
+
+	ws := t.TempDir()
+	// Create a conflicting directory at "conflict" containing a symlink pointing to outsideDir.
+	conflictDir := filepath.Join(ws, "conflict")
+	if err := os.MkdirAll(conflictDir, 0o755); err != nil {
+		t.Fatalf("mkdir conflict: %v", err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(conflictDir, "link-to-outside")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	// Pre-populate a matching file with wrong mode to exercise matchLocalFile fchmod path.
+	matchedBytes := []byte("#!/bin/sh\necho hi\n")
+	if err := os.MkdirAll(filepath.Join(ws, "bin"), 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "bin/tool.sh"), matchedBytes, 0o644); err != nil {
+		t.Fatalf("write tool.sh: %v", err)
+	}
+
+	mock.seedRef(DefaultRef, "c-root-safe", map[string][]byte{
+		"conflict":    []byte("now-a-regular-file"),
+		"bin/tool.sh": matchedBytes,
+	}, map[string]uint32{
+		"conflict":    0o644,
+		"bin/tool.sh": 0o755,
+	})
+
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	res, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: ws})
+	if err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	if res.SkippedFiles != 1 || res.DownloadedFiles != 1 {
+		t.Fatalf("unexpected hydrate stats: %+v", res)
+	}
+	// Outside secret MUST be completely untouched.
+	gotSecret, err := os.ReadFile(outsideSecret)
+	if err != nil || string(gotSecret) != "do-not-delete" {
+		t.Fatalf("outside secret was mutated/deleted! got=%q err=%v", gotSecret, err)
+	}
+	// Matched file mode must have been updated to 0755 without re-downloading.
+	toolInfo, err := os.Lstat(filepath.Join(ws, "bin/tool.sh"))
+	if err != nil || toolInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("bin/tool.sh mode = %04o (err=%v), want 0755", toolInfo.Mode().Perm(), err)
+	}
+	// Conflicting directory was replaced by regular file.
+	gotConflict, err := os.ReadFile(filepath.Join(ws, "conflict"))
+	if err != nil || string(gotConflict) != "now-a-regular-file" {
+		t.Fatalf("conflict = %q (err=%v), want now-a-regular-file", gotConflict, err)
+	}
+
+	// Verify verifyNoSymlinkParents rejects a symlinked parent directory pointing outside root.
+	ws2 := t.TempDir()
+	if err := os.Symlink(outsideDir, filepath.Join(ws2, "escape-parent")); err != nil {
+		t.Fatalf("symlink parent: %v", err)
+	}
+	root2, err := os.OpenRoot(ws2)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	defer root2.Close()
+	if err := verifyNoSymlinkParents(root2, "escape-parent/control-secret.txt"); err == nil {
+		t.Fatalf("expected verifyNoSymlinkParents to reject symlink parent")
+	}
+	// Also verify root.Rename refuses to rename across an external symlink parent.
+	if err := os.WriteFile(filepath.Join(ws2, "tmp.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write tmp.txt: %v", err)
+	}
+	if err := root2.Rename("tmp.txt", "escape-parent/pwned.txt"); err == nil {
+		t.Fatalf("expected root.Rename to refuse escaping through symlink parent")
+	}
+	if _, statErr := os.Lstat(filepath.Join(outsideDir, "pwned.txt")); !os.IsNotExist(statErr) {
+		t.Fatalf("pwned.txt was created in outsideDir!")
 	}
 }

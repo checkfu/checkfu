@@ -55,6 +55,10 @@ type Config struct {
 	DevInsecure    bool
 	Version        string
 
+	// Optional decompression safety limits for dependency cache restore (zero uses defaults).
+	MaxUnpackBytes   int64
+	MaxUnpackEntries int
+
 	// Optional HTTP clients for testing or custom transports.
 	SyncHTTPClient     *http.Client
 	DepCacheHTTPClient *http.Client
@@ -191,8 +195,10 @@ func New(cfg Config) (*Server, error) {
 			DefaultConcurrency: concurrency,
 		}),
 		depcache: depcache.NewWithConfig(depcache.Config{
-			HTTPClient:     cfg.DepCacheHTTPClient,
-			StorageBaseURL: storageBaseURL,
+			HTTPClient:       cfg.DepCacheHTTPClient,
+			StorageBaseURL:   storageBaseURL,
+			MaxUnpackBytes:   cfg.MaxUnpackBytes,
+			MaxUnpackEntries: cfg.MaxUnpackEntries,
 		}),
 		dirLocks: make(map[string]*sync.Mutex),
 	}
@@ -486,6 +492,8 @@ func (s *Server) writeDepCacheError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "symlink_escape", err.Error())
 	case errors.Is(err, depcache.ErrUnsupportedEntry):
 		writeError(w, http.StatusBadRequest, "unsupported_entry", err.Error())
+	case errors.Is(err, depcache.ErrArchiveLimitExceeded):
+		writeError(w, http.StatusRequestEntityTooLarge, "archive_limit_exceeded", err.Error())
 	case errors.Is(err, depcache.ErrInvalidRequest):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, depcache.ErrUpstream):
