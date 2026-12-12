@@ -151,6 +151,10 @@ const makeSessionListingRow = (input: {
 	session_end_user: input.session_end_user ?? null,
 })
 
+// A turn the spend limit stops keeps what it left in its outputs, like one that replies.
+const savesOutputs = (stopReason: StopReason): boolean =>
+	stopReason.type === "budget_reached" || stopReason.type === "budget_unavailable"
+
 const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "end_turn" ||
 	stopReason.type === "retries_exhausted" ||
@@ -1082,6 +1086,27 @@ export const makeSessionRunner = Effect.gen(function* () {
 			),
 		)
 
+	const saveTurnOutputs = (sessionId: SessionId, turn: number) =>
+		Effect.gen(function* () {
+			const saver = Option.getOrUndefined(outputsSaverOpt)
+			if (saver === undefined) {
+				return
+			}
+			const saveFiber = yield* forkBackground(
+				saver.save({ session_id: sessionId, turn }).pipe(
+					Effect.ignore,
+					Effect.ensuring(
+						Effect.sync(() => {
+							activeOutputSaves.delete(sessionId)
+						}),
+					),
+				),
+				scope,
+			)
+			activeOutputSaves.set(sessionId, saveFiber)
+			yield* Fiber.await(saveFiber).pipe(Effect.ignore)
+		})
+
 	const settleTurnSuccess = (
 		sessionId: SessionId,
 		workspaceId: string,
@@ -1206,22 +1231,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settled === null) {
 				return
 			}
-			const saver = Option.getOrUndefined(outputsSaverOpt)
-			if (saver !== undefined) {
-				const saveFiber = yield* forkBackground(
-					saver.save({ session_id: sessionId, turn }).pipe(
-						Effect.ignore,
-						Effect.ensuring(
-							Effect.sync(() => {
-								activeOutputSaves.delete(sessionId)
-							}),
-						),
-					),
-					scope,
-				)
-				activeOutputSaves.set(sessionId, saveFiber)
-				yield* Fiber.await(saveFiber).pipe(Effect.ignore)
-			}
+			yield* saveTurnOutputs(sessionId, turn)
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
 
@@ -1315,6 +1325,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			)
 			if (settled === null) {
 				return
+			}
+			if (savesOutputs(settled.stopReason)) {
+				yield* saveTurnOutputs(sessionId, turn)
 			}
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
@@ -1458,6 +1471,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			if (abandoned) {
 				yield* retryHarnessInterrupt(sessionId, turn, settled.runtime)
+			}
+			if (!terminal && savesOutputs(settled.stopReason)) {
+				yield* saveTurnOutputs(sessionId, turn)
 			}
 			if (!terminal) {
 				yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
