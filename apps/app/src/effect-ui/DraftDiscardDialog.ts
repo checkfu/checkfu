@@ -56,15 +56,7 @@ const styles = stylex.create({
 	},
 })
 
-const DraftResource = Schema.Literals([
-	"agent",
-	"automation",
-	"environment",
-	"memory",
-	"session",
-	"skill",
-	"workflow",
-])
+const DraftResource = Schema.Literals(["agent", "environment", "memory", "session", "skill"])
 
 export function draftDiscardDialog<M>(
 	h: Html.H<M>,

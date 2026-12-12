@@ -372,61 +372,16 @@ it.skipIf(!required && !chrome)(
 					for (const { prompt, text } of await replies(1, "connected")) {
 						expect(text).toContain(`echo:${prompt}`)
 					}
-					const scheduledAt = Math.ceil((Date.now() + 45_000) / 60_000) * 60_000
-					const scheduledTime = new Date(scheduledAt).toISOString()
 					const rotations = fixture.provider.counts().refreshes
-					const automation = await clients.applyAutomation({
-						name: "Connected tools automation",
-						agent: agent.id,
-						environment_id: environment.id,
-						initial_events: [
-							{
-								type: "user.message",
-								content: [{ type: "text", text: "scheduled-after-expiry" }],
-							},
-						],
-						schedule: {
-							type: "cron",
-							expression: `${new Date(scheduledAt).getUTCMinutes()} * * * *`,
-							timezone: "UTC",
-						},
-						...bindings,
-					})
-					progress("wait for scheduled automation after token expiry")
-					type ScheduledRun = {
-						readonly session_id: string | null
-						readonly trigger: { readonly type: string; readonly scheduled_at?: string }
-					}
-					const scheduledRuns = async () =>
-						(
-							await api.apiJson<{ readonly data: ReadonlyArray<ScheduledRun> }>(
-								`/v1/automations/${automation.id}/runs`,
-							)
-						).body.data
-					await expect
-						.poll(async () => (await scheduledRuns()).length, {
-							timeout: Math.max(30_000, scheduledAt - Date.now() + 30_000),
-						})
-						.toBe(1)
-					const run = (await scheduledRuns())[0]
-					assert.ok(run)
-					expect(run.trigger).toEqual({ type: "schedule", scheduled_at: scheduledTime })
-					assert.ok(run.session_id)
-					const automationSessionId = run.session_id
-					await api.waitForSession(
-						automationSessionId,
-						(state) => state.status === "idle" && state.turn === 1,
-						30_000,
-						signal,
+					const firstExpiry = fixture.provider.accessExpiresAt()
+					assert.ok(firstExpiry)
+					progress("wait for the initial access token to expire")
+					await until(
+						() => Date.now() >= firstExpiry,
+						"the provider’s initial token expiry",
+						35_000,
 					)
-					await expect
-						.poll(async () => JSON.stringify(await api.listAllEvents(automationSessionId)), {
-							timeout: 10_000,
-						})
-						.toContain("echo:scheduled-after-expiry")
-					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
-					await automation.archive()
-					const expectedTools = ["echo", "leak", ...Array.from({ length: 10 }, () => "echo")]
+					const expectedTools = ["echo", "leak", ...Array.from({ length: 9 }, () => "echo")]
 					const networkBefore = await withChrome(
 						chrome,
 						async ({ send, evaluate }) => {

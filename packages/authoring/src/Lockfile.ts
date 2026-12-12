@@ -1,4 +1,3 @@
-import { PositiveInt, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { duplicateJsonMember } from "./JsonMembers.ts"
 import { resourceKinds } from "./Project.ts"
@@ -14,19 +13,13 @@ const validateResourceKey = (path: string) =>
 		.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\"))
 		? true
 		: `Expected a canonical project-relative resource path, got ${JSON.stringify(path)}.`
-const resourceKey = Schema.String.check(
-	Schema.makeFilter(validateResourceKey, {
-		expected: "a canonical project-relative resource path",
-	}),
-)
 const resourceId = Schema.String.check(
-	Schema.isPattern(/^(?:agent|env|auto|memstore|vlt)_[A-Za-z0-9_-]+$/u),
+	Schema.isPattern(/^(?:agent|env|memstore|vlt)_[A-Za-z0-9_-]+$/u),
 )
 
 const ownerPrefix = {
 	agent: "agent_",
 	environment: "env_",
-	automation: "auto_",
 	memory_store: "memstore_",
 	vault: "vlt_",
 } as const
@@ -74,38 +67,10 @@ const pendingIdentity = {
 	key: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u)),
 	hash: fingerprint,
 }
-const PinnedAgentDependency = Schema.Struct({ id: ResourceId, version: PositiveInt })
-const validDependencyPaths = Schema.makeFilter(
-	(entries: Readonly<Record<string, string | typeof PinnedAgentDependency.Type>>) =>
-		Object.keys(entries).every((path) => validateResourceKey(path) === true),
-)
-const PendingCreate = Schema.Union([
-	Schema.Struct({
-		kind: Schema.Literals(["agent", "environment", "memory_store", "vault"]),
-		...pendingIdentity,
-	}),
-	Schema.Struct({
-		kind: Schema.Literal("automation"),
-		...pendingIdentity,
-		dependencies: Schema.Struct({
-			agent: Schema.optionalKey(
-				Schema.Struct({
-					...PinnedAgentDependency.fields,
-					path: Schema.optionalKey(resourceKey),
-				}),
-			),
-			environment_id: Schema.optionalKey(
-				Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),
-			),
-			attachments: Schema.optionalKey(
-				Schema.Record(Schema.String, ResourceId).check(validDependencyPaths),
-			),
-			node_agents: Schema.optionalKey(
-				Schema.Record(Schema.String, PinnedAgentDependency).check(validDependencyPaths),
-			),
-		}),
-	}),
-])
+const PendingCreate = Schema.Struct({
+	kind: Schema.Literals(["agent", "environment", "memory_store", "vault"]),
+	...pendingIdentity,
+})
 export type PendingCreate = typeof PendingCreate.Type
 
 const pendingCreates = Schema.Record(Schema.String, PendingCreate).check(

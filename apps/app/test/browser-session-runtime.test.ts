@@ -153,19 +153,6 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await contains(runtimeTask)
 								await summaryModel(originalRuntime.model)
-								const sourceSession = await owner.sessions.retrieve(session.id)
-								const pinnedAgent = sourceSession.agent
-								const review = "The source session uses"
-								await click("Schedule this session", "a")
-								await contains(`Runs use agent v${pinnedAgent.version}.`)
-								assert.equal(
-									await evaluate<boolean>(
-										`document.querySelector("main")?.innerText.includes(${JSON.stringify(review)})`,
-									),
-									false,
-								)
-								await send("Page.navigate", { url: destination })
-								await contains(runtimeTask)
 								await click("Session details")
 								await currentRuntime(originalRuntime)
 								await select(incompatibleRuntime)
@@ -175,28 +162,6 @@ it.skipIf(!required && !chrome)(
 								await currentRuntime(alternateRuntime)
 								await summaryModel(alternateRuntime.model)
 								await persisted(alternateRuntime, 1)
-								await click("Schedule this session", "a")
-								await contains(`${review} Pi with ${alternateRuntime.model}.`)
-								await contains(
-									`Scheduled runs use agent v${pinnedAgent.version} with Pi and ${originalRuntime.model}.`,
-								)
-								await click("Create automation")
-								const scheduled = await until(
-									async () => (await owner.automations.list()).data[0],
-									"the automation saved from the selected Session",
-								)
-								assert.deepEqual(scheduled.agent, {
-									id: pinnedAgent.id,
-									version: pinnedAgent.version,
-								})
-								await persisted(alternateRuntime, 1)
-								await until(
-									() =>
-										evaluate<boolean>(
-											`location.pathname === ${JSON.stringify("/automations/" + scheduled.id)}`,
-										),
-									"the saved Automation in the dashboard",
-								)
 								await send("Page.navigate", { url: destination })
 								await contains(runtimeTask)
 								await click("Session details")

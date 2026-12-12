@@ -202,9 +202,9 @@ const receive = createReceiver(key, async (event, signal) => {
 				console.log("Latest idle stop", event.data.id, latest.turn, latest.stop_reason.type)
 			}
 		}
-	} else if (event.data.type === "automation_run.failed") {
-		const run = await client.automationRuns.retrieve(event.data.id, options)
-		console.log("Automation run failed", run.id)
+	} else if (event.data.type === "session.schedule_fired") {
+		const session = await client.sessions.retrieve(event.data.id, options)
+		console.log("Schedule fired for session", session.id)
 	}
 })
 createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>

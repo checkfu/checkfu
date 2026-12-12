@@ -449,7 +449,7 @@ describe("Webhooks HTTP API", () => {
 						headers: AUTH_HEADERS,
 						body: {
 							url: "https://hooks.example.com/only-failures",
-							event_types: ["automation_run.failed"],
+							event_types: ["session.schedule_fired"],
 						},
 					})
 					const filtered = (yield* Effect.promise(() => filteredRes.json())) as WebhookJson

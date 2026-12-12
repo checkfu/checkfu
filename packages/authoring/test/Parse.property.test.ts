@@ -1,10 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import {
-	parseAgentDefinition,
-	parseAutomationGraph,
-	parseProjectDocument,
-} from "../src/Document.ts"
+import { parseAgentDefinition, parseProjectDocument } from "../src/Document.ts"
 import { ProjectLockfile } from "../src/Lockfile.ts"
 import { parseYamlMapping } from "../src/Yaml.ts"
 
@@ -16,7 +12,6 @@ const parsers: ReadonlyArray<readonly [string, (text: string) => void]> = [
 	["parseProjectDocument markdown", (text) => parseProjectDocument(text, "markdown")],
 	["parseProjectDocument auto", (text) => parseProjectDocument(text, "auto")],
 	["parseAgentDefinition", parseAgentDefinition],
-	["parseAutomationGraph", parseAutomationGraph],
 	["ProjectLockfile", decodeLockfile],
 ]
 

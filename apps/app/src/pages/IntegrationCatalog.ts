@@ -12,16 +12,11 @@ import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute, IntegrationCatalogFilters } from "../effect-ui/routes.ts"
-import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-names.ts"
 
 const CatalogMcpSetup = Component.lazy("CatalogMcpSetup", () =>
 	import("./CatalogMcpSetup.ts").then(({ CatalogMcpSetup }) => CatalogMcpSetup),
-)
-
-const CatalogChannelSetup = Component.lazy("CatalogChannelSetup", () =>
-	import("./CatalogChannelSetup.ts").then(({ CatalogChannelSetup }) => CatalogChannelSetup),
 )
 
 const CatalogApiKey = Component.lazy("CatalogApiKey", () =>
@@ -78,18 +73,7 @@ const filterNames = {
 	channel: "Channels",
 } satisfies Record<CatalogKind | "all", string>
 
-type CatalogSurface = CatalogCapability["surface"] | "schedule"
-type CatalogRow = Omit<CatalogEntry, "capabilities"> & {
-	readonly capabilities: ReadonlyArray<
-		| CatalogCapability
-		| { readonly kind: "trigger"; readonly surface: "schedule"; readonly supported: true }
-	>
-}
-const schedule: CatalogRow = {
-	id: "schedule",
-	name: "Schedule",
-	capabilities: [{ kind: "trigger", surface: "schedule", supported: true }],
-}
+type CatalogSurface = CatalogCapability["surface"]
 
 const surfaceNames = {
 	inference: "Model provider",
@@ -98,7 +82,6 @@ const surfaceNames = {
 	cli: "CLI connector",
 	webhook: "Webhook trigger",
 	poll: "Polling trigger",
-	schedule: "Scheduled trigger",
 	channel: "Conversation channel",
 } satisfies Record<CatalogSurface, string>
 
@@ -110,35 +93,11 @@ const Message = UiSchema.TaggedEnum({
 })
 
 function setupAction(
-	{ id, name, apiTools, namedApiActions, configuredApiActions, standaloneApiCheck }: CatalogRow,
-	capability: CatalogRow["capabilities"][number],
+	{ id, name, apiTools, namedApiActions, configuredApiActions, standaloneApiCheck }: CatalogEntry,
+	capability: CatalogCapability,
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
 	const { surface } = capability
-	if (
-		surface === "channel" &&
-		(capability.formMessageSetup === true ||
-			(capability.supported && capability.resourceSubscriptionSetup === true))
-	) {
-		return {
-			href: hrefWith("/integrations", {
-				view: "catalog",
-				category: filters.category,
-				q: filters.q,
-				setup: filters.setup,
-				channel: id,
-			}),
-			label: "Set up channel",
-			accessibleName: `Set up ${name} channel`,
-		}
-	}
-	if (surface === "poll" && capability.supported) {
-		return {
-			href: hrefWith("/automations/new", { poll_source: id }),
-			label: "Set up polling",
-			accessibleName: `Set up ${name} polling`,
-		}
-	}
 	if (
 		surface === "api" &&
 		(apiTools === true || namedApiActions === true || configuredApiActions !== undefined)
@@ -189,32 +148,10 @@ function setupAction(
 			accessibleName: `Set up ${name} MCP`,
 		}
 	}
-	if (
-		(surface === "webhook" &&
-			id !== "discord" &&
-			(isSource(id) ||
-				capability.managedSetup === true ||
-				capability.manualSetup === true ||
-				capability.manualSetupWithProvisioning === true ||
-				capability.manualSetupWithHostTimestamp === true)) ||
-		(surface === "channel" && id === "discord")
-	) {
-		return {
-			href: hrefWith("/integrations", { source: id }),
-			label: "Add endpoint",
-			accessibleName: `Add ${name} endpoint`,
-		}
-	}
-	return surface === "schedule"
-		? {
-				href: hrefWith("/automations/new", { source: "schedule" }),
-				label: "Create scheduled automation",
-				accessibleName: "Create scheduled automation",
-			}
-		: undefined
+	return undefined
 }
 
-const searchText = ({ id, name, domain, categories }: CatalogRow) =>
+const searchText = ({ id, name, domain, categories }: CatalogEntry) =>
 	[name, id, domain, ...(categories ?? [])].join(" ").toLowerCase()
 
 const patchFilters = (
@@ -232,8 +169,6 @@ export const IntegrationCatalog = Html.component({
 		...IntegrationCatalogFilters.fields,
 		source: Schema.optionalKey(Schema.String),
 		credential: Schema.optionalKey(Schema.String),
-		channel: Schema.optionalKey(Schema.String),
-		channel_id: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -278,28 +213,6 @@ export const IntegrationCatalog = Html.component({
 					}),
 				)
 			}
-			if (h.props.channel !== undefined) {
-				const { channel, channel_id } = h.props
-				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
-				return h.div.attrs(sx(styles.root)).children(
-					CatalogChannelSetup(h, {
-						key: JSON.stringify([channel, channel_id]),
-						props: {
-							source: channel,
-							back,
-							...(channel_id === undefined ? {} : { binding: channel_id }),
-						},
-						fallback: (result) =>
-							h.p
-								.attr("role", result._tag === "Failure" ? "alert" : "status")
-								.children(
-									result._tag === "Failure"
-										? "Could not load channel setup."
-										: "Loading channel setup…",
-								),
-					}),
-				)
-			}
 			if (mcp !== undefined) {
 				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
 				return h.div.attrs(sx(styles.root)).children(
@@ -317,8 +230,7 @@ export const IntegrationCatalog = Html.component({
 			}
 			const kind = isFilter(category) ? category : "all"
 			const availableOnly = setup === "true"
-			const entries = kind === "all" ? catalog : catalogByKind[kind]
-			const candidates = kind === "all" || kind === "trigger" ? [...entries, schedule] : entries
+			const candidates = kind === "all" ? catalog : catalogByKind[kind]
 			const term = query.trim().toLowerCase()
 			const matches = candidates
 				.filter((entry) => searchText(entry).includes(term))
@@ -382,11 +294,6 @@ export const IntegrationCatalog = Html.component({
 				PageHeader(h, {
 					title: "Integration catalog",
 					description: "Browse providers, connectors, triggers, and channels.",
-					breadcrumb: [
-						routeLink(h, "/integrations", Message.Navigate({ href: "/integrations" })).children(
-							"Incoming endpoints",
-						),
-					],
 				}),
 				h.div.attrs(sx(styles.search)).children(
 					Field(h, { id: "integration-search", label: "Search integrations" }, (attrs) => [
@@ -410,16 +317,6 @@ export const IntegrationCatalog = Html.component({
 							.attrs({ "aria-pressed": availableOnly ? "true" : "false" })
 							.on("click", Message.ToggleAvailable())
 							.children("Setup available"),
-						kind === "channel"
-							? actionLink(
-									h,
-									"/integrations?view=catalog&category=channel&channel=custom",
-									Message.Navigate({
-										href: "/integrations?view=catalog&category=channel&channel=custom",
-									}),
-									"outline",
-								).children("Set up a custom channel")
-							: null,
 					),
 				h.p
 					.attrs({ role: "status", ...sx(ui.hint) })

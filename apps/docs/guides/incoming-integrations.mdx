@@ -1,321 +1,122 @@
 ---
-title: Start an automation from an incoming integration
-description: Start a Checkfu automation from a supported integration or any Standard Webhooks sender.
+title: Route messages through thin channels
+sidebarTitle: Incoming channels
+description: Connect HTTP webhooks, email relays, Slack, and Telegram to Checkfu agents using thin first-class channels.
 ---
 
-Open **Integrations**, choose a source, and select an existing automation by name. To start from scratch, choose **Create an on-demand automation**, set an agent, environment, and starting message, then select **Create and continue**. Checkfu returns you to endpoint setup with the new automation selected.
+A **Channel** (`/v1/channels`) binds an external messaging or webhook transport (`http`, `email`, `slack`, or `telegram`) directly to an [Agent](/concepts/agents). When a provider sends a request to `POST /v1/channels/{channel_id}/ingress`, Checkfu:
 
-You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
+1. Verifies the transport's signature against the raw request body using the channel's write-only `signing_secret`.
+2. Checks `allowed_senders` (if configured) and channel `status` (`active` vs `paused`).
+3. Deduplicates retries for 24 hours by delivery ID (or SHA-256 of the raw body).
+4. Wraps the incoming content inside `<untrusted_channel_input>` prompt-injection boundaries with optional `prompt_prefix`.
+5. Resolves `session_key_template` and routes the message into a keyed [Session](/concepts/sessions) according to `mode` (`continue`, `alongside`, or `fresh`).
 
-For catalog sources that let the receiver choose a freshness window, Checkfu accepts timestamps within five minutes of receipt. If setup asks for an account ID, paste the identifier exactly as the sender provides it. Keep long numeric IDs as text.
+## Create a channel
 
-## Find the exact run from a delivery receipt
+Create a channel with the HTTP API, CLI, or TypeScript SDK. The response includes `ingress_path` (`/v1/channels/{channel_id}/ingress`) and `has_signing_secret: true`; Checkfu never returns `signing_secret` after creation.
 
-When a sender records a response with `run_id` and `session_id`, use those IDs to find the exact run even if several endpoints start the same automation. Open `/sessions/{session_id}` on your Dashboard or retrieve the run with an authenticated request.
+<CodeGroup>
 
-```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/automation_runs/$RUN_ID" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+import { AgentId } from "@checkfu/sdk/Schemas"
+
+const client = new Checkfu()
+
+const channel = await client.channels.create({
+	channel_type: "http",
+	name: "Support inbox",
+	agent_id: AgentId.make(process.env.AGENT_ID!),
+	session_key_template: "support:{thread_id}",
+	mode: "continue",
+	signing_secret: process.env.CHANNEL_SIGNING_SECRET!,
+	allowed_senders: ["support-bridge@example.com"],
+	prompt_prefix: "Triage this inbound support request and summarize next steps.",
+})
+console.log(channel.id, channel.ingress_path)
 ```
 
-Redelivery returns the same run and Session IDs. The Dashboard's Runs list groups runs by automation. The **On request** label includes manual starts and incoming deliveries. For Discord, check the reply to the original interaction.
-
-## Recover an uncertain creation
-
-If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear, Notion, and the providers that generate their own signing secrets use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
-
-If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
-
-After a successful create, copy the URL and any signing secret, then select **Done** before creating another endpoint.
-
-## GitHub
-
-1. Choose **GitHub**, enter the numeric repository ID, and select an issue or pull request event. The repository ID is returned by the GitHub repository API, for example `gh api repos/OWNER/REPO --jq .id`.
-2. In the repository's webhook settings, use the endpoint URL as the payload URL. Choose `application/json`, paste the signing secret exactly as displayed, and subscribe to issues or pull requests.
-3. Open or close an issue or pull request matching the selected event. Check the automation's **Runs** list. [Create a GitHub webhook](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks)
-
-For tools, add the **GitHub** connector to the agent. In its Vault, use **Add a credential → GitHub** and a repository-scoped personal access token with the permissions required by the tools you use.
-
-For a verified issue or pull request, the session starts with the event type, repository, and issue or pull request number alongside your automation's starting message.
-
-## Linear
-
-1. Choose **Linear**, enter the organization ID, and select **Issue.create** or **Issue.update**. The organization ID is available as `organization.id` through the Linear GraphQL API.
-2. Create an Issue webhook in Linear with the endpoint URL. Copy its signing secret, then open **Set signing secret** on the Checkfu endpoint and save it.
-3. Create or update an issue in that organization. If you rotate the key in Linear, update the same binding with **Replace signing secret**. [Linear webhook setup](https://linear.app/developers/webhooks)
-
-For tools, choose **Linear** under **Vaults → Connect an MCP server** and sign in. Add Linear to the agent's MCP servers and attach the same Vault to its session or automation.
-
-For a verified issue delivery, the session starts with the Linear issue ID and event type alongside your automation's starting message. For example, ask the agent to look up the triggering issue and summarize it. The agent reads the issue through its configured Linear MCP connection.
-
-## Clerk, Paddle, Polar, Resend, and Stripe
-
-1. In Checkfu, select the provider and the event that should start the automation.
-2. In your provider’s webhook settings, enter the Checkfu endpoint URL and subscribe to that event. Use raw JSON delivery where the provider offers a choice.
-3. Copy the endpoint signing secret from the provider. In Checkfu, open **Set signing secret** for the saved endpoint. After a provider rotates its secret, use **Replace signing secret** on the same endpoint.
-4. Send a test event and open the automation’s **Run history**. Workflow expressions can read the event type through `trigger.event` and the verified payload through `trigger.body`.
-
-Use a distinct provider-generated secret for each endpoint. A successful retry of the same signed event returns the original run.
-
-[Clerk](https://clerk.com/docs/guides/development/webhooks/overview) · [Paddle](https://developer.paddle.com/webhooks/about/signature-verification/) · [Polar](https://polar.sh/docs/integrate/webhooks/endpoints) · [Resend](https://resend.com/docs/webhooks/verify-webhooks-requests) · [Stripe](https://docs.stripe.com/events/set-up-events)
-
-## Notion
-
-1. Choose **Notion**, enter the workspace ID, and select **page.created** or **page.content_updated**.
-2. In Notion's connection settings, create a webhook subscription with the endpoint URL and the selected event. Grant the connection access to the page you use for testing.
-3. Select **Check Notion setup** in Checkfu. Copy the verification token into Notion and verify the subscription there. Then select **Confirm verified in Notion** in Checkfu. Complete these steps within 30 minutes of creating the endpoint.
-4. Create a page or edit its content, depending on the event you selected. Notion can aggregate content updates before sending them. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
-
-For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign in. Add Notion to the agent's MCP servers and attach the same Vault to its session or automation. The webhook subscription has its own verification token.
-
-For a verified page event, the session starts with the event type and page ID alongside your automation's starting message. The agent can use the configured Notion connection to read the page if it has access.
-
-## Signed webhook
-
-With your Checkfu API key, create a binding for the automation.
-
-```sh
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"type":"webhook","automation_id":"YOUR_AUTOMATION_ID"}'
-```
-
-Append the returned `path` to your Checkfu API URL. Save `signing_secret` in the sender's secret store when you create the binding. Sign the exact body bytes with `webhook-id`, `webhook-timestamp`, and `webhook-signature` per the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md).
-
-For a binding with `type: "webhook"`, `POST /v1/incoming/{binding_id}` returns HTTP 200 with this JSON receipt after Checkfu accepts the delivery.
-
-```json
+```sh CLI
+checkfu channels create \
+  --channel-type http \
+  --name "Support inbox" \
+  --agent-id "$AGENT_ID" \
+  --session-key-template 'support:{thread_id}' \
+  --mode continue <<'JSON'
 {
-	"run_id": "arun_...",
-	"session_id": "sess_..."
+  "signing_secret": "replace_with_a_strong_shared_secret",
+  "allowed_senders": ["support-bridge@example.com"]
 }
+JSON
 ```
 
-Both fields are nonempty, opaque strings. Use the same binding and `webhook-id` for retries of a delivery. Sign each attempt with a fresh timestamp over the original body bytes. Checkfu returns the original run ID and reserved Session ID. The Session exists only if the run starts. Use `{{trigger.body}}` and references such as `{{trigger.body.issue.title}}` to include fields from the verified delivery. [Workflow conditions and decisions](/concepts/automations#conditions-and-decisions)
-
-In the Dashboard, use **Test a captured request** with the captured signature headers, Base64 body and signing secret to check the delivery locally. The test does not fire the automation.
-
-### Private HMAC webhook
-
-Choose **Custom HMAC header** in the incoming endpoint’s **Verification** field. Enter the sender’s header name, algorithm, and encoding. Set the JSON path of the signed delivery ID so retries reach the same run. To filter deliveries by event, enter both the event field’s JSON path and the event name to accept.
-
-Choose **Test a captured request** to verify a sample before saving. Paste its headers as a JSON object with string values, the exact body as Base64, and the sender’s signing secret. The browser checks the signature against the current time without creating an endpoint or firing an automation.
-
-Create the endpoint, then use **Set signing secret** to save the sender’s existing key. HTTP clients can pass the form options as `verification: { "kind": "hmac_header", "options": { ... } }` when creating the binding. Set or rotate the key with `PUT /v1/inbound_bindings/{binding_id}/signing_secret`.
-
-### Private shared-token webhook
-
-Choose **Shared token** when your sender authenticates requests with a token in an HTTP header. Enter the header name and the JSON path to the sender’s stable delivery ID. To filter by event, enter both the JSON event path and the event to accept. After creating the endpoint, use **Set shared token** to save the sender’s token. Keep the token unique to that endpoint. It authenticates the request, while the delivery ID and event name are claims from the sender.
-
-**Test a captured request** checks a header and token in your browser without creating an endpoint or firing an automation. API clients can use `verification.kind: "shared_token"` with `token_header` and `id_path` in `verification.options`, then save or rotate the token at the same `/signing_secret` endpoint.
-
-## Discord
-
-Create a Discord application and register a guild slash command named `checkfu`. Bind the automation with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
-
-```sh
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+```sh curl
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/channels" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "type":"discord",
-    "automation_id":"YOUR_AUTOMATION_ID",
-    "application_id":"YOUR_DISCORD_APPLICATION_ID",
-    "guild_id":"YOUR_DISCORD_SERVER_ID",
-    "channel_id":"YOUR_DISCORD_CHANNEL_ID",
-    "public_key":"YOUR_DISCORD_APPLICATION_PUBLIC_KEY"
+    "channel_type": "http",
+    "name": "Support inbox",
+    "agent_id": "'"$AGENT_ID"'",
+    "session_key_template": "support:{thread_id}",
+    "signing_secret": "replace_with_a_strong_shared_secret"
   }'
 ```
 
-Set the Discord application's **Interactions Endpoint URL** to your Checkfu API URL plus the returned `path`. In the configured channel, run `/checkfu` to start the automation.
+</CodeGroup>
 
-A Discord binding uses the same delivery route and returns a Discord interaction response. The ping response is HTTP 200 with `{"type":1}`. A valid slash command in the configured channel returns HTTP 200 with the private deferred acknowledgement `{"type":5,"data":{"flags":64}}`. Checkfu uses that acknowledgement before starting the run and on retries of the same interaction. A refused interaction can return a private message with `type: 4`. These responses use Discord's interaction fields. Check the automation's Runs list for the run and Session IDs.
+## Supported transports and signatures
 
-Checkfu edits the deferred response when a workflow requests approval and again when the workflow or its first terminal agent turn finishes. Answer workflow requests in **Workflow approvals** in Checkfu. Continue any action requested by an agent in its session. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+Configure your sender to `POST` to `$CHECKFU_BASE_URL/v1/channels/{channel_id}/ingress`. When `signing_secret` is configured on the channel, Checkfu verifies each delivery before routing it and returns `400` (`"Invalid channel signature."`) on mismatch:
 
-## Bind a catalog direct message to an agent
+| `channel_type` | Signature verification                                                                                           | Extracted fields                                                                                                                 |
+| :------------- | :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| `http`         | `x-checkfu-signature` (`sha256=<hex>` or `<hex>` HMAC-SHA256 over the raw body)                                  | `sender` / `from`, `thread_id` / `conversation_id` / `session_key`, `subject`, `text` / `message` / `body`, `delivery_id` / `id` |
+| `email`        | `x-checkfu-signature` (`sha256=<hex>` or `<hex>` HMAC-SHA256 over the raw body)                                  | `from` / `sender`, `thread_id` / `in_reply_to` / `message_id`, `subject`, `text` / `body`, `message_id`                          |
+| `slack`        | `x-slack-signature` and `x-slack-request-timestamp` (`v0=HMAC_SHA256("v0:<ts>:<body>")`, 5-minute replay window) | `event.user` / `user_id`, `event.thread_ts` / `event.channel` / `channel_id`, `event.text` / `text`, `event_id`                  |
+| `telegram`     | `x-telegram-bot-api-secret-token` exact constant-time match against `signing_secret`                             | `message.from.username` / `id`, `message.chat.id`, `message.text` / `caption`, `update_id`                                       |
 
-Use a channel whose catalog definition supports signed direct-message bindings. The catalog defines how the channel authenticates a delivery, identifies the conversation, and sends replies. The following example uses Slack.
+HTTP and email senders can also pass `x-channel-delivery-id` or `x-delivery-id` headers for deduplication.
 
-Add your Slack app’s bot token to a Checkfu Vault as a Slack credential. The app needs the `im:history` bot scope to receive `message.im` events and `chat:write` to reply. Use a direct conversation with the installed bot in its own workspace.
+## Ingress response
 
-Send an authenticated `POST /v1/inbound_channels` with the following JSON fields. The CLI accepts the same body on standard input with `checkfu inbound-channels create`.
-
-| Field                                             | Value                                                      |
-| :------------------------------------------------ | :--------------------------------------------------------- |
-| `type`                                            | `slack`                                                    |
-| `agent_id`, `environment_id`                      | The Checkfu agent and environment for the conversation     |
-| `application_id`, `team_id`, `space`              | The Slack app ID, workspace ID, and direct conversation ID |
-| `credential.vault_id`, `credential.credential_id` | The Vault and Slack bot credential IDs                     |
-| `signing_secret`                                  | The signing secret in the Slack app settings               |
-
-Append the returned `path` to your Checkfu API URL. Use that URL in the app’s **Event Subscriptions** settings and subscribe to the `message.im` bot event. A signed message in the bound conversation starts a Session. Replies go to the original thread, and a retry of the same delivery joins the existing delivery record.
-
-Give the bot the `files:read` scope to include images shared in the bound conversation. Checkfu can attach Slack-hosted PNG, JPEG, GIF and WebP files up to 256 KiB each. The message text can still reach the Session if an image is unavailable.
-
-Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <id>` or `checkfu inbound-channels revoke --channel-id <id>`. Revoking the binding or replacing its bot credential stops new messages and replies through that binding.
-
-### Bind a private conversation
-
-If the catalog defines a private conversation check, provide the bot's `identity_id` and the private conversation ID as `space`. Omit the application and team fields. Checkfu checks both IDs with the selected Vault credential before creating the endpoint. Set the returned callback URL and the supplied secret using the channel's webhook setup instructions.
-
-If the catalog calls for URL verification, supply a separate `verification_token` when creating the binding. Use 16–512 printable ASCII characters without spaces. Enter the same token in the provider’s callback setup. Checkfu answers the provider’s GET challenge on the returned path and verifies subsequent POST deliveries with `signing_secret`. Both credentials are write-only. When using the CLI, pass them through standard input.
-
-For Messenger, use the Page ID as `identity_id` and the recipient's Page-scoped user ID as `space`. The Vault credential must be the Page access token. The app needs the required Messenger permissions, including Advanced Access for the profile check, and the recipient must have opted in. Add `messages` under the Page webhook subscription. [Messenger webhooks](https://developers.facebook.com/documentation/business-messaging/messenger-platform/webhooks) · [Profile access](https://developers.facebook.com/documentation/business-messaging/messenger-platform/identity/user-profile)
-
-Messages in the configured conversation use one Session. Checkfu accepts unthreaded direct messages and sends replies to that conversation. For a signed callback, each message must match the checked account and conversation. A delivery can contain several messages. Checkfu deduplicates matching messages for one day.
-
-### Bind a conversation identified by signed messages
-
-For WhatsApp, use the business phone number ID as `identity_id` and the sender’s business-scoped user ID as `space`. Use a Vault credential that covers the business number’s Graph API URL and its `/messages` child. Include the Meta app secret as `signing_secret` and a separate `verification_token`. Enter that token and the returned callback URL in the WhatsApp app setup, then subscribe to `messages`.
-
-Checkfu verifies the business number with the Vault credential when you create the binding. A signed individual text message must match both the configured business number and recipient before it enters the Session. The reply uses the same signed conversation and the scoped Vault credential. WhatsApp accepts free-form replies in the customer-service window after an opted-in recipient messages the business. [Webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) · [Business-scoped IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) · [Customer-service window](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows)
-
-### Bind a checked SMS conversation
-
-For a catalog channel that uses a credentialed message lookup, set `identity_id`
-to the provider account, `recipient` to the receiving number, and `space` to the
-one sender's number. Use international E.164 format for both numbers. Omit the
-application and team fields.
-
-Use `POST /v1/inbound_channels` or send the same JSON on standard input to
-`checkfu inbound-channels create`. The Vault credential must be scoped to the
-account's phone-number and message APIs. Checkfu verifies that the account owns
-the receiving number and that it supports SMS. The signing secret is the
-provider's callback verification key.
-
-Configure the provider to send form POSTs to the exact returned `receiver_url`.
-The callback locates a message. Checkfu reads the message through the Vault
-before sending its content to the agent. A retry of the same message can reuse
-the existing delivery. Checkfu replies from the checked receiving number to the
-selected sender.
-
-### Connect a managed resource channel
-
-In the integration catalog, open **Set up channel** for a channel with managed subscriptions. Select the agent, environment, and Vault credential. Enter the tenant and resource coordinates shown in the form. The credential needs access to the signed-in identity, subscriptions, and messages in the selected resource.
-
-Checkfu creates and verifies the subscription. Once the channel shows **Channel registered**, Checkfu reads each message from the authorized resource before forwarding it to the agent. If the channel shows **Registration could not be confirmed**, check the provider's active subscriptions before creating another channel. **Revoke channel** blocks new deliveries and schedules removal of the managed subscription.
-
-### Bind a shared comment thread
-
-Choose a catalog channel with a shared conversation check. Save a credential in a Checkfu Vault that can read the conversation and create comments there. Its destination scope must cover the catalog’s check and reply endpoints.
-
-Send the following JSON to `checkfu inbound-channels create` on standard input or to an authenticated `POST /v1/inbound_channels`. Keep the signing secret in the request body.
+`POST /v1/channels/{channel_id}/ingress` returns HTTP `200` with:
 
 ```json
 {
-	"type": "github",
-	"agent_id": "YOUR_AGENT_ID",
-	"environment_id": "YOUR_ENVIRONMENT_ID",
-	"identity_id": "YOUR_REPOSITORY_NODE_ID",
-	"space": "YOUR_ISSUE_NODE_ID",
-	"credential": { "vault_id": "YOUR_VAULT_ID", "credential_id": "YOUR_CREDENTIAL_ID" },
-	"signing_secret": "YOUR_WEBHOOK_SIGNING_SECRET"
+	"status": "accepted",
+	"channel_id": "chn_...",
+	"session_id": "sess_...",
+	"session_key": "support:thread-42",
+	"message_event_id": "sevt_..."
 }
 ```
 
-For GitHub, use the repository’s global node ID as `identity_id` and the issue or pull request’s global node ID as `space`. Use a Vault credential scoped to `https://api.github.com/graphql` that can read the thread and add comments. Subscribe to issue comments on the repository webhook. [Global node IDs](https://docs.github.com/en/graphql/guides/using-global-node-ids) · [Issue comment events](https://docs.github.com/en/webhooks/webhook-events-and-payloads#issue_comment)
+- `accepted`: Message routed to `session_id` (and a `channel.message_received` [Webhook](/concepts/webhooks) event is emitted).
+- `duplicate`: Delivery ID was already processed within the 24-hour deduplication window.
+- `ignored`: The channel is `paused` or the sender is not in `allowed_senders`.
 
-For Linear, set `type` to `linear`, use the workspace organization ID as `identity_id`, and use the issue UUID as `space`. Use a personal API key scoped to `https://api.linear.app/graphql` with access to read the issue and create comments. Enable issue comment events on the workspace webhook. [API keys and permissions](https://linear.app/docs/api-and-webhooks) · [Webhook payloads and setup](https://linear.app/developers/webhooks)
+## Session routing and templates
 
-Set the vendor’s callback URL to your Checkfu API URL plus the returned `path`, and use the same signing secret in the vendor’s webhook settings. Checkfu checks the account and thread using the Vault credential. A retry of a signed comment joins the existing delivery, and comments from the checked reply author are ignored. Revoke the binding with `checkfu inbound-channels revoke --channel-id <id>`.
+`session_key_template` supports `{channel_id}`, `{thread_id}`, and `{sender}` placeholders and defaults to `channel:{channel_id}:{thread_id}`:
 
-### Bind a custom signed conversation
+- `continue` (default): Reuses the open Session mapped to the resolved `session_key`, or opens a new Session on the first message.
+- `alongside`: Opens a fresh Session per delivery while keeping the resolved `session_key` in Session metadata.
+- `fresh`: Always starts a new Session for each delivery.
 
-In the dashboard, open **Integration catalog**, select **Channels**, and choose **Set up a custom channel**. Enter the allowed account and conversation IDs, map the incoming JSON fields, and choose a Vault credential scoped to the HTTPS reply endpoint. After saving, copy the callback URL to the sender. The same setup page lets you revoke the channel.
+## Manage channels
 
-Create an inbound channel with `type: "custom"`. Set `identity_id` to the account your sender includes in the signed payload, and set `space` to the one private conversation the agent should receive. Use a Vault credential scoped to the HTTPS reply endpoint. The incoming signing secret is separate from the reply credential.
+List, inspect, pause/resume, rotate secrets, or delete channels with the CLI, SDK, or HTTP API:
 
-For a sender that implements Standard Webhooks, this is the body for `POST /v1/inbound_channels` or standard input for `checkfu inbound-channels create`. Replace the example IDs, endpoint, and signing secret with your own values.
-
-```json
-{
-	"type": "custom",
-	"agent_id": "YOUR_AGENT_ID",
-	"environment_id": "YOUR_ENVIRONMENT_ID",
-	"identity_id": "your-sender-account",
-	"space": "your-private-room",
-	"credential": { "vault_id": "YOUR_VAULT_ID", "credential_id": "YOUR_CREDENTIAL_ID" },
-	"signing_secret": "YOUR_STANDARD_WEBHOOKS_SIGNING_SECRET",
-	"options": {
-		"verifier": "standard_webhooks",
-		"kind": "direct",
-		"event_path": "event",
-		"message_event": "message",
-		"message_id": "id",
-		"account": "account",
-		"space": "room",
-		"sender": "author",
-		"text": "text",
-		"reply_url": "https://chat.example.com/v1/replies",
-		"reply_space": "room",
-		"reply_text": "message"
-	}
-}
+```sh
+checkfu channels list
+checkfu channels retrieve --channel-id "$CHANNEL_ID"
+checkfu channels update --channel-id "$CHANNEL_ID" --status paused
+checkfu channels delete --channel-id "$CHANNEL_ID"
 ```
 
-Use the returned `path` as the callback URL. The example expects a signed JSON message with `event`, `id`, `account`, `room`, `author`, and `text` fields. Replies carry the original `room` and the agent’s response in `message`. Have the reply endpoint return an HTTP 200 JSON object. For a sender with a custom HMAC header, use `verifier: "hmac_header"` and configure `signature_header`, `algorithm`, `encoding`, and any signature prefix.
-
-## Register a vendor webhook through a Vault
-
-After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
-
-The API accepts `POST /v1/inbound_bindings/{binding_id}/subscription` with `credential.vault_id`, `credential.credential_id`, the one vendor event in `events`, and any required `inputs`. For a GitHub issues endpoint, set `events` to `["issues"]` and supply the repository owner and name as `inputs.owner` and `inputs.repo`. The CLI accepts the same body on standard input with `checkfu inbound-bindings register-subscription --binding-id <id>`.
-
-If the receipt reports `subscription: "uncertain"`, check the vendor’s webhook settings before trying again.
-
-### Set up a managed change feed
-
-Select the feed from the Integration Catalog, then choose **Set up with Vault** on its endpoint receipt. Enter the resource that the credential can access. Checkfu saves the signing secret returned by the vendor and uses the same Vault credential for later reads, renewal, and cleanup.
-
-A valid notification returns an empty HTTP 204 response. Checkfu acknowledges it before retrieving the saved feed’s changes. The Automation receives the individual changes as deliveries, and the saved cursor preserves progress if a Worker restarts.
-
-Checkfu schedules renewal before a known expiration. If renewal cannot be confirmed or the credential changes, the endpoint receipt can report an uncertain subscription. Check the vendor’s settings before creating a replacement.
-
-## List incoming endpoints
-
-Call `GET /v1/inbound_bindings` with your API key. To continue, send the response's `next_page` as the `page` query parameter until `next_page` is null. The CLI accepts `checkfu inbound-bindings list --page <token>`. The TypeScript SDK can traverse the pages with `client.inboundBindings.list()` in a `for await` loop.
-
-Read one endpoint with `GET /v1/inbound_bindings/{binding_id}`. Each endpoint carries `metadata`, `created_at`, and `updated_at`, and never its signing secret. Pass `metadata` at create, or patch it with `POST /v1/inbound_bindings/{binding_id}`; a `null` value removes a key. Confirming a Notion endpoint and setting a signing secret return the updated endpoint.
-
-## Revoke a binding
-
-Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path and returns `{"id": "<binding_id>", "type": "inbound_binding_deleted"}`. For a Vault-managed webhook, the response also reports whether the vendor subscription was removed or whether cleanup is uncertain. Check the vendor’s settings if cleanup is uncertain. Runs already started remain in Checkfu.
-
-## Bind a signed channel bridge
-
-Use a bridge when an adapter receives messages from a system that does not
-deliver signed webhooks directly. Each bridge binding connects one Checkfu agent
-to one direct conversation.
-
-Send an authenticated `POST /v1/inbound_channels` with `type: "custom"`, the
-`agent_id`, `environment_id`, adapter account as `identity_id`, and conversation
-ID as `space`. Supply `options` from `channelBridgeOptions(replyUrl)` and the IDs
-of a Vault credential scoped to that exact public HTTPS reply URL. Provide
-two different Standard Webhooks keys. The adapter signs messages using
-`signing_secret`, and Checkfu signs responses using `reply_signing_secret`.
-Store both keys securely and keep them separate across bindings.
-
-```ts
-import { readChannelBridgeReply, signChannelBridgeMessage } from "@checkfu/sdk/ChannelBridge"
-
-const delivery = await signChannelBridgeMessage(
-	{ id, account, space, sender, text },
-	{ secret: incomingKey },
-)
-await fetch(checkfuOrigin + binding.path, { method: "POST", ...delivery })
-
-// In the adapter's HTTPS reply handler, check the Vault bearer credential first.
-const reply = await readChannelBridgeReply(request, { secret: replyKey, space })
-```
-
-Send the same `id` and message fields on retries. The helper signs each request
-with the current timestamp. At the reply endpoint, reject requests that fail
-credential or signature verification. Use the returned reply `id` to
-deduplicate before posting it into the conversation, then respond with a JSON
-object containing the posted message `id`. Revoking the Checkfu binding or
-its Vault credential stops further delivery.
+MCP exposes read and delete operations (`channels_listChannels`, `channels_getChannel`, `channels_deleteChannel`); channel creation and updates stay on the HTTP API, CLI, and Dashboard so `signing_secret` never enters MCP tool schemas.
 
 ## Integration catalog coverage
 

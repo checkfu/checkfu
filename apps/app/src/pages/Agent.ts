@@ -17,11 +17,6 @@ import { sourceStyles } from "../agent-definition-styles.ts"
 import { toolStyles } from "../agent-tool-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
-import {
-	ArchiveFailure,
-	archiveFailureOf,
-	archiveFailureNotice,
-} from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
 	artifactPath,
@@ -112,7 +107,7 @@ const Message = UiSchema.TaggedEnum({
 	CancelArchive: {},
 	ConfirmArchive: {},
 	Archived: {},
-	FailedArchive: { error: ArchiveFailure, stale: Schema.Boolean },
+	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
 })
 const Events = UiSchema.TaggedEnum({
 	ChangedEdit: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
@@ -187,7 +182,7 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 				return Message.Archived()
 			} catch (error) {
 				return Message.FailedArchive({
-					error: archiveFailureOf(error),
+					error: errorMessage(error),
 					stale: error instanceof ApiError && error.status === 409,
 				})
 			}
@@ -237,7 +232,7 @@ const model = Schema.Struct({
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
 	exportState: Schema.Literals(["idle", "exporting", "ready"]),
-	archiveError: Schema.NullOr(ArchiveFailure),
+	archiveError: Schema.NullOr(Schema.String),
 	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
 })
@@ -498,9 +493,7 @@ const AgentDetail = Html.component({
 			Archived: ($) => $.evolve({ archiving: false, archiveReview: null }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
-					...(error.automationId === null
-						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
-						: []),
+					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
@@ -632,9 +625,7 @@ const AgentDetail = Html.component({
 							},
 							fallback: (result) => deferred(result, h, "Loading draft review…"),
 						}),
-				archiveError === null
-					? null
-					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),
+				archiveError === null ? null : Callout(h, "error", [archiveError]),
 				archiveReview === null
 					? null
 					: ConfirmAction(h, {

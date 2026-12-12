@@ -278,7 +278,6 @@ export const SessionOutput = Html.component({
 					: h.ul.attrs(sx(styles.files)).children(
 							files.map((file) => {
 								const sessionHref = hrefWith("/sessions/new", { file: file.id, from: h.props.from })
-								const automationHref = hrefWith("/automations/new", { file: file.id })
 								const open = showing === file.id && model.fileGroup === group
 								return h.li
 									.key(file.id)
@@ -316,14 +315,6 @@ export const SessionOutput = Html.component({
 												)
 													.attr("aria-label", `Use in new session: ${file.filename}`)
 													.children("Use in new session"),
-												actionLink(
-													h,
-													automationHref,
-													Message.Navigate({ href: automationHref }),
-													"outline",
-												)
-													.attr("aria-label", `Use in new automation: ${file.filename}`)
-													.children("Use in new automation"),
 												Button(h, { variant: "outline", size: "sm" })
 													.attr("aria-label", `Download ${file.filename}`)
 													.disabled(model.downloading)

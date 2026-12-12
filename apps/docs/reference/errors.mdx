@@ -17,7 +17,7 @@ description: "The error envelope, status codes, error codes, and SDK error class
 
 Checkfu management endpoints use this shape. Branch on the HTTP status, `error.type`, and `error.code`. Batch event sends can add `accepted`, `failed_index`, and `unconfirmed_index`. See [Session events](/reference/events#send-events).
 
-For provider deliveries at `POST /v1/incoming/{binding_id}`, the endpoint returns `{ "error": "Invalid or expired signature." }` with `401` when signature verification fails. Use the HTTP status to handle delivery errors.
+For channel deliveries at `POST /v1/channels/{channel_id}/ingress`, a failed signature check returns `400` (`invalid_request_error`, `"Invalid channel signature."`) using the standard error envelope.
 
 ## Status codes
 

@@ -130,7 +130,6 @@ export const buildWebhookEventEnvelopeJson = (
 			type: event.event_type,
 			id: event.resource_id,
 			...(event.vault_id === undefined ? {} : { vault_id: event.vault_id }),
-			...(event.automation_id === undefined ? {} : { automation_id: event.automation_id }),
 		},
 	})
 

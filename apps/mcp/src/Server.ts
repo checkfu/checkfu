@@ -41,7 +41,7 @@ export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
 	"Discover Checkfu API endpoints with search, execute strictly read-only GET/HEAD calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
-	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
+	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, attach schedules to sessions via /v1/sessions/{session_id}/schedules, and configure thin inbound channels via /v1/channels.",
 ].join(" ")
 
 const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>

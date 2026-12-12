@@ -9,8 +9,8 @@ export const WebhookResourceType = Schema.Literals([
 	"agent",
 	"environment",
 	"session",
-	"automation",
-	"automation_run",
+	"session_schedule",
+	"channel",
 	"artifact",
 	"vault",
 	"vault_credential",
@@ -19,7 +19,6 @@ export const WebhookResourceType = Schema.Literals([
 	"workspace",
 	"api_key",
 	"budget",
-	"erasure_job",
 	"webhook",
 ])
 export type WebhookResourceType = typeof WebhookResourceType.Type
@@ -35,7 +34,6 @@ export interface WebhookEventPublication {
 	readonly occurred_at: number
 	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
-	readonly automation_id?: string
 	readonly data?: Readonly<Record<string, Schema.Json>>
 }
 
@@ -47,7 +45,6 @@ export interface CustomWebhookEventPublication {
 	readonly occurred_at: number
 	readonly workspace_id?: WorkspaceId
 	readonly vault_id?: string
-	readonly automation_id?: string
 	readonly data?: Readonly<Record<string, Schema.Json>>
 }
 

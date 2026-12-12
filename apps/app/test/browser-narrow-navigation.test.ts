@@ -13,7 +13,6 @@ const sections = [
 	["/sessions", "Sessions", "Sessions"],
 	["/agents", "Agents", "Agents"],
 	["/environments", "Environments", "Environments"],
-	["/automations", "Automations", "Automations"],
 	["/files", "Files", "Files"],
 	["/artifacts", "Artifacts", "Artifacts"],
 	["/memory-stores", "Memory", "Memory"],
@@ -203,18 +202,6 @@ it.skipIf(!required && !chrome)(
 							data: [vault, activeVault],
 						} = await owner.vaults.list()
 						assert.ok(vault && activeVault)
-						const automation = await owner.automations.create(
-							{
-								name: "Retired reading review",
-								agent: active.id,
-								environment_id: environment.id,
-								initial_events: [
-									{ type: "user.message", content: [{ type: "text", text: "Review one book." }] },
-								],
-							},
-							{ idempotencyKey: "catalog-retired-reading-review" },
-						)
-						await owner.automations.archive(automation.id)
 						await owner.agents.archive(agent.id, { version: agent.version })
 						await owner.environments.archive(environment.id)
 						await owner.memoryStores.archive(store.id)
@@ -222,7 +209,6 @@ it.skipIf(!required && !chrome)(
 						const catalog = [
 							["/agents", agent, active.name],
 							["/environments", environment, "No environments yet."],
-							["/automations", automation, "No automations yet."],
 							["/memory-stores", store, "No memory stores yet."],
 							["/vaults", { id: vault.id, name: vault.display_name }, activeVault.display_name],
 						] as const
@@ -296,7 +282,7 @@ it.skipIf(!required && !chrome)(
 										)
 									await toggle()
 									await archivedRow()
-									if (path === "/agents" || path === "/automations" || path === "/vaults") {
+									if (path === "/agents" || path === "/vaults") {
 										const href = await evaluate<string>(
 											`document.querySelector(${JSON.stringify(target)}).href`,
 										)
@@ -820,17 +806,15 @@ it.skipIf(!required && !chrome)(
 								}
 							})()`)
 							expect(desktop).toEqual({ column: true, active: "Webhooks", menuVisible: false })
-							const draft = await browser.openTab(origin + "/automations/new")
+							const draft = await browser.openTab(origin + "/sessions/new")
 							await until(
 								() =>
 									draft.evaluate<boolean>(
-										`document.querySelector("main h1")?.textContent.trim() === "New automation"`,
+										`document.querySelector("main h1")?.textContent.trim() === "New session"`,
 									),
-								"the Automation draft in a second tab",
+								"the Session draft in a second tab",
 							)
-							expect(await draft.evaluate<string>("document.title")).toBe(
-								"New automation · Checkfu",
-							)
+							expect(await draft.evaluate<string>("document.title")).toBe("New session · Checkfu")
 							expect(await evaluate<string>("document.title")).toBe("Webhooks · Checkfu")
 							await draft.send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
@@ -841,16 +825,16 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									draft.evaluate<boolean>(`document.documentElement.scrollHeight > 620 &&
-									!!document.getElementById("automation-message")`),
-								"the Automation form extends below the phone viewport",
+									!!document.getElementById("session-task")`),
+								"the Session form extends below the phone viewport",
 							)
-							await draft.evaluate<void>('document.getElementById("automation-message").focus()')
+							await draft.evaluate<void>('document.getElementById("session-task").focus()')
 							await draft.send("Input.insertText", { text: "Summarize this week’s reading notes." })
 							await draft.evaluate<void>("window.scrollTo(0, 220)")
 							const scrolled = await until(async () => {
 								const y = await draft.evaluate<number>("scrollY")
 								return y >= 200 && y
-							}, "the reader is partway through the Automation form")
+							}, "the reader is partway through the Session form")
 							const menu = await draft.evaluate<{ x: number; y: number; clickable: boolean }>(
 								`(() => {
 									const button = document.querySelector(${JSON.stringify(menuButton)})
@@ -890,7 +874,7 @@ it.skipIf(!required && !chrome)(
 							)
 							expect(await draft.evaluate<number>("scrollY")).toBe(scrolled)
 							expect(
-								await draft.evaluate<string>('document.getElementById("automation-message").value'),
+								await draft.evaluate<string>('document.getElementById("session-task").value'),
 							).toBe("Summarize this week’s reading notes.")
 						}),
 					),

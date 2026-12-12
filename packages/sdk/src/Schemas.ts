@@ -1,8 +1,4 @@
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { InboundBindingType } from "./InboundSources.ts"
-import * as Struct from "effect/Struct"
-import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
@@ -10,12 +6,6 @@ import {
 	PositiveInt,
 	ResourceId,
 } from "./SchemaPrimitives.ts"
-import {
-	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
-	AutomationNodeId,
-	AutomationScriptToolName,
-} from "./AutomationRuns.ts"
-import { AutomationCredential, InboundBindingId } from "./AutomationTriggers.ts"
 export {
 	MAX_IDENTIFIER_LENGTH,
 	MAX_ERROR_TYPE_LENGTH,
@@ -26,32 +16,9 @@ export {
 	ErrorType,
 	ErrorMessage,
 } from "./SchemaPrimitives.ts"
-export {
-	MAX_AUTOMATION_NODE_ID_LENGTH,
-	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
-	AutomationNodeId,
-	AutomationRunStep,
-	AutomationCriterionArtifact,
-	AutomationStoredOutput,
-	AutomationScriptCall,
-	AutomationActionAttempt,
-	AutomationRunFirstTurnStatus,
-	AutomationRunOutcome,
-	AutomationRunStatus,
-	defaultAutomationReplayNode,
-	DEFAULT_AUTOMATION_GRAPH,
-} from "./AutomationRuns.ts"
-export { InboundBindingId, AutomationIncomingTrigger } from "./AutomationTriggers.ts"
-export { GitHubWebhookEvents, LinearWebhookEvents, NotionWebhookEvents } from "./InboundSources.ts"
-export {
-	AutomationCatalogPolling,
-	AutomationPolling,
-	MAX_AUTOMATION_POLL_SECONDS,
-	MIN_AUTOMATION_POLL_SECONDS,
-} from "./AutomationPolling.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
-export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
+export { AGENT_HARNESSES } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import {
 	MACHINE_ENV_NAME,
@@ -71,9 +38,9 @@ export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
 export const MAX_ENVIRONMENT_NAME_LENGTH = 256
 export const MAX_ENVIRONMENT_DESCRIPTION_LENGTH = 1024
 
-export const MAX_AUTOMATION_ID_LENGTH = 128
-export const MAX_AUTOMATION_NAME_LENGTH = 256
-export const MAX_AUTOMATION_DESCRIPTION_LENGTH = 2048
+export const MAX_SCHEDULE_NAME_LENGTH = 256
+export const MAX_SCHEDULE_PROMPT_LENGTH = 16_384
+export const MAX_CHANNEL_NAME_LENGTH = 256
 export const MAX_CRON_EXPRESSION_LENGTH = 256
 export const MAX_TIMEZONE_LENGTH = 64
 
@@ -159,13 +126,6 @@ export const SessionId = Schema.String.check(
 	SinglePathSegmentCheck,
 ).pipe(Schema.brand("SessionId"))
 export type SessionId = typeof SessionId.Type
-
-export const AutomationId = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_AUTOMATION_ID_LENGTH),
-	SinglePathSegmentCheck,
-).pipe(Schema.brand("AutomationId"))
-export type AutomationId = typeof AutomationId.Type
 
 export const VaultId = Schema.String.check(Schema.isMinLength(1), SinglePathSegmentCheck).pipe(
 	Schema.brand("VaultId"),
@@ -1502,14 +1462,6 @@ export const SessionAgentOverrides = Schema.Struct({
 })
 export type SessionAgentOverrides = typeof SessionAgentOverrides.Type
 
-export const WorkflowSessionLink = Schema.Struct({
-	run_id: ResourceId,
-	automation_id: AutomationId,
-	branch_id: Schema.optionalKey(ResourceId),
-	node: Schema.String,
-})
-export type WorkflowSessionLink = typeof WorkflowSessionLink.Type
-
 export const SessionModelSpendLimit = MicroUsd.annotate({
 	description:
 		"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
@@ -1534,7 +1486,6 @@ export const SessionSnapshot = Schema.Struct({
 		}),
 	),
 	environment_id: Schema.String,
-	automation_run: Schema.optionalKey(WorkflowSessionLink),
 	title: Schema.NullOr(Schema.String),
 	resources: SessionMounts,
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
@@ -1555,15 +1506,6 @@ export const SessionSnapshot = Schema.Struct({
 })
 export type SessionSnapshot = typeof SessionSnapshot.Type
 
-export const AutomationName = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxCodePoints(MAX_AUTOMATION_NAME_LENGTH),
-)
-
-export const AutomationDescription = Schema.String.check(
-	Schema.isMaxCodePoints(MAX_AUTOMATION_DESCRIPTION_LENGTH),
-)
-
 export const CronExpression = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_CRON_EXPRESSION_LENGTH),
@@ -1573,404 +1515,114 @@ export const Timezone = Schema.String.check(
 	Schema.isMaxLength(MAX_TIMEZONE_LENGTH),
 )
 
-export const AutomationCronSchedule = Schema.Struct({
+export const ScheduleId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("ScheduleId"))
+export type ScheduleId = typeof ScheduleId.Type
+
+export const ScheduleName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxCodePoints(MAX_SCHEDULE_NAME_LENGTH),
+)
+
+export const CronSchedule = Schema.Struct({
 	type: Schema.Literal("cron"),
 	expression: CronExpression,
-	timezone: Timezone,
+	timezone: Schema.optionalKey(Timezone),
 })
-export const AutomationOnceSchedule = Schema.Struct({
+
+export const OnceSchedule = Schema.Struct({
 	type: Schema.Literal("once"),
 	at: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(35)).annotate({
 		format: "date-time",
 	}),
 })
-export const AutomationSchedule = Schema.Union([AutomationCronSchedule, AutomationOnceSchedule])
-export type AutomationSchedule = typeof AutomationSchedule.Type
 
-export const AutomationTrigger = Schema.Literals(["schedule", "manual", "platform", "poll"])
-export type AutomationTrigger = typeof AutomationTrigger.Type
-export {
-	AUTOMATION_PLATFORM_EVENTS,
-	AutomationPlatformTrigger,
-	AutomationPlatformTriggers,
-	AutomationTriggerDedupe,
-} from "./AutomationTriggers.ts"
+export const ScheduleSpec = Schema.Union([CronSchedule, OnceSchedule])
+export type ScheduleSpec = typeof ScheduleSpec.Type
 
-export const AutomationRunError = Schema.Struct({
-	type: Schema.String,
-	message: Schema.String,
+export const ScheduleMode = Schema.Literals(["continue", "alongside", "fresh"])
+export type ScheduleMode = typeof ScheduleMode.Type
+
+export const ScheduleStatus = Schema.Literals(["active", "paused", "completed"])
+export type ScheduleStatus = typeof ScheduleStatus.Type
+
+export const QuietHours = Schema.Struct({
+	start_hour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+	end_hour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
+	timezone: Timezone,
 })
-export type AutomationRunError = typeof AutomationRunError.Type
+export type QuietHours = typeof QuietHours.Type
 
-export const MAX_AUTOMATION_NODES = 32
-export const MAX_AUTOMATION_TEMPLATE_LENGTH = 4096
-export const MAX_AUTOMATION_QUESTION_LENGTH = 4096
-export const MAX_AUTOMATION_CRITERION_LENGTH = 1024
-export const MAX_AUTOMATION_CHOICES = 32
-export const MAX_AUTOMATION_SCORE_LEVELS = 10
-export const MAX_AUTOMATION_IF_CASES = 16
-export const MAX_AUTOMATION_CONDITIONS = 8
-export const MAX_AUTOMATION_MODEL_LENGTH = 128
-export const MAX_AUTOMATION_DECISION_INPUT_BYTES = 65_536
-export const MAX_AUTOMATION_RESULT_LENGTH = 65_536
-export const MAX_AUTOMATION_WAIT_SECONDS = 30 * 24 * 60 * 60
-export const MAX_AUTOMATION_INLINE_OUTPUT_BYTES = 2048
-export const MAX_AUTOMATION_STORED_OUTPUT_BYTES = 256 * 1024
-export const MAX_AUTOMATION_RUN_STORED_BYTES = 8 * 1024 * 1024
-export const MAX_AUTOMATION_SCRIPT_INPUT_BYTES = 1024 * 1024
-export const MAX_AUTOMATION_HTTP_OUTPUT_BYTES = 2048
-export const MAX_AUTOMATION_CODE_LENGTH = 16_384
-export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
-export const MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS = 300
-export const MAX_AUTOMATION_SCRIPT_TOOLS = 16
-export const MAX_AUTOMATION_CONNECTIONS = 16
-export const MAX_AUTOMATION_SCRIPT_CALLS = 16
-export const DEFAULT_AUTOMATION_SCRIPT_CALLS = 8
-export const MAX_AUTOMATION_EACH_SCRIPT_CALLS = 400
-export const MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES = 256 * 1024
-export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
-export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
-export const MAX_AUTOMATION_EACH_ITEMS = 50
-export const MAX_AUTOMATION_TRANSFORM_FIELDS = 16
-export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
-export const MAX_AUTOMATION_PARALLEL_BRANCHES = 8
-export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 1024 * 1024
-export const LEGACY_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
-export const MAX_AUTOMATION_RUN_STEPS = 100
-export const MAX_AUTOMATION_LOOP_ATTEMPTS = 10
-export const MAX_AUTOMATION_CHILD_DEPTH = 3
-export const MAX_AUTOMATION_FIRINGS_PER_MINUTE = 60
-export const MAX_AUTOMATION_INFLIGHT_RUNS = 50
-export const MAX_AUTOMATION_CRITERIA = 16
-export const MAX_WORKFLOW_AGENT_OUTPUT_LENGTH = 2048
-export const MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS = 86_400
-
-export const AutomationTarget = Schema.NullOr(AutomationNodeId)
-export type AutomationTarget = typeof AutomationTarget.Type
-
-export const AutomationTemplate = Schema.String.check(
-	Schema.isMaxLength(MAX_AUTOMATION_TEMPLATE_LENGTH),
-)
-
-const AutomationQuestionText = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_AUTOMATION_QUESTION_LENGTH),
-)
-const AutomationCriterion = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_AUTOMATION_CRITERION_LENGTH),
-)
-const AutomationSureAt = Schema.Finite.check(
-	Schema.isGreaterThanOrEqualTo(0.5),
-	Schema.isLessThanOrEqualTo(1),
-)
-const AutomationChoiceSureAt = Schema.Finite.check(
-	Schema.isGreaterThan(0),
-	Schema.isLessThanOrEqualTo(1),
-)
-
-export const AutomationQuestion = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("yes_no"),
-		ask: AutomationQuestionText,
-		yes: Schema.optionalKey(AutomationCriterion),
-		no: Schema.optionalKey(AutomationCriterion),
-		sure_at: Schema.optionalKey(AutomationSureAt),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("choose"),
-		ask: AutomationQuestionText,
-		options: Schema.Record(AutomationNodeId, AutomationCriterion),
-		sure_at: Schema.optionalKey(AutomationChoiceSureAt),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("score"),
-		ask: AutomationQuestionText,
-		levels: Schema.Array(AutomationCriterion).check(
-			Schema.isMinLength(2),
-			Schema.isMaxLength(MAX_AUTOMATION_SCORE_LEVELS),
-		),
-		pass_at: PositiveInt,
-		sure_at: Schema.optionalKey(AutomationSureAt),
-	}),
-]).annotate({ identifier: "AutomationQuestion" })
-export type AutomationQuestion = typeof AutomationQuestion.Type
-
-export const AutomationComparison = Schema.Struct({
-	value: AutomationTemplate,
-	op: Schema.Literals(["equals", "not_equals", "contains", "exists", "gt", "gte", "lt", "lte"]),
-	to: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
-})
-export type AutomationComparison = typeof AutomationComparison.Type
-
-const AutomationComparisons = Schema.Array(AutomationComparison).check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_AUTOMATION_CONDITIONS),
-)
-
-export const AutomationCondition = Schema.Union([
-	Schema.Struct({ all: AutomationComparisons }),
-	Schema.Struct({ any: AutomationComparisons }),
-]).annotate({ identifier: "AutomationCondition" })
-export type AutomationCondition = typeof AutomationCondition.Type
-
-export const AutomationHttpMethod = Schema.Literals([
-	"GET",
-	"HEAD",
-	"POST",
-	"PUT",
-	"PATCH",
-	"DELETE",
-])
-
-export const AutomationGuard = Schema.Struct({
-	ask: AutomationQuestionText,
-	sure_at: Schema.optionalKey(AutomationChoiceSureAt),
-	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
-})
-export type AutomationGuard = typeof AutomationGuard.Type
-
-export const AutomationCriteriaArtifactSource = Schema.Struct({
-	type: Schema.Literal("artifact"),
-	artifact_id: ResourceId,
-	path: AutomationTemplate,
-	revision_prompt: MessageText,
-}).annotate({
-	description:
-		"Judge the current version of this Artifact path and send the configured prompt when revision is needed.",
-})
-
-export const AutomationCriteria = Schema.Struct({
-	checks: Schema.Array(
-		Schema.Struct({ name: AutomationNodeId, ask: AutomationQuestionText }),
-	).check(
+export const SessionScheduleSnapshot = Schema.Struct({
+	id: ScheduleId,
+	type: Schema.Literal("session_schedule"),
+	session_id: SessionId,
+	name: ScheduleName,
+	schedule: ScheduleSpec,
+	prompt: Schema.String.check(
 		Schema.isMinLength(1),
-		Schema.isMaxLength(MAX_AUTOMATION_CRITERIA),
-		Schema.makeFilter(
-			(checks) =>
-				new Set(checks.map(({ name }) => name)).size === checks.length ||
-				"Criteria names must be unique.",
-		),
+		Schema.isMaxCodePoints(MAX_SCHEDULE_PROMPT_LENGTH),
 	),
-	max_attempts: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
+	mode: ScheduleMode,
+	watch_command: Schema.NullOr(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(4096)),
 	),
-	on_unsure: Schema.optionalKey(Schema.Literals(["accept", "revise"])),
-	sure_at: Schema.optionalKey(AutomationSureAt),
-	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
-	source: Schema.optionalKey(AutomationCriteriaArtifactSource),
-}).annotate({ identifier: "AutomationCriteria" })
-export type AutomationCriteria = typeof AutomationCriteria.Type
-
-const AutomationActionExits = Schema.Struct({
-	out: AutomationTarget,
-	error: AutomationTarget,
-	refused: Schema.optionalKey(AutomationTarget),
-})
-
-export const AutomationActionRetry = Schema.Struct({
-	max_attempts: PositiveInt.check(Schema.isBetween({ minimum: 2, maximum: 3 })),
-	backoff_seconds: PositiveInt.check(Schema.isLessThanOrEqualTo(30)),
-}).annotate({ identifier: "AutomationActionRetry" })
-export type AutomationActionRetry = typeof AutomationActionRetry.Type
-
-export const AutomationHttpNode = Schema.Struct({
-	type: Schema.Literal("http"),
-	method: AutomationHttpMethod,
-	url: AutomationTemplate,
-	headers: Schema.optionalKey(
-		Schema.Record(
-			Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9!#$%&'*+.^_\u0060|~-]{1,64}$/u)),
-			AutomationTemplate,
-		),
+	background_model: Schema.NullOr(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
 	),
-	body: Schema.optionalKey(AutomationTemplate),
-	credential: AutomationCredential,
-	retry: Schema.optionalKey(AutomationActionRetry),
-	guard: Schema.optionalKey(AutomationGuard),
-	then: AutomationActionExits,
-}).annotate({ identifier: "AutomationHttpNode" })
-export type AutomationHttpNode = typeof AutomationHttpNode.Type
-
-const McpWorkflowTarget = Schema.Struct({
-	type: Schema.Literal("mcp"),
-	url: OpenApiBaseUrl,
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-})
-const OpenApiWorkflowTarget = Schema.Struct({
-	type: Schema.Literal("openapi"),
-	url: OpenApiBaseUrl,
-	operation: OpenApiOperation,
-})
-
-export const ResolvedAutomationToolTarget = Schema.Union([
-	McpWorkflowTarget,
-	OpenApiWorkflowTarget,
-]).annotate({ identifier: "AutomationToolTarget" })
-export const WorkflowToolUrl = Schema.Union([
-	OpenApiBaseUrl,
-	Schema.String.check(Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u)).annotate({
-		description:
-			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
-	}),
-])
-export const AutomationToolTarget = Schema.Union([
-	Schema.Struct({ ...McpWorkflowTarget.fields, url: WorkflowToolUrl }),
-	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
-]).annotate({ identifier: "AutomationToolTarget" })
-
-export const AutomationArgumentType = Schema.Literals([
-	"array",
-	"boolean",
-	"integer",
-	"null",
-	"number",
-	"object",
-	"string",
-])
-
-export const matchesAutomationArgumentTypes = (
-	value: Schema.Json,
-	types: ReadonlyArray<typeof AutomationArgumentType.Type>,
-): boolean => {
-	const valueType = value === null ? "null" : Array.isArray(value) ? "array" : typeof value
-	return (
-		types.length === 0 ||
-		types.some(
-			(type) =>
-				type === valueType ||
-				(type === "integer" && typeof value === "number" && Number.isInteger(value)),
-		)
-	)
-}
-
-export const AutomationToolNode = Schema.Struct({
-	type: Schema.Literal("tool"),
-	target: AutomationToolTarget,
-	vault_id: ResourceId,
-	credential_id: ResourceId,
-	arguments: Schema.JsonObject,
-	argument_fields: Schema.optionalKey(
-		Schema.Record(
-			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-			Schema.Array(AutomationArgumentType).check(Schema.isMaxLength(7)),
-		)
-			.check(Schema.isMaxProperties(32))
-			.annotate({
-				description:
-					"Saved MCP field types for sample mapping. An empty type list accepts any sample type.",
-			}),
-	),
-	idempotent: Schema.optionalKey(Schema.Boolean),
-	retry: Schema.optionalKey(AutomationActionRetry),
-	guard: Schema.optionalKey(AutomationGuard),
-	then: AutomationActionExits,
-}).annotate({ identifier: "AutomationToolNode" })
-export type AutomationToolNode = typeof AutomationToolNode.Type
-
-const previewItem = Schema.optionalKey(Schema.Struct({ number: PositiveInt, count: PositiveInt }))
-
-export const AutomationHttpPreview = Schema.Struct({
-	method: Schema.Union([AutomationHttpMethod, Schema.Literal("OPTIONS")]),
-	url: Schema.String,
-	header_names: Schema.Array(Schema.String),
-	body: Schema.NullOr(Schema.String),
-	item: previewItem,
-}).annotate({
-	identifier: "AutomationHttpPreview",
-	description:
-		"The rendered HTTP request before Vault credentials are applied. Only header names are included.",
-})
-export type AutomationHttpPreview = typeof AutomationHttpPreview.Type
-
-export const AutomationToolPreview = Schema.Struct({
-	type: Schema.Literal("tool"),
-	node: AutomationNodeId,
-	name: Schema.String,
-	item: previewItem,
-	arguments: Schema.NullOr(Schema.JsonObject).annotate({
-		description: "Resolved tool arguments. Null when they exceed the tool input limit.",
-	}),
-}).annotate({ identifier: "AutomationToolPreview" })
-export type AutomationToolPreview = typeof AutomationToolPreview.Type
-
-const AutomationScriptTool = Schema.Struct({
-	target: AutomationToolTarget,
-	vault_id: ResourceId,
-	credential_id: ResourceId,
-	idempotent: Schema.optionalKey(
-		Schema.Boolean.annotate({
-			description: "Allow repeating the call only if the operation is safe to repeat.",
-		}),
-	),
-	retry: Schema.optionalKey(AutomationActionRetry),
-})
-
-export const AutomationScriptTools = Schema.Record(
-	AutomationScriptToolName,
-	AutomationScriptTool,
-).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
-export const ResolvedAutomationScriptTools = Schema.Record(
-	AutomationScriptToolName,
-	AutomationScriptTool.mapFields((fields) => ({ ...fields, target: ResolvedAutomationToolTarget })),
-).check(Schema.isMaxProperties(MAX_AUTOMATION_SCRIPT_TOOLS))
-
-export const AutomationScriptCallLimit = PositiveInt.check(
-	Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_CALLS),
-)
-
-const AutomationCodeNode = Schema.Struct({
-	type: Schema.Literal("code"),
-	script: Schema.String.check(
-		Schema.isMinLength(1),
-		Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
-	),
-	timeout: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS)),
-	),
-	tools: Schema.optionalKey(AutomationScriptTools),
-	max_calls: Schema.optionalKey(AutomationScriptCallLimit),
-	guard: Schema.optionalKey(AutomationGuard),
-	then: AutomationActionExits,
-})
-
-export const AutomationWorkflowUsage = Schema.Struct({
-	metered_runs: NonNegativeInt,
-	steps: NonNegativeInt,
-	tool_calls: NonNegativeInt,
-}).annotate({
-	identifier: "AutomationWorkflowUsage",
-	description:
-		"Recorded steps and workflow tool invocations across settled runs since workflow metering started.",
-})
-export type AutomationWorkflowUsage = typeof AutomationWorkflowUsage.Type
-
-export const AutomationSnapshot = Schema.Struct({
-	id: AutomationId,
-	type: Schema.Literal("automation"),
-	creator_session_id: Schema.optionalKey(SessionId).annotate({
-		description: "The Session that created this scheduled follow-up.",
-	}),
-	name: AutomationName,
-	description: Schema.NullOr(AutomationDescription),
-	agent_id: Schema.NullOr(ResourceId),
-	agent_version: Schema.NullOr(PositiveInt),
-	environment_id: Schema.NullOr(ResourceId),
-	text: Schema.NullOr(MessageText),
-	schedule: Schema.NullOr(AutomationSchedule),
-	status: Schema.Literals(["active", "paused", "archived"]),
-	pause_reason: Schema.NullOr(Schema.String),
-	runs: NonNegativeInt,
-	activation: NonNegativeInt,
-	revision: PositiveInt,
-	upcoming: Schema.Array(NonNegativeInt),
+	quiet_hours: Schema.NullOr(QuietHours),
+	end_at: Schema.NullOr(Schema.DateTimeUtc),
+	status: ScheduleStatus,
+	last_watch_hash: Schema.NullOr(Schema.String),
 	last_run_at: Schema.NullOr(Schema.DateTimeUtc),
+	next_run_at: Schema.NullOr(Schema.DateTimeUtc),
+	run_count: NonNegativeInt,
+	created_at: Schema.DateTimeUtc,
+	updated_at: Schema.DateTimeUtc,
+})
+export type SessionScheduleSnapshot = typeof SessionScheduleSnapshot.Type
+
+export const ChannelId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_IDENTIFIER_LENGTH),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("ChannelId"))
+export type ChannelId = typeof ChannelId.Type
+
+export const ChannelType = Schema.Literals(["http", "email", "slack", "telegram"])
+export type ChannelType = typeof ChannelType.Type
+
+export const ChannelStatus = Schema.Literals(["active", "paused"])
+export type ChannelStatus = typeof ChannelStatus.Type
+
+export const ChannelName = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxCodePoints(MAX_CHANNEL_NAME_LENGTH),
+)
+
+export const ChannelSnapshot = Schema.Struct({
+	id: ChannelId,
+	type: Schema.Literal("channel"),
+	channel_type: ChannelType,
+	name: ChannelName,
+	agent_id: AgentId,
+	session_key_template: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	mode: ScheduleMode,
+	allowed_senders: Schema.Array(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	).check(Schema.isMaxLength(64)),
+	prompt_prefix: Schema.NullOr(Schema.String.check(Schema.isMaxCodePoints(4096))),
+	has_signing_secret: Schema.Boolean,
+	ingress_path: Schema.String,
+	status: ChannelStatus,
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
-	archived_at: Schema.NullOr(Schema.DateTimeUtc),
 })
-export type AutomationSnapshot = typeof AutomationSnapshot.Type
+export type ChannelSnapshot = typeof ChannelSnapshot.Type
 
 import {
 	MAX_QUERY_INTEGER,
@@ -2176,17 +1828,8 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"session.status_idled",
 	"session.status_terminated",
 	"session.outputs_recorded",
-	"automation.created",
-	"automation.updated",
-	"automation.paused",
-	"automation.unpaused",
-	"automation.archived",
-	"automation_run.started",
-	"automation_run.succeeded",
-	"automation_run.failed",
-	"automation_run.skipped",
-	"automation_run.waiting",
-	"automation_run.cancelled",
+	"session.schedule_fired",
+	"channel.message_received",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.deleted",
@@ -2563,437 +2206,6 @@ export const MachineCredentialRequests = Schema.Array(
 		env: Schema.optionalKey(MachineCredentialEnv),
 	}),
 ).check(Schema.isMaxLength(MAX_MACHINE_CREDENTIALS))
-
-export const AutomationRepositoryParams = Schema.Struct(
-	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
-)
-
-const automationSessionMounts = [
-	AutomationRepositoryParams,
-	MemoryStoreParams,
-	ArtifactMountParams,
-	SkillMountParams,
-] as const
-
-export const AutomationSessionResource = Schema.Union([
-	...automationSessionMounts,
-	StoredFileMountParams,
-])
-export type AutomationSessionResource = typeof AutomationSessionResource.Type
-
-export const AutomationSessionResourceInput = Schema.Union([
-	...automationSessionMounts,
-	FileMountParams,
-])
-
-export const AutomationCustomTools = Schema.Literals(["refuse", "wait"])
-export type AutomationCustomTools = typeof AutomationCustomTools.Type
-
-export const AutomationApprovals = Schema.Literals(["refuse", "wait"])
-export type AutomationApprovals = typeof AutomationApprovals.Type
-
-export const AutomationSessionInputs = Schema.Struct({
-	resources: Schema.Array(AutomationSessionResource).check(
-		Schema.isMaxLength(MAX_SESSION_RESOURCES),
-	),
-	vault_ids: SessionVaultIds,
-	mcp_server_credentials: McpServerCredentialBindings,
-	machine_credentials: MachineCredentialRequests,
-	custom_tools: AutomationCustomTools,
-	approvals: AutomationApprovals,
-})
-export type AutomationSessionInputs = typeof AutomationSessionInputs.Type
-
-const AutomationRepeat = Schema.Struct({
-	exit: AutomationNodeId,
-	max_attempts: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_LOOP_ATTEMPTS)),
-	exhausted: AutomationTarget,
-})
-
-export const AutomationAgentNode = Schema.Struct({
-	type: Schema.Literal("agent"),
-	agent: Schema.optionalKey(
-		Schema.Struct({
-			type: Schema.Literal("agent"),
-			id: ResourceId,
-			version: PositiveInt,
-		}),
-	),
-	environment_id: Schema.optionalKey(ResourceId),
-	resources: Schema.optionalKey(AutomationSessionInputs.fields.resources),
-	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
-	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
-	machine_credentials: Schema.optionalKey(AutomationSessionInputs.fields.machine_credentials),
-	custom_tools: Schema.optionalKey(AutomationSessionInputs.fields.custom_tools),
-	approvals: Schema.optionalKey(AutomationSessionInputs.fields.approvals),
-	prompt: Schema.optionalKey(AutomationTemplate),
-	criteria: Schema.optionalKey(AutomationCriteria),
-	timeout: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)),
-	),
-	then: Schema.optionalKey(
-		Schema.Struct({
-			done: AutomationTarget,
-			needs_action: AutomationTarget,
-			error: AutomationTarget,
-			not_met: Schema.optionalKey(AutomationTarget),
-		}),
-	),
-})
-
-const AutomationResourceExits = {
-	out: AutomationTarget,
-	error: AutomationTarget,
-}
-
-const AutomationMemoryNode = {
-	type: Schema.Literal("memory"),
-	memory_store_id: ResourceId,
-	path: AutomationTemplate,
-}
-const AutomationMemoryPrecondition = Schema.Union([
-	Schema.Struct({ type: Schema.Literal("absent") }),
-	Schema.Struct({ type: Schema.Literal("content_sha256"), content_sha256: AutomationTemplate }),
-])
-
-const AutomationArtifactNode = {
-	type: Schema.Literal("artifact"),
-	artifact_id: ResourceId,
-}
-
-export const AutomationResourceNode = Schema.Union([
-	Schema.Struct({
-		...AutomationMemoryNode,
-		action: Schema.Literal("read"),
-		then: Schema.Struct({ ...AutomationResourceExits, missing: AutomationTarget }),
-	}),
-	Schema.Struct({
-		...AutomationMemoryNode,
-		action: Schema.Literal("write"),
-		content: MemoryContent,
-		precondition: AutomationMemoryPrecondition,
-		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
-	}),
-	Schema.Struct({
-		...AutomationMemoryNode,
-		action: Schema.Literal("delete"),
-		expected_content_sha256: AutomationTemplate,
-		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("file"),
-		action: Schema.Literal("read"),
-		file_id: ResourceId,
-		then: Schema.Struct(AutomationResourceExits),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("file"),
-		action: Schema.Literal("write"),
-		name: AutomationTemplate,
-		mime_type: AutomationTemplate,
-		content: Schema.String.check(
-			Schema.isMaxLength(MAX_AUTOMATION_STORED_OUTPUT_BYTES),
-			isWellFormedText,
-		),
-		then: Schema.Struct(AutomationResourceExits),
-	}),
-	Schema.Struct({
-		...AutomationArtifactNode,
-		action: Schema.Literal("read"),
-		version: Schema.optionalKey(PositiveInt),
-		path: AutomationTemplate,
-		then: Schema.Struct({ ...AutomationResourceExits, missing: AutomationTarget }),
-	}),
-	Schema.Struct({
-		...AutomationArtifactNode,
-		action: Schema.Literal("save"),
-		expected_version: PositiveInt,
-		files: Schema.Array(
-			Schema.Struct({
-				path: AutomationTemplate,
-				content: Schema.String.check(
-					Schema.isMaxLength(MAX_AUTOMATION_STORED_OUTPUT_BYTES),
-					isWellFormedText,
-				),
-			}),
-		).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
-		then: Schema.Struct({ ...AutomationResourceExits, conflict: AutomationTarget }),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("sessions"),
-		agent_id: ResourceId,
-		limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
-		status: Schema.optionalKey(SessionStatus),
-		then: Schema.Struct({ ...AutomationResourceExits, none: AutomationTarget }),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("message"),
-		session_id: ResourceId,
-		text: MessageText,
-		then: Schema.Struct(AutomationResourceExits),
-	}),
-])
-export type AutomationResourceNode = typeof AutomationResourceNode.Type
-
-export const AutomationModelNode = Schema.Struct({
-	type: Schema.Literal("model"),
-	model: Schema.String.check(
-		Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
-		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/),
-	),
-	provider_credential_id: ProviderCredentialId,
-	prompt: AutomationTemplate,
-	output_schema: Schema.optionalKey(Schema.JsonObject),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({ identifier: "AutomationModelNode" })
-const InlineActionFields = {
-	then: Schema.optionalKey(Schema.Never),
-	guard: Schema.optionalKey(Schema.Never),
-} as const
-
-export const AutomationResourceAction = AutomationResourceNode.mapMembers(
-	Tuple.map(Schema.fieldsAssign(InlineActionFields)),
-)
-export type AutomationResourceAction = typeof AutomationResourceAction.Type
-
-export const AutomationChildBranch = Schema.Struct({
-	automation_id: AutomationId,
-	input: Schema.optionalKey(Schema.Json),
-	timeout: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
-	),
-})
-const AutomationChildNode = Schema.Struct({
-	type: Schema.Literal("run"),
-	...AutomationChildBranch.fields,
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-})
-
-const AutomationParallelBranch = Schema.Union([
-	Schema.Struct({ type: Schema.Literal("inline"), start: AutomationNodeId }),
-	AutomationChildBranch,
-])
-
-export const AutomationParallelNode = Schema.Struct({
-	type: Schema.Literal("parallel"),
-	branches: Schema.Record(AutomationNodeId, AutomationParallelBranch).check(
-		Schema.isMinProperties(2),
-		Schema.isMaxProperties(MAX_AUTOMATION_PARALLEL_BRANCHES),
-	),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({
-	identifier: "AutomationParallelNode",
-	description: "Start the named branches concurrently, then join their outcomes.",
-})
-
-const AutomationTransformValue = Schema.Union([
-	AutomationTemplate,
-	Schema.Finite,
-	Schema.Boolean,
-	Schema.Null,
-])
-
-const MAX_TRANSFORM_FIELD_NAME_LENGTH = 128
-const transformFieldControlCharacters = String.raw`\x00-\x1f\x7f` + "\u2028\u2029"
-const transformFieldSpaces = " \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff"
-const isTransformFieldName = (name: string): boolean => {
-	const characters = Array.from(name)
-	return (
-		name.isWellFormed() &&
-		name.trim() !== "" &&
-		characters.length <= MAX_TRANSFORM_FIELD_NAME_LENGTH &&
-		characters.every(
-			(character) =>
-				character >= " " &&
-				character !== "\u007f" &&
-				character !== "\u2028" &&
-				character !== "\u2029",
-		)
-	)
-}
-const AutomationTransformFieldNames = Schema.makeFilter(
-	(fields: Readonly<Record<string, typeof AutomationTransformValue.Type>>) =>
-		Object.keys(fields).every(isTransformFieldName),
-	{
-		expected: `non-blank, single-line output field names of at most ${MAX_TRANSFORM_FIELD_NAME_LENGTH} characters`,
-		toJsonSchema: () => ({
-			propertyNames: {
-				minLength: 1,
-				maxLength: MAX_TRANSFORM_FIELD_NAME_LENGTH,
-				pattern: `^[^${transformFieldControlCharacters}]*[^${transformFieldControlCharacters}${transformFieldSpaces}][^${transformFieldControlCharacters}]*$`,
-			},
-		}),
-	},
-)
-
-export const AutomationTransformNode = Schema.Struct({
-	type: Schema.Literal("transform"),
-	items: AutomationTemplate,
-	operation: Schema.Union([
-		Schema.Struct({
-			type: Schema.Literal("map"),
-			fields: Schema.Record(Schema.String, AutomationTransformValue).check(
-				AutomationTransformFieldNames,
-				Schema.isMinProperties(1),
-				Schema.isMaxProperties(MAX_AUTOMATION_TRANSFORM_FIELDS),
-			),
-		}),
-		Schema.Struct({ type: Schema.Literal("filter"), where: AutomationCondition }),
-	]),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({
-	identifier: "AutomationTransformNode",
-	description: "Map fields or filter items in an input list without running a model or an action.",
-})
-
-const AutomationEachNode = Schema.Struct({
-	type: Schema.Literal("each"),
-	items: AutomationTemplate,
-	max_items: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
-	),
-	concurrency: Schema.optionalKey(
-		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
-	),
-	do: Schema.Union([
-		AutomationHttpNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationToolNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationCodeNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		AutomationChildNode.mapFields((fields) => ({ ...fields, ...InlineActionFields })),
-		...AutomationResourceAction.members,
-	]).annotate({
-		description:
-			"Run this HTTP, tool, script, resource, or child workflow action for each item. Resource results include each item's exit and output.",
-	}),
-	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
-}).annotate({ identifier: "AutomationEachNode" })
-
-export const AutomationNode = Schema.Union([
-	AutomationModelNode,
-	AutomationAgentNode,
-	AutomationHttpNode,
-	AutomationToolNode,
-	AutomationCodeNode,
-	AutomationEachNode,
-	AutomationTransformNode,
-	...AutomationResourceNode.members,
-	AutomationChildNode,
-	AutomationParallelNode,
-	Schema.Struct({
-		type: Schema.Literal("end"),
-		result: Schema.optionalKey(AutomationTemplate),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("wait"),
-		for: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)).annotate({
-			description: "Duration in seconds.",
-		}),
-		then: Schema.Struct({ out: AutomationTarget }),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("wait"),
-		until: Schema.Struct({
-			signal: AutomationNodeId,
-			timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
-		}),
-		then: Schema.Struct({ out: AutomationTarget, timed_out: AutomationTarget }),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("approve"),
-		message: AutomationTemplate,
-		timeout: Schema.optionalKey(
-			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
-		),
-		then: Schema.Struct({
-			approved: AutomationTarget,
-			declined: AutomationTarget,
-			timed_out: AutomationTarget,
-		}),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("if"),
-		cases: Schema.Array(Schema.Struct({ when: AutomationCondition, then: AutomationTarget })).check(
-			Schema.isMinLength(1),
-			Schema.isMaxLength(MAX_AUTOMATION_IF_CASES),
-		),
-		else: AutomationTarget,
-		repeat: Schema.optionalKey(AutomationRepeat),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("decide"),
-		input: AutomationTemplate,
-		question: AutomationQuestion,
-		provider_credential_id: Schema.optionalKey(ProviderCredentialId),
-		model: Schema.optionalKey(
-			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH)),
-		),
-		then: Schema.Record(AutomationNodeId, AutomationTarget),
-		repeat: Schema.optionalKey(AutomationRepeat),
-	}),
-]).annotate({ identifier: "AutomationNode" })
-export type AutomationNode = typeof AutomationNode.Type
-
-export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
-export type AutomationNodes = typeof AutomationNodes.Type
-
-export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBaseUrl)
-	.check(Schema.isMaxProperties(MAX_AUTOMATION_CONNECTIONS))
-	.annotate({
-		identifier: "AutomationConnections",
-		description: "Named public HTTPS servers used by workflow tools.",
-	})
-
-export const AutomationGraph = Schema.Struct({
-	start: AutomationNodeId,
-	nodes: AutomationNodes,
-	connections: Schema.optionalKey(AutomationConnections),
-})
-export type AutomationGraph = typeof AutomationGraph.Type
-
-export const InboundBinding = Schema.Struct({
-	id: InboundBindingId,
-	type: InboundBindingType,
-	catalog_source: Schema.optionalKey(Schema.String),
-	verification_kind: Schema.optionalKey(Schema.Literal("hmac_header")),
-	verification_scheme: Schema.optionalKey(Schema.Literal("shared_token")).annotate({
-		description: "The selected scheme for a private webhook configured with a shared token.",
-	}),
-	automation_id: AutomationId,
-	path: Schema.String,
-	event: Schema.optionalKey(Schema.String),
-	source_account: Schema.optionalKey(Schema.String),
-	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
-	subscription: Schema.optionalKey(Schema.Literals(["registering", "registered", "uncertain"])),
-	metadata: ResourceMetadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-	created_at: Schema.NullOr(Schema.DateTimeUtc)
-		.annotate({ description: "Creation time, when recorded by the server." })
-		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-	updated_at: Schema.NullOr(Schema.DateTimeUtc)
-		.annotate({ description: "Last update time, when recorded by the server." })
-		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-})
-export type InboundBinding = typeof InboundBinding.Type
-export const InboundBindingCreated = Schema.Struct({
-	...InboundBinding.fields,
-	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
-})
-export type InboundBindingCreated = typeof InboundBindingCreated.Type
-export const InboundBindingDeleted = Schema.Struct({
-	id: InboundBindingId,
-	type: Schema.Literal("inbound_binding_deleted"),
-	subscription_cleanup: Schema.optionalKey(Schema.Literals(["removed", "uncertain"])),
-})
-export type InboundBindingDeleted = typeof InboundBindingDeleted.Type
-export const InboundBindingPage = Schema.Struct({
-	data: Schema.Array(InboundBinding),
-	next_page: Schema.NullOr(InboundBindingId),
-})
-export type InboundBindingPage = typeof InboundBindingPage.Type
-export const InboundSetup = Schema.Struct({
-	status: Schema.Literals(["awaiting_challenge", "awaiting_confirmation", "ready", "expired"]),
-	verification_token: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
-})
-export type InboundSetup = typeof InboundSetup.Type
 
 export const WORKSPACE_HEADER = "x-checkfu-workspace"
 export const MAX_WORKSPACE_ID_LENGTH = 128

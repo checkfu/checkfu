@@ -1,7 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { isInQuietHours, nextOccurrence } from "@checkfu/domain/Schedule"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -16,6 +18,8 @@ import type {
 import { makeSessionStore } from "./SessionStore.ts"
 import type {
 	ChildSessionRecord,
+	CreateSessionScheduleInput,
+	RecordScheduleTickInput,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionEventRow,
@@ -24,14 +28,64 @@ import type {
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
 	SessionOutputRecord,
+	SessionScheduleRecord,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
+	UpdateSessionSchedulePatch,
 } from "./SessionStore.ts"
 
 const RECOVERY_JOB_ID = "session:recovery-tick"
 const RECOVERY_JOB_KIND = "session_recovery_tick"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
+const SCHEDULE_JOB_PREFIX = "session:schedule:"
+const SCHEDULE_JOB_KIND = "session_schedule"
+
+const ScheduleAlarmPayload = Schema.fromJsonString(Schema.Struct({ scheduleId: Schema.String }))
+const StoredScheduleSpec = Schema.fromJsonString(
+	Schema.Union([
+		Schema.Struct({
+			type: Schema.Literal("cron"),
+			expression: Schema.String,
+			timezone: Schema.optionalKey(Schema.String),
+		}),
+		Schema.Struct({
+			type: Schema.Literal("once"),
+			at: Schema.String,
+		}),
+	]),
+)
+const StoredQuietHours = Schema.fromJsonString(
+	Schema.Struct({
+		start_hour: Schema.Finite,
+		end_hour: Schema.Finite,
+		timezone: Schema.String,
+	}),
+)
+
+const computeNextScheduleRunMs = (
+	scheduleJson: string,
+	afterMs: number,
+	endAtMs: number | null,
+): number | null => {
+	const parsed = Schema.decodeOption(StoredScheduleSpec)(scheduleJson)
+	if (parsed._tag === "None") {
+		return null
+	}
+	const spec = parsed.value
+	if (spec.type === "once") {
+		const target = Date.parse(spec.at)
+		if (!Number.isFinite(target) || target <= afterMs) {
+			return null
+		}
+		return endAtMs !== null && target > endAtMs ? null : target
+	}
+	const nextMs = nextOccurrence(spec.expression, spec.timezone ?? "UTC", afterMs)
+	if (nextMs === null) {
+		return null
+	}
+	return endAtMs !== null && nextMs > endAtMs ? null : nextMs
+}
 
 export type SessionObjectShape = {
 	readonly init: (input: {
@@ -165,6 +219,19 @@ export type SessionObjectShape = {
 		| { readonly status: "reused"; readonly result_json: string }
 		| { readonly status: "conflict" }
 	>
+	readonly createSchedule: (
+		input: CreateSessionScheduleInput,
+	) => Effect.Effect<SessionScheduleRecord>
+	readonly getSchedule: (id: string) => Effect.Effect<SessionScheduleRecord | null>
+	readonly listSchedules: () => Effect.Effect<ReadonlyArray<SessionScheduleRecord>>
+	readonly updateSchedule: (
+		id: string,
+		patch: UpdateSessionSchedulePatch,
+	) => Effect.Effect<SessionScheduleRecord | null>
+	readonly deleteSchedule: (id: string) => Effect.Effect<boolean>
+	readonly recordScheduleTick: (
+		input: RecordScheduleTickInput,
+	) => Effect.Effect<SessionScheduleRecord | null>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -226,6 +293,20 @@ export const SessionDOLive = SessionDO.make(
 					}
 				}
 
+				const syncScheduleAlarm = async (record: SessionScheduleRecord | null, id: string) => {
+					const jobId = `${SCHEDULE_JOB_PREFIX}${id}`
+					if (record !== null && record.status === "active" && record.next_run_at_ms !== null) {
+						await alarms().schedule({
+							jobId,
+							kind: SCHEDULE_JOB_KIND,
+							dueAt: record.next_run_at_ms,
+							payload: { scheduleId: record.id },
+						})
+					} else {
+						await alarms().cancel(jobId)
+					}
+				}
+
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
@@ -241,6 +322,58 @@ export const SessionDOLive = SessionDO.make(
 								},
 								[OUTBOX_JOB_KIND]: async () => {
 									await currentStore.flushTenantOutbox(async () => undefined, nowMs)
+								},
+								[SCHEDULE_JOB_KIND]: async (job) => {
+									const payload = Schema.decodeOption(ScheduleAlarmPayload)(job.payloadJson ?? "")
+									if (payload._tag === "None") {
+										return
+									}
+									const schedule = currentStore.getSchedule(payload.value.scheduleId)
+									if (schedule === null || schedule.status !== "active") {
+										return
+									}
+									if (schedule.end_at_ms !== null && nowMs >= schedule.end_at_ms) {
+										currentStore.recordScheduleTick({
+											id: schedule.id,
+											fired_at_ms: null,
+											next_run_at_ms: null,
+											incremented: false,
+											completed: true,
+										})
+										return
+									}
+									const nextMs = computeNextScheduleRunMs(
+										schedule.schedule_json,
+										nowMs,
+										schedule.end_at_ms,
+									)
+									const quiet =
+										schedule.quiet_hours_json === null
+											? null
+											: Schema.decodeOption(StoredQuietHours)(schedule.quiet_hours_json)
+									if (
+										quiet !== null &&
+										quiet._tag === "Some" &&
+										isInQuietHours(nowMs, quiet.value)
+									) {
+										const skipped = currentStore.recordScheduleTick({
+											id: schedule.id,
+											fired_at_ms: null,
+											next_run_at_ms: nextMs,
+											incremented: false,
+											completed: nextMs === null,
+										})
+										await syncScheduleAlarm(skipped, schedule.id)
+										return
+									}
+									const updated = currentStore.recordScheduleTick({
+										id: schedule.id,
+										fired_at_ms: nowMs,
+										next_run_at_ms: nextMs,
+										incremented: true,
+										completed: nextMs === null,
+									})
+									await syncScheduleAlarm(updated, schedule.id)
 								},
 							})
 						}),
@@ -297,6 +430,34 @@ export const SessionDOLive = SessionDO.make(
 					listModelRequests: (options) => Effect.sync(() => store().listModelRequests(options)),
 					getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
 					claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
+					createSchedule: (input) =>
+						Effect.promise(async () => {
+							const created = store().createSchedule(input)
+							await syncScheduleAlarm(created, created.id)
+							return created
+						}),
+					getSchedule: (id) => Effect.sync(() => store().getSchedule(id)),
+					listSchedules: () => Effect.sync(() => store().listSchedules()),
+					updateSchedule: (id, patch) =>
+						Effect.promise(async () => {
+							const updated = store().updateSchedule(id, patch)
+							await syncScheduleAlarm(updated, id)
+							return updated
+						}),
+					deleteSchedule: (id) =>
+						Effect.promise(async () => {
+							const deleted = store().deleteSchedule(id)
+							if (deleted) {
+								await alarms().cancel(`${SCHEDULE_JOB_PREFIX}${id}`)
+							}
+							return deleted
+						}),
+					recordScheduleTick: (input) =>
+						Effect.promise(async () => {
+							const updated = store().recordScheduleTick(input)
+							await syncScheduleAlarm(updated, input.id)
+							return updated
+						}),
 					erase: () =>
 						Effect.promise(async () => {
 							store().eraseAll()

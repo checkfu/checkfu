@@ -237,3 +237,51 @@ export const sessionResourceInput = (resource: SessionResourceItem): ResourceBod
 			}
 	}
 }
+
+const draftFor = (resource: ResourceBody): ResourceDraft => {
+	switch (resource.type) {
+		case "github_repository":
+			return {
+				type: resource.type,
+				url: resource.url,
+				token: "",
+				access: resource.access ?? "read_write",
+				mountPath: resource.mount_path ?? "",
+				checkoutKind: resource.checkout?.type ?? "default",
+				checkout:
+					resource.checkout === undefined || resource.checkout === null
+						? ""
+						: resource.checkout.type === "branch"
+							? resource.checkout.name
+							: resource.checkout.sha,
+			}
+		case "memory_store":
+			return {
+				type: resource.type,
+				memoryStoreId: resource.memory_store_id,
+				access: resource.access ?? "read_write",
+				instructions: resource.instructions ?? "",
+			}
+		case "artifact":
+			return {
+				type: resource.type,
+				artifactId: resource.artifact_id,
+				version: resource.version === undefined ? "" : String(resource.version),
+				mountPath: resource.mount_path ?? "",
+			}
+		case "skill":
+			return {
+				type: resource.type,
+				artifactId: resource.artifact_id,
+				version: resource.version === undefined ? "" : String(resource.version),
+			}
+		case "file":
+			return { type: resource.type, fileId: resource.file_id, mountPath: resource.mount_path ?? "" }
+	}
+}
+
+export const resourceDraftsOf = (resources: ReadonlyArray<ResourceBody>) =>
+	resources.map((body, index) => {
+		const draft = draftFor(body)
+		return { ...draft, key: `saved-resource-${index}`, original: { draft, body } }
+	})

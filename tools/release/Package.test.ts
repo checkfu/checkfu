@@ -13,17 +13,8 @@ import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
-import {
-	AutomationHttpNetwork,
-	makeAutomationHttp,
-} from "../../apps/api/src/Workflow/AutomationHttp.ts"
 import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
-import {
-	JudgmentNetworkInTest,
-	makeTestServer,
-	TEST_API_KEY,
-	WorkflowHttpInTest,
-} from "../../apps/mcp/test/helpers/McpHarness.ts"
+import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
 	integrityOf,
@@ -35,7 +26,7 @@ import {
 import { Checkfu } from "@checkfu/sdk"
 import type { File as FileResource } from "@checkfu/sdk/Api"
 import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
-import { VaultId } from "@checkfu/sdk/Schemas"
+import { AgentId, VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
 import { unifiedSandboxImageTag } from "../../apps/cli/scripts/Image.ts"
@@ -66,15 +57,6 @@ const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	...extra,
 })
 
-const verifyInstalledInbound = async () => {
-	const { stdout } = await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
-		cwd: consumer,
-		env: env(),
-		timeout: 30_000,
-	})
-	return decodeCoverage(stdout)
-}
-
 const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
 	execFileSync(
 		"npm",
@@ -104,10 +86,6 @@ beforeAll(async () => {
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Consumer.mjs", import.meta.url)),
 		join(consumer, "Consumer.mjs"),
-	)
-	await copyFile(
-		fileURLToPath(new URL("fixtures/InboundSdk.mjs", import.meta.url)),
-		join(consumer, "InboundSdk.mjs"),
 	)
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
@@ -543,7 +521,6 @@ it(
 			source,
 			openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
 		})
-		await verifyInstalledInbound()
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -790,7 +767,7 @@ const withTestApi = (
 	)
 
 it(
-	"reads Automations with default and wait approvals through the installed CLI and SDK",
+	"reads Channels and Session schedules through the installed CLI and SDK",
 	{ timeout: 30_000, tags: ["acceptance"] },
 	async () => {
 		await withTestApi(async (url) => {
@@ -798,29 +775,30 @@ it(
 			try {
 				const agent = await owner.agents.create({ name: "Report reviewer", model: "gpt-4o-mini" })
 				const environment = await owner.environments.create({ name: "Review workspace" })
-				const input = {
+				const session = await owner.sessions.create({
 					agent: agent.id,
 					environment_id: environment.id,
-					initial_events: [
-						{
-							type: "user.message" as const,
-							content: [{ type: "text" as const, text: "Review a report." }],
-						},
-					],
-				}
-				const refused = await owner.automations.create({
-					...input,
-					name: "Existing report review",
 				})
-				const waiting = await owner.automations.create({
-					...input,
-					name: "Review with approval",
-					approvals: "wait",
+				const channel = await owner.channels.create({
+					name: "GitHub triage",
+					channel_type: "http",
+					agent_id: AgentId.make(agent.id),
 				})
-				const sdkRead = `
+				const schedule = await owner.sessions.schedules.create(session.id, {
+					name: "Hourly review",
+					schedule: { type: "cron", expression: "0 * * * *", timezone: "UTC" },
+					prompt: "Review open reports.",
+				})
+				const sdkReadChannel = `
 					import { Checkfu } from '@checkfu/sdk'
 					const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
-					try { console.log(JSON.stringify(await client.automations.retrieve(process.argv[1]))) }
+					try { console.log(JSON.stringify(await client.channels.retrieve(process.argv[1]))) }
+					finally { await client.close() }
+				`
+				const sdkReadSchedule = `
+					import { Checkfu } from '@checkfu/sdk'
+					const client = new Checkfu({ baseURL: process.env.CHECKFU_BASE_URL, apiKey: process.env.CHECKFU_API_KEY })
+					try { console.log(JSON.stringify(await client.sessions.schedules.retrieve(process.argv[1], process.argv[2]))) }
 					finally { await client.close() }
 				`
 				const options = {
@@ -828,17 +806,39 @@ it(
 					env: env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY }),
 					timeout: 10_000,
 				}
-				for (const { id, name, approvals } of [refused, waiting]) {
-					for (const args of [
-						["--input-type=module", "--eval", sdkRead, id],
-						[cli, "--format", "json", "automations", "retrieve", "--automation-id", id],
-					]) {
-						const { stdout } = await execute(consumerNode, args, options)
-						expect(JSON.parse(stdout)).toMatchObject({ id, name, approvals })
-					}
+				for (const args of [
+					["--input-type=module", "--eval", sdkReadChannel, channel.id],
+					[cli, "--format", "json", "channels", "retrieve", "--channel-id", channel.id],
+				]) {
+					const { stdout } = await execute(consumerNode, args, options)
+					expect(JSON.parse(stdout)).toMatchObject({
+						id: channel.id,
+						name: "GitHub triage",
+						channel_type: "http",
+						agent_id: agent.id,
+					})
 				}
-				expect(refused.approvals).toBe("refuse")
-				expect(waiting.approvals).toBe("wait")
+				for (const args of [
+					["--input-type=module", "--eval", sdkReadSchedule, session.id, schedule.id],
+					[
+						cli,
+						"--format",
+						"json",
+						"sessions:schedules",
+						"retrieve",
+						"--session-id",
+						session.id,
+						"--schedule-id",
+						schedule.id,
+					],
+				]) {
+					const { stdout } = await execute(consumerNode, args, options)
+					expect(JSON.parse(stdout)).toMatchObject({
+						id: schedule.id,
+						session_id: session.id,
+						name: "Hourly review",
+					})
+				}
 			} finally {
 				await owner.close()
 			}
@@ -1706,7 +1706,6 @@ it(
 		expect(guide).toContain(
 			'checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2',
 		)
-		const workflowRequests: Array<string> = []
 		let directStreamsOpened = 0
 		let directStreamsClosed = 0
 		const directStreamClosed = Promise.withResolvers<void>()
@@ -1830,8 +1829,7 @@ it(
 				},
 			)
 			const coverage = decodeCoverage(journey.stdout)
-			const inbound = await verifyInstalledInbound()
-			const covered = new Set([...coverage.commands, ...inbound.commands])
+			const covered = new Set(coverage.commands)
 			const generated = [
 				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
 					/cliLabel: "([^"]+)"/g,
@@ -1872,39 +1870,12 @@ it(
 					Effect.sync(makeProviderCredentialTestStore),
 					({ close }) => Effect.sync(close),
 				)
-				const workflowHttp = yield* makeAutomationHttp().pipe(
-					Effect.provideService(AutomationHttpNetwork, async (input, init) => {
-						const request = new Request(input, init)
-						const url = new URL(request.url)
-						expect(url.origin).toBe("https://publisher.example.com")
-						workflowRequests.push(`${request.method} ${url.pathname}`)
-						if (request.method === "POST") {
-							return Response.json({ id: "article-42" })
-						}
-						return workflowRequests.length === 2
-							? new Response(null, { status: 503 })
-							: Response.json({ state: "Published" })
-					}),
-				)
 				return yield* makeTestServer.pipe(
 					Effect.provideService(ProviderCredentialRegistry, registry),
-					Effect.provideService(WorkflowHttpInTest, workflowHttp),
 				)
-			}).pipe(
-				Effect.provideService(JudgmentNetworkInTest, async () =>
-					Response.json({
-						answers: { answer: { type: "noul", noul: 0.93 } },
-						usage: { input_tokens: 10 },
-					}),
-				),
-			),
+			}),
 		)
 		expect(directStreamsOpened).toBe(1)
 		expect(directStreamsClosed).toBe(1)
-		expect(workflowRequests).toEqual([
-			"POST /articles",
-			"GET /articles/article-42",
-			"GET /articles/article-42",
-		])
 	},
 )

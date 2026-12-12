@@ -16,8 +16,7 @@ import { listSourceFilesUnder, REPO_ROOT } from "./CheckDirectives.ts"
 const sourceTree = /^(?:apps|packages)\/[^/]+\/src\//u
 const standaloneHost = /^[\da-z-]+(?:\.[\da-z-]+)+$/iu
 const sdkApi = "packages/sdk/src/Api.ts"
-const catalogChannelHosts =
-	/^(?:apps\/api\/src\/(?:Incoming\/(?:CatalogChannels|InboundChannel[^/]*)|Connection\/VaultChannelFile|Http\/InboundHandlers)|packages\/sdk\/src\/Api)\.ts$/u
+const catalogChannelHosts = /^(?:packages\/sdk\/src\/Api)\.ts$/u
 const catalogChannelIds = new Set(
 	Object.entries(channels).flatMap(([id, entry]) =>
 		entry.channel.protocol === "catalog" ? [id] : [],
@@ -94,13 +93,8 @@ const webhookNames = new Set(
 webhookNames.delete("authorization")
 const standardHeaders = webhookHeaders("webhook")
 
-// Judgment transport and Checkfu distribution or environment setup own these endpoints.
+// Checkfu distribution or environment setup own these endpoints.
 const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
-	[
-		"apps/api/src/Judgment/CloudflareDecision.ts",
-		["https://api.cloudflare.com/client/v4/accounts/"],
-	],
-	["apps/api/src/Judgment/StoredJudgmentRequest.ts", ["https://openrouter.ai/api/alpha/decisions"]],
 	[
 		"apps/cli/src/Deployment/Distribution.ts",
 		[

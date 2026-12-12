@@ -1,7 +1,6 @@
 import type { LockEntry, PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
 import { ERROR_CODES } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
-import * as Schedule from "effect/Schedule"
 import type { CheckfuClient } from "../Client.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { writeLockfile } from "./Lockfile.ts"
@@ -9,8 +8,8 @@ import { hashOf, pendingDefinition } from "./Plan.ts"
 import type { PlanRow, ProjectPlan } from "./Plan.ts"
 import {
 	archiveResource,
-	confirmResource,
 	confirmCreateReplay,
+	confirmResource,
 	createResource,
 	fingerprint,
 	matchesConfiguration,
@@ -19,95 +18,21 @@ import {
 	updateResource,
 } from "./Resources.ts"
 import type { Resource } from "./Resources.ts"
-import { withReferenceIds } from "./Source.ts"
-import type { AppliedReference, Definition, ProjectResource } from "./Source.ts"
-
-const isCapacityRejection = (error: unknown): boolean =>
-	isApiErrorEnvelope(error) &&
-	error.error.type === "rate_limit_error" &&
-	error.error.code === ERROR_CODES.automationCapacityReached
+import type { Definition } from "./Source.ts"
 
 const isRejectedCreate = (error: unknown, fresh: boolean): boolean =>
-	isCapacityRejection(error) ||
-	(isApiErrorEnvelope(error) &&
-		(((error.error.type === "not_found_error" || error.error.type === "conflict_error") &&
-			error.error.code === ERROR_CODES.automationReferenceUnavailable) ||
-			(fresh &&
-				error.error.type === "conflict_error" &&
-				error.error.code === ERROR_CODES.automationMemoryStoreArchived) ||
-			(error.error.type === "invalid_request_error" &&
-				(error.error.code === ERROR_CODES.agentModelUnavailable ||
-					error.error.code === ERROR_CODES.automationScheduleUnusable)) ||
-			(fresh && [400, 401, 404, 413, 415].includes(apiErrorStatus(error)))))
+	isApiErrorEnvelope(error) &&
+	((error.error.type === "invalid_request_error" &&
+		error.error.code === ERROR_CODES.agentModelUnavailable) ||
+		(fresh && [400, 401, 404, 413, 415].includes(apiErrorStatus(error))))
 
 const matchesDefinition = (desired: Definition) => (resource: Resource) =>
 	resource.archived_at === null && matchesConfiguration(resource, desired)
 
-const pendingCreate = Effect.fnUntraced(function* (
-	source: ProjectResource,
-	definition: Definition,
-	key: string,
-	hash: string,
-	lookup: (path: string) => AppliedReference | undefined,
-): Effect.fn.Return<PendingCreate, ReturnType<typeof usageError>> {
-	if (definition.kind !== "automation") {
-		return { kind: definition.kind, key, hash }
-	}
-	const { agent, environment_id } = definition.body
-	const agentPath = source.references.find(({ field }) => field === "agent")?.target
-	const environmentPath = source.references.find(({ field }) => field === "environment_id")?.target
-	const pin =
-		typeof agent === "object" && agent.version !== undefined
-			? {
-					id: agent.id,
-					version: agent.version,
-					...(agentPath === undefined ? {} : { path: agentPath }),
-				}
-			: undefined
-	if (agent !== undefined && pin === undefined) {
-		return yield* usageError("Pin the Automation's default Agent before applying.")
-	}
-	const attachments: Record<string, string> = {}
-	const nodeAgents: Record<string, { readonly id: string; readonly version: number }> = {}
-	for (const ref of source.references) {
-		if (ref.field === "node_agent") {
-			const match = lookup(ref.target)
-			if (match?.version === undefined) {
-				return yield* usageError(
-					`An automation step has no applied Agent version for ${ref.target}.`,
-				)
-			}
-			nodeAgents[ref.target] = { id: match.id, version: match.version }
-		} else if (
-			ref.field === "resources" ||
-			ref.field === "vault_ids" ||
-			ref.field === "node_resource"
-		) {
-			const match = lookup(ref.target)
-			if (match === undefined) {
-				return yield* usageError(`An automation attachment has no applied ID for ${ref.target}.`)
-			}
-			attachments[ref.target] = match.id
-		}
-	}
-	return {
-		kind: "automation",
-		key,
-		hash,
-		dependencies: {
-			...(Object.keys(attachments).length > 0 ? { attachments } : {}),
-			...(Object.keys(nodeAgents).length > 0 ? { node_agents: nodeAgents } : {}),
-			...(pin === undefined ? {} : { agent: pin }),
-			...(environment_id === undefined
-				? {}
-				: {
-						environment_id: {
-							id: environment_id,
-							...(environmentPath === undefined ? {} : { path: environmentPath }),
-						},
-					}),
-		},
-	}
+const pendingCreate = (definition: Definition, key: string, hash: string): PendingCreate => ({
+	kind: definition.kind,
+	key,
+	hash,
 })
 
 export const executePlan = (
@@ -174,35 +99,8 @@ export const executePlan = (
 		})
 
 		const results: Array<PlanRow> = []
-		const applied = new Map<string, AppliedReference & { readonly resource: Resource }>()
-		for (const {
-			row,
-			source,
-			current,
-			desired: planned,
-			deferredReferences,
-			pending,
-		} of plan.resources) {
+		for (const { row, source, current, desired, pending } of plan.resources) {
 			const file = row.file
-			const targets = new Set(source.references.map(({ target }) => target))
-			for (const target of targets) {
-				const dependency = applied.get(target)
-				if (dependency === undefined) {
-					return yield* usageError(`${file}: no applied ID for ${target}.`)
-				}
-				if ((yield* verifyUnchanged(target, dependency.resource)) === null) {
-					return yield* usageError(
-						`${target}: the dependency was archived or deleted after planning. Run apply again.`,
-					)
-				}
-			}
-			const desired =
-				deferredReferences.length === 0
-					? planned
-					: withReferenceIds(
-							{ ...source, definition: planned, references: deferredReferences },
-							(ref) => applied.get(ref.target),
-						)
 			const hash = fingerprint(desired)
 			let confirmed: Resource
 			if (row.action === "create") {
@@ -215,56 +113,14 @@ export const executePlan = (
 				const key = pending?.key ?? (yield* client.generateIdempotencyKey)
 				const requestHash = pending?.hash ?? hash
 				if (pending === undefined) {
-					pendingCreates[file] = yield* pendingCreate(
-						source,
-						requestBody,
-						key,
-						requestHash,
-						(path) => applied.get(path),
-					)
+					pendingCreates[file] = pendingCreate(requestBody, key, requestHash)
 					yield* save
 				}
 				const clearPending = () => {
 					delete pendingCreates[file]
 					return save
 				}
-				const request = createResource(api, requestBody, key)
-				const created = yield* request.pipe(
-					Effect.catch((error) => {
-						if (isCapacityRejection(error)) {
-							const cleanup = Array.from(remaining).find(
-								({ row, remote }) => row.action === "archive" && remote?.type === "automation",
-							)
-							if (cleanup !== undefined) {
-								const awaiting = Object.entries(pendingCreates).find(
-									([path, entry]) => path !== file && entry.kind === "automation",
-								)?.[0]
-								if (awaiting !== undefined) {
-									return clearPending().pipe(
-										Effect.andThen(
-											usageError(
-												`Confirm the pending create for ${awaiting} before archiving an automation to free capacity.`,
-											),
-										),
-									)
-								}
-								// The capacity slot is released by a policy after the archive commits.
-								return remove(cleanup).pipe(
-									Effect.tapError(clearPending),
-									Effect.andThen(
-										request.pipe(
-											Effect.retry({
-												while: isCapacityRejection,
-												schedule: Schedule.spaced("250 millis"),
-												times: 20,
-											}),
-										),
-									),
-								)
-							}
-						}
-						return Effect.fail(error)
-					}),
+				const created = yield* createResource(api, requestBody, key).pipe(
 					Effect.tapError((error) => {
 						if (isRejectedCreate(error, pending === undefined)) {
 							return clearPending()
@@ -304,12 +160,6 @@ export const executePlan = (
 				resources[file] = { kind: confirmed.type, id: confirmed.id, hash: confirmedHash }
 				yield* save
 			}
-			applied.set(
-				file,
-				confirmed.type === "agent"
-					? { id: confirmed.id, version: confirmed.version, resource: confirmed }
-					: { id: confirmed.id, resource: confirmed },
-			)
 			results.push({ ...row, id: confirmed.id })
 		}
 

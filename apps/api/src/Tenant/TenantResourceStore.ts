@@ -112,7 +112,6 @@ export type TenantEnvironmentMutationResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "version_conflict" }
-	| { readonly status: "in_use"; readonly automation_id: string }
 	| { readonly status: "type_change" }
 	| { readonly status: "runner_key_needs_self_hosted" }
 
@@ -186,14 +185,6 @@ export type TenantAgentMutationResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "version_conflict" }
-	| { readonly status: "in_use"; readonly automation_id: string }
-
-export type TenantAutomationResourceClaimResult =
-	| { readonly status: "ok" }
-	| { readonly status: "agent_not_found"; readonly id: string }
-	| { readonly status: "agent_archived"; readonly id: string }
-	| { readonly status: "environment_not_found"; readonly id: string }
-	| { readonly status: "environment_archived"; readonly id: string }
 
 export interface TenantAgentPage {
 	readonly data: ReadonlyArray<TenantAgentRecord>
@@ -1005,16 +996,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "archived") {
 				return { status: "ok" as const, environment: existing }
 			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
-			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
 				"UPDATE environments_v2 SET status = 'archived', archived_at = ?, updated_at = ? WHERE id = ?",
@@ -1331,16 +1312,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			if (existing.status === "archived") {
 				return { status: "ok" as const, agent: existing }
-			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'agent' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
@@ -2242,56 +2213,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 	}
 
-	const claimAutomationResourceRefs = (input: {
-		readonly automation_id: string
-		readonly workspace_id: string
-		readonly agent_ids: ReadonlyArray<string>
-		readonly environment_ids: ReadonlyArray<string>
-		readonly allow_archived?: boolean
-	}): TenantAutomationResourceClaimResult =>
-		sql.transaction(() => {
-			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
-			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
-			for (const agentId of agentIds) {
-				const agent = getAgentV2(agentId)
-				if (agent === null || agent.workspace_id !== input.workspace_id) {
-					return { status: "agent_not_found" as const, id: agentId }
-				}
-				if (input.allow_archived !== true && agent.status === "archived") {
-					return { status: "agent_archived" as const, id: agentId }
-				}
-			}
-			for (const envId of envIds) {
-				const env = getEnvironmentV2(envId)
-				if (env === null || env.workspace_id !== input.workspace_id || env.status === "deleted") {
-					return { status: "environment_not_found" as const, id: envId }
-				}
-				if (input.allow_archived !== true && env.status === "archived") {
-					return { status: "environment_archived" as const, id: envId }
-				}
-			}
-			sql.exec("DELETE FROM automation_resource_refs WHERE automation_id = ?", input.automation_id)
-			for (const agentId of agentIds) {
-				sql.exec(
-					"INSERT INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'agent', ?)",
-					input.automation_id,
-					agentId,
-				)
-			}
-			for (const envId of envIds) {
-				sql.exec(
-					"INSERT INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
-					input.automation_id,
-					envId,
-				)
-			}
-			return { status: "ok" as const }
-		})
-
-	const clearAutomationResourceRefs = (automationId: string): void => {
-		sql.exec("DELETE FROM automation_resource_refs WHERE automation_id = ?", automationId)
-	}
-
 	return {
 		// Directories
 		registerFileDirectory: (fileId: string, workspaceId: string) =>
@@ -2325,12 +2246,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		registerSessionDirectory,
 		lookupSessionDirectory,
 		deleteSessionDirectory,
-		registerAutomationDirectory: (automationId: string, workspaceId: string) =>
-			registerDirectory("automation_directory", "automation_id", automationId, workspaceId),
-		lookupAutomationWorkspace: (automationId: string) =>
-			lookupDirectory("automation_directory", "automation_id", automationId),
-		deleteAutomationDirectory: (automationId: string) =>
-			deleteDirectory("automation_directory", "automation_id", automationId),
 		// Files
 		getFile,
 		reserveFile,
@@ -2379,9 +2294,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		writeMemoryV2,
 		deleteMemoryV2,
 		listMemoriesV2,
-		// Automation resource references
-		claimAutomationResourceRefs,
-		clearAutomationResourceRefs,
 	}
 }
 

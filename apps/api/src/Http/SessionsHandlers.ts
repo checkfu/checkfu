@@ -183,7 +183,6 @@ import {
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
 export const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
@@ -1106,7 +1105,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sessions = yield* SessionClient
 		const runner = yield* SessionRunner
 		const eventBus = yield* SessionEventBus
-		const automationsOpt = yield* Effect.serviceOption(AutomationClient)
 		const sessionTokenSecret = yield* SessionTokenSigningSecret
 		const customProviders = yield* configuredApiCustomProviders
 		const harness = yield* Harness
@@ -1939,7 +1937,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
 						...(title === "" ? {} : { title_contains: title }),
-						...(query.automation_id === undefined ? {} : { deployment_id: query.automation_id }),
 						...(query.memory_store_id === undefined
 							? {}
 							: { memory_store_id: query.memory_store_id }),
@@ -2218,59 +2215,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								deleteUnfinished(id, "its runtime could not be erased"),
 							),
 						)
-					const automations = Option.getOrUndefined(automationsOpt)
-					if (automations !== undefined) {
-						const bound = yield* tenants
-							.forTenant(workspaceId)
-							.pageListingRows(
-								{
-									kind: "automation",
-									workspace_id: workspaceId,
-									agent_id: null,
-									order: "asc",
-									include_archived: false,
-								},
-								undefined,
-								200,
-							)
-							.pipe(Effect.catchDefect(() => Effect.succeed([])))
-						for (const row of bound) {
-							const details = yield* automations
-								.forAutomation(row.id)
-								.getDetails()
-								.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-							if (
-								details !== null &&
-								details.parent_session_id === id &&
-								details.archived_at === null
-							) {
-								const nowMs = yield* Clock.currentTimeMillis
-								const cfg = yield* automations
-									.forAutomation(row.id)
-									.getConfig()
-									.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-								yield* automations
-									.forAutomation(row.id)
-									.patchDetails({ archived_at: nowMs })
-									.pipe(Effect.ignore)
-								if (cfg !== null) {
-									yield* automations
-										.forAutomation(row.id)
-										.upsertConfig({
-											automationId: cfg.automationId,
-											tenantId: cfg.tenantId,
-											name: cfg.name,
-											status: "archived",
-											graphJson: cfg.graphJson,
-											maxConcurrency: cfg.maxConcurrency,
-											reuseKey: cfg.reuseKey,
-											scheduleCron: cfg.scheduleCron,
-										})
-										.pipe(Effect.ignore)
-								}
-							}
-						}
-					}
 					yield* runner.deleteSession(id, workspaceId)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),

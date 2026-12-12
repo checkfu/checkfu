@@ -1,26 +1,18 @@
 import { describe, expect, it } from "@effect/vitest"
 import { CreateAgentBody } from "@checkfu/sdk/Api"
-import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import * as Arbitrary from "effect/Arbitrary"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
-import {
-	agentDefinitionYaml,
-	automationGraphYaml,
-	parseAgentDefinition,
-	parseAutomationGraph,
-} from "../src/Document.ts"
+import { agentDefinitionYaml, parseAgentDefinition } from "../src/Document.ts"
 import { formatProjectLockfile, ProjectLockfile } from "../src/Lockfile.ts"
 import { resourceKinds } from "../src/Project.ts"
 
-const encodeGraph = Schema.encodeSync(AutomationGraph)
 const decodeLockfile = Schema.decodeUnknownSync(ProjectLockfile)
 // The schema's record checks leave its own generator with empty records, so a lock is built from
 // entries: unique paths in generated order, IDs that match their kind, and simple pending creates.
 const prefixes = {
 	agent: "agent_",
 	environment: "env_",
-	automation: "auto_",
 	memory_store: "memstore_",
 	vault: "vlt_",
 } as const
@@ -96,14 +88,6 @@ const printed = (agent: CreateAgentBody) => ({
 
 // Generated records have no prototype and decoded ones do, so values compare with toEqual.
 describe("authoring round trips", () => {
-	it.prop(
-		"an Automation graph reads back from the YAML it prints",
-		[AutomationGraph],
-		([graph]) => {
-			expect(parseAutomationGraph(automationGraphYaml(encodeGraph(graph)))).toEqual(graph)
-		},
-	)
-
 	it.prop("an agent definition reads back from the YAML it prints", [validAgent], ([agent]) => {
 		const decoded = Schema.decodeSync(CreateAgentBody)(Schema.encodeSync(CreateAgentBody)(agent))
 		const once = parseAgentDefinition(agentDefinitionYaml(agent))

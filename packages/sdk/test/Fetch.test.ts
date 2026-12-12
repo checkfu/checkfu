@@ -58,9 +58,9 @@ it("derives the compact request table from every public operation", () => {
 
 it("rejects HTTP 204 for operations that answer with a body", async () => {
 	const fetch = createFetchClient({ fetch: async () => new Response(null, { status: 204 }) })
-	await expect(
-		fetch("inboundBindings.revoke", { path: { binding_id: "binding_1" } }),
-	).rejects.toThrow("inboundBindings.revoke answered 204 with an empty body.")
+	await expect(fetch("channels.delete", { path: { channel_id: "ch_1" } })).rejects.toThrow(
+		"channels.delete answered 204 with an empty body.",
+	)
 	await expect(fetch("artifacts.retrieve", { path: { artifact_id: "art_1" } })).rejects.toThrow(
 		"artifacts.retrieve answered 204 with an empty body.",
 	)
@@ -154,10 +154,10 @@ describe("the fetch client", () => {
 
 	it("addresses the API on the page's own origin, filling and encoding each path parameter", () => {
 		expect(
-			operationUrl("automations.runs.retrieve", {
-				path: { automation_id: "auto 1", run: 7 },
+			operationUrl("artifacts.versions.retrieve", {
+				path: { artifact_id: "art 1", version: 7 },
 			}),
-		).toBe("/v1/automations/auto%201/runs/7")
+		).toBe("/v1/artifacts/art%201/versions/7")
 		expect(
 			operationUrl("sessions.events.stream", {
 				path: { session_id: "sess_1" },
@@ -196,14 +196,14 @@ describe("the fetch client", () => {
 		["🙂", "%F0%9F%99%82"],
 		["\uFFFD", "%EF%BF%BD"],
 	])(
-		"encodes the Automation ID %s and preserves the numeric run",
-		async (automation_id, encoded) => {
+		"encodes the Artifact ID %s and preserves the numeric version",
+		async (artifact_id, encoded) => {
 			const { sent, fetch } = recording(200, "{}")
 			const request = createFetchClient({ fetch })
-			const options = { path: { automation_id, run: 7 } }
-			const url = `/v1/automations/${encoded}/runs/7`
-			expect(operationUrl("automations.runs.retrieve", options)).toBe(url)
-			await request("automations.runs.retrieve", options)
+			const options = { path: { artifact_id, version: 7 } }
+			const url = `/v1/artifacts/${encoded}/versions/7`
+			expect(operationUrl("artifacts.versions.retrieve", options)).toBe(url)
+			await request("artifacts.versions.retrieve", options)
 			expect(sent.map(({ method, url }) => [method, url])).toEqual([["GET", url]])
 		},
 	)
@@ -220,7 +220,10 @@ describe("the fetch client", () => {
 
 	it("takes an optional idempotency key where the API does, and a body wherever the API requires one", async () => {
 		expectTypeOf<
-			Requirement<FetchInput<"automations.create">, "idempotencyKey">
+			Requirement<FetchInput<"channels.create">, "idempotencyKey">
+		>().toEqualTypeOf<"optional">()
+		expectTypeOf<
+			Requirement<FetchInput<"sessions.schedules.create">, "idempotencyKey">
 		>().toEqualTypeOf<"optional">()
 		expectTypeOf<
 			Requirement<FetchInput<"agents.create">, "idempotencyKey">
@@ -277,25 +280,31 @@ describe("the fetch client", () => {
 	})
 
 	it("refuses an idempotency key on an operation that does not deduplicate by one", async () => {
-		const { sent, fetch } = recording(202, JSON.stringify({ run: 1 }))
+		const { sent, fetch } = recording(202, JSON.stringify({ id: "ch_1" }))
 		const request = untyped(createFetchClient({ fetch }))
-		const input: LooseInput = { path: { automation_id: "auto_1" }, idempotencyKey: "run-once" }
-		await expect(request("automations.retrieve", input)).rejects.toThrow(
-			"automations.retrieve takes no idempotency key",
+		const input: LooseInput = { path: { channel_id: "ch_1" }, idempotencyKey: "run-once" }
+		await expect(request("channels.retrieve", input)).rejects.toThrow(
+			"channels.retrieve takes no idempotency key",
 		)
 		expect(sent).toEqual([])
 	})
 
-	it("sends a run idempotency key and gives back the session ID", async () => {
-		const queued = { run: 1, session_id: "sess_auto_1_1" }
-		const { sent, fetch } = recording(201, JSON.stringify(queued))
+	it("sends a schedule trigger idempotency key and gives back the trigger result", async () => {
+		const triggered = {
+			id: "sched_1",
+			session_id: "sess_1",
+			status: "fired",
+			watch_hash: null,
+			message_event_id: "evt_1",
+		}
+		const { sent, fetch } = recording(200, JSON.stringify(triggered))
 		const request = createFetchClient({ fetch })
 		expect(
-			await request("automations.run", {
-				path: { automation_id: "auto_1" },
+			await request("sessions.schedules.trigger", {
+				path: { session_id: "sess_1", schedule_id: "sched_1" },
 				idempotencyKey: "run-once",
 			}),
-		).toEqual(queued)
+		).toEqual(triggered)
 		expect(sent.map((call) => call.headers.get("idempotency-key"))).toEqual(["run-once"])
 	})
 
@@ -361,7 +370,7 @@ describe("the fetch client", () => {
 	it("does not accept a field the operation does not declare, from a literal or a variable", () => {
 		const retrieveWithBody = { path: { agent_id: "a" }, body: { version: 1, name: "x" } }
 		const createWithQuery = { query: { order: "desc" as const } }
-		const retrieveWithKey = { path: { automation_id: "auto_1" }, idempotencyKey: "run-once" }
+		const retrieveWithKey = { path: { channel_id: "ch_1" }, idempotencyKey: "run-once" }
 		const urlWithBody = { path: { agent_id: "a" }, body: { name: "x" } }
 		expectTypeOf<
 			Assignable<typeof retrieveWithBody, FetchInput<"agents.retrieve">>
@@ -370,7 +379,7 @@ describe("the fetch client", () => {
 			Assignable<typeof createWithQuery, UrlInput<"agents.create">>
 		>().toEqualTypeOf<false>()
 		expectTypeOf<
-			Assignable<typeof retrieveWithKey, FetchInput<"automations.retrieve">>
+			Assignable<typeof retrieveWithKey, FetchInput<"channels.retrieve">>
 		>().toEqualTypeOf<false>()
 		expectTypeOf<
 			Assignable<typeof urlWithBody, UrlInput<"agents.retrieve">>

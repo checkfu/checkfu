@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -16,7 +15,6 @@ import {
 } from "../../api/test/helpers/ApiHarness.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, openSessionOptions, until, withChrome } from "./helpers/Chrome.ts"
-import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -611,7 +609,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uses the exact Memory store read-only in a Session and its Automation, and refuses an archived store",
+	"uses the exact Memory store read-only in a Session and refuses an archived store",
 	{ timeout: 100_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -724,40 +722,13 @@ it.skipIf(!required && !chrome)(
 										"the saved Session",
 									)
 									await view(`/sessions/${session.id}`)
-									expect(await owner.sessions.retrieve(session.id)).toMatchObject({
+									const opened = await owner.sessions.retrieve(session.id)
+									expect(opened).toMatchObject({
 										title,
 										agent: { id: agent.id, version: agent.version },
 										environment_id: environment.id,
 										resources: [expected],
 									})
-
-									await click("Schedule this session")
-									await click("On demand")
-									await click("Resources and credentials")
-									await reviewedStore(store.id)
-									await click("Create automation")
-									const automation = await until(
-										async () => (await owner.automations.list()).data[0],
-										"the saved Automation",
-									)
-									await view(`/automations/${automation.id}`)
-									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
-										agent: { id: agent.id, version: agent.version },
-										environment_id: environment.id,
-										schedule: null,
-										resources: [expected],
-										initial_events: [
-											{ type: "user.message", content: [{ type: "text", text: task }] },
-										],
-									})
-									await click("Run now")
-									const run = await until(
-										async () => (await owner.automations.runs.list(automation.id)).data[0],
-										"the Automation run",
-									)
-									assert.ok(run.session_id)
-									const opened = await owner.sessions.retrieve(run.session_id)
-									expect(opened.resources).toMatchObject([expected])
 									const [mount] = opened.resources
 									assert.ok(mount?.type === "memory_store")
 									const memoryPath = mount.mount_path + note.path
@@ -790,9 +761,9 @@ it.skipIf(!required && !chrome)(
 									expect(submitStatuses).toEqual([409])
 									await view("/sessions/new")
 									expect(await evaluate<string>(`(${control("Task")})?.value`)).toBe(task)
-									expect((await owner.sessions.list()).data.map(({ id }) => id).sort()).toEqual(
-										[session.id, run.session_id].sort(),
-									)
+									expect((await owner.sessions.list()).data.map(({ id }) => id)).toEqual([
+										session.id,
+									])
 									await until(
 										() =>
 											evaluate<boolean>(`[...document.querySelectorAll('main button')]
@@ -818,190 +789,6 @@ it.skipIf(!required && !chrome)(
 											[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === 'Start session' && button.disabled)`),
 										"the archived store to block a fresh draft before submission",
 									)
-								}),
-							SESSION_API_KEY,
-						)
-					} finally {
-						await owner.close()
-					}
-				})
-			}).pipe(Effect.scoped, Effect.provide(world.layer)),
-		)
-	},
-)
-
-it.skipIf(!required && !chrome)(
-	"starts an Automation from a Memory store and keeps a draft after a concurrent archive",
-	{ timeout: 100_000, tags: ["acceptance"] },
-	async () => {
-		assert.ok(chrome)
-		const world = makePiDurableTestLayer(async (model, context) =>
-			makeAssistantReply(model, null, extractLastUserText(context), 4, 2),
-		)
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				const apiFetch = yield* sessionApiFetch
-				yield* Effect.promise(async () => {
-					const owner = new Checkfu({
-						dangerouslyAllowBrowser: true,
-						baseURL: "https://api.test",
-						apiKey: SESSION_API_KEY,
-						fetch: apiFetch,
-					})
-					try {
-						const agent = await owner.agents.create({
-							name: "Reading assistant",
-							model: "gpt-4o-mini",
-						})
-						const environment = await owner.environments.create({ name: "Reading room" })
-						const store = await owner.memoryStores.create({ name: "Reference notes" })
-						const note = await owner.memoryStores.memories.create(store.id, {
-							path: "/reading.md",
-							content: "Keep the reference notes.\n",
-						})
-						const temporary = await owner.memoryStores.create({ name: "Temporary notes" })
-						let archiveOnSave = false
-						const refusals: Array<{ status: number; code?: string }> = []
-						const forward: typeof fetch = async (input, init) => {
-							const request = new Request(input, init)
-							if (
-								!archiveOnSave ||
-								request.method !== "POST" ||
-								new URL(request.url).pathname !== "/v1/automations"
-							) {
-								return apiFetch(request)
-							}
-							archiveOnSave = false
-							await owner.memoryStores.archive(temporary.id)
-							const response = await apiFetch(request)
-							const body = (await response.clone().json()) as { error: { code?: string } }
-							refusals.push({
-								status: response.status,
-								...(body.error.code === undefined ? {} : { code: body.error.code }),
-							})
-							return response
-						}
-						const task = "Review the reading notes."
-						const draftName = "Reading review"
-						const expected = {
-							type: "memory_store",
-							memory_store_id: store.id,
-							access: "read_only",
-						}
-						await withDashboard(
-							forward,
-							(origin) =>
-								withChrome(chrome, async (browser) => {
-									const { evaluate, send } = browser
-									const { click, fill, choose, text, link } = connectionControls(browser)
-									const readOnlyMount = (id: string) =>
-										until(
-											() =>
-												evaluate<boolean>(`document.querySelector('select[id$="-store"]')?.value === ${JSON.stringify(id)} &&
-										document.querySelector('select[id$="-access"]')?.value === "read_only"`),
-											"the exact read-only Memory mount",
-										)
-									const storePath = (id: string) => origin + "/memory-stores/" + id
-									const createFromStore = async (id: string, name: string) => {
-										expect(await link("Use in new automation")).toBe(
-											`${origin}/automations/new?memory_store=${id}`,
-										)
-										expect(
-											await evaluate<number>("document.documentElement.scrollWidth"),
-										).toBeLessThanOrEqual(390)
-										await click("Use in new automation", "a")
-										await readOnlyMount(id)
-										await fill("#automation-name", name)
-										await fill("#automation-message", task)
-									}
-									await send("Emulation.setDeviceMetricsOverride", {
-										width: 390,
-										height: 844,
-										deviceScaleFactor: 1,
-										mobile: false,
-									})
-									await send("Page.navigate", { url: storePath(store.id) })
-									await enterDashboardKey(browser, SESSION_API_KEY)
-									await click("Sign in")
-									await createFromStore(store.id, draftName)
-									expect(
-										await evaluate<number>("document.documentElement.scrollWidth"),
-									).toBeLessThanOrEqual(390)
-									expect((await owner.sessions.list()).data).toEqual([])
-									await click("Create automation")
-									const automation = await until(
-										async () =>
-											(await owner.automations.list()).data.find(({ name }) => name === draftName),
-										"the saved Automation",
-									)
-									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
-										agent: { id: agent.id, version: agent.version },
-										environment_id: environment.id,
-										schedule: null,
-										resources: [expected],
-										initial_events: [
-											{ type: "user.message", content: [{ type: "text", text: task }] },
-										],
-									})
-									await click("Run now")
-									const run = await until(
-										async () => (await owner.automations.runs.list(automation.id)).data[0],
-										"the Automation run",
-									)
-									assert.ok(run.session_id)
-									const session = await owner.sessions.retrieve(run.session_id)
-									expect(session.resources).toMatchObject([expected])
-									const mount = session.resources[0]
-									assert.ok(mount?.type === "memory_store")
-									const path = mount.mount_path + note.path
-									const files = world.memoryFiles(session.id)
-									expect(await files.read(path)).toBe(note.content)
-									await expect(files.write(path, "Replace these notes.")).rejects.toMatchObject({
-										code: "EROFS",
-									})
-									expect(
-										await owner.memoryStores.memories.retrieve(note.id, {
-											memory_store_id: store.id,
-										}),
-									).toMatchObject({
-										content_sha256: note.content_sha256,
-										version: note.version,
-									})
-
-									await send("Page.navigate", { url: storePath(temporary.id) })
-									await createFromStore(temporary.id, "Unpublished review")
-									archiveOnSave = true
-									await click("Create automation")
-									await text("The store you chose is no longer available.")
-									expect(refusals).toEqual([
-										{ status: 409, code: ERROR_CODES.automationMemoryStoreArchived },
-									])
-									expect(
-										await evaluate<string>("document.querySelector('#automation-message').value"),
-									).toBe(task)
-									expect(
-										await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(button =>
-									button.textContent.trim() === 'Create automation' && button.disabled)`),
-									).toBe(true)
-									expect((await owner.automations.list()).data.map(({ id }) => id)).toEqual([
-										automation.id,
-									])
-									await choose("-store", store.id)
-									await readOnlyMount(store.id)
-									await click("Create automation")
-									const recovered = await until(
-										async () =>
-											(await owner.automations.list()).data.find(
-												({ name }) => name === "Unpublished review",
-											),
-										"the repaired Automation draft",
-									)
-									expect(await owner.automations.retrieve(recovered.id)).toMatchObject({
-										resources: [expected],
-										initial_events: [
-											{ type: "user.message", content: [{ type: "text", text: task }] },
-										],
-									})
 								}),
 							SESSION_API_KEY,
 						)

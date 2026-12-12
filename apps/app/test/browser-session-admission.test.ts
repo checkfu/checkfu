@@ -75,7 +75,6 @@ it.skipIf(!required && !chrome)(
 						const manifestReads: Array<string> = []
 						const skillReads: Array<string> = []
 						let sessionPosts = 0
-						let automationPosts = 0
 						let loseAgentResponse = true
 						let refuseAgentRetry = true
 						let paginateAgents = false
@@ -94,9 +93,6 @@ it.skipIf(!required && !chrome)(
 							}
 							if (request.method === "GET" && /\/artifacts\/[^/]+\/versions\/\d+$/u.test(path)) {
 								manifestReads.push(path)
-							}
-							if (request.method === "POST" && path === "/v1/automations") {
-								automationPosts++
 							}
 							const creatingAgent = request.method === "POST" && path === "/v1/agents"
 							const key = request.headers.get("idempotency-key")
@@ -388,43 +384,6 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(true)
 								expect(await evaluate<string>("document.body.innerText")).not.toContain("notes.txt")
-
-								await send("Page.navigate", { url: origin + "/automations/new" })
-								await fill("Name", "Source review")
-								await fill("Message", "Review the saved source.")
-								await choose("Environment", `Review workspace · ${environment.id}`)
-								await click("On demand")
-								await click("Resources and credentials")
-								await click("Skill")
-								await choose("Skill", "Malformed skill (v1)")
-								await contains("SKILL.md must start with YAML frontmatter")
-								expect(
-									await evaluate<boolean>(`[...document.querySelectorAll('button')]
-									.find(button => button.textContent.trim() === "Create automation")?.disabled`),
-								).toBe(true)
-								expect(automationPosts).toBe(0)
-								await choose("Skill", "Source skill (v4)")
-								await fill("Version", "1")
-								await click("Create automation")
-								const automationId = await until(
-									() =>
-										evaluate<string | undefined>(
-											String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
-										),
-									"the saved automation",
-								)
-								expect(automationPosts).toBe(1)
-								expect(await client.automations.retrieve(automationId)).toMatchObject({
-									name: "Source review",
-									environment_id: environment.id,
-									initial_events: [
-										{
-											type: "user.message",
-											content: [{ type: "text", text: "Review the saved source." }],
-										},
-									],
-									resources: [{ type: "skill", artifact_id: skill.id, version: 1 }],
-								})
 
 								await client.environments.archive(environment.id)
 								await send("Page.navigate", { url: `${origin}/environments/${environment.id}` })

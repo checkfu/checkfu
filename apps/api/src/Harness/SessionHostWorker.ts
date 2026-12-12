@@ -18,7 +18,6 @@ import { EnvironmentWork } from "../SelfHosted/EnvironmentWork.do.ts"
 import { SelfHostedSandboxesLive } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
 import { customToolFaults } from "@checkfu/pi/openapi"
-import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
 
 export const SESSION_HOST_WORKER_PROPS = {
 	...TURN_WORKER_PROPS,
@@ -39,7 +38,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const connection = placedStub(yield* Connection, where)
 		const environmentWork = placedStub(yield* EnvironmentWork, where)
 		const network = yield* ConnectionNetwork
-		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
 		const modelAcceptsImages = yield* makePiModelImageSupport
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 		const credentialAdmin: ProviderCredentialAdminCalls = credentials ?? {
@@ -53,15 +51,9 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(providerCredentials().updateProviderCredential(...args)),
 			deleteProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().deleteProviderCredential(...args)),
-			dispatchJudgment: (id, body) =>
-				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}
 		return SessionHostWorker.of({
 			...credentialAdmin,
-			dispatchWorkflowModel: (...args) =>
-				Effect.orDie(providerCredentials().dispatchWorkflowModel(...args)),
-			cloudflareDecisionAvailable: () => decisionGateway.available,
-			dispatchCloudflareDecision: decisionGateway.dispatch,
 			startMcpAuthorization: (vaultId, request) =>
 				Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
 			stageMcpAuthorization: (vaultId, ...args) =>
@@ -84,10 +76,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 			apiCallWithFixedHeaders: (vault, ...args) =>
 				Effect.orDie(connection(vault).apiCallWithFixedHeaders(...args)),
-			mcpEventRpc: (vault, ...args) => Effect.orDie(connection(vault).mcpEventRpc(...args)),
-			downloadChannelFile: (vault, ...args) =>
-				Effect.orDie(connection(vault).downloadChannelFile(...args)),
-			catalogPoll: (vault, ...args) => Effect.orDie(connection(vault).catalogPoll(...args)),
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			modelAcceptsImages,
 			abortTurn: (conversation, operationId) =>

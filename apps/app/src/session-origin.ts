@@ -1,4 +1,3 @@
-import { automationRunOrigin } from "./automation-run-origin.ts"
 import { withAnchor } from "./effect-ui/Navigation.ts"
 import { returnTo } from "./return-to.ts"
 import { sessionHistoryAnchor } from "./session-navigation.ts"
@@ -20,5 +19,5 @@ export const sessionOrigin = (from: string | undefined, sessionId?: string) => {
 	if (agentSearch !== undefined && new URLSearchParams(agentSearch).get("view") === "sessions") {
 		return { href: historyLink(href), label: "Agent sessions" }
 	}
-	return automationRunOrigin(href)
+	return undefined
 }

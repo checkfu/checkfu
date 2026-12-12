@@ -170,7 +170,6 @@ const ArtifactDetail = Html.component({
 			const version = pinned ?? artifact.version
 			const pin = { id: artifact.id, version, kind: "artifact" } as const
 			const session = artifactMountPath("/sessions/new", pin)
-			const automation = artifactMountPath("/automations/new", pin)
 			const latestVersion =
 				version < artifact.version ? ` The latest version is v${artifact.version}.` : ""
 			return h.div.attrs(sx(detailStyles.root)).children(
@@ -187,14 +186,6 @@ const ArtifactDetail = Html.component({
 									actionLink(h, session, Message.OpenDraft({ href: session }), "default").children(
 										"Use in new session",
 									),
-									version > artifact.version
-										? null
-										: actionLink(
-												h,
-												automation,
-												Message.OpenDraft({ href: automation }),
-												"outline",
-											).children("Use in new automation"),
 									Button(h, { variant: "destructive", size: "sm" })
 										.ref(DeleteTrigger)
 										.on("click", Message.AskDelete())

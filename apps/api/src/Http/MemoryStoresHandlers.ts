@@ -24,7 +24,6 @@ import { MemoryAccess } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow, TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { CheckfuApi } from "./Api.ts"
 import { canonicalJsonDigest, handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
@@ -89,9 +88,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-		const automationExecutor = Option.getOrUndefined(
-			yield* Effect.serviceOption(AutomationRunExecutor),
-		)
 
 		const publishMemoryStoreEvent = (input: {
 			readonly event_id: string
@@ -112,16 +108,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							occurred_at: input.occurred_at,
 						})
 						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId: input.workspace_id,
-						eventId: input.event_id,
-						eventType: input.event_type,
-						resourceId: input.resource_id,
-						resourceType: "memory_store",
-						occurredAt: input.occurred_at,
-					})
 				}
 			})
 

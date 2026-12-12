@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"connects a Vault account from a Session or Automation draft and returns to the same draft",
+	"connects a Vault account from a Session draft and returns to the same draft",
 	{ timeout: 100_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -35,14 +35,6 @@ it.skipIf(!required && !chrome)(
 							mcp_servers: [{ type: "url", name: "library", url: endpoint }],
 						})
 						const environment = await owner.environments.create({ name: "Reading room" })
-						const automation = await owner.automations.create({
-							name: "Check the catalog",
-							agent: agent.id,
-							environment_id: environment.id,
-							initial_events: [
-								{ type: "user.message", content: [{ type: "text", text: "Review the list." }] },
-							],
-						})
 						const sessionCreates: Array<unknown> = []
 						await withDashboard(
 							async (input, init) => {
@@ -172,35 +164,6 @@ it.skipIf(!required && !chrome)(
 										vault_ids: [vault.id],
 										mcp_server_credentials: [
 											{ mcp_server_name: "library", credential_id: sessionAccount },
-										],
-									})
-
-									const scheduledVault = await owner.vaults.create({
-										display_name: "Scheduled reading access",
-									})
-									await browser.send("Page.navigate", {
-										url: `${origin}/automations/${automation.id}`,
-									})
-									await page.click("Edit")
-									const updatedName = "Review the reading room catalog"
-									await page.fill("#automation-name", updatedName)
-									await selectVault(scheduledVault.display_name)
-									const scheduledAccount = await connect(
-										scheduledVault.id,
-										"Scheduled reading account",
-									)
-									expect(
-										await browser.evaluate<string>(
-											"document.querySelector('#automation-name').value",
-										),
-									).toBe(updatedName)
-									await page.click("Save")
-									await page.text(updatedName)
-									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
-										name: updatedName,
-										vault_ids: [scheduledVault.id],
-										mcp_server_credentials: [
-											{ mcp_server_name: "library", credential_id: scheduledAccount },
 										],
 									})
 								}),

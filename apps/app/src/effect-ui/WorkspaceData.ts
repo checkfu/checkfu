@@ -36,7 +36,7 @@ const RepositoryCheckout = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("branch"), name: Schema.String }),
 	Schema.Struct({ type: Schema.Literal("commit"), sha: Schema.String }),
 ])
-export const AutomationMounts = [
+const WorkspaceMounts = [
 	Schema.Struct({
 		type: Schema.Literal("github_repository"),
 		url: Schema.String,
@@ -62,8 +62,8 @@ export const AutomationMounts = [
 		version: Schema.optionalKey(Schema.Finite),
 	}),
 ] as const
-const AutomationResource = Schema.Union([
-	...AutomationMounts,
+const WorkspaceResource = Schema.Union([
+	...WorkspaceMounts,
 	Schema.Struct({
 		type: Schema.Literal("file"),
 		file_id: Schema.String,
@@ -73,10 +73,10 @@ const AutomationResource = Schema.Union([
 
 export const SessionResourceInput = Schema.Union([
 	Schema.Struct({
-		...AutomationMounts[0].fields,
+		...WorkspaceMounts[0].fields,
 		authorization_token: Schema.optionalKey(Schema.String),
 	}),
-	...AutomationMounts.slice(1),
+	...WorkspaceMounts.slice(1),
 	Schema.Struct({
 		type: Schema.Literal("file"),
 		file_id: Schema.String,
@@ -86,7 +86,7 @@ export const SessionResourceInput = Schema.Union([
 
 const Row = {
 	key: Schema.String,
-	original: Schema.optionalKey(Schema.Struct({ draft: ResourceDraft, body: AutomationResource })),
+	original: Schema.optionalKey(Schema.Struct({ draft: ResourceDraft, body: WorkspaceResource })),
 }
 export const ResourceRow = Schema.Union([
 	Schema.Struct({
@@ -162,7 +162,7 @@ const item = (
 	archived = false,
 ): WorkspaceItem => ({ id, name, version, archived })
 
-export const agentItem = ({
+const agentItem = ({
 	id,
 	name,
 	version,

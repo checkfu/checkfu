@@ -10,24 +10,10 @@ import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity"
 import * as OpenApi from "effect/http-api/OpenApi"
 import type * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
-import type { JsonSchema } from "effect/JsonSchema"
 import type * as Redacted from "effect/Redacted"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
-import { AutomationPlatformTriggers } from "./AutomationTriggers.ts"
-import {
-	AutomationRunIncoming,
-	AutomationRunRecoveryBranch,
-	AutomationStepPreview,
-} from "./AutomationRuns.ts"
-import {
-	CustomWebhookVerificationKind,
-	EndpointWebhookSource,
-	GitHubWebhookEvents,
-	LinearWebhookEvents,
-	NotionWebhookEvents,
-} from "./InboundSources.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
@@ -67,10 +53,6 @@ import {
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
-	AutomationPolling,
-	AutomationIncomingTrigger,
-	MAX_AUTOMATION_RESULT_LENGTH,
-	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	ArtifactFile,
 	ArtifactFilesInput,
 	ArtifactVersionFilesInput,
@@ -85,31 +67,18 @@ import {
 	FileId,
 	FileName,
 	MAX_FILE_BYTES,
-	AutomationId,
-	AutomationConnections,
-	AutomationDescription,
-	AutomationName,
-	AutomationNodeId,
-	AutomationNodes,
-	AutomationOnceSchedule,
-	AutomationRunError,
-	AutomationRunFirstTurnStatus,
-	AutomationRunOutcome,
-	AutomationRunStatus,
-	AutomationRunStep,
-	AutomationHttpPreview,
-	AutomationToolPreview,
-	AutomationWorkflowUsage,
-	DEFAULT_AUTOMATION_GRAPH,
-	AutomationSchedule,
-	CronExpression,
-	AutomationSnapshot,
-	InboundBinding,
-	InboundBindingCreated,
-	InboundBindingDeleted,
-	InboundBindingId,
-	InboundBindingPage,
-	InboundSetup,
+	ScheduleId,
+	ScheduleName,
+	ScheduleSpec,
+	ScheduleMode,
+	QuietHours,
+	SessionScheduleSnapshot,
+	MAX_SCHEDULE_PROMPT_LENGTH,
+	ChannelId,
+	ChannelType,
+	ChannelStatus,
+	ChannelName,
+	ChannelSnapshot,
 	ContentSha256,
 	CredentialDisplayName,
 	CredentialId,
@@ -140,7 +109,6 @@ import {
 	McpServer,
 	MachineCredentialRequests,
 	McpServerUrl,
-	MessageText,
 	ModelUsage,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
@@ -148,7 +116,6 @@ import {
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
 	RequiresActionStopReason,
-	IdleStopReason,
 	StopReason,
 	ToolConfirmationResult,
 	GitHubRepositoryResource,
@@ -172,7 +139,6 @@ import {
 	PositiveInt,
 	RepositoryTokenText,
 	ResourceId,
-	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
 	SessionId,
@@ -223,12 +189,6 @@ import {
 	FileMountParams,
 	McpServerCredentialBindings,
 	SessionVaultIds,
-	AutomationRepositoryParams,
-	AutomationSessionResource,
-	AutomationSessionResourceInput,
-	AutomationCustomTools,
-	AutomationApprovals,
-	AutomationSessionInputs,
 	ApiKey,
 	ApiKeyId,
 	ApiKeyName,
@@ -338,7 +298,6 @@ export type HandlerError = (typeof ERRORS)[HandlerErrorStatus]["Type"]
 
 interface ApiErrorExtra {
 	readonly code?: ErrorCode
-	readonly automation_id?: AutomationId
 	readonly accepted?: ReadonlyArray<unknown>
 	readonly failed_index?: number
 	readonly unconfirmed_index?: number
@@ -346,17 +305,12 @@ interface ApiErrorExtra {
 
 const makeError =
 	<const S extends ErrorStatus>(status: S) =>
-	(
-		message: string,
-		request_id: RequestId,
-		{ code, automation_id, ...extra }: ApiErrorExtra = {},
-	) => ({
+	(message: string, request_id: RequestId, { code, ...extra }: ApiErrorExtra = {}) => ({
 		type: "error" as const,
 		error: {
 			type: ERROR_TYPES[status],
 			message,
 			...(code === undefined ? {} : { code }),
-			...(status === 409 && automation_id !== undefined ? { automation_id } : {}),
 		},
 		request_id: RequestId.make(request_id),
 		...extra,
@@ -452,7 +406,6 @@ const HandlerErrorInput = Schema.Struct({
 		]),
 		message: Schema.String,
 		code: Schema.optional(ErrorCodeSchema),
-		automation_id: Schema.optional(AutomationId),
 	}),
 	accepted: Schema.optional(ErrorAccepted),
 	failed_index: Schema.optional(ErrorIndex),
@@ -473,7 +426,6 @@ export const parseHandlerError = (
 	const status = HANDLER_ERROR_STATUS_BY_TYPE.get(error.type) ?? 500
 	return apiError(status, error.message, request_id, {
 		...(error.code === undefined ? {} : { code: error.code }),
-		...(error.automation_id === undefined ? {} : { automation_id: error.automation_id }),
 		...(accepted === undefined ? {} : { accepted }),
 		...(failed_index === undefined ? {} : { failed_index }),
 		...(unconfirmed_index === undefined ? {} : { unconfirmed_index }),
@@ -524,9 +476,7 @@ const handlerErrors = <Conflict extends Schema.Constraint>(conflict: Conflict) =
 	ERRORS[503],
 ]
 const HandlerErrors = handlerErrors(ERRORS[409])
-const GuardedArchiveErrors = handlerErrors(
-	errorEnvelope(409, { automation_id: Schema.optionalKey(AutomationId) }),
-)
+const GuardedArchiveErrors = HandlerErrors
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 
 export class ApiCaller extends Context.Service<ApiCaller, "root" | "named">()(
@@ -1055,15 +1005,6 @@ export const CreateArtifactVersionBody = Schema.Struct({
 })
 export type CreateArtifactVersionBody = typeof CreateArtifactVersionBody.Type
 
-const AgentReference = Schema.Union([
-	ResourceId,
-	Schema.Struct({
-		type: Schema.Literal("agent"),
-		id: ResourceId,
-		version: Schema.optionalKey(PositiveInt),
-	}),
-])
-
 export const CreateMemoryStoreBody = Schema.Struct({
 	name: MemoryStoreName.annotate({ description: "Name shown to the agent" }),
 	description: Schema.optionalKey(
@@ -1132,40 +1073,6 @@ const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 	Schema.isMaxLength(MAX_SESSION_RESOURCES),
 )
 
-const AutomationResourcesInput = Schema.toEncoded(
-	Schema.Array(AutomationSessionResourceInput).check(Schema.isMaxLength(MAX_SESSION_RESOURCES)),
-)
-const AutomationVaultIdsInput = Schema.toEncoded(SessionVaultIds)
-const AutomationCredentialBindingsInput = Schema.toEncoded(McpServerCredentialBindings)
-const AutomationMachineCredentialsInput = Schema.toEncoded(MachineCredentialRequests)
-
-const automationSessionFields = {
-	resources: AutomationResourcesInput.annotate({
-		description:
-			"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts.",
-	}),
-	vault_ids: AutomationVaultIdsInput.annotate({
-		description:
-			"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run.",
-	}),
-	mcp_server_credentials: AutomationCredentialBindingsInput.annotate({
-		description:
-			"Explicit credentials for named servers. An explicit binding wins over vault matching.",
-	}),
-	machine_credentials: AutomationMachineCredentialsInput.annotate({
-		description:
-			"Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run.",
-	}),
-	custom_tools: AutomationCustomTools.annotate({
-		description:
-			"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
-	}),
-	approvals: AutomationApprovals.annotate({
-		description:
-			"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
-	}),
-}
-
 const SessionAgentReference = Schema.Union([
 	ResourceId,
 	Schema.Struct({
@@ -1212,11 +1119,6 @@ const SessionAgentReference = Schema.Union([
 ]).annotate({
 	description:
 		'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.',
-})
-
-const AutomationAgentReference = AgentReference.annotate({
-	description:
-		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -1390,206 +1292,164 @@ export const UpdateSessionBody = Schema.Struct({
 })
 export type UpdateSessionBody = typeof UpdateSessionBody.Type
 
-const AutomationInitialEvent = Schema.Struct({
-	type: Schema.Literal("user.message"),
-	content: Schema.Array(
-		Schema.Struct({ type: Schema.Literal("text"), text: NonEmptyString }),
-	).check(Schema.isMinLength(1)),
-})
-
-const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(1),
-)
-
-const automationGraphFields = {
-	connections: Schema.optionalKey(AutomationConnections),
-	start: AutomationNodeId.annotate({
-		description: "Name of the first workflow node. Supply start and nodes together.",
+export const CreateSessionScheduleBody = Schema.Struct({
+	name: ScheduleName.annotate({ description: "Routine name" }),
+	schedule: ScheduleSpec.annotate({
+		description: "Cron expression + optional IANA timezone, or a one-shot UTC timestamp.",
 	}),
-	nodes: AutomationNodes.annotate({
-		description:
-			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
-	}),
-}
-
-const automationTriggerFields = {
-	platform_triggers: Schema.optionalKey(
-		AutomationPlatformTriggers.annotate({
-			description: "Platform events that start this automation. Send an empty list to clear them.",
-		}),
-	),
-	polling: Schema.optionalKey(
-		Schema.NullOr(AutomationPolling).annotate({
+	prompt: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxCodePoints(MAX_SCHEDULE_PROMPT_LENGTH),
+	).annotate({ description: "Prompt delivered to the session when the routine fires." }),
+	mode: Schema.optionalKey(
+		ScheduleMode.annotate({
 			description:
-				"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
+				"How to run: continue (in thread, default), alongside (child branch), or fresh (new session).",
 		}),
 	),
-}
-
-export const CreateAutomationBody = Schema.Struct({
-	name: AutomationName.annotate({ description: "Human-readable automation name" }),
-	description: Schema.optionalKey(
-		Schema.NullOr(AutomationDescription).annotate({
-			description: "What the automation is for, up to 2048 characters",
-		}),
-	),
-	agent: Schema.optionalKey(AutomationAgentReference),
-	environment_id: Schema.optionalKey(
-		ResourceId.annotate({ description: "Default Environment for agent nodes" }),
-	),
-	initial_events: Schema.optionalKey(
-		AutomationInitialEvents.annotate({
-			description: `Default prompt for agent nodes. Supply one text user.message event of up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after its text blocks are joined with newlines.`,
-		}),
-	),
-	schedule: Schema.optionalKey(
-		Schema.NullOr(AutomationSchedule).annotate({
-			description:
-				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.",
-		}),
-	),
-	resources: Schema.optionalKey(automationSessionFields.resources),
-	vault_ids: Schema.optionalKey(automationSessionFields.vault_ids),
-	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
-	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
-	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
-	approvals: Schema.optionalKey(automationSessionFields.approvals),
-	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the automation." }),
-	),
-	start: Schema.optionalKey(automationGraphFields.start),
-	nodes: Schema.optionalKey(automationGraphFields.nodes),
-	connections: automationGraphFields.connections,
-	platform_triggers: automationTriggerFields.platform_triggers,
-	polling: automationTriggerFields.polling,
-})
-export type CreateAutomationBody = typeof CreateAutomationBody.Type
-
-export const AutomationDraftDocument = CreateAutomationBody.mapFields(
-	({ metadata: _metadata, ...definition }) => definition,
-).annotate({ identifier: "AutomationDraftDocument" })
-export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
-
-const DraftRevision = {
-	revision: NonNegativeInt.annotate({
-		description: "Current draft revision. Use zero for a new draft.",
-	}),
-}
-
-export const SaveAutomationDraftBody = Schema.Struct({
-	...DraftRevision,
-	base_revision: PositiveInt.annotate({
-		description: "Published revision this draft was made from.",
-	}),
-	definition: AutomationDraftDocument,
-})
-export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
-
-export const RestoreAutomationDraftBody = Schema.Struct({
-	...DraftRevision,
-	base_revision: PositiveInt.annotate({ description: "Current published revision." }),
-	source_revision: PositiveInt.annotate({ description: "Earlier published revision to restore." }),
-})
-export type RestoreAutomationDraftBody = typeof RestoreAutomationDraftBody.Type
-
-const AutomationDraftResource = Schema.Struct({
-	type: Schema.Literal("automation_draft"),
-	automation_id: AutomationId,
-	...DraftRevision,
-	draft: Schema.Union([
-		Schema.Struct({ status: Schema.Literal("empty") }),
-		Schema.Struct({
-			status: Schema.Literal("saved"),
-			base_revision: PositiveInt,
-			source_revision: Schema.optionalKey(PositiveInt),
-			definition: AutomationDraftDocument,
-		}),
-	]),
-}).annotate({ identifier: "AutomationDraftResource" })
-export type AutomationDraft = typeof AutomationDraftResource.Type
-
-const PublishAutomationDraftReceipt = Schema.Struct({
-	automation_id: AutomationId,
-	revision: PositiveInt,
-	draft_revision: PositiveInt,
-})
-
-export const UpdateAutomationBody = Schema.Struct({
-	revision: Schema.optionalKey(
-		PositiveInt.annotate({
-			description:
-				"Current automation revision. If supplied, the update fails when the revision has changed.",
-		}),
-	),
-	name: Schema.optionalKey(AutomationName.annotate({ description: "New automation name" })),
-	description: Schema.optionalKey(
-		Schema.NullOr(AutomationDescription).annotate({
-			description:
-				"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
-		}),
-	),
-	agent: Schema.optionalKey(Schema.NullOr(AutomationAgentReference)),
-	environment_id: Schema.optionalKey(
-		Schema.NullOr(ResourceId).annotate({
-			description: "Default Environment. Send null to clear it.",
-		}),
-	),
-	initial_events: Schema.optionalKey(
-		Schema.NullOr(AutomationInitialEvents).annotate({
-			description: "Default prompt. Supply one text user.message event or send null to clear it.",
-		}),
-	),
-	schedule: Schema.optionalKey(
+	watch_command: Schema.optionalKey(
 		Schema.NullOr(
-			Schema.Union([
-				Schema.Struct({
-					type: Schema.optionalKey(Schema.Literal("cron")),
-					expression: Schema.optionalKey(CronExpression),
-					timezone: Schema.optionalKey(Timezone),
-				}),
-				AutomationOnceSchedule,
-			]),
+			Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(4096)),
 		).annotate({
 			description:
-				"New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing.",
+				"Optional shell command run before waking the model; skips the LLM turn when stdout is unchanged.",
 		}),
 	),
-	resources: Schema.optionalKey(
-		AutomationResourcesInput.annotate({
+	background_model: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))).annotate({
+			description: "Optional cheaper model used for background scheduled turns.",
+		}),
+	),
+	quiet_hours: Schema.optionalKey(
+		Schema.NullOr(QuietHours).annotate({
 			description:
-				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own.",
+				"Optional quiet window (start_hour..end_hour in IANA timezone) where ticks are skipped.",
 		}),
 	),
-	vault_ids: Schema.optionalKey(
-		AutomationVaultIdsInput.annotate({
-			description: "Vaults for later runs, replacing the whole list.",
+	end_at: Schema.optionalKey(
+		Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "Optional timestamp after which the schedule completes automatically.",
 		}),
 	),
-	mcp_server_credentials: Schema.optionalKey(
-		AutomationCredentialBindingsInput.annotate({
-			description: "Explicit credentials for later runs, replacing the whole list.",
-		}),
-	),
-	machine_credentials: Schema.optionalKey(
-		AutomationMachineCredentialsInput.annotate({
-			description: "Machine credentials for later runs, replacing the whole list.",
-		}),
-	),
-	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
-	approvals: Schema.optionalKey(automationSessionFields.approvals),
-	metadata: Schema.optionalKey(
-		Schema.NullOr(ResourceMetadataPatch).annotate({
-			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
-		}),
-	),
-	start: Schema.optionalKey(automationGraphFields.start),
-	nodes: Schema.optionalKey(automationGraphFields.nodes),
-	connections: automationGraphFields.connections,
-	platform_triggers: automationTriggerFields.platform_triggers,
-	polling: automationTriggerFields.polling,
 })
-export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
+export type CreateSessionScheduleBody = typeof CreateSessionScheduleBody.Type
+
+export const UpdateSessionScheduleBody = Schema.Struct({
+	name: Schema.optionalKey(ScheduleName),
+	schedule: Schema.optionalKey(ScheduleSpec),
+	prompt: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(MAX_SCHEDULE_PROMPT_LENGTH)),
+	),
+	mode: Schema.optionalKey(ScheduleMode),
+	watch_command: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(4096))),
+	),
+	background_model: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
+	),
+	quiet_hours: Schema.optionalKey(Schema.NullOr(QuietHours)),
+	end_at: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
+	status: Schema.optionalKey(Schema.Literals(["active", "paused"])),
+})
+export type UpdateSessionScheduleBody = typeof UpdateSessionScheduleBody.Type
+
+export const SessionScheduleResource = SessionScheduleSnapshot.annotate({
+	identifier: "SessionSchedule",
+})
+export type SessionSchedule = typeof SessionScheduleResource.Type
+
+export const SessionScheduleDeleted = Schema.Struct({
+	id: ScheduleId,
+	type: Schema.Literal("session_schedule_deleted"),
+})
+export type SessionScheduleDeleted = typeof SessionScheduleDeleted.Type
+
+export const SessionScheduleTriggerResponse = Schema.Struct({
+	id: ScheduleId,
+	session_id: SessionId,
+	status: Schema.Literals(["fired", "skipped_unchanged", "skipped_quiet_hours"]),
+	watch_hash: Schema.NullOr(Schema.String),
+	message_event_id: Schema.NullOr(Schema.String),
+})
+export type SessionScheduleTriggerResponse = typeof SessionScheduleTriggerResponse.Type
+
+const ChannelSigningSecret = secretText(
+	[
+		{
+			accepts: (value) => value.length >= 8 && value.length <= 256,
+			message: "signing_secret must be between 8 and 256 characters",
+			jsonSchema: { minLength: 8, maxLength: 256 },
+		},
+	],
+	{ description: "Write-only shared secret used to verify inbound channel signatures." },
+)
+
+export const CreateChannelBody = Schema.Struct({
+	channel_type: ChannelType.annotate({
+		description: "Inbound channel transport: http, email, slack, or telegram.",
+	}),
+	name: ChannelName.annotate({ description: "Channel name" }),
+	agent_id: AgentId.annotate({
+		description: "Agent that handles inbound messages on this channel.",
+	}),
+	session_key_template: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+			description:
+				"Session key template such as slack:{thread_id} or email:{sender}. Defaults to channel:{channel_id}:{thread_id}.",
+		}),
+	),
+	mode: Schema.optionalKey(ScheduleMode),
+	signing_secret: Schema.optionalKey(ChannelSigningSecret),
+	allowed_senders: Schema.optionalKey(
+		Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).check(
+			Schema.isMaxLength(64),
+		),
+	),
+	prompt_prefix: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMaxCodePoints(4096))),
+	),
+	metadata: Schema.optionalKey(ResourceMetadata),
+})
+export type CreateChannelBody = typeof CreateChannelBody.Type
+
+export const UpdateChannelBody = Schema.Struct({
+	name: Schema.optionalKey(ChannelName),
+	agent_id: Schema.optionalKey(AgentId),
+	session_key_template: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	),
+	mode: Schema.optionalKey(ScheduleMode),
+	signing_secret: Schema.optionalKey(Schema.NullOr(ChannelSigningSecret)),
+	allowed_senders: Schema.optionalKey(
+		Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).check(
+			Schema.isMaxLength(64),
+		),
+	),
+	prompt_prefix: Schema.optionalKey(
+		Schema.NullOr(Schema.String.check(Schema.isMaxCodePoints(4096))),
+	),
+	status: Schema.optionalKey(ChannelStatus),
+	metadata: Schema.optionalKey(ResourceMetadataPatch),
+})
+export type UpdateChannelBody = typeof UpdateChannelBody.Type
+
+export const ChannelResource = ChannelSnapshot.annotate({ identifier: "Channel" })
+export type Channel = typeof ChannelResource.Type
+
+export const ChannelDeleted = Schema.Struct({
+	id: ChannelId,
+	type: Schema.Literal("channel_deleted"),
+})
+export type ChannelDeleted = typeof ChannelDeleted.Type
+
+export const ChannelIngressResponse = Schema.Struct({
+	status: Schema.Literals(["accepted", "duplicate", "ignored"]),
+	channel_id: ChannelId,
+	session_id: Schema.NullOr(SessionId),
+	session_key: Schema.NullOr(Schema.String),
+	message_event_id: Schema.NullOr(Schema.String),
+})
+export type ChannelIngressResponse = typeof ChannelIngressResponse.Type
 
 export const ClientEventId = Schema.String.check(
 	Schema.isTrimmed(),
@@ -2004,262 +1864,6 @@ export const SessionResource = Schema.Struct({
 	resources: Schema.Array(SessionResourceItem),
 })
 export type Session = typeof SessionResource.Type
-
-export const AutomationResource = Schema.Struct({
-	...Struct.omit(AutomationSnapshot.fields, [
-		"agent_id",
-		"agent_version",
-		"text",
-		"runs",
-		"activation",
-		"upcoming",
-	]),
-	agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: PositiveInt })),
-	initial_events: Schema.NullOr(AutomationInitialEvents),
-	...AutomationSessionInputs.fields,
-	approvals: AutomationApprovals,
-	start: automationGraphFields.start.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.start)),
-	),
-	nodes: automationGraphFields.nodes.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
-	),
-	connections: automationGraphFields.connections,
-	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
-	polling: Schema.optionalKey(AutomationPolling),
-	triggers: Schema.optionalKey(
-		Schema.Struct({
-			manual: Schema.Literal(true),
-			schedule: Schema.NullOr(AutomationSchedule),
-			platform: AutomationPlatformTriggers,
-			polling: Schema.Boolean,
-			incoming: Schema.Array(AutomationIncomingTrigger),
-		}).annotate({
-			description: "The ways this automation can fire. Incoming bindings appear on retrieval.",
-		}),
-	),
-	last_poll: Schema.optionalKey(
-		Schema.Struct({
-			at: Schema.DateTimeUtc,
-			problem: Schema.NullOr(Schema.String),
-		}),
-	),
-	run_count: Schema.Int,
-	started_count: Schema.optionalKey(NonNegativeInt),
-	skipped_count: Schema.optionalKey(NonNegativeInt),
-	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
-	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
-})
-export type Automation = typeof AutomationResource.Type
-
-export const AutomationVersionResource = Schema.Struct({
-	...Struct.pick(AutomationResource.fields, [
-		"name",
-		"description",
-		"agent",
-		"environment_id",
-		"initial_events",
-		"schedule",
-		"start",
-		"nodes",
-		"connections",
-		"platform_triggers",
-		"polling",
-		"created_at",
-	]),
-	...AutomationSessionInputs.fields,
-	approvals: AutomationApprovals,
-	type: Schema.Literal("automation_version"),
-	automation_id: AutomationId,
-	revision: PositiveInt,
-}).annotate({ identifier: "AutomationVersionResource" })
-export type AutomationVersion = typeof AutomationVersionResource.Type
-
-export const AutomationRunFirstTurn = Schema.Struct({
-	status: AutomationRunFirstTurnStatus,
-	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
-	event_seq: PositiveInt,
-	updated_at: Schema.DateTimeUtc,
-})
-export type AutomationRunFirstTurn = typeof AutomationRunFirstTurn.Type
-
-const AutomationRunWait = Schema.Struct({
-	node: AutomationNodeId,
-	kind: Schema.Literals(["delay", "approval", "signal"]),
-	visit: Schema.optionalKey(PositiveInt),
-	message: Schema.NullOr(Schema.String),
-	expires_at: Schema.DateTimeUtc,
-})
-
-export const AutomationRunResource = Schema.Struct({
-	id: ResourceId,
-	type: Schema.Literal("automation_run"),
-	automation_id: AutomationId,
-	automation_name: Schema.optionalKey(
-		AutomationName.annotate({ description: "Name of the automation when this run was accepted." }),
-	),
-	automation_revision: Schema.optionalKey(
-		PositiveInt.annotate({
-			description: "The Automation revision selected when this run was accepted.",
-		}),
-	),
-	recovered_from: Schema.optionalKey(
-		Schema.Struct({
-			run_id: ResourceId,
-			run: PositiveInt,
-			node: AutomationNodeId,
-			position: PositiveInt,
-			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
-		}).annotate({
-			description: "The original run and one-based step position used to resume the workflow.",
-		}),
-	),
-	recoverable_step: Schema.optionalKey(
-		Schema.Struct({
-			node: AutomationNodeId,
-			position: PositiveInt,
-			branch: Schema.optionalKey(AutomationRunRecoveryBranch),
-		}).annotate({
-			description: "The failed step available for recovery when reading the run by ID or number.",
-		}),
-	),
-	run: PositiveInt,
-	status: AutomationRunStatus.annotate({
-		description:
-			"`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed.",
-	}),
-	wait: Schema.optionalKey(AutomationRunWait),
-	branch_waits: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ ...AutomationRunWait.fields, branch_id: ResourceId })),
-	),
-	branch_steps: Schema.optionalKey(
-		Schema.Struct({ branch_id: ResourceId, steps: Schema.Array(AutomationRunStep) }),
-	),
-	stored_outputs_available: Schema.optionalKey(Schema.Boolean).annotate({
-		description:
-			"Whether the finished run's recorded outputs are still available, including inline branch outputs.",
-	}),
-	steps: Schema.Array(AutomationRunStep)
-		.annotate({
-			description:
-				"The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer.",
-		})
-		.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-	trigger: Schema.Union([
-		Schema.Struct({ type: Schema.Literal("schedule"), scheduled_at: Schema.DateTimeUtc }),
-		Schema.Struct({ type: Schema.Literal("manual") }),
-		Schema.Struct({ type: Schema.Literal("platform") }),
-		Schema.Struct({ type: Schema.Literal("poll") }),
-	]),
-	incoming: Schema.optionalKey(
-		AutomationRunIncoming.annotate({
-			description: "The source and event of the run's retained incoming delivery.",
-		}),
-	),
-	agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: PositiveInt })).annotate({
-		description: "The Agent and version recorded for this run, if any.",
-	}),
-	session_id: Schema.NullOr(Schema.String),
-	rerun_of: Schema.optionalKey(ResourceId),
-	parent_run_id: Schema.optionalKey(ResourceId),
-	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
-	error: Schema.NullOr(AutomationRunError),
-	first_turn: Schema.optionalKey(
-		AutomationRunFirstTurn.annotate({
-			description:
-				"Latest recorded state of the run's original task. Later Session turns do not change it.",
-		}),
-	),
-	created_at: Schema.DateTimeUtc,
-})
-export type AutomationRun = typeof AutomationRunResource.Type
-
-export const AutomationDeliveryResource = Schema.Struct({
-	source: Schema.String,
-	event: Schema.NullOr(Schema.String),
-	body: Schema.Json,
-}).annotate({ identifier: "AutomationDelivery" })
-
-const AutomationSamplePinResource = Schema.Struct({
-	automation_id: AutomationId,
-	revision: NonNegativeInt,
-	sample: Schema.NullOr(
-		Schema.Struct({
-			run_id: ResourceId,
-			run: PositiveInt,
-			delivery: AutomationDeliveryResource,
-		}),
-	),
-}).annotate({ identifier: "AutomationSamplePin" })
-
-export const AutomationDecisionCalibration = Schema.Struct({
-	samples: NonNegativeInt,
-	ignored: NonNegativeInt,
-	suggested_sure_at: Schema.NullOr(Schema.Finite),
-	candidates: Schema.Array(
-		Schema.Struct({
-			sure_at: Schema.Finite,
-			accepted: NonNegativeInt,
-			correct: NonNegativeInt,
-			accuracy: Schema.NullOr(Schema.Finite),
-			abstention: Schema.NullOr(Schema.Finite),
-		}),
-	),
-}).annotate({ identifier: "AutomationDecisionCalibration" })
-
-export const TestAutomationBody = Schema.Struct({
-	...automationGraphFields,
-	automation_id: Schema.optionalKey(AutomationId),
-	step: Schema.optionalKey(AutomationStepPreview).annotate({
-		description:
-			"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.",
-	}),
-	text: Schema.optionalKey(MessageText),
-	trigger: Schema.Struct({
-		type: Schema.optionalKey(
-			Schema.Literals(["manual", "schedule", "incoming", "platform", "poll"]),
-		),
-		source: Schema.optionalKey(Schema.String),
-		event: Schema.optionalKey(Schema.String),
-		scheduled_at: Schema.optionalKey(Schema.DateTimeUtc),
-		body: Schema.Json,
-	}),
-})
-export type TestAutomationBody = typeof TestAutomationBody.Type
-
-export const AutomationTestResult = Schema.Struct({
-	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
-	steps: Schema.Array(AutomationRunStep),
-	action: Schema.optionalKey(AutomationToolPreview),
-	http_request: Schema.optionalKey(AutomationHttpPreview),
-	text: Schema.NullOr(MessageText),
-	model_prompt: Schema.optionalKey(
-		Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_DECISION_INPUT_BYTES)),
-	).annotate({
-		description: "The rendered prompt in a successful selected Model step Preview.",
-	}),
-	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
-	error: Schema.NullOr(AutomationRunError),
-}).annotate({ identifier: "AutomationTestResult" })
-
-export const AutomationToolReadiness = Schema.Struct({
-	checked: NonNegativeInt,
-	problems: Schema.Array(Schema.Struct({ node: AutomationNodeId, problem: Schema.String })),
-}).annotate({ identifier: "AutomationToolReadiness" })
-
-export const AutomationRunQueued = Schema.Struct({
-	id: ResourceId,
-	type: Schema.Literal("automation_run"),
-	automation_id: AutomationId,
-	run: PositiveInt,
-	status: Schema.Literal("queued"),
-	trigger: Schema.Struct({ type: Schema.Literal("manual") }),
-	session_id: SessionId.annotate({
-		description:
-			"Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened.",
-	}),
-}).pipe(HttpApiSchema.status(201))
-export type AutomationRunQueued = typeof AutomationRunQueued.Type
 
 const ArtifactCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -2764,9 +2368,6 @@ const MemoryListPage = Schema.String.check(
 	description: "Token from the previous response's next_page. Keep the same path filters.",
 })
 
-export const ListAutomationRunsResponse = listResponse(AutomationRunResource)
-export type ListAutomationRunsResponse = typeof ListAutomationRunsResponse.Type
-
 const VersionPage = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
 	description: "Opaque cursor returned by the previous page.",
 })
@@ -2810,9 +2411,6 @@ export type ListVaultsResponse = typeof ListVaultsResponse.Type
 
 export const ListCredentialsResponse = listResponse(CredentialResponse)
 export type ListCredentialsResponse = typeof ListCredentialsResponse.Type
-
-export const ListAutomationsResponse = listResponse(AutomationResource)
-export type ListAutomationsResponse = typeof ListAutomationsResponse.Type
 
 export const ListWebhooksResponse = listResponse(WebhookResource)
 export type ListWebhooksResponse = typeof ListWebhooksResponse.Type
@@ -2893,9 +2491,6 @@ const SessionResourceLimitFromString = Schema.String.check(
 		}),
 	)
 
-const creationTimeBound = (description: string) =>
-	Schema.optionalKey(Schema.DateTimeUtcFromString.annotate({ description }))
-
 const booleanQuery = (description: string) =>
 	Schema.Literals(["true", "false"])
 		.annotate({ description })
@@ -2919,7 +2514,6 @@ const positiveIntegerFromString = (description: string) =>
 			),
 		)
 
-const RunNumberFromString = positiveIntegerFromString("Run number as a positive integer")
 const AgentVersionFromString = positiveIntegerFromString(
 	"Agent version. Omit to retrieve the latest version.",
 )
@@ -2929,12 +2523,8 @@ const SessionAgentVersionFromString = positiveIntegerFromString(
 )
 
 const ArchiveVersionFromString = positiveIntegerFromString(
-	"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+	"Expected version. The archive is refused if the resource changed.",
 )
-const ArchiveRevisionFromString = positiveIntegerFromString(
-	"Expected revision. The archive is refused if the automation changed.",
-)
-const AutomationRevisionFromString = positiveIntegerFromString("Published Automation revision")
 
 const resourceListQuery = {
 	page: Schema.optionalKey(ResourceListCursor),
@@ -2980,9 +2570,6 @@ const environmentParams = {
 	environment_id: EnvironmentId.annotate({ description: "Environment ID" }),
 }
 const sessionParams = { session_id: SessionId.annotate({ description: "Session ID" }) }
-const automationParams = {
-	automation_id: AutomationId.annotate({ description: "Automation ID" }),
-}
 const artifactParams = { artifact_id: ArtifactId.annotate({ description: "Artifact ID" }) }
 const artifactVersionParams = { ...artifactParams, version: ArtifactVersionFromString }
 const memoryStoreParams = {
@@ -3241,729 +2828,113 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
-const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
-const InboundAccountId = Schema.String.check(
-	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
-)
-const NotionVerificationToken = secretText([
-	{
-		accepts: (value) => /^[A-Za-z0-9_-]{20,512}$/u.test(value),
-		message: "A Notion verification token has 20 to 512 letters, digits, underscores or hyphens.",
-		jsonSchema: { pattern: "^[A-Za-z0-9_-]{20,512}$" },
-	},
-])
-const InboundSigningSecret = secretText([
-	{
-		accepts: (value) => /^[!-~]{16,512}$/u.test(value),
-		message:
-			"A signing secret has 16 to 512 visible ASCII characters, with no spaces or line breaks.",
-		jsonSchema: { pattern: "^[!-~]{16,512}$" },
-	},
-])
-const InboundChannelVerificationToken = secretText([
-	{
-		accepts: (value) => /^[!-~]{16,512}$/u.test(value),
-		message: "A verification token has 16 to 512 visible ASCII characters.",
-		jsonSchema: { pattern: "^[!-~]{16,512}$" },
-	},
-])
+const channelParams = { channel_id: ChannelId.annotate({ description: "Channel ID" }) }
+const ListChannelsResponse = listResponse(ChannelResource)
 
-export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a-f]{24}$/u))
-const channelCoordinate = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
-)
-const channelResource = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$/u),
-	Schema.isMaxLength(256),
-)
-const channelPhone = Schema.String.check(Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u))
-const inboundChannelTarget = {
-	type: Schema.String.check(
-		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
-		Schema.isMaxLength(96),
-	).annotate({ description: "A channel identifier listed in the integration catalog." }),
-	agent_id: AgentId,
-	environment_id: EnvironmentId,
-	application_id: Schema.optionalKey(channelCoordinate),
-	team_id: Schema.optionalKey(channelCoordinate),
-	identity_id: Schema.optionalKey(channelResource).annotate({
-		description: "The credential identity or organization that owns the conversation.",
-	}),
-	space: Schema.Union([channelResource, channelPhone]),
-	recipient: Schema.optionalKey(channelPhone).annotate({
-		description: "Receiving number for a catalog channel using a credentialed message lookup.",
-	}),
-}
-const InboundCustomChannelOptions = Schema.Record(
-	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
-	Schema.String.check(Schema.isMaxLength(2048)),
-).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
-export const CreateInboundChannel = Schema.Struct({
-	...inboundChannelTarget,
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
-	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
-	signing_secret: Schema.optionalKey(InboundSigningSecret),
-	resource_subscription: Schema.optionalKey(
-		Schema.Struct({
-			tenant: channelCoordinate,
-			inputs: Schema.Record(
-				Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
-				Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9:@._-]{0,255}$/u)),
-			).check(Schema.makeFilter((inputs) => Object.keys(inputs).length <= 8)),
-		}),
-	),
-	reply_signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
-		description: "A separate Standard Webhooks secret that signs replies for a custom channel.",
-	}),
-	options: Schema.optionalKey(InboundCustomChannelOptions).annotate({
-		description: "The non-secret guided channel definition when type is custom.",
-	}),
-	verification_token: Schema.optionalKey(InboundChannelVerificationToken).annotate({
-		description:
-			"The separate setup token for a channel that verifies its callback with a query challenge.",
-	}),
-})
-export type CreateInboundChannel = typeof CreateInboundChannel.Type
-export const InboundChannel = Schema.Struct({
-	id: InboundChannelId,
-	...inboundChannelTarget,
-	bot_user_id: channelResource,
-	path: Schema.String,
-	receiver_url: Schema.optionalKey(Schema.String),
-	resource_state: Schema.optionalKey(Schema.Literals(["pending", "registered", "uncertain"])),
-})
-export type InboundChannel = typeof InboundChannel.Type
-const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
-
-const InboundChannels = HttpApiGroup.make("inbound_channels")
+const Channels = HttpApiGroup.make("channels")
 	.add(
-		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
-			payload: CreateInboundChannel,
-			success: InboundChannel.pipe(HttpApiSchema.status(201)),
+		HttpApiEndpoint.post("create", "/v1/channels", {
+			headers: IdempotencyHeaders,
+			payload: CreateChannelBody,
+			success: ChannelResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Bind an agent to a conversation")
+			.annotate(OpenApi.Summary, "Create an inbound channel")
+			.annotate(
+				OpenApi.Description,
+				"Create a thin inbound channel (http, email, slack, or telegram) that verifies signatures and routes messages into keyed sessions.",
+			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundChannels",
+				"x-forge-group-name": "channels",
 				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create" },
+				"x-checkfu-endpoint": { group: "channels", endpoint: "create" },
 				"x-checkfu-mcp": false,
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("get", "/v1/inbound_channels/:channel_id", {
-			params: InboundChannelParams,
-			success: InboundChannel,
+		HttpApiEndpoint.get("list", "/v1/channels", {
+			query: artifactListQuery,
+			success: ListChannelsResponse,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Retrieve a bound incoming channel")
+			.annotate(OpenApi.Summary, "List inbound channels")
+			.annotate(OpenApi.Description, "List configured inbound channels for the current workspace.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundChannels",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("revoke", "/v1/inbound_channels/:channel_id", {
-			params: InboundChannelParams,
-			success: Schema.Struct({
-				id: InboundChannelId,
-				type: Schema.Literal("inbound_channel_deleted"),
-			}),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Revoke a bound incoming channel")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundChannels",
-				"x-forge-method-name": "revoke",
-				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "revoke" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.middleware(WorkspaceScope)
-	.middleware(Authentication)
-
-const InboundBindingMetadata = Schema.optionalKey(
-	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
-)
-
-export const InboundBindingInput = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("webhook"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		catalog_source: Schema.optionalKey(
-			Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/u)),
-		),
-		verification: Schema.optionalKey(
-			Schema.Struct({
-				kind: CustomWebhookVerificationKind,
-				options: ResourceMetadata,
-			}).annotate({
-				description: "Verification form options for a private webhook. Set its secret separately.",
-			}),
-		),
-		event: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))),
-		source_account: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("discord"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		application_id: DiscordSnowflake,
-		guild_id: DiscordSnowflake,
-		channel_id: DiscordSnowflake,
-		public_key: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/iu)),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("github"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		repository_id: DiscordSnowflake,
-		event: Schema.Literals(GitHubWebhookEvents),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("linear"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		organization_id: InboundAccountId,
-		event: Schema.Literals(LinearWebhookEvents),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("notion"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		workspace_id: InboundAccountId,
-		event: Schema.Literals(NotionWebhookEvents),
-	}),
-	Schema.Struct({
-		type: EndpointWebhookSource,
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		event: Schema.String.check(Schema.isMaxLength(100)),
-	}),
-])
-export type InboundBindingInput = typeof InboundBindingInput.Type
-export type {
-	InboundBinding,
-	InboundBindingCreated,
-	InboundBindingDeleted,
-	InboundBindingPage,
-	InboundSetup,
-} from "./Schemas.ts"
-
-export const UpdateInboundBindingBody = Schema.Struct({
-	metadata: Schema.optionalKey(
-		Schema.NullOr(ResourceMetadataPatch).annotate({
-			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
-		}),
-	),
-})
-export type UpdateInboundBindingBody = typeof UpdateInboundBindingBody.Type
-
-export const RegisterInboundSubscriptionBody = Schema.Struct({
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-	events: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(
-		Schema.isMinLength(1),
-		Schema.isMaxLength(20),
-	),
-	inputs: Schema.optionalKey(ResourceMetadata),
-	settings: Schema.optionalKey(ResourceMetadata),
-})
-export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
-
-export const CreateMcpEventSubscriptionBody = Schema.Struct({
-	automation_id: AutomationId,
-	mcp_server_url: McpServerUrlInput,
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
-	arguments: Schema.optionalKey(Schema.JsonObject),
-})
-export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
-
-const McpEventArgumentHint = Schema.Struct({
-	type: Schema.Literals(["string", "boolean", "integer", "number"]),
-	description: Schema.optionalKey(Schema.String),
-	required: Schema.optionalKey(Schema.Boolean),
-	enum: Schema.optionalKey(
-		Schema.Array(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
-	),
-})
-
-const McpEventEditorHint = Schema.Struct({
-	name: Schema.String,
-	summary: Schema.optionalKey(Schema.String),
-	arguments: Schema.optionalKey(Schema.Record(Schema.String, McpEventArgumentHint)),
-})
-
-const McpEventProfileResource = Schema.Struct({
-	id: Schema.String,
-	name: Schema.String,
-	mcp_server_url: Schema.String,
-	reconcile_by_subscribe: Schema.Boolean,
-	editor_hints: Schema.Array(McpEventEditorHint),
-})
-
-const McpEventProfilesResponse = Schema.Struct({
-	profiles: Schema.Array(McpEventProfileResource),
-})
-
-const McpEventSubscriptionResource = Schema.Struct({
-	id: InboundBindingId,
-	automation_id: AutomationId,
-	mcp_server_url: Schema.String,
-	path: Schema.String,
-	event: Schema.String,
-	status: Schema.Literals([
-		"unconfigured",
-		"ready",
-		"requesting",
-		"active",
-		"uncertain",
-		"revoked",
-	]),
-	cleanup: Schema.Literals(["unclaimed", "claimed", "removed", "uncertain"]),
-})
-
-const McpEventSubscriptionListResponse = Schema.Struct({
-	data: Schema.Array(McpEventSubscriptionResource),
-})
-
-const InboundBindings = HttpApiGroup.make("inbound_bindings")
-	.add(
-		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
-			query: Schema.Struct({ page: Schema.optionalKey(InboundBindingId) }),
-			success: InboundBindingPage,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List incoming endpoints without credential material")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
+				"x-forge-group-name": "channels",
 				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list" },
-				"x-checkfu-mcp": { name: "inbound_bindings_listBindings" },
+				"x-checkfu-endpoint": { group: "channels", endpoint: "list" },
+				"x-checkfu-mcp": { name: "channels_listChannels" },
+				"x-checkfu-cli": resourceListCli,
 			}),
 	)
 	.add(
-		HttpApiEndpoint.post("create", "/v1/inbound_bindings", {
-			payload: InboundBindingInput,
-			success: InboundBindingCreated.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Create a signed endpoint for an automation")
-			.annotate(
-				OpenApi.Description,
-				"Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "create" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("get", "/v1/inbound_bindings/:binding_id", {
-			params: InboundBindingParams,
-			success: InboundBinding,
+		HttpApiEndpoint.get("get", "/v1/channels/:channel_id", {
+			params: channelParams,
+			success: ChannelResource,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Retrieve an incoming endpoint")
-			.annotate(
-				OpenApi.Description,
-				"Retrieve an incoming endpoint by ID, without credential material.",
-			)
+			.annotate(OpenApi.Summary, "Retrieve an inbound channel")
+			.annotate(OpenApi.Description, "Retrieve an inbound channel by ID.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
+				"x-forge-group-name": "channels",
 				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get" },
-				"x-checkfu-mcp": { name: "inbound_bindings_getBinding" },
+				"x-checkfu-endpoint": { group: "channels", endpoint: "get" },
+				"x-checkfu-mcp": { name: "channels_getChannel" },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.post("update", "/v1/inbound_bindings/:binding_id", {
-			params: InboundBindingParams,
-			payload: UpdateInboundBindingBody,
-			success: InboundBinding,
+		HttpApiEndpoint.patch("update", "/v1/channels/:channel_id", {
+			params: channelParams,
+			payload: UpdateChannelBody,
+			success: ChannelResource,
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Update an incoming endpoint")
-			.annotate(OpenApi.Description, "Change an incoming endpoint's metadata.")
+			.annotate(OpenApi.Summary, "Update an inbound channel")
+			.annotate(
+				OpenApi.Description,
+				"Update routing, senders, status, or secret on an inbound channel.",
+			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
+				"x-forge-group-name": "channels",
 				"x-forge-method-name": "update",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "update" },
+				"x-checkfu-endpoint": { group: "channels", endpoint: "update" },
 				"x-checkfu-mcp": false,
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("setup", "/v1/inbound_bindings/:binding_id/setup", {
-			params: InboundBindingParams,
-			success: InboundSetup,
+		HttpApiEndpoint.delete("delete", "/v1/channels/:channel_id", {
+			params: channelParams,
+			success: ChannelDeleted,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Read the status of incoming endpoint setup")
+			.annotate(OpenApi.Summary, "Delete an inbound channel")
 			.annotate(
 				OpenApi.Description,
-				"Read Notion webhook setup and its pending verification token, when available.",
+				"Delete an inbound channel and stop routing its ingress traffic.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "setup",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "setup" },
-				"x-checkfu-mcp": false,
+				"x-forge-group-name": "channels",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "channels", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "channels_deleteChannel" },
 			}),
 	)
-	.add(
-		HttpApiEndpoint.post("confirm", "/v1/inbound_bindings/:binding_id/confirm", {
-			params: InboundBindingParams,
-			payload: Schema.Struct({ verification_token: NotionVerificationToken }),
-			success: InboundBinding,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Confirm a Notion webhook after verifying its subscription")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "confirm",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "confirm" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.put("set_signing_secret", "/v1/inbound_bindings/:binding_id/signing_secret", {
-			params: InboundBindingParams,
-			payload: Schema.Struct({ signing_secret: InboundSigningSecret }),
-			success: InboundBinding,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Install or replace an incoming webhook signing secret")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "setSigningSecret",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "set_signing_secret" },
-				"x-checkfu-idempotent": false,
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("list_mcp_event_profiles", "/v1/inbound_bindings/mcp_events/profiles", {
-			success: McpEventProfilesResponse,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List approved managed MCP event profiles")
-			.annotate(
-				OpenApi.Description,
-				"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "listMcpEventProfiles",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list_mcp_event_profiles" },
-				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventProfiles" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("discover_mcp_events", "/v1/inbound_bindings/mcp_events", {
-			payload: Schema.Struct({
-				mcp_server_url: McpServerUrlInput,
-				credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
-			}),
-			success: Schema.Struct({ events: Schema.Array(Schema.String) }),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Discover webhook-capable MCP events through a workspace Vault")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "discoverMcpEvents",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "discover_mcp_events" },
-				"x-checkfu-mcp": { name: "inbound_bindings_discoverMcpEvents", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get(
-			"list_mcp_event_subscriptions",
-			"/v1/inbound_bindings/mcp_events/subscriptions",
-			{
-				query: Schema.Struct({ automation_id: Schema.optionalKey(AutomationId) }),
-				success: McpEventSubscriptionListResponse,
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "List managed MCP event subscriptions without signing material")
-			.annotate(
-				OpenApi.Description,
-				"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "listMcpEventSubscriptions",
-				"x-checkfu-endpoint": {
-					group: "inbound_bindings",
-					endpoint: "list_mcp_event_subscriptions",
-				},
-				"x-checkfu-mcp": { name: "inbound_bindings_listMcpEventSubscriptions" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post(
-			"create_mcp_event_subscription",
-			"/v1/inbound_bindings/mcp_events/subscriptions",
-			{
-				headers: IdempotencyHeaders,
-				payload: CreateMcpEventSubscriptionBody,
-				success: McpEventSubscriptionResource.pipe(HttpApiSchema.status(202)),
-				error: BodyErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Subscribe a workflow to an MCP event")
-			.annotate(
-				OpenApi.Description,
-				"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "createMcpEventSubscription",
-				"x-checkfu-endpoint": {
-					group: "inbound_bindings",
-					endpoint: "create_mcp_event_subscription",
-				},
-				"x-checkfu-mcp": {
-					name: "inbound_bindings_createMcpEventSubscription",
-					destructive: false,
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get(
-			"get_mcp_event_subscription",
-			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
-			{
-				params: InboundBindingParams,
-				success: McpEventSubscriptionResource,
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Read MCP event subscription status")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "retrieveMcpEventSubscription",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "get_mcp_event_subscription" },
-				"x-checkfu-mcp": { name: "inbound_bindings_getMcpEventSubscription" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete(
-			"revoke_mcp_event_subscription",
-			"/v1/inbound_bindings/mcp_events/subscriptions/:binding_id",
-			{
-				params: InboundBindingParams,
-				success: McpEventSubscriptionResource,
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Revoke an MCP event subscription")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "revokeMcpEventSubscription",
-				"x-checkfu-endpoint": {
-					group: "inbound_bindings",
-					endpoint: "revoke_mcp_event_subscription",
-				},
-				"x-checkfu-mcp": { name: "inbound_bindings_revokeMcpEventSubscription" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("register_subscription", "/v1/inbound_bindings/:binding_id/subscription", {
-			params: InboundBindingParams,
-			payload: RegisterInboundSubscriptionBody,
-			success: InboundBinding,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Register an incoming endpoint through a workspace credential")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "registerSubscription",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "register_subscription" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("revoke", "/v1/inbound_bindings/:binding_id", {
-			params: InboundBindingParams,
-			success: InboundBindingDeleted,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Revoke a signed endpoint")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "inboundBindings",
-				"x-forge-method-name": "revoke",
-				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "revoke" },
-				"x-checkfu-mcp": false,
-			}),
-	)
+	.annotate(OpenApi.Description, "Manage thin inbound channels (HTTP, Email, Slack, Telegram).")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const incomingJsonResponse = (description: string, schema: JsonSchema) => ({
-	description,
-	content: { "application/json": { schema } },
-})
-const incomingString = { type: "string" }
-const incomingFailure = {
-	type: "object",
-	required: ["error"],
-	properties: { error: incomingString },
-}
-const incomingApiError = (status: 400 | 413 | 500 | 503) => ({
-	type: "object",
-	required: ["type", "error", "request_id"],
-	properties: {
-		type: { const: "error" },
-		error: {
-			type: "object",
-			required: ["type", "message"],
-			properties: {
-				type: { const: ERROR_TYPES[status] },
-				message: incomingString,
-			},
-		},
-		request_id: incomingString,
-	},
-})
-const incomingRun = {
-	type: "object",
-	required: ["run_id", "session_id"],
-	properties: { run_id: incomingString, session_id: incomingString },
-}
-const incomingStatus = {
-	type: "object",
-	required: ["status"],
-	properties: { status: { enum: ["ignored", "awaiting_confirmation", "accepted"] } },
-}
-const discordAck = (type: 1 | 4 | 5, data?: JsonSchema) => ({
-	type: "object",
-	required: data === undefined ? ["type"] : ["type", "data"],
-	properties: { type: { const: type }, ...(data === undefined ? {} : { data }) },
-})
-const discordReplyFlags = { const: 64 }
-
-const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
-	HttpApiEndpoint.post("receiveResource", "/v1/incoming/:binding_id/:kind/:nonce", {
-		params: Schema.Struct({
-			binding_id: InboundChannelId,
-			kind: Schema.Literals(["delivery", "lifecycle"]),
-			nonce: Schema.String.check(Schema.isPattern(/^[a-z0-9_-]{32,128}$/iu)),
-		}),
-		success: [
-			Schema.String.pipe(HttpApiSchema.asText()),
-			Schema.JsonObject.pipe(HttpApiSchema.status(202)),
-		],
+const ChannelIngress = HttpApiGroup.make("channel_ingress").add(
+	HttpApiEndpoint.post("receive", "/v1/channels/:channel_id/ingress", {
+		params: channelParams,
+		success: ChannelIngressResponse,
 		error: BodyErrors,
 	})
-		.annotate(OpenApi.Summary, "Receive a managed resource subscription callback")
-		.annotate(OpenApi.Override, { "x-forge-skip": true }),
-	HttpApiEndpoint.get("challenge", "/v1/incoming/:binding_id", {
-		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
-		success: [Schema.String.pipe(HttpApiSchema.asText()), Schema.JsonObject],
-		error: HandlerErrors,
-	})
-		.annotate(OpenApi.Summary, "Verify an incoming registration callback")
-		.annotate(OpenApi.Override, { "x-forge-skip": true }),
-	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
-		params: Schema.Struct({ binding_id: Schema.Union([InboundBindingId, InboundChannelId]) }),
-		success: Schema.JsonObject,
-		error: BodyErrors,
-	})
+		.annotate(OpenApi.Summary, "Receive an inbound channel message")
 		.annotate(
-			OpenApi.Summary,
-			"Receive a signed webhook, Discord interaction, or catalog channel delivery",
+			OpenApi.Description,
+			"Verify channel signature, deduplicate by delivery ID, wrap payload in untrusted boundaries, and route to the target keyed session.",
 		)
-		.annotate(OpenApi.Override, {
-			"x-forge-skip": true,
-			description: [
-				"Send the original provider body bytes, up to 65,536 bytes. Provider signatures authenticate deliveries at this URL.",
-				"Standard Webhooks use `webhook-id`, `webhook-timestamp`, and `webhook-signature`.",
-				"GitHub uses `x-hub-signature-256`. The signed body supplies the repository and event.",
-				"Linear uses `linear-signature` and the signed body supplies the event timestamp.",
-				"Notion uses `x-notion-signature` after the initial verification challenge.",
-				"Discord uses `x-signature-ed25519` and `x-signature-timestamp`.",
-				"Catalog channel endpoints answer signed setup challenges as text and acknowledge accepted direct messages as JSON.",
-			].join("\n\n"),
-			requestBody: {
-				required: false,
-				description:
-					"Original delivery bytes. Native provider deliveries contain JSON. The route reads the bytes regardless of Content-Type.",
-				content: {
-					"application/json": { schema: {} },
-					"application/octet-stream": { schema: { type: "string", format: "binary" } },
-				},
-			},
-			responses: {
-				200: {
-					description:
-						"Run receipt, provider status, Discord acknowledgement, or signed channel challenge.",
-					content: {
-						"text/plain": { schema: incomingString },
-						"application/json": {
-							schema: {
-								anyOf: [
-									incomingRun,
-									{
-										type: "object",
-										required: ["run_id"],
-										properties: { run_id: incomingString },
-									},
-									{
-										type: "object",
-										required: ["challenge"],
-										properties: { challenge: incomingString },
-									},
-									incomingStatus,
-									discordAck(1),
-									discordAck(4, {
-										type: "object",
-										required: ["content", "flags", "allowed_mentions"],
-										properties: {
-											content: incomingString,
-											flags: discordReplyFlags,
-											allowed_mentions: {
-												type: "object",
-												required: ["parse"],
-												properties: { parse: { type: "array", maxItems: 0 } },
-											},
-										},
-									}),
-									discordAck(5, {
-										type: "object",
-										required: ["flags"],
-										properties: { flags: discordReplyFlags },
-									}),
-								],
-							},
-						},
-					},
-				},
-				204: {
-					description: "A verified notification queued a read from its registered payload stream.",
-				},
-				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
-				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
-				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),
-				409: incomingJsonResponse("The event identity was already used.", incomingFailure),
-				413: incomingJsonResponse("The body exceeds 65,536 bytes.", {
-					anyOf: [incomingFailure, incomingApiError(413)],
-				}),
-				429: incomingJsonResponse("The channel has too many pending messages.", incomingFailure),
-				500: incomingJsonResponse(
-					"The server could not handle the delivery.",
-					incomingApiError(500),
-				),
-				503: incomingJsonResponse("Incoming integrations are unavailable.", incomingApiError(503)),
-			},
-		}),
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 )
 
 const Agents = HttpApiGroup.make("agents")
@@ -4526,9 +3497,6 @@ const Sessions = HttpApiGroup.make("sessions")
 							"Match a literal part of the session title, ignoring case and surrounding whitespace.",
 					}),
 				),
-				automation_id: Schema.optionalKey(
-					AutomationId.annotate({ description: "Only sessions created by this automation." }),
-				),
 				memory_store_id: Schema.optionalKey(
 					MemoryStoreId.annotate({ description: "Only sessions that mount this memory store." }),
 				),
@@ -5053,828 +4021,116 @@ const Sessions = HttpApiGroup.make("sessions")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const Automations = HttpApiGroup.make("automations")
+const sessionScheduleParams = {
+	...sessionParams,
+	schedule_id: ScheduleId.annotate({ description: "Schedule ID" }),
+}
+const ListSessionSchedulesResponse = listResponse(SessionScheduleResource)
+
+const SessionSchedules = HttpApiGroup.make("session_schedules")
 	.add(
-		HttpApiEndpoint.post("testAutomation", "/v1/automations/test", {
-			payload: TestAutomationBody,
-			success: AutomationTestResult,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Test an automation graph")
-			.annotate(
-				OpenApi.Description,
-				"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "test",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
-				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
-			payload: Schema.Struct(automationGraphFields),
-			success: AutomationToolReadiness,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Check an automation's MCP tools")
-			.annotate(
-				OpenApi.Description,
-				"Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "testTools",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "testTools" },
-				"x-checkfu-mcp": { name: "automations_testTools", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("create", "/v1/automations", {
+		HttpApiEndpoint.post("create", "/v1/sessions/:session_id/schedules", {
+			params: sessionParams,
 			headers: IdempotencyHeaders,
-			payload: CreateAutomationBody,
-			success: AutomationResource.pipe(HttpApiSchema.status(201)),
+			payload: CreateSessionScheduleBody,
+			success: SessionScheduleResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Create an automation")
+			.annotate(OpenApi.Summary, "Create a session schedule")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"Attach a recurring cron or one-shot routine directly to a session, with optional zero-LLM watch_command, background_model, and quiet hours.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
+				"x-forge-group-name": "sessions.schedules",
 				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "create" },
-				"x-checkfu-mcp": { name: "automations_createAutomation", destructive: false },
-				"x-checkfu-cli": {
-					textOrObjectFields: ["agent"],
-					repeatArrayField: {
-						field: "initial_events",
-						flag: "initial-event",
-						description:
-							"The initial user.message event sent to each session, as JSON, YAML, or @file",
-					},
-					examples: [
-						{
-							command:
-								'checkfu automations create --name "Morning report" --agent agent_123 --environment-id env_456 --initial-event \'{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}\' --schedule \'{"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}\'',
-							description: "Run an agent at 09:00 New York time on weekdays",
-						},
-					],
-				},
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "create" },
+				"x-checkfu-mcp": { name: "sessions_createSchedule", destructive: false },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("list", "/v1/automations", {
-			query: {
-				...resourceListQuery,
-				agent_id: Schema.optionalKey(
-					ResourceId.annotate({ description: "Only automations that use this agent" }),
-				),
-				name: Schema.optionalKey(
-					AutomationName.annotate({
-						description:
-							"Match a literal part of the automation name, ignoring case and surrounding whitespace.",
-					}),
-				),
-			},
-			success: ListAutomationsResponse,
+		HttpApiEndpoint.get("list", "/v1/sessions/:session_id/schedules", {
+			params: sessionParams,
+			query: artifactListQuery,
+			success: ListSessionSchedulesResponse,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "List automations")
-			.annotate(
-				OpenApi.Description,
-				"List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
-			)
+			.annotate(OpenApi.Summary, "List session schedules")
+			.annotate(OpenApi.Description, "List routines attached to a session.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
+				"x-forge-group-name": "sessions.schedules",
 				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "list" },
-				"x-checkfu-mcp": { name: "automations_listAutomations" },
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "list" },
+				"x-checkfu-mcp": { name: "sessions_listSchedules" },
 				"x-checkfu-cli": resourceListCli,
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("get", "/v1/automations/:automation_id", {
-			params: automationParams,
-			success: AutomationResource,
+		HttpApiEndpoint.get("get", "/v1/sessions/:session_id/schedules/:schedule_id", {
+			params: sessionScheduleParams,
+			success: SessionScheduleResource,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Retrieve an automation")
-			.annotate(OpenApi.Description, "Retrieve an automation by ID")
+			.annotate(OpenApi.Summary, "Retrieve a session schedule")
+			.annotate(OpenApi.Description, "Retrieve a routine attached to a session.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
+				"x-forge-group-name": "sessions.schedules",
 				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "get" },
-				"x-checkfu-mcp": { name: "automations_getAutomation" },
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "get" },
+				"x-checkfu-mcp": { name: "sessions_getSchedule" },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("getVersion", "/v1/automations/:automation_id/versions/:revision", {
-			params: { ...automationParams, revision: AutomationRevisionFromString },
-			success: AutomationVersionResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve an Automation version")
-			.annotate(
-				OpenApi.Description,
-				"Read the immutable workflow definition at a published revision.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "retrieveVersion",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getVersion" },
-				"x-checkfu-mcp": { name: "automations_getAutomationVersion", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("update", "/v1/automations/:automation_id", {
-			params: automationParams,
-			payload: UpdateAutomationBody,
-			success: AutomationResource,
+		HttpApiEndpoint.patch("update", "/v1/sessions/:session_id/schedules/:schedule_id", {
+			params: sessionScheduleParams,
+			payload: UpdateSessionScheduleBody,
+			success: SessionScheduleResource,
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Update an automation")
-			.annotate(
-				OpenApi.Description,
-				"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated.",
-			)
+			.annotate(OpenApi.Summary, "Update a session schedule")
+			.annotate(OpenApi.Description, "Pause, resume, or edit a routine attached to a session.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
+				"x-forge-group-name": "sessions.schedules",
 				"x-forge-method-name": "update",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "update" },
-				"x-checkfu-mcp": { name: "automations_updateAutomation" },
-				"x-checkfu-cli": {
-					textOrObjectFields: ["agent"],
-					repeatArrayField: {
-						field: "initial_events",
-						flag: "initial-event",
-						description: "The user message later runs start with, as JSON, YAML, or @file",
-					},
-				},
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "update" },
+				"x-checkfu-mcp": { name: "sessions_updateSchedule" },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("retrieveSample", "/v1/automations/:automation_id/sample", {
-			params: automationParams,
-			success: AutomationSamplePinResource,
+		HttpApiEndpoint.delete("delete", "/v1/sessions/:session_id/schedules/:schedule_id", {
+			params: sessionScheduleParams,
+			success: SessionScheduleDeleted,
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Read the pinned workflow sample")
-			.annotate(
-				OpenApi.Description,
-				"Read the source run and its retained delivery for workflow authoring.",
-			)
+			.annotate(OpenApi.Summary, "Delete a session schedule")
+			.annotate(OpenApi.Description, "Delete a routine attached to a session and cancel its alarm.")
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "retrieveSample",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveSample" },
-				"x-checkfu-mcp": { name: "automations_retrieveSample", readOnly: true },
+				"x-forge-group-name": "sessions.schedules",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "sessions_deleteSchedule" },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.put("updateSample", "/v1/automations/:automation_id/sample", {
-			params: automationParams,
-			payload: Schema.Struct({
-				revision: NonNegativeInt,
-				run_id: Schema.NullOr(ResourceId),
-			}),
-			success: AutomationSamplePinResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Pin a run delivery as a workflow sample")
-			.annotate(
-				OpenApi.Description,
-				"Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "updateSample",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "updateSample" },
-				"x-checkfu-mcp": { name: "automations_updateSample" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("retrieveDraft", "/v1/automations/:automation_id/draft", {
-			params: automationParams,
-			success: AutomationDraftResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Read an Automation draft")
-			.annotate(
-				OpenApi.Description,
-				"Return the draft and its edit revision. An empty draft also has a revision.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "retrieveDraft",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveDraft" },
-				"x-checkfu-mcp": { name: "automations_retrieveDraft", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.put("saveDraft", "/v1/automations/:automation_id/draft", {
-			params: automationParams,
-			payload: SaveAutomationDraftBody,
-			success: AutomationDraftResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Save an Automation draft")
-			.annotate(
-				OpenApi.Description,
-				"Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "saveDraft",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "saveDraft" },
-				"x-checkfu-mcp": { name: "automations_saveDraft", destructive: false },
-				"x-checkfu-idempotent": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("discardDraft", "/v1/automations/:automation_id/draft/discard", {
-			params: automationParams,
-			payload: Schema.Struct(DraftRevision),
-			success: AutomationDraftResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Discard an Automation draft")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "discardDraft",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "discardDraft" },
-				"x-checkfu-mcp": { name: "automations_discardDraft", destructive: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("restoreDraft", "/v1/automations/:automation_id/draft/restore", {
-			params: automationParams,
-			payload: RestoreAutomationDraftBody,
-			success: AutomationDraftResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Restore a published Automation version as a draft")
-			.annotate(
-				OpenApi.Description,
-				"Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "restoreDraft",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "restoreDraft" },
-				"x-checkfu-mcp": { name: "automations_restoreDraft", destructive: false },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("publishDraft", "/v1/automations/:automation_id/draft/publish", {
-			params: automationParams,
-			payload: Schema.Struct(DraftRevision),
-			success: PublishAutomationDraftReceipt,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Publish an Automation draft")
-			.annotate(
-				OpenApi.Description,
-				"Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "publishDraft",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "publishDraft" },
-				"x-checkfu-mcp": { name: "automations_publishDraft", destructive: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("retrieveState", "/v1/automations/:automation_id/state", {
-			params: automationParams,
-			success: Schema.Struct({ revision: NonNegativeInt, values: Schema.JsonObject }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Read the saved state of an Automation")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "retrieveState",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "retrieveState" },
-				"x-checkfu-mcp": { name: "automations_retrieveState", readOnly: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("resetState", "/v1/automations/:automation_id/state", {
-			params: automationParams,
-			success: Schema.Struct({ cleared: Schema.Literal(true) }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Clear the saved state of an Automation")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "resetState",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "resetState" },
-				"x-checkfu-idempotent": false,
-				"x-checkfu-mcp": { name: "automations_resetState", destructive: true },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("pause", "/v1/automations/:automation_id/pause", {
-			params: automationParams,
-			success: AutomationResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Pause an automation")
-			.annotate(
-				OpenApi.Description,
-				"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "pause",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "pause" },
-				"x-checkfu-mcp": { name: "automations_pauseAutomation" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("unpause", "/v1/automations/:automation_id/unpause", {
-			params: automationParams,
-			success: AutomationResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Unpause an automation")
-			.annotate(
-				OpenApi.Description,
-				"Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "unpause",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "unpause" },
-				"x-checkfu-mcp": { name: "automations_unpauseAutomation" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("archive", "/v1/automations/:automation_id/archive", {
-			params: automationParams,
-			query: { revision: Schema.optionalKey(ArchiveRevisionFromString) },
-			success: AutomationResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Archive an automation")
-			.annotate(OpenApi.Description, "Archive an automation so it never runs again")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "archive",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "archive" },
-				"x-checkfu-mcp": { name: "automations_archiveAutomation" },
-				"x-checkfu-idempotent": true,
-				"x-checkfu-cli": { intQueryParams: { revision: { min: 1, metavar: "N" } } },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("run", "/v1/automations/:automation_id/run", {
-			params: automationParams,
+		HttpApiEndpoint.post("trigger", "/v1/sessions/:session_id/schedules/:schedule_id/trigger", {
+			params: sessionScheduleParams,
 			headers: IdempotencyHeaders,
-			success: AutomationRunQueued,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Run an automation now")
-			.annotate(
-				OpenApi.Description,
-				"Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "run",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "run" },
-				"x-checkfu-mcp": { name: "automations_runAutomation" },
-				"x-checkfu-cli": {
-					examples: [
-						{
-							command:
-								'AUTOMATION_RUN_ID=$(checkfu automations run --automation-id "$AUTOMATION_ID" --idempotency-key "$AUTOMATION_RUN_KEY" --transform id -r)\n  checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"',
-							description: "Run with a saved retry key and check whether its Session opened",
-						},
-					],
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("runWithInput", "/v1/automations/:automation_id/run_with_input", {
-			params: automationParams,
-			headers: IdempotencyHeaders,
-			payload: Schema.Struct({ input: Schema.Json }),
-			success: AutomationRunQueued,
+			success: SessionScheduleTriggerResponse,
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Run an automation with input")
+			.annotate(OpenApi.Summary, "Trigger a session schedule now")
 			.annotate(
 				OpenApi.Description,
-				"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed.",
+				"Run a session routine immediately, evaluating watch_command when configured.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "runWithInput",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "runWithInput" },
-				"x-checkfu-mcp": { name: "automations_runWithInput" },
+				"x-forge-group-name": "sessions.schedules",
+				"x-forge-method-name": "trigger",
+				"x-checkfu-endpoint": { group: "session_schedules", endpoint: "trigger" },
+				"x-checkfu-mcp": { name: "sessions_triggerSchedule", destructive: false },
 			}),
 	)
-	.add(
-		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
-			params: automationParams,
-			query: {
-				status: Schema.optionalKey(AutomationRunStatus),
-				outcome: Schema.optionalKey(
-					AutomationRunOutcome.annotate({
-						description:
-							"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
-					}),
-				),
-				page: Schema.optionalKey(EventListPage),
-				limit: Schema.optionalKey(EventListLimitFromString),
-				order: Schema.optionalKey(
-					Schema.Literals(["asc", "desc"]).annotate({
-						description: "Sort order: desc (newest first, the default) or asc",
-					}),
-				),
-			},
-			success: ListAutomationRunsResponse,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List automation runs")
-			.annotate(
-				OpenApi.Description,
-				"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations.runs",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "listRuns" },
-				"x-checkfu-mcp": { name: "automations_listRuns" },
-				"x-checkfu-cli": {
-					intQueryParams: {
-						limit: { min: 1, max: 100, metavar: "N" },
-					},
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("getRun", "/v1/automations/:automation_id/runs/:run", {
-			params: { ...automationParams, run: RunNumberFromString },
-			success: AutomationRunResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve an automation run")
-			.annotate(
-				OpenApi.Description,
-				"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations.runs",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getRun" },
-				"x-checkfu-mcp": { name: "automations_getRun" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("getRunById", "/v1/automation_runs/:automation_run_id", {
-			params: { automation_run_id: ResourceId },
-			query: { branch_id: Schema.optionalKey(ResourceId) },
-			success: AutomationRunResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve an automation run by ID")
-			.annotate(
-				OpenApi.Description,
-				"Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunById" },
-				"x-checkfu-mcp": { name: "automationRuns_retrieve" },
-				"x-checkfu-cli": {
-					examples: [
-						{
-							command:
-								'SESSION_ID=$(checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID" --transform session_id -r)\n  checkfu sessions:outputs retrieve --session-id "$SESSION_ID"',
-							description: "Find the saved outputs for a run whose status is started",
-						},
-					],
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get(
-			"getStepOutput",
-			"/v1/automation_runs/:automation_run_id/steps/:position/output",
-			{
-				params: {
-					automation_run_id: ResourceId,
-					position: positiveIntegerFromString("Step position starting at 1"),
-				},
-				query: { branch_id: Schema.optionalKey(ResourceId) },
-				success: Schema.Struct({ output: Schema.Json }),
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Retrieve the full output of an automation step")
-			.annotate(
-				OpenApi.Description,
-				"Read a step's JSON output by its one-based position in the run trace.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "stepOutput",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getStepOutput" },
-				"x-checkfu-mcp": { name: "automationRuns_stepOutput" },
-			}),
-	)
-
-	.add(
-		HttpApiEndpoint.get("getRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
-			params: { automation_run_id: ResourceId },
-			success: AutomationDeliveryResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve an automation run's incoming delivery")
-			.annotate(
-				OpenApi.Description,
-				"Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "delivery",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunDelivery" },
-				"x-checkfu-mcp": { name: "automationRuns_delivery" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("deleteRunDelivery", "/v1/automation_runs/:automation_run_id/delivery", {
-			params: { automation_run_id: ResourceId },
-			success: Schema.Struct({ deleted: Schema.Literal(true) }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Delete the stored delivery from a finished Automation run")
-			.annotate(
-				OpenApi.Description,
-				"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "deleteDelivery",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "deleteRunDelivery" },
-				"x-checkfu-mcp": { name: "automationRuns_deleteDelivery" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("rerun", "/v1/automation_runs/:automation_run_id/rerun", {
-			params: { automation_run_id: ResourceId },
-			query: { start: Schema.optionalKey(AutomationNodeId) },
-			headers: IdempotencyHeaders,
-			success: AutomationRunQueued,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
-			.annotate(
-				OpenApi.Description,
-				"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "rerun",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "rerun" },
-				"x-checkfu-mcp": { name: "automationRuns_rerun" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("recoverFailedRun", "/v1/automation_runs/:automation_run_id/recover", {
-			params: { automation_run_id: ResourceId },
-			headers: IdempotencyHeaders,
-			success: AutomationRunQueued,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Recover a failed workflow step")
-			.annotate(
-				OpenApi.Description,
-				"Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "recover",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "recoverFailedRun" },
-				"x-checkfu-mcp": { name: "automationRuns_recover" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("resolveApproval", "/v1/automation_runs/:automation_run_id/approval", {
-			params: { automation_run_id: ResourceId },
-			payload: Schema.Struct({
-				node: AutomationNodeId,
-				resolution: Schema.Literals(["approved", "declined"]),
-				visit: Schema.optionalKey(PositiveInt),
-				branch_id: Schema.optionalKey(ResourceId),
-			}),
-			success: Schema.Struct({
-				run_id: ResourceId,
-				resolution: Schema.Literals(["approved", "declined"]),
-			}),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Answer an automation run approval")
-			.annotate(
-				OpenApi.Description,
-				"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "resolveApproval",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "resolveApproval" },
-				"x-checkfu-mcp": { name: "automationRuns_resolveApproval" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post(
-			"labelDecision",
-			"/v1/automation_runs/:automation_run_id/steps/:node/feedback",
-			{
-				params: { automation_run_id: ResourceId, node: AutomationNodeId },
-				payload: Schema.Struct({ expected_exit: AutomationNodeId }),
-				success: Schema.Struct({
-					run_id: ResourceId,
-					node: AutomationNodeId,
-					expected_exit: AutomationNodeId,
-				}),
-				error: BodyErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Label a workflow decision")
-			.annotate(
-				OpenApi.Description,
-				"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "labelDecision",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "labelDecision" },
-				"x-checkfu-mcp": { name: "automationRuns_labelDecision" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get(
-			"calibrateDecision",
-			"/v1/automations/:automation_id/nodes/:node/calibration",
-			{
-				params: { automation_id: AutomationId, node: AutomationNodeId },
-				success: AutomationDecisionCalibration,
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
-			.annotate(
-				OpenApi.Description,
-				"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "calibration",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "calibrateDecision" },
-				"x-checkfu-mcp": { name: "automations_calibration" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete(
-			"clearDecisionLabels",
-			"/v1/automations/:automation_id/nodes/:node/feedback",
-			{
-				params: { automation_id: AutomationId, node: AutomationNodeId },
-				success: Schema.Struct({ cleared: Schema.Literal(true) }),
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Clear a workflow node's calibration labels")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automations",
-				"x-forge-method-name": "clearDecisionLabels",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "clearDecisionLabels" },
-				"x-checkfu-mcp": { name: "automations_clearDecisionLabels" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("getSignalToken", "/v1/automation_runs/:automation_run_id/signal_token", {
-			params: { automation_run_id: ResourceId },
-			query: { branch_id: Schema.optionalKey(ResourceId) },
-			success: Schema.Struct({
-				node: AutomationNodeId,
-				token: ResourceId,
-				visit: Schema.optionalKey(PositiveInt),
-			}),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Read the token for an active workflow signal")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "signalToken",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "getSignalToken" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("resumeRun", "/v1/automation_runs/:automation_run_id/resume", {
-			params: { automation_run_id: ResourceId },
-			payload: Schema.Struct({
-				node: AutomationNodeId,
-				visit: Schema.optionalKey(PositiveInt),
-				branch_id: Schema.optionalKey(ResourceId),
-				token: secretText([
-					{
-						accepts: (value) => value.length >= 1,
-						message: "A resume token is not empty.",
-						jsonSchema: { minLength: 1 },
-					},
-					{
-						accepts: (value) => value.length <= MAX_IDENTIFIER_LENGTH,
-						message: `A resume token has at most ${MAX_IDENTIFIER_LENGTH} characters.`,
-						jsonSchema: { maxLength: MAX_IDENTIFIER_LENGTH },
-					},
-				]),
-			}),
-			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("received") }),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Resume a workflow waiting for a signal")
-			.annotate(
-				OpenApi.Description,
-				"Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "resume",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "resumeRun" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("cancelRun", "/v1/automation_runs/:automation_run_id/cancel", {
-			params: { automation_run_id: ResourceId },
-			query: {
-				node: Schema.optionalKey(AutomationNodeId),
-				visit: Schema.optionalKey(positiveIntegerFromString("Workflow step visit")),
-				branch_id: Schema.optionalKey(ResourceId),
-			},
-			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("cancelled") }),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Cancel an automation run")
-			.annotate(
-				OpenApi.Description,
-				"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "cancel",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "cancelRun" },
-				"x-checkfu-mcp": { name: "automationRuns_cancel" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
-			query: {
-				status: Schema.optionalKey(AutomationRunStatus),
-				wait_kind: Schema.optionalKey(Schema.Literals(["delay", "approval", "signal"])),
-				automation_id: Schema.optionalKey(automationParams.automation_id),
-				page: Schema.optionalKey(ResourceListCursor),
-				limit: Schema.optionalKey(
-					positiveIntegerFromString("Automation run page size").check(
-						Schema.isLessThanOrEqualTo(1000),
-					),
-				),
-				"created_at[gt]": creationTimeBound("Only runs created after this time."),
-				"created_at[gte]": creationTimeBound("Only runs created at or after this time."),
-				"created_at[lt]": creationTimeBound("Only runs created before this time."),
-				"created_at[lte]": creationTimeBound("Only runs created at or before this time."),
-				has_error: Schema.optionalKey(
-					booleanQuery("Only failed runs when true, or runs without errors when false."),
-				),
-				trigger_type: Schema.optionalKey(
-					Schema.Literals(["manual", "schedule", "platform", "poll"]),
-				),
-			},
-			success: ListAutomationRunsResponse,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List automation runs across automations")
-			.annotate(
-				OpenApi.Description,
-				"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "automationRuns",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "automations", endpoint: "listAutomationRuns" },
-				"x-checkfu-mcp": { name: "automationRuns_list" },
-				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 1000, metavar: "N" } } },
-			}),
-	)
-	.annotate(OpenApi.Description, "Run agents on a schedule or on demand and inspect their runs")
+	.annotate(OpenApi.Description, "Manage scheduled routines attached to sessions.")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
@@ -6168,7 +4424,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Inspect an artifact as a skill")
 			.annotate(
 				OpenApi.Description,
-				"Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
+				"Check whether an artifact version can be mounted as a skill in a session. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -6815,8 +5071,8 @@ const Webhooks = HttpApiGroup.make("webhooks")
 					examples: [
 						{
 							command:
-								'checkfu webhooks create --url "https://hooks.example.com/checkfu" --event-types \'["session.status_idled","automation_run.failed"]\'',
-							description: "Create a webhook subscribed to session and automation events",
+								'checkfu webhooks create --url "https://hooks.example.com/checkfu" --event-types \'["session.status_idled","session.schedule_fired"]\'',
+							description: "Create a webhook subscribed to session and schedule events",
 						},
 					],
 				},
@@ -7623,12 +5879,11 @@ type CheckfuApiGroup =
 	| typeof Agents
 	| typeof Models
 	| typeof ProviderCredentials
-	| typeof InboundBindings
-	| typeof InboundChannels
-	| typeof InboundDeliveries
+	| typeof Channels
+	| typeof ChannelIngress
 	| typeof Environments
 	| typeof Sessions
-	| typeof Automations
+	| typeof SessionSchedules
 	| typeof Artifacts
 	| typeof Files
 	| typeof Vaults
@@ -7651,12 +5906,11 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Agents,
 		Models,
 		ProviderCredentials,
-		InboundBindings,
-		InboundChannels,
-		InboundDeliveries,
+		Channels,
+		ChannelIngress,
 		Environments,
 		Sessions,
-		Automations,
+		SessionSchedules,
 		Artifacts,
 		Files,
 		Vaults,
@@ -7668,7 +5922,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 	.annotate(OpenApi.Version, "0.0.1")
 	.annotate(
 		OpenApi.Description,
-		"Managed agents API for managing agents, environments, sessions, automations, artifacts, vaults, memory stores, and outbound webhooks.",
+		"Managed agents and autonomous bot core API for agents, environments, sessions, session schedules, inbound channels, artifacts, vaults, memory stores, and outbound webhooks.",
 	)
 	.annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
 	.middleware(RequestValidation)
@@ -7707,9 +5961,4 @@ export {
 	ArtifactMountParams,
 	SkillMountParams,
 	FileMountParams,
-	AutomationRepositoryParams,
-	AutomationSessionResource,
-	AutomationCustomTools,
-	AutomationApprovals,
-	AutomationSessionInputs,
 }

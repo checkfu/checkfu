@@ -529,7 +529,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"uses the Artifact or Skill version on screen in Sessions and Automations",
+	"uses the Artifact or Skill version on screen in Sessions",
 	{
 		timeout: 420_000,
 		tags: ["acceptance"],
@@ -588,7 +588,6 @@ it.skipIf(!required && !chrome)(
 							const location = `/artifacts/${artifact.id}?version=1&path=notes.txt`
 							const draftLink = `/sessions/new?artifact=${artifact.id}&artifact_version=1`
 							let creates = 0
-							let automationCreates = 0
 							const skillReads: Array<string | null> = []
 							const expireSkillRead = Promise.withResolvers<void>()
 							const countStarts: typeof fetch = (input, init) => {
@@ -596,9 +595,6 @@ it.skipIf(!required && !chrome)(
 								const { pathname, search, searchParams } = new URL(request.url)
 								if (request.method === "POST" && pathname === "/v1/sessions") {
 									creates += 1
-								}
-								if (request.method === "POST" && pathname === "/v1/automations") {
-									automationCreates += 1
 								}
 								if (request.method === "GET" && pathname === `/v1/artifacts/${skill.id}/skill`) {
 									const version = searchParams.get("version")
@@ -718,26 +714,6 @@ it.skipIf(!required && !chrome)(
 										file: "notes.txt",
 									})
 									expect(original.content).toBe(historicalNotes)
-									await click("Schedule this session")
-									await click("On demand")
-									await click("Resources and credentials")
-									await until(
-										() =>
-											evaluate<boolean>(`(${byLabel("Artifact")})?.selectedOptions[0]?.textContent.includes("Reading group notes (v1)") === true &&
-											(${byLabel("Version")})?.value === "1"`),
-										"the same pinned Artifact in the Automation draft",
-									)
-									await click("Create automation")
-									const automation = await until(
-										async () => (await owner.automations.list()).data[0],
-										"the Automation created from the Session",
-									)
-									expect(await owner.automations.retrieve(automation.id)).toMatchObject({
-										initial_events: [
-											{ type: "user.message", content: [{ type: "text", text: task }] },
-										],
-										resources: [{ type: "artifact", artifact_id: artifact.id, version: 1 }],
-									})
 									await send("Page.navigate", { url: origin + draftLink.replace(/=1$/u, "=0") })
 									await contains("Choose an Artifact and a positive version number.")
 									expect(
@@ -769,7 +745,7 @@ it.skipIf(!required && !chrome)(
 									await contains("SKILL.md must start with YAML frontmatter")
 									expect(
 										await evaluate<boolean>(`[...document.querySelectorAll('main a')].some(link =>
-										['Use as skill in a new session', 'Use as skill in a new automation'].includes(link.textContent.trim()))`),
+										link.textContent.trim() === 'Use as skill in a new session')`),
 									).toBe(false)
 									await fill("Version", "1")
 									await click("Go")
@@ -839,105 +815,6 @@ it.skipIf(!required && !chrome)(
 										expect.objectContaining({ type: "skill", artifact_id: skill.id, version: 1 }),
 									])
 									expect(creates).toBe(2)
-									for (const choice of [
-										{
-											type: "artifact",
-											label: "Artifact",
-											artifact_id: artifact.id,
-											path: location,
-											action: "Use in new automation",
-											name: "Review pinned notes",
-										},
-										{
-											type: "skill",
-											label: "Skill",
-											artifact_id: skill.id,
-											path: `/artifacts/${skill.id}?version=1`,
-											action: "Use as skill in a new automation",
-											name: "Run pinned reading review",
-										},
-									] as const) {
-										await send("Page.navigate", { url: origin + choice.path })
-										await click(choice.action)
-										const selectedMount = () =>
-											until(
-												() =>
-													evaluate<boolean>(`location.pathname === '/automations/new' &&
-												(${byLabel(choice.label)})?.value === ${JSON.stringify(choice.artifact_id)} &&
-												(${byLabel("Version")})?.value === '1'`),
-												"the exact resource visible in the new Automation draft",
-											)
-										await selectedMount()
-										if (choice.type === "skill") {
-											const draftUrl = await evaluate<string>("location.href")
-											expect(
-												await evaluate<number>(
-													"fetch('/auth/sign-out', { method: 'POST' }).then(reply => reply.status)",
-												),
-											).toBe(204)
-											await send("Page.navigate", { url: draftUrl })
-											await enterDashboardKey({ send, evaluate }, WORKERD_API_KEY)
-											await click("Sign in")
-											await selectedMount()
-										}
-										const before = await owner.sessions.list()
-										await fill("Name", choice.name)
-										await fill("Message", task)
-										await click("Create automation")
-										const saved = await until(
-											async () =>
-												(await owner.automations.list()).data.find(
-													({ name }) => name === choice.name,
-												),
-											"the Automation saved from the resource page",
-										)
-										const mount = {
-											type: choice.type,
-											artifact_id: choice.artifact_id,
-											version: 1,
-										}
-										expect(await owner.automations.retrieve(saved.id)).toMatchObject({
-											resources: [mount],
-											initial_events: [
-												{ type: "user.message", content: [{ type: "text", text: task }] },
-											],
-										})
-										expect((await owner.sessions.list()).data.map(({ id }) => id)).toEqual(
-											before.data.map(({ id }) => id),
-										)
-										await click("Run now")
-										const runSession = await until(
-											async () => (await owner.automations.runs.list(saved.id)).data[0]?.session_id,
-											"the Session opened by the user-requested run",
-										)
-										expect((await owner.sessions.retrieve(runSession)).resources).toMatchObject([
-											mount,
-										])
-									}
-									await send("Page.navigate", {
-										url: `${origin}/automations/new?artifact=${artifact.id}&artifact_version=0`,
-									})
-									await contains("Choose an Artifact and a positive version number.")
-									expect(
-										await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(
-										(button) => button.textContent === 'Create automation' && !button.disabled
-									)`),
-									).toBe(false)
-									await send("Page.navigate", {
-										url: `${origin}/automations/new?artifact=${skill.id}&artifact_version=2&artifact_use=skill`,
-									})
-									await contains(
-										"Version 2 cannot be mounted. SKILL.md must start with YAML frontmatter",
-									)
-									await fill("Name", "Reject the invalid reading skill")
-									await fill("Message", task)
-									expect(
-										await evaluate<boolean>(`[...document.querySelectorAll('main button')].some(
-										(button) => button.textContent === 'Create automation' && button.disabled
-									)`),
-									).toBe(true)
-									expect(automationCreates).toBe(3)
-									expect((await owner.automations.list()).data).toHaveLength(3)
 								}),
 							)
 						} finally {

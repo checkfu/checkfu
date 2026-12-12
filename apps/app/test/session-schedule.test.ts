@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest"
-import { readStartingEvents } from "../src/session-schedule.ts"
+import { readStartingEvents } from "../src/session-workspace-copy.ts"
 import { stubApi } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
