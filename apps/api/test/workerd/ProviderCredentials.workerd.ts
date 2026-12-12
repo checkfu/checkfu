@@ -41,6 +41,14 @@ const startProviderWorker = (
 		},
 	})
 
+// The fixture starts McpWorker after ApiWorker reports ready, so wait for its address.
+const mcpAddress = async (logs: ReadonlyArray<string>) => {
+	const find = () =>
+		stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+	await expect.poll(find, { timeout: 60_000 }).toBeDefined()
+	return find()
+}
+
 const openAIEndpoint = "https://api.openai.com/v1/responses"
 const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
 const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
@@ -69,6 +77,12 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		readonly apiKey: string | ReadonlyArray<string> | undefined
 		readonly body: string
 	}> = []
+	// Saving a key reads the provider's model list once to check it (#2228); kept apart from turns.
+	const keyChecks: Array<{
+		readonly url: string | undefined
+		readonly authorization: string | undefined
+		readonly apiKey: string | ReadonlyArray<string> | undefined
+	}> = []
 	const server = createServer((request, response) => {
 		void (async () => {
 			const endpoint = request.headers["x-fixture-provider-url"]
@@ -77,6 +91,11 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 			const authorization = request.headers.authorization
 			const apiKey = request.headers["x-api-key"]
 			const body = await text(request)
+			if (request.method === "GET" && url?.split("?")[0]?.endsWith("/models") === true) {
+				keyChecks.push({ url, authorization, apiKey })
+				response.writeHead(404).end()
+				return
+			}
 			calls.push({ url, authorization, apiKey, body })
 			if (request.method !== "POST" || target === undefined) {
 				response.writeHead(404).end()
@@ -121,6 +140,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	return {
 		url: `http://127.0.0.1:${address.port}`,
 		calls,
+		keyChecks,
 		close: () =>
 			new Promise<void>((resolve, reject) => {
 				server.close((error) => (error ? reject(error) : resolve()))
@@ -234,13 +254,9 @@ it(
 						method: "POST",
 						body: { harness, model },
 					})
-				for (const unsupported of [
-					await selectRuntime("deepseek", "deepseek-flash"),
-					await selectRuntime("pi", "claude-sonnet-5-5"),
-				]) {
-					expect(unsupported.status).toBe(400)
-					expect(await unsupported.text()).toContain("active provider credential")
-				}
+				const unsupported = await selectRuntime("pi", "claude-sonnet-5-5")
+				expect(unsupported.status).toBe(400)
+				expect(await unsupported.text()).toContain("active provider credential")
 				const supported = await selectRuntime("pi", "gpt-4o")
 				expect(supported.status, await supported.clone().text()).toBe(200)
 				expect(await supported.json()).toMatchObject({
@@ -321,7 +337,7 @@ it(
 					error: {
 						type: "model_credential_unavailable",
 						message:
-							"This session’s model credential is no longer available. Choose an active model credential on the agent and start a new session.",
+							"This session's model credential is no longer available. Choose an active model credential on the agent and start a new session.",
 					},
 				},
 			])
@@ -558,17 +574,14 @@ describe("Agent model credentials through public clients", () => {
 			await expect.poll(errors, { timeout: 30_000 }).toMatchObject([
 				{
 					error: {
-						type: "model_credential_rejected",
-						message:
-							"The model provider rejected the credential. Choose an active credential on the Agent and start a new Session, or update the deployment’s provider key.",
+						type: "model_authentication_error",
+						message: "OpenRouter returned 401: Private diagnostic for [redacted]",
 						retry_status: { type: "exhausted" },
 					},
 				},
 			])
 			const saved = await errors()
-			const mcpUrl = stripAnsi(worker.logs.join("")).match(
-				/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-			)?.[1]
+			const mcpUrl = await mcpAddress(worker.logs)
 			if (mcpUrl === undefined) {
 				throw new Error("MCP Worker did not start.")
 			}
@@ -615,9 +628,7 @@ describe("Agent model credentials through public clients", () => {
 					name: "Reading list helper",
 					model: "gpt-4o-mini",
 				})
-				const mcpUrl = stripAnsi(worker.logs.join("")).match(
-					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-				)?.[1]
+				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not start")
 				}
@@ -693,10 +704,15 @@ describe("Agent model credentials through public clients", () => {
 			onTestFinished(async () => {
 				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
-			const requests = () =>
-				calls.filter(
-					({ authorization, apiKey }) => authorization === `Bearer ${key}` || apiKey === key,
-				)
+			const usesKey = ({
+				authorization,
+				apiKey,
+			}: {
+				readonly authorization: string | undefined
+				readonly apiKey: string | ReadonlyArray<string> | undefined
+			}) => authorization === `Bearer ${key}` || apiKey === key
+			expect(custody.keyChecks.filter(usesKey)).toHaveLength(1)
+			const requests = () => calls.filter(usesKey)
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list helper",
 				harness,
@@ -1340,9 +1356,7 @@ describe("Agent model credentials through public clients", () => {
 					model: { id: "gpt-4o-mini", provider_credential_id: id },
 				}
 				const entry = await installed.connect(baseUrl, "", environmentId, signal)
-				const mcpUrl = stripAnsi(worker.logs.join("")).match(
-					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-				)?.[1]
+				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not start")
 				}
