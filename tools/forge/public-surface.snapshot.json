@@ -3315,8 +3315,8 @@
 					}
 				}
 			},
-			"GET /v1/catalog": {
-				"operationId": "catalog.list",
+			"GET /v1/catalog_entries": {
+				"operationId": "catalog_entries.list",
 				"parameters": [
 					{
 						"in": "query",
@@ -3390,12 +3390,12 @@
 					}
 				}
 			},
-			"GET /v1/catalog/{catalog_id}": {
-				"operationId": "catalog.get",
+			"GET /v1/catalog_entries/{catalog_entry_id}": {
+				"operationId": "catalog_entries.get",
 				"parameters": [
 					{
 						"in": "path",
-						"name": "catalog_id",
+						"name": "catalog_entry_id",
 						"required": true,
 						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
 					}
@@ -15604,7 +15604,7 @@
 					"BudgetWindowKind",
 					"BuiltinToolName",
 					"CacheCreationUsage",
-					"CatalogListParams",
+					"CatalogEntryListParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuClientConfig",
@@ -17295,7 +17295,7 @@
 					"BudgetWindowKind",
 					"BuiltinToolName",
 					"CacheCreationUsage",
-					"CatalogListParams",
+					"CatalogEntryListParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuClientConfig",
@@ -18842,14 +18842,14 @@
 				"path": "/v1/budgets/{budget_id}",
 				"kind": "unary"
 			},
-			"catalog.list": {
+			"catalogEntries.list": {
 				"httpMethod": "GET",
-				"path": "/v1/catalog",
+				"path": "/v1/catalog_entries",
 				"kind": "paginated"
 			},
-			"catalog.retrieve": {
+			"catalogEntries.retrieve": {
 				"httpMethod": "GET",
-				"path": "/v1/catalog/{catalog_id}",
+				"path": "/v1/catalog_entries/{catalog_entry_id}",
 				"kind": "unary"
 			},
 			"environments.archive": {
@@ -21342,13 +21342,13 @@
 				}
 			]
 		},
-		"checkfu catalog": {
-			"command": "checkfu catalog",
+		"checkfu catalog-entries": {
+			"command": "checkfu catalog-entries",
 			"args": [],
 			"flags": []
 		},
-		"checkfu catalog list": {
-			"command": "checkfu catalog list",
+		"checkfu catalog-entries list": {
+			"command": "checkfu catalog-entries list",
 			"args": [],
 			"flags": [
 				{
@@ -21383,12 +21383,12 @@
 				}
 			]
 		},
-		"checkfu catalog retrieve": {
-			"command": "checkfu catalog retrieve",
+		"checkfu catalog-entries retrieve": {
+			"command": "checkfu catalog-entries retrieve",
 			"args": [],
 			"flags": [
 				{
-					"name": "catalog-id",
+					"name": "catalog-entry-id",
 					"aliases": [],
 					"required": true,
 					"type": "ID"
@@ -24800,16 +24800,16 @@
 				"idempotent": true,
 				"destructive": true
 			},
-			"catalog_getCatalogEntry": {
+			"catalogEntries_getCatalogEntry": {
 				"method": "GET",
-				"path": "/v1/catalog/{catalog_id}",
+				"path": "/v1/catalog_entries/{catalog_entry_id}",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
 			},
-			"catalog_listCatalog": {
+			"catalogEntries_listCatalogEntries": {
 				"method": "GET",
-				"path": "/v1/catalog",
+				"path": "/v1/catalog_entries",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

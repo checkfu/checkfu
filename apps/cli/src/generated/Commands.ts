@@ -4287,9 +4287,9 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
-const catalogListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "catalog list",
-	apiGroup: "catalog",
+const catalogEntriesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog-entries list",
+	apiGroup: "catalog_entries",
 	apiEndpoint: "list",
 	hasBody: false,
 	flags: [
@@ -4338,7 +4338,7 @@ const catalogListCommandSpec: GeneratedOperationDescriptor = {
 	],
 }
 
-const catalogListCommand = CommandMake(
+const catalogEntriesListCommand = CommandMake(
 	"list",
 	{
 		query: FlagString("query").pipe(
@@ -4365,23 +4365,23 @@ const catalogListCommand = CommandMake(
 			FlagOptional,
 		),
 	},
-	(flags) => invokeGeneratedOperation(catalogListCommandSpec, flags),
+	(flags) => invokeGeneratedOperation(catalogEntriesListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
 		"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
 	),
 )
 
-const catalogRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "catalog retrieve",
-	apiGroup: "catalog",
+const catalogEntriesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog-entries retrieve",
+	apiGroup: "catalog_entries",
 	apiEndpoint: "get",
 	hasBody: false,
 	flags: [
 		{
-			propName: "catalogId",
-			flagName: "catalog-id",
-			wireName: "catalog_id",
+			propName: "catalogEntryId",
+			flagName: "catalog-entry-id",
+			wireName: "catalog_entry_id",
 			location: "path",
 			kind: "string",
 			required: true,
@@ -4389,15 +4389,15 @@ const catalogRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	],
 }
 
-const catalogRetrieveCommand = CommandMake(
+const catalogEntriesRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		catalogId: FlagString("catalog-id").pipe(
+		catalogEntryId: FlagString("catalog-entry-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Catalog entry ID. Percent-encode the slash in an indexed ID."),
 		),
 	},
-	(flags) => invokeGeneratedOperation(catalogRetrieveCommandSpec, flags),
+	(flags) => invokeGeneratedOperation(catalogEntriesRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
 		"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
@@ -10441,7 +10441,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const CatalogExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10475,7 +10475,7 @@ export const buildGeneratedResourceCommands = <
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
-	readonly catalog?: CatalogExtras
+	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
@@ -10626,12 +10626,12 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["budgets"] ?? ([] as const)),
 			]),
 		),
-		CommandMake("catalog").pipe(
-			CommandWithDescription("Manage catalog"),
+		CommandMake("catalog-entries").pipe(
+			CommandWithDescription("Manage catalog-entries"),
 			CommandWithSubcommands([
-				catalogListCommand,
-				catalogRetrieveCommand,
-				...(extras?.["catalog"] ?? ([] as const)),
+				catalogEntriesListCommand,
+				catalogEntriesRetrieveCommand,
+				...(extras?.["catalog-entries"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("environments").pipe(

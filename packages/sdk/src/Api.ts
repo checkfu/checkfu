@@ -3469,7 +3469,7 @@ const CatalogEntry = Schema.Struct({
 					label: Schema.String,
 					checkable: Schema.Boolean.annotate({
 						description:
-							"Whether a vault credential can be created from this credential with auth.type catalog",
+							"Whether POST /v1/vaults/{vault_id}/catalog_credentials can check and store this credential",
 					}),
 				}),
 			).annotate({ description: "Credentials that are one secret token" }),
@@ -3522,9 +3522,9 @@ const CatalogListPage = Schema.String.check(
 		"Page token returned by a previous list request with the same query, kind, and tier.",
 })
 
-const Catalog = HttpApiGroup.make("catalog")
+const CatalogEntries = HttpApiGroup.make("catalog_entries")
 	.add(
-		HttpApiEndpoint.get("list", "/v1/catalog", {
+		HttpApiEndpoint.get("list", "/v1/catalog_entries", {
 			query: {
 				query: Schema.optionalKey(
 					Schema.String.check(Schema.isMaxLength(MAX_CATALOG_QUERY_LENGTH)).annotate({
@@ -3545,17 +3545,17 @@ const Catalog = HttpApiGroup.make("catalog")
 				"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "catalog", endpoint: "list" },
-				"x-checkfu-mcp": { name: "catalog_listCatalog" },
+				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "list" },
+				"x-checkfu-mcp": { name: "catalogEntries_listCatalogEntries" },
 				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("get", "/v1/catalog/:catalog_id", {
+		HttpApiEndpoint.get("get", "/v1/catalog_entries/:catalog_entry_id", {
 			params: {
-				catalog_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
+				catalog_entry_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
 					description: "Catalog entry ID. Percent-encode the slash in an indexed ID.",
 				}),
 			},
@@ -3568,10 +3568,10 @@ const Catalog = HttpApiGroup.make("catalog")
 				"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "catalog", endpoint: "get" },
-				"x-checkfu-mcp": { name: "catalog_getCatalogEntry" },
+				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "get" },
+				"x-checkfu-mcp": { name: "catalogEntries_getCatalogEntry" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover services and how to connect them")
@@ -8266,7 +8266,7 @@ type CheckfuApiGroup =
 	| typeof Audit
 	| typeof Agents
 	| typeof Models
-	| typeof Catalog
+	| typeof CatalogEntries
 	| typeof ProviderCredentials
 	| typeof InboundBindings
 	| typeof InboundChannels
@@ -8297,7 +8297,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Audit,
 		Agents,
 		Models,
-		Catalog,
+		CatalogEntries,
 		ProviderCredentials,
 		InboundBindings,
 		InboundChannels,

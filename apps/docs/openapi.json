@@ -25136,10 +25136,10 @@
 				}
 			}
 		},
-		"/v1/catalog": {
+		"/v1/catalog_entries": {
 			"get": {
-				"tags": ["catalog"],
-				"operationId": "catalog.list",
+				"tags": ["catalog_entries"],
+				"operationId": "catalog_entries.list",
 				"parameters": [
 					{
 						"name": "query",
@@ -25618,14 +25618,14 @@
 				},
 				"description": "List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
 				"summary": "List catalog entries",
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": {
-					"group": "catalog",
+					"group": "catalog_entries",
 					"endpoint": "list"
 				},
 				"x-checkfu-mcp": {
-					"name": "catalog_listCatalog"
+					"name": "catalogEntries_listCatalogEntries"
 				},
 				"x-checkfu-cli": {
 					"intQueryParams": {
@@ -25637,13 +25637,13 @@
 				}
 			}
 		},
-		"/v1/catalog/{catalog_id}": {
+		"/v1/catalog_entries/{catalog_entry_id}": {
 			"get": {
-				"tags": ["catalog"],
-				"operationId": "catalog.get",
+				"tags": ["catalog_entries"],
+				"operationId": "catalog_entries.get",
 				"parameters": [
 					{
-						"name": "catalog_id",
+						"name": "catalog_entry_id",
 						"in": "path",
 						"schema": {
 							"type": "string",
@@ -26060,14 +26060,14 @@
 				},
 				"description": "Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
 				"summary": "Retrieve a catalog entry",
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": {
-					"group": "catalog",
+					"group": "catalog_entries",
 					"endpoint": "get"
 				},
 				"x-checkfu-mcp": {
-					"name": "catalog_getCatalogEntry"
+					"name": "catalogEntries_getCatalogEntry"
 				}
 			}
 		},
@@ -147173,7 +147173,7 @@
 										},
 										"checkable": {
 											"type": "boolean",
-											"description": "Whether a vault credential can be created from this credential with auth.type catalog"
+											"description": "Whether POST /v1/vaults/{vault_id}/catalog_credentials can check and store this credential"
 										}
 									},
 									"required": ["id", "label", "checkable"],
@@ -147499,7 +147499,7 @@
 			"description": "Discover models for agent authoring"
 		},
 		{
-			"name": "catalog",
+			"name": "catalog_entries",
 			"description": "Discover services and how to connect them"
 		},
 		{
