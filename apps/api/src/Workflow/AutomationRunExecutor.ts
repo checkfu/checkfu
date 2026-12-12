@@ -3321,6 +3321,32 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					publicStatus,
 					publicStatus === "failed",
 				)
+				const eventType =
+					publicStatus === "succeeded" || publicStatus === "started"
+						? "automation_run.succeeded"
+						: publicStatus === "skipped" ||
+							  publicStatus === "failed" ||
+							  publicStatus === "cancelled"
+							? `automation_run.${publicStatus}`
+							: undefined
+				if (eventType !== undefined) {
+					const occurredAt = yield* Clock.currentTimeMillis
+					// Other Automations that follow this run's outcome start in the background.
+					yield* forkBackground(
+						dispatchPlatformEvent({
+							workspaceId: params.workspaceId,
+							eventId: `evt_${params.runId}_${eventType}`,
+							eventType,
+							resourceId: params.runId,
+							resourceType: "automation_run",
+							occurredAt,
+							automationId: params.automationId,
+						}).pipe(
+							Effect.catchCause((cause) => Effect.logError("Run event not dispatched", cause)),
+						),
+						scope,
+					)
+				}
 			}
 			yield* notifyParentOfSettlement(params.runId, params.trigger, {
 				status:
