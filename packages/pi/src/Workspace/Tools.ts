@@ -1,12 +1,16 @@
 import type { PiTool, PiToolCall, PiToolResult } from "@cloudflare/computer/tools/pi-ai"
 import * as Schema from "effect/Schema"
+import type { MachineTime } from "../Protocol/SessionFields.ts"
 
 export type WorkspaceTool = PiTool & {
 	/** Opt in for workspace operations that leave shared state unchanged. */
 	readonly parallel?: true
 }
 export type WorkspaceToolCall = Required<PiToolCall>
-export type WorkspaceToolResult = Pick<PiToolResult, "content" | "isError">
+export type WorkspaceToolResult = Pick<PiToolResult, "content" | "isError"> & {
+	/** Set when the call ran in the session's machine. */
+	readonly machine?: MachineTime
+}
 
 export const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["parameters"] => {
 	const { schema, definitions } = Schema.toJsonSchemaDocument(argumentsSchema, {

@@ -2,7 +2,7 @@ import type { SessionEvent } from "./Api.ts"
 import type { PermissionSource, ToolAnnotations, ToolRejection } from "./Schemas.ts"
 
 type Body<E> = E extends unknown
-	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details"> &
+	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details" | "machine"> &
 			Partial<Pick<E, Extract<keyof E, "stop_details">>> & { readonly seq?: number | undefined }
 	: never
 

@@ -705,6 +705,52 @@ describe("Session missing resource isolation", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
+	it("publishes a tool result's machine time once, and none for a call that used no machine", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* SessionRunner
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					const result = (call: string, machine?: { started_at: string; duration_ms: number }) => ({
+						eventId: `sevt_${id}_tool_${call}_result`,
+						turn: 1,
+						type: "agent.tool_result",
+						payload: {
+							type: "agent.tool_result",
+							tool_use_id: call,
+							content: [{ type: "text", text: "[Stopped after 1 seconds.]" }],
+							is_error: true,
+							...(machine === undefined ? {} : { machine }),
+						},
+					})
+					const machine = { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 }
+					yield* runner.appendAndPublish(id, result("tu_1_1", machine))
+					yield* runner.appendAndPublish(id, result("tu_1_1", { ...machine, duration_ms: 9 }))
+					yield* runner.appendAndPublish(id, result("tu_1_2"))
+					const listed = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${id}/events?types%5B%5D=agent.tool_result`,
+						headers: AUTH_HEADERS,
+					})
+					const { data } = (yield* Effect.promise(() => listed.json())) as {
+						data: ReadonlyArray<{ machine?: object; is_error: boolean }>
+					}
+					expect(data.map((event) => [event.is_error, event.machine])).toEqual([
+						[true, machine],
+						[true, undefined],
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it.each<{
 		readonly name: string
 		readonly deltas: boolean

@@ -141798,6 +141798,22 @@
 								"enum": [true],
 								"description": "The remote operation may have taken effect. Check provider state before retrying."
 							},
+							"machine": {
+								"type": "object",
+								"properties": {
+									"started_at": {
+										"type": "string"
+									},
+									"duration_ms": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["started_at", "duration_ms"],
+								"additionalProperties": false,
+								"description": "Present when the call ran in the session's machine: when its first operation there started, and how long its operations ran there in all, whether they succeeded, failed or timed out. Waiting for the machine to start or wake is not counted. Absent for a call that did not use the machine."
+							},
 							"subagent_id": {
 								"type": "string",
 								"minLength": 1,

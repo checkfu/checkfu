@@ -13,6 +13,7 @@ import {
 	toolUseOf,
 	turnCalls,
 } from "../src/Protocol/ToolEventBounds.ts"
+import { machineTimeIn, piWorkspaceExtension } from "../src/Workspace/PiWorkspace.ts"
 import type { ToolResultFile } from "../src/Workspace/ToolResultFiles.ts"
 
 describe("ToolEventBounds and McpToolResult bounds", () => {
@@ -35,6 +36,41 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(calls.admit(0)).toBe(true)
 		expect(calls.admit(MAX_TOOL_CALLS_PER_TURN)).toBe(false)
 		expect(calls.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
+	})
+
+	it("carries the machine time a workspace tool reported onto its result, failed or not", async () => {
+		const machine = { started_at: "2026-01-01T00:00:00.000Z", duration_ms: 1004 }
+		const ran = (name: string) =>
+			piWorkspaceExtension(
+				[{ name, description: name, parameters: { type: "object" } }],
+				undefined,
+				async () => ({
+					content: [{ type: "text", text: "[Stopped after 1 seconds.]" }],
+					isError: true,
+					...(name === "bash" ? { machine } : {}),
+				}),
+			).tools?.[0]?.execute({}, { callId: "call_1", taskId: 1 } as never, {} as never)
+		const [inMachine, stored] = await Promise.all([ran("bash"), ran("read")])
+		expect(stored).toEqual({ output: [expect.anything()], isError: true })
+		expect(machineTimeIn(inMachine?.details)).toEqual(machine)
+		expect(machineTimeIn({ checkfu_machine: { duration_ms: -1 } })).toBeUndefined()
+
+		const bounds = boundToolEvents(1)
+		for (const [id, task_id] of [
+			["call_1", 1],
+			["call_2", 2],
+		] as const) {
+			bounds.use({ id, name: "bash", input: {} })
+			bounds.result({
+				id,
+				task_id,
+				content: [],
+				is_error: true,
+				...(task_id === 1 ? { machine: machineTimeIn(inMachine?.details)! } : {}),
+			})
+		}
+		const results = bounds.events().filter((event) => event.type === "tool_result")
+		expect(results.map((event) => event.machine)).toEqual([machine, undefined])
 	})
 
 	it("truncates oversized inputs and results, enforces turn text budget, and ignores ambiguous duplicate call IDs", () => {

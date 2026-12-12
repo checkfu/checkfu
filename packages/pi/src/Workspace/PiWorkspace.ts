@@ -1,4 +1,8 @@
 import type { Extension, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import { MachineTime } from "../Protocol/SessionFields.ts"
 import { workspaceOutputLimits } from "./Tools.ts"
 import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "./Tools.ts"
 
@@ -10,6 +14,15 @@ export const REPLAY_SAFE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
 	"find",
 	"grep",
 ])
+
+const MACHINE_TIME_KEY = "checkfu_machine"
+const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
+
+/** Reads the machine time a workspace tool reported in its result's details, if any. */
+export const machineTimeIn = (details: unknown): MachineTime | undefined =>
+	Predicate.hasProperty(details, MACHINE_TIME_KEY)
+		? Option.getOrUndefined(decodeMachineTime(details[MACHINE_TIME_KEY]))
+		: undefined
 
 const INTERRUPTED: ToolExecutionResult = {
 	output: [{ type: "text", text: "The turn was interrupted before this call ran." }],
@@ -45,12 +58,16 @@ export const piWorkspaceExtension = (
 			if (context.abortSignal?.aborted === true) {
 				return INTERRUPTED
 			}
-			const { content, isError } = await run(
+			const { content, isError, machine } = await run(
 				{ id: api.callId, name: tool.name, arguments: args },
 				context.abortSignal,
 				api.taskId,
 			)
-			return { output: content, isError }
+			return {
+				output: content,
+				isError,
+				...(machine === undefined ? {} : { details: { [MACHINE_TIME_KEY]: machine } }),
+			}
 		},
 	})),
 })

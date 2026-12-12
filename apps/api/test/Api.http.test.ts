@@ -1050,6 +1050,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"rejected",
 				"truncated",
 				"unconfirmed",
+				"machine",
 				"subagent_id",
 			],
 			"agent.mcp_tool_use": [

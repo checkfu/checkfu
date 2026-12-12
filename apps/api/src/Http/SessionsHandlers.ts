@@ -38,7 +38,11 @@ import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
-import { conversationName, subagentCredentialConflict } from "@checkfu/pi/session-protocol"
+import {
+	MachineTime,
+	conversationName,
+	subagentCredentialConflict,
+} from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -553,6 +557,7 @@ export type DomainSessionEvent = {
 	readonly subagent_id?: unknown
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
+	readonly machine?: unknown
 	readonly mcp_server_name?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
@@ -562,6 +567,15 @@ export type DomainSessionEvent = {
 	readonly deny_message?: unknown
 	readonly error?: unknown
 }
+
+const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
+const machineTime = (stored: unknown) =>
+	Option.match(decodeMachineTime(stored), {
+		onNone: () => ({}),
+		onSome: ({ started_at, duration_ms }) => ({
+			machine: { started_at: DateTime.makeUnsafe(started_at), duration_ms },
+		}),
+	})
 
 const epochMillisOr = (value: DateTime.Utc | undefined, fallback: number) =>
 	value === undefined ? fallback : DateTime.toEpochMillis(value)
@@ -795,6 +809,7 @@ const serializeStoredEventRow = (
 			truncated: true as const,
 			...(isToolRejection(parsed.rejected) ? { rejected: parsed.rejected } : {}),
 			...(parsed.unconfirmed === true ? { unconfirmed: true as const } : {}),
+			...machineTime(parsed.machine),
 			...(typeof parsed.subagent_id === "string"
 				? { subagent_id: toolUseEventId(sessionId, parsed.subagent_id) }
 				: {}),
@@ -1017,6 +1032,7 @@ const serializeStoredEventRow = (
 				...(parsed.subagent_id === undefined ? {} : { subagent_id: parsed.subagent_id }),
 				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
 				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
+				...machineTime(parsed.machine),
 				...(parsed.mcp_server_name === undefined
 					? {}
 					: { mcp_server_name: parsed.mcp_server_name }),
