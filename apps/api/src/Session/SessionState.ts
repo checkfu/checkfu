@@ -360,6 +360,7 @@ export const reduceSession = (
 				activeRunId: null,
 				openToolCalls: [],
 				pendingActionCallIds: [],
+				...(action.stopReason === "end_turn" ? { recoveryStrikes: [] } : {}),
 				lastStopReason: action.stopReason,
 			})
 

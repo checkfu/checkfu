@@ -6,7 +6,6 @@ import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
-import { RECOVERY_TICK_INTERVAL_MS } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
@@ -30,7 +29,6 @@ import type {
 	SessionUsageSummaryRecord,
 } from "./SessionStore.ts"
 
-const RECOVERY_JOB_ID = "session:recovery-tick"
 const RECOVERY_JOB_KIND = "session_recovery_tick"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 
@@ -220,32 +218,13 @@ export const SessionDOLive = SessionDO.make(
 						deleteAlarm: () => storage.deleteAlarm(),
 					}))
 
-				const armRecoveryIfRunning = async (core: SessionCoreState, nowMs: number) => {
-					if (core.status === "running") {
-						await alarms().schedule({
-							jobId: RECOVERY_JOB_ID,
-							kind: RECOVERY_JOB_KIND,
-							dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
-							policy: "retry",
-						})
-					} else {
-						await alarms().cancel(RECOVERY_JOB_ID)
-					}
-				}
-
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
 							const currentStore = store()
 							const currentAlarms = alarms()
 							await currentAlarms.runDue(nowMs, {
-								[RECOVERY_JOB_KIND]: async () => {
-									const transition = currentStore.applyAction({
-										type: "recovery_strike",
-										atMs: nowMs,
-									})
-									await armRecoveryIfRunning(transition.state, nowMs)
-								},
+								[RECOVERY_JOB_KIND]: async () => undefined,
 								[OUTBOX_JOB_KIND]: async () => {
 									await currentStore.flushTenantOutbox(async () => undefined, nowMs)
 								},
@@ -258,14 +237,7 @@ export const SessionDOLive = SessionDO.make(
 					init: (input) => Effect.sync(() => store().initSession(input)),
 					getMeta: () => Effect.sync(() => store().getMeta()),
 					getState: () => Effect.sync(() => store().getState()),
-					applyAction: (action) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const transition = store().applyAction(action)
-								await armRecoveryIfRunning(transition.state, nowMs)
-								return transition
-							}),
-						),
+					applyAction: (action) => Effect.sync(() => store().applyAction(action)),
 					appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
 					listEvents: (options) => Effect.sync(() => store().listEvents(options)),
 					getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
@@ -280,13 +252,7 @@ export const SessionDOLive = SessionDO.make(
 						Effect.sync(() => store().settleChild(childSessionId, status)),
 					listChildren: () => Effect.sync(() => store().listChildren()),
 					receiveTenantBudgetStop: () =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const transition = store().applyAction({ type: "tenant_budget_stop" })
-								await armRecoveryIfRunning(transition.state, nowMs)
-								return transition
-							}),
-						),
+						Effect.sync(() => store().applyAction({ type: "tenant_budget_stop" })),
 					getDetails: () => Effect.sync(() => store().getDetails()),
 					patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 					putToolConfirmation: (input) => Effect.sync(() => store().putToolConfirmation(input)),

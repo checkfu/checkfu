@@ -167,6 +167,18 @@ describe("SessionState functional core (fast-check property suite)", () => {
 		const k2 = reduceSession(k1.state, { type: "recovery_strike", atMs: 20_000 })
 		expect(k2.failedByRecoveryExhaustion).toBe(false)
 
+		// Interrupted settlement preserves strikes inside the window; clean end_turn clears them.
+		const afterInterrupt = reduceSession(k2.state, {
+			type: "complete_turn",
+			stopReason: "interrupted",
+		}).state
+		expect(afterInterrupt.recoveryStrikes).toHaveLength(2)
+		const afterCleanTurn = reduceSession(afterInterrupt, {
+			type: "complete_turn",
+			stopReason: "end_turn",
+		}).state
+		expect(afterCleanTurn.recoveryStrikes).toEqual([])
+
 		// Strike 3 after 15m window expires does NOT fail (only 2 strikes in window).
 		const k3Later = reduceSession(k2.state, {
 			type: "recovery_strike",
