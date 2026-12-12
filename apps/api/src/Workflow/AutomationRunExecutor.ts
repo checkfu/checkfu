@@ -3418,6 +3418,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }
 				}
+				if (admission.reason === "duplicate") {
+					return { status: "duplicate" as const, run_id: admission.runId }
+				}
 				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
 			}
 			// Claimed only once admitted, so a slot refused for capacity can be tried again.

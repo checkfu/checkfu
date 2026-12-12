@@ -60,6 +60,12 @@ describe("AutomationDO and AutomationRunDO", () => {
 				admitted: true,
 				activeCount: 1,
 			})
+			// A second start for the same slot, such as a redelivered webhook, names the first run.
+			expect(auto.admitRun({ runId: "run_dup", slotId: firstClaim.slotId })).toEqual({
+				admitted: false,
+				reason: "duplicate",
+				runId: "run_1",
+			})
 			expect(auto.admitRun({ runId: "run_2" })).toEqual({ admitted: true, activeCount: 2 })
 			expect(auto.admitRun({ runId: "run_3" })).toEqual({
 				admitted: false,

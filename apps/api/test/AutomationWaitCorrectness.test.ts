@@ -177,6 +177,7 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 				upsertConfig: (input) => Effect.sync(() => s().upsertConfig(input)),
 				getConfig: () => Effect.sync(() => s().getConfig()),
 				armNextSchedule: () => Effect.void,
+				armMcpEventRecovery: () => Effect.void,
 				claimScheduledSlot: (input) => Effect.sync(() => s().claimScheduledSlot(input)),
 				getPollingCursor: (cursorKey) => Effect.sync(() => s().getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>

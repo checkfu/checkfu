@@ -290,7 +290,10 @@ export interface SessionRunnerService {
 		readonly pricing_json?: string
 	}) => Effect.Effect<
 		| { readonly allowed: true }
-		| { readonly allowed: false; readonly reason: "budget_reached" | "budget_unavailable" }
+		| {
+				readonly allowed: false
+				readonly reason: "budget_reached" | "budget_unavailable" | "turn_ended"
+		  }
 	>
 	readonly settleModelUsage: (input: {
 		readonly session_id: SessionId
@@ -2836,6 +2839,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return yield* Effect.die(new Error("SessionDO has not been initialized"))
 			}
 			const { meta, state: currentState } = snapshot
+			if (currentState.status !== "running" || currentState.turn !== input.turn) {
+				return { allowed: false as const, reason: "turn_ended" as const }
+			}
 			const blocked = yield* isBlockedByWorkspaceBudget({
 				workspaceId: input.workspace_id,
 				agentId: meta.agentId,

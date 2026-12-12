@@ -33,6 +33,7 @@ import { makeMcpEventRegistration } from "../src/Incoming/McpEventRegistrationLi
 import { McpEventRunner, McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
 import {
 	exactToken,
@@ -1298,6 +1299,7 @@ describe("Vault MCP event transport", () => {
 			const hour = 60 * 60 * 1000
 			let now = started
 			const tenantClient = makeTenantClientMemory(() => now)
+			const automationClient = makeAutomationClientMemory(() => now)
 			const fixture = connections(async (input, init) => {
 				const request = new Request(input, init)
 				const body = Schema.decodeUnknownSync(Schema.JsonObject)(await request.json())
@@ -1364,7 +1366,7 @@ describe("Vault MCP event transport", () => {
 				Effect.succeed(makeMcpEventRegistration(control, () => Effect.succeed(secret))),
 			)
 			const runnerLayer = McpEventRunnerLive.pipe(
-				Layer.provide([tenantClient.layer, remote, RuntimeContext.phantom]),
+				Layer.provide([tenantClient.layer, automationClient.layer, remote, RuntimeContext.phantom]),
 			)
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(started)
@@ -1473,6 +1475,7 @@ describe("Vault MCP event transport", () => {
 				Effect.ensuring(
 					Effect.sync(() => {
 						tenantClient.close()
+						automationClient.close()
 						fixture.close()
 					}),
 				),

@@ -190,7 +190,8 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				readonly admitted: false
 				readonly reason: "paused" | "at_capacity"
 				readonly activeCount: number
-		  } => {
+		  }
+		| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string } => {
 		const config = getConfig()
 		if (
 			config === null ||
@@ -198,6 +199,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			(config.status === "paused" && input.allowPaused !== true)
 		) {
 			return { admitted: false, reason: "paused", activeCount: activeRunCount() }
+		}
+		if (input.slotId !== undefined && input.slotId !== null) {
+			const claimed = sqlOne(
+				sql,
+				"SELECT run_id FROM admission_runs WHERE slot_id = ?",
+				input.slotId,
+			)
+			if (claimed !== undefined) {
+				return { admitted: false, reason: "duplicate", runId: rowString(claimed, "run_id") }
+			}
 		}
 		const existing = sqlOne(sql, "SELECT run_id FROM admission_runs WHERE run_id = ?", input.runId)
 		if (existing !== undefined) {
