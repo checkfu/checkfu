@@ -21,7 +21,6 @@ export const unusedPiHarnessRoutes = {
 	cloudflareDecisionAvailable: () => Effect.succeed(false),
 	dispatchCloudflareDecision: unavailable,
 	recoverTurn: unavailable,
-	closeUnsubmittedTurn: unavailable,
 	runTurn: unavailable,
 	modelAcceptsImages: unavailable,
 	abortTurn: unavailable,
@@ -57,10 +56,6 @@ export const unusedPiHarnessRoutes = {
 	downloadChannelFile: unavailable,
 	catalogPoll: unavailable,
 	watchPreviews: () => Stream.die(unexpectedCall()),
-	enterHarnessWorkspace: unavailable,
-	runHarnessWorkspaceTool: unavailable,
-	stopHarnessWorkspaceTask: unavailable,
-	saveToolResultFiles: unavailable,
 	rewrapVaultSecrets: unavailable,
 	rewrapWorkspaceTokens: unavailable,
 }

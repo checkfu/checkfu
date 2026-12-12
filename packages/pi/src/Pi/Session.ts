@@ -46,7 +46,6 @@ import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import {
 	abortOperation,
 	abortPiDurableTurn,
-	closeUnsubmittedPiDurableTurn,
 	answerPiDurableCall,
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
@@ -607,8 +606,6 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 					}
 				}),
 			recoverTurn: (operationId, segment) => recoverPiDurableTurn(backend, operationId, segment),
-			closeUnsubmittedTurn: (operationId) =>
-				closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id)),
 			runTurn: (request) => runPiSessionTurn(request, backend),
 			abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
 			pauseUsage: (operationId, pause, segment) =>

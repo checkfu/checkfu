@@ -13,15 +13,12 @@ import type {
 	VaultCatalogPollInput,
 } from "../Connection/VaultCatalogPoll.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
-import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
-import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "@checkfu/pi/session-protocol"
 import type * as Effect from "effect/Effect"
 import type { SessionHostCalls } from "./SessionHostCalls.ts"
 import type { McpListOutcome, VaultMcpRemote } from "@checkfu/pi/mcp"
-import type { ToolResultFile } from "@checkfu/pi/workspace"
 
 export { TURN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 
@@ -74,24 +71,6 @@ export type SessionHostShape = {
 		) => Effect.Effect<VaultCatalogPollAnswer>
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
-		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
-		readonly runHarnessWorkspaceTool: (
-			session: string,
-			call: WorkspaceToolCall,
-			token: TurnToken,
-			taskId: number,
-		) => Effect.Effect<WorkspaceToolResult>
-		readonly stopHarnessWorkspaceTask: (
-			session: string,
-			token: TurnToken,
-			taskId: number,
-		) => Effect.Effect<void>
-		readonly saveToolResultFiles: (
-			session: string,
-			files: ReadonlyArray<ToolResultFile>,
-			token: TurnToken,
-			taskId: number,
-		) => Effect.Effect<boolean>
 		readonly rewrapVaultSecrets: (
 			vaultId: string,
 			direction: CustodyRewrapDirection,

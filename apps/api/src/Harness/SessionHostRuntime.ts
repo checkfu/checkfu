@@ -85,14 +85,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"recoverTurn",
 					Effect.orDie(piSession(conversation).recoverTurn(operationId, segment)),
 				),
-			closeUnsubmittedTurn: (conversation, operationId) =>
-				traceRpcEffect(
-					telemetry,
-					"SessionHostWorker",
-					"PiSession",
-					"closeUnsubmittedTurn",
-					Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
-				),
 			toolAuthorization: (vault, credential) =>
 				Effect.orDie(connection(vault).toolAuthorization(credential)),
 			mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
@@ -133,38 +125,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"PiSession",
 					"eraseConversation",
 					Effect.orDie(piSession(conversation).eraseConversation()),
-				),
-			enterHarnessWorkspace: (session, token) =>
-				traceRpcEffect(
-					telemetry,
-					"SessionHostWorker",
-					"SessionWorkspace",
-					"enter",
-					Effect.orDie(workspace(session).enter(token)),
-				),
-			runHarnessWorkspaceTool: (session, call, token, taskId) =>
-				traceRpcEffect(
-					telemetry,
-					"SessionHostWorker",
-					"SessionWorkspace",
-					"runTool",
-					Effect.orDie(workspace(session).runTool(call, token, taskId)),
-				),
-			stopHarnessWorkspaceTask: (session, token, taskId) =>
-				traceRpcEffect(
-					telemetry,
-					"SessionHostWorker",
-					"SessionWorkspace",
-					"stopTask",
-					Effect.orDie(workspace(session).stopTask(token, taskId)),
-				),
-			saveToolResultFiles: (session, files, token, taskId) =>
-				traceRpcEffect(
-					telemetry,
-					"SessionHostWorker",
-					"SessionWorkspace",
-					"saveToolResultFiles",
-					Effect.orDie(workspace(session).saveToolResultFiles(files, token, taskId)),
 				),
 			listOutputs: (sessionId, turn) =>
 				traceRpcEffect(

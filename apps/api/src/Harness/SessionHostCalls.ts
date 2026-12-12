@@ -42,10 +42,6 @@ export const SessionHostCalls = {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
 		result: HarnessRecoveredTurn,
 	},
-	closeUnsubmittedTurn: {
-		args: Schema.Tuple([Schema.String, Schema.String]),
-		result: Schema.Boolean,
-	},
 	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
 	modelAcceptsImages: {
 		args: Schema.Tuple([Schema.String, Schema.String]),

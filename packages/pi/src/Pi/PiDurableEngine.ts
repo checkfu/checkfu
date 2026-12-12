@@ -1125,25 +1125,6 @@ const settledOutcome = (
 			: { ...outcome, error: { ...outcome.error, model_usage: usage } }
 	})
 
-/** Seal an operation before it has any durable submission, without aborting accepted work. */
-export const closeUnsubmittedPiDurableTurn = Effect.fn("PiDurableEngine.closeUnsubmitted")(
-	function* (
-		backend: PiDurableBackend,
-		operationId: string,
-		cancel: (operationId: string) => void,
-	): Effect.fn.Return<boolean> {
-		return yield* backend.withLock(
-			Effect.promise(async () => {
-				if ((await submissionOf(await backend.pi(), operationId)) !== undefined) {
-					return false
-				}
-				cancel(operationId)
-				return true
-			}),
-		)
-	},
-)
-
 /** Reattaches to an admitted, paused, or cancelled turn operation after restart or reconnect. */
 export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(function* (
 	backend: PiDurableBackend,

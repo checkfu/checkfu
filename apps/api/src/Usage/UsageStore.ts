@@ -1,13 +1,17 @@
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { BudgetId as DomainBudgetId } from "@checkfu/domain/Budgets"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
-import { AgentId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { UsageSeriesGranularity, UsageTotals } from "@checkfu/sdk/Schemas"
+import type {
+	AgentId,
+	SessionId,
+	UsageSeriesGranularity,
+	UsageTotals,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as SqlClient from "effect/sql/SqlClient"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { computeBudgetPeriodKey, computeCalendarPeriodOrder } from "../Tenant/TenantStore.ts"
@@ -81,14 +85,6 @@ const bucketStartMs = (timestampMs: number, granularity: UsageSeriesGranularity)
 	const size = granularity === "hour" ? 3_600_000 : 86_400_000
 	return Math.floor(timestampMs / size) * size
 }
-
-const emptyTotals = (): UsageTotals => ({
-	requests: 0,
-	input_tokens: 0,
-	output_tokens: 0,
-	total_tokens: 0,
-	cost_micro_usd: 0,
-})
 
 const aggregateTotals = (rows: ReadonlyArray<UsageLedgerRow>): UsageTotals => {
 	let requests = 0
@@ -234,158 +230,6 @@ export const makeUsageStoreMemory = () => {
 		layer: Layer.succeed(UsageStore, service),
 	}
 }
-
-interface SqlUsageRow {
-	readonly id: string
-	readonly workspace_id: string
-	readonly session_id: string
-	readonly agent_id: string
-	readonly model: string
-	readonly input_tokens: number | string | bigint
-	readonly output_tokens: number | string | bigint
-	readonly total_tokens: number | string | bigint
-	readonly cost_micro_usd: number | string | bigint
-	readonly occurred_at_ms: number | string | bigint
-}
-
-interface SqlTotalsRow {
-	readonly requests: number | string | bigint
-	readonly input_tokens: number | string | bigint | null
-	readonly output_tokens: number | string | bigint | null
-	readonly total_tokens: number | string | bigint | null
-	readonly cost_micro_usd: number | string | bigint | null
-}
-
-const toLedgerRow = (row: SqlUsageRow): UsageLedgerRow => ({
-	id: row.id,
-	workspace_id: WorkspaceId.make(row.workspace_id),
-	session_id: SessionId.make(row.session_id),
-	agent_id: AgentId.make(row.agent_id),
-	model: row.model,
-	input_tokens: Number(row.input_tokens),
-	output_tokens: Number(row.output_tokens),
-	total_tokens: Number(row.total_tokens),
-	cost_micro_usd: Number(row.cost_micro_usd),
-	occurred_at_ms: Number(row.occurred_at_ms),
-})
-
-export const SqlUsageStore = Layer.effect(
-	UsageStore,
-	Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		const predicates = (filter: UsageFilter) => [
-			sql`workspace_id = ${filter.workspace_id}`,
-			...(filter.from_ms === undefined ? [] : [sql`occurred_at_ms >= ${filter.from_ms}`]),
-			...(filter.to_ms === undefined ? [] : [sql`occurred_at_ms <= ${filter.to_ms}`]),
-			...(filter.agent_id === undefined ? [] : [sql`agent_id = ${filter.agent_id}`]),
-			...(filter.session_id === undefined ? [] : [sql`session_id = ${filter.session_id}`]),
-		]
-
-		return UsageStore.of({
-			record: (entry) =>
-				Effect.orDie(
-					sql`INSERT INTO usage_ledger (
-						id, workspace_id, session_id, agent_id, model,
-						input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-					) VALUES (
-						${entry.id}, ${entry.workspace_id}, ${entry.session_id}, ${entry.agent_id}, ${entry.model},
-						${entry.input_tokens}, ${entry.output_tokens}, ${entry.total_tokens}, ${entry.cost_micro_usd}, ${entry.occurred_at_ms}
-					) ON CONFLICT (id) DO NOTHING`,
-				).pipe(Effect.asVoid),
-			list: (filter, options) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const baseWhere = sql.and(predicates(filter))
-						const totalsRows = yield* sql<SqlTotalsRow>`
-							SELECT
-								COUNT(*) AS requests,
-								COALESCE(SUM(input_tokens), 0) AS input_tokens,
-								COALESCE(SUM(output_tokens), 0) AS output_tokens,
-								COALESCE(SUM(total_tokens), 0) AS total_tokens,
-								COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd
-							FROM usage_ledger
-							WHERE ${baseWhere}
-						`
-						const totalsRow = totalsRows[0]
-						const totals: UsageTotals =
-							totalsRow === undefined
-								? emptyTotals()
-								: {
-										requests: Number(totalsRow.requests),
-										input_tokens: Number(totalsRow.input_tokens ?? 0),
-										output_tokens: Number(totalsRow.output_tokens ?? 0),
-										total_tokens: Number(totalsRow.total_tokens ?? 0),
-										cost_micro_usd: Number(totalsRow.cost_micro_usd ?? 0),
-									}
-						const cursor = options?.page === undefined ? null : parseUsageCursor(options.page)
-						const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
-						const pageWhere = sql.and([
-							...predicates(filter),
-							...(cursor === null
-								? []
-								: [
-										sql`(occurred_at_ms < ${cursor.occurred_at_ms} OR (occurred_at_ms = ${cursor.occurred_at_ms} AND id < ${cursor.id}))`,
-									]),
-						])
-						const fetched = yield* sql<SqlUsageRow>`
-							SELECT id, workspace_id, session_id, agent_id, model,
-								input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-							FROM usage_ledger
-							WHERE ${pageWhere}
-							ORDER BY occurred_at_ms DESC, id DESC
-							LIMIT ${limit + 1}
-						`
-						const hasMore = fetched.length > limit
-						const entries = fetched.slice(0, limit).map(toLedgerRow)
-						const last = entries.at(-1)
-						return {
-							totals,
-							entries,
-							next_page: hasMore && last !== undefined ? formatUsageCursor(last) : null,
-						}
-					}),
-				),
-			series: (filter, granularity) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const rows = yield* sql<SqlUsageRow>`
-							SELECT id, workspace_id, session_id, agent_id, model,
-								input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-							FROM usage_ledger
-							WHERE ${sql.and(predicates(filter))}
-							ORDER BY occurred_at_ms ASC
-						`
-						return buildSeries(rows.map(toLedgerRow), granularity)
-					}),
-				),
-			deleteBySession: (workspaceId, sessionId) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const countRows = yield* sql<{ readonly n: number | string }>`
-							SELECT COUNT(*) AS n FROM usage_ledger
-							WHERE workspace_id = ${workspaceId} AND session_id = ${sessionId}
-						`
-						yield* sql`
-							DELETE FROM usage_ledger
-							WHERE workspace_id = ${workspaceId} AND session_id = ${sessionId}
-						`
-						return Number(countRows[0]?.n ?? 0)
-					}),
-				),
-			deleteByWorkspace: (workspaceId) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const countRows = yield* sql<{ readonly n: number | string }>`
-							SELECT COUNT(*) AS n FROM usage_ledger
-							WHERE workspace_id = ${workspaceId}
-						`
-						yield* sql`DELETE FROM usage_ledger WHERE workspace_id = ${workspaceId}`
-						return Number(countRows[0]?.n ?? 0)
-					}),
-				),
-		})
-	}),
-)
 
 export const RUNAWAY_SPEND_ABORT_MULTIPLIER = 2
 
