@@ -53,38 +53,35 @@ The catalog lists the services Checkfu knows how to connect. List or search it, 
 <CodeGroup>
 
 ```ts TypeScript
-const found = await client.catalog.list({ query: "stripe", kind: "api" })
-const entry = await client.catalog.retrieve(found.data[0]!.id)
+const found = await client.catalogEntries.list({ query: "stripe", kind: "api" })
+const entry = await client.catalogEntries.retrieve(found.data[0]!.id)
 const option = entry.api?.credentials.find(({ checkable }) => checkable)
 
-await client.vaults.credentials.create(vault.id, {
-	auth: {
-		type: "catalog",
-		service: entry.id,
-		credential: option!.id,
-		token: secret(process.env.SERVICE_API_KEY!),
-	},
+await client.vaults.catalogCredentials.create(vault.id, {
+	service: entry.id,
+	credential: option!.id,
+	token: secret(process.env.SERVICE_API_KEY!),
 })
 ```
 
 ```sh curl
-curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog?query=stripe&kind=api" \
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog_entries?query=stripe&kind=api" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 
-curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog/stripe" \
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog_entries/stripe" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials" \
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/catalog_credentials" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "$(jq -n --arg token "$SERVICE_API_KEY" '{auth: {type: "catalog", service: "stripe", credential: "api_key", token: $token}}')"
+  -d "$(jq -n --arg token "$SERVICE_API_KEY" '{service: "stripe", credential: "api_key", token: $token}')"
 ```
 
 </CodeGroup>
 
-`GET /v1/catalog` filters by `query` (text in the ID, name or domain), `kind` (`api`, `mcp`, `provider` or `channel`) and `tier`. Curated entries come first; `indexed` entries are public MCP servers from a registry, and their IDs contain a slash that must be percent-encoded in `GET /v1/catalog/{catalog_id}`. An entry's `api.settings` are the values to send as `auth.settings`, such as a hostname for a self-hosted service. Only a credential with `checkable: true` can be saved this way.
+`GET /v1/catalog_entries` filters by `query` (text in the ID, name or domain), `kind` (`api`, `mcp`, `provider` or `channel`) and `tier`. Curated entries come first; `indexed` entries are public MCP servers from a registry, and their IDs contain a slash that must be percent-encoded in `GET /v1/catalog_entries/{catalog_entry_id}`. An entry's `api.settings` are the values to send as `settings`, such as a hostname for a self-hosted service. Only a credential with `checkable: true` can be saved this way.
 
-A key the service rejects returns `400` with the service's message and stores nothing. A saved credential is an ordinary `static_secret` Credential: it reads back with its `scope` and `send` rule, and its `display_name` defaults to the service's name with the checked account in parentheses.
+`POST /v1/vaults/{vault_id}/catalog_credentials` also takes `display_name` and `metadata`. A key the service rejects returns `400` with the service's message and stores nothing. A saved credential is an ordinary `static_secret` Credential: it reads back with its `scope` and `send` rule, and its `display_name` defaults to the service's name with the checked account in parentheses.
 
 ## Credentials from an OpenAPI document
 
@@ -167,58 +164,40 @@ Use `mcp_server_credentials` to select a Credential by ID for a named MCP server
 
 To authenticate an [OpenAPI toolset](/concepts/tools#openapi-toolsets), use its name as `mcp_server_name` in `mcp_server_credentials` and select an enabled, prefix-scoped Credential from a Session Vault. The prefix must cover the toolset's `base_url`.
 
-## One vault per end user
+## One vault per user of your application
 
-When your application serves many end users of its own, give each Vault an `end_user`: your own identifier for the person or account its Credentials belong to. It is 1 to 255 characters, one path segment, and is set when the Vault is created. At most one Vault that is not archived has a given `end_user` in a workspace; creating a second one returns `409`.
+When your application serves many users of its own, create a Vault for each of them and record your own identifier in its `metadata`. Keep the Vault's ID with the user, and pass it in `vault_ids` when you start a Session for that user.
 
 ```ts
-const { vault, created } = await client.vaults.upsertByEndUser("user_8231", {
+const vault = await client.vaults.create({
 	display_name: "Ada Lovelace",
+	metadata: { external_user_id: "user_8231" },
 })
-```
 
-`PUT /v1/vaults/by-end-user/{end_user}` returns the end user's Vault and creates it when there is none, so your application does not have to store Vault IDs. `display_name` and `metadata` apply only when the request creates the Vault, and `display_name` defaults to the `end_user` value. Sending the request again is safe. `GET /v1/vaults?end_user=user_8231` lists the Vaults with exactly that value.
-
-A Session can name the end user instead of the Vault:
-
-```ts
 const session = await client.sessions.create({
 	agent: agentId,
 	environment_id: environmentId,
-	end_user: "user_8231",
+	vault_ids: [VaultId.make(vault.id)],
 })
 ```
 
-The end user's Vault is used as if its ID were first in `vault_ids`, and is created when there is none. The Session reports `end_user` and the resolved `vault_ids`. `end_user` and `vault_ids` together can name at most 20 Vaults.
+## Let a user connect a service
 
-Archiving or deleting the Vault frees its `end_user` for a new Vault.
-
-## Let an end user connect a service
-
-Your API key stays on your server. To let an end user add their own key, create a connect session there and send their browser to its `url`:
+Your API key stays on your server. To let a user add their own key, create a connect session for their Vault there and send their browser to its `url`:
 
 ```ts
-const response = await fetch(`${process.env.CHECKFU_BASE_URL}/v1/connect_sessions`, {
-	method: "POST",
-	headers: {
-		authorization: `Bearer ${process.env.CHECKFU_API_KEY}`,
-		"content-type": "application/json",
-	},
-	body: JSON.stringify({
-		end_user: "user_8231",
-		services: ["stripe"],
-		return_url: "https://app.example.com/settings/connections",
-	}),
+const connect = await client.vaults.connectSessions.create(vault.id, {
+	services: ["stripe"],
+	return_url: "https://app.example.com/settings/connections",
 })
-const connect = await response.json()
-// Redirect the end user's browser to connect.url
+// Redirect the user's browser to connect.url
 ```
 
-`POST /v1/connect_sessions` takes exactly one of `end_user`, whose Vault is created when there is none, and `vault_id`. `services` lists the [catalog](#credentials-from-the-catalog) entries the end user may connect; each needs a credential Checkfu can check. Leave it out to offer every such entry. The link works for `expires_in` seconds: 60 to 3600, and 900 when left out.
+`POST /v1/vaults/{vault_id}/connect_sessions` returns `{ "type": "vault_connect_session", "url": "...", "expires_at": "..." }`. `services` lists the [catalog](#credentials-from-the-catalog) entries the user may connect; each needs a credential Checkfu can check. Leave it out to offer every such entry. The link works for `expires_in_seconds`: 60 to 3600, and 900 when left out. An archived Vault takes no new connect sessions.
 
-The page at `url` is served by Checkfu and runs no scripts. It lists the allowed services, or shows the form at once when there is only one: a field for each of the service's settings and one for the key. Checkfu checks the key with the service and saves it into that Vault, the same way as a catalog Credential your server creates. The browser is then sent to `return_url`, a public HTTPS URL, with `status=connected` and `service=<id>` added to its query. Without a `return_url` the page confirms the connection. When the service refuses the key, the form is shown again with the service's message and nothing is saved.
+The page at `url` is served by Checkfu and runs no scripts. It lists the allowed services, or shows the form at once when there is only one: a field for each of the service's settings and one for the key. Checkfu checks the key with the service and saves it into that Vault, the same way as `POST /v1/vaults/{vault_id}/catalog_credentials`. The browser is then sent to `return_url`, a public HTTPS URL, with `status=connected` and `service=<id>` added to its query. Without a `return_url` the page confirms the connection. When the service refuses the key, the form is shown again with the service's message and nothing is saved.
 
-The `token` in the link is the only authorization the page needs. It is signed, names one Vault, and can only add a Credential there: it reads nothing and reaches no other Vault. Anyone holding the link can use it until it expires, so send it only to the end user it is for.
+The signed token in the `url` is the only authorization the page needs. It names one Vault and can only add a Credential there: it reads nothing and reaches no other Vault. Anyone holding the link can use it until it expires, so send it only to the user it is for.
 
 ## Use Credentials with workspace commands
 
