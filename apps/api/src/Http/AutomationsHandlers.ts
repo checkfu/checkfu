@@ -140,7 +140,14 @@ import {
 } from "./AutomationSessionInputs.ts"
 import { testAutomation, testAutomationTools } from "./AutomationTesting.ts"
 import type { WorkflowResourceCheck } from "./AutomationTesting.ts"
-import { handled, idempotentCommandId, rateLimited, reject, reusedKey } from "./HttpHelpers.ts"
+import {
+	handled,
+	idempotentCommandId,
+	rateLimited,
+	reject,
+	rejectWorkspacePaused,
+	reusedKey,
+} from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -1975,6 +1982,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (result.status === "paused") {
 				return yield* reject(409, `Automation ${params.id} is paused.`)
 			}
+			if (result.status === "workspace_paused") {
+				return yield* rejectWorkspacePaused(params.workspaceId)
+			}
 			if (result.status === "at_capacity") {
 				return yield* rateLimited(
 					"This automation has too many unfinished runs.",
@@ -2222,6 +2232,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
 				return yield* reject(409, "The wait already ended with another outcome.")
 			}
+			if (resolution !== "cancelled" && (yield* tenants.workspacePaused(meta.tenantId))) {
+				return yield* rejectWorkspacePaused(meta.tenantId)
+			}
 			const res = yield* executor.resolveWait({
 				run_id: targetRunId,
 				wait_id: wait.wait_id,
@@ -2308,6 +2321,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			.handle("testAutomation", ({ payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
 					if (payload.automation_id === undefined) {
 						return yield* testAutomation(
 							payload,

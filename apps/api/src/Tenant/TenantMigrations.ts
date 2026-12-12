@@ -199,4 +199,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS listing_sessions_by_end_user ON listing (session_end_user, created_at, id) WHERE kind = 'session' AND status <= 1",
 		],
 	},
+	{
+		version: 13,
+		name: "workspace_admission",
+		statements: [
+			"ALTER TABLE workspaces ADD COLUMN admission TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE workspaces ADD COLUMN admission_reason TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE workspaces ADD COLUMN admission_changed_at INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

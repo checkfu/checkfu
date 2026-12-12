@@ -46,6 +46,7 @@ export type StartAutomationRunResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "paused" }
+	| { readonly status: "workspace_paused" }
 	| { readonly status: "at_capacity"; readonly retry_at_ms: number }
 	| { readonly status: "duplicate"; readonly run_id: string }
 

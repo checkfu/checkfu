@@ -234,6 +234,7 @@ export interface SessionRunnerService {
 		  }
 		| { readonly status: "not_found" }
 		| { readonly status: "terminated" }
+		| { readonly status: "workspace_paused" }
 		| { readonly status: "queue_full"; readonly awaiting_action?: true }
 	>
 	readonly sendSystemMessage: (input: {
@@ -1689,6 +1690,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const started = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return null
+					}
 					const stub = sessions.forSession(sessionId)
 					const drained = yield* stub.drainPendingInputs({ runId: yield* nextUuid() })
 					if (!drained.claimed) {
@@ -1849,6 +1853,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (state.turn > 0 || state.status !== "idle") {
 						return { alreadyStarted: true as const, turn: state.turn }
 					}
+					if (yield* tenants.workspacePaused(input.workspace_id)) {
+						return null
+					}
 					const transition = yield* stub.applyAction({
 						type: "start_turn",
 						runId: yield* nextUuid(),
@@ -1959,6 +1966,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 							? { images: input.images }
 							: {}),
 						...(input.incoming_event === undefined ? {} : { incoming_event: input.incoming_event }),
+					}
+					if (yield* tenants.workspacePaused(input.workspace_id)) {
+						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
 					const submitted = yield* stub.submitUserInput({
 						runId: yield* nextUuid(),

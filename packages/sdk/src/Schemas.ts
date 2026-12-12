@@ -3122,6 +3122,22 @@ export const WorkspaceDescription = Schema.String.check(
 export const WorkspaceStatus = Schema.Literals(["active", "archived", "erasing", "erased"])
 export type WorkspaceStatus = typeof WorkspaceStatus.Type
 
+export const WorkspaceNewWork = Schema.Literals(["allowed", "paused"])
+
+export const WorkspaceAdmissionReason = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{1,64}$/u))
+
+export const WorkspaceAdmission = Schema.Struct({
+	new_work: WorkspaceNewWork.annotate({
+		description: "Whether the workspace starts new turns, runs, and machines.",
+	}),
+	reason: Schema.NullOr(WorkspaceAdmissionReason).annotate({
+		description: "Operator-supplied reason code for the last change.",
+	}),
+	changed_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+		description: "When new_work or reason last changed. Null until the first change.",
+	}),
+})
+
 export const Workspace = Schema.Struct({
 	id: WorkspaceId,
 	type: Schema.Literal("workspace"),
@@ -3129,6 +3145,7 @@ export const Workspace = Schema.Struct({
 	description: Schema.NullOr(WorkspaceDescription),
 	status: WorkspaceStatus,
 	is_default: Schema.Boolean,
+	admission: WorkspaceAdmission,
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

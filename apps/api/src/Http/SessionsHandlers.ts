@@ -154,6 +154,7 @@ import {
 	present,
 	randomId,
 	reject,
+	rejectWorkspacePaused,
 	settled,
 	sha256Json,
 	toApiError,
@@ -1556,6 +1557,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					if (
+						(payload.initial_events ?? []).length > 0 &&
+						(yield* tenants.workspacePaused(workspaceId))
+					) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
 					const idempotencyKey = headers["idempotency-key"]
 					const agent = payload.agent
 					const rawAgentId = typeof agent === "string" ? agent : agent.id
@@ -2858,6 +2865,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							if (res.status === "terminated") {
 								return yield* reject(409, `Session ${id} is terminated.`)
 							}
+							if (res.status === "workspace_paused") {
+								return yield* rejectWorkspacePaused(workspaceId)
+							}
 							if (res.status === "queue_full") {
 								if (res.awaiting_action === true) {
 									return yield* reject(409, `Session ${id} is awaiting an action.`, {
@@ -3032,6 +3042,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					if (sent.status === "terminated") {
 						return yield* reject(409, `Session ${params.session_id} is terminated.`)
+					}
+					if (sent.status === "workspace_paused") {
+						return yield* rejectWorkspacePaused(workspaceId)
 					}
 					if (sent.status === "queue_full") {
 						if (sent.awaiting_action === true) {

@@ -9812,7 +9812,7 @@ export class EffectWorkspacesResource {
 		)
 	}
 
-	/** Update a workspace's name, description, or metadata. */
+	/** Update a workspace's name, description, metadata, or admission of new work. */
 	update(
 		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
 		params: RequestBody<"workspaces", "update">,
@@ -12792,7 +12792,7 @@ export class WorkspacesResource {
 		)
 	}
 
-	/** Update a workspace's name, description, or metadata. */
+	/** Update a workspace's name, description, metadata, or admission of new work. */
 	update(
 		workspaceId: PathParam<"workspaces", "update", "workspace_id">,
 		params: RequestBody<"workspaces", "update">,

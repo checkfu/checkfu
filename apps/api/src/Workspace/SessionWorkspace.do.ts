@@ -556,6 +556,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 					setup: () => machineSetupOf(environmentConfig()),
 					ran: noteMachineTime,
+					startPaused: () => call(api.newWorkPaused(sessionId)),
 					environment: sandboxEnvironment,
 					onEvent: ({ level, event, fields }) => {
 						const log =

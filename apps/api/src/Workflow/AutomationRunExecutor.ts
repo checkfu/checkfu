@@ -56,6 +56,7 @@ import type {
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { MessageText, SessionId } from "@checkfu/domain/Session"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AutomationPlatformTrigger,
 	AutomationRunStep,
@@ -1203,6 +1204,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				readonly unrecoverable: boolean
 		  }
 	> {
+		if (yield* tenants.workspacePaused(params.workspaceId)) {
+			return {
+				opened: false as const,
+				error_type: ERROR_CODES.workspacePaused,
+				message: "The workspace is paused and is not starting new work.",
+				unrecoverable: false,
+			}
+		}
 		const agentId = params.node?.agent?.id ?? (params.details.agent_id || null)
 		const agentVersion =
 			params.node?.agent?.version ??
@@ -3369,6 +3378,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (config.status === "paused" && !allowPaused) {
 				return { status: "paused" as const }
 			}
+			if (yield* tenants.workspacePaused(input.workspace_id)) {
+				return { status: "workspace_paused" as const }
+			}
 			const details = yield* autoStub.getDetails()
 			const nowMs = yield* Clock.currentTimeMillis
 			if (input.run_id !== undefined) {
@@ -3593,7 +3605,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (started.status === "not_found" || started.status === "archived") {
 				return { status: "not_found" as const }
 			}
-			if (started.status === "paused") {
+			if (started.status === "paused" || started.status === "workspace_paused") {
 				return { status: "conflict" as const }
 			}
 			if (started.status === "at_capacity") {

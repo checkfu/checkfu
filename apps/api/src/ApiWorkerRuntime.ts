@@ -81,7 +81,7 @@ import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
 import type { SessionRunnerService } from "./Session/SessionRunner.ts"
-import { TenantClientLive } from "./Tenant/TenantClient.ts"
+import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
 import {
 	TenantAuditStore,
@@ -553,6 +553,15 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		sessionAutomationMcp: (...args) =>
 			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
+		newWorkPaused: (sessionId) =>
+			fromHarness(
+				Effect.gen(function* () {
+					const sessions = yield* SessionClient
+					const tenants = yield* TenantClient
+					const meta = yield* sessions.forSession(sessionId).getMeta()
+					return yield* tenants.workspacePaused(meta.tenantId)
+				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+			),
 		...sessionMounts,
 		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),
 		takeWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.take(fileId))),

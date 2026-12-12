@@ -690,6 +690,32 @@ describe("workspace machine", () => {
 		).resolves.toBe(true)
 	})
 
+	it("starts no machine for a call while the workspace is paused or cannot say, and keeps a running one", async () => {
+		let answer: boolean | Error = true
+		const startPaused = async (): Promise<boolean> => {
+			if (answer instanceof Error) {
+				throw answer
+			}
+			return answer
+		}
+		const { machine, state, content, kill, again } = makeMachine(undefined, { startPaused })
+		await expect(content(machine)).rejects.toThrow("workspace_paused")
+		answer = new Error("admission unreadable")
+		await expect(content(machine)).rejects.toThrow("admission unreadable")
+		expect([state.opened.length, machine.engaged()]).toEqual([0, false])
+		answer = false
+		expect(await content(machine)).toBe(SEEDED)
+		answer = true
+		expect(await content(again())).toBe(SEEDED)
+		expect(await machine.sleep()).toBe(true)
+		answer = false
+		expect(await content(again())).toBe(SEEDED)
+		kill()
+		answer = true
+		await expect(content(again())).rejects.toThrow("workspace_paused")
+		expect(state.disk).toBeUndefined()
+	})
+
 	it("goes on without a machine when the first one cannot be had or filled", async () => {
 		const { machine, state, content, tree } = makeMachine()
 		state.failOpen = true
