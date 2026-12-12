@@ -293,6 +293,7 @@ export const makeMcpCaller = (options: {
 					yield* closing(yield* McpClients, (kept) => matches(kept.key))
 				}),
 			),
+		dispose: (): Promise<void> => runtime.dispose(),
 	}
 }
 

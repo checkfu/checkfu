@@ -7,9 +7,7 @@ import type { SqlExecutor } from "./TurnFence.ts"
 export const TURN_CALLS_TABLE =
 	"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))"
 
-const Counted = Schema.Struct({ calls: Schema.Int })
 const Placed = Schema.Struct({ task_id: Schema.Int })
-const decodeCounted = Schema.decodeUnknownSync(Counted)
 const decodePlaced = Schema.decodeUnknownSync(Placed)
 
 /** Creates a SQLite-backed `TurnCalls` factory enforcing `MAX_TOOL_CALLS_PER_TURN` per turn. */
@@ -17,6 +15,9 @@ export const turnCallLog = (
 	sql: SqlExecutor,
 ): ((turn: number) => TurnCalls) & { readonly reset: () => void } => {
 	let created = false
+	let activeTurn: number | undefined
+	let activeIds: Set<number> | undefined
+	let prunedBefore: number | undefined
 	const table = (): SqlExecutor => {
 		if (!created) {
 			sql.exec(TURN_CALLS_TABLE)
@@ -24,21 +25,32 @@ export const turnCallLog = (
 		}
 		return sql
 	}
+	const loadTurn = (turn: number): Set<number> => {
+		if (activeTurn === turn && activeIds !== undefined) {
+			return activeIds
+		}
+		const ids = new Set<number>()
+		for (const row of table().exec(
+			"SELECT task_id FROM checkfu_turn_calls WHERE turn = ? ORDER BY task_id",
+			turn,
+		)) {
+			ids.add(decodePlaced(row).task_id)
+		}
+		activeTurn = turn
+		activeIds = ids
+		return ids
+	}
 	const forTurn = (turn: number): TurnCalls => ({
 		admit: (taskId) => {
-			const placed = table().exec(
-				"SELECT task_id FROM checkfu_turn_calls WHERE turn = ? AND task_id = ?",
-				turn,
-				taskId,
-			)
-			if ([...placed].length > 0) {
+			const ids = loadTurn(turn)
+			if (turn > 1 && (prunedBefore === undefined || turn > prunedBefore)) {
+				table().exec("DELETE FROM checkfu_turn_calls WHERE turn < ?", turn)
+				prunedBefore = turn
+			}
+			if (ids.has(taskId)) {
 				return true
 			}
-			const [counted] = table().exec(
-				"SELECT COUNT(*) AS calls FROM checkfu_turn_calls WHERE turn = ?",
-				turn,
-			)
-			if (decodeCounted(counted).calls >= MAX_TOOL_CALLS_PER_TURN) {
+			if (ids.size >= MAX_TOOL_CALLS_PER_TURN) {
 				return false
 			}
 			table().exec(
@@ -46,19 +58,17 @@ export const turnCallLog = (
 				turn,
 				taskId,
 			)
+			ids.add(taskId)
 			return true
 		},
-		admitted: () =>
-			[
-				...table().exec(
-					"SELECT task_id FROM checkfu_turn_calls WHERE turn = ? ORDER BY task_id",
-					turn,
-				),
-			].map((row) => decodePlaced(row).task_id),
+		admitted: () => [...loadTurn(turn)].toSorted((a, b) => a - b),
 	})
 	return Object.assign(forTurn, {
 		reset: () => {
 			created = false
+			activeTurn = undefined
+			activeIds = undefined
+			prunedBefore = undefined
 		},
 	})
 }

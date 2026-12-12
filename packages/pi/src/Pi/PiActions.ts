@@ -29,6 +29,7 @@ import type {
 	JsonObject,
 	SignalResult,
 	SignalToken,
+	TaskGraph,
 	TaskId,
 	ToolHookCall,
 	ToolRegistration,
@@ -67,6 +68,41 @@ const CustomToolResultSignal = defineSignal({
 })
 
 const ANSWER = "answer"
+const ACTION_SIGNAL_NAMES = new Set<string>([
+	ToolConfirmationSignal.name,
+	CustomToolResultSignal.name,
+])
+
+/**
+ * Fast predicate over an observed `TaskGraph` indicating whether the harness might currently be
+ * parked on one or more tool confirmation or custom tool result signals.
+ */
+export const mayHaveParkedActions = (graph: TaskGraph): boolean => {
+	let hasSleepingAction = false
+	for (const node of Object.values(graph.tasks)) {
+		if (
+			node.kind === "pi.generation" &&
+			(node.state.status === "pending" || node.state.status === "running")
+		) {
+			return false
+		}
+		if (node.kind !== "pi.tool") {
+			continue
+		}
+		const sleepingOnAction =
+			node.state.status === "sleeping" &&
+			node.state.signals?.some((entry) => ACTION_SIGNAL_NAMES.has(entry.signal)) === true
+		if (sleepingOnAction) {
+			hasSleepingAction = true
+			continue
+		}
+		// Only a subagent tool (which owns a child conversation) may remain non-sleeping while parked.
+		if (node.conversations.length === 0) {
+			return false
+		}
+	}
+	return hasSleepingAction
+}
 
 /** Task memo key recording a tool call parked for user confirmation or custom tool result. */
 export const ACTION_MEMO = "checkfu.action"

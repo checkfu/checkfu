@@ -63,6 +63,10 @@ vi.mock("agents/lifecycle", () => {
 	return { Lifecycle, LifecycleCapability }
 })
 
+const harnessHook = vi.hoisted(() => ({
+	latest: undefined as { readonly reopen: () => Promise<void> } | undefined,
+}))
+
 vi.mock("agents/harness/pi", () => {
 	class PiHarness {
 		readonly #factory: (args: {
@@ -81,6 +85,12 @@ vi.mock("agents/harness/pi", () => {
 			}) => Promise<Harness>
 		}) {
 			this.#factory = options.harness
+			harnessHook.latest = {
+				reopen: async () => {
+					await this.dispose()
+					await this.pi()
+				},
+			}
 		}
 
 		async pi(): Promise<Harness> {
@@ -182,10 +192,21 @@ vi.mock("agents/harness/pi", () => {
 	return { PiHarness }
 })
 import { toolLimitLog } from "../src/Harness/ToolLimit.ts"
-import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { actionsExtension, customToolsExtension } from "../src/Pi/PiActions.ts"
+import {
+	answerPiDurableCall,
+	recoverPiDurableTurn,
+	runPiDurableTurn,
+} from "../src/Pi/PiDurableEngine.ts"
+import { makeMcpCaller } from "../src/Pi/PiMcpCaller.ts"
+import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
+import { mcpCallScope, NO_CREDENTIAL } from "../src/Pi/PiMcpTypes.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
+import { turnCallLog } from "../src/Pi/PiTurnCalls.ts"
 import { makePiSession } from "../src/Pi/Session.ts"
 import type { PiSessionOptions } from "../src/Pi/Session.ts"
+import { SqliteTurnFence } from "../src/Pi/TurnFence.ts"
+import type { SqlExecutor } from "../src/Pi/TurnFence.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import type { StoredProviderAddress } from "../src/Providers/Credentials.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
@@ -208,6 +229,7 @@ interface FakeDoStateHandle {
 	readonly kvGets: Map<string, number>
 	readonly kvPuts: Map<string, number>
 	readonly kvDeletes: Map<string, number>
+	readonly sqlQueries: Array<string>
 	readonly totalKvGets: () => number
 	readonly getsFor: (key: string) => number
 	readonly resetKvCounters: () => void
@@ -226,6 +248,7 @@ const createFakeDurableObjectState = (
 	const kvGets = new Map<string, number>()
 	const kvPuts = new Map<string, number>()
 	const kvDeletes = new Map<string, number>()
+	const sqlQueries: Array<string> = []
 	const asyncStorage = new Map<string, unknown>()
 	let alarm: number | null = null
 	let deleteAllCalls = 0
@@ -241,6 +264,7 @@ const createFakeDurableObjectState = (
 	) => {
 		let rows: Array<T> = []
 		const trimmed = query.trim()
+		sqlQueries.push(trimmed)
 		if (bindings.length === 0 && trimmed.includes(";")) {
 			db.exec(query)
 		} else {
@@ -412,6 +436,7 @@ const createFakeDurableObjectState = (
 		kvGets,
 		kvPuts,
 		kvDeletes,
+		sqlQueries,
 		totalKvGets: () => [...kvGets.values()].reduce((sum, count) => sum + count, 0),
 		getsFor: (key: string) => kvGets.get(key) ?? 0,
 		resetKvCounters: () => {
@@ -1133,6 +1158,614 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 			expect(ascendingRangeScans.length).toBeLessThanOrEqual(11)
 		} finally {
 			await backend.close()
+		}
+	})
+})
+
+const createCountingSqlExecutor = () => {
+	const db = new DatabaseSync(":memory:")
+	const queries: Array<string> = []
+	const sql: SqlExecutor = {
+		exec: (query, ...bindings) => {
+			queries.push(query.trim())
+			const statement = db.prepare(query)
+			const params = bindings.map(bindSqliteValue)
+			if (statement.columns().length > 0) {
+				return statement.all(...params) as Array<object>
+			}
+			statement.run(...params)
+			return []
+		},
+	}
+	return {
+		db,
+		sql,
+		queries,
+		countMatching: (pattern: RegExp) => queries.filter((query) => pattern.test(query)).length,
+		resetQueries: () => {
+			queries.length = 0
+		},
+		close: () => {
+			db.close()
+		},
+	}
+}
+
+const makeFakeMcpFetch = (): typeof fetch => async (_input, init) => {
+	const rawBody = typeof init?.body === "string" ? init.body : ""
+	const parsed = rawBody.length > 0 ? (JSON.parse(rawBody) as { id?: number; method?: string }) : {}
+	if (parsed.method === "initialize") {
+		return new Response(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: parsed.id ?? 1,
+				result: {
+					protocolVersion: "2025-11-25",
+					capabilities: { tools: {} },
+					serverInfo: { name: "fake-mcp", version: "1.0.0" },
+				},
+			}),
+			{ status: 200, headers: { "content-type": "application/json" } },
+		)
+	}
+	if (parsed.method === "tools/list") {
+		return new Response(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: parsed.id ?? 2,
+				result: {
+					tools: [
+						{
+							name: "ping",
+							description: "Ping",
+							inputSchema: { type: "object", properties: {} },
+						},
+					],
+				},
+			}),
+			{ status: 200, headers: { "content-type": "application/json" } },
+		)
+	}
+	return new Response(null, { status: 202 })
+}
+
+describe("settleOrPause event-driven observeTaskGraph", () => {
+	it("makes zero pi.inspect calls on a >350ms non-pausing turn and detaches its observeTaskGraph observer on settlement", async () => {
+		const registry = createCheckfuRegistry()
+		const models = makeScriptedPiModels(async (model) => {
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 380)
+			})
+			return makeAssistantReply(model, null, "slow reply done", 10, 4)
+		})
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+
+		try {
+			const pi = await backend.pi()
+			let inspectCalls = 0
+			const originalInspect = pi.inspect.bind(pi)
+			pi.inspect = (context) => {
+				inspectCalls += 1
+				return originalInspect(context)
+			}
+
+			let observeCalls = 0
+			let detachCalls = 0
+			const originalObserve = pi.observeTaskGraph.bind(pi)
+			pi.observeTaskGraph = async (observer, context) => {
+				observeCalls += 1
+				const obs = await originalObserve(observer, context)
+				return {
+					value: obs.value,
+					detach: () => {
+						detachCalls += 1
+						obs.detach()
+					},
+				}
+			}
+
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:slow-non-pausing",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Wait a bit and reply",
+				}),
+			)
+			expect(outcome.ok).toBe(true)
+			if (outcome.ok === true) {
+				expect(outcome.reply.text).toBe("slow reply done")
+			}
+			expect(inspectCalls).toBe(0)
+			expect(observeCalls).toBeGreaterThanOrEqual(1)
+			expect(detachCalls).toBe(observeCalls)
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("pauses promptly via observeTaskGraph on tool confirmation and custom tool result, detaches observers, and resumes cleanly", async () => {
+		let step = 0
+		const registry = createCheckfuRegistry()
+		registry.install(
+			defineExtension({
+				name: "test.gated",
+				tools: [
+					defineTool({
+						name: "mcp__docs__deploy",
+						description: "Deploy docs",
+						parameters: obj({ env: str() }),
+						callers: ["model"],
+						replay: "safe",
+						execute: async (args) => ({
+							output: [{ type: "text", text: `deployed:${args.env}` }],
+						}),
+					}),
+				],
+			}),
+		)
+		registry.install(
+			customToolsExtension([
+				{
+					type: "custom",
+					name: "ask_human",
+					description: "Ask external caller",
+					input_schema: {
+						type: "object",
+						properties: { question: { type: "string" } },
+						required: ["question"],
+					},
+				},
+			]),
+		)
+		const mcpToolOf = (name: string) =>
+			name === "mcp__docs__deploy"
+				? { server: "docs", tool: "deploy", permission: "ask" as const }
+				: undefined
+		registry.install(actionsExtension(mcpToolOf, undefined, (name) => name === "ask_human"))
+
+		const models = makeScriptedPiModels(async (model) => {
+			step += 1
+			if (step === 1) {
+				return makeToolCallReply(model, null, [
+					{ id: "tc_confirm", name: "mcp__docs__deploy", arguments: { env: "staging" } },
+				])
+			}
+			if (step === 2) {
+				return makeToolCallReply(model, null, [
+					{ id: "tc_custom", name: "ask_human", arguments: { question: "ship?" } },
+				])
+			}
+			return makeAssistantReply(model, null, "both actions completed", 12, 6)
+		})
+
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			mcpToolOf,
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+
+		try {
+			const pi = await backend.pi()
+			let observeCalls = 0
+			let detachCalls = 0
+			const originalObserve = pi.observeTaskGraph.bind(pi)
+			pi.observeTaskGraph = async (observer, context) => {
+				observeCalls += 1
+				const obs = await originalObserve(observer, context)
+				return {
+					value: obs.value,
+					detach: () => {
+						detachCalls += 1
+						obs.detach()
+					},
+				}
+			}
+
+			// First pause: tool confirmation.
+			const pausedConfirm = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:parked-actions",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Deploy then ask",
+				}),
+			)
+			expect(pausedConfirm.ok).toBe("paused")
+			if (pausedConfirm.ok !== "paused") {
+				return
+			}
+			expect(pausedConfirm.calls).toHaveLength(1)
+			const confirmCall = pausedConfirm.calls[0]
+			expect(confirmCall?.awaits).toBe("confirmation")
+			expect(observeCalls).toBeGreaterThanOrEqual(1)
+			expect(detachCalls).toBe(observeCalls)
+			if (confirmCall === undefined) {
+				return
+			}
+
+			const deliveredConfirm = await Effect.runPromise(
+				answerPiDurableCall(backend, confirmCall.tool_use_id, {
+					type: "confirmation",
+					allow: true,
+					deny_message: "",
+				}),
+			)
+			expect(deliveredConfirm).toBe("delivered")
+
+			// Second pause: custom tool result.
+			const pausedCustom = await Effect.runPromise(
+				recoverPiDurableTurn(backend, "op:parked-actions"),
+			)
+			expect(pausedCustom?.ok).toBe("paused")
+			if (pausedCustom?.ok !== "paused") {
+				return
+			}
+			expect(pausedCustom.calls).toHaveLength(1)
+			const customCall = pausedCustom.calls[0]
+			expect(customCall?.awaits).toBe("result")
+			expect(detachCalls).toBe(observeCalls)
+			if (customCall === undefined) {
+				return
+			}
+
+			const deliveredCustom = await Effect.runPromise(
+				answerPiDurableCall(backend, customCall.tool_use_id, {
+					type: "result",
+					text: "yes, ship it",
+					is_error: false,
+				}),
+			)
+			expect(deliveredCustom).toBe("delivered")
+
+			const settled = await Effect.runPromise(recoverPiDurableTurn(backend, "op:parked-actions"))
+			expect(settled?.ok).toBe(true)
+			if (settled?.ok === true) {
+				expect(settled.reply.text).toBe("both actions completed")
+			}
+			expect(detachCalls).toBe(observeCalls)
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("falls back cleanly when a mock Harness omits observeTaskGraph", async () => {
+		const registry = createCheckfuRegistry()
+		const models = makeScriptedPiModels(async (model) => {
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 150)
+			})
+			return makeAssistantReply(model, null, "fallback reply", 8, 3)
+		})
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+
+		try {
+			const pi = await backend.pi()
+			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
+
+			const outcome = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:fallback-no-observe",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "Fallback path",
+				}),
+			)
+			expect(outcome.ok).toBe(true)
+			if (outcome.ok === true) {
+				expect(outcome.reply.text).toBe("fallback reply")
+			}
+		} finally {
+			await backend.close()
+		}
+	})
+})
+
+describe("turnCallLog active-turn caching and old-turn pruning", () => {
+	it("caches active-turn admitted IDs, avoids repeat SQLite queries, enforces cap, and prunes older turns on rollover", () => {
+		const counter = createCountingSqlExecutor()
+		try {
+			const log = turnCallLog(counter.sql)
+			const turn1 = log(1)
+
+			// Cold turn load: 1 DDL + 1 SELECT + 1 INSERT for parent task 10.
+			expect(turn1.admit(10)).toBe(true)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(1)
+			expect(counter.countMatching(/^INSERT\b/i)).toBe(1)
+
+			// Duplicate/parent hits execute zero SQLite statements.
+			counter.resetQueries()
+			expect(turn1.admit(10)).toBe(true)
+			expect(turn1.admit(10)).toBe(true)
+			expect(turn1.admit(10)).toBe(true)
+			expect(counter.queries).toHaveLength(0)
+
+			// New taskIds execute 1 INSERT each and 0 SELECTs.
+			expect(turn1.admit(30)).toBe(true)
+			expect(turn1.admit(20)).toBe(true)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(0)
+			expect(counter.countMatching(/^INSERT\b/i)).toBe(2)
+
+			// admitted() hits in-memory cache with 0 SQLite queries and preserves ascending task_id order.
+			counter.resetQueries()
+			expect(turn1.admitted()).toEqual([10, 20, 30])
+			expect(turn1.admitted()).toEqual([10, 20, 30])
+			expect(counter.queries).toHaveLength(0)
+
+			// Enforce MAX_TOOL_CALLS_PER_TURN cap exactly; duplicate/parent IDs remain admitted at cap.
+			for (let id = 100; id < 100 + MAX_TOOL_CALLS_PER_TURN - 3; id += 1) {
+				expect(turn1.admit(id)).toBe(true)
+			}
+			counter.resetQueries()
+			expect(turn1.admit(9999)).toBe(false)
+			expect(turn1.admit(10)).toBe(true)
+			expect(counter.queries).toHaveLength(0)
+			expect(turn1.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
+
+			// Advancing to turn 2 prunes rows with turn < 2 from SQLite.
+			counter.resetQueries()
+			expect(log(2).admit(201)).toBe(true)
+			expect(log(2).admit(201)).toBe(true)
+			expect(log(2).admitted()).toEqual([201])
+			expect(counter.countMatching(/^DELETE\b/i)).toBe(1)
+
+			const oldRows = counter.db
+				.prepare("SELECT COUNT(*) AS count FROM checkfu_turn_calls WHERE turn < 2")
+				.get() as { readonly count: number }
+			expect(oldRows.count).toBe(0)
+
+			const currentRows = counter.db
+				.prepare("SELECT turn, task_id FROM checkfu_turn_calls ORDER BY turn, task_id")
+				.all() as Array<{ readonly turn: number; readonly task_id: number }>
+			expect(currentRows).toEqual([{ turn: 2, task_id: 201 }])
+
+			// reset() invalidates the cache so fresh SQLite state is observed.
+			counter.db.exec("DELETE FROM checkfu_turn_calls")
+			log.reset()
+			counter.resetQueries()
+			expect(log(2).admitted()).toEqual([])
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(1)
+		} finally {
+			counter.close()
+		}
+	})
+})
+
+describe("SqliteTurnFence bounded LRU cache", () => {
+	it("caches isCancelled lookups, updates on markCancelled, evicts past 64 entries, and clears on reset()", () => {
+		const counter = createCountingSqlExecutor()
+		try {
+			const fence = new SqliteTurnFence(counter.sql)
+
+			// Cold miss hits SQLite once; subsequent lookups hit cache with 0 queries.
+			expect(fence.isCancelled("op-1")).toBe(false)
+			expect(fence.isCancelled("op-1")).toBe(false)
+			expect(fence.isCancelled("op-1")).toBe(false)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(1)
+
+			// markCancelled updates SQLite + cache so isCancelled needs 0 SELECTs.
+			counter.resetQueries()
+			fence.markCancelled("op-2")
+			expect(fence.isCancelled("op-2")).toBe(true)
+			expect(fence.isCancelled("op-2")).toBe(true)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(0)
+			expect(counter.countMatching(/^INSERT\b/i)).toBe(1)
+
+			// Marking an already-cached false entry updates cache to true immediately.
+			counter.resetQueries()
+			fence.markCancelled("op-1")
+			expect(fence.isCancelled("op-1")).toBe(true)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(0)
+
+			// Bounded LRU eviction: inserting >64 distinct entries evicts the oldest entry.
+			for (let i = 0; i < 65; i += 1) {
+				expect(fence.isCancelled(`bulk-${i}`)).toBe(false)
+			}
+			counter.resetQueries()
+			// Recent entry stays cached (0 SELECTs).
+			expect(fence.isCancelled("bulk-64")).toBe(false)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(0)
+			// Evicted oldest entry ("op-2") re-queries SQLite and still sees persisted true.
+			expect(fence.isCancelled("op-2")).toBe(true)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(1)
+
+			// reset() clears the cache so subsequent lookups re-read SQLite.
+			counter.db.exec("DELETE FROM checkfu_cancelled_ops")
+			fence.reset()
+			counter.resetQueries()
+			expect(fence.isCancelled("op-1")).toBe(false)
+			expect(fence.isCancelled("op-2")).toBe(false)
+			expect(counter.countMatching(/^SELECT\b/i)).toBe(2)
+		} finally {
+			counter.close()
+		}
+	})
+})
+
+describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
+	it("disposes makeMcpCaller and makeSessionMcp runtimes cleanly and invokes mcp.dispose() on eraseConversation()", async () => {
+		const fakeFetch = makeFakeMcpFetch()
+		const caller = makeMcpCaller({ capacity: 1, idleMs: 60_000, fetch: fakeFetch })
+		const listed = await caller.list(
+			"docs",
+			{ url: "https://mcp.example.com/rpc", exit: () => NO_CREDENTIAL },
+			mcpCallScope(1, 1024 * 1024),
+		)
+		expect(listed.ok).toBe(true)
+
+		// makeMcpCaller must expose dispose() and dispose cleanly (idempotently).
+		expect(typeof caller.dispose).toBe("function")
+		await caller.dispose()
+		await caller.dispose()
+
+		// makeSessionMcp must also expose dispose() to tear down its lazy local caller.
+		const kvStore = new Map<string, string>()
+		const sessionMcp = makeSessionMcp({
+			kv: {
+				get: (key) => kvStore.get(key),
+				put: (key, value) => {
+					kvStore.set(key, value)
+				},
+			},
+			vaults: {
+				list: async () => ({ ok: false, kind: "connection", message: "unused" }),
+				call: async () => ({ ok: false, kind: "connection", message: "unused" }),
+				api: async () => ({ ok: false, kind: "connection", message: "unused" }),
+			},
+			admittedTurn: () => 1,
+			agentTools: () => [],
+			fetch: fakeFetch,
+		})
+		sessionMcp.publish(1, {
+			servers: [
+				{
+					name: "docs",
+					url: "https://mcp.example.com/rpc",
+					vault_id: null,
+					credential_id: null,
+					catalog: false,
+				},
+			],
+			networking: null,
+		})
+		await sessionMcp.discover(1)
+		expect(typeof sessionMcp.dispose).toBe("function")
+		await sessionMcp.dispose()
+
+		// PiSession.eraseConversation() must invoke mcp.dispose() before clearing mcp.
+		const fakeDo = createFakeDurableObjectState("sess_mcp_dispose")
+		const models = makeScriptedPiModels(async (model) =>
+			makeAssistantReply(model, null, "ok", 4, 2),
+		)
+		const disposeSpy = vi.fn(async () => undefined)
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: createSessionProviders(models),
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+				createMcp: async () => ({
+					publish: () => false,
+					discover: async () => undefined,
+					undiscovered: () => false,
+					extensions: () => [],
+					toolOf: () => undefined,
+					mcpErrors: () => [],
+					dispose: disposeSpy,
+				}),
+			}),
+		)
+
+		try {
+			const turn = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "warm mcp",
+					mcp: { servers: [], networking: null },
+				}),
+			)
+			expect(turn.ok).toBe(true)
+			expect(disposeSpy).toHaveBeenCalledTimes(0)
+
+			await Effect.runPromise(session.eraseConversation())
+			expect(disposeSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("resets turnCalls and fence caches when PiHarness reopens after a storage error", async () => {
+		const fakeDo = createFakeDurableObjectState("sess_reopen_cache")
+		const models = makeScriptedPiModels(async (model) =>
+			makeAssistantReply(model, null, "ok", 4, 2),
+		)
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: createSessionProviders(models),
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+			}),
+		)
+
+		try {
+			// Run turn 1 to open the harness and warm turnCalls(1) and fence caches.
+			const turn1 = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "first",
+				}),
+			)
+			expect(turn1.ok).toBe(true)
+
+			// Before reopen, recovering turn:1 hits cached turnCalls(1) with 0 checkfu_turn_calls SELECTs.
+			fakeDo.sqlQueries.length = 0
+			expect((await Effect.runPromise(session.recoverTurn("turn:1")))?.ok).toBe(true)
+			expect(
+				fakeDo.sqlQueries.filter((q) => /^SELECT\b.*checkfu_turn_calls/i.test(q)),
+			).toHaveLength(0)
+
+			// Probe an absent operation so SqliteTurnFence caches "turn:reopen-check" -> false.
+			expect(await Effect.runPromise(session.recoverTurn("turn:reopen-check"))).toBeNull()
+
+			// Simulate persisted cancellation row appearing before storage-error reopen.
+			fakeDo.state.storage.sql.exec(
+				"INSERT OR IGNORE INTO checkfu_cancelled_ops (operation_id) VALUES (?)",
+				"turn:reopen-check",
+			)
+
+			// Trigger PiHarness reopen (calls factory with harnessOpened === true -> invalidateKvCaches()).
+			expect(harnessHook.latest).toBeDefined()
+			await harnessHook.latest!.reopen()
+
+			// After reopen, turnCalls.reset() forces a fresh SQLite read for turn 1.
+			fakeDo.sqlQueries.length = 0
+			expect((await Effect.runPromise(session.recoverTurn("turn:1")))?.ok).toBe(true)
+			expect(
+				fakeDo.sqlQueries.filter((q) => /^SELECT\b.*checkfu_turn_calls/i.test(q)),
+			).toHaveLength(1)
+
+			// After reopen, fence.reset() must have invalidated the stale cached false entry.
+			const recovered = await Effect.runPromise(session.recoverTurn("turn:reopen-check"))
+			expect(recovered).toEqual({ ok: false, error: { _tag: "TurnInterrupted" } })
+		} finally {
+			fakeDo.close()
 		}
 	})
 })
