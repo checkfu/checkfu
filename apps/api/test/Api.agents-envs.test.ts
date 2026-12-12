@@ -1835,7 +1835,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					yield* sendAndSettle(apiFetch, session.id, ["save me"], 1)
 
 					expect(runTurnCalls).toBe(1)
-					expect(recoverTurnCalls).toBe(2)
+					expect(recoverTurnCalls).toBe(1)
 					expect(modelCalls).toBe(1)
 
 					const eventsRes = yield* sendRequest(apiFetch, {
@@ -2007,7 +2007,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						}
 						expect(settled).toBe(true)
 
-						expect(recoverTurnCalls).toBe(1)
+						expect(recoverTurnCalls).toBe(0)
 						expect(runTurnCalls).toBe(2)
 
 						const eventsRes = yield* sendRequest(apiFetch, {

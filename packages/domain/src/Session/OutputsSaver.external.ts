@@ -7,6 +7,7 @@ export interface OutputsSaverService {
 	readonly save: (args: {
 		readonly session_id: SessionId
 		readonly turn: number
+		readonly replies_only?: true
 	}) => Effect.Effect<void>
 }
 

@@ -448,4 +448,88 @@ describe("PiSession subagentRequests bounded capacity", () => {
 			fakeDo.close()
 		}
 	})
+
+	it("skips workspace.enter on repliesOnly turns while still recording ADMITTED_EXECUTION", async () => {
+		const fakeDo = createMinimalDoState("sess_replies_only_enter")
+		const models = makeScriptedPiModels(async (model) =>
+			makeAssistantReply(model, null, "ok", 4, 2),
+		)
+		const enterTurns: Array<number> = []
+		const usageBeginTurns: Array<number> = []
+
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async (turn) => {
+						enterTurns.push(turn)
+						return true
+					},
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: {
+					begin: async (input) => {
+						usageBeginTurns.push(input.turn)
+					},
+					settle: async () => undefined,
+				},
+			}),
+		)
+
+		try {
+			const turn1 = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					repliesOnly: true,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "hello replies_only",
+				}),
+			)
+			expect(turn1.ok).toBe(true)
+			expect(enterTurns).toEqual([])
+			expect(fakeDo.state.storage.kv.get("workspace-execution")).toEqual({
+				turn: 1,
+				operationId: "turn:1",
+				segment: 1,
+			})
+			expect(usageBeginTurns).toEqual([1])
+
+			const turn2 = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:2",
+					unpublishedOperationIds: [],
+					turn: 2,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "hello workspace",
+				}),
+			)
+			expect(turn2.ok).toBe(true)
+			expect(enterTurns).toEqual([2])
+			expect(fakeDo.state.storage.kv.get("workspace-execution")).toEqual({
+				turn: 2,
+				operationId: "turn:2",
+				segment: 1,
+			})
+		} finally {
+			fakeDo.close()
+		}
+	})
 })

@@ -77,7 +77,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	let agentId: string
 	let environmentId: string
 
-	const { apiFetch, apiJson, createResource, createSession } = piSessionHelpers({
+	const { apiFetch, apiJson, createResource, createSession, outputsAt } = piSessionHelpers({
 		baseUrl: () => baseUrl,
 		agentId: () => agentId,
 		environmentId: () => environmentId,
@@ -125,19 +125,26 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		await collector?.close()
 	}, 30_000)
 
-	const runMeasuredScenario = async (
+	const runMeasuredTurnOn = async (
+		sessionId: string,
 		prompt: string,
 		expectedReply: string,
-	): Promise<TurnTelemetrySnapshot> => {
-		const session = await createSession()
-		// Let any async session creation telemetry settle before resetting the turn window.
+		afterEventId?: string,
+	): Promise<{
+		readonly snapshot: TurnTelemetrySnapshot
+		readonly lastEventId: string | undefined
+	}> => {
+		// Let any async session creation or prior turn telemetry settle before resetting the turn window.
 		await sleep(300)
 		collector.reset()
 
 		// Stream committed turn events live over SSE so measurement is independent of runner polling speed.
 		const abort = new AbortController()
-		const streamRes = await fetch(`${baseUrl}/v1/sessions/${session.id}/events/stream`, {
-			headers: AUTH_HEADERS,
+		const streamRes = await fetch(`${baseUrl}/v1/sessions/${sessionId}/events/stream`, {
+			headers: {
+				...AUTH_HEADERS,
+				...(afterEventId === undefined ? {} : { "last-event-id": afterEventId }),
+			},
 			signal: abort.signal,
 		})
 		expect(streamRes.status).toBe(200)
@@ -147,8 +154,9 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		}
 
 		let reply = ""
+		let lastEventId: string | undefined
 		try {
-			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			const sent = await apiJson(`/v1/sessions/${sessionId}/events`, {
 				method: "POST",
 				body: {
 					events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
@@ -166,6 +174,10 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					const block = buffer.slice(0, boundary)
 					buffer = buffer.slice(boundary + 2)
 					const lines = block.split("\n")
+					const id = lines.find((line) => line.startsWith("id: "))?.slice("id: ".length)
+					if (id !== undefined) {
+						lastEventId = id
+					}
 					const event = lines.find((line) => line.startsWith("event: "))?.slice("event: ".length)
 					const data = lines
 						.filter((line) => line.startsWith("data: "))
@@ -196,7 +208,15 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 		// Drain microtask-batched waitUntil telemetry posts from all DO isolates.
 		await sleep(400)
-		return collector.snapshot()
+		return { snapshot: collector.snapshot(), lastEventId }
+	}
+
+	const runMeasuredScenario = async (
+		prompt: string,
+		expectedReply: string,
+	): Promise<TurnTelemetrySnapshot> => {
+		const session = await createSession()
+		return (await runMeasuredTurnOn(session.id, prompt, expectedReply)).snapshot
 	}
 
 	it(
@@ -305,6 +325,25 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					measured.rpcByEdge["ApiWorker->SessionDO.getSnapshot"] ?? 0,
 					`${name}: sendEvents + streamEvents must issue exactly 2 ApiWorker->SessionDO.getSnapshot RPCs`,
 				).toBe(2)
+
+				// PR 12C fast-path invariants: fresh turns skip initial recoverTurn, and Turn 1 zero-tool skips checkpointWorkspace.
+				expect(
+					measured.rpcByEdge["SessionDO->SessionHostWorker.recoverTurn"] ?? 0,
+					`${name}: fresh turn must skip initial SessionDO->SessionHostWorker.recoverTurn`,
+				).toBe(0)
+				expect(
+					measured.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0,
+					`${name}: fresh turn must skip initial SessionHostWorker->PiSession.recoverTurn`,
+				).toBe(0)
+				const expectedCheckpoints = name === "plain_turn" ? 0 : 1
+				expect(
+					measured.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0,
+					`${name}: expected ${expectedCheckpoints} SessionDO->SessionHostWorker.checkpointWorkspace RPC(s)`,
+				).toBe(expectedCheckpoints)
+				expect(
+					measured.rpcByEdge["SessionHostWorker->SessionWorkspace.checkpoint"] ?? 0,
+					`${name}: expected ${expectedCheckpoints} SessionHostWorker->SessionWorkspace.checkpoint RPC(s)`,
+				).toBe(expectedCheckpoints)
 
 				// Sanity check: real telemetry must actually record rows and calls (never silent zeros).
 				expect(measured.totalRpcCalls, `${name}: totalRpcCalls must be > 0`).toBeGreaterThan(0)
@@ -1164,6 +1203,324 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			const turnFourFrames = await afterCancels.readUntilIdleCount(1)
 			expect(turnFourFrames.map((frame) => Number(frame.id))).toEqual([19, 20, 21, 22, 23, 24])
 			await afterCancels.cancel()
+		},
+	)
+
+	it(
+		"skips all SessionWorkspace wake-ups on replies_only turns while recording empty outputs, and preserves Turn 2 zero-tool checkpoints on normal sessions",
+		{ timeout: 90_000 },
+		async () => {
+			const repliesOnlyAgent = await createResource<{
+				readonly id: string
+				readonly replies_only?: true
+			}>("/v1/agents", {
+				name: "Replies-Only Fast Path Agent",
+				model: "gpt-4o-mini",
+				system: "Follow scripted directives.",
+				tools: [],
+				replies_only: true,
+			})
+			expect(repliesOnlyAgent.replies_only).toBe(true)
+
+			const repliesSession = await createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: repliesOnlyAgent.id,
+				environment_id: environmentId,
+			})
+
+			const skippedEdges = [
+				"PiSession->SessionWorkspace.enter",
+				"SessionDO->SessionHostWorker.prepareWorkspace",
+				"SessionHostWorker->SessionWorkspace.prepare",
+				"SessionDO->SessionHostWorker.checkpointWorkspace",
+				"SessionHostWorker->SessionWorkspace.checkpoint",
+				"SessionDO->SessionHostWorker.listOutputs",
+				"SessionHostWorker->SessionWorkspace.listOutputs",
+				"SessionDO->SessionHostWorker.recoverTurn",
+				"SessionHostWorker->PiSession.recoverTurn",
+				"SessionDO->TenantDO.getEnvironmentV2",
+				"SessionDO->TenantDO.lookupEnvironmentWorkspace",
+			] as const
+
+			let repliesLastId: string | undefined
+			for (const turn of [1, 2] as const) {
+				if (turn > 1) {
+					await sleep(3200)
+				}
+				const { snapshot: measured, lastEventId } = await runMeasuredTurnOn(
+					repliesSession.id,
+					`[reply:Replies-only turn ${turn}]`,
+					`Replies-only turn ${turn}`,
+					repliesLastId,
+				)
+				repliesLastId = lastEventId
+				for (const edge of skippedEdges) {
+					expect(
+						measured.rpcByEdge[edge] ?? 0,
+						`replies_only turn ${turn}: edge ${edge} must be 0 (actual edges: ${JSON.stringify(measured.rpcByEdge)})`,
+					).toBe(0)
+				}
+				expect(
+					measured.rpcByEdge["SessionHostWorker->PiSession.runTurn"] ?? 0,
+					`replies_only turn ${turn}: PiSession.runTurn must still execute`,
+				).toBe(1)
+
+				const outputs = await outputsAt(repliesSession.id, turn)
+				expect(outputs).toMatchObject({
+					turn,
+					status: "saved",
+					files: [],
+					skipped: [],
+				})
+			}
+
+			// Normal (non-replies_only) session: Turn 1 zero-tool skips checkpointWorkspace,
+			// while Turn 2 zero-tool MUST still checkpoint in case Turn 1 started background work.
+			const normalSession = await createSession()
+			const { snapshot: turn1, lastEventId: turn1LastId } = await runMeasuredTurnOn(
+				normalSession.id,
+				"[reply:Normal turn 1]",
+				"Normal turn 1",
+			)
+			expect(turn1.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0).toBe(0)
+			expect(turn1.rpcByEdge["SessionHostWorker->SessionWorkspace.checkpoint"] ?? 0).toBe(0)
+			expect(turn1.rpcByEdge["SessionDO->SessionHostWorker.recoverTurn"] ?? 0).toBe(0)
+			expect(turn1.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0).toBe(0)
+
+			await sleep(3200)
+			const { snapshot: turn2 } = await runMeasuredTurnOn(
+				normalSession.id,
+				"[reply:Normal turn 2]",
+				"Normal turn 2",
+				turn1LastId,
+			)
+			expect(turn2.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0).toBe(1)
+			expect(turn2.rpcByEdge["SessionHostWorker->SessionWorkspace.checkpoint"] ?? 0).toBe(1)
+			expect(turn2.rpcByEdge["SessionDO->SessionHostWorker.recoverTurn"] ?? 0).toBe(0)
+			expect(turn2.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0).toBe(0)
+		},
+	)
+
+	it(
+		"preserves file, skill, and memory store context on replies_only turns while keeping 0 SessionWorkspace wake-ups",
+		{ timeout: 90_000 },
+		async () => {
+			const uploadedRes = await fetch(
+				`${baseUrl}/v1/files?filename=${encodeURIComponent("budget-notes.txt")}`,
+				{
+					method: "POST",
+					headers: {
+						...AUTH_HEADERS,
+						"content-type": "text/plain",
+					},
+					body: "Attached notes for replies_only context test.",
+				},
+			)
+			expect(uploadedRes.status).toBe(201)
+			const uploaded = (await uploadedRes.json()) as { readonly id: string }
+
+			const skill = await createResource<{ readonly id: string }>("/v1/artifacts", {
+				name: "Budget Context Skill",
+				files: [
+					{
+						path: "SKILL.md",
+						content:
+							"---\nname: budget-context-skill\ndescription: Summarize attached notes.\n---\n# Skill\n",
+					},
+				],
+			})
+			const memoryStore = await createResource<{ readonly id: string }>("/v1/memory_stores", {
+				name: "Budget Context Memory",
+				description: "Persistent facts for replies_only test.",
+			})
+
+			const repliesOnlyAgent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Replies-Only Attachments Agent",
+				model: "gpt-4o-mini",
+				system: "Follow scripted directives.",
+				tools: [],
+				replies_only: true,
+			})
+			const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: repliesOnlyAgent.id,
+				environment_id: environmentId,
+				resources: [
+					{ type: "file", file_id: uploaded.id },
+					{ type: "skill", artifact_id: skill.id },
+					{ type: "memory_store", memory_store_id: memoryStore.id, access: "read_only" },
+				],
+			})
+
+			const requestStart = fakeOpenAI.requests.length
+			const { snapshot } = await runMeasuredTurnOn(
+				session.id,
+				"[reply:Attachments context ok]",
+				"Attachments context ok",
+			)
+			const req = fakeOpenAI.requests[requestStart]
+			const systemText = req?.messages.map((message) => message.text).join("\n") ?? ""
+			expect(systemText).toContain("Files the user attached to this Session, read-only:")
+			expect(systemText).toContain("budget-notes.txt")
+			expect(systemText).toContain("Skills attached to this Session:")
+			expect(systemText).toContain("budget-context-skill/SKILL.md")
+			expect(systemText).toContain("Budget Context Memory")
+			expect(req?.toolNames).toEqual([])
+
+			for (const edge of [
+				"PiSession->SessionWorkspace.enter",
+				"SessionDO->SessionHostWorker.prepareWorkspace",
+				"SessionHostWorker->SessionWorkspace.prepare",
+				"SessionDO->SessionHostWorker.checkpointWorkspace",
+				"SessionHostWorker->SessionWorkspace.checkpoint",
+				"SessionDO->SessionHostWorker.listOutputs",
+				"SessionHostWorker->SessionWorkspace.listOutputs",
+				"SessionDO->SessionHostWorker.recoverTurn",
+				"SessionHostWorker->PiSession.recoverTurn",
+			]) {
+				expect(snapshot.rpcByEdge[edge] ?? 0, edge).toBe(0)
+			}
+
+			const outputs = await outputsAt(session.id, 1)
+			expect(outputs).toMatchObject({ turn: 1, status: "saved", files: [], skipped: [] })
+		},
+	)
+
+	it(
+		"checkpoints paused Turn 1 custom tool calls and runs recoverTurn + checkpoint when resuming segment 2",
+		{ timeout: 90_000 },
+		async () => {
+			const customToolAgent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Custom Tool Pause Budget Agent",
+				model: "gpt-4o-mini",
+				system: "Follow scripted directives.",
+				tools: [
+					{
+						type: "custom",
+						name: "lookup_ticket",
+						description: "Look up a ticket by id.",
+						input_schema: {
+							type: "object",
+							properties: { id: { type: "string" } },
+							required: ["id"],
+						},
+					},
+				],
+			})
+			const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: customToolAgent.id,
+				environment_id: environmentId,
+			})
+			await sleep(300)
+			collector.reset()
+
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{
+							type: "user.message",
+							content: [
+								{
+									type: "text",
+									text: '[call:lookup_ticket {"id":"T-42"}][reply:Ticket resolved]',
+								},
+							],
+						},
+					],
+				},
+			})
+			expect(sent.status).toBe(200)
+
+			// Wait for the turn to pause awaiting custom tool result.
+			let pausedCallId: string | undefined
+			const pauseDeadline = Date.now() + 30_000
+			while (pausedCallId === undefined && Date.now() < pauseDeadline) {
+				const evs = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly type: string
+						readonly tool_use_id?: string
+						readonly stop_reason?: { readonly type?: string }
+					}>
+				}>(`/v1/sessions/${session.id}/events`)
+				const requiresAction = evs.body.data.find(
+					(ev) => ev.type === "session.status_idle" && ev.stop_reason?.type === "requires_action",
+				)
+				const toolUse = evs.body.data.find((ev) => ev.type === "agent.custom_tool_use")
+				if (requiresAction !== undefined && toolUse?.tool_use_id !== undefined) {
+					pausedCallId = toolUse.tool_use_id
+					break
+				}
+				await sleep(150)
+			}
+			expect(pausedCallId).toBeDefined()
+			await sleep(400)
+
+			const pauseTelemetry = collector.snapshot()
+			expect(pauseTelemetry.rpcByEdge["SessionDO->SessionHostWorker.recoverTurn"] ?? 0).toBe(0)
+			expect(pauseTelemetry.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0).toBe(0)
+			expect(
+				pauseTelemetry.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0,
+			).toBe(1)
+			expect(pauseTelemetry.rpcByEdge["SessionHostWorker->SessionWorkspace.checkpoint"] ?? 0).toBe(
+				1,
+			)
+
+			// Deliver custom tool result to resume segment 2: MUST call recoverTurn AND checkpointWorkspace.
+			await sleep(3200)
+			collector.reset()
+			const resumed = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: pausedCallId,
+							content: [{ type: "text", text: "status=open" }],
+						},
+					],
+				},
+			})
+			expect(resumed.status).toBe(200)
+
+			let settledReply = ""
+			const resumeDeadline = Date.now() + 30_000
+			while (settledReply.length === 0 && Date.now() < resumeDeadline) {
+				const evs = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly type: string
+						readonly content?: ReadonlyArray<{ readonly text?: string }>
+						readonly stop_reason?: { readonly type?: string }
+					}>
+				}>(`/v1/sessions/${session.id}/events`)
+				const done = evs.body.data.find(
+					(ev) => ev.type === "session.status_idle" && ev.stop_reason?.type === "end_turn",
+				)
+				if (done !== undefined) {
+					settledReply =
+						evs.body.data
+							.filter((ev) => ev.type === "agent.message")
+							.flatMap((ev) => ev.content ?? [])
+							.map((part) => part.text ?? "")
+							.join("") || "done"
+					break
+				}
+				await sleep(150)
+			}
+			expect(settledReply).toContain("Ticket resolved")
+			await sleep(400)
+
+			const resumeTelemetry = collector.snapshot()
+			expect(
+				resumeTelemetry.rpcByEdge["SessionDO->SessionHostWorker.recoverTurn"] ?? 0,
+			).toBeGreaterThanOrEqual(1)
+			expect(
+				resumeTelemetry.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0,
+			).toBeGreaterThanOrEqual(1)
+			expect(
+				resumeTelemetry.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0,
+			).toBe(1)
+			expect(resumeTelemetry.rpcByEdge["SessionHostWorker->SessionWorkspace.checkpoint"] ?? 0).toBe(
+				1,
+			)
 		},
 	)
 })

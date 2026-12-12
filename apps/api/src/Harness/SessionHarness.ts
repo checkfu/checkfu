@@ -137,7 +137,7 @@ import { subagentAgentOf } from "./Subagents.ts"
 import { imageInputBytes, tooLargeMessage, turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
-import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
+import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
 const imageUnavailable = (file_id: string): TurnFailed => ({
 	_tag: "TurnFailed",
@@ -764,6 +764,9 @@ export const SessionHarnessLive = boundedHarness(
 				readonly conversation: string
 				readonly operationId: string
 				readonly route: TurnControlRoute | null
+				readonly repliesOnly: boolean
+				readonly repositoriesLength: number
+				readonly hadPause?: boolean
 				readonly credentialContext?: CredentialFailureContext
 			},
 			outcome: RecoveredTurn,
@@ -771,19 +774,30 @@ export const SessionHarnessLive = boundedHarness(
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
 			Effect.gen(function* () {
 				if (outcome.ok === true) {
-					yield* workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
-						Effect.timeoutOption("6 seconds"),
-						Effect.tapError((error) =>
-							Effect.logWarning(
-								"Workspace checkpoint failed at end of turn",
-								args.session_id,
-								error.cause,
+					const skipCheckpoint =
+						(args.repliesOnly && args.repositoriesLength === 0) ||
+						(args.turn === 1 &&
+							args.segment === 1 &&
+							args.repositoriesLength === 0 &&
+							args.hadPause !== true &&
+							(outcome.tool_events?.length ?? 0) === 0)
+					if (!skipCheckpoint) {
+						yield* workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
+							Effect.timeoutOption("6 seconds"),
+							Effect.tapError((error) =>
+								Effect.logWarning(
+									"Workspace checkpoint failed at end of turn",
+									args.session_id,
+									error.cause,
+								),
 							),
-						),
-						Effect.ignore,
-					)
+							Effect.ignore,
+						)
+					}
 					yield* record(args, outcome)
-					return outcome.reply
+					return args.repliesOnly
+						? { ...outcome.reply, replies_only: true as const }
+						: outcome.reply
 				}
 				if (outcome.ok === false) {
 					yield* record(args, outcome)
@@ -821,7 +835,7 @@ export const SessionHarnessLive = boundedHarness(
 						)
 						return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
 					}
-					return yield* settled({ ...args, route }, next, again)
+					return yield* settled({ ...args, route, hadPause: true }, next, again)
 				}
 				// The public pause is the point at which the caller can leave and later resume.
 				yield* withRetry(workspaces.checkpointWorkspace(args.session_id, { turn: args.turn })).pipe(
@@ -872,6 +886,9 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					const selection =
 						args.runtime?.harness ?? (Result.isSuccess(pinned) ? pinned.success.harness : null)
+					const repliesOnly =
+						Result.isSuccess(pinned) && pinned.success.version.replies_only === true
+					const repositories = repositoriesOf(args.resources)
 					const turnArgs = {
 						session_id: args.session_id,
 						turn: args.turn,
@@ -879,6 +896,8 @@ export const SessionHarnessLive = boundedHarness(
 						conversation,
 						operationId,
 						route: selection,
+						repliesOnly,
+						repositoriesLength: repositories.length,
 					}
 
 					const recover = (route: TurnControlRoute | null) =>
@@ -895,7 +914,10 @@ export const SessionHarnessLive = boundedHarness(
 								(): HarnessUnavailable => ({ _tag: "HarnessUnavailable" }),
 							),
 						)
-					const recovered = yield* recover(selection)
+					const { attempts, baseDelay, interruptTimeout } = yield* HarnessLimits
+					const skipInitialRecover =
+						args.fresh_dispatch === true && args.segment === 1 && attempts > 0
+					const recovered = skipInitialRecover ? null : yield* recover(selection)
 					if (recovered !== null) {
 						return yield* settled(turnArgs, recovered, again)
 					}
@@ -904,7 +926,6 @@ export const SessionHarnessLive = boundedHarness(
 						return yield* Effect.fail(pinned.failure)
 					}
 					const { version, harness } = pinned.success
-					const repliesOnly = version.replies_only === true
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
@@ -958,32 +979,35 @@ export const SessionHarnessLive = boundedHarness(
 								)
 
 					const token = { turn: args.turn }
-					const repositories = repositoriesOf(args.resources)
-					const preloaded = yield* PreloadedTurnReads
-					const environmentRecord =
-						preloaded !== undefined &&
-						preloaded.environmentId === args.environment_id &&
-						preloaded.environmentRecord !== null &&
-						(workspaceId === undefined || preloaded.workspaceId === workspaceId)
+					const skipWorkspace = repliesOnly && repositories.length === 0
+					const preloaded = skipWorkspace ? undefined : yield* PreloadedTurnReads
+					const environmentRecord = skipWorkspace
+						? null
+						: preloaded !== undefined &&
+							  preloaded.environmentId === args.environment_id &&
+							  preloaded.environmentRecord !== null &&
+							  (workspaceId === undefined || preloaded.workspaceId === workspaceId)
 							? preloaded.environmentRecord
 							: workspaceId !== undefined
 								? yield* tenants.forTenant(workspaceId).getEnvironmentV2(args.environment_id)
 								: yield* tenants.getEnvironmentById(args.environment_id)
 					const environmentConfig = parseTenantEnvironmentConfig(environmentRecord)
-					const prepared = yield* withRetry(
-						workspaces.prepareWorkspace(
-							args.session_id,
-							token,
-							repositories,
-							environmentConfig,
-							args.environment_id,
-						),
-					).pipe(
-						Effect.tapError((error) =>
-							Effect.logError("Workspace unreachable", args.session_id, error.cause),
-						),
-						Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
-					)
+					const prepared: WorkspacePreparation = skipWorkspace
+						? { ok: true, environment_config: null, machine_credentials: [] }
+						: yield* withRetry(
+								workspaces.prepareWorkspace(
+									args.session_id,
+									token,
+									repositories,
+									environmentConfig,
+									args.environment_id,
+								),
+							).pipe(
+								Effect.tapError((error) =>
+									Effect.logError("Workspace unreachable", args.session_id, error.cause),
+								),
+								Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+							)
 					if (!prepared.ok && "interrupted" in prepared) {
 						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })
 					}
@@ -1105,7 +1129,6 @@ export const SessionHarnessLive = boundedHarness(
 						),
 						...(args.published === undefined ? {} : { published: args.published }),
 					}
-					const { attempts, baseDelay, interruptTimeout } = yield* HarnessLimits
 					const submitted =
 						attempts > 0
 							? withRetry(executor.runTurn(conversation, request))

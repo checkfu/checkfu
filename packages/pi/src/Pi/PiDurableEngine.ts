@@ -96,7 +96,11 @@ export interface PiDurableBackend {
 	readonly model?: (provider: string, modelId: string) => Model<Api> | undefined
 	readonly missingCredentialsMessage?: (provider: string) => string
 	readonly isCancelled: (operationId: string) => boolean
-	readonly enterWorkspace: (turn: number, operationId: string) => Promise<boolean>
+	readonly enterWorkspace: (
+		turn: number,
+		operationId: string,
+		repliesOnly?: boolean,
+	) => Promise<boolean>
 	readonly enterPreviewSegment?: (operationId: string, segment: number) => void
 	readonly pi: () => Promise<Harness>
 	readonly ensureRoot: (agent: AgentChange) => Promise<void>
@@ -1147,7 +1151,9 @@ const admitPiTurnUnderWay = (
 						await settleTurnUsage(pi, operationId)
 						return false
 					}
-					if (!(await backend.enterWorkspace(request.turn, request.operationId))) {
+					if (
+						!(await backend.enterWorkspace(request.turn, request.operationId, request.repliesOnly))
+					) {
 						await settleTurnUsage(pi, operationId)
 						return false
 					}
