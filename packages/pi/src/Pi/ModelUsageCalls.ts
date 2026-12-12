@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema"
 const Accepted = Schema.Struct({ ok: Schema.Literal(true) })
 const Receipt = Schema.Union([Accepted, Schema.Struct({ ok: Schema.Literal(false) })])
 
+/** RPC schema definitions for beginning and settling model usage against the spend ledger. */
 export const ModelUsageCalls = {
 	beginModelUsage: {
 		args: Schema.Tuple([Schema.Struct(beginModelUsageInput)]),
@@ -22,21 +23,27 @@ export const ModelUsageCalls = {
 	settleModelUsage: { args: Schema.Tuple([Schema.Struct(settleModelUsageInput)]), result: Receipt },
 }
 
+/** Tagged error raised when the spend ledger refuses a model call with a stop reason. */
 export class ModelSpendRefused extends Schema.TaggedError<
 	ModelSpendRefused,
 	{ readonly brand: unique symbol }
 >()("ModelSpendRefused", { reason: ModelSpendStopReason }) {}
 
+/** Type guard testing whether a value is a `ModelSpendRefused` error. */
 export const isModelSpendRefused = Schema.is(ModelSpendRefused)
 
+/** Request payload type for beginning a model usage entry. */
 export type BeginUsageInput = (typeof ModelUsageCalls.beginModelUsage.args.Type)[0]
+/** Request payload type for settling a completed model usage entry. */
 export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Type)[0]
 
+/** Interface recording model request admission and settlement against a usage ledger. */
 export interface ModelUsageRecorder {
 	readonly begin: (input: BeginUsageInput) => Promise<void>
 	readonly settle: (input: SettleUsageInput) => Promise<void>
 }
 
+/** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal. */
 export const makeModelUsageRecorder = (ledger: {
 	readonly begin: (
 		input: BeginUsageInput,

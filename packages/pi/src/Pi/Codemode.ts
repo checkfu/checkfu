@@ -19,11 +19,13 @@ const IMAGE_LABEL_BYTES = 512
 const serializedBytes = (value: unknown): number =>
 	new TextEncoder().encode(JSON.stringify(value) ?? "").length
 
+/** Subset of codemode source parser exports needed to clamp script options. */
 export type ScriptSource = Pick<
 	typeof CodemodeSource,
 	"parseCodemodeSource" | "CODEMODE_OPTIONS_PREFIX"
 >
 
+/** Rewrites a script header when requested timeout or output tokens exceed limits. */
 export const clampScriptOptions = (
 	{ parseCodemodeSource, CODEMODE_OPTIONS_PREFIX }: ScriptSource,
 	source: string,
@@ -142,6 +144,7 @@ const boundStore = (
 			}
 }
 
+/** Wraps a codemode sandbox to enforce per-script call, argument, result, and store limits. */
 export const withScriptBounds = <Sandbox extends CodemodeSandboxBase>(
 	sandbox: Sandbox,
 	limits: ScriptLimits = SCRIPT_LIMITS,
@@ -246,6 +249,7 @@ const scriptOptionsExtension = (
 		],
 	})
 
+/** Callback writing a script output file into the session workspace, returning an error message on failure. */
 export type WorkspaceWrite = (
 	path: string,
 	content: string | Uint8Array,
@@ -258,11 +262,13 @@ const refused = (): Promise<Result<never, FileError>> =>
 		error: new FileError("not_supported", "Scripts can only save their output."),
 	})
 
+/** Working directory and output folder where script results may be written. */
 export interface ScriptOutputLocation {
 	readonly cwd: string
 	readonly directory: string
 }
 
+/** Builds a write-only execution environment restricting scripts to saving output files. */
 export const scriptOutputEnv = (
 	output: ScriptOutputLocation | undefined,
 	write: WorkspaceWrite,
@@ -322,12 +328,14 @@ export const scriptOutputEnv = (
 	cleanup: () => Promise.resolve(),
 })
 
+/** Factory assembling the codemode, tool-search, and user extensions for a session. */
 export type ToolSurface = (
 	sandbox: CodemodeSandboxBase,
 	extensions: ReadonlyArray<Extension>,
 	options?: ScriptSurfaceOptions,
 ) => ReadonlyArray<Extension>
 
+/** Dynamically loads the codemode and tool-search extensions and returns a `ToolSurface` builder. */
 export const loadToolSurface = async (): Promise<ToolSurface> => {
 	const [codemode, { createToolSearchExtension }, source] = await Promise.all([
 		import("@earendil-works/pi-durable/codemode"),

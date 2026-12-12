@@ -4,6 +4,7 @@ import { CredentialReference } from "../Providers/Credentials.ts"
 import { BuiltinTools } from "../Protocol/BuiltinTools.ts"
 import { Subagents } from "../Protocol/Subagents.ts"
 
+/** Schema describing an admitted Pi turn execution context. */
 export const PiAdmittedExecution = Schema.Struct({
 	turn: PositiveInt,
 	operationId: NonEmptyString,
@@ -17,6 +18,8 @@ export const PiAdmittedExecution = Schema.Struct({
 	builtins: Schema.optionalKey(BuiltinTools),
 	subagents: Schema.optionalKey(Subagents),
 })
+/** Decoded execution context for an admitted Pi turn. */
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
 
+/** Storage key holding the active MCP turn state in session KV. */
 export const MCP_TURN_KEY = "mcp-turn"

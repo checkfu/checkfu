@@ -16,6 +16,7 @@ import { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "./PiContextBudget.ts"
 
 export { allProviders }
 
+/** Map from built-in provider ID to its API key environment variable name. */
 export const PROVIDER_API_KEY_ENV: Readonly<Record<string, string>> = Object.fromEntries(
 	BUILTIN_PROVIDERS.flatMap((provider) =>
 		provider.auth.kind === "bearer" || provider.auth.kind === "api_key_header"
@@ -24,6 +25,7 @@ export const PROVIDER_API_KEY_ENV: Readonly<Record<string, string>> = Object.fro
 	),
 )
 
+/** Resolves a model specifier against built-in and custom providers enforcing the minimum context window. */
 export const resolveCatalogModel = (
 	requestedModelId: string,
 	customProviders?: ReadonlyArray<ProviderSpec>,
@@ -33,10 +35,12 @@ export const resolveCatalogModel = (
 		minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 	})
 
+/** Formats a human-readable summary of all supported built-in and custom providers. */
 export const supportedProvidersDescription = (
 	customProviders?: ReadonlyArray<ProviderSpec>,
 ): string => formatSupportedProviders(customProviders)
 
+/** Validates that required credentials or bindings exist for the specified catalog provider. */
 export const checkCatalogProviderCredentials = (
 	providerId: string,
 	config: Pick<ProviderRuntimeConfig, "env" | "aiBinding">,
@@ -53,6 +57,7 @@ export const checkCatalogProviderCredentials = (
 	return checkProviderCredentials(provider, config)
 }
 
+/** Returns sorted default and custom model specifiers that pass catalog resolution. */
 export const suggestedCatalogModelIds = (customProviders: ReadonlyArray<ProviderSpec>) => {
 	const ids = new Set(DEFAULT_PROVIDER_MODELS.map(({ specifier }) => specifier))
 	for (const provider of customProviders) {

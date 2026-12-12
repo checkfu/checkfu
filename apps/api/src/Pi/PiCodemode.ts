@@ -10,6 +10,7 @@ import type * as Schema from "effect/Schema"
 import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { hostOf } from "../WorkerHost.ts"
 
+/** Request payload sent to `CodemodeSandbox.executeWorkflow` for workflow code steps. */
 export type SandboxWorkflowRequest = Pick<
 	WorkflowCodeRequest,
 	"script" | "timeout" | "large_outputs"
@@ -19,12 +20,14 @@ export type SandboxWorkflowRequest = Pick<
 	readonly state?: Schema.JsonObject
 }
 
+/** Host tool invocation callback passed into a workflow codemode sandbox execution. */
 export type SandboxWorkflowCall = (
 	tool: string,
 	args: unknown,
 	call: number,
 ) => Promise<CodemodeOutcome>
 
+/** Result union returned by `CodemodeSandbox.executeWorkflow`. */
 export type SandboxWorkflowResult = (
 	| { readonly output: Schema.Json; readonly state_writes?: WorkflowStateWrites }
 	| {
@@ -42,6 +45,7 @@ const sandboxWorkerEntry = import.meta.url.endsWith(".ts")
 	? "./PiCodemodeSandboxWorker.ts"
 	: "./PiCodemodeSandboxWorker.js"
 
+/** Isolated Cloudflare Worker hosting `CodemodeSandbox` Durable Objects. */
 export const CodemodeSandboxWorker = Cloudflare.Worker("CodemodeSandboxWorker", {
 	main: new URL(sandboxWorkerEntry, import.meta.url).href,
 	compatibility: { date: COMPATIBILITY_DATE },
@@ -55,6 +59,7 @@ export const CodemodeSandboxWorker = Cloudflare.Worker("CodemodeSandboxWorker", 
 	dev: { port: 1342 },
 })
 
+/** Durable Object namespace for running isolated codemode and workflow scripts. */
 export class CodemodeSandbox extends Cloudflare.DurableObject<
 	CodemodeSandbox,
 	{
@@ -69,6 +74,7 @@ export class CodemodeSandbox extends Cloudflare.DurableObject<
 	}
 >()(SANDBOX_CLASS) {}
 
+/** Effect resolving the `CodemodeSandbox` Durable Object namespace from its host Worker. */
 export const codemodeSandboxes = CodemodeSandbox.from(
 	hostOf<CodemodeSandbox, typeof CodemodeSandboxWorker>(CodemodeSandboxWorker),
 )

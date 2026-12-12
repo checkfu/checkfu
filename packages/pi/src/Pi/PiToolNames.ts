@@ -2,9 +2,11 @@ import { truncateText } from "../Protocol/TextBounds.ts"
 import { MAX_IDENTIFIER_LENGTH } from "../Protocol/ProtocolSchemas.ts"
 import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations"
 
+/** Regular expression matching valid model-facing tool identifiers (1-64 ASCII alphanumerics, `_`, `-`). */
 export const MODEL_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/u
 const MAX_MODEL_NAME_LENGTH = 64
 
+/** Maximum character length permitted for public tool names in session events. */
 export const MAX_PUBLIC_TOOL_NAME_LENGTH = MAX_IDENTIFIER_LENGTH
 
 const digest = (text: string): string => {
@@ -16,12 +18,14 @@ const digest = (text: string): string => {
 }
 const TAG_LENGTH = 10
 
+/** Input descriptor for a prefixed tool name awaiting model, script, and public name assignment. */
 export interface NamedTool {
 	readonly prefix: string
 	readonly name: string
 	readonly kept?: boolean
 }
 
+/** Resolved collision-free model, script, and public names assigned to a `NamedTool`. */
 export interface ToolNames extends NamedTool {
 	readonly model: string
 	readonly script: string
@@ -35,6 +39,7 @@ const fitsPublic = (name: string): boolean =>
 
 const keyOf = (tool: NamedTool): string => JSON.stringify([tool.prefix, tool.name])
 
+/** Deterministically assigns collision-free model, script, and public names while preserving existing aliases. */
 export const assignToolNames = (
 	tools: ReadonlyArray<NamedTool>,
 	existing: ReadonlyArray<ToolNames> = [],

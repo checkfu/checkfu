@@ -19,6 +19,7 @@ const imageInputLimit = (value: unknown): ImageRefusal | undefined => {
 	}
 }
 
+/** Structured refusal payload returned when image input is unsupported or exceeds size limits. */
 export interface ImageRefusal {
 	readonly error_type: string
 	readonly message: string
@@ -29,6 +30,7 @@ type ImageBytes = Pick<HarnessImage, "data"> & { readonly media_type: string }
 const imageContent = (images: ReadonlyArray<ImageBytes>): Array<ImageContent> =>
 	images.map(({ media_type, data }) => ({ type: "image", data, mimeType: media_type }))
 
+/** Combines optional text with image attachments into Pi content blocks. */
 export const contentWithImages = (
 	text: string,
 	images: ReadonlyArray<ImageBytes>,
@@ -37,9 +39,11 @@ export const contentWithImages = (
 	...imageContent(images),
 ]
 
+/** Encodes user turn text and optional images as a Pi `UserInput` payload. */
 export const userInput = (text: string, images?: ReadonlyArray<HarnessImage>): UserInput =>
 	hasImages(images) ? contentWithImages(text, images) : text
 
+/** Validates model image support and serialized payload size, returning a refusal when rejected. */
 export const imageRefusal = (
 	model: Model<Api> | undefined,
 	provider: string,

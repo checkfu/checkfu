@@ -36,12 +36,14 @@ const MCP_EXTENSION_PREFIX = "checkfu.mcp."
 
 export { MAX_TOOL_LIST_BYTES } from "./PiMcpTypes.ts"
 
+/** Maximum combined byte budget for rendered script-discoverable MCP tool declarations across servers. */
 export const MAX_TOOL_CATALOG_BYTES = 1024 * 1024
 
 const MAX_UNAVAILABLE_REASON_LENGTH = 300
 
 const mcpToolPrefix = (server: string): string => `mcp__${server}__`
 
+/** Discovery state of an MCP server's tools, either listed descriptors or an unavailable reason. */
 export type McpServerTools =
 	| { readonly status: "listed"; readonly tools: ReadonlyArray<McpToolDescriptor> }
 	| {
@@ -56,6 +58,7 @@ const encodeTools = Schema.encodeSync(toolsJson)
 const mcpErrorType = (kind: McpFailureKind): McpServerErrorType =>
 	kind === "authentication" ? MCP_AUTHENTICATION_FAILED : MCP_CONNECTION_FAILED
 
+/** Structured description of why an MCP server's tool list could not be cached or used. */
 export interface McpUnavailable {
 	readonly unavailable: string
 	readonly retry: boolean
@@ -70,6 +73,7 @@ const unusable = (toolList: string): McpUnavailable => ({
 	message: `The MCP server's tool list ${toolList}.`,
 })
 
+/** Validates a tool-listing outcome against size limits and returns either cacheable descriptors or unavailability. */
 export const cacheableTools = (
 	listed: McpListOutcome,
 ): { readonly tools: ReadonlyArray<McpToolDescriptor> } | McpUnavailable => {
@@ -98,6 +102,7 @@ const UNCHECKED_INPUT =
 	"The input schema this tool's server published could not be used, so arguments are sent to it unchecked."
 type McpServerKind = "MCP server" | "HTTP API"
 
+/** Builds a Pi tool declaration from an MCP descriptor, falling back to an open schema if invalid. */
 export const mcpToolDeclaration = (tool: McpToolDescriptor) => {
 	const checked = schemaFault(tool.inputSchema) === null
 	const outputSchema =
@@ -133,6 +138,7 @@ const catalogBytes = (
 		)
 	}, 0)
 
+/** Binding, discovered tool state, authorization metadata, and server kind for one MCP or API server. */
 export interface McpServerEntry {
 	readonly binding: McpServerBinding
 	readonly tools: McpServerTools
@@ -140,6 +146,7 @@ export interface McpServerEntry {
 	readonly kind?: McpServerKind
 }
 
+/** Marks servers whose allowed scripted tools would push the combined catalog past `MAX_TOOL_CATALOG_BYTES` as unavailable. */
 export const withinCatalog = (
 	servers: ReadonlyArray<McpServerEntry>,
 	agentTools: ReadonlyArray<AgentTool> = [],
@@ -168,6 +175,7 @@ export const withinCatalog = (
 	})
 }
 
+/** Resolved registry entry pairing an MCP server binding, tool descriptor, assigned names, and permission. */
 export interface McpRegistered {
 	readonly permissionSource: PermissionSource
 	readonly binding: McpServerBinding
@@ -177,6 +185,7 @@ export interface McpRegistered {
 	readonly authorization?: ToolAuthorization | null
 }
 
+/** Builds a tool-name registry and lookup function for all enabled tools across configured MCP servers. */
 export const mcpRegistry = (
 	servers: ReadonlyArray<McpServerEntry>,
 	agentTools: ReadonlyArray<AgentTool> = [],
@@ -251,10 +260,12 @@ export const mcpRegistry = (
 	return { byName, toolOf }
 }
 
+/** Return type of `mcpRegistry` holding registered MCP tools by model name and lookup helper. */
 export type McpRegistry = ReturnType<typeof mcpRegistry>
 
 const isJsonObject = Schema.is(Schema.JsonObject)
 
+/** Callback executing a single MCP tool call against a server binding with optional abort and authorization. */
 export type McpDispatch = (
 	binding: McpServerBinding,
 	tool: McpToolDescriptor,
@@ -263,6 +274,7 @@ export type McpDispatch = (
 	authorization?: ToolAuthorization | null,
 ) => Promise<McpCallOutcome>
 
+/** Workspace callbacks allowing MCP tool execution to save spilled files and check model image support. */
 export interface McpResultWorkspace {
 	readonly admittedTurn: () => number
 	readonly acceptsImages: (provider: string, modelId: string) => boolean
@@ -274,6 +286,7 @@ export interface McpResultWorkspace {
 	) => Promise<boolean>
 }
 
+/** Creates a Pi Durable extension registering all allowed tools and namespace metadata for an MCP server. */
 export const mcpExtension = (
 	binding: McpServerBinding,
 	tools: McpServerTools,

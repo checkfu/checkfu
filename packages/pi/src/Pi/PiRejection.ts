@@ -6,6 +6,7 @@ import type { HookApi, LiveState, TaskId, ToolExecutionResult } from "@earendil-
 
 type Diagnostics = NonNullable<ToolExecutionResult["diagnostics"]>
 
+/** Tool result detail key recording trusted pre-execution rejection provenance. */
 export const REJECTED_KEY = "checkfu.rejected"
 
 const rejectionOfCode = (code: string | undefined): ToolRejection | undefined =>
@@ -18,6 +19,7 @@ const rejectionOfCode = (code: string | undefined): ToolRejection | undefined =>
 const isObject = (value: JsonValue | undefined): value is { readonly [key: string]: JsonValue } =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
+/** Reads a valid `ToolRejection` reason from a tool result's details object, if present. */
 export const rejectionIn = (details: unknown): ToolRejection | undefined => {
 	if (typeof details !== "object" || details === null || !(REJECTED_KEY in details)) {
 		return undefined
@@ -38,6 +40,7 @@ const reasonIn = (diagnostics: Diagnostics): ToolRejection | undefined => {
 	return undefined
 }
 
+/** Infers from live task slots whether a tool task actually began running before failing. */
 export const ranFromSlot = (
 	live: Readonly<LiveState> | undefined,
 	taskId: TaskId,
@@ -53,6 +56,7 @@ export const ranFromSlot = (
 
 const BLOCKED_AT_GATE = "checkfu.blocked-at-gate"
 
+/** Records a gate-block memo on the current tool task and returns a hook block directive. */
 export const blockAtGate = async (
 	api: HookApi,
 	message: string,
@@ -70,6 +74,7 @@ const withoutMark = (details: JsonValue | undefined): JsonValue | undefined => {
 	return rest
 }
 
+/** Strips untrusted rejection markers and attaches `REJECTED_KEY` only when the tool never ran. */
 export const markRejection = (
 	result: ToolExecutionResult,
 	ran: boolean | undefined,
@@ -86,6 +91,7 @@ export const markRejection = (
 	return details === undefined ? rest : { ...rest, details }
 }
 
+/** Pi Durable extension stamping verified pre-execution rejection reasons onto tool results. */
 export const rejectionProvenanceExtension = defineExtension({
 	name: "checkfu.rejection-provenance",
 	hooks: [

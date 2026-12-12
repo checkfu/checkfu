@@ -4,16 +4,19 @@ import type { OutputLimits } from "@earendil-works/chord/output"
 import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
 import type { ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable"
 
+/** Maximum serialized byte budget for a single persisted Pi Durable storage row. */
 export const STORAGE_ROW_BYTES = 2_000_000
 
 const PI_TEXT_BYTES = 50 * 1024
 
+/** Default tool output byte, line, and head-retention limits applied when a tool declares none. */
 export const PI_DEFAULT_LIMITS: OutputLimits = {
 	maxBytes: PI_TEXT_BYTES,
 	maxLines: 2000,
 	retain: "head",
 }
 
+/** Resolves effective `OutputLimits` for a tool registration by filling defaults from `PI_DEFAULT_LIMITS`. */
 export const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): OutputLimits => ({
 	maxBytes: tool.outputLimits?.maxBytes ?? PI_DEFAULT_LIMITS.maxBytes,
 	maxLines: tool.outputLimits?.maxLines ?? PI_DEFAULT_LIMITS.maxLines,
@@ -22,8 +25,10 @@ export const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): Ou
 
 const ENTRY_RESERVE_BYTES = 64 * 1024
 
+/** Maximum serialized byte budget allocated to diagnostics attached to a single tool result. */
 export const DIAGNOSTIC_BUDGET_BYTES = PI_TEXT_BYTES
 
+/** Maximum number of diagnostic entries retained on a single tool result. */
 export const MAX_RESULT_DIAGNOSTICS = 64
 
 const RENDER_FRAME_BYTES = 64
@@ -32,6 +37,7 @@ const DIAGNOSTIC_RESERVE_BYTES = 2 * DIAGNOSTIC_BUDGET_BYTES + RENDER_FRAME_BYTE
 
 const FRAME_RESERVE_BYTES = 4 * 1024
 
+/** Combined byte budget available for images and details inside a stored tool result row. */
 export const RESULT_BUDGET_BYTES =
 	STORAGE_ROW_BYTES - DIAGNOSTIC_RESERVE_BYTES - FRAME_RESERVE_BYTES - ENTRY_RESERVE_BYTES
 
@@ -44,6 +50,7 @@ type Item = Output[number]
 type Diagnostics = NonNullable<ToolExecutionResult["diagnostics"]>
 type Diagnostic = Diagnostics[number]
 
+/** Returns the UTF-8 byte length of `value` when JSON-serialized, or `0` for `undefined`. */
 export const serializedBytes = (value: unknown): number =>
 	value === undefined ? 0 : utf8ByteLength(JSON.stringify(value))
 
@@ -55,6 +62,7 @@ const isObject = (value: JsonValue): value is Readonly<Record<string, JsonValue>
 
 const DETAILS_CUT: JsonValue = { truncated: true }
 
+/** Checks whether tool result details were replaced by the canonical `{ truncated: true }` marker. */
 export const detailsWereCut = (details: unknown): boolean =>
 	typeof details === "object" &&
 	details !== null &&
@@ -62,6 +70,7 @@ export const detailsWereCut = (details: unknown): boolean =>
 	"truncated" in details &&
 	details.truncated === true
 
+/** Trims tool result details (or its `calls` list) to fit within `room` serialized bytes. */
 export const boundResultDetails = (
 	details: JsonValue | undefined,
 	room: number,
@@ -113,6 +122,7 @@ const planResultImages = (output: Output, room: number) => {
 	return { output: changed ? bounded : output, bytes: room - left }
 }
 
+/** Replaces oversized image blocks with explanatory text notes so images fit within `room` bytes. */
 export const boundResultImages = (output: Output, room: number): Output =>
 	planResultImages(output, room).output
 
@@ -154,6 +164,7 @@ const diagnosticsCut = (cut: number, omitted: number): Diagnostic => ({
 
 const CUT_NOTE_BYTES = serializedBytes(diagnosticsCut(1, Number.MAX_SAFE_INTEGER)) + 1
 
+/** Caps tool result diagnostics by entry count and serialized byte budget, appending a truncation notice. */
 export const boundResultDiagnostics = (
 	diagnostics: Diagnostics | undefined,
 	room: number,
@@ -188,6 +199,7 @@ export const boundResultDiagnostics = (
 	return [...kept, diagnosticsCut(cut, diagnostics.length - kept.length)]
 }
 
+/** Merges adjacent text content items and strips text signatures to reduce serialized result overhead. */
 export const coalesceResultText = (output: Output): Output => {
 	const merged: Array<Item> = []
 	let changed = false
@@ -230,6 +242,7 @@ const keptByPi = (output: Output, limits: OutputLimits) => {
 	}
 }
 
+/** Minimal tool call identifier and name used when measuring stored tool-result row size. */
 export interface CalledAs {
 	readonly id: string
 	readonly name: string
@@ -264,6 +277,7 @@ const rowBytes = (result: Stored, limits: OutputLimits, call: CalledAs): number 
 	)
 }
 
+/** Estimates the worst-case serialized storage row byte size of a top-level tool result across output limits. */
 export const storedRowBytes = (
 	result: Stored,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
@@ -272,10 +286,12 @@ export const storedRowBytes = (
 
 type NestedForm = "structured" | "value"
 
+/** Representation modes (`"structured"` and/or `"value"`) a nested script tool result may be stored in. */
 export interface Nested {
 	readonly forms: ReadonlyArray<NestedForm>
 }
 
+/** Determines which nested storage forms apply to a set of matching tool registrations. */
 export const nestedFormsOf = (
 	registrations: ReadonlyArray<Pick<ToolRegistration, "structuredOutputSchema">>,
 ): Nested => ({
@@ -334,6 +350,7 @@ const nestedRowBytes = (result: Stored, limits: OutputLimits, form: NestedForm):
 	)
 }
 
+/** Estimates the worst-case serialized storage row byte size for a nested script tool result. */
 export const storedNestedBytes = (
 	result: Stored,
 	nested: Nested,
@@ -468,6 +485,7 @@ const nestedValue = (
 	return nestedFits(imaged, nested, limits) ? imaged : undefined
 }
 
+/** Bounds a nested script tool result's output, images, diagnostics, and details to fit `STORAGE_ROW_BYTES`. */
 export const boundNestedResult = (
 	result: ToolExecutionResult,
 	nested: Nested,
@@ -503,6 +521,7 @@ export const boundNestedResult = (
 	)
 }
 
+/** Bounds a top-level tool result's images, details, diagnostics, and text to fit `STORAGE_ROW_BYTES`. */
 export const boundResult = <R extends Stored>(
 	result: R,
 	limits: ReadonlyArray<OutputLimits> = [PI_DEFAULT_LIMITS],
@@ -574,6 +593,7 @@ export const boundResult = <R extends Stored>(
 	return storedRowBytes(cut, limits, call) <= STORAGE_ROW_BYTES ? cut : unstorable(result)
 }
 
+/** Pi Durable extension enforcing storage row byte budgets on every tool result via `afterTool`. */
 export const resultBoundsExtension = (
 	tools: () => ReadonlyArray<
 		Pick<ToolRegistration, "name" | "outputLimits" | "structuredOutputSchema">

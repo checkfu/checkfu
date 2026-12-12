@@ -3,6 +3,7 @@ import type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 
+/** Wraps a model event stream to publish live thinking and text preview packets as deltas arrive. */
 export const observeSessionPreviews = (
 	source: AssistantMessageEventStream,
 	sessionId: string,
@@ -33,6 +34,7 @@ export const observeSessionPreviews = (
 	return source
 }
 
+/** Decorates a `MutableModels` registry so non-subagent `streamSimple` calls emit live preview packets. */
 export const previewModelRequests = (
 	models: MutableModels,
 	sessionId: string,

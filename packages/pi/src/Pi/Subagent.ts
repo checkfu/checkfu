@@ -49,6 +49,7 @@ import { toolUseId } from "../Protocol/ToolEventBounds.ts"
 import type { McpToolOf } from "../Protocol/ToolEventBounds.ts"
 
 const SUBAGENT_EXTENSION = "checkfu.subagent"
+/** Task memo key linking a subagent tool task to its child conversation ID. */
 export const SUBAGENT_MEMO = "checkfu.subagent"
 
 const SubagentMemo = Schema.Struct({ conversation: Schema.Int })
@@ -61,8 +62,10 @@ export const subagentConversationOf = (memos: unknown): ConversationId | undefin
 		onSome: (read) => conversationIdOf(read[SUBAGENT_MEMO].conversation),
 	})
 
+/** Builds the deterministic submission request ID for a subagent task's initial child prompt. */
 export const subagentRequestId = (taskId: TaskId): string => `subagent:${taskId}`
 
+/** Configuration hooks supplying subagent roster config, model lookup, and child session notification. */
 export interface SubagentOptions {
 	/** The current turn's subagent configuration; undefined turns the tool off. */
 	readonly config: () => Subagents | undefined
@@ -111,6 +114,7 @@ const answerText = (entry: EntryRecord | undefined): string =>
 		)
 		.join("")
 
+/** Pi Durable extension providing the subagent delegation tool, roster prompt section, and child lifecycle. */
 export const subagentExtension = (options: SubagentOptions): Extension => {
 	const extension: Extension = defineExtension({
 		name: SUBAGENT_EXTENSION,
@@ -248,6 +252,7 @@ const listedToolOf = <T extends McpToolOf>(
 		? base
 		: (name) => builtinToolOf(state.builtins ?? {}, name)
 
+/** Descriptor for a child subagent conversation created during a turn, paired with its scoped tool resolver. */
 export interface SubagentChild {
 	readonly conversation: ConversationId
 	readonly owner: TaskId

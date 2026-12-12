@@ -11,6 +11,8 @@ import { KERNEL_PATHS, REPO_ROOT } from "./CheckPrPolicy.ts"
 export const ENFORCED_KERNEL_DOC_PATHS: ReadonlyArray<string> = [
 	"apps/api/src/Sqlite/",
 	"apps/api/src/Repo/",
+	"apps/api/src/Pi/",
+	"packages/pi/src/Pi/",
 ]
 
 export interface MissingExportDoc {

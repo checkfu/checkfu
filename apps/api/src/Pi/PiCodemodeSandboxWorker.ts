@@ -26,6 +26,7 @@ const json = Schema.decodeUnknownOption(Schema.Json)
 const decodeWrites = Schema.decodeUnknownOption(WorkflowStateWrites)
 const supports = { script_tools_supported: true, automation_state_supported: true } as const
 
+/** Durable Object implementation executing isolated codemode and workflow scripts. */
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 	async executeWorkflow(
 		{ script, input, timeout, tools, state, large_outputs }: SandboxWorkflowRequest,
@@ -93,6 +94,7 @@ export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 	}
 }
 
+/** Default Worker fetch handler for the internal codemode sandbox host. */
 export default {
 	fetch: () => new Response("Not found", { status: 404 }),
 }

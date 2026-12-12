@@ -188,6 +188,7 @@ const noSharedVersion = (error: McpClientError): McpClientError =>
 			})
 		: error
 
+/** Connects to an HTTP MCP server, negotiating supported protocol versions through the egress `exit` guard. */
 export const connectMcp = (
 	url: string,
 	exit: McpExit,
@@ -215,6 +216,7 @@ export const connectMcp = (
 const decodeTools = Schema.decodeUnknownOption(McpToolDescriptors)
 const MCP_TOOL_HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint"] as const
 
+/** Lists and validates tool descriptors from a connected MCP client. */
 export const listMcpTools = (
 	client: Pick<McpClient.McpClient, "listTools">,
 ): Effect.Effect<Option.Option<ReadonlyArray<McpToolDescriptor>>, McpClientError> =>
@@ -277,6 +279,7 @@ const content = (block: McpSchema.ContentBlock): McpContent => {
 const asTool = Schema.decodeUnknownOption(McpSchema.Tool)
 const isJson = Schema.is(Schema.Json)
 
+/** Invokes a tool on a connected MCP client and normalizes content blocks and structured output limits. */
 export const callMcpTool = (
 	client: McpClient.McpClient,
 	descriptor: McpToolDescriptor,
@@ -321,6 +324,7 @@ const refusalOf = (error: McpClientError): HttpClientError.HttpClientError | und
 	return HttpClientError.isHttpClientError(cause) ? cause : undefined
 }
 
+/** Classifies an `McpClientError` as either an authentication or connection failure. */
 export const mcpFailureKind = (error: McpClientError): McpFailureKind => {
 	const { reason } = error
 	if (reason._tag === "HttpError") {
@@ -330,6 +334,7 @@ export const mcpFailureKind = (error: McpClientError): McpFailureKind => {
 	return isRefused(refused) ? refused.kind : "connection"
 }
 
+/** Formats an actionable user-facing error message describing an `McpClientError`. */
 export const describeMcpFailure = (error: McpClientError, credentialed: boolean): string => {
 	const { reason } = error
 	if (reason._tag === "HttpError" && reason.status === 401) {
@@ -354,5 +359,6 @@ export const describeMcpFailure = (error: McpClientError, credentialed: boolean)
 		: `The MCP server request failed: ${reason.message}`
 }
 
+/** Returns true when an `McpClientError` indicates the underlying client transport has closed. */
 export const mcpClientEnded = (error: McpClientError): boolean =>
 	error.reason._tag === "ClosedError"

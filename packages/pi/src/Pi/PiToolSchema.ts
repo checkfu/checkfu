@@ -4,6 +4,7 @@ import { schemaFault } from "./PiSchemaFault.ts"
 
 const TEXT_OUTPUT: Schema.JsonObject = { type: "string" }
 
+/** Builds the JSON Schema describing a tool's script output, optionally permitting plain text fallback. */
 export const scriptOutputSchema = (
 	schema: Schema.JsonObject | undefined,
 	allowsText: boolean | undefined,
@@ -21,6 +22,7 @@ export const scriptOutputSchema = (
 	}
 }
 
+/** Validates custom tool names for script collisions or reserved prefixes and checks each input schema. */
 export const customToolFaults = (
 	tools: ReadonlyArray<{ readonly name: string; readonly input_schema: Schema.JsonObject }>,
 	taken: ReadonlyArray<string>,

@@ -79,6 +79,7 @@ import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
 import { SUBAGENT_TOOL_NAME, subagentCredentialConflict } from "../Protocol/Subagents.ts"
 import { subagentChildren, subagentRequestId } from "./Subagent.ts"
 
+/** Host backend contract supplying locking, harness access, workspace entry, and MCP hooks for durable turns. */
 export interface PiDurableBackend {
 	readonly withLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 	readonly hasApiKey: (provider: string) => boolean
@@ -270,6 +271,7 @@ interface TurnEntries {
 	readonly compaction: EntryRecord | undefined
 }
 
+/** Collects assistant and tool-result entry IDs and the latest compaction record for a single turn. */
 export const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
@@ -290,6 +292,7 @@ const cutBeforeStored = (entry: EntryRecord): boolean =>
 	ToolResultEntry.is(entry) &&
 	entry.data.diagnostics.some((diagnostic) => diagnostic.code === "truncated")
 
+/** Projects bounded tool-use and tool-result events for a turn, including delegated subagent calls. */
 export const readTurnToolEvents = async (
 	pi: Harness,
 	operationId: string,
@@ -422,6 +425,7 @@ export const readTurnToolEvents = async (
 	return bounds.events()
 }
 
+/** Context reference bounding the serialized byte size of history restored when omitting a compacted turn. */
 export const RestoredHistoryLimit = Context.Reference<number>("@checkfu/api/RestoredHistoryLimit", {
 	defaultValue: () => 1024 * 1024,
 })
@@ -602,6 +606,7 @@ const finalizeSettledTurn = async (
 	}
 }
 
+/** Aborts a queued or active submission for `operationId` in the root conversation. */
 export const abortOperation = async (pi: Harness, operationId: string): Promise<boolean> => {
 	const record = await submissionOf(pi, operationId)
 	if (record === undefined || record.status === "done" || record.status === "unanswered") {
@@ -665,6 +670,7 @@ const settleOrPause = async (
 	}
 }
 
+/** Snapshots partial turn usage and reported tool/MCP keys when a turn pauses on parked actions. */
 export const pausePiDurableTurn = (
 	backend: PiDurableBackend,
 	operationId: string,
@@ -721,6 +727,7 @@ const answerImageRefusal = async (
 	return refusal === undefined ? undefined : new HarnessAnswerRefused(refusal)
 }
 
+/** Validates image attachments and delivers a confirmation or custom tool answer to a parked call. */
 export const answerPiDurableCall = (
 	backend: PiDurableBackend,
 	tool_use_id: string,
@@ -737,10 +744,12 @@ export const answerPiDurableCall = (
 		Effect.fromResult,
 	)
 
+/** Context reference defining how long `abortPiDurableTurn` waits before forcing a backend reset. */
 export const AbortGrace = Context.Reference<Duration.Input>("@checkfu/api/AbortGrace", {
 	defaultValue: () => "10 seconds",
 })
 
+/** Aborts a durable turn operation, falling back to `backend.reset` if the abort grace period elapses. */
 export const abortPiDurableTurn = (
 	backend: PiDurableBackend,
 	operationId: string,
@@ -770,6 +779,7 @@ const admissionsOf = (backend: PiDurableBackend) => {
 	return created
 }
 
+/** Clamps an agent effort setting to the thinking level supported by the resolved model. */
 export const turnThinkingLevel = (
 	effort: AgentEffort | undefined,
 	model: Model<Api> | undefined,
@@ -1131,6 +1141,7 @@ export const closeUnsubmittedPiDurableTurn = Effect.fn("PiDurableEngine.closeUns
 	},
 )
 
+/** Reattaches to an admitted, paused, or cancelled turn operation after restart or reconnect. */
 export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(function* (
 	backend: PiDurableBackend,
 	operationId: string,
@@ -1171,6 +1182,7 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 	return yield* observeAdmittedPiTurn(backend, operationId, "unknown", segment)
 })
 
+/** Validates, admits, submits, and observes a Pi durable turn through pause or settlement. */
 export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	backend: PiDurableBackend,
 	request: HarnessTurnRequest,

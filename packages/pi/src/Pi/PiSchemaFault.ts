@@ -6,6 +6,7 @@ import type * as Schema from "effect/Schema"
 
 const validators = new WeakMap<Schema.JsonObject, Result.Result<Validator, unknown>>()
 
+/** Compiles and WeakMap-caches a JSON Schema validator using Pi's standard format registry. */
 export const compilePiSchema = (schema: Schema.JsonObject): Result.Result<Validator, unknown> => {
 	const cached = validators.get(schema)
 	if (cached !== undefined) {
@@ -16,6 +17,7 @@ export const compilePiSchema = (schema: Schema.JsonObject): Result.Result<Valida
 	return result
 }
 
+/** Returns the compilation error message for an unusable JSON Schema, or `null` if valid. */
 export const schemaFault = (schema: Schema.JsonObject): string | null =>
 	Result.match(compilePiSchema(schema), {
 		onSuccess: () => null,

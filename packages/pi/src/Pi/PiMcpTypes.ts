@@ -11,6 +11,7 @@ const McpToolAnnotations = Schema.Struct({
 	idempotentHint: Schema.optionalKey(Schema.Boolean),
 })
 
+/** Schema describing a single MCP tool's metadata, input/output schemas, and behavioral hints. */
 export const McpToolDescriptor = Schema.Struct({
 	name: Schema.String,
 	title: Schema.optionalKey(Schema.String),
@@ -19,8 +20,10 @@ export const McpToolDescriptor = Schema.Struct({
 	outputSchema: Schema.optionalKey(Schema.JsonObject),
 	annotations: Schema.optionalKey(McpToolAnnotations),
 })
+/** Decoded metadata and schema descriptor for a single MCP tool. */
 export type McpToolDescriptor = typeof McpToolDescriptor.Type
 
+/** Projects an `McpToolDescriptor` into clamped title and display annotations for tool events. */
 export const toolDisplay = ({ title, annotations }: McpToolDescriptor): ToolDisplay => {
 	const shown = {
 		...(annotations?.readOnlyHint === undefined ? {} : { read_only: annotations.readOnlyHint }),
@@ -37,17 +40,23 @@ export const toolDisplay = ({ title, annotations }: McpToolDescriptor): ToolDisp
 	}
 }
 
+/** Schema for an array of `McpToolDescriptor` entries. */
 export const McpToolDescriptors = Schema.Array(McpToolDescriptor)
 
+/** Schema for normalized text or inline base64 image blocks returned by MCP tool calls. */
 export const McpContent = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
 	Schema.Struct({ type: Schema.Literal("image"), data: Schema.String, mimeType: Schema.String }),
 ])
+/** Decoded content block returned by an MCP tool call. */
 export type McpContent = typeof McpContent.Type
 
+/** Schema classifying MCP failures as either connection or authentication errors. */
 export const McpFailureKind = Schema.Literals(["connection", "authentication"])
+/** Classification tag for MCP failures (`"connection"` or `"authentication"`). */
 export type McpFailureKind = typeof McpFailureKind.Type
 
+/** Schema representing a failed MCP discovery or tool-call outcome with diagnostic flags. */
 export const McpFailure = Schema.Struct({
 	ok: Schema.Literal(false),
 	kind: McpFailureKind,
@@ -57,12 +66,16 @@ export const McpFailure = Schema.Struct({
 	busy: Schema.optionalKey(Schema.Boolean),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
 })
+/** Decoded failure payload from an MCP discovery or tool-call operation. */
 export type McpFailure = typeof McpFailure.Type
 
+/** Marks an `McpFailure` as unconfirmed when the remote server may already have executed the call. */
 export const unconfirmedMcp = (failure: McpFailure) => ({ ...failure, unconfirmed: true as const })
 
+/** Tool result detail key flagging an MCP call whose remote side effects could not be confirmed. */
 export const MCP_UNCONFIRMED_KEY = "checkfu.mcp-outcome-unconfirmed"
 
+/** Tool result detail key storing the sanitized text summary published in turn tool events. */
 export const MCP_PUBLISHED_KEY = "checkfu.mcp-published"
 
 const PublishedResult = Schema.Struct({
@@ -71,6 +84,7 @@ const PublishedResult = Schema.Struct({
 })
 const decodePublished = Schema.decodeUnknownOption(PublishedResult)
 
+/** Decodes the published MCP tool result summary stored under `MCP_PUBLISHED_KEY`, if present. */
 export const publishedIn = (details: unknown): typeof PublishedResult.Type | undefined =>
 	typeof details === "object" && details !== null && MCP_PUBLISHED_KEY in details
 		? Option.getOrUndefined(decodePublished(details[MCP_PUBLISHED_KEY]))
@@ -79,9 +93,11 @@ export const publishedIn = (details: unknown): typeof PublishedResult.Type | und
 const MCP_CHECK_OUTCOME =
 	"The tool may have changed provider state. Check the provider before retrying."
 
+/** Formats an MCP failure message, prepending a side-effect warning when `unconfirmed` is set. */
 export const mcpFailureText = (failure: Pick<McpFailure, "message" | "unconfirmed">): string =>
 	failure.unconfirmed === true ? `${MCP_CHECK_OUTCOME} ${failure.message}` : failure.message
 
+/** Schema for the result of listing tools from an MCP server, either descriptors or failure. */
 export const McpListOutcome = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(true), tools: Schema.optionalKey(McpToolDescriptors) }),
 	McpFailure.mapFields((fields) => ({
@@ -89,8 +105,10 @@ export const McpListOutcome = Schema.Union([
 		credentialEnded: Schema.optionalKey(Schema.Literal(true)),
 	})),
 ])
+/** Decoded outcome of an MCP tool-listing operation. */
 export type McpListOutcome = typeof McpListOutcome.Type
 
+/** Schema for the result of invoking an MCP tool, either content blocks or failure. */
 export const McpCallOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
@@ -100,24 +118,32 @@ export const McpCallOutcome = Schema.Union([
 	}),
 	McpFailure,
 ])
+/** Decoded outcome of an MCP tool invocation. */
 export type McpCallOutcome = typeof McpCallOutcome.Type
 
+/** Error message returned when an MCP server's credential or Vault was archived or deleted. */
 export const MCP_CREDENTIAL_ENDED =
 	"The credential for this MCP server is no longer available because it or its Vault was archived or deleted. Select an active credential to try again."
 
+/** Error message returned when an MCP server's credential has no stored secret value. */
 export const MCP_CREDENTIAL_EMPTY =
 	"The credential for this MCP server holds no secret. Send its token again with an update to the credential."
 
+/** Default per-call timeout in milliseconds for invoking a remote MCP tool. */
 export const MCP_CALL_TIMEOUT_MS = 300_000
+/** Outer timeout in milliseconds for Vault-relayed MCP tool calls, exceeding the inner call timeout. */
 export const MCP_RELAY_TIMEOUT_MS = MCP_CALL_TIMEOUT_MS + 5000
+/** Default timeout in milliseconds for listing tools from an MCP server. */
 export const MCP_LIST_TIMEOUT_MS = 10_000
 
+/** Constructs a connection `McpFailure` reporting that an MCP server timed out after `ms`. */
 export const mcpTimedOut = (ms: number): McpFailure => ({
 	ok: false,
 	kind: "connection",
 	message: `The MCP server did not answer within ${ms / 1000} seconds.`,
 })
 
+/** Runs an async MCP request bounded by both a caller abort signal and a millisecond deadline. */
 export const withMcpDeadline = <A>(
 	request: (signal: AbortSignal) => Promise<A>,
 	signal: AbortSignal | undefined,
@@ -130,9 +156,12 @@ export const withMcpDeadline = <A>(
 		).pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(timedOut))),
 	)
 
+/** Maximum response payload size in bytes accepted from an MCP server tool call. */
 export const MAX_MCP_RESPONSE_BYTES = 4 * 1024 * 1024
+/** Maximum serialized byte size accepted for a single MCP server's tool list. */
 export const MAX_TOOL_LIST_BYTES = 256 * 1024
 
+/** Per-request tracking state for turn binding, abort signal, response byte budget, and dispatch status. */
 export interface McpCallScope {
 	readonly turn: number
 	readonly signal?: AbortSignal | undefined
@@ -141,6 +170,7 @@ export interface McpCallScope {
 	readonly dispatch: { attempted: boolean }
 }
 
+/** Initializes a fresh `McpCallScope` for a turn with the given byte budget and optional abort signal. */
 export const mcpCallScope = (turn: number, limit: number, signal?: AbortSignal): McpCallScope => ({
 	turn,
 	signal,
@@ -149,10 +179,12 @@ export const mcpCallScope = (turn: number, limit: number, signal?: AbortSignal):
 	dispatch: { attempted: false },
 })
 
+/** Context reference carrying the active `McpCallScope` into the MCP HTTP transport layer. */
 export const McpCall = Context.Reference<McpCallScope>("checkfu/McpCall", {
 	defaultValue: () => mcpCallScope(-1, 0),
 })
 
+/** Authorized egress credentials, secret redaction values, and validity hooks for an MCP HTTP request. */
 export interface McpPass {
 	readonly headers: ReadonlyArray<readonly [string, string]>
 	readonly secrets: ReadonlyArray<string>
@@ -160,13 +192,16 @@ export interface McpPass {
 	readonly rejected?: () => void
 }
 
+/** Empty `McpPass` used for unauthenticated MCP server connections. */
 export const NO_CREDENTIAL: McpPass = { headers: [], secrets: [] }
 
+/** Egress refusal payload preventing an MCP HTTP request from being sent. */
 export interface McpRefusal {
 	readonly refused: string
 	readonly kind: McpFailureKind
 }
 
+/** Egress guard callback authorizing or refusing an outbound MCP HTTP request. */
 export type McpExit = (
 	url: string,
 	scope: McpCallScope,

@@ -3,10 +3,13 @@ import type { Models } from "@earendil-works/pi-ai/models"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { PROMPT_CACHE_RETENTION } from "./PromptCache.ts"
 
+/** Minimum model context window in tokens required for default compaction support. */
 export const PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW = 65_536
 
+/** Default upper bound on model output tokens requested per generation call. */
 export const PI_DEFAULT_MAX_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS
 
+/** Default Pi harness compaction, stream caching, and retry settings. */
 export const PI_HARNESS_SETTINGS = {
 	compaction: {
 		backgroundTokens: 0,
