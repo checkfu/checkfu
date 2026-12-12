@@ -436,7 +436,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					return selfHosted.value(pinned.environment_id, {
-						store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes))),
+						store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes, pinned.environment_id))),
 						take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
 						drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
 					})

@@ -15,6 +15,7 @@ import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -515,6 +516,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	)
 	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
+	const tenants = yield* TenantClient.pipe(Effect.provide(services))
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
 	return {
@@ -606,7 +608,16 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
 			),
 		...sessionMounts,
-		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),
+		storeWorkBody: (bytes, environmentId) =>
+			fromHarness(
+				Effect.orDie(
+					environmentId === undefined
+						? bodies.store(bytes)
+						: Effect.flatMap(tenants.resolveEnvironmentWorkspace(environmentId), (workspaceId) =>
+								bodies.store(bytes, WorkspaceId.make(workspaceId)),
+							),
+				),
+			),
 		takeWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.take(fileId))),
 		dropWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.drop(fileId))),
 		sessionArtifactSourceCheck: (...args) =>

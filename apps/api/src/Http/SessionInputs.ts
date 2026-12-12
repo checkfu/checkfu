@@ -64,6 +64,7 @@ import {
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -405,11 +406,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 		}
 		if (resource.type === "file") {
 			const file = yield* tenants.forTenant(workspaceId).getFile(resource.file_id)
+			const nowMs = yield* Clock.currentTimeMillis
 			if (
 				file === null ||
 				file.status !== "ready" ||
 				file.internal ||
-				file.workspace_id !== workspaceId
+				file.workspace_id !== workspaceId ||
+				(file.expires_at !== null && file.expires_at <= nowMs)
 			) {
 				return yield* reject(404, `File ${resource.file_id} not found.`)
 			}

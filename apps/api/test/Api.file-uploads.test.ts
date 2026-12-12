@@ -734,4 +734,99 @@ describe("Files API", () => {
 				}),
 		)
 	})
+
+	it("rejects expired files in artifacts, session mounts, and message images", async () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const PNG_BYTES = Uint8Array.from(
+			atob(
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+			),
+			(ch) => ch.charCodeAt(0),
+		)
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.clockWith((clock) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							const { fetch: apiFetch } = yield* makeApiHandler
+							const storeFile = yield* makeStoreFile
+							const call = (method: string, path: string, body?: unknown) =>
+								sendRequest(apiFetch, {
+									method,
+									path,
+									headers: AUTH_HEADERS,
+									...(body === undefined ? {} : { body }),
+								})
+							const fileId = FileId.make("file_e123456789abcdef01234567")
+							const stored = yield* storeFile({
+								id: fileId,
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								filename: "ephemeral.png",
+								content_type: "image/png",
+								origin: null,
+								body: Stream.succeed(PNG_BYTES),
+								size: PNG_BYTES.byteLength,
+								expires_in_seconds: 1,
+							})
+							expect(stored._tag).toBe("Stored")
+
+							const agent = yield* json<{ id: string }>(
+								yield* call("POST", "/v1/agents", { name: "Expiry Viewer", model: "gpt-4o-mini" }),
+							)
+							const env = yield* json<{ id: string }>(
+								yield* call("POST", "/v1/environments", { name: "Expiry Env" }),
+							)
+							const session = yield* json<{ id: string }>(
+								yield* call("POST", "/v1/sessions", { agent: agent.id, environment_id: env.id }),
+							)
+
+							// Advance clock past expires_at WITHOUT hitting GET /v1/files/:id first
+							now += 1000
+
+							expect(
+								(yield* call("POST", "/v1/artifacts", {
+									name: "Expired Artifact",
+									files: [{ path: "ephemeral.png", file_id: fileId }],
+								})).status,
+							).toBe(404)
+
+							expect(
+								(yield* call("POST", "/v1/sessions", {
+									agent: agent.id,
+									environment_id: env.id,
+									resources: [{ type: "file", file_id: fileId }],
+								})).status,
+							).toBe(404)
+
+							expect(
+								(yield* call("POST", `/v1/sessions/${session.id}/events`, {
+									events: [
+										{
+											type: "user.message",
+											content: [{ type: "image", source: { type: "file", file_id: fileId } }],
+										},
+									],
+								})).status,
+							).toBe(404)
+						}).pipe(Effect.scoped, Effect.provide(layer)),
+						Clock.Clock,
+						{
+							currentTimeMillisUnsafe: () => now,
+							currentTimeMillis: Effect.sync(() => now),
+							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+							monotonicTimeNanos: clock.monotonicTimeNanos,
+							sleep: (duration) => clock.sleep(duration),
+						},
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 })

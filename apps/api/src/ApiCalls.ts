@@ -50,7 +50,7 @@ export const ApiCalls = {
 	/** Whether the operator paused new work in the session's workspace, asked before a machine starts. */
 	newWorkPaused: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
 	storeWorkBody: {
-		args: Schema.Tuple([Schema.Uint8Array]),
+		args: Schema.Tuple([Schema.Uint8Array, Schema.optionalKey(Schema.String)]),
 		result: Schema.NullOr(Schema.String),
 	},
 	takeWorkBody: {

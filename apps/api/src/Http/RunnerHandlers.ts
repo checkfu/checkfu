@@ -7,10 +7,12 @@ import * as Redacted from "effect/Redacted"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Stream from "effect/Stream"
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FileStoreError } from "../Files/FileStore.ts"
 import { makeWorkBodies } from "../SelfHosted/WorkBodies.ts"
 import type { EnvironmentId } from "@checkfu/domain/Environment"
 import { RunnerAuthentication, RunnerCredential, WorkBodyLimit } from "@checkfu/sdk/Api"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { RunnerKeyVerifier } from "../RunnerKey.ts"
@@ -57,6 +59,7 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 	Effect.gen(function* () {
 		const verify = yield* RunnerKeyVerifier
 		const work = yield* RunnerWork
+		const tenants = yield* TenantClient
 		const bodies = yield* makeWorkBodies
 
 		const authorized = (environmentId: EnvironmentId) =>
@@ -191,7 +194,10 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 						}),
 						Stream.mapError((cause) => new FileStoreError({ cause })),
 					)
-					const outcome = yield* stored(bodies.put(id, body, size))
+					const workspaceId = WorkspaceId.make(
+						yield* tenants.resolveEnvironmentWorkspace(params.environment_id),
+					)
+					const outcome = yield* stored(bodies.put(id, body, size, workspaceId))
 					if (outcome._tag === "Taken") {
 						return yield* reject(409, "A different output was already uploaded for this item.")
 					}

@@ -6,6 +6,7 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -262,13 +263,17 @@ export const resolveFiles = (
 	entries: ReadonlyArray<ArtifactVersionFileInput>,
 	states: ReadonlyMap<FileId, TenantFileRecord | null>,
 	workspaceId?: WorkspaceId,
+	nowMs?: number,
 ) =>
 	Effect.gen(function* () {
+		const currentMs = nowMs ?? (yield* Clock.currentTimeMillis)
 		const resolved: Array<ArtifactVersionEntry> = []
 		const unavailable = Array.from(states).find(
 			([, file]) =>
 				file !== null &&
+				!file.internal &&
 				file.status === "deleted" &&
+				(file.expires_at === null || file.expires_at > currentMs) &&
 				(workspaceId === undefined || file.workspace_id === workspaceId),
 		)?.[0]
 		const sources = new Map<string, FileSource>()
@@ -281,7 +286,9 @@ export const resolveFiles = (
 			if (
 				file === undefined ||
 				file === null ||
-				file.status === "" ||
+				file.internal ||
+				(file.status !== "ready" && file.status !== "deleted") ||
+				(file.expires_at !== null && file.expires_at <= currentMs) ||
 				(workspaceId !== undefined && file.workspace_id !== workspaceId)
 			) {
 				return yield* reject(404, `File ${entry.file_id} not found.`)
@@ -330,10 +337,14 @@ export const artifactWrites = Effect.gen(function* () {
 		})
 
 	const fromFiles = (entries: ReadonlyArray<ArtifactVersionFileInput>, workspaceId?: WorkspaceId) =>
-		loadFiles(
-			entries.flatMap((entry) => ("file_id" in entry ? [entry.file_id] : [])),
-			workspaceId,
-		).pipe(Effect.flatMap((states) => resolveFiles(entries, states, workspaceId)))
+		Effect.gen(function* () {
+			const states = yield* loadFiles(
+				entries.flatMap((entry) => ("file_id" in entry ? [entry.file_id] : [])),
+				workspaceId,
+			)
+			const nowMs = yield* Clock.currentTimeMillis
+			return yield* resolveFiles(entries, states, workspaceId, nowMs)
+		})
 
 	const copyIn = (
 		id: ArtifactId,
