@@ -14,6 +14,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { CustodyCipher, canSealCustody, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
@@ -86,8 +87,12 @@ import {
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
-import { makeWorkspaceStorageProxy } from "./WorkspaceStorageProxy.ts"
-import type { WorkspaceStorageConfig, WorkspaceStorageRepoPort } from "./WorkspaceStorageProxy.ts"
+import { makeKvUploadedBlobStore, makeWorkspaceStorageProxy } from "./WorkspaceStorageProxy.ts"
+import type {
+	WorkspaceStorageConfig,
+	WorkspaceStorageRepoPort,
+	WorkspaceStorageScope,
+} from "./WorkspaceStorageProxy.ts"
 import {
 	ARTIFACT_TOOL,
 	BASH_SECONDS,
@@ -211,6 +216,28 @@ export const writePersistedMountState = (
 
 export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
 	kv.delete(MOUNT_STATE)
+}
+
+export const resolveWorkspaceStorageScope = (
+	kv: Pick<WorkspaceKvStore, "get">,
+	sessionId: string,
+): WorkspaceStorageScope | null => {
+	const configured = kv.get<WorkspaceStorageConfig>(STORAGE_SCOPE)
+	if (
+		configured === undefined ||
+		configured.tenantId === "" ||
+		configured.lineageId === "" ||
+		configured.refName === ""
+	) {
+		return null
+	}
+	return {
+		tenantId: configured.tenantId,
+		sessionId,
+		lineageId: configured.lineageId,
+		refName: configured.refName,
+		...(configured.seedKey === undefined ? {} : { seedKey: configured.seedKey }),
+	}
 }
 
 type WorkspaceFenceResult = { readonly kind: "tool"; readonly value: WorkspaceToolResult }
@@ -659,24 +686,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 				}
 				const storageProxy = makeWorkspaceStorageProxy({
-					resolveScope: () => {
-						const configured = storage.kv.get<WorkspaceStorageConfig>(STORAGE_SCOPE)
-						return {
-							tenantId: configured?.tenantId ?? "default",
-							sessionId,
-							lineageId: configured?.lineageId ?? sessionId,
-							refName: configured?.refName ?? "refs/heads/main",
-							...(configured?.seedKey === undefined ? {} : { seedKey: configured.seedKey }),
-						}
-					},
+					resolveScope: () => resolveWorkspaceStorageScope(storage.kv, sessionId),
 					resolveRepo: resolveStorageRepo,
+					uploadedBlobs: makeKvUploadedBlobStore(storage.kv),
 					depCache: {
 						get: (key) =>
 							runObject(
-								Effect.gen(function* () {
-									const obj = yield* artifactBucket.get(key)
-									return obj === null ? null : yield* obj.bytes()
-								}),
+								Effect.map(artifactBucket.get(key), (obj) =>
+									obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
+								),
 							),
 						putSession: (key, bytes) =>
 							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),

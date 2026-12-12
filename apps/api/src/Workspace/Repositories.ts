@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
 import { CREDENTIAL_LOCKED_MESSAGE } from "../Connection/CustodyCipher.ts"
+import { readRequestBodyBounded } from "./BoundedBody.ts"
 import type { RepositoryMount } from "./WorkspaceShapes.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { localDevBaseUrl } from "../Pi/PiModels.ts"
@@ -252,15 +253,21 @@ export const enforceRepositoryAccess =
 						? options.fetch(request)
 						: READ_ONLY_RESPONSE()
 				}
-				const raw = new Uint8Array(await request.arrayBuffer())
-				if (!(await isReadOnlyGraphqlBody(raw))) {
+				const body = await readRequestBodyBounded(request, MAX_GRAPHQL_BODY_BYTES)
+				if (!body.ok) {
+					return new Response("GraphQL request body exceeds the maximum allowed size.\n", {
+						status: 413,
+					})
+				}
+				if (!(await isReadOnlyGraphqlBody(body.bytes))) {
 					return READ_ONLY_RESPONSE()
 				}
 				return options.fetch(
 					new Request(request.url, {
 						method: request.method,
 						headers: request.headers,
-						body: raw,
+						body: body.bytes,
+						redirect: "manual",
 					}),
 				)
 			}

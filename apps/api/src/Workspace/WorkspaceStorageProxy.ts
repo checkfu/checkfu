@@ -1,8 +1,24 @@
 import * as Schema from "effect/Schema"
 import type { CommitRecord, RefRecord, RepoStore, TreeEntry } from "../Repo/RepoStore.ts"
+import { readRequestBodyBounded } from "./BoundedBody.ts"
 
 const SHA256_RE = /^[0-9a-f]{64}$/u
 const SHA256_PATH_RE = /^\/repo\/blobs\/([0-9a-f]{64})$/u
+const UPLOADED_BLOB_PREFIX = "storage-uploaded-blob:"
+const MAX_TRACKED_UPLOADED_BLOBS = 16_384
+
+/** Maximum bytes accepted on `PUT /dep-cache/session`. */
+export const MAX_DEP_CACHE_UPLOAD_BYTES = 32 * 1024 * 1024
+/** Maximum bytes accepted on `PUT /repo/blobs/:sha256`. */
+export const MAX_REPO_BLOB_UPLOAD_BYTES = 16 * 1024 * 1024
+/** Maximum bytes accepted on `POST /repo/blobs/check`. */
+export const MAX_BLOBS_CHECK_BODY_BYTES = 1 * 1024 * 1024
+/** Maximum SHA-256 digests accepted in a single `POST /repo/blobs/check` payload. */
+export const MAX_BLOBS_CHECK_COUNT = 10_000
+/** Maximum bytes accepted on `POST /repo/commits`. */
+export const MAX_COMMIT_BODY_BYTES = 4 * 1024 * 1024
+
+const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const CheckBlobsBodySchema = Schema.Struct({
 	sha256s: Schema.Array(Schema.String),
@@ -11,8 +27,8 @@ const CheckBlobsBodySchema = Schema.Struct({
 const TreeEntryWireSchema = Schema.Struct({
 	path: Schema.String,
 	sha256: Schema.String,
-	size: Schema.Finite,
-	mode: Schema.optionalKey(Schema.Int),
+	size: NonNegativeInt,
+	mode: Schema.optionalKey(NonNegativeInt),
 })
 
 const CreateCommitBodySchema = Schema.Struct({
@@ -24,6 +40,7 @@ const CreateCommitBodySchema = Schema.Struct({
 
 const decodeCheckBlobs = Schema.decodeUnknownSync(Schema.fromJsonString(CheckBlobsBodySchema))
 const decodeCreateCommit = Schema.decodeUnknownSync(Schema.fromJsonString(CreateCommitBodySchema))
+const utf8Decoder = new TextDecoder()
 
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */
 export interface WorkspaceStorageScope {
@@ -40,6 +57,14 @@ export interface WorkspaceStorageConfig {
 	readonly lineageId: string
 	readonly refName: string
 	readonly seedKey?: string
+}
+
+interface WorkspaceStorageProxyLimits {
+	readonly maxDepCacheUploadBytes: number
+	readonly maxBlobUploadBytes: number
+	readonly maxBlobsCheckBodyBytes: number
+	readonly maxBlobsCheckCount: number
+	readonly maxCommitBodyBytes: number
 }
 
 /** Async repository port backed by the session's bound `RepoLineageDO` or local `RepoStore`. */
@@ -68,10 +93,93 @@ export interface WorkspaceStorageRepoPort {
 	}) => Promise<{ readonly commit: CommitRecord; readonly durationMs: number }>
 }
 
+type WorkspaceStorageDepCacheBody = ReadableStream<Uint8Array> | Uint8Array
+
 /** R2 object port for dependency-cache reads and strictly session-scoped archive writes. */
 export interface WorkspaceStorageDepCachePort {
-	readonly get: (key: string) => Promise<Uint8Array | null>
+	readonly get: (key: string) => Promise<WorkspaceStorageDepCacheBody | null>
 	readonly putSession: (key: string, bytes: Uint8Array) => Promise<void>
+}
+
+interface WorkspaceUploadedBlobStore {
+	readonly get: (scopeKey: string, sha256: string) => number | undefined
+	readonly put: (scopeKey: string, sha256: string, size: number) => void
+	readonly deleteMany: (scopeKey: string, sha256s: ReadonlyArray<string>) => void
+}
+
+interface WorkspaceUploadedBlobKv {
+	readonly put: (key: string, value: unknown) => void
+	readonly delete: (key: string) => boolean | void
+	readonly list: <A = unknown>(options?: {
+		readonly prefix?: string
+	}) => Iterable<readonly [string, A]>
+}
+
+const makeInMemoryUploadedBlobStore = (): WorkspaceUploadedBlobStore => {
+	const uploaded = new Map<string, number>()
+	return {
+		get: (scopeKey, sha256) => uploaded.get(`${scopeKey}:${sha256}`),
+		put: (scopeKey, sha256, size) => {
+			const key = `${scopeKey}:${sha256}`
+			if (!uploaded.has(key) && uploaded.size >= MAX_TRACKED_UPLOADED_BLOBS) {
+				const oldest = uploaded.keys().next().value
+				if (oldest !== undefined) {
+					uploaded.delete(oldest)
+				}
+			}
+			uploaded.set(key, size)
+		},
+		deleteMany: (scopeKey, sha256s) => {
+			for (const sha256 of sha256s) {
+				uploaded.delete(`${scopeKey}:${sha256}`)
+			}
+		},
+	}
+}
+
+/** Persists bounded session-uploaded blob authorizations (`sha256 -> size`) in DO KV so commits survive eviction. */
+export const makeKvUploadedBlobStore = (
+	kv: WorkspaceUploadedBlobKv,
+): WorkspaceUploadedBlobStore => {
+	let cache: Map<string, number> | undefined
+	const ensureLoaded = (): Map<string, number> => {
+		if (cache !== undefined) {
+			return cache
+		}
+		const loaded = new Map<string, number>()
+		for (const [key, value] of kv.list<unknown>({ prefix: UPLOADED_BLOB_PREFIX })) {
+			if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+				loaded.set(key.slice(UPLOADED_BLOB_PREFIX.length), value)
+			}
+		}
+		cache = loaded
+		return loaded
+	}
+	return {
+		get: (scopeKey, sha256) => ensureLoaded().get(`${scopeKey}:${sha256}`),
+		put: (scopeKey, sha256, size) => {
+			const loaded = ensureLoaded()
+			const key = `${scopeKey}:${sha256}`
+			if (!loaded.has(key) && loaded.size >= MAX_TRACKED_UPLOADED_BLOBS) {
+				const oldest = loaded.keys().next().value
+				if (oldest !== undefined) {
+					loaded.delete(oldest)
+					kv.delete(`${UPLOADED_BLOB_PREFIX}${oldest}`)
+				}
+			}
+			loaded.set(key, size)
+			kv.put(`${UPLOADED_BLOB_PREFIX}${key}`, size)
+		},
+		deleteMany: (scopeKey, sha256s) => {
+			const loaded = ensureLoaded()
+			for (const sha256 of sha256s) {
+				const key = `${scopeKey}:${sha256}`
+				if (loaded.delete(key)) {
+					kv.delete(`${UPLOADED_BLOB_PREFIX}${key}`)
+				}
+			}
+		},
+	}
 }
 
 /** Compute the canonical R2 key for a session's private dependency-cache archive. */
@@ -103,6 +211,15 @@ const copyBytes = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => {
 	return copy
 }
 
+const depCacheResponse = (body: WorkspaceStorageDepCacheBody): Response =>
+	new Response(ArrayBuffer.isView(body) ? copyBytes(body) : body, {
+		status: 200,
+		headers: { "content-type": "application/gzip", "cache-control": "no-store" },
+	})
+
+const storageScopeKey = (scope: WorkspaceStorageScope): string =>
+	`${encodeURIComponent(scope.tenantId)}:${encodeURIComponent(scope.lineageId)}:${encodeURIComponent(scope.refName)}`
+
 const isParentConflictError = (error: unknown): boolean =>
 	error instanceof Error && /parent|conflict|mismatch|expected/iu.test(error.message)
 
@@ -111,41 +228,65 @@ const isParentConflictError = (error: unknown): boolean =>
  *
  * Security invariants:
  * - Identity comes exclusively from `resolveScope()` (bound via platform `ctx.props.sandbox`);
- *   no container-supplied credential or header can widen access.
- * - Repo reads only serve the session's own ref and blobs currently present in that ref's tree.
- * - Repo commits are restricted to the session's own ref.
+ *   no container-supplied credential or header can widen access, and unconfigured scopes fail closed (`503`).
+ * - Repo reads and existence checks only reveal blobs on this session's own ref or uploaded by this session.
+ * - Repo commits are restricted to the session's own ref, only accept blobs authorized for this session,
+ *   and enforce exact verified non-negative integer blob sizes.
  * - Shared environment dependency-cache seeds are strictly read-only (`GET /dep-cache/seed`);
  *   any write to `/dep-cache/seed` or any path other than `/dep-cache/session` is refused (`403`).
  */
 export const makeWorkspaceStorageProxy = (options: {
-	readonly resolveScope: () => WorkspaceStorageScope
+	readonly resolveScope: () => WorkspaceStorageScope | null
 	readonly resolveRepo: (lineageId: string) => WorkspaceStorageRepoPort
 	readonly depCache: WorkspaceStorageDepCachePort
+	readonly uploadedBlobs?: WorkspaceUploadedBlobStore
+	readonly limits?: Partial<WorkspaceStorageProxyLimits>
 	readonly author?: string
 }): ((request: Request) => Promise<Response>) => {
 	const defaultAuthor = options.author ?? "workspace-agent"
+	const uploadedBlobs = options.uploadedBlobs ?? makeInMemoryUploadedBlobStore()
+	const limits: WorkspaceStorageProxyLimits = {
+		maxDepCacheUploadBytes: options.limits?.maxDepCacheUploadBytes ?? MAX_DEP_CACHE_UPLOAD_BYTES,
+		maxBlobUploadBytes: options.limits?.maxBlobUploadBytes ?? MAX_REPO_BLOB_UPLOAD_BYTES,
+		maxBlobsCheckBodyBytes: options.limits?.maxBlobsCheckBodyBytes ?? MAX_BLOBS_CHECK_BODY_BYTES,
+		maxBlobsCheckCount: options.limits?.maxBlobsCheckCount ?? MAX_BLOBS_CHECK_COUNT,
+		maxCommitBodyBytes: options.limits?.maxCommitBodyBytes ?? MAX_COMMIT_BODY_BYTES,
+	}
 
 	return async (request: Request): Promise<Response> => {
 		const scope = options.resolveScope()
+		if (
+			scope === null ||
+			scope.tenantId === "" ||
+			scope.sessionId === "" ||
+			scope.lineageId === "" ||
+			scope.refName === ""
+		) {
+			return jsonResponse({ error: "workspace storage scope is not configured" }, 503)
+		}
+		const scopeKey = storageScopeKey(scope)
 		const url = new URL(request.url)
 		const pathname = url.pathname.replace(/\/+$/u, "") || "/"
 
 		if (pathname === "/dep-cache/session") {
 			const sessionKey = sessionDepCacheKey(scope.tenantId, scope.sessionId)
 			if (request.method === "GET") {
-				const bytes = await options.depCache.get(sessionKey)
-				if (bytes === null) {
+				const body = await options.depCache.get(sessionKey)
+				if (body === null) {
 					return jsonResponse({ error: "session dependency archive not found" }, 404)
 				}
-				return new Response(copyBytes(bytes), {
-					status: 200,
-					headers: { "content-type": "application/gzip", "cache-control": "no-store" },
-				})
+				return depCacheResponse(body)
 			}
 			if (request.method === "PUT") {
-				const bytes = new Uint8Array(await request.arrayBuffer())
-				await options.depCache.putSession(sessionKey, bytes)
-				return jsonResponse({ ok: true, bytes: bytes.byteLength }, 200)
+				const body = await readRequestBodyBounded(request, limits.maxDepCacheUploadBytes)
+				if (!body.ok) {
+					return jsonResponse(
+						{ error: `session dependency archive exceeds ${body.limitBytes}-byte limit` },
+						413,
+					)
+				}
+				await options.depCache.putSession(sessionKey, body.bytes)
+				return jsonResponse({ ok: true, bytes: body.bytes.byteLength }, 200)
 			}
 			return jsonResponse({ error: "method not allowed" }, 405)
 		}
@@ -155,14 +296,11 @@ export const makeWorkspaceStorageProxy = (options: {
 				if (scope.seedKey === undefined || scope.seedKey === "") {
 					return jsonResponse({ error: "environment dependency seed not found" }, 404)
 				}
-				const bytes = await options.depCache.get(scope.seedKey)
-				if (bytes === null) {
+				const body = await options.depCache.get(scope.seedKey)
+				if (body === null) {
 					return jsonResponse({ error: "environment dependency seed not found" }, 404)
 				}
-				return new Response(copyBytes(bytes), {
-					status: 200,
-					headers: { "content-type": "application/gzip", "cache-control": "no-store" },
-				})
+				return depCacheResponse(body)
 			}
 			return jsonResponse({ error: "writing shared dependency cache seeds is forbidden" }, 403)
 		}
@@ -209,17 +347,43 @@ export const makeWorkspaceStorageProxy = (options: {
 		}
 
 		if (request.method === "POST" && pathname === "/repo/blobs/check") {
-			const text = await request.text()
+			const body = await readRequestBodyBounded(request, limits.maxBlobsCheckBodyBytes)
+			if (!body.ok) {
+				return jsonResponse(
+					{ error: `blobs/check payload exceeds ${body.limitBytes}-byte limit` },
+					413,
+				)
+			}
 			let parsed: { readonly sha256s: ReadonlyArray<string> }
 			try {
-				parsed = decodeCheckBlobs(text)
+				parsed = decodeCheckBlobs(utf8Decoder.decode(body.bytes))
 			} catch {
 				return jsonResponse({ error: "invalid blobs/check payload" }, 400)
+			}
+			if (parsed.sha256s.length > limits.maxBlobsCheckCount) {
+				return jsonResponse(
+					{ error: `blobs/check exceeds ${limits.maxBlobsCheckCount} digest limit` },
+					400,
+				)
 			}
 			if (parsed.sha256s.some((sha) => !SHA256_RE.test(sha))) {
 				return jsonResponse({ error: "invalid sha256 digest" }, 400)
 			}
-			const missing = await repo.hasBlobs(parsed.sha256s)
+			const refEntries = await repo.entriesOfRef(scope.refName)
+			const authorized = new Set<string>(refEntries.map((entry) => entry.sha256))
+			for (const sha of parsed.sha256s) {
+				if (uploadedBlobs.get(scopeKey, sha) !== undefined) {
+					authorized.add(sha)
+				}
+			}
+			const authorizedCandidates = [...new Set(parsed.sha256s.filter((sha) => authorized.has(sha)))]
+			const missingAuthorized =
+				authorizedCandidates.length === 0
+					? new Set<string>()
+					: new Set(await repo.hasBlobs(authorizedCandidates))
+			const missing = parsed.sha256s.filter(
+				(sha) => !authorized.has(sha) || missingAuthorized.has(sha),
+			)
 			return jsonResponse({ missing })
 		}
 
@@ -246,12 +410,17 @@ export const makeWorkspaceStorageProxy = (options: {
 				})
 			}
 			if (request.method === "PUT") {
-				const bytes = new Uint8Array(await request.arrayBuffer())
+				const body = await readRequestBodyBounded(request, limits.maxBlobUploadBytes)
+				if (!body.ok) {
+					return jsonResponse({ error: `blob upload exceeds ${body.limitBytes}-byte limit` }, 413)
+				}
 				try {
-					const stored = await repo.putBlob(bytes, sha256)
+					const alreadyUploaded = uploadedBlobs.get(scopeKey, sha256) !== undefined
+					const stored = await repo.putBlob(body.bytes, sha256)
+					uploadedBlobs.put(scopeKey, stored.sha256, body.bytes.byteLength)
 					return jsonResponse(
-						{ sha256: stored.sha256, size: stored.size },
-						stored.deduplicated ? 409 : 201,
+						{ sha256: stored.sha256, size: body.bytes.byteLength },
+						alreadyUploaded ? 409 : 201,
 					)
 				} catch (error) {
 					return jsonResponse(
@@ -263,22 +432,46 @@ export const makeWorkspaceStorageProxy = (options: {
 		}
 
 		if (request.method === "POST" && pathname === "/repo/commits") {
-			const text = await request.text()
+			const body = await readRequestBodyBounded(request, limits.maxCommitBodyBytes)
+			if (!body.ok) {
+				return jsonResponse({ error: `commit payload exceeds ${body.limitBytes}-byte limit` }, 413)
+			}
 			let parsed: ReturnType<typeof decodeCreateCommit>
 			try {
-				parsed = decodeCreateCommit(text)
+				parsed = decodeCreateCommit(utf8Decoder.decode(body.bytes))
 			} catch {
 				return jsonResponse({ error: "invalid commit payload" }, 400)
 			}
 			if (parsed.ref !== undefined && parsed.ref !== "" && parsed.ref !== scope.refName) {
 				return jsonResponse({ error: "commits are limited to the session ref" }, 403)
 			}
-			const entries: ReadonlyArray<TreeEntry> = parsed.entries.map((entry) => ({
-				path: entry.path,
-				sha256: entry.sha256,
-				size: entry.size,
-				mode: entry.mode ?? 0o644,
-			}))
+			const refEntries = await repo.entriesOfRef(scope.refName)
+			const refSizes = new Map<string, number>()
+			for (const entry of refEntries) {
+				refSizes.set(entry.sha256, entry.size)
+			}
+			const entries: Array<TreeEntry> = []
+			for (const entry of parsed.entries) {
+				if (!SHA256_RE.test(entry.sha256)) {
+					return jsonResponse({ error: "invalid sha256 digest" }, 400)
+				}
+				if (!Number.isSafeInteger(entry.size) || entry.size < 0) {
+					return jsonResponse({ error: "invalid tree entry size" }, 400)
+				}
+				const expectedSize = uploadedBlobs.get(scopeKey, entry.sha256) ?? refSizes.get(entry.sha256)
+				if (expectedSize === undefined) {
+					return jsonResponse({ error: "tree entry references blob outside session scope" }, 403)
+				}
+				if (entry.size !== expectedSize) {
+					return jsonResponse({ error: "tree entry size does not match stored blob size" }, 400)
+				}
+				entries.push({
+					path: entry.path,
+					sha256: entry.sha256,
+					size: entry.size,
+					mode: entry.mode ?? 0o644,
+				})
+			}
 			try {
 				const treeId = await repo.createTree(entries)
 				const committed = await repo.commitRef({
@@ -290,6 +483,10 @@ export const makeWorkspaceStorageProxy = (options: {
 						? { expectedParentId: parsed.parent_commit_id }
 						: {}),
 				})
+				uploadedBlobs.deleteMany(
+					scopeKey,
+					entries.map((entry) => entry.sha256),
+				)
 				return jsonResponse(
 					{
 						commit_id: committed.commit.commitId,
