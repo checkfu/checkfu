@@ -15,6 +15,7 @@ import {
 	WEBHOOK_MAX_ATTEMPTS,
 	WEBHOOK_MAX_PENDING_DELIVERIES,
 	WEBHOOK_MAX_STORED_DELIVERIES,
+	WEBHOOK_MAX_STORED_FAILED_DELIVERIES,
 	WEBHOOK_RETENTION_MS,
 	WEBHOOK_RETRY_DELAYS_MS,
 	makeWebhookDeliveryEngine,
@@ -1658,5 +1659,120 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 			expect(sent).toHaveLength(1)
 			expect(engine.getDelivery(WebhookDeliveryId.make("wdel_guard_3"))?.status).toBe("skipped")
 		}).pipe(Effect.provide(CryptoLive)),
+	)
+
+	it.effect(
+		"isolates failed deliveries from succeeded/skipped FIFO eviction, migrates legacy wd/x/ rows, bounds dead letters, and cleans up on TTL and purge",
+		() =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(T0)
+				const { engine, storage } = engineOver(WebhookId.make("whe_dead_letter"))
+				const mac = yield* Mac.Mac
+				const masterKey = yield* makeWebhookMasterKey("dead-letter-master")
+				const endpoint = activeEndpoint()
+				const maxOk = WEBHOOK_MAX_STORED_DELIVERIES
+				const maxFail = WEBHOOK_MAX_STORED_FAILED_DELIVERIES
+				const id = WebhookDeliveryId.make
+				const ok: WebhookHttpResult = { kind: "response", status: 200 }
+				const permFail: WebhookHttpResult = { kind: "egress_unconfigured", message: "blocked" }
+				let now = T0
+				const counts = () => [storage.peek("wd/n/failed"), storage.peek("wd/n/terminal")]
+				const st = (...ks: ReadonlyArray<string>) =>
+					ks.map((k) => engine.getDelivery(id(k), now)?.status)
+				const drain = (r: WebhookHttpResult, allow = true) =>
+					engine.drainDue({
+						readEndpoint: Effect.succeed(endpoint),
+						recordOutcome: () => Effect.succeed(endpoint),
+						mac,
+						masterKey: Effect.succeed(masterKey),
+						sender: { send: () => Effect.succeed(r) },
+						canDispatch: () => Effect.succeed(allow),
+						batchSize: 100,
+					})
+				const put = (k: string, at: number) =>
+					engine.enqueue(
+						{
+							delivery_id: id(k),
+							event_id: WebhookEventId.make(`evt_${k}`),
+							event_type: "agent.created",
+							dedupe_key: k,
+							payload_json: "{}",
+						},
+						at,
+					)
+				const listAll = (at: number) => {
+					const ids: Array<string> = []
+					for (let page: string | null | undefined; page !== null;) {
+						const res = engine.listDeliveries({ ...(page ? { page } : {}), limit: 100 }, at)
+						ids.push(...res.data.map((r) => r.id))
+						page = res.next_page
+					}
+					return ids
+				}
+				const flood = (p: string, n: number, r: WebhookHttpResult, allow = true) =>
+					Effect.gen(function* () {
+						for (let i = 0; i < n; i++) {
+							put(`${p}${String(i).padStart(4, "0")}`, now + 1 + i)
+						}
+						yield* TestClock.setTime((now += n + 10))
+						for (let processed = 1; processed > 0;) {
+							processed = (yield* drain(r, allow)).processed
+						}
+					})
+
+				// Pre-upgrade DO storage had failed rows in wd/x/ without wd/n/failed.
+				const [legacyId, failedId, pendingId] = ["wdel_dl_legacy", "wdel_dl_exhausted", "wdel_pend"]
+				put(legacyId, T0)
+				yield* drain(permFail)
+				const padT0 = String(T0).padStart(16, "0")
+				yield* storage.delete([`wd/f/${padT0}/${legacyId}`, "wd/n/failed"])
+				yield* storage.put({ [`wd/x/${padT0}/${legacyId}`]: legacyId, "wd/n/terminal": 1 })
+				expect(engine.nextAlarmAt()).toBe(T0 + WEBHOOK_RETENTION_MS)
+				engine.prune(T0 + 1)
+				expect(counts()).toEqual([1, 0])
+				expect((yield* storage.list({ prefix: "wd/f/" })).size).toBe(1)
+
+				yield* TestClock.setTime((now = T0 + 10))
+				put(failedId, now)
+				for (const delay of [...WEBHOOK_RETRY_DELAYS_MS, undefined]) {
+					yield* drain({ kind: "response", status: 500 })
+					if (delay !== undefined) {
+						yield* TestClock.setTime((now += delay))
+					}
+				}
+				expect(st(failedId)).toEqual(["failed"])
+
+				yield* flood("wdel_ok_", maxOk + 10, ok)
+				yield* flood("wdel_skip_", 10, ok, false)
+				put(pendingId, now + 100_000)
+				expect(st(legacyId, failedId, pendingId)).toEqual(["failed", "failed", "pending"])
+				expect(st("wdel_ok_0000")).toEqual([undefined])
+				const listed = listAll(now)
+				expect(new Set(listed).size).toBe(maxOk + 3)
+				expect(listed).toEqual(expect.arrayContaining([legacyId, failedId, pendingId]))
+
+				const replayId = "wdel_dl_replay"
+				expect(engine.redeliver(id(failedId), id(replayId), ++now)?.record.id).toBe(replayId)
+				yield* TestClock.setTime(now)
+				yield* drain(ok)
+				expect(st(failedId, replayId)).toEqual(["failed", "succeeded"])
+				expect(new Set(listAll(now)).size).toBe(maxOk + 3)
+				expect(counts()).toEqual([2, maxOk])
+
+				yield* flood("wdel_fail_", maxFail + 5, permFail)
+				expect(st(legacyId, failedId, "wdel_fail_0004")).toEqual([undefined, undefined, undefined])
+				expect(st("wdel_fail_0005", pendingId)).toEqual(["failed", "pending"])
+				expect(counts()).toEqual([maxFail, maxOk])
+				expect((yield* storage.list({ prefix: "wd/f/" })).size).toBe(maxFail)
+
+				engine.prune(now + WEBHOOK_RETENTION_MS + 1)
+				expect(counts()).toEqual([0, 0])
+				expect(engine.getDelivery(id(pendingId))?.status).toBe("pending")
+
+				yield* flood("wdel_purge_", 1, permFail)
+				engine.purge()
+				expect(yield* storage.list({ prefix: "wd/" })).toEqual(new Map())
+			}).pipe(Effect.provide(CryptoLive)),
+		30_000,
 	)
 })

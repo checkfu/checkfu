@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
+import { WEBHOOK_MAX_STORED_DELIVERIES } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { WEBHOOK_FANOUT_PAGE_SIZE } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_EGRESS_TARGET_HEADER } from "../../src/Webhooks/WebhookEgressConfig.ts"
+import { STANDARD_WEBHOOK_HEADERS } from "../../src/Webhooks/WebhookSigning.ts"
 import type { FanoutStatus } from "./WebhookFanoutFixture.ts"
 import {
 	TEST_CUSTOM_PROVIDER_ID,
@@ -16,6 +18,11 @@ import {
 const decodeEnvelope = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String, data: Schema.Unknown })),
 )
+
+const pauseMs = (ms: number) =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, ms)
+	})
 
 it("retries one failed enqueue after the durable fan-out scan completes", async () => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -347,3 +354,254 @@ it("reopens a persisted webhook retry in the same native stage", async () => {
 		})
 	}
 }, 360_000)
+
+it("isolates failed dead-letter deliveries from succeeded FIFO eviction and supports redeliver in Durable Objects", async () => {
+	interface Delivery {
+		readonly id: string
+		readonly webhook_id: string
+		readonly event_id: string
+		readonly event_type: string
+		readonly status: string
+		readonly attempt_count: number
+		readonly next_attempt_at: string | null
+		readonly last_http_status: number | null
+		readonly last_outcome: string | null
+	}
+	interface DeliveryPage {
+		readonly data: ReadonlyArray<Delivery>
+		readonly next_page: string | null
+	}
+	const target = "https://receiver.example.test/dead-letter"
+	let egressMode: "invalid_destination" | "ok" = "invalid_destination"
+	const received: Array<{ readonly webhookIdHeader: string | null; readonly body: string }> = []
+	const receiver = createServer((request, response) => {
+		if (
+			request.method !== "POST" ||
+			request.url !== "/egress" ||
+			request.headers[WEBHOOK_EGRESS_TARGET_HEADER] !== target
+		) {
+			response.writeHead(400).end()
+			return
+		}
+		const header = request.headers[STANDARD_WEBHOOK_HEADERS.id]
+		const webhookIdHeader = typeof header === "string" ? header : null
+		let body = ""
+		request.setEncoding("utf8")
+		request.on("data", (chunk: string) => {
+			body += chunk
+		})
+		request.on("end", () => {
+			received.push({ webhookIdHeader, body })
+			response.writeHead(200, { "content-type": "application/json" })
+			response.end(
+				JSON.stringify(
+					egressMode === "invalid_destination"
+						? { kind: "invalid_destination", message: "Destination rejected by egress policy." }
+						: { kind: "response", status: 204 },
+				),
+			)
+		})
+	})
+	try {
+		await new Promise<void>((resolveListen, rejectListen) => {
+			receiver.once("error", rejectListen)
+			receiver.listen(0, "127.0.0.1", resolveListen)
+		})
+		const address = receiver.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The local webhook receiver has no port.")
+		}
+		const unusedProvider = "http://127.0.0.1:1"
+		const worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
+			webhookEgressUrl: `http://127.0.0.1:${address.port}/egress`,
+		})
+		try {
+			const { apiFetch, apiJson } = apiAt(() => worker.baseUrl)
+			const webhook = await apiJson<{ readonly id: string; readonly status: string }>(
+				"/v1/webhooks",
+				{
+					method: "POST",
+					body: { url: target, event_types: ["agent.created"] },
+				},
+			)
+			expect(webhook.status).toBe(201)
+			const webhookId = webhook.body.id
+			const sendTest = async () => {
+				const created = await apiJson<Delivery>(`/v1/webhooks/${webhookId}/test`, {
+					method: "POST",
+				})
+				expect(created.status).toBe(201)
+				return created.body
+			}
+			const getDelivery = (deliveryId: string) =>
+				apiJson<Delivery>(`/v1/webhooks/${webhookId}/deliveries/${deliveryId}`)
+			const listAllDeliveries = async () => {
+				const all: Array<Delivery> = []
+				let page: string | null = null
+				do {
+					const query = new URLSearchParams({ limit: "100" })
+					if (page !== null) {
+						query.set("page", page)
+					}
+					const res = await apiJson<DeliveryPage>(
+						`/v1/webhooks/${webhookId}/deliveries?${query.toString()}`,
+					)
+					expect(res.status).toBe(200)
+					all.push(...res.body.data)
+					page = res.body.next_page
+				} while (page !== null)
+				return all
+			}
+
+			const failedFirst = await sendTest()
+			await pauseMs(2)
+			const failedSecond = await sendTest()
+			await expect
+				.poll(
+					async () => {
+						const [first, second] = await Promise.all([
+							getDelivery(failedFirst.id),
+							getDelivery(failedSecond.id),
+						])
+						return [first.body, second.body]
+					},
+					{ timeout: 20_000 },
+				)
+				.toMatchObject([
+					{
+						id: failedFirst.id,
+						status: "failed",
+						attempt_count: 1,
+						last_outcome: "invalid_destination",
+						next_attempt_at: null,
+					},
+					{
+						id: failedSecond.id,
+						status: "failed",
+						attempt_count: 1,
+						last_outcome: "invalid_destination",
+						next_attempt_at: null,
+					},
+				])
+			const endpointAfterFailures = await apiJson<{ readonly status: string }>(
+				`/v1/webhooks/${webhookId}`,
+			)
+			expect(endpointAfterFailures.status).toBe(200)
+			expect(endpointAfterFailures.body.status).toBe("active")
+
+			egressMode = "ok"
+			const floodCount = WEBHOOK_MAX_STORED_DELIVERIES + 12
+			const firstOk = await sendTest()
+			await pauseMs(2)
+			const remainingBulk = floodCount - 2
+			const chunkSize = 16
+			for (let offset = 0; offset < remainingBulk; offset += chunkSize) {
+				const size = Math.min(chunkSize, remainingBulk - offset)
+				await Promise.all(Array.from({ length: size }, () => sendTest()))
+			}
+			await pauseMs(2)
+			const lastOk = await sendTest()
+
+			await expect
+				.poll(
+					async () => {
+						const [evictedRes, latestRes] = await Promise.all([
+							apiFetch(`/v1/webhooks/${webhookId}/deliveries/${firstOk.id}`),
+							getDelivery(lastOk.id),
+						])
+						await evictedRes.text()
+						return {
+							receivedCount: received.length,
+							evictedStatus: evictedRes.status,
+							latestStatus: latestRes.body.status,
+						}
+					},
+					{ timeout: 120_000 },
+				)
+				.toEqual({
+					receivedCount: 2 + floodCount,
+					evictedStatus: 404,
+					latestStatus: "succeeded",
+				})
+
+			const [storedFirst, storedSecond] = await Promise.all([
+				getDelivery(failedFirst.id),
+				getDelivery(failedSecond.id),
+			])
+			expect(storedFirst.status).toBe(200)
+			expect(storedFirst.body).toMatchObject({
+				id: failedFirst.id,
+				event_id: failedFirst.event_id,
+				status: "failed",
+				last_outcome: "invalid_destination",
+			})
+			expect(storedSecond.status).toBe(200)
+			expect(storedSecond.body).toMatchObject({
+				id: failedSecond.id,
+				event_id: failedSecond.event_id,
+				status: "failed",
+			})
+
+			const allAfterFlood = await listAllDeliveries()
+			expect(allAfterFlood).toHaveLength(WEBHOOK_MAX_STORED_DELIVERIES + 2)
+			expect(new Set(allAfterFlood.map(({ id }) => id)).size).toBe(allAfterFlood.length)
+			expect(allAfterFlood.every(({ status }) => status !== "pending")).toBe(true)
+			expect(allAfterFlood.filter(({ status }) => status === "failed").map(({ id }) => id)).toEqual(
+				[failedSecond.id, failedFirst.id],
+			)
+			expect(allAfterFlood.filter(({ status }) => status === "succeeded")).toHaveLength(
+				WEBHOOK_MAX_STORED_DELIVERIES,
+			)
+			expect(allAfterFlood.some(({ id }) => id === firstOk.id)).toBe(false)
+			expect(allAfterFlood.some(({ id }) => id === lastOk.id)).toBe(true)
+
+			const redeliverRes = await apiJson<Delivery>(
+				`/v1/webhooks/${webhookId}/deliveries/${failedFirst.id}/redeliver`,
+				{ method: "POST" },
+			)
+			expect(redeliverRes.status).toBe(201)
+			const replayedId = redeliverRes.body.id
+			expect(replayedId).not.toBe(failedFirst.id)
+			expect(redeliverRes.body.event_id).toBe(failedFirst.event_id)
+
+			await expect
+				.poll(async () => (await getDelivery(replayedId)).body, { timeout: 20_000 })
+				.toMatchObject({
+					id: replayedId,
+					event_id: failedFirst.event_id,
+					status: "succeeded",
+					last_http_status: 204,
+					last_outcome: "http_2xx",
+					next_attempt_at: null,
+				})
+			const matchingReceived = received.filter(
+				({ webhookIdHeader }) => webhookIdHeader === failedFirst.event_id,
+			)
+			expect(matchingReceived).toHaveLength(2)
+			expect(matchingReceived[1]?.body).toBe(matchingReceived[0]?.body)
+
+			const allAfterReplay = await listAllDeliveries()
+			expect(allAfterReplay).toHaveLength(WEBHOOK_MAX_STORED_DELIVERIES + 2)
+			expect(new Set(allAfterReplay.map(({ id }) => id)).size).toBe(allAfterReplay.length)
+			expect(allAfterReplay.some(({ id }) => id === failedFirst.id)).toBe(true)
+			expect(allAfterReplay.some(({ id }) => id === replayedId)).toBe(true)
+
+			const deleted = await apiJson<{ readonly id: string; readonly type: string }>(
+				`/v1/webhooks/${webhookId}`,
+				{ method: "DELETE" },
+			)
+			expect(deleted.status).toBe(200)
+			expect(deleted.body).toEqual({ id: webhookId, type: "webhook_deleted" })
+			const afterDelete = await apiFetch(`/v1/webhooks/${webhookId}/deliveries`)
+			await afterDelete.text()
+			expect(afterDelete.status).toBe(404)
+		} finally {
+			await worker.stop()
+		}
+	} finally {
+		receiver.closeAllConnections()
+		await new Promise<void>((resolveClose) => {
+			receiver.close(() => resolveClose())
+		})
+	}
+}, 240_000)
