@@ -6,13 +6,12 @@ import {
 	parseListingCursor,
 } from "@checkfu/domain/Listing"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { UsageSeriesGranularity } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { AuditStore } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
-import type { UsageLedgerRow, UsageSeriesBucket, UsageSeriesResult } from "../Usage/UsageStore.ts"
+import type { UsageLedgerRow } from "../Usage/UsageStore.ts"
 import { TenantClient } from "./TenantClient.ts"
 import type {
 	TenantAuditChainRow,
@@ -52,61 +51,6 @@ const toUsageLedgerRow = (row: TenantUsageLedgerRow): UsageLedgerRow => ({
 	cost_micro_usd: row.cost_micro_usd,
 	occurred_at_ms: row.occurred_at_ms,
 })
-
-const buildUsageSeries = (
-	rows: ReadonlyArray<UsageLedgerRow>,
-	granularity: UsageSeriesGranularity,
-): UsageSeriesResult => {
-	const bucketSize = granularity === "hour" ? 3_600_000 : 86_400_000
-	let requests = 0
-	let input_tokens = 0
-	let output_tokens = 0
-	let total_tokens = 0
-	let cost_micro_usd = 0
-	const map = new Map<
-		number,
-		{
-			bucket_start_ms: number
-			requests: number
-			input_tokens: number
-			output_tokens: number
-			total_tokens: number
-			cost_micro_usd: number
-		}
-	>()
-	for (const row of rows) {
-		requests += 1
-		input_tokens += row.input_tokens
-		output_tokens += row.output_tokens
-		total_tokens += row.total_tokens
-		cost_micro_usd += row.cost_micro_usd
-		const start = Math.floor(row.occurred_at_ms / bucketSize) * bucketSize
-		const existing = map.get(start)
-		if (existing === undefined) {
-			map.set(start, {
-				bucket_start_ms: start,
-				requests: 1,
-				input_tokens: row.input_tokens,
-				output_tokens: row.output_tokens,
-				total_tokens: row.total_tokens,
-				cost_micro_usd: row.cost_micro_usd,
-			})
-		} else {
-			existing.requests += 1
-			existing.input_tokens += row.input_tokens
-			existing.output_tokens += row.output_tokens
-			existing.total_tokens += row.total_tokens
-			existing.cost_micro_usd += row.cost_micro_usd
-		}
-	}
-	const buckets: ReadonlyArray<UsageSeriesBucket> = [...map.values()].toSorted(
-		(a, b) => a.bucket_start_ms - b.bucket_start_ms,
-	)
-	return {
-		totals: { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd },
-		buckets,
-	}
-}
 
 /**
  * Direct SQLite Durable Object `ListingStore` backed by `TenantClient` (zero D1 on the request path).
@@ -225,11 +169,16 @@ export const TenantAuditStore = Layer.effect(
 							next_page: result.next_page,
 						})),
 					),
-			listChronological: (workspaceId, action) =>
+			listChronologicalPage: (workspaceId, options) =>
 				tenants
 					.forTenant(workspaceId)
-					.listAuditChainRowsChronological(workspaceId, action)
-					.pipe(Effect.map((rows) => rows.map(toStoredAuditRow))),
+					.listAuditChainRowsChronological(workspaceId, options)
+					.pipe(
+						Effect.map((page) => ({
+							records: page.records.map(toStoredAuditRow),
+							next_after_sequence: page.next_after_sequence,
+						})),
+					),
 			deleteByWorkspace: (workspaceId) =>
 				tenants.forTenant(workspaceId).deleteAuditChainRowsByWorkspace(workspaceId),
 		})
@@ -257,10 +206,7 @@ export const TenantUsageStore = Layer.effect(
 						})),
 					),
 			series: (filter, granularity) =>
-				tenants
-					.forTenant(filter.workspace_id)
-					.listUsageLedgerRowsChronological(filter)
-					.pipe(Effect.map((rows) => buildUsageSeries(rows.map(toUsageLedgerRow), granularity))),
+				tenants.forTenant(filter.workspace_id).aggregateUsageLedgerSeries(filter, granularity),
 			deleteBySession: (workspaceId, sessionId) =>
 				tenants.forTenant(workspaceId).deleteUsageLedgerRowsBySession(workspaceId, sessionId),
 			deleteByWorkspace: (workspaceId) =>

@@ -1,10 +1,39 @@
+import { AuditExportResponse, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Digest from "effect/crypto/Digest"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import {
+	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+	AuditStore,
+	computeAuditContentHash,
+	computeAuditHeadHash,
+	makeWorkspaceAuditVerifier,
+} from "../src/Audit/AuditStore.ts"
+import type { AuditChronologicalPage } from "../src/Audit/AuditStore.ts"
+import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { TenantAuditStore, TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
+import {
+	AUDIT_RECORD_RETENTION_MS,
+	BUDGET_SPEND_DEDUP_RETENTION_MS,
+	IDEMPOTENCY_KEY_RETENTION_MS,
+	LISTING_TOMBSTONE_RETENTION_MS,
+	TENANT_RETENTION_CONTINUATION_DELAY_MS,
+	TENANT_RETENTION_INTERVAL_MS,
+	TENANT_RETENTION_PRUNE_BATCH,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+	WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS,
+	armTenantRetentionAlarm,
 	makeTenantStore,
 	parseTenantApiKey,
+	runTenantAlarmJobs,
 	sha256Hex,
 } from "../src/Tenant/TenantStore.ts"
+import { UsageStore } from "../src/Usage/UsageStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {
@@ -350,6 +379,584 @@ describe("TenantDO SQLite store", () => {
 			expect(record("wh_2", "out_fresh", "failed", freshAt)?.consecutive_failures).toBe(1)
 			expect(dedupIds()).toEqual(["out_in_window", "out_boundary", "out_fresh"])
 			expect(record("wh_2", "out_fresh", "failed", freshAt + 1000)?.consecutive_failures).toBe(1)
+		} finally {
+			close()
+		}
+	})
+
+	it("prunes audit_records older than 30d with checkpointed hash-chain continuity and still detects tampering", async () => {
+		const dayMs = 24 * 60 * 60 * 1000
+		const t0 = Date.UTC(2026, 10, 1, 0, 0, 0)
+		const wsId = WorkspaceId.make("ws_retention_audit")
+		const tenantMem = makeTenantClientMemory(() => t0)
+
+		const appendHashedRecord = (
+			workspaceId: WorkspaceId,
+			id: string,
+			action: string,
+			occurredAtMs: number,
+		) =>
+			Effect.gen(function* () {
+				const digest = yield* Digest.Digest
+				const store = tenantMem.storeFor(workspaceId)
+				const head = store.getAuditChainHead(workspaceId)
+				const sequence = head.sequence + 1
+				const detailJson = JSON.stringify({ seq: sequence })
+				const contentHash = yield* computeAuditContentHash(digest, {
+					workspace_id: workspaceId,
+					sequence,
+					action,
+					actor_id: "key_test",
+					resource_id: `res_${sequence}`,
+					detail_json: detailJson,
+					occurred_at_ms: occurredAtMs,
+				})
+				const headHash = yield* computeAuditHeadHash(digest, head.head_hash, contentHash)
+				const result = store.appendAuditChainRecord({
+					id,
+					workspace_id: workspaceId,
+					expected_sequence: head.sequence,
+					action,
+					actor_id: "key_test",
+					resource_id: `res_${sequence}`,
+					detail_json: detailJson,
+					previous_head_hash: head.head_hash,
+					content_hash: contentHash,
+					head_hash: headHash,
+					redaction_target_record_id: "",
+					redaction_original_hash: "",
+					redaction_replacement_hash: "",
+					occurred_at_ms: occurredAtMs,
+				})
+				expect(result.ok).toBe(true)
+			})
+
+		try {
+			expect(AUDIT_RECORD_RETENTION_MS).toBe(30 * dayMs)
+			const auditLayer = TenantAuditStore.pipe(Layer.provide(tenantMem.layer))
+			const env = Layer.mergeAll(tenantMem.layer, auditLayer, Digest.layerWebCrypto)
+
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					// Seed 3 records at t0 (expired at t0 + 31d + 1) and 3 records at t0 + 31d (retained).
+					for (let i = 1; i <= 3; i += 1) {
+						yield* appendHashedRecord(wsId, `aud_old_${i}`, "agent.created", t0 + i * 1000)
+					}
+					for (let i = 4; i <= 6; i += 1) {
+						yield* appendHashedRecord(
+							wsId,
+							`aud_new_${i}`,
+							"agent.updated",
+							t0 + 31 * dayMs + i * 1000,
+						)
+					}
+
+					const verify = yield* makeWorkspaceAuditVerifier
+					const beforePrune = yield* verify(wsId)
+					expect(beforePrune).toMatchObject({
+						valid: true,
+						checked_records: 6,
+						head_sequence: 6,
+						first_invalid_sequence: null,
+					})
+
+					const store = tenantMem.storeFor(wsId)
+					const pruned = store.pruneExpiredRetentionData(t0 + 31 * dayMs + 10_000)
+					expect(pruned.audit_records_pruned).toBe(3)
+					expect(pruned.has_more).toBe(false)
+					expect(pruned.has_retained_data).toBe(true)
+
+					const headAfter = store.getAuditChainHead(wsId)
+					expect(headAfter.sequence).toBe(6)
+					expect(headAfter.pruned_through_sequence).toBe(3)
+					expect(headAfter.pruned_head_hash.length).toBeGreaterThan(0)
+
+					const remaining = store.listAuditChainRowsChronological(wsId)
+					expect(remaining.records.map((r) => r.sequence)).toEqual([4, 5, 6])
+					expect(remaining.records[0]?.previous_head_hash).toBe(headAfter.pruned_head_hash)
+
+					// Hash-chain verification seamlessly succeeds across the pruned checkpoint anchor.
+					const afterPrune = yield* verify(wsId)
+					expect(afterPrune).toMatchObject({
+						valid: true,
+						checked_records: 3,
+						head_sequence: 6,
+						head_hash: headAfter.head_hash,
+						first_invalid_sequence: null,
+						reason: null,
+					})
+
+					// Tampering with a retained row MUST still fail verification.
+					const db = tenantMem.dbFor(wsId)
+					db.prepare("UPDATE audit_records SET action = 'tampered.action' WHERE sequence = 5").run()
+					const tampered = yield* verify(wsId)
+					expect(tampered).toMatchObject({
+						valid: false,
+						first_invalid_sequence: 5,
+					})
+
+					// Restoring row 5 and pruning ALL remaining rows (at t0 + 62d) still verifies cleanly.
+					db.prepare("UPDATE audit_records SET action = 'agent.updated' WHERE sequence = 5").run()
+					const prunedAll = store.pruneExpiredRetentionData(t0 + 62 * dayMs)
+					expect(prunedAll.audit_records_pruned).toBe(3)
+					expect(store.listAuditChainRowsChronological(wsId).records).toEqual([])
+					const headEmpty = store.getAuditChainHead(wsId)
+					expect(headEmpty.pruned_through_sequence).toBe(6)
+					expect(headEmpty.pruned_head_hash).toBe(headEmpty.head_hash)
+					const verifyEmpty = yield* verify(wsId)
+					expect(verifyEmpty).toMatchObject({
+						valid: true,
+						checked_records: 0,
+						head_sequence: 6,
+						first_invalid_sequence: null,
+					})
+				}).pipe(Effect.provide(env)),
+			)
+		} finally {
+			tenantMem.close()
+		}
+	})
+
+	it("paginates chronological audit verify/export and aggregates >500 usage rows in SQLite", async () => {
+		const hourMs = 3_600_000
+		const dayMs = 24 * hourMs
+		const t0 = Date.UTC(2026, 11, 1, 0, 0, 0)
+		const wsId = WorkspaceId.make("ws_bounded_reads")
+		const tenantMem = makeTenantClientMemory(() => t0)
+
+		const auditPageCalls: Array<{
+			readonly after_sequence: number | undefined
+			readonly limit: number | undefined
+			readonly returned: number
+		}> = []
+		let seriesCalls = 0
+
+		const baseService = tenantMem.service
+		const spiedTenantClient: TenantClientService = {
+			...baseService,
+			forTenant: (tenantId) => {
+				const inner = baseService.forTenant(tenantId)
+				return {
+					...inner,
+					listAuditChainRowsChronological: (workspaceId, options) =>
+						inner.listAuditChainRowsChronological(workspaceId, options).pipe(
+							Effect.tap((page) =>
+								Effect.sync(() => {
+									auditPageCalls.push({
+										after_sequence: options?.after_sequence,
+										limit: options?.limit,
+										returned: page.records.length,
+									})
+								}),
+							),
+						),
+					aggregateUsageLedgerSeries: (filter, granularity) =>
+						inner.aggregateUsageLedgerSeries(filter, granularity).pipe(
+							Effect.tap(() =>
+								Effect.sync(() => {
+									seriesCalls += 1
+								}),
+							),
+						),
+				}
+			},
+		}
+
+		const tenantLayer = Layer.succeed(TenantClient, spiedTenantClient)
+		const auditLayer = TenantAuditStore.pipe(Layer.provide(tenantLayer))
+		const usageLayer = TenantUsageStore.pipe(Layer.provide(tenantLayer))
+		const env = Layer.mergeAll(tenantLayer, auditLayer, usageLayer, Digest.layerWebCrypto)
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const digest = yield* Digest.Digest
+					const store = tenantMem.storeFor(wsId)
+					const totalAudit = 620
+					let prevHead = ""
+					for (let seq = 1; seq <= totalAudit; seq += 1) {
+						const occurredAtMs = t0 + seq * 1000
+						const action = seq % 2 === 0 ? "agent.updated" : "agent.created"
+						const detailJson = JSON.stringify({ idx: seq })
+						const contentHash = yield* computeAuditContentHash(digest, {
+							workspace_id: wsId,
+							sequence: seq,
+							action,
+							actor_id: "key_1",
+							resource_id: `agnt_${seq}`,
+							detail_json: detailJson,
+							occurred_at_ms: occurredAtMs,
+						})
+						const headHash = yield* computeAuditHeadHash(digest, prevHead, contentHash)
+						const appended = store.appendAuditChainRecord({
+							id: `aud_${seq}`,
+							workspace_id: wsId,
+							expected_sequence: seq - 1,
+							action,
+							actor_id: "key_1",
+							resource_id: `agnt_${seq}`,
+							detail_json: detailJson,
+							previous_head_hash: prevHead,
+							content_hash: contentHash,
+							head_hash: headHash,
+							redaction_target_record_id: "",
+							redaction_original_hash: "",
+							redaction_replacement_hash: "",
+							occurred_at_ms: occurredAtMs,
+						})
+						expect(appended.ok).toBe(true)
+						prevHead = headHash
+					}
+
+					// 1. Audit verify walks bounded pages (never full-table unbounded fetch).
+					const verify = yield* makeWorkspaceAuditVerifier
+					const verified = yield* verify(wsId)
+					expect(verified).toMatchObject({
+						valid: true,
+						checked_records: totalAudit,
+						head_sequence: totalAudit,
+						first_invalid_sequence: null,
+					})
+					expect(auditPageCalls.length).toBeGreaterThanOrEqual(
+						Math.ceil(totalAudit / AUDIT_CHRONOLOGICAL_PAGE_SIZE),
+					)
+					expect(auditPageCalls.every((c) => c.returned <= AUDIT_CHRONOLOGICAL_PAGE_SIZE)).toBe(
+						true,
+					)
+
+					// 2. Chronological export paging via AuditStore walks all 620 rows in bounded pages.
+					auditPageCalls.length = 0
+					const auditStore = yield* AuditStore
+					const exportedSeqs: Array<number> = []
+					let afterSequence: number | undefined = undefined
+					while (true) {
+						const page: AuditChronologicalPage = yield* auditStore.listChronologicalPage(wsId, {
+							...(afterSequence === undefined ? {} : { after_sequence: afterSequence }),
+							limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+						})
+						for (const row of page.records) {
+							exportedSeqs.push(row.sequence)
+						}
+						if (page.next_after_sequence === null) {
+							break
+						}
+						afterSequence = page.next_after_sequence
+					}
+					expect(exportedSeqs).toHaveLength(totalAudit)
+					expect(exportedSeqs[0]).toBe(1)
+					expect(exportedSeqs.at(-1)).toBe(totalAudit)
+					expect(auditPageCalls.length).toBeGreaterThanOrEqual(3)
+					expect(Schema.is(AuditExportResponse)).toBeTypeOf("function")
+
+					// 3. Insert 650 usage rows across 3 days and verify SQLite GROUP BY series matches JS sums exactly.
+					const totalUsage = 650
+					const expectedDayBuckets = new Map<
+						number,
+						{
+							requests: number
+							input_tokens: number
+							output_tokens: number
+							total_tokens: number
+							cost_micro_usd: number
+						}
+					>()
+					const expectedHourBuckets = new Map<
+						number,
+						{
+							requests: number
+							input_tokens: number
+							output_tokens: number
+							total_tokens: number
+							cost_micro_usd: number
+						}
+					>()
+					let expectedTotals = {
+						requests: 0,
+						input_tokens: 0,
+						output_tokens: 0,
+						total_tokens: 0,
+						cost_micro_usd: 0,
+					}
+					for (let i = 0; i < totalUsage; i += 1) {
+						const dayOffset = i % 3
+						const hourOffset = i % 6
+						const occurredAtMs = t0 + dayOffset * dayMs + hourOffset * hourMs + (i % 500) * 1000
+						const inputTokens = 10 + (i % 17)
+						const outputTokens = 5 + (i % 11)
+						const totalTokens = inputTokens + outputTokens
+						const cost = 100 + (i % 23) * 10
+						const agentId = i % 2 === 0 ? "agnt_a" : "agnt_b"
+						store.recordUsageLedgerRow({
+							id: `ureq_${i}`,
+							workspace_id: wsId,
+							session_id: `sess_${i % 5}`,
+							agent_id: agentId,
+							model: "anthropic/claude-sonnet-4-5",
+							input_tokens: inputTokens,
+							output_tokens: outputTokens,
+							total_tokens: totalTokens,
+							cost_micro_usd: cost,
+							occurred_at_ms: occurredAtMs,
+						})
+						expectedTotals = {
+							requests: expectedTotals.requests + 1,
+							input_tokens: expectedTotals.input_tokens + inputTokens,
+							output_tokens: expectedTotals.output_tokens + outputTokens,
+							total_tokens: expectedTotals.total_tokens + totalTokens,
+							cost_micro_usd: expectedTotals.cost_micro_usd + cost,
+						}
+						const dayStart = Math.floor(occurredAtMs / dayMs) * dayMs
+						const prevDay = expectedDayBuckets.get(dayStart) ?? {
+							requests: 0,
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd: 0,
+						}
+						expectedDayBuckets.set(dayStart, {
+							requests: prevDay.requests + 1,
+							input_tokens: prevDay.input_tokens + inputTokens,
+							output_tokens: prevDay.output_tokens + outputTokens,
+							total_tokens: prevDay.total_tokens + totalTokens,
+							cost_micro_usd: prevDay.cost_micro_usd + cost,
+						})
+						const hourStart = Math.floor(occurredAtMs / hourMs) * hourMs
+						const prevHour = expectedHourBuckets.get(hourStart) ?? {
+							requests: 0,
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd: 0,
+						}
+						expectedHourBuckets.set(hourStart, {
+							requests: prevHour.requests + 1,
+							input_tokens: prevHour.input_tokens + inputTokens,
+							output_tokens: prevHour.output_tokens + outputTokens,
+							total_tokens: prevHour.total_tokens + totalTokens,
+							cost_micro_usd: prevHour.cost_micro_usd + cost,
+						})
+					}
+
+					const usageStore = yield* UsageStore
+					const daySeries = yield* usageStore.series({ workspace_id: wsId }, "day")
+					expect(seriesCalls).toBe(1)
+					expect(daySeries.totals).toEqual(expectedTotals)
+					expect(daySeries.buckets).toEqual(
+						[...expectedDayBuckets.entries()]
+							.toSorted(([a], [b]) => a - b)
+							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+					)
+					expect(daySeries.buckets).toHaveLength(3)
+
+					const hourSeries = yield* usageStore.series({ workspace_id: wsId }, "hour")
+					expect(hourSeries.totals).toEqual(expectedTotals)
+					expect(hourSeries.buckets).toEqual(
+						[...expectedHourBuckets.entries()]
+							.toSorted(([a], [b]) => a - b)
+							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+					)
+
+					// Filtered series by agent_id and time range
+					const filtered = yield* usageStore.series(
+						{
+							workspace_id: wsId,
+							agent_id: "agnt_a" as never,
+							from_ms: t0 + dayMs,
+							to_ms: t0 + 2 * dayMs - 1,
+						},
+						"day",
+					)
+					expect(filtered.buckets).toHaveLength(1)
+					expect(filtered.buckets[0]?.bucket_start_ms).toBe(t0 + dayMs)
+					expect(filtered.totals.requests).toBe(filtered.buckets[0]?.requests)
+				}).pipe(Effect.provide(env)),
+			)
+		} finally {
+			tenantMem.close()
+		}
+	})
+
+	it("prunes expired idempotency_keys, budget_spend_dedup, listing tombstones, session_listing_memory, and webhook_subscription_history in bounded batches via alarm_jobs", async () => {
+		const { sql, close } = makeTestDoSql()
+		const dayMs = 24 * 60 * 60 * 1000
+		const t0 = Date.UTC(2026, 9, 1, 0, 0, 0)
+		let clock = t0
+		const countTable = (table: string, where = "") => {
+			const row = Array.from(
+				sql.exec(`SELECT COUNT(*) AS n FROM ${table}${where === "" ? "" : ` WHERE ${where}`}`),
+			)[0]
+			return Number(row?.["n"] ?? 0)
+		}
+		try {
+			expect(IDEMPOTENCY_KEY_RETENTION_MS).toBe(dayMs)
+			expect(BUDGET_SPEND_DEDUP_RETENTION_MS).toBe(35 * dayMs)
+			expect(LISTING_TOMBSTONE_RETENTION_MS).toBe(30 * dayMs)
+			expect(WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS).toBe(30 * dayMs)
+			expect(TENANT_RETENTION_PRUNE_BATCH).toBe(500)
+
+			const store = makeTenantStore(sql, () => clock)
+			const scheduledAlarms: Array<number | null> = []
+			const alarms = makeAlarmJobs(sql, {
+				setAlarm: (at) => {
+					scheduledAlarms.push(at)
+				},
+				deleteAlarm: () => {
+					scheduledAlarms.push(null)
+				},
+			})
+
+			// 1. Seed 5 old + 2 fresh idempotency_keys (using small batch limit=3 later to test bounded drain).
+			for (let i = 0; i < 5; i += 1) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('agent:create', ?, 'fp', ?, '{}', ?)",
+					`old_key_${i}`,
+					`agnt_old_${i}`,
+					t0 + i * 1000,
+				)
+			}
+			for (let i = 0; i < 2; i += 1) {
+				sql.exec(
+					"INSERT INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('agent:create', ?, 'fp', ?, '{}', ?)",
+					`fresh_key_${i}`,
+					`agnt_fresh_${i}`,
+					t0 + 40 * dayMs - 60_000 + i * 1000,
+				)
+			}
+
+			// 2. Seed aged (>35d) and fresh (<35d) budget_spend_dedup rows.
+			for (let i = 0; i < 4; i += 1) {
+				sql.exec(
+					"INSERT INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES ('bdg_1', ?, ?)",
+					`old_req_${i}`,
+					t0 + i * 1000,
+				)
+			}
+			sql.exec(
+				"INSERT INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES ('bdg_1', 'fresh_req', ?)",
+				t0 + 10 * dayMs,
+			)
+
+			// 3. Seed deleted listing tombstones (old + recent) and session_listing_memory (live, deleted, orphaned).
+			const listingRow = (id: string, status: number, createdAt: number) => ({
+				kind: "session",
+				id,
+				workspace_id: "ws_1",
+				created_at: createdAt,
+				agent_id: "agnt_1",
+				status,
+				resource_created_at: createdAt,
+				resource_name_search: null,
+				resource_name_version: null,
+				session_agent_version: 1,
+				session_title_search: null,
+				file_name_search: null,
+				file_session_id: null,
+				deployment_id: null,
+				run_trigger: null,
+				run_has_error: null,
+				run_status: null,
+				session_status: "idle",
+				session_status_seq: 1,
+				session_requires_action: 0,
+			})
+			clock = t0
+			store.recordListingRows(
+				[
+					listingRow("sess_live", 0, t0),
+					listingRow("sess_old_del", 0, t0),
+					listingRow("sess_recent_del", 0, t0),
+				],
+				[
+					{ session_id: "sess_live", memory_store_id: "ms_1" },
+					{ session_id: "sess_old_del", memory_store_id: "ms_1" },
+					{ session_id: "sess_orphan", memory_store_id: "ms_1" },
+				],
+			)
+			// Mark sess_old_del deleted at t0 + 1000 (will be >30d old at t0 + 40d).
+			clock = t0 + 1000
+			store.recordListingRows([listingRow("sess_old_del", 2, t0)], [])
+			// Mark sess_recent_del deleted at t0 + 35d (only 5d old at t0 + 40d -> MUST be kept!).
+			clock = t0 + 35 * dayMs
+			store.recordListingRows([listingRow("sess_recent_del", 2, t0)], [])
+
+			// 4. Seed webhook_subscription_history:
+			//    - wh_live: created at t0, updated at t0 + 1d, updated at t0 + 2d (only latest baseline row kept at t0 + 40d!)
+			//    - wh_deleted: created at t0, deleted at t0 + 1d (all history pruned at t0 + 40d!)
+			store.createWebhookEndpoint({
+				id: "wh_live",
+				workspace_id: "ws_1",
+				url: "https://example.com/live",
+				description: "live",
+				event_types: "agent.created",
+				secret_salt: "s1",
+				now_ms: t0,
+			})
+			store.updateWebhookEndpoint({
+				id: "wh_live",
+				workspace_id: "ws_1",
+				url: null,
+				description: null,
+				event_types: "agent.updated",
+				reactivate: false,
+				now_ms: t0 + dayMs,
+			})
+			store.updateWebhookEndpoint({
+				id: "wh_live",
+				workspace_id: "ws_1",
+				url: null,
+				description: null,
+				event_types: "agent.archived",
+				reactivate: false,
+				now_ms: t0 + 2 * dayMs,
+			})
+			store.createWebhookEndpoint({
+				id: "wh_deleted",
+				workspace_id: "ws_1",
+				url: "https://example.com/del",
+				description: "del",
+				event_types: "agent.created",
+				secret_salt: "s2",
+				now_ms: t0,
+			})
+			store.deleteWebhookEndpoint("wh_deleted", "ws_1", t0 + dayMs)
+
+			// 5. Arm retention alarm and drain in bounded batches (limit=3) via runTenantAlarmJobs.
+			const runAt = t0 + 40 * dayMs
+			await armTenantRetentionAlarm(sql, alarms, runAt - TENANT_RETENTION_INTERVAL_MS)
+			expect(alarms.list()).toHaveLength(1)
+
+			// Pass 1 (batchLimit=3): hits limit -> schedules short continuation (+5s).
+			await runTenantAlarmJobs(store, alarms, runAt, { retentionBatchLimit: 3 })
+			expect(countTable("idempotency_keys")).toBe(4) // 5 old - 3 = 2 old + 2 fresh
+			expect(countTable("budget_spend_dedup")).toBe(2) // 4 old - 3 = 1 old + 1 fresh
+			const afterPass1 = alarms.list()
+			expect(afterPass1).toHaveLength(1)
+			expect(afterPass1[0]?.dueAt).toBe(runAt + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+
+			// Pass 2 (batchLimit=3): finishes remaining backlog -> schedules next daily tick (+24h).
+			const pass2At = runAt + TENANT_RETENTION_CONTINUATION_DELAY_MS
+			await runTenantAlarmJobs(store, alarms, pass2At, { retentionBatchLimit: 3 })
+			expect(countTable("idempotency_keys")).toBe(2)
+			expect(countTable("budget_spend_dedup")).toBe(1)
+			// sess_old_del pruned; sess_live & sess_recent_del retained.
+			expect(countTable("listing", "id = 'sess_old_del'")).toBe(0)
+			expect(countTable("listing", "id = 'sess_recent_del'")).toBe(1)
+			expect(countTable("listing", "id = 'sess_live'")).toBe(1)
+			// Only sess_live mount survives in session_listing_memory.
+			expect(countTable("session_listing_memory")).toBe(1)
+			expect(countTable("session_listing_memory", "session_id = 'sess_live'")).toBe(1)
+			// wh_deleted history completely pruned; wh_live keeps its single baseline row so active delivery still works!
+			expect(store.listWebhookSubscriptionHistory("wh_deleted")).toEqual([])
+			const liveHistory = store.listWebhookSubscriptionHistory("wh_live")
+			expect(liveHistory).toHaveLength(1)
+			expect(liveHistory[0]?.event_types).toBe("agent.archived")
+			expect(store.getWebhookSubscriptionAt("wh_live", pass2At + dayMs)).toMatchObject({
+				active: true,
+				event_types: "agent.archived",
+			})
+			const afterPass2 = alarms.list()
+			expect(afterPass2).toHaveLength(1)
+			expect(afterPass2[0]?.dueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
 		} finally {
 			close()
 		}
