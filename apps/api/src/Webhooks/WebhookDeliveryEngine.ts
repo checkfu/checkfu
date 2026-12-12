@@ -76,6 +76,8 @@ export { WEBHOOK_MAX_ATTEMPTS }
 export const WEBHOOK_RETRY_DELAYS_MS = [30_000, 120_000, 600_000, 3_600_000, 14_400_000] as const
 export const WEBHOOK_DELIVERY_TIMEOUT_MS = 10_000
 export const WEBHOOK_MAX_STORED_DELIVERIES = 500
+/** Maximum number of failed (dead-letter) webhook deliveries retained separately from succeeded/skipped FIFO eviction. */
+export const WEBHOOK_MAX_STORED_FAILED_DELIVERIES = 500
 export const WEBHOOK_MAX_PENDING_DELIVERIES = 1000
 export const WEBHOOK_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_MAX_ERROR_LENGTH = 512
@@ -373,15 +375,41 @@ const keys = {
 	terminal: (row: StoredRow) =>
 		`${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(row.created_at)}/${row.delivery_id}`,
 	terminalUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(at + 1)}`,
+	failedPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}f/`,
+	failed: (row: StoredRow) =>
+		`${WEBHOOK_DELIVERY_KEY_PREFIX}f/${pad(row.created_at)}/${row.delivery_id}`,
+	failedUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}f/${pad(at + 1)}`,
 	healthPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}h/`,
 	health: (outcome: StoredHealthOutcome) =>
 		`${WEBHOOK_DELIVERY_KEY_PREFIX}h/${pad(outcome.created_at)}/${outcome.outcome_id}`,
 	healthIndex: (outcomeId: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}hi/${outcomeId}`,
 	pendingCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/pending`,
 	terminalCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/terminal`,
+	failedCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/failed`,
 }
 
+type DeliveryBucket = "pending" | "failed" | "terminal"
+
 const isPending = (row: StoredRow) => row.status === "pending"
+
+const bucketOf = (row: StoredRow): DeliveryBucket =>
+	row.status === "pending" ? "pending" : row.status === "failed" ? "failed" : "terminal"
+
+const indexKeyOf = (row: StoredRow): string => {
+	const bucket = bucketOf(row)
+	return bucket === "pending"
+		? keys.pending(row)
+		: bucket === "failed"
+			? keys.failed(row)
+			: keys.terminal(row)
+}
+
+const countKeyOf = (bucket: DeliveryBucket): string =>
+	bucket === "pending"
+		? keys.pendingCount
+		: bucket === "failed"
+			? keys.failedCount
+			: keys.terminalCount
 
 const malformed = (cause: unknown) => new WebhookDeliveryStoreError({ cause: String(cause) })
 
@@ -488,45 +516,99 @@ export const makeWebhookDeliveryEngine = (
 			{ discard: true },
 		)
 
+	const firstKey = (prefix: string) =>
+		Effect.map(storage.list<string>({ prefix, limit: 1 }), (entries) => [...entries.keys()][0])
+
+	const ensureTerminalPartitions = Effect.gen(function* () {
+		if ((yield* storage.get<number>(keys.failedCount)) !== undefined) {
+			return
+		}
+		if ((yield* firstKey(keys.terminalPrefix)) === undefined) {
+			return
+		}
+		const terminalEntries = yield* storage.list<string>({ prefix: keys.terminalPrefix })
+		const existingFailed = yield* storage.list<string>({ prefix: keys.failedPrefix })
+		const seenFailed = new Set(existingFailed.keys())
+		const removeFromTerminal: Array<string> = []
+		let terminalTotal = 0
+		let failedTotal = seenFailed.size
+		for (const [key, id] of terminalEntries.entries()) {
+			const row = yield* readRow(id)
+			if (row === undefined) {
+				removeFromTerminal.push(key)
+				continue
+			}
+			const bucket = bucketOf(row)
+			if (bucket === "failed") {
+				const failedKey = keys.failed(row)
+				if (!seenFailed.has(failedKey)) {
+					seenFailed.add(failedKey)
+					yield* storage.put(failedKey, row.delivery_id)
+					failedTotal += 1
+				}
+				removeFromTerminal.push(key)
+			} else if (bucket === "terminal") {
+				terminalTotal += 1
+			} else {
+				removeFromTerminal.push(key)
+			}
+		}
+		if (removeFromTerminal.length > 0) {
+			yield* removeAll(removeFromTerminal)
+		}
+		yield* storage.put(keys.terminalCount, terminalTotal)
+		yield* storage.put(keys.failedCount, failedTotal)
+	})
+
 	const writeRow = (
 		previous: StoredRow | undefined,
 		written: Omit<StoredRow, "status"> & { readonly status: DeliveryLifecycle["status"] },
 	) =>
 		Effect.gen(function* () {
 			const next = yield* Effect.mapError(decodeRow(written), malformed)
+			const previousBucket = previous === undefined ? undefined : bucketOf(previous)
+			const nextBucket = bucketOf(next)
+			if (
+				nextBucket !== "pending" ||
+				(previousBucket !== undefined && previousBucket !== "pending")
+			) {
+				yield* ensureTerminalPartitions
+				if ((yield* storage.get<number>(keys.failedCount)) === undefined) {
+					yield* storage.put(keys.failedCount, 0)
+				}
+			}
 			yield* storage.put(keys.row(next.delivery_id), next)
 			if (previous === undefined) {
 				yield* storage.put(keys.created(next), next.delivery_id)
 				yield* storage.put(keys.dedupe(next.dedupe_key), next.delivery_id)
 			}
-			const wasPending = previous !== undefined && isPending(previous)
-			if (wasPending) {
-				yield* storage.delete(keys.pending(previous))
+			const previousIndexKey = previous === undefined ? undefined : indexKeyOf(previous)
+			const nextIndexKey = indexKeyOf(next)
+			if (previousIndexKey !== undefined && previousIndexKey !== nextIndexKey) {
+				yield* storage.delete(previousIndexKey)
 			}
-			if (isPending(next)) {
-				yield* storage.put(keys.pending(next), next.delivery_id)
+			if (previousIndexKey !== nextIndexKey) {
+				yield* storage.put(nextIndexKey, next.delivery_id)
 			}
-			const wasTerminal = previous !== undefined && !wasPending
-			if (!wasTerminal && !isPending(next)) {
-				yield* storage.put(keys.terminal(next), next.delivery_id)
+			if (previousBucket !== nextBucket) {
+				if (previousBucket !== undefined) {
+					yield* bump(countKeyOf(previousBucket), -1)
+				}
+				yield* bump(countKeyOf(nextBucket), 1)
 			}
-			yield* bump(keys.pendingCount, Number(isPending(next)) - Number(wasPending))
-			yield* bump(keys.terminalCount, Number(!isPending(next)) - Number(wasTerminal))
 		})
 
 	const deleteRow = (row: StoredRow) =>
 		Effect.gen(function* () {
+			const bucket = bucketOf(row)
 			yield* storage.delete([
 				keys.row(row.delivery_id),
 				keys.created(row),
 				keys.dedupe(row.dedupe_key),
-				isPending(row) ? keys.pending(row) : keys.terminal(row),
+				indexKeyOf(row),
 			])
-			yield* bump(isPending(row) ? keys.pendingCount : keys.terminalCount, -1)
+			yield* bump(countKeyOf(bucket), -1)
 		})
-
-	const firstKey = (prefix: string) =>
-		Effect.map(storage.list<string>({ prefix, limit: 1 }), (entries) => [...entries.keys()][0])
 
 	const retainedQueuePhase = Effect.flatMap(storage.get(keys.retainedQueuePhase), (raw) =>
 		raw === undefined
@@ -543,30 +625,57 @@ export const makeWebhookDeliveryEngine = (
 		const nextHealthAt = timeOf(yield* firstKey(keys.healthPrefix), keys.healthPrefix)
 		const nextDeliveryAt = timeOf(yield* firstKey(keys.pendingPrefix), keys.pendingPrefix)
 		const oldestTerminalAt = timeOf(yield* firstKey(keys.terminalPrefix), keys.terminalPrefix)
+		const oldestFailedAt = timeOf(yield* firstKey(keys.failedPrefix), keys.failedPrefix)
+		const oldestRetainedAt = minTimestamp(oldestTerminalAt, oldestFailedAt)
 		return minTimestamp(
 			nextHealthAt,
 			nextDeliveryAt,
-			oldestTerminalAt === null ? null : oldestTerminalAt + WEBHOOK_RETENTION_MS,
+			oldestRetainedAt === null ? null : oldestRetainedAt + WEBHOOK_RETENTION_MS,
 		)
 	})
+
+	const pruneBucket = (
+		prefix: string,
+		until: (at: number) => string,
+		countKey: string,
+		maxStored: number,
+		nowMillis: number,
+	) =>
+		Effect.gen(function* () {
+			const expired = yield* storage.list<string>({
+				prefix,
+				end: until(nowMillis - WEBHOOK_RETENTION_MS),
+			})
+			for (const row of yield* rowsOf(expired.values())) {
+				yield* deleteRow(row)
+			}
+			const excess = (yield* count(countKey)) - maxStored
+			if (excess > 0) {
+				const oldest = yield* storage.list<string>({ prefix, limit: excess })
+				for (const row of yield* rowsOf(oldest.values())) {
+					yield* deleteRow(row)
+				}
+			}
+		})
 
 	const prune = (nowMillis: number) =>
 		storage.transaction(
 			Effect.gen(function* () {
-				const expired = yield* storage.list<string>({
-					prefix: keys.terminalPrefix,
-					end: keys.terminalUntil(nowMillis - WEBHOOK_RETENTION_MS),
-				})
-				for (const row of yield* rowsOf(expired.values())) {
-					yield* deleteRow(row)
-				}
-				const excess = (yield* count(keys.terminalCount)) - WEBHOOK_MAX_STORED_DELIVERIES
-				if (excess > 0) {
-					const oldest = yield* storage.list<string>({ prefix: keys.terminalPrefix, limit: excess })
-					for (const row of yield* rowsOf(oldest.values())) {
-						yield* deleteRow(row)
-					}
-				}
+				yield* ensureTerminalPartitions
+				yield* pruneBucket(
+					keys.terminalPrefix,
+					keys.terminalUntil,
+					keys.terminalCount,
+					WEBHOOK_MAX_STORED_DELIVERIES,
+					nowMillis,
+				)
+				yield* pruneBucket(
+					keys.failedPrefix,
+					keys.failedUntil,
+					keys.failedCount,
+					WEBHOOK_MAX_STORED_FAILED_DELIVERIES,
+					nowMillis,
+				)
 			}),
 		)
 
