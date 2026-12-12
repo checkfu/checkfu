@@ -527,6 +527,8 @@ const outputHistory = await run([
 ])
 assert.deepEqual(outputHistory, { data: [], next_page: null })
 await fails(["sessions:outputs", "history", ...sessionId, "--limit", "11"], 2, /limit/)
+// The session never opened a browser, so there is no page to watch.
+await fails(["sessions:browser", "create-live-view", ...sessionId], 5, /409/)
 const usage = await run(["sessions:usage", "retrieve", ...sessionId])
 assert.equal(usage.scope, "recorded_requests")
 assert.equal(usage.requests_started, 0)
