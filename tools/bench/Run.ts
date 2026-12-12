@@ -1,11 +1,23 @@
 import { execFileSync } from "node:child_process"
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, resolve, sep } from "node:path"
 import { performance } from "node:perf_hooks"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import * as Schema from "effect/Schema"
 import { BenchmarkBaselineJson } from "./Schema.ts"
-import type { BenchmarkBaseline } from "./Schema.ts"
+import type { BenchmarkBaseline, WorkerBundleMetric } from "./Schema.ts"
 
 export const EXCLUDED_WALK_DIRS = new Set([
 	"node_modules",
@@ -140,13 +152,90 @@ const currentGitSha = () => {
 	}
 }
 
+const WORKER_ENTRIES = [
+	{ name: "ApiWorker", entries: ["ApiWorker.js"] },
+	{ name: "PiHarnessWorker", entries: ["SessionHostWorker.js", "TurnBudgetSessionHostWorker.js"] },
+	{ name: "CodemodeSandboxWorker", entries: ["PiCodemodeSandboxWorker.js"] },
+	{ name: "TenantWorker", entries: ["TenantWorker.js"] },
+	{ name: "RepoWorker", entries: ["RepoWorker.js"] },
+] as const
+
+const ProbeResultSchema = Schema.fromJsonString(
+	Schema.Struct({ cpuMs: Schema.Finite, loaded: Schema.Array(Schema.String) }),
+)
+
+const bundleFiles = (root: string): ReadonlyArray<string> =>
+	readdirSync(root, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => join(entry.parentPath, entry.name))
+
+export const measureWorkerBundles = (
+	bundlesDir: string,
+	stackPrefix: string,
+): ReadonlyArray<WorkerBundleMetric> => {
+	const probePath = resolve(import.meta.dirname, "../../apps/api/test/workerd/StartupProbe.mjs")
+	const scratch = mkdtempSync(join(tmpdir(), "checkfu-bench-workers-"))
+	const { NODE_OPTIONS: _ignored, ...inherited } = process.env
+	const env: NodeJS.ProcessEnv = { ...inherited, NODE_DISABLE_COMPILE_CACHE: "1" }
+	try {
+		const metrics: Array<WorkerBundleMetric> = []
+		for (const spec of WORKER_ENTRIES) {
+			const dir = join(bundlesDir, `${stackPrefix}-${spec.name}`)
+			if (!existsSync(dir)) {
+				continue
+			}
+			const root = realpathSync(dir)
+			const entryName = spec.entries.find((candidate) => existsSync(join(root, candidate)))
+			if (entryName === undefined) {
+				continue
+			}
+			const samples: Array<typeof ProbeResultSchema.Type> = []
+			for (let sample = 0; sample < 3; sample++) {
+				const resultFile = join(scratch, `${spec.name}-${sample}.json`)
+				execFileSync("node", [probePath, pathToFileURL(join(root, entryName)).href, resultFile], {
+					env,
+					stdio: ["ignore", "ignore", "inherit"],
+					timeout: 15_000,
+				})
+				samples.push(Schema.decodeSync(ProbeResultSchema)(readFileSync(resultFile, "utf8")))
+			}
+			const inBundle = pathToFileURL(root + sep).href
+			const eager = (samples[0]?.loaded ?? [])
+				.filter((url) => url.startsWith(inBundle))
+				.map((url) => fileURLToPath(url))
+			const totalBytes = bundleFiles(root)
+				.filter((file) => !file.endsWith(".map"))
+				.reduce((sum, file) => sum + statSync(file).size, 0)
+			const eagerBytes = eager.reduce((sum, file) => sum + statSync(file).size, 0)
+			const startupCpuMs = Math.round(Math.min(...samples.map((s) => s.cpuMs)) * 100) / 100
+			metrics.push({
+				name: spec.name,
+				total_bytes: totalBytes,
+				eager_bytes: eagerBytes,
+				startup_cpu_ms: startupCpuMs,
+			})
+		}
+		return metrics
+	} finally {
+		rmSync(scratch, { recursive: true, force: true })
+	}
+}
+
 export const runBenchmark = async (options?: {
 	readonly phase?: string
 	readonly statWalkFiles?: number
 	readonly fanInSessions?: number
+	readonly workers?: ReadonlyArray<WorkerBundleMetric>
+	readonly bundlesDir?: string
+	readonly stackPrefix?: string
 }): Promise<BenchmarkBaseline> => {
 	const statWalk = benchmarkStatWalk(options?.statWalkFiles ?? 50_000)
 	const fanIn = await benchmarkFanInSettlement(options?.fanInSessions ?? 50)
+	const workers =
+		options?.workers ??
+		(options?.bundlesDir !== undefined && options?.stackPrefix !== undefined
+			? measureWorkerBundles(options.bundlesDir, options.stackPrefix)
+			: [])
 	return {
 		schema_version: 1,
 		phase: options?.phase ?? "phase-0",
@@ -160,7 +249,7 @@ export const runBenchmark = async (options?: {
 					? `bun-${process.versions.bun}`
 					: `node-${process.version}`,
 		},
-		workers: [],
+		workers,
 		stat_walk_50k: statWalk,
 		fan_in_50_sessions: fanIn,
 		live_stage: null,
@@ -175,9 +264,15 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
 	const phase = phaseIndex >= 0 ? args[phaseIndex + 1] : "phase-0"
 	const filesIndex = args.indexOf("--stat-walk-files")
 	const statWalkFiles = filesIndex >= 0 ? Number(args[filesIndex + 1]) : 50_000
+	const bundlesDirIndex = args.indexOf("--bundles-dir")
+	const bundlesDir = bundlesDirIndex >= 0 ? args[bundlesDirIndex + 1] : undefined
+	const stackPrefixIndex = args.indexOf("--stack-prefix")
+	const stackPrefix = stackPrefixIndex >= 0 ? args[stackPrefixIndex + 1] : undefined
 	const result = await runBenchmark({
 		...(phase === undefined ? {} : { phase }),
 		...(Number.isFinite(statWalkFiles) ? { statWalkFiles } : {}),
+		...(bundlesDir === undefined ? {} : { bundlesDir }),
+		...(stackPrefix === undefined ? {} : { stackPrefix }),
 	})
 	const encoded = Schema.encodeSync(BenchmarkBaselineJson)(result) + "\n"
 	if (writePath !== undefined) {

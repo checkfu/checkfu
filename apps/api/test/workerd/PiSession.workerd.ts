@@ -5,12 +5,10 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
-	describeEager,
+	WORKER_BUNDLE_SPECS,
 	describeMeasured,
-	HARNESS_SOURCES_HELP,
-	STARTUP_HELP,
-	TOTAL_BYTES_HELP,
-	WORKER_LIMITS,
+	evaluateWorkerBudget,
+	loadWorkerBaselines,
 	measureBundle,
 } from "./BundleBudget.ts"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -1207,53 +1205,24 @@ describe("PiSession real Durable Object under workerd", () => {
 	}, 30_000)
 
 	it(
-		"keeps every Worker's start-up and size well inside Cloudflare's limits",
+		"keeps every Worker's start-up and size well inside Cloudflare's limits and baseline budgets",
 		{
-			timeout: 60_000,
+			timeout: 90_000,
 			tags: ["acceptance"],
 		},
 		async () => {
+			const baselines = loadWorkerBaselines()
+			const allViolations: Array<string> = []
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
-			for (const [worker, entry] of [
-				["ApiWorker", "ApiWorker.js"],
-				["PiHarnessWorker", "SessionHostWorker.js"],
-				["CodemodeSandboxWorker", "PiCodemodeSandboxWorker.js"],
-			] as const) {
+			for (const { name: worker, entry } of WORKER_BUNDLE_SPECS) {
 				const measured = await measureBundle(
 					join(stageAlchemyDirectory(stage), "bundles", `Checkfu-${stage}-${worker}`),
 					entry,
 				)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
-				expect(
-					measured.startupCpuMs,
-					`${STARTUP_HELP}\n${describeEager(worker, measured)}`,
-				).toBeLessThanOrEqual(WORKER_LIMITS.startupCpuMs)
-				expect(
-					measured.totalBytes,
-					`${TOTAL_BYTES_HELP} ${describeMeasured(worker, measured)}`,
-				).toBeLessThanOrEqual(WORKER_LIMITS.totalBytes)
-				if (worker === "ApiWorker") {
-					expect(
-						measured.eagerBytes,
-						`The API runtime must load after startup. ${describeEager(worker, measured)}`,
-					).toBeLessThanOrEqual(WORKER_LIMITS.apiEagerBytes)
-				}
-				if (worker === "PiHarnessWorker") {
-					expect(measured.harnessSources.length).toBeGreaterThan(0)
-				} else if (worker === "CodemodeSandboxWorker") {
-					expect(measured.harnessSources.length).toBeGreaterThan(0)
-					expect(
-						measured.harnessSources.filter(
-							(source) => !source.includes("/@earendil-works/pi-codemode/"),
-						),
-					).toEqual([])
-				} else {
-					expect(
-						measured.harnessSources,
-						`${HARNESS_SOURCES_HELP}\n${worker}:\n${measured.harnessSources.join("\n")}`,
-					).toEqual([])
-				}
+				allViolations.push(...evaluateWorkerBudget(worker, measured, baselines.get(worker)))
 			}
+			expect(allViolations, allViolations.join("\n\n")).toEqual([])
 		},
 	)
 

@@ -22,10 +22,22 @@ describe("Checkfu benchmark suite", () => {
 		expect(fanIn.max_ms).toBeGreaterThanOrEqual(fanIn.p95_ms)
 	})
 
-	it("validates benchmarks/baseline.json against BenchmarkBaseline schema", () => {
+	it("validates benchmarks/baseline.json against BenchmarkBaseline schema and required workers", () => {
 		const raw = readFileSync(resolve(import.meta.dirname, "../../benchmarks/baseline.json"), "utf8")
 		const parsed = Schema.decodeSync(BenchmarkBaselineJson)(raw)
 		expect(parsed.schema_version).toBe(1)
+		expect(parsed.workers.map((worker) => worker.name)).toEqual([
+			"ApiWorker",
+			"PiHarnessWorker",
+			"CodemodeSandboxWorker",
+			"TenantWorker",
+			"RepoWorker",
+		])
+		for (const worker of parsed.workers) {
+			expect(worker.total_bytes).toBeGreaterThan(0)
+			expect(worker.eager_bytes).toBeGreaterThan(0)
+			expect(worker.startup_cpu_ms).toBeGreaterThan(0)
+		}
 		expect(parsed.stat_walk_50k.file_count).toBe(50_000)
 		expect(parsed.stat_walk_50k.dirty_detected).toBe(1)
 		expect(parsed.fan_in_50_sessions.sessions).toBe(50)
