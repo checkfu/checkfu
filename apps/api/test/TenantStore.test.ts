@@ -51,36 +51,61 @@ describe("TenantDO SQLite store", () => {
 		let clock = 1_000_000
 		try {
 			const store = makeTenantStore(sql, () => clock)
-			const defaultEnv = store.ensureDefaultEnvironment("ws_acme")
-			expect(defaultEnv.id).toBe("env_default_ws_acme")
-			expect(store.ensureDefaultEnvironment("ws_acme").id).toBe(defaultEnv.id)
+			const createdEnv = store.createEnvironmentV2({
+				id: "env_default_ws_acme",
+				workspace_id: "ws_acme",
+				name: "Default",
+				description: null,
+				config_json: JSON.stringify({ networking: { type: "limited" } }),
+				metadata_json: "{}",
+			})
+			expect(createdEnv.status).toBe("created")
+			const defaultEnv = store.getEnvironmentV2("env_default_ws_acme")
+			expect(defaultEnv?.id).toBe("env_default_ws_acme")
 
-			const v1 = store.putAgent({
+			const baseAgentInput = {
 				id: "agnt_1",
+				harness: "pi",
+				replies_only: false,
+				model_id: "anthropic/claude-sonnet-4-5",
+				provider_credential_id: "",
+				model_effort: "",
+				has_system: true,
+				has_description: false,
+				description: "",
+				mcp_servers: "[]",
+				tools: "[]",
+				skills: "[]",
+				skill_history: "[]",
+				subagents: "[]",
+				metadata_json: "{}",
+			} as const
+			const v1 = store.createAgentV2({
+				...baseAgentInput,
+				workspace_id: "ws_acme",
+				version_id: "agver_1",
 				name: "Coder",
-				harness: "claude-code",
-				model: "anthropic/claude-sonnet-4-5",
-				configJson: '{"system":"v1"}',
+				system: "v1",
 			})
-			expect(v1.latestVersion).toBe(1)
+			expect(v1.status).toBe("created")
 			clock += 100
-			const v2 = store.putAgent({
-				id: "agnt_1",
+			const v2 = store.updateAgentV2({
+				...baseAgentInput,
+				expected_version: 1,
+				version_id: "agver_2",
 				name: "Coder v2",
-				harness: "claude-code",
-				model: "anthropic/claude-sonnet-4-5",
-				configJson: '{"system":"v2"}',
+				system: "v2",
 			})
-			expect(v2.latestVersion).toBe(2)
-			expect(store.getAgentVersion("agnt_1", 1)?.configJson).toBe('{"system":"v1"}')
-			expect(store.getAgentVersion("agnt_1", 2)?.configJson).toBe('{"system":"v2"}')
+			expect(v2.status).toBe("ok")
+			expect(store.getAgentVersionV2("agnt_1", 1)?.system).toBe("v1")
+			expect(store.getAgentVersionV2("agnt_1", 2)?.system).toBe("v2")
 
 			for (let i = 0; i < 5; i += 1) {
 				clock += 10
 				store.createSessionIndex({
 					id: `sess_${i}`,
 					agentId: "agnt_1",
-					environmentId: defaultEnv.id,
+					environmentId: defaultEnv!.id,
 					...(i === 2 ? { reuseKey: "daily-triage" } : {}),
 				})
 			}

@@ -175,4 +175,14 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"DROP TABLE IF EXISTS usage_session_daily",
 		],
 	},
+	{
+		version: 10,
+		name: "drop_dead_v1_agents_and_environments_tables",
+		statements: [
+			"DROP TABLE IF EXISTS tenant_meta",
+			"DROP TABLE IF EXISTS agents",
+			"DROP TABLE IF EXISTS agent_versions",
+			"DROP TABLE IF EXISTS environments",
+		],
+	},
 ]

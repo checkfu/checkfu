@@ -247,36 +247,6 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 	return { clauses, bindings }
 }
 
-export interface TenantMetaRecord {
-	readonly tenantId: string
-	readonly name: string
-	readonly defaultEnvironmentId: string | null
-	readonly settingsJson: string
-	readonly createdAt: number
-	readonly updatedAt: number
-}
-
-export interface AgentRecord {
-	readonly id: string
-	readonly name: string
-	readonly harness: string
-	readonly model: string
-	readonly latestVersion: number
-	readonly archived: boolean
-	readonly configJson: string
-	readonly createdAt: number
-	readonly updatedAt: number
-}
-
-export interface EnvironmentRecord {
-	readonly id: string
-	readonly name: string
-	readonly archived: boolean
-	readonly configJson: string
-	readonly createdAt: number
-	readonly updatedAt: number
-}
-
 export interface SessionIndexRecord {
 	readonly id: string
 	readonly agentId: string
@@ -342,27 +312,6 @@ const decodeCursor = (
 const clampLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
 	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
 
-const decodeAgent = (row: SqlRow): AgentRecord => ({
-	id: rowString(row, "id"),
-	name: rowString(row, "name"),
-	harness: rowString(row, "harness"),
-	model: rowString(row, "model"),
-	latestVersion: rowNumber(row, "latest_version"),
-	archived: rowNumber(row, "archived") !== 0,
-	configJson: rowString(row, "config_json"),
-	createdAt: rowNumber(row, "created_at"),
-	updatedAt: rowNumber(row, "updated_at"),
-})
-
-const decodeEnvironment = (row: SqlRow): EnvironmentRecord => ({
-	id: rowString(row, "id"),
-	name: rowString(row, "name"),
-	archived: rowNumber(row, "archived") !== 0,
-	configJson: rowString(row, "config_json"),
-	createdAt: rowNumber(row, "created_at"),
-	updatedAt: rowNumber(row, "updated_at"),
-})
-
 const decodeSessionIndex = (row: SqlRow): SessionIndexRecord => ({
 	id: rowString(row, "id"),
 	agentId: rowString(row, "agent_id"),
@@ -402,61 +351,6 @@ const decodeAuditEvent = (row: SqlRow): AuditEventRecord => ({
 
 export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const migrationReport = applyMigrations(sql, TENANT_MIGRATIONS, now())
-
-	const ensureTenant = (tenantId: string, name = "Default"): TenantMetaRecord => {
-		const existing = sqlOne(
-			sql,
-			"SELECT tenant_id, name, default_environment_id, settings_json, created_at, updated_at FROM tenant_meta WHERE id = 1",
-		)
-		if (existing !== undefined) {
-			return {
-				tenantId: rowString(existing, "tenant_id"),
-				name: rowString(existing, "name"),
-				defaultEnvironmentId: rowNullableString(existing, "default_environment_id"),
-				settingsJson: rowString(existing, "settings_json"),
-				createdAt: rowNumber(existing, "created_at"),
-				updatedAt: rowNumber(existing, "updated_at"),
-			}
-		}
-		const ts = now()
-		sql.exec(
-			"INSERT INTO tenant_meta (id, tenant_id, name, default_environment_id, settings_json, created_at, updated_at) VALUES (1, ?, ?, NULL, '{}', ?, ?)",
-			tenantId,
-			name,
-			ts,
-			ts,
-		)
-		return {
-			tenantId,
-			name,
-			defaultEnvironmentId: null,
-			settingsJson: "{}",
-			createdAt: ts,
-			updatedAt: ts,
-		}
-	}
-
-	const ensureDefaultEnvironment = (tenantId: string): EnvironmentRecord => {
-		const meta = ensureTenant(tenantId)
-		if (meta.defaultEnvironmentId !== null) {
-			const existing = getEnvironment(meta.defaultEnvironmentId)
-			if (existing !== null && !existing.archived) {
-				return existing
-			}
-		}
-		const id = `env_default_${tenantId}`
-		const env = putEnvironment({
-			id,
-			name: "Default",
-			configJson: JSON.stringify({ networking: { type: "limited" } }),
-		})
-		sql.exec(
-			"UPDATE tenant_meta SET default_environment_id = ?, updated_at = ? WHERE id = 1",
-			id,
-			now(),
-		)
-		return env
-	}
 
 	// --- API Keys ---
 	const createApiKey = (input: {
@@ -540,211 +434,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						limit,
 					)
 		return rows.map(decodeApiKey)
-	}
-
-	// --- Agents (with immutable versions) ---
-	const putAgent = (input: {
-		readonly id: string
-		readonly name: string
-		readonly harness: string
-		readonly model: string
-		readonly configJson: string
-	}): AgentRecord => {
-		const ts = now()
-		return sql.transaction(() => {
-			const existing = sqlOne(
-				sql,
-				"SELECT latest_version, created_at, archived FROM agents WHERE id = ?",
-				input.id,
-			)
-			const nextVersion = existing === undefined ? 1 : rowNumber(existing, "latest_version") + 1
-			const createdAt = existing === undefined ? ts : rowNumber(existing, "created_at")
-			const archived = existing === undefined ? 0 : rowNumber(existing, "archived")
-			sql.exec(
-				"INSERT INTO agents (id, name, harness, model, latest_version, archived, config_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, harness = excluded.harness, model = excluded.model, latest_version = excluded.latest_version, config_json = excluded.config_json, updated_at = excluded.updated_at",
-				input.id,
-				input.name,
-				input.harness,
-				input.model,
-				nextVersion,
-				archived,
-				input.configJson,
-				createdAt,
-				ts,
-			)
-			sql.exec(
-				"INSERT INTO agent_versions (agent_id, version, harness, model, config_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-				input.id,
-				nextVersion,
-				input.harness,
-				input.model,
-				input.configJson,
-				ts,
-			)
-			return {
-				id: input.id,
-				name: input.name,
-				harness: input.harness,
-				model: input.model,
-				latestVersion: nextVersion,
-				archived: archived !== 0,
-				configJson: input.configJson,
-				createdAt,
-				updatedAt: ts,
-			}
-		})
-	}
-
-	const getAgent = (id: string): AgentRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, name, harness, model, latest_version, archived, config_json, created_at, updated_at FROM agents WHERE id = ?",
-			id,
-		)
-		return row === undefined ? null : decodeAgent(row)
-	}
-
-	const getAgentVersion = (
-		agentId: string,
-		version: number,
-	): {
-		readonly agentId: string
-		readonly version: number
-		readonly harness: string
-		readonly model: string
-		readonly configJson: string
-		readonly createdAt: number
-	} | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT agent_id, version, harness, model, config_json, created_at FROM agent_versions WHERE agent_id = ? AND version = ?",
-			agentId,
-			version,
-		)
-		return row === undefined
-			? null
-			: {
-					agentId: rowString(row, "agent_id"),
-					version: rowNumber(row, "version"),
-					harness: rowString(row, "harness"),
-					model: rowString(row, "model"),
-					configJson: rowString(row, "config_json"),
-					createdAt: rowNumber(row, "created_at"),
-				}
-	}
-
-	const archiveAgent = (id: string): boolean => {
-		if (getAgent(id) === null) {
-			return false
-		}
-		sql.exec("UPDATE agents SET archived = 1, updated_at = ? WHERE id = ?", now(), id)
-		return true
-	}
-
-	const listAgents = (options?: {
-		readonly includeArchived?: boolean
-		readonly limit?: number
-		readonly cursor?: string
-	}): PageResult<AgentRecord> => {
-		const limit = clampLimit(options?.limit)
-		const cur = decodeCursor(options?.cursor)
-		const archivedClause = options?.includeArchived === true ? "1 = 1" : "archived = 0"
-		const rows =
-			cur === null
-				? sqlAll(
-						sql,
-						`SELECT id, name, harness, model, latest_version, archived, config_json, created_at, updated_at FROM agents WHERE ${archivedClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
-						limit + 1,
-					)
-				: sqlAll(
-						sql,
-						`SELECT id, name, harness, model, latest_version, archived, config_json, created_at, updated_at FROM agents WHERE ${archivedClause} AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
-						cur.createdAt,
-						cur.createdAt,
-						cur.id,
-						limit + 1,
-					)
-		const hasMore = rows.length > limit
-		const items = rows.slice(0, limit).map(decodeAgent)
-		const last = items.at(-1)
-		return {
-			data: items,
-			nextCursor: hasMore && last !== undefined ? encodeCursor(last.createdAt, last.id) : null,
-		}
-	}
-
-	// --- Environments ---
-	const putEnvironment = (input: {
-		readonly id: string
-		readonly name: string
-		readonly configJson: string
-	}): EnvironmentRecord => {
-		const ts = now()
-		const existing = sqlOne(
-			sql,
-			"SELECT created_at, archived FROM environments WHERE id = ?",
-			input.id,
-		)
-		const createdAt = existing === undefined ? ts : rowNumber(existing, "created_at")
-		const archived = existing === undefined ? 0 : rowNumber(existing, "archived")
-		sql.exec(
-			"INSERT INTO environments (id, name, archived, config_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, config_json = excluded.config_json, updated_at = excluded.updated_at",
-			input.id,
-			input.name,
-			archived,
-			input.configJson,
-			createdAt,
-			ts,
-		)
-		return {
-			id: input.id,
-			name: input.name,
-			archived: archived !== 0,
-			configJson: input.configJson,
-			createdAt,
-			updatedAt: ts,
-		}
-	}
-
-	const getEnvironment = (id: string): EnvironmentRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, name, archived, config_json, created_at, updated_at FROM environments WHERE id = ?",
-			id,
-		)
-		return row === undefined ? null : decodeEnvironment(row)
-	}
-
-	const listEnvironments = (options?: {
-		readonly includeArchived?: boolean
-		readonly limit?: number
-		readonly cursor?: string
-	}): PageResult<EnvironmentRecord> => {
-		const limit = clampLimit(options?.limit)
-		const cur = decodeCursor(options?.cursor)
-		const archivedClause = options?.includeArchived === true ? "1 = 1" : "archived = 0"
-		const rows =
-			cur === null
-				? sqlAll(
-						sql,
-						`SELECT id, name, archived, config_json, created_at, updated_at FROM environments WHERE ${archivedClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
-						limit + 1,
-					)
-				: sqlAll(
-						sql,
-						`SELECT id, name, archived, config_json, created_at, updated_at FROM environments WHERE ${archivedClause} AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?`,
-						cur.createdAt,
-						cur.createdAt,
-						cur.id,
-						limit + 1,
-					)
-		const hasMore = rows.length > limit
-		const items = rows.slice(0, limit).map(decodeEnvironment)
-		const last = items.at(-1)
-		return {
-			data: items,
-			nextCursor: hasMore && last !== undefined ? encodeCursor(last.createdAt, last.id) : null,
-		}
 	}
 
 	// --- Sessions Existence Index (TenantDO owns existence; SessionDO owns live state) ---
@@ -1400,20 +1089,10 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		...vaults,
 		...resources,
 		migrationReport,
-		ensureTenant,
-		ensureDefaultEnvironment,
 		createApiKey,
 		verifyApiKeyHash,
 		revokeApiKey,
 		listApiKeys,
-		putAgent,
-		getAgent,
-		getAgentVersion,
-		archiveAgent,
-		listAgents,
-		putEnvironment,
-		getEnvironment,
-		listEnvironments,
 		createSessionIndex,
 		getSessionIndex,
 		findActiveSessionByReuseKey,

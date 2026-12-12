@@ -137,8 +137,16 @@ describe("SessionDO SQLite store", () => {
 		const clock = Date.UTC(2026, 11, 11, 12, 0, 0)
 		try {
 			const tenant = makeTenantStore(tenantDb.sql, () => clock)
-			const env = tenant.ensureDefaultEnvironment("t_acme")
-			tenant.createSessionIndex({ id: "sess_parent", agentId: "agnt_1", environmentId: env.id })
+			const envId = "env_default_t_acme"
+			tenant.createEnvironmentV2({
+				id: envId,
+				workspace_id: "t_acme",
+				name: "Default",
+				description: null,
+				config_json: JSON.stringify({ networking: { type: "limited" } }),
+				metadata_json: "{}",
+			})
+			tenant.createSessionIndex({ id: "sess_parent", agentId: "agnt_1", environmentId: envId })
 
 			const session = makeSessionStore(sessionDb.sql, { now: () => clock })
 			session.initSession({
@@ -146,7 +154,7 @@ describe("SessionDO SQLite store", () => {
 				tenantId: "t_acme",
 				agentId: "agnt_1",
 				agentVersion: 1,
-				environmentId: env.id,
+				environmentId: envId,
 				harness: "pi",
 				model: "anthropic/claude-sonnet-4-5",
 			})
@@ -177,7 +185,7 @@ describe("SessionDO SQLite store", () => {
 					tenantId: "t_acme",
 					agentId: "agnt_1",
 					agentVersion: 1,
-					environmentId: env.id,
+					environmentId: envId,
 					harness: "pi",
 					model: "anthropic/claude-sonnet-4-5",
 					lineageId: "sess_parent",

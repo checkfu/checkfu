@@ -8,10 +8,8 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { AUDIT_RETENTION_MS, makeTenantStore, sha256Hex } from "./TenantStore.ts"
 import type {
-	AgentRecord,
 	ApiKeyRecord,
 	AuditEventRecord,
-	EnvironmentRecord,
 	PageResult,
 	SessionIndexRecord,
 	TenantAgentCreateResult,
@@ -67,7 +65,6 @@ import type {
 	TenantMemoryStoreRecord,
 	TenantMemoryWritePrecondition,
 	TenantMemoryWriteResult,
-	TenantMetaRecord,
 	TenantNamedApiKeyPage,
 	TenantNamedApiKeyRecord,
 	TenantStore,
@@ -115,8 +112,6 @@ const decodeWebhookExpirePayload = Schema.decodeUnknownOption(
 )
 
 export type TenantObjectShape = {
-	readonly ensureTenant: (tenantId: string, name?: string) => Effect.Effect<TenantMetaRecord>
-	readonly ensureDefaultEnvironment: (tenantId: string) => Effect.Effect<EnvironmentRecord>
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
 	readonly createApiKey: (input: {
 		readonly id: string
@@ -127,25 +122,6 @@ export type TenantObjectShape = {
 		readonly expiresAt?: number | null
 	}) => Effect.Effect<ApiKeyRecord>
 	readonly revokeApiKey: (id: string) => Effect.Effect<boolean>
-	readonly putAgent: (input: {
-		readonly id: string
-		readonly name: string
-		readonly harness: string
-		readonly model: string
-		readonly configJson: string
-	}) => Effect.Effect<AgentRecord>
-	readonly getAgent: (id: string) => Effect.Effect<AgentRecord | null>
-	readonly listAgents: (options?: {
-		readonly includeArchived?: boolean
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<PageResult<AgentRecord>>
-	readonly putEnvironment: (input: {
-		readonly id: string
-		readonly name: string
-		readonly configJson: string
-	}) => Effect.Effect<EnvironmentRecord>
-	readonly getEnvironment: (id: string) => Effect.Effect<EnvironmentRecord | null>
 	readonly createSessionIndex: (input: {
 		readonly id: string
 		readonly agentId: string
@@ -1032,9 +1008,6 @@ export const TenantDOLive = TenantDO.make(
 
 			return Effect.succeed<TenantObjectShape & Cloudflare.DurableObjectShape>({
 				alarm,
-				ensureTenant: (tenantId, name) => Effect.sync(() => store().ensureTenant(tenantId, name)),
-				ensureDefaultEnvironment: (tenantId) =>
-					Effect.sync(() => store().ensureDefaultEnvironment(tenantId)),
 				verifyApiKey: (rawKey) =>
 					Effect.promise(async () => store().verifyApiKeyHash(await sha256Hex(rawKey))),
 				createApiKey: (input) =>
@@ -1050,11 +1023,6 @@ export const TenantDOLive = TenantDO.make(
 						})
 					}),
 				revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
-				putAgent: (input) => Effect.sync(() => store().putAgent(input)),
-				getAgent: (id) => Effect.sync(() => store().getAgent(id)),
-				listAgents: (options) => Effect.sync(() => store().listAgents(options)),
-				putEnvironment: (input) => Effect.sync(() => store().putEnvironment(input)),
-				getEnvironment: (id) => Effect.sync(() => store().getEnvironment(id)),
 				createSessionIndex: (input) => Effect.sync(() => store().createSessionIndex(input)),
 				getSessionIndex: (id) => Effect.sync(() => store().getSessionIndex(id)),
 				findActiveSessionByReuseKey: (reuseKey) =>
