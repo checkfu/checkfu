@@ -4,7 +4,6 @@ import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
-import * as Redacted from "effect/Redacted"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import {
 	MODEL_PROVIDER_HEADER,
@@ -344,31 +343,25 @@ const makeConnection = connectionInit.pipe(
 				definition: StoredProviderDefinition | null,
 				workspaceId?: WorkspaceId,
 			) =>
-				Effect.promise(async () =>
-					(await providers().refusesNewKey(provider, definition, secret))
-						? ("key_refused" as const)
-						: providers().create(
-								id,
-								provider,
-								name,
-								metadata,
-								Redacted.make(secret),
-								fingerprint,
-								workspaceId,
-								definition,
-							),
+				Effect.promise(() =>
+					providers().createChecked(
+						id,
+						provider,
+						name,
+						metadata,
+						secret,
+						fingerprint,
+						definition,
+						workspaceId,
+					),
 				),
 			updateProviderCredential: (
 				id: ProviderCredentialId,
 				change: ProviderCredentialChange,
 				workspaceId?: WorkspaceId,
-			) =>
-				Effect.promise(async () =>
-					change.secret !== undefined &&
-					(await providers().refusesReplacementKey(id, change.secret, workspaceId))
-						? ({ status: "key_refused" } as const)
-						: providers().update(id, change, workspaceId),
-				),
+			) => Effect.promise(() => providers().updateChecked(id, change, workspaceId)),
+			listProviderModels: (workspaceId?: WorkspaceId) =>
+				Effect.sync(() => providers().listModels(workspaceId)),
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>

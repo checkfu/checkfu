@@ -6,7 +6,7 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { resolveModelSpecifier } from "@checkfu/pi/providers"
+import { allProviders, resolveModelSpecifier } from "@checkfu/pi/providers"
 import {
 	ProviderCredentialRegistry,
 	listWorkspaceProviderCredentials,
@@ -41,43 +41,56 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		const providerOf = (id: string) =>
 			resolveModelSpecifier(id, { customProviders: providers })?.provider
 		const configured = yield* configuredProviderIds
+		const known = new Set(allProviders(providers).map(({ id }) => id))
 		const available = Effect.gen(function* () {
 			const registry = yield* ProviderCredentialRegistry
 			const workspaceId = yield* CurrentWorkspace
-			const found = new Set(configured)
+			const providerIds = new Set(configured)
+			const listed = new Set<string>()
 			if (registry !== null) {
 				for (const credential of yield* listWorkspaceProviderCredentials(registry, workspaceId)) {
-					found.add(credential.provider)
+					providerIds.add(credential.provider)
+				}
+				for (const { provider, ids } of yield* registry.listProviderModels(workspaceId)) {
+					if (!known.has(provider)) {
+						for (const id of ids) {
+							listed.add(`${provider}/${id}`)
+						}
+					}
 				}
 			}
-			return found
+			return { providerIds, listed }
 		})
-		const runnable = (harness: AgentHarness, providerIds: ReadonlySet<string>) => {
+		const runnable = (
+			harness: AgentHarness,
+			{ providerIds, listed }: Effect.Success<typeof available>,
+		) => {
 			if (!allowsHarness(harness)) {
 				return []
 			}
-			return byHarness[harness].filter((id) => {
+			const catalog = byHarness[harness].filter((id) => {
 				const provider = providerOf(id)
 				return provider !== undefined && providerIds.has(provider)
 			})
+			return listed.size === 0 ? catalog : [...new Set([...catalog, ...listed])].sort()
 		}
 		return handlers
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
-					const providerIds = yield* available
-					const known = AGENT_HARNESSES.some((harness) =>
-						runnable(harness, providerIds).includes(params.model_id),
+					const found = yield* available
+					const runs = AGENT_HARNESSES.some((harness) =>
+						runnable(harness, found).includes(params.model_id),
 					)
-					return known
+					return runs
 						? { type: "model" as const, id: params.model_id }
 						: yield* reject(404, `Model ${params.model_id} not found.`)
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
-					const providerIds = yield* available
+					const found = yield* available
 					const search = query.search?.trim().toLowerCase() ?? ""
-					const key = JSON.stringify([query.harness ?? null, search, [...providerIds].sort()])
+					const key = JSON.stringify([query.harness ?? null, search, [...found.providerIds].sort()])
 					const fingerprint = Base64Url.encode(
 						new Uint8Array(
 							yield* Effect.promise(() => crypto.subtle.digest("SHA-256", utf8.encode(key))),
@@ -97,7 +110,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 						}
 						after = cursor.success.after
 					}
-					const matches = runnable(query.harness ?? "pi", providerIds)
+					const matches = runnable(query.harness ?? "pi", found)
 						.filter((id) => id > after && id.toLowerCase().includes(search))
 						.slice(0, limit + 1)
 					const data = matches.slice(0, limit).map((id) => ({ type: "model" as const, id }))

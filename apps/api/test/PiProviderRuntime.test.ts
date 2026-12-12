@@ -216,6 +216,7 @@ describe("PiProviderRuntime", () => {
 								getProviderCredential: () => Effect.succeed(null),
 								createProviderCredential: () => Effect.succeed(null),
 								updateProviderCredential: () => Effect.succeed({ status: "missing" }),
+								listProviderModels: () => Effect.succeed([]),
 								deleteProviderCredential: () => Effect.succeed(false),
 								dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 								dispatchWorkflowModel: () => Effect.succeed({ status: 403, text: "" }),

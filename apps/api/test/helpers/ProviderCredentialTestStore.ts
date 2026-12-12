@@ -1,5 +1,4 @@
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "../../src/Connection/ProviderCredentials.ts"
 import { makeCustodyDatabase, testCustodyEncryption } from "./CustodyDatabase.ts"
@@ -19,37 +18,10 @@ export const makeProviderCredentialTestStore = (network: typeof fetch = offline)
 		listProviderCredentials: (cursor, limit, workspaceId) =>
 			Effect.sync(() => store.list(cursor, limit, workspaceId)),
 		getProviderCredential: (id, workspaceId) => Effect.sync(() => store.get(id, workspaceId)),
-		createProviderCredential: (
-			id,
-			provider,
-			name,
-			metadata,
-			secret,
-			fingerprint,
-			definition,
-			workspaceId,
-		) =>
-			Effect.promise(async () =>
-				(await store.refusesNewKey(provider, definition, secret))
-					? ("key_refused" as const)
-					: store.create(
-							id,
-							provider,
-							name,
-							metadata,
-							Redacted.make(secret),
-							fingerprint,
-							workspaceId,
-							definition,
-						),
-			),
+		createProviderCredential: (...args) => Effect.promise(() => store.createChecked(...args)),
 		updateProviderCredential: (id, change, workspaceId) =>
-			Effect.promise(async () =>
-				change.secret !== undefined &&
-				(await store.refusesReplacementKey(id, change.secret, workspaceId))
-					? ({ status: "key_refused" } as const)
-					: store.update(id, change, workspaceId),
-			),
+			Effect.promise(() => store.updateChecked(id, change, workspaceId)),
+		listProviderModels: (workspaceId) => Effect.sync(() => store.listModels(workspaceId)),
 		deleteProviderCredential: (id, workspaceId) => Effect.sync(() => store.remove(id, workspaceId)),
 		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 	}
