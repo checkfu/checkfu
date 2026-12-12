@@ -49,7 +49,7 @@ export const makeAutomationClientMemory = (
 	const dbs = new Map<string, DatabaseSync>()
 	const automationStores = new Map<string, AutomationStore>()
 	const runControllers = new Map<string, AutomationRunObjectController>()
-	const runTimers = new Map<string, ReturnType<typeof setTimeout>>()
+	const runTimers = new Map<string, () => void>()
 	const scheduledAlarmAt = new Map<string, number | null>()
 	const autoFireAlarms = options?.autoFireAlarms ?? true
 	let activeDriver: AutomationRunDriverService | undefined = options?.driver
@@ -86,10 +86,10 @@ export const makeAutomationClientMemory = (
 		)
 
 	const clearRunTimer = (runId: string) => {
-		const timer = runTimers.get(runId)
-		if (timer !== undefined) {
-			clearTimeout(timer)
+		const cancel = runTimers.get(runId)
+		if (cancel !== undefined) {
 			runTimers.delete(runId)
+			cancel()
 		}
 	}
 
@@ -128,7 +128,7 @@ export const makeAutomationClientMemory = (
 						if (delayMs > MAX_TIMER_DELAY_MS) {
 							return
 						}
-						const timer = setTimeout(() => {
+						const fire = () => {
 							runTimers.delete(runId)
 							if (closed || !runControllers.has(runId)) {
 								return
@@ -137,9 +137,21 @@ export const makeAutomationClientMemory = (
 							if (target !== undefined) {
 								void target.fireAlarm(atMs).catch(() => undefined)
 							}
-						}, delayMs)
+						}
+						// Sleep on the clock that drove the run, so a test clock decides when the alarm fires.
+						if (latestClock !== undefined) {
+							const fiber = Effect.runFork(
+								Effect.sleep(delayMs).pipe(
+									Effect.andThen(Effect.sync(fire)),
+									Effect.provideService(Clock.Clock, latestClock),
+								),
+							)
+							runTimers.set(runId, () => fiber.interruptUnsafe())
+							return
+						}
+						const timer = setTimeout(fire, delayMs)
 						timer.unref?.()
-						runTimers.set(runId, timer)
+						runTimers.set(runId, () => clearTimeout(timer))
 					},
 					deleteAlarm: () => {
 						scheduledAlarmAt.set(runId, null)
@@ -203,10 +215,11 @@ export const makeAutomationClientMemory = (
 
 	const close = () => {
 		closed = true
-		for (const timer of runTimers.values()) {
-			clearTimeout(timer)
-		}
+		const cancels = [...runTimers.values()]
 		runTimers.clear()
+		for (const cancel of cancels) {
+			cancel()
+		}
 		for (const db of dbs.values()) {
 			db.close()
 		}
