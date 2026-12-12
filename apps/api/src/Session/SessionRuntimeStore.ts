@@ -469,55 +469,30 @@ export const makeSessionRuntimeStore = (
 		readonly priced: boolean
 	}): SessionModelRequestRecord | null => {
 		const ts = now()
-		const pricedInt = input.priced ? 1 : 0
-		if (input.status === "settled" && options?.onModelRequestSettled !== undefined) {
-			const onSettled = options.onModelRequestSettled
-			return sql.transaction(() => {
-				const transitioned = sqlOne(
-					sql,
-					"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? AND status != 'settled' RETURNING *",
-					input.status,
-					input.input_tokens,
-					input.output_tokens,
-					input.total_tokens,
-					input.cost_micro_usd,
-					pricedInt,
-					ts,
-					input.request_id,
-				)
-				if (transitioned !== undefined) {
-					const record = decodeModelRequest(transitioned)
-					onSettled(record, ts)
-					return record
-				}
-				const row = sqlOne(
-					sql,
-					"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? RETURNING *",
-					input.status,
-					input.input_tokens,
-					input.output_tokens,
-					input.total_tokens,
-					input.cost_micro_usd,
-					pricedInt,
-					ts,
-					input.request_id,
-				)
-				return row === undefined ? null : decodeModelRequest(row)
-			})
+		// Only a started request settles, so a late or repeated settlement changes nothing.
+		const settle = (): SessionModelRequestRecord | null => {
+			const row = sqlOne(
+				sql,
+				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
+				input.status,
+				input.input_tokens,
+				input.output_tokens,
+				input.total_tokens,
+				input.cost_micro_usd,
+				input.priced ? 1 : 0,
+				ts,
+				input.request_id,
+			)
+			if (row === undefined) {
+				return null
+			}
+			const record = decodeModelRequest(row)
+			if (record.status === "settled") {
+				options?.onModelRequestSettled?.(record, ts)
+			}
+			return record
 		}
-		const row = sqlOne(
-			sql,
-			"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? RETURNING *",
-			input.status,
-			input.input_tokens,
-			input.output_tokens,
-			input.total_tokens,
-			input.cost_micro_usd,
-			pricedInt,
-			ts,
-			input.request_id,
-		)
-		return row === undefined ? null : decodeModelRequest(row)
+		return options?.onModelRequestSettled === undefined ? settle() : sql.transaction(settle)
 	}
 
 	const getModelRequest = (requestId: string): SessionModelRequestRecord | null => {
@@ -558,7 +533,7 @@ export const makeSessionRuntimeStore = (
 	const getUsageSummary = (): SessionUsageSummaryRecord => {
 		const row = sqlOne(
 			sql,
-			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status = 'settled' THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
+			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status IN ('settled', 'failed') THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
 		)
 		if (row === undefined) {
 			return {

@@ -63,7 +63,9 @@ export const modelUsageResource = (
 	state: SessionModelRequestPageItem,
 ): ModelRequestUsage => {
 	const pricing = parsePricing(state.pricing_json)
-	const usageKnown = state.status === "settled"
+	const settled = state.status !== "started"
+	const cancelled = state.status === "failed"
+	const usageReported = state.input_tokens + state.output_tokens + state.total_tokens > 0
 	return {
 		type: "model_request_usage",
 		id: state.request_id,
@@ -72,16 +74,14 @@ export const modelUsageResource = (
 		turn: state.turn,
 		provider: state.provider,
 		model: state.model,
-		status: state.status === "settled" ? "settled" : "pending",
+		status: settled ? "settled" : "pending",
 		started_at: DateTime.makeUnsafe(state.started_at),
-		settled_at:
-			state.status === "settled" && state.settled_at !== null
-				? DateTime.makeUnsafe(state.settled_at)
-				: null,
+		settled_at: settled && state.settled_at !== null ? DateTime.makeUnsafe(state.settled_at) : null,
 		pricing,
-		usage: usageKnown ? tokens(state) : null,
-		cost:
-			state.priced && state.status === "settled"
+		usage: cancelled || (settled && usageReported) ? tokens(state) : null,
+		cost: cancelled
+			? { type: "cancelled_before_dispatch", micro_usd: 0 }
+			: settled && state.priced
 				? { type: "catalog_estimate", micro_usd: state.cost_micro_usd }
 				: { type: "unknown", micro_usd: null },
 	}
