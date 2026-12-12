@@ -2902,6 +2902,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					type: "openapi_toolset",
 					name: "billing",
 					document,
+					default_config: { permission_policy: { type: "always_ask" } },
 				},
 				{
 					type: "openapi_toolset",
