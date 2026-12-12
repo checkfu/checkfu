@@ -47,6 +47,7 @@ export type FakeOpenAIAction =
 			readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
 			readonly inputTokens?: number
 			readonly outputTokens?: number
+			readonly cachedTokens?: number
 			readonly incomplete?: "max_output_tokens"
 			readonly refusal?: true
 	  }
@@ -178,6 +179,7 @@ const writeTextReplyEvents = async (
 	refusal?: true,
 	reasoning?: string,
 	encryptedReasoning?: string,
+	cachedTokens = 0,
 ): Promise<void> => {
 	if (!alreadyCreated) {
 		res.write(
@@ -341,7 +343,7 @@ const writeTextReplyEvents = async (
 					input_tokens: inputTokens,
 					output_tokens: outputTokens,
 					total_tokens: inputTokens + outputTokens,
-					input_tokens_details: { cached_tokens: 0 },
+					input_tokens_details: { cached_tokens: cachedTokens },
 				},
 			},
 		}),
@@ -605,6 +607,7 @@ export const startFakeOpenAIResponsesServer = async (
 					action.refusal,
 					action.reasoning,
 					action.encryptedReasoning,
+					action.cachedTokens,
 				)
 				return
 			}

@@ -41,5 +41,7 @@ describe("Checkfu benchmark suite", () => {
 		expect(parsed.stat_walk_50k.file_count).toBe(50_000)
 		expect(parsed.stat_walk_50k.dirty_detected).toBe(1)
 		expect(parsed.fan_in_50_sessions.sessions).toBe(50)
+		expect(parsed.prompt_cache).toBeDefined()
+		expect(parsed.prompt_cache?.min_cached_token_share).toBeGreaterThan(0.5)
 	})
 })
