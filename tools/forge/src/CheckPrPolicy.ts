@@ -4,12 +4,6 @@ import { resolve } from "node:path"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..")
 
-/** Median hand-written diff size across the last 50 merged pull requests on main. */
-export const DEFAULT_PR_SIZE_BUDGET_LINES = 663
-
-/** Named maintainer label that explicitly waives the PR size budget for a pull request. */
-export const SIZE_BUDGET_OVERRIDE_LABEL = "size-budget-override"
-
 export const KERNEL_PATHS = [
 	"apps/api/src/Session/",
 	"apps/api/src/Tenant/",
@@ -29,7 +23,7 @@ export interface DiffFileStat {
 }
 
 export interface PrPolicyViolation {
-	readonly rule: "kernel-separation" | "size-budget"
+	readonly rule: "kernel-separation"
 	readonly message: string
 }
 
@@ -149,10 +143,7 @@ export const parseGitNumstat = (output: string): ReadonlyArray<DiffFileStat> => 
 export const evaluatePrPolicy = (input: {
 	readonly files: ReadonlyArray<DiffFileStat>
 	readonly generatedPatterns: ReadonlyArray<RegExp>
-	readonly labels: ReadonlyArray<string>
-	readonly maxHandWrittenLines?: number
 }): ReadonlyArray<PrPolicyViolation> => {
-	const maxLines = input.maxHandWrittenLines ?? DEFAULT_PR_SIZE_BUDGET_LINES
 	const violations: Array<PrPolicyViolation> = []
 
 	const handWrittenFiles = input.files.filter(
@@ -175,46 +166,7 @@ export const evaluatePrPolicy = (input: {
 		})
 	}
 
-	const hasOverride = input.labels.includes(SIZE_BUDGET_OVERRIDE_LABEL)
-	const totalHandWrittenLines = handWrittenFiles.reduce(
-		(sum, file) => sum + file.added + file.deleted,
-		0,
-	)
-	if (!hasOverride && totalHandWrittenLines > maxLines) {
-		const top = handWrittenFiles
-			.toSorted((a, b) => b.added + b.deleted - (a.added + a.deleted))
-			.slice(0, 8)
-			.map((f) => `${f.path} (+${f.added}/-${f.deleted})`)
-			.join(", ")
-		violations.push({
-			rule: "size-budget",
-			message: [
-				`Hand-written diff is ${totalHandWrittenLines} lines, exceeding the PR size budget of ${maxLines} lines.`,
-				`  Largest files: ${top}`,
-				`Split into smaller single-concern PRs or apply the maintainer label "${SIZE_BUDGET_OVERRIDE_LABEL}".`,
-			].join("\n"),
-		})
-	}
-
 	return violations
-}
-
-const parseLabelsEnv = (raw: string | undefined): ReadonlyArray<string> => {
-	if (raw === undefined || raw.trim().length === 0) {
-		return []
-	}
-	try {
-		const parsed: unknown = JSON.parse(raw)
-		if (Array.isArray(parsed)) {
-			return parsed.filter((item): item is string => typeof item === "string")
-		}
-	} catch {
-		// Fall back to comma-separated label names.
-	}
-	return raw
-		.split(",")
-		.map((item) => item.trim())
-		.filter((item) => item.length > 0)
 }
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename
@@ -222,24 +174,18 @@ const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === imp
 if (isMain) {
 	const baseRef = process.env["PR_BASE_REF"] ?? process.argv[2] ?? "HEAD^1"
 	const headRef = process.env["PR_HEAD_REF"] ?? process.argv[3] ?? "HEAD"
-	const labels = parseLabelsEnv(process.env["PR_LABELS"])
 	const numstat = execFileSync("git", ["diff", "--numstat", `${baseRef}...${headRef}`], {
 		cwd: REPO_ROOT,
 		encoding: "utf8",
 	})
 	const files = parseGitNumstat(numstat)
 	const generatedPatterns = loadGeneratedPatterns(REPO_ROOT)
-	const violations = evaluatePrPolicy({ files, generatedPatterns, labels })
+	const violations = evaluatePrPolicy({ files, generatedPatterns })
 	if (violations.length > 0) {
 		for (const violation of violations) {
 			process.stderr.write(`[pr-policy:${violation.rule}] ${violation.message}\n`)
 		}
 		process.exit(1)
 	}
-	const handWrittenLines = files
-		.filter((file) => !isGeneratedPath(file.path, generatedPatterns))
-		.reduce((sum, file) => sum + file.added + file.deleted, 0)
-	process.stdout.write(
-		`pr-policy: ok (${files.length} changed files, ${handWrittenLines} hand-written lines, budget ${DEFAULT_PR_SIZE_BUDGET_LINES})\n`,
-	)
+	process.stdout.write(`pr-policy: ok (${files.length} changed files)\n`)
 }

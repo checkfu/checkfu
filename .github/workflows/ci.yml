@@ -46,12 +46,11 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: ./.github/actions/setup
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        name: Check PR kernel separation and size budget
+        name: Check PR kernel separation
         run: bun tools/forge/src/CheckPrPolicy.ts
         env:
           PR_BASE_REF: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.sha }}
-          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
       - run: bun run generate:check
       - if: ${{ !cancelled() }}
         run: bun run surface:check

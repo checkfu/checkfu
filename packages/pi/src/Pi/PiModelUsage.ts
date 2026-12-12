@@ -9,10 +9,12 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { isModelSpendRefused } from "./ModelUsageCalls.ts"
 import { requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
-import { MODEL_SPEND_REFUSAL_MESSAGE } from "../Harness/ProviderModelUsage.ts"
 import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import { TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
+
+const MODEL_SPEND_REFUSAL_MESSAGE =
+	"Checkfu blocked this model request under the Session spend limit."
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
