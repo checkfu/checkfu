@@ -65,10 +65,14 @@ function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
 	const fallback =
 		tools === null
 			? null
-			: configuredToolPermission(
-					defaults === undefined ? undefined : { default_config: defaults },
-					"",
-				)
+			: server.type === "openapi" &&
+				  defaults?.enabled !== false &&
+				  defaults?.permission_policy === undefined
+				? "read_only"
+				: configuredToolPermission(
+						defaults === undefined ? undefined : { default_config: defaults },
+						"",
+					)
 	const rules = (configured?.configs ?? []).flatMap(({ name }) => {
 		const permission = configuredToolPermission(configured, name)
 		return permission === fallback

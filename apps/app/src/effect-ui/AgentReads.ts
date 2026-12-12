@@ -84,6 +84,7 @@ export const OpenApiOperation = Schema.Struct({
 	),
 	input_schema: Schema.JsonObject,
 	output_schema: Schema.optionalKey(Schema.JsonObject),
+	effect: Schema.optionalKey(Schema.Literals(["read", "write", "destructive"])),
 })
 const OpenApiSource = {
 	include: Schema.optionalKey(OpenApiSelection),

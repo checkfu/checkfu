@@ -1538,7 +1538,10 @@ describe("agent OpenAPI toolsets", () => {
 		).toEqual({})
 	})
 
-	it("reports a sign-in the definition states differently", () => {
+	it("reports an effect or sign-in the definition states differently", () => {
+		const stated = (effect: string) => body({ ...toolset, operations: [{ ...operation, effect }] })
+		expect(configurationChanges(saved([derived]), stated("read"))).toEqual({})
+		expect(Object.keys(configurationChanges(saved([derived]), stated("write")))).toEqual(["tools"])
 		expect(
 			Object.keys(
 				configurationChanges(
