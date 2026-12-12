@@ -50,6 +50,11 @@ import {
 	AgentEffort,
 	DEFAULT_WORKSPACE_ID,
 	MAX_AGENT_SYSTEM_LENGTH,
+	MAX_SESSION_ARTIFACTS,
+	MAX_SESSION_FILES,
+	MAX_SESSION_MEMORY_STORES,
+	MAX_SESSION_REPOSITORIES,
+	MAX_SESSION_SKILLS,
 	ModelUsage,
 	ProviderCredentialId,
 	TextBlock as TextBlockSchema,
@@ -537,6 +542,26 @@ const serializeSession = (
 })
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
+
+const MOUNT_LIMITS = [
+	["github_repository", MAX_SESSION_REPOSITORIES, "repositories"],
+	["memory_store", MAX_SESSION_MEMORY_STORES, "memory stores"],
+	["artifact", MAX_SESSION_ARTIFACTS, "artifacts"],
+	["skill", MAX_SESSION_SKILLS, "skills"],
+	["file", MAX_SESSION_FILES, "files"],
+] as const
+
+// Counted from the request, so a Session over a limit is refused before any mount is looked up.
+const mountLimitExceeded = (
+	resources: ReadonlyArray<{ readonly type: string }>,
+): string | undefined => {
+	for (const [type, limit, noun] of MOUNT_LIMITS) {
+		if (resources.filter((resource) => resource.type === type).length > limit) {
+			return `A Session mounts at most ${limit} ${noun}.`
+		}
+	}
+	return undefined
+}
 const decodeFileMount = Schema.decodeUnknownEffect(FileMount)
 
 export type DomainSessionEvent = {
@@ -1797,6 +1822,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, "The session's overrides could not be stored.")
 					}
 					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
+					const exceeded = mountLimitExceeded(mounting)
+					if (exceeded !== undefined) {
+						return yield* reject(400, exceeded)
+					}
 					const pinnedReady =
 						given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
 					if (overrideModel !== undefined) {
