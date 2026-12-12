@@ -4,14 +4,14 @@ import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
-import { request as httpRequest } from "node:http"
-import { connect as netConnect, createServer as createNetServer } from "node:net"
-import type { Socket } from "node:net"
+import { createServer as createHttpServer, request as httpRequest } from "node:http"
+import { connect as netConnect, createServer as createNetServer, Socket } from "node:net"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
 import {
 	checkEgressDestination,
 	NATIVE_RELAY_CONVERSATION_HEADER,
 	NATIVE_RELAY_ORIGIN,
+	pinnedHttpFetch,
 	RUNNER_ENVIRONMENT_HEADER,
 	RUNNER_KEY_HEADER,
 	RUNNER_RELAY_PATH_PREFIX,
@@ -27,7 +27,11 @@ const proxyHttp = (
 		readonly body?: string
 	} = {},
 ) =>
-	new Promise<{ readonly status: number; readonly body: string }>((resolve, reject) => {
+	new Promise<{
+		readonly status: number
+		readonly body: string
+		readonly headers: Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+	}>((resolve, reject) => {
 		const req = httpRequest(
 			{
 				host: "127.0.0.1",
@@ -43,6 +47,7 @@ const proxyHttp = (
 					resolve({
 						status: res.statusCode ?? 0,
 						body: Buffer.concat(chunks).toString("utf8"),
+						headers: res.headers,
 					}),
 				)
 			},
@@ -54,13 +59,19 @@ const proxyHttp = (
 		req.end()
 	})
 
-const proxyConnect = (proxyPort: number, authority: string, payload?: string) =>
+const proxyConnect = (
+	proxyPort: number,
+	authority: string,
+	payload?: string,
+	headers?: Readonly<Record<string, string>>,
+) =>
 	new Promise<{ readonly status: number; readonly data: string }>((resolve, reject) => {
 		const req = httpRequest({
 			host: "127.0.0.1",
 			port: proxyPort,
 			method: "CONNECT",
 			path: authority,
+			headers,
 		})
 		req.on("connect", (res, socket: Socket) => {
 			const status = res.statusCode ?? 0
@@ -365,6 +376,453 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect(seenConversation).toBe("ses_123")
 		} finally {
 			await proxy.close()
+		}
+	})
+
+	it("blocks DNS-rebinding hosts resolving to loopback, link-local, or private IPs under unrestricted egress", async () => {
+		const echoServer = createNetServer((socket) => {
+			socket.on("data", (chunk) => socket.end(chunk))
+		})
+		await new Promise<void>((resolve) => {
+			echoServer.listen(0, "127.0.0.1", resolve)
+		})
+		const echoAddress = echoServer.address()
+		if (echoAddress === null || typeof echoAddress === "string") {
+			throw new Error("Expected TCP address")
+		}
+
+		const fetchCalls: Array<string> = []
+		const dialedHosts: Array<string> = []
+		const dnsQueries: Array<string> = []
+		const records = new Map<
+			string,
+			ReadonlyArray<{ readonly address: string; readonly family: number }>
+		>([
+			["rebind-loopback.example.com", [{ address: "127.0.0.1", family: 4 }]],
+			["rebind-metadata.example.com", [{ address: "169.254.169.254", family: 4 }]],
+			[
+				"rebind-mixed.example.com",
+				[
+					{ address: "93.184.216.34", family: 4 },
+					{ address: "10.0.0.42", family: 4 },
+				],
+			],
+			["rebind-v4mapped.example.com", [{ address: "::ffff:127.0.0.1", family: 6 }]],
+			["public.example.com", [{ address: "93.184.216.34", family: 4 }]],
+		])
+
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => null,
+			resolveDns: async (hostname) => {
+				dnsQueries.push(hostname)
+				return records.get(hostname) ?? []
+			},
+			fetch: async (input, init) => {
+				fetchCalls.push(new Request(input, init).url)
+				return new Response("public-ok", { status: 200 })
+			},
+			connect: (_port, host) => {
+				dialedHosts.push(host)
+				return netConnect(echoAddress.port, "127.0.0.1")
+			},
+		})
+		try {
+			for (const host of [
+				"rebind-loopback.example.com",
+				"rebind-metadata.example.com",
+				"rebind-mixed.example.com",
+				"rebind-v4mapped.example.com",
+			]) {
+				const httpRes = await proxyHttp(proxy.port, `http://${host}/latest/meta-data/`)
+				expect(httpRes.status, `HTTP ${host}`).toBe(403)
+				const connectRes = await proxyConnect(proxy.port, `${host}:443`)
+				expect(connectRes.status, `CONNECT ${host}`).toBe(403)
+			}
+			expect(fetchCalls).toEqual([])
+			expect(dialedHosts).toEqual([])
+
+			// Public resolution succeeds on both HTTP and CONNECT, and CONNECT dials the validated IP directly.
+			const publicHttp = await proxyHttp(proxy.port, "http://public.example.com/ok")
+			expect(publicHttp.status).toBe(200)
+			expect(fetchCalls).toEqual(["http://public.example.com/ok"])
+
+			const publicConnect = await proxyConnect(proxy.port, "public.example.com:443", "pinned-ip")
+			expect(publicConnect.status).toBe(200)
+			expect(publicConnect.data).toBe("pinned-ip")
+			expect(dialedHosts).toEqual(["93.184.216.34"])
+			expect(dnsQueries.filter((h) => h === "public.example.com")).toHaveLength(2)
+		} finally {
+			await proxy.close()
+			await new Promise<void>((resolve) => {
+				echoServer.close(() => resolve())
+			})
+		}
+	})
+
+	it("binds per-session proxy tokens to their session, prevents cross-session impersonation, and supports revocation", async () => {
+		const seenConversations: Array<string | null> = []
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => [],
+			requireSessionTokens: true,
+			fetch: async (input, init) => {
+				const request = new Request(input, init)
+				seenConversations.push(request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER))
+				return new Response("ok", { status: 200 })
+			},
+		})
+		try {
+			const tokenA = proxy.registerSessionToken("ses_A")
+			const tokenB = proxy.registerSessionToken("ses_B")
+			expect(tokenA).not.toBe(tokenB)
+
+			// Unauthenticated request is rejected with 407.
+			const unauth = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+				method: "POST",
+				body: "{}",
+			})
+			expect(unauth.status).toBe(407)
+
+			// Session A sending forged x-checkfu-conversation header is overwritten with ses_A.
+			const forgedHeader = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+				method: "POST",
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from(`ses_A:${tokenA}`).toString("base64")}`,
+					[NATIVE_RELAY_CONVERSATION_HEADER]: "ses_victim",
+				},
+				body: "{}",
+			})
+			expect(forgedHeader.status).toBe(200)
+			expect(seenConversations).toEqual(["ses_A"])
+
+			// Session A presenting Basic username ses_victim with session A's token is rejected!
+			const forgedUserHttp = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+				method: "POST",
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from(`ses_victim:${tokenA}`).toString("base64")}`,
+				},
+				body: "{}",
+			})
+			expect(forgedUserHttp.status).toBe(403)
+			expect(seenConversations).toEqual(["ses_A"])
+
+			const forgedUserConnect = await proxyConnect(proxy.port, "api.github.com:443", undefined, {
+				"proxy-authorization": `Basic ${Buffer.from(`ses_victim:${tokenA}`).toString("base64")}`,
+			})
+			expect(forgedUserConnect.status).toBe(403)
+
+			// Revoking session A's token rejects A while keeping session B active.
+			proxy.revokeSessionToken(tokenA)
+			const revokedA = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+				method: "POST",
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from(`ses_A:${tokenA}`).toString("base64")}`,
+				},
+				body: "{}",
+			})
+			expect(revokedA.status).toBe(407)
+
+			const validB = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+				method: "POST",
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from(`ses_B:${tokenB}`).toString("base64")}`,
+					[NATIVE_RELAY_CONVERSATION_HEADER]: "ses_A",
+				},
+				body: "{}",
+			})
+			expect(validB.status).toBe(200)
+			expect(seenConversations).toEqual(["ses_A", "ses_B"])
+		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("rejects relay path traversal sequences before forwarding to RUNNER_RELAY_PATH_PREFIX", async () => {
+		const upstreamUrls: Array<string> = []
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => [],
+			fetch: async (input, init) => {
+				upstreamUrls.push(new Request(input, init).url)
+				return new Response("ok", { status: 200 })
+			},
+		})
+		try {
+			for (const badPath of [
+				"/%2e%2e/sessions",
+				"/%2e%2e%2fsecret",
+				"/../sessions",
+				"/v1/../sessions",
+				"/v1/./messages",
+				"/%252e%252e/sessions",
+				"/%5c..%5csecret",
+				"/v1/messages%00.json",
+			]) {
+				const res = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}${badPath}`, {
+					method: "POST",
+					body: "{}",
+				})
+				expect([400, 403], `path ${badPath}`).toContain(res.status)
+			}
+			expect(upstreamUrls).toEqual([])
+		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("returns 413 for oversized request bodies without reading past the cap and preserves multiple Set-Cookie headers", async () => {
+		let upstreamCalls = 0
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => ["api.github.com"],
+			maxRequestBodyBytes: 1024,
+			fetch: async () => {
+				upstreamCalls += 1
+				const headers = new Headers({ "content-type": "text/plain" })
+				headers.append("set-cookie", "a=1; Path=/; HttpOnly")
+				headers.append("set-cookie", "b=2; Path=/; Secure")
+				return new Response("ok", { status: 200, headers })
+			},
+		})
+		try {
+			// Oversized declared Content-Length returns 413 immediately without calling upstream.
+			const tooBigDeclared = await proxyHttp(proxy.port, "http://api.github.com/upload", {
+				method: "POST",
+				body: "x".repeat(4096),
+			})
+			expect(tooBigDeclared.status).toBe(413)
+			expect(upstreamCalls).toBe(0)
+
+			// Oversized chunked stream (no Content-Length) returns 413 before full stream is sent.
+			const chunkedStatus = await new Promise<number>((resolve, reject) => {
+				const req = httpRequest(
+					{
+						host: "127.0.0.1",
+						port: proxy.port,
+						method: "POST",
+						path: "http://api.github.com/upload",
+						headers: { "transfer-encoding": "chunked" },
+					},
+					(res) => {
+						res.resume()
+						res.on("end", () => resolve(res.statusCode ?? 0))
+					},
+				)
+				req.on("error", () => {
+					// Server may close socket once 413 response has been written.
+				})
+				req.write(Buffer.alloc(600, 65))
+				req.write(Buffer.alloc(600, 66))
+				// Never call req.end() until response arrives: proves server returned 413 without waiting for EOF!
+				setTimeout(() => reject(new Error("Timed out waiting for early 413")), 3000)
+			})
+			expect(chunkedStatus).toBe(413)
+			expect(upstreamCalls).toBe(0)
+
+			// Normal-sized request succeeds and preserves ALL Set-Cookie response headers.
+			const ok = await proxyHttp(proxy.port, "http://api.github.com/cookies", {
+				method: "POST",
+				body: "small",
+			})
+			expect(ok.status).toBe(200)
+			expect(ok.headers["set-cookie"]).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/; Secure"])
+		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("closes CONNECT upstream sockets when the client disconnects and enforces connect/idle timeouts", async () => {
+		const upstreamSockets: Array<Socket> = []
+		const silentServer = createNetServer({ allowHalfOpen: true }, (socket) => {
+			upstreamSockets.push(socket)
+			socket.resume()
+		})
+		await new Promise<void>((resolve) => {
+			silentServer.listen(0, "127.0.0.1", resolve)
+		})
+		const silentAddress = silentServer.address()
+		if (silentAddress === null || typeof silentAddress === "string") {
+			throw new Error("Expected TCP address")
+		}
+
+		const proxyUpstreamSockets: Array<Socket> = []
+		let upstreamClosed!: () => void
+		let upstreamClosedPromise = new Promise<void>((resolve) => {
+			upstreamClosed = resolve
+		})
+
+		// 1. Abrupt client disconnect immediately destroys upstream even when idleTimeoutMs is large.
+		const proxyLongIdle = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => ["silent.example:443"],
+			connectTimeoutMs: 5000,
+			idleTimeoutMs: 60_000,
+			connect: () => {
+				const sock = netConnect(silentAddress.port, "127.0.0.1")
+				proxyUpstreamSockets.push(sock)
+				sock.once("close", () => upstreamClosed())
+				return sock
+			},
+		})
+		try {
+			await new Promise<void>((resolve, reject) => {
+				const req = httpRequest({
+					host: "127.0.0.1",
+					port: proxyLongIdle.port,
+					method: "CONNECT",
+					path: "silent.example:443",
+				})
+				req.on("connect", (res, socket: Socket) => {
+					expect(res.statusCode).toBe(200)
+					socket.resetAndDestroy()
+					resolve()
+				})
+				req.on("error", reject)
+				req.end()
+			})
+
+			await Promise.race([
+				upstreamClosedPromise,
+				new Promise<never>((_, reject) => {
+					setTimeout(
+						() => reject(new Error("CONNECT leaked upstream socket after client close")),
+						1000,
+					)
+				}),
+			])
+			expect(proxyUpstreamSockets.at(-1)?.destroyed).toBe(true)
+		} finally {
+			await proxyLongIdle.close()
+		}
+
+		// 2. Idle tunnel with silent server is torn down by idleTimeoutMs instead of leaking indefinitely.
+		upstreamClosedPromise = new Promise<void>((resolve) => {
+			upstreamClosed = resolve
+		})
+		const proxyShortTimeout = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => ["silent.example:443"],
+			connectTimeoutMs: 150,
+			idleTimeoutMs: 150,
+			connect: () => {
+				const sock = netConnect(silentAddress.port, "127.0.0.1")
+				proxyUpstreamSockets.push(sock)
+				sock.once("close", () => upstreamClosed())
+				return sock
+			},
+		})
+		try {
+			let idleClientClosed!: () => void
+			const idleClientClosedPromise = new Promise<void>((resolve) => {
+				idleClientClosed = resolve
+			})
+			await new Promise<void>((resolve, reject) => {
+				const req = httpRequest({
+					host: "127.0.0.1",
+					port: proxyShortTimeout.port,
+					method: "CONNECT",
+					path: "silent.example:443",
+				})
+				req.on("connect", (res, socket: Socket) => {
+					expect(res.statusCode).toBe(200)
+					socket.once("close", () => idleClientClosed())
+					resolve()
+				})
+				req.on("error", reject)
+				req.end()
+			})
+			await Promise.race([
+				Promise.all([upstreamClosedPromise, idleClientClosedPromise]),
+				new Promise<never>((_, reject) => {
+					setTimeout(() => reject(new Error("CONNECT idle tunnel was not timed out")), 1500)
+				}),
+			])
+			expect(proxyUpstreamSockets.at(-1)?.destroyed).toBe(true)
+		} finally {
+			for (const sock of upstreamSockets) {
+				sock.destroy()
+			}
+			await proxyShortTimeout.close()
+			await new Promise<void>((resolve) => {
+				silentServer.close(() => resolve())
+			})
+		}
+
+		// 3. Connect timeout destroys hanging upstream sockets and returns 504.
+		const hangingSockets: Array<Socket> = []
+		const proxyConnectTimeout = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => ["blackhole.example:443"],
+			connectTimeoutMs: 100,
+			connect: () => {
+				const sock = new Socket()
+				hangingSockets.push(sock)
+				return sock
+			},
+		})
+		try {
+			const res = await proxyConnect(proxyConnectTimeout.port, "blackhole.example:443")
+			expect(res.status).toBe(504)
+			expect(hangingSockets.at(-1)?.destroyed).toBe(true)
+		} finally {
+			await proxyConnectTimeout.close()
+		}
+	})
+
+	it("pinnedHttpFetch connects directly to the validated IP while preserving Host and Set-Cookie headers", async () => {
+		let seenHost: string | undefined
+		let seenPath: string | undefined
+		const targetServer = createHttpServer((req, res) => {
+			seenHost = req.headers.host
+			seenPath = req.url
+			res.writeHead(200, {
+				"content-type": "text/plain",
+				"set-cookie": ["one=1; Path=/", "two=2; HttpOnly"],
+			})
+			res.end("pinned-ok")
+		})
+		await new Promise<void>((resolve) => {
+			targetServer.listen(0, "127.0.0.1", resolve)
+		})
+		const addr = targetServer.address()
+		if (addr === null || typeof addr === "string") {
+			throw new Error("Expected TCP address")
+		}
+		try {
+			const response = await pinnedHttpFetch(
+				new URL(`http://nonexistent.invalid:${addr.port}/hello?x=1`),
+				{ address: "127.0.0.1", family: 4 },
+				{
+					method: "GET",
+					headers: new Headers(),
+					body: undefined,
+					timeoutMs: 5000,
+				},
+			)
+			expect(response.status).toBe(200)
+			expect(await response.text()).toBe("pinned-ok")
+			expect(seenHost).toBe(`nonexistent.invalid:${addr.port}`)
+			expect(seenPath).toBe("/hello?x=1")
+			expect(response.headers.getSetCookie()).toEqual(["one=1; Path=/", "two=2; HttpOnly"])
+		} finally {
+			await new Promise<void>((resolve) => {
+				targetServer.close(() => resolve())
+			})
 		}
 	})
 })

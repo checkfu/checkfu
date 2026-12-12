@@ -1,8 +1,13 @@
+import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
+
+export const DEFAULT_MAX_STDOUT_BYTES = MAX_WORK_BODY_BYTES + 1
+export const DEFAULT_MAX_STDERR_BYTES = 256 * 1024
 
 export class MachineFailed extends Data.TaggedError("MachineFailed")<{
 	readonly message: string
@@ -12,6 +17,8 @@ export interface Ran {
 	readonly exitCode: number
 	readonly stdout: Uint8Array
 	readonly stderr: Uint8Array
+	readonly stdoutTruncated?: boolean
+	readonly stderrTruncated?: boolean
 }
 
 export interface MachineCommand {
@@ -31,25 +38,128 @@ export interface Machines {
 const text = new TextDecoder()
 const empty = new Uint8Array()
 
-const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
-	Stream.runFold(
+interface CollectedOutput {
+	readonly bytes: Uint8Array
+	readonly truncated: boolean
+}
+
+const collectHead = <E>(
+	stream: Stream.Stream<Uint8Array, E>,
+	maxBytes: number,
+): Effect.Effect<CollectedOutput, E> => {
+	const cap = Math.max(0, maxBytes)
+	return Stream.runFold(
 		stream,
-		() => [] as Array<Uint8Array>,
-		(chunks, chunk) => {
-			chunks.push(chunk)
-			return chunks
+		() => ({ chunks: [] as Array<Uint8Array>, size: 0, truncated: false }),
+		(state, chunk) => {
+			if (chunk.byteLength === 0) {
+				return state
+			}
+			const remaining = cap - state.size
+			if (remaining <= 0) {
+				state.truncated = true
+				return state
+			}
+			if (chunk.byteLength > remaining) {
+				state.chunks.push(chunk.slice(0, remaining))
+				state.size = cap
+				state.truncated = true
+				return state
+			}
+			state.chunks.push(chunk)
+			state.size += chunk.byteLength
+			return state
 		},
 	).pipe(
-		Effect.map((chunks) => {
-			const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
+		Effect.map(({ chunks, size, truncated }) => {
+			const bytes = new Uint8Array(size)
 			let at = 0
 			for (const chunk of chunks) {
 				bytes.set(chunk, at)
 				at += chunk.byteLength
 			}
-			return bytes
+			return { bytes, truncated }
 		}),
 	)
+}
+
+const collectTail = <E>(
+	stream: Stream.Stream<Uint8Array, E>,
+	maxBytes: number,
+): Effect.Effect<CollectedOutput, E> => {
+	const cap = Math.max(0, maxBytes)
+	return Stream.runFold(
+		stream,
+		() => ({
+			chunks: [] as Array<Uint8Array>,
+			size: 0,
+			ring: null as Uint8Array | null,
+			writePos: 0,
+			truncated: false,
+		}),
+		(state, chunk) => {
+			if (chunk.byteLength === 0) {
+				return state
+			}
+			if (cap === 0) {
+				state.truncated = true
+				return state
+			}
+			if (state.ring === null && state.size + chunk.byteLength <= cap) {
+				state.chunks.push(chunk)
+				state.size += chunk.byteLength
+				return state
+			}
+			state.truncated = true
+			if (state.ring === null) {
+				const ring = new Uint8Array(cap)
+				let pos = 0
+				for (const prev of state.chunks) {
+					ring.set(prev, pos)
+					pos += prev.byteLength
+				}
+				state.chunks = []
+				state.ring = ring
+				state.writePos = pos % cap
+			}
+			const ring = state.ring
+			if (chunk.byteLength >= cap) {
+				ring.set(chunk.subarray(chunk.byteLength - cap), 0)
+				state.writePos = 0
+				state.size = cap
+				return state
+			}
+			const firstLen = Math.min(chunk.byteLength, cap - state.writePos)
+			ring.set(chunk.subarray(0, firstLen), state.writePos)
+			const secondLen = chunk.byteLength - firstLen
+			if (secondLen > 0) {
+				ring.set(chunk.subarray(firstLen), 0)
+			}
+			state.writePos = (state.writePos + chunk.byteLength) % cap
+			state.size = cap
+			return state
+		},
+	).pipe(
+		Effect.map(({ chunks, size, ring, writePos, truncated }) => {
+			if (ring === null) {
+				const bytes = new Uint8Array(size)
+				let at = 0
+				for (const chunk of chunks) {
+					bytes.set(chunk, at)
+					at += chunk.byteLength
+				}
+				return { bytes, truncated }
+			}
+			const bytes = new Uint8Array(cap)
+			const tailLen = cap - writePos
+			bytes.set(ring.subarray(writePos), 0)
+			if (writePos > 0) {
+				bytes.set(ring.subarray(0, writePos), tailLen)
+			}
+			return { bytes, truncated }
+		}),
+	)
+}
 
 const MISSING =
 	/^Error response from daemon: (?:No such container|Container [0-9a-f]+ is not running)/mu
@@ -64,6 +174,8 @@ export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
 export interface DockerProxyConfig {
 	readonly url: string
 	readonly urlForSession?: (session: string) => string
+	readonly onSessionRemoved?: (session: string) => void
+	readonly onRemoveAll?: () => void
 	readonly noProxy?: string
 	readonly addHost?: string
 	readonly network?: string
@@ -74,9 +186,13 @@ export const dockerMachines = (options: {
 	readonly environmentId: string
 	readonly runnerId: string
 	readonly proxy?: DockerProxyConfig
+	readonly maxStdoutBytes?: number
+	readonly maxStderrBytes?: number
 }): Effect.Effect<Machines, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES
+		const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES
 		const docker = (args: ReadonlyArray<string>, stdin?: Uint8Array) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -90,10 +206,20 @@ export const dockerMachines = (options: {
 						}),
 					)
 					const [stdout, stderr, exitCode] = yield* Effect.all(
-						[collect(handle.stdout), collect(handle.stderr), handle.exitCode],
+						[
+							collectHead(handle.stdout, maxStdoutBytes),
+							collectTail(handle.stderr, maxStderrBytes),
+							handle.exitCode,
+						],
 						{ concurrency: "unbounded" },
 					)
-					return { exitCode: Number(exitCode), stdout, stderr } satisfies Ran
+					return {
+						exitCode: Number(exitCode),
+						stdout: stdout.bytes,
+						stderr: stderr.bytes,
+						stdoutTruncated: stdout.truncated,
+						stderrTruncated: stderr.truncated,
+					} satisfies Ran
 				}),
 			).pipe(
 				Effect.mapError(
@@ -108,7 +234,7 @@ export const dockerMachines = (options: {
 		const remove = (session: string) =>
 			Effect.map(docker(["rm", "-f", name(session)]), (ran) =>
 				missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
-			)
+			).pipe(Effect.ensuring(Effect.sync(() => options.proxy?.onSessionRemoved?.(session))))
 
 		const start = (session: string) =>
 			Effect.gen(function* () {
@@ -170,7 +296,13 @@ export const dockerMachines = (options: {
 					options.image,
 					"sleep",
 					"infinity",
-				])
+				]).pipe(
+					Effect.onExit((exit) =>
+						Exit.isFailure(exit) || exit.value.exitCode !== 0
+							? Effect.sync(() => options.proxy?.onSessionRemoved?.(session))
+							: Effect.void,
+					),
+				)
 			})
 
 		const exec = (session: string, command: MachineCommand) =>
@@ -206,7 +338,7 @@ export const dockerMachines = (options: {
 			if (ids.length > 0) {
 				yield* docker(["rm", "-f", ...ids])
 			}
-		})
+		}).pipe(Effect.ensuring(Effect.sync(() => options.proxy?.onRemoveAll?.())))
 
 		return { start, exec, remove, removeAll } satisfies Machines
 	})

@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto"
 import { execFile } from "node:child_process"
 import { hostname } from "node:os"
 import { join } from "node:path"
@@ -143,7 +142,6 @@ export const runnerCommand = Command.make(
 								.map((host) => host.trim())
 								.filter((host) => host !== "")
 						: []
-				const proxyToken = randomBytes(16).toString("hex")
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
@@ -152,7 +150,7 @@ export const runnerCommand = Command.make(
 					host: flags.proxyHost,
 					port: flags.proxyPort,
 					containerHost: flags.containerProxyHost,
-					proxyToken,
+					requireSessionTokens: true,
 				}).pipe(Effect.mapError((error) => configError(error.message)))
 				const work = yield* makeWorkClient({
 					baseUrl,
@@ -167,6 +165,8 @@ export const runnerCommand = Command.make(
 					proxy: {
 						url: proxy.containerUrl,
 						urlForSession: proxy.sessionContainerUrl,
+						onSessionRemoved: proxy.revokeSession,
+						onRemoveAll: proxy.clearSessionTokens,
 						noProxy: "localhost,127.0.0.1",
 						...(Option.isSome(flags.network) ? { network: flags.network.value } : {}),
 					},
