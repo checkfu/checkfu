@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/scanner"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/scanner"
 )
 
 type mockRepoLineageServer struct {

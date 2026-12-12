@@ -25,8 +25,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/scanner"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/safefs"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/scanner"
 )
 
 const (

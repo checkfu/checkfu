@@ -1565,7 +1565,10 @@ with open(os.path.join(root, "swapdir", "hostname"), "wb") as f:
 			return ran.stdout
 		}
 		const tempHostDir = mkdtempSync(join(tmpdir(), "checkfu-ws-agent-bin-"))
-		const goPackageDir = resolve(import.meta.dirname, "../../../../packages/workspace-agent")
+		const goPackageDir = resolve(
+			import.meta.dirname,
+			"../../../../packages/pi/container/workspace-agent",
+		)
 		const execFileAsync = promisify(execFile)
 
 		try {

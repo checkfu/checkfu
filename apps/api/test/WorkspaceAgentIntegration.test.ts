@@ -156,7 +156,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		})
 
 		const goPackageDir = fileURLToPath(
-			new URL("../../../packages/workspace-agent", import.meta.url),
+			new URL("../../../packages/pi/container/workspace-agent", import.meta.url),
 		)
 		const execFileAsync = promisify(execFile)
 		let agentProc: ReturnType<typeof spawn> | undefined

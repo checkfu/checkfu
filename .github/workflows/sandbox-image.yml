@@ -57,6 +57,8 @@ jobs:
             docker exec "$sandbox_container" sh -euc '
               id -u agent | grep -qx 1001
               id -u workspace-agent | grep -qx 1002
+              checkfu-workspace-agent --version
+              stat -c "%a %u:%g" /usr/local/bin/checkfu-workspace-agent | grep -qx "755 0:0"
               node --version && git --version && rg --version && jq --version && tar --version && zstd --version && python3 --version && uv --version && gh --version
               test -d /run/checkfu-workspace
               stat -c "%a %u:%g" /run/checkfu-workspace | grep -qx "700 1002:1002"

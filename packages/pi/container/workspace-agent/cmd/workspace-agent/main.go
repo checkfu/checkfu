@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/server"
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/syncer"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/server"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/syncer"
 )
 
 func main() {

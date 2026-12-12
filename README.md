@@ -183,7 +183,7 @@ Common commands:
 - [`packages/domain`](packages/domain): Shared domain types, schemas, IDs, and validation helpers
 - [`packages/sdk`](packages/sdk): Promise and optional Effect SDKs + `CheckfuApi`
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser and `checkfu-lock.json` codec
-- [`packages/workspace-agent`](packages/workspace-agent): Unprivileged Go workspace daemon for sandbox containers
+- [`packages/pi/container/workspace-agent`](packages/pi/container/workspace-agent): Unprivileged Go workspace daemon built into the sandbox image
 - [`packages/ui`](packages/ui): Shared Dashboard UI components
 - [`tools/forge`](tools/forge): OpenAPI, SDK, CLI, and MCP code generator
 - [`tools/release`](tools/release): Release packaging and qualification

@@ -6,6 +6,9 @@ container/*
 !container/bun.lock
 !container/src/
 !container/src/**
+!container/workspace-agent/
+!container/workspace-agent/**
+container/workspace-agent/**/*_test.go
 !src/
 src/*
 !src/Protocol/

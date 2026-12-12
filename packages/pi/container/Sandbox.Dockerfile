@@ -1,3 +1,13 @@
+# The workspace agent is a static Go binary with no module dependencies, cross-compiled on the
+# build platform so an amd64 image builds without emulation.
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 AS workspace-agent
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY container/workspace-agent/ ./
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+	go build -trimpath -ldflags="-s -w" -o /out/checkfu-workspace-agent ./cmd/workspace-agent
+
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS sandbox
 ARG TARGETARCH
 RUN printf 'Acquire::EnableSrvRecords "false";\n' > /etc/apt/apt.conf.d/99checkfu-no-srv && \
@@ -18,6 +28,7 @@ RUN case "$TARGETARCH" in \
 	rm -f /tmp/gh.tar.gz && \
 	chmod 0755 /usr/local/bin/gh
 COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /uvx /usr/local/bin/
+COPY --from=workspace-agent /out/checkfu-workspace-agent /usr/local/bin/checkfu-workspace-agent
 # UID 1001 (agent) runs agent shell commands; UID 1002 (workspace-agent) owns control files (0700).
 # Container stays USER root so SandboxMachine can install egress CA certs and set mount ownership
 # before dropping privileges per command.

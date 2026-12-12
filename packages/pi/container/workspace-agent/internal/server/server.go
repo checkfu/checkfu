@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/depcache"
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/syncer"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/depcache"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/syncer"
 )
 
 const (

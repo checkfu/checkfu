@@ -130,10 +130,10 @@ describe("hosted container request capability guard", () => {
 
 	it("forbids credential, endpoint, or signed-URL fields in Go workspace-agent request structs", () => {
 		const syncerSource = readWorkspaceFile(
-			"../../../packages/workspace-agent/internal/syncer/syncer.go",
+			"../../../packages/pi/container/workspace-agent/internal/syncer/syncer.go",
 		)
 		const depcacheSource = readWorkspaceFile(
-			"../../../packages/workspace-agent/internal/depcache/depcache.go",
+			"../../../packages/pi/container/workspace-agent/internal/depcache/depcache.go",
 		)
 
 		const structs: ReadonlyArray<{ readonly source: string; readonly name: string }> = [
