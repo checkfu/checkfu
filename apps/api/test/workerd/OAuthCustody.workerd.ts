@@ -37,10 +37,12 @@ it(
 				pending: "refreshing",
 				calls: 2,
 			})
+			expect(await run("/default-put")).toEqual({ sealed: true, leaked: false })
 			const stage = worker.stage
 			await worker.crash()
 			expect(worker.logs.join("")).not.toMatch(/fixture-(access|refresh)-/)
 			worker = await start(stage)
+			expect(await run("/default-read")).toEqual({ token: "default-custody-token-7f3a" })
 			expect(await run("/recover")).toMatchObject({
 				before: "refreshing",
 				refused: true,

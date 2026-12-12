@@ -610,6 +610,9 @@ describe("CustodyCipher seam", () => {
 		})
 		// Wrong AAD fails closed.
 		expect(v1.open(sealed, "secret:vault_1:cred_other")).toEqual({ ok: false, reason: "locked" })
+		const at = sealed.lastIndexOf(":") + 2
+		const tampered = `${sealed.slice(0, at)}${sealed[at] === "A" ? "B" : "A"}${sealed.slice(at + 1)}`
+		expect(v1.open(tampered, "secret:vault_1:cred_1")).toEqual({ ok: false, reason: "locked" })
 		// Wrong key fails closed.
 		const wrong = makeAesGcmCustodyCipher({ keys: ["wrong-secret"] })
 		expect(wrong.open(sealed, "secret:vault_1:cred_1")).toEqual({ ok: false, reason: "locked" })

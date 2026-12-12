@@ -4,6 +4,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import {
@@ -11,6 +12,7 @@ import {
 	rewrapPlaintextVaultCustody,
 } from "../../src/Connection/Connection.do.ts"
 import {
+	CustodyCipher,
 	VAULT_ENCRYPTION_ENVELOPE_PREFIX,
 	canSealCustody,
 	makeAesGcmCustodyCipher,
@@ -19,6 +21,7 @@ import {
 	withCustodySealCapability,
 } from "../../src/Connection/CustodyCipher.ts"
 import type { CustodyCipherService } from "../../src/Connection/CustodyCipher.ts"
+import { CustodyCipherLive } from "../../src/Connection/CustodyCipherLive.ts"
 import { makeMcpProxy } from "../../src/Connection/McpProxy.ts"
 import type { McpProxyUpstream } from "../../src/Connection/McpProxy.ts"
 import { makeProviderCredentials } from "../../src/Connection/ProviderCredentials.ts"
@@ -517,6 +520,59 @@ class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 	),
 ) {}
 
+type DefaultCustodyShape = {
+	readonly put: (
+		token: string,
+	) => Effect.Effect<{ readonly sealed: boolean; readonly leaked: boolean }>
+	readonly read: () => Effect.Effect<{ readonly token: string | null }>
+}
+
+class DefaultCustodyProbe extends Cloudflare.DurableObject<
+	DefaultCustodyProbe,
+	DefaultCustodyShape
+>()("DefaultCustodyProbe") {}
+
+const DefaultCustodyProbeLive = DefaultCustodyProbe.make(
+	Effect.map(Effect.all([Cloudflare.DurableObjectState, CustodyCipher]), ([{ raw }, cipher]) => {
+		const { storage } = raw
+		const custody = () =>
+			makeSecretCustody(
+				{
+					exec: (query, ...bindings) => storage.sql.exec(query, ...bindings),
+					transaction: (run) => storage.transactionSync(run),
+				},
+				undefined,
+				{ cipher, scope: raw.id.name ?? raw.id.toString() },
+			)
+		const id = "default_cred"
+		return Effect.succeed({
+			put: (token: string) =>
+				Effect.sync(() => {
+					custody().put(
+						id,
+						{
+							token,
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+						"create",
+					)
+					const stored = String(
+						storage.sql.exec("SELECT secret FROM secrets WHERE credential_id = ?", id).one().secret,
+					)
+					return {
+						sealed: stored.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX),
+						leaked: stored.includes(token),
+					}
+				}),
+			read: () => Effect.sync(() => ({ token: custody().read(id)?.token ?? null })),
+		})
+	}),
+).pipe(Layer.provide(CustodyCipherLive))
+
 export class OAuthCustodyTestWorker extends Cloudflare.Worker<
 	OAuthCustodyTestWorker,
 	Record<never, never>
@@ -529,6 +585,7 @@ export default OAuthCustodyTestWorker.make(
 	},
 	Effect.gen(function* () {
 		const probe = placedStub(yield* OAuthCustodyProbe, {})
+		const defaults = placedStub(yield* DefaultCustodyProbe, {})
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -548,10 +605,16 @@ export default OAuthCustodyTestWorker.make(
 						return HttpServerResponse.jsonUnsafe(yield* probe("fixture").eraseDuringRefresh())
 					case "/hardening":
 						return HttpServerResponse.jsonUnsafe(yield* probe("hardening").verifyHardening())
+					case "/default-put":
+						return HttpServerResponse.jsonUnsafe(
+							yield* defaults("vlt_default").put("default-custody-token-7f3a"),
+						)
+					case "/default-read":
+						return HttpServerResponse.jsonUnsafe(yield* defaults("vlt_default").read())
 					default:
 						return HttpServerResponse.empty({ status: 404 })
 				}
 			}),
 		}
-	}),
+	}).pipe(Effect.provide(DefaultCustodyProbeLive)),
 )
