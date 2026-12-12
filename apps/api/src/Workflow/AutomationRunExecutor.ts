@@ -95,6 +95,8 @@ import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
+import { POLL_STATE_KEY, decodePollState, makeAutomationPoll } from "./AutomationPolling.ts"
+import type { PollState } from "./AutomationPolling.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import { AutomationRunExecutor } from "./AutomationRunExecutorService.ts"
 import type {
@@ -521,20 +523,33 @@ export interface AutomationInternalStats {
 	readonly skipped_count: number
 	readonly delivery_erasure_revision: number
 	readonly workflow_usage?: AutomationWorkflowUsage
+	/** The last poll, kept apart from these counters and written only by the poll alarm. */
+	readonly last_poll?: PollState
 }
 
 export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
-	Effect.map(stub.getPollingCursor(INTERNAL_STATS_CURSOR_KEY), (raw) => {
-		const parsed =
-			raw === null || raw === "" ? undefined : Option.getOrUndefined(decodeAutomationStatsJson(raw))
-		return {
-			last_run_at: parsed?.last_run_at ?? null,
-			started_count: parsed?.started_count ?? 0,
-			skipped_count: parsed?.skipped_count ?? 0,
-			delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
-			...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
-		}
-	})
+	Effect.map(
+		Effect.all([
+			stub.getPollingCursor(INTERNAL_STATS_CURSOR_KEY),
+			stub.getPollingCursor(POLL_STATE_KEY),
+		]),
+		([raw, rawPoll]) => {
+			const parsed =
+				raw === null || raw === ""
+					? undefined
+					: Option.getOrUndefined(decodeAutomationStatsJson(raw))
+			const lastPoll =
+				rawPoll === null ? undefined : Option.getOrUndefined(decodePollState(rawPoll))
+			return {
+				last_run_at: parsed?.last_run_at ?? null,
+				started_count: parsed?.started_count ?? 0,
+				skipped_count: parsed?.skipped_count ?? 0,
+				delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
+				...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
+				...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
+			}
+		},
+	)
 
 export const patchAutomationStats = (
 	stub: AutomationStub,
@@ -543,7 +558,8 @@ export const patchAutomationStats = (
 	Effect.gen(function* () {
 		const current = yield* readAutomationStats(stub)
 		const next = update(current)
-		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(next))
+		const { last_poll: _lastPoll, ...counters } = next
+		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(counters))
 		return next
 	})
 
@@ -982,6 +998,7 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const automations = yield* AutomationClient
+	const makePoll = yield* makeAutomationPoll
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
 	const sessionRunner = yield* SessionRunner
@@ -4532,6 +4549,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		findRecoverableStep,
 		dispatchPlatformEvent,
 		closeAndArchiveSessionAutomations,
+		pollAutomation: makePoll(automations, startRun),
 	} satisfies AutomationRunExecutorService
 })
 

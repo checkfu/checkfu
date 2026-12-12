@@ -514,7 +514,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
-		const armScheduleIfActive = Effect.fnUntraced(function* (
+		const armAlarmsIfActive = Effect.fnUntraced(function* (
 			id: AutomationId,
 			status: "active" | "paused" | "archived",
 			scheduleJson: string | null,
@@ -522,11 +522,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (status !== "active") {
 				return
 			}
+			const stub = automations.forAutomation(id)
+			const nowMs = yield* Clock.currentTimeMillis
+			const polling = decodeAutomationPolling((yield* stub.getDetails()).polling_json ?? undefined)
+			if (polling !== undefined) {
+				yield* stub.armPolling(nowMs + polling.every_seconds * 1000).pipe(Effect.ignore)
+			}
 			const schedule = parseAutomationScheduleJson(scheduleJson)
 			if (schedule === null) {
 				return
 			}
-			const nowMs = yield* Clock.currentTimeMillis
 			const nextDue =
 				schedule.type === "cron"
 					? upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
@@ -534,7 +539,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						? schedule.at
 						: undefined
 			if (nextDue !== undefined) {
-				yield* automations.forAutomation(id).armNextSchedule(nextDue).pipe(Effect.ignore)
+				yield* stub.armNextSchedule(nextDue).pipe(Effect.ignore)
 			}
 		})
 
@@ -1386,7 +1391,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
-			yield* armScheduleIfActive(id, config.status, scheduleJson)
+			yield* armAlarmsIfActive(id, config.status, scheduleJson)
 			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
 		})
 
@@ -1568,7 +1573,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
-			yield* armScheduleIfActive(id, "active", scheduleJson)
+			yield* armAlarmsIfActive(id, "active", scheduleJson)
 			const stats = yield* readAutomationStats(autoStub)
 			return yield* present({ config: createdConfig, details: createdDetails, stats })
 		})
@@ -1799,7 +1804,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
-			yield* armScheduleIfActive(id, updatedConfig.status, scheduleJson)
+			yield* armAlarmsIfActive(id, updatedConfig.status, scheduleJson)
 			return yield* present({
 				config: updatedConfig,
 				details: updatedDetails,
@@ -1886,7 +1891,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
-			yield* armScheduleIfActive(id, "active", updatedDetails.schedule_json)
+			yield* armAlarmsIfActive(id, "active", updatedDetails.schedule_json)
 			return yield* present({
 				config: updatedConfig,
 				details: updatedDetails,
