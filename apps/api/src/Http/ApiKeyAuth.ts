@@ -1,4 +1,4 @@
-import { ApiKeyId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ApiKeyId, DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -55,6 +55,16 @@ const loadNamedCaller = Effect.gen(function* () {
 		Effect.gen(function* (): Effect.fn.Return<NamedAuthResult> {
 			const routed = parseTenantApiKey(presented)
 			if (routed !== null) {
+				if (routed.tenantId !== DEFAULT_WORKSPACE_ID) {
+					const workspace = yield* client.directory.getWorkspace(routed.tenantId)
+					if (
+						workspace === null ||
+						workspace.status === "erased" ||
+						workspace.status === "erasing"
+					) {
+						return { caller: "none", workspaceId: null }
+					}
+				}
 				const verified = yield* client.forTenant(routed.tenantId).verifyApiKey(presented)
 				if (verified !== null) {
 					return { caller: "named", workspaceId: WorkspaceId.make(routed.tenantId) }

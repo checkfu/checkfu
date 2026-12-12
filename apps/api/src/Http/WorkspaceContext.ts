@@ -43,6 +43,25 @@ const isMutatingMethod = (method: string): boolean =>
 const isWorkspaceLifecyclePath = (path: string, workspaceId: WorkspaceId): boolean =>
 	path === `/v1/workspaces/${workspaceId}/restore` || path === `/v1/workspaces/${workspaceId}`
 
+const WORKSPACES_PREFIX = "/v1/workspaces/"
+
+const workspacePathTarget = (path: string): string | null => {
+	if (!path.startsWith(WORKSPACES_PREFIX)) {
+		return null
+	}
+	const rest = path.slice(WORKSPACES_PREFIX.length)
+	const slash = rest.indexOf("/")
+	const raw = slash === -1 ? rest : rest.slice(0, slash)
+	if (raw.length === 0) {
+		return null
+	}
+	try {
+		return decodeURIComponent(raw)
+	} catch {
+		return raw
+	}
+}
+
 export const WorkspaceScopeLive = Layer.effect(
 	WorkspaceScope,
 	Effect.gen(function* () {
@@ -72,6 +91,23 @@ export const WorkspaceScopeLive = Layer.effect(
 							`This API key is scoped to workspace ${keyWorkspace} and cannot access ${trimmed}.`,
 						)
 					}
+					const path = requestPath(request)
+					if (
+						(path === "/v1/workspaces" || path === "/v1/workspaces/") &&
+						request.method === "POST"
+					) {
+						return yield* reject(
+							403,
+							`This API key is scoped to workspace ${keyWorkspace} and cannot create workspaces.`,
+						)
+					}
+					const pathTarget = workspacePathTarget(path)
+					if (pathTarget !== null && pathTarget !== keyWorkspace) {
+						return yield* reject(
+							403,
+							`This API key is scoped to workspace ${keyWorkspace} and cannot access ${pathTarget}.`,
+						)
+					}
 					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
 						return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
 					}
@@ -82,7 +118,6 @@ export const WorkspaceScopeLive = Layer.effect(
 					if (state.status === "erasing") {
 						return yield* reject(409, `Workspace ${keyWorkspace} is being erased.`)
 					}
-					const path = requestPath(request)
 					if (
 						state.status === "archived" &&
 						isMutatingMethod(request.method) &&

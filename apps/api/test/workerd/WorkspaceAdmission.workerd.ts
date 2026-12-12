@@ -79,7 +79,7 @@ it(
 					method: "POST",
 					body: { admission: { new_work } },
 				})
-			return { turn, run, settled, admit }
+			return { workspace, turn, run, settled, admit }
 		}
 		try {
 			const paused = await prepare("Paused")
@@ -106,6 +106,125 @@ it(
 			await expect
 				.poll(paused.settled, { timeout: 60_000 })
 				.toMatchObject({ session: "idle", turn: 1, runs: ["succeeded"] })
+
+			// Workspace-scoped named API keys cannot enumerate, create, or mutate foreign workspaces,
+			// and forged tenant-routed cfk_ keys fail closed with 401.
+			const scopedKey = await apiJson<{ readonly secret: string }>("/v1/api_keys", {
+				method: "POST",
+				body: { name: "paused-scoped", workspace_id: paused.workspace },
+			})
+			expect(scopedKey.status).toBe(201)
+			const scoped = { authorization: `Bearer ${scopedKey.body.secret}` }
+
+			const listedScoped = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"/v1/workspaces",
+				{ headers: scoped },
+			)
+			expect(listedScoped.status).toBe(200)
+			expect(listedScoped.body.data.map(({ id }) => id)).toEqual([paused.workspace])
+
+			const filteredMatch = await apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>("/v1/workspaces?name=paused", { headers: scoped })
+			expect(filteredMatch.status).toBe(200)
+			expect(filteredMatch.body.data.map(({ id }) => id)).toEqual([paused.workspace])
+
+			const filteredMiss = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"/v1/workspaces?name=open",
+				{ headers: scoped },
+			)
+			expect(filteredMiss.status).toBe(200)
+			expect(filteredMiss.body.data).toEqual([])
+
+			const ownWorkspace = await apiJson<{ readonly id: string }>(
+				`/v1/workspaces/${paused.workspace}`,
+				{ headers: scoped },
+			)
+			expect(ownWorkspace.status).toBe(200)
+			expect(ownWorkspace.body.id).toBe(paused.workspace)
+
+			const renamedOwn = await apiJson<{ readonly name: string }>(
+				`/v1/workspaces/${paused.workspace}`,
+				{ method: "POST", body: { name: "Paused Renamed" }, headers: scoped },
+			)
+			expect(renamedOwn.status).toBe(200)
+			expect(renamedOwn.body.name).toBe("Paused Renamed")
+
+			const crossHeader = await apiJson("/v1/agents", {
+				headers: { ...scoped, [WORKSPACE_HEADER]: open.workspace },
+			})
+			expect(crossHeader.status).toBe(403)
+
+			const forbiddenCrossTenant: ReadonlyArray<readonly [string, string, unknown?]> = [
+				["POST", "/v1/workspaces", { name: "Unauthorized" }],
+				["GET", `/v1/workspaces/${open.workspace}`],
+				["POST", `/v1/workspaces/${open.workspace}`, { name: "Hijacked" }],
+				["POST", `/v1/workspaces/${open.workspace}/archive`],
+				["POST", `/v1/workspaces/${open.workspace}/restore`],
+				["DELETE", `/v1/workspaces/${open.workspace}`],
+				["GET", "/v1/workspaces/ws_missing"],
+			]
+			for (const [method, path, body] of forbiddenCrossTenant) {
+				const denied = await apiJson(path, {
+					method,
+					headers: scoped,
+					...(body === undefined ? {} : { body }),
+				})
+				expect(denied.status, `${method} ${path}`).toBe(403)
+			}
+
+			// Archiving the scoped workspace hides it from default list, keeps include_archived working,
+			// still returns 403 on cross-workspace/create requests, and permits restoring itself.
+			const archivedOwn = await apiJson(`/v1/workspaces/${paused.workspace}/archive`, {
+				method: "POST",
+			})
+			expect(archivedOwn.status).toBe(200)
+			const listWhileArchived = await apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>("/v1/workspaces", { headers: scoped })
+			expect(listWhileArchived.body.data).toEqual([])
+			const listWithArchived = await apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}>("/v1/workspaces?include_archived=true", { headers: scoped })
+			expect(listWithArchived.body.data.map(({ id }) => id)).toEqual([paused.workspace])
+			const createWhileArchived = await apiJson("/v1/workspaces", {
+				method: "POST",
+				body: { name: "StillBlocked" },
+				headers: scoped,
+			})
+			expect(createWhileArchived.status).toBe(403)
+			const deleteOtherWhileArchived = await apiJson(`/v1/workspaces/${open.workspace}`, {
+				method: "DELETE",
+				headers: scoped,
+			})
+			expect(deleteOtherWhileArchived.status).toBe(403)
+			const restoredOwn = await apiJson(`/v1/workspaces/${paused.workspace}/restore`, {
+				method: "POST",
+				headers: scoped,
+			})
+			expect(restoredOwn.status).toBe(200)
+
+			const forgedTenantKey = await apiJson("/v1/auth/verify", {
+				headers: {
+					authorization: "Bearer cfk_nonexistent_tenant_xyz.0123456789abcdef0123456789abcdef",
+				},
+			})
+			expect(forgedTenantKey.status).toBe(401)
+
+			const ephemeral = await created("/v1/workspaces", { name: "Ephemeral" })
+			expect((await apiJson(`/v1/workspaces/${ephemeral}`, { method: "DELETE" })).status).toBe(200)
+			const erasedTenantKey = await apiJson("/v1/auth/verify", {
+				headers: {
+					authorization: `Bearer cfk_${ephemeral}.0123456789abcdef0123456789abcdef`,
+				},
+			})
+			expect(erasedTenantKey.status).toBe(401)
+
+			const openAfter = await apiJson<{ readonly name: string; readonly status: string }>(
+				`/v1/workspaces/${open.workspace}`,
+			)
+			expect(openAfter.status).toBe(200)
+			expect(openAfter.body).toMatchObject({ name: "Open", status: "active" })
 		} finally {
 			try {
 				await worker.stop()

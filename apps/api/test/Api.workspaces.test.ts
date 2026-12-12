@@ -278,4 +278,60 @@ describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
 			}),
 		)
 	})
+
+	it("confines workspace-scoped API keys to their own workspace on all /v1/workspaces routes", async () => {
+		const world = makeWorld()
+		await world.run(({ call }) =>
+			Effect.gen(function* () {
+				const wsA = decodeWorkspace((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+				const wsB = decodeWorkspace((yield* call("POST", "/v1/workspaces", { name: "Beta" })).body)
+				const keyRes = yield* call("POST", "/v1/api_keys", { name: "alpha", workspace_id: wsA.id })
+				expect(keyRes.status).toBe(201)
+				const scoped = {
+					authorization: `Bearer ${(keyRes.body as { readonly secret: string }).secret}`,
+				}
+				const ids = (path: string, headers = scoped) =>
+					Effect.map(call("GET", path, undefined, headers), (r) =>
+						decodeList(r.body).data.map((w) => w.id),
+					)
+
+				expect(yield* ids("/v1/workspaces")).toEqual([wsA.id])
+				expect(yield* ids("/v1/workspaces?name=alpha")).toEqual([wsA.id])
+				expect(yield* ids("/v1/workspaces?name=beta")).toEqual([])
+				expect((yield* call("GET", `/v1/workspaces/${wsA.id}`, undefined, scoped)).status).toBe(200)
+				expect(
+					(yield* call("POST", `/v1/workspaces/${wsA.id}`, { name: "Alpha 2" }, scoped)).status,
+				).toBe(200)
+
+				const blocked: ReadonlyArray<readonly [string, string, unknown?]> = [
+					["POST", "/v1/workspaces", { name: "Rogue" }],
+					["GET", `/v1/workspaces/${wsB.id}`],
+					["POST", `/v1/workspaces/${wsB.id}`, { name: "Hijack" }],
+					["POST", `/v1/workspaces/${wsB.id}/archive`],
+					["POST", `/v1/workspaces/${wsB.id}/restore`],
+					["DELETE", `/v1/workspaces/${wsB.id}`],
+					["GET", "/v1/workspaces/ws_missing"],
+				]
+				for (const [m, p, body] of blocked) {
+					expect((yield* call(m, p, body, scoped)).status, `${m} ${p}`).toBe(403)
+				}
+
+				expect((yield* call("POST", `/v1/workspaces/${wsA.id}/archive`)).status).toBe(200)
+				expect(yield* ids("/v1/workspaces")).toEqual([])
+				expect(yield* ids("/v1/workspaces?include_archived=true")).toEqual([wsA.id])
+				expect((yield* call("POST", "/v1/workspaces", { name: "Blocked" }, scoped)).status).toBe(
+					403,
+				)
+				expect((yield* call("DELETE", `/v1/workspaces/${wsB.id}`, undefined, scoped)).status).toBe(
+					403,
+				)
+				expect(
+					decodeWorkspace((yield* call("GET", `/v1/workspaces/${wsB.id}`)).body),
+				).toMatchObject({ name: "Beta", status: "active" })
+				expect(yield* ids("/v1/workspaces", AUTH_HEADERS)).toEqual(
+					expect.arrayContaining([DEFAULT_WORKSPACE_ID, wsB.id]),
+				)
+			}),
+		)
+	})
 })
