@@ -1,0 +1,415 @@
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Effect from "effect/Effect"
+import type * as HttpServerRequest from "effect/http/HttpServerRequest"
+import type * as HttpServerResponse from "effect/http/HttpServerResponse"
+import type * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
+import type * as Scope from "effect/Scope"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { parseRunPosition } from "../src/Workflow/AutomationRunExecutor.ts"
+import {
+	AUTH_HEADERS,
+	extractLastUserText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+type ApiFetch = Effect.Effect<
+	HttpServerResponse.HttpServerResponse,
+	never,
+	HttpServerRequest.HttpServerRequest | RuntimeContext
+>
+type Hosted = Layer.Success<ReturnType<typeof makePiDurableTestLayer>["layer"]>
+
+interface RunBody {
+	readonly id: string
+	readonly status: string
+	readonly steps?: ReadonlyArray<AutomationRunStep>
+	readonly branch_steps?: {
+		readonly branch_id: string
+		readonly steps: ReadonlyArray<AutomationRunStep>
+	}
+	readonly branch_waits?: ReadonlyArray<{ readonly branch_id: string; readonly node: string }>
+}
+
+interface ErrorBody {
+	readonly error: { readonly type: string; readonly message: string; readonly code?: string }
+}
+
+let createKeyCounter = 0
+
+const makeClient = (apiFetch: ApiFetch) => {
+	const req = <A>(
+		method: string,
+		path: string,
+		body?: unknown,
+		headers: Record<string, string> = {},
+	) =>
+		Effect.gen(function* () {
+			const keyed =
+				method === "POST" && path === "/v1/automations" && !("idempotency-key" in headers)
+					? { "idempotency-key": `branch-access-${++createKeyCounter}` }
+					: {}
+			const response = yield* sendRequest(apiFetch, {
+				method,
+				path,
+				headers: { ...AUTH_HEADERS, ...keyed, ...headers },
+				...(body === undefined ? {} : { body }),
+			})
+			return { status: response.status, body: (yield* Effect.promise(() => response.json())) as A }
+		})
+	return {
+		get: <A>(path: string, headers?: Record<string, string>) =>
+			req<A>("GET", path, undefined, headers),
+		post: <A>(path: string, body?: unknown, headers?: Record<string, string>) =>
+			req<A>("POST", path, body, headers),
+		put: <A>(path: string, body?: unknown, headers?: Record<string, string>) =>
+			req<A>("PUT", path, body, headers),
+	}
+}
+
+const pollUntil = <A>(
+	read: Effect.Effect<{ readonly status: number; readonly body: A }>,
+	predicate: (result: { readonly status: number; readonly body: A }) => boolean,
+) =>
+	read.pipe(
+		Effect.repeat({
+			while: (result) => !predicate(result),
+			schedule: Schedule.spaced("50 millis"),
+			times: 40,
+		}),
+	)
+
+const run = async <A>(
+	body: (api: ReturnType<typeof makeClient>) => Effect.Effect<A, never, Hosted | Scope.Scope>,
+): Promise<A> => {
+	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+	)
+	try {
+		return await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler
+				return yield* body(makeClient(apiFetch))
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
+		await closeAll()
+	}
+}
+
+const transformWorkflow = (name: string) => ({
+	name,
+	start: "produce",
+	nodes: {
+		produce: {
+			type: "transform",
+			items: "{{trigger.body.items}}",
+			operation: { type: "map", fields: { value: "{{trigger.item}}" } },
+			then: { out: "done", error: null },
+		},
+		done: { type: "end", result: "done" },
+	},
+})
+
+describe("Automation branch access and top-level run node validation", () => {
+	it(
+		"blocks cross-tenant and unrelated branch_id reads while allowing reachable inline branches",
+		{ timeout: 25_000 },
+		() =>
+			run((api) =>
+				Effect.gen(function* () {
+					const wsB = yield* api.post<{ readonly id: string }>("/v1/workspaces", {
+						name: "Tenant B",
+					})
+					expect(wsB.status).toBe(201)
+					const wsBHeaders = { [WORKSPACE_HEADER]: wsB.body.id }
+
+					const wsBAuto = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						transformWorkflow("Tenant B secret workflow"),
+						wsBHeaders,
+					)
+					const wsBWaitAuto = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						{
+							name: "Tenant B waiting workflow",
+							start: "hold",
+							nodes: {
+								hold: {
+									type: "approve",
+									message: "Tenant B secret approval",
+									then: { approved: "done", declined: null, timed_out: null },
+								},
+								done: { type: "end", result: "approved" },
+							},
+						},
+						wsBHeaders,
+					)
+					expect([wsBAuto.status, wsBWaitAuto.status]).toEqual([201, 201])
+
+					const runB1Start = yield* api.post<RunBody>(
+						`/v1/automations/${wsBAuto.body.id}/run_with_input`,
+						{ input: { items: ["wsB-secret"] } },
+						wsBHeaders,
+					)
+					const runB1 = yield* pollUntil(
+						api.get<RunBody>(`/v1/automation_runs/${runB1Start.body.id}`, wsBHeaders),
+						({ status, body }) => status === 200 && body.status === "succeeded",
+					)
+					expect(runB1.body.status).toBe("succeeded")
+
+					const runB2Start = yield* api.post<RunBody>(
+						`/v1/automations/${wsBWaitAuto.body.id}/run`,
+						undefined,
+						wsBHeaders,
+					)
+					const runB2 = yield* pollUntil(
+						api.get<RunBody>(`/v1/automation_runs/${runB2Start.body.id}`, wsBHeaders),
+						({ status, body }) => status === 200 && body.status === "waiting",
+					)
+					expect(runB2.body.status).toBe("waiting")
+
+					const wsANestedAuto = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Tenant A nested parallel workflow",
+						start: "outer",
+						nodes: {
+							outer: {
+								type: "parallel",
+								branches: {
+									left: { type: "inline", start: "inner" },
+									right: { type: "inline", start: "right_done" },
+								},
+								then: { out: "done", error: null },
+							},
+							inner: {
+								type: "parallel",
+								branches: {
+									leaf: { type: "inline", start: "leaf_produce" },
+									peer: { type: "inline", start: "peer_done" },
+								},
+								then: { out: "inner_done", error: null },
+							},
+							leaf_produce: {
+								type: "transform",
+								items: "{{trigger.body.items}}",
+								operation: { type: "map", fields: { value: "{{trigger.item}}" } },
+								then: { out: "leaf_hold", error: null },
+							},
+							leaf_hold: {
+								type: "approve",
+								message: "Tenant A leaf approval",
+								then: { approved: "leaf_done", declined: null, timed_out: null },
+							},
+							leaf_done: { type: "end", result: "leaf" },
+							peer_done: { type: "end", result: "peer" },
+							inner_done: { type: "end", result: "inner" },
+							right_done: { type: "end", result: "right" },
+							done: { type: "end", result: "done" },
+						},
+					})
+					expect(wsANestedAuto.status).toBe(201)
+
+					const runAStart = yield* api.post<RunBody>(
+						`/v1/automations/${wsANestedAuto.body.id}/run_with_input`,
+						{ input: { items: ["wsA-leaf-value"] } },
+					)
+					const runAPath = `/v1/automation_runs/${runAStart.body.id}`
+					const runAWaiting = yield* pollUntil(
+						api.get<RunBody>(runAPath),
+						({ status, body }) =>
+							status === 200 && (body.branch_waits?.some((w) => w.node === "leaf_hold") ?? false),
+					)
+					const nestedBranchId = runAWaiting.body.branch_waits?.find(
+						(w) => w.node === "leaf_hold",
+					)?.branch_id
+					expect(nestedBranchId).toBeDefined()
+					if (nestedBranchId === undefined) {
+						return
+					}
+
+					const wsAUnrelated = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						transformWorkflow("Tenant A unrelated workflow"),
+					)
+					const runA2Start = yield* api.post<RunBody>(
+						`/v1/automations/${wsAUnrelated.body.id}/run_with_input`,
+						{ input: { items: ["wsA-unrelated"] } },
+					)
+					yield* pollUntil(
+						api.get<RunBody>(`/v1/automation_runs/${runA2Start.body.id}`),
+						({ status, body }) => status === 200 && body.status === "succeeded",
+					)
+
+					// Cross-tenant, unrelated same-workspace, and self branch_id reads are all rejected.
+					for (const forbidden of [runB1.body.id, runA2Start.body.id, runAStart.body.id]) {
+						const q = `branch_id=${encodeURIComponent(forbidden)}`
+						expect((yield* api.get<ErrorBody>(`${runAPath}?${q}`)).status).toBe(404)
+						expect((yield* api.get<ErrorBody>(`${runAPath}/steps/1/output?${q}`)).status).toBe(404)
+					}
+
+					// Legitimate live nested inline branch reads succeed before parent settlement.
+					const liveQ = `branch_id=${encodeURIComponent(nestedBranchId)}`
+					expect(yield* api.get<RunBody>(`${runAPath}?${liveQ}`)).toMatchObject({
+						status: 200,
+						body: {
+							branch_steps: {
+								branch_id: nestedBranchId,
+								steps: [{ node: "leaf_produce", output: [{ value: "wsA-leaf-value" }] }],
+							},
+						},
+					})
+					expect(yield* api.get(`${runAPath}/steps/1/output?${liveQ}`)).toEqual({
+						status: 200,
+						body: { output: [{ value: "wsA-leaf-value" }] },
+					})
+
+					// Defense-in-depth: injected foreign branch IDs are skipped by loadBranchWaits & readBranchSteps.
+					const runAStub = (yield* AutomationClient).forRun(runAStart.body.id)
+					const originalPos = parseRunPosition((yield* runAStub.getDetails()).position_json)
+					yield* runAStub.patchDetails({
+						position_json: JSON.stringify({
+							...originalPos,
+							branch_ids: [...(originalPos.branch_ids ?? []), runB2.body.id],
+						}),
+					})
+					const waitsCheck = yield* api.get<RunBody>(runAPath)
+					expect(waitsCheck.body.branch_waits?.map((w) => w.branch_id)).toEqual([nestedBranchId])
+					expect(
+						(yield* api.get<ErrorBody>(
+							`${runAPath}?branch_id=${encodeURIComponent(runB2.body.id)}`,
+						)).status,
+					).toBe(404)
+					yield* runAStub.patchDetails({ position_json: JSON.stringify(originalPos) })
+
+					// Approve leaf wait and verify both direct and nested branch reads work after settlement.
+					expect(
+						(yield* api.post(`${runAPath}/approval`, {
+							node: "leaf_hold",
+							resolution: "approved",
+							branch_id: nestedBranchId,
+						})).status,
+					).toBe(200)
+					const settledRunA = yield* pollUntil(
+						api.get<RunBody>(runAPath),
+						({ status, body }) => status === 200 && body.status === "succeeded",
+					)
+					const outerLeftId = settledRunA.body.steps?.[0]?.branch_runs?.["left"]
+					expect(outerLeftId).toBeDefined()
+					if (outerLeftId !== undefined) {
+						expect(
+							(yield* api.get<RunBody>(`${runAPath}?branch_id=${encodeURIComponent(outerLeftId)}`))
+								.status,
+						).toBe(200)
+					}
+					expect(yield* api.get<RunBody>(`${runAPath}?${liveQ}`)).toMatchObject({
+						status: 200,
+						body: { branch_steps: { branch_id: nestedBranchId } },
+					})
+					expect(yield* api.get(`${runAPath}/steps/1/output?${liveQ}`)).toEqual({
+						status: 200,
+						body: { output: [{ value: "wsA-leaf-value" }] },
+					})
+				}),
+			),
+	)
+
+	it(
+		"rejects cross-tenant and archived child automations in top-level run nodes",
+		{ timeout: 25_000 },
+		() =>
+			run((api) =>
+				Effect.gen(function* () {
+					const wsB = yield* api.post<{ readonly id: string }>("/v1/workspaces", {
+						name: "Tenant B child owner",
+					})
+					expect(wsB.status).toBe(201)
+					const wsBHeaders = { [WORKSPACE_HEADER]: wsB.body.id }
+					const simpleChild = (name: string) => ({
+						name,
+						start: "done",
+						nodes: { done: { type: "end", result: "ok" } },
+					})
+
+					const wsBChild = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						simpleChild("Foreign child"),
+						wsBHeaders,
+					)
+					const wsAActive = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						simpleChild("Active local child"),
+					)
+					const wsAArchived = yield* api.post<{ readonly id: string }>(
+						"/v1/automations",
+						simpleChild("Archived local child"),
+					)
+					expect([wsBChild.status, wsAActive.status, wsAArchived.status]).toEqual([201, 201, 201])
+					expect((yield* api.post(`/v1/automations/${wsAArchived.body.id}/archive`)).status).toBe(
+						200,
+					)
+
+					const runGraph = (childId: string) => ({
+						start: "delegate",
+						nodes: {
+							delegate: { type: "run", automation_id: childId, then: { out: "done", error: null } },
+							done: { type: "end", result: "ok" },
+						},
+					})
+					const expectedError = {
+						error: {
+							code: "automation_graph_unusable",
+							message: "delegate: choose an available child Automation in this workspace.",
+						},
+					}
+
+					expect(
+						yield* api.post<ErrorBody>("/v1/automations", {
+							name: "Cross-tenant top-level run",
+							...runGraph(wsBChild.body.id),
+						}),
+					).toMatchObject({ status: 400, body: expectedError })
+
+					expect(
+						yield* api.post<ErrorBody>("/v1/automations", {
+							name: "Archived child top-level run",
+							...runGraph(wsAArchived.body.id),
+						}),
+					).toMatchObject({ status: 400, body: expectedError })
+
+					expect(
+						yield* api.post<ErrorBody>("/v1/automations/test", {
+							...runGraph(wsBChild.body.id),
+							trigger: { body: {} },
+						}),
+					).toMatchObject({ status: 400, body: expectedError })
+
+					const validParent = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Valid local top-level run",
+						...runGraph(wsAActive.body.id),
+					})
+					expect(validParent.status).toBe(201)
+
+					expect(
+						yield* api.post<ErrorBody>(
+							`/v1/automations/${validParent.body.id}`,
+							runGraph(wsBChild.body.id),
+						),
+					).toMatchObject({ status: 400, body: expectedError })
+
+					expect(
+						yield* api.put<ErrorBody>(`/v1/automations/${validParent.body.id}/draft`, {
+							revision: 0,
+							base_revision: 1,
+							definition: { name: "Draft with foreign child", ...runGraph(wsBChild.body.id) },
+						}),
+					).toMatchObject({ status: 400, body: expectedError })
+				}),
+			),
+	)
+})
