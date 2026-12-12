@@ -364,8 +364,7 @@ it(
 				name: "Described fixture",
 				base_url: describedBaseUrl,
 				format: "openai-responses",
-				auth: "header",
-				header: "x-api-key",
+				auth: { type: "header", name: "x-api-key" },
 			}
 			const save = (provider: string, base_url: string) =>
 				api.apiFetch("/v1/provider_credentials", {

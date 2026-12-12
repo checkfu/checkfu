@@ -3593,15 +3593,17 @@ export const ProviderCredentialDefinition = Schema.Struct({
 	}),
 	format: ProviderWireFormat.annotate({ description: "Inference format the provider speaks" }),
 	auth: Schema.optionalKey(
-		Schema.Literals(["bearer", "header"]).annotate({
-			description:
-				"How the key is sent: bearer in the Authorization header (the default), or header as the bare key in the named header",
-		}),
-	),
-	header: Schema.optionalKey(
-		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
-			description: "Header that carries the key when auth is header",
-		}),
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("bearer") }).annotate({
+				description: "The key as a bearer token in the Authorization header",
+			}),
+			Schema.Struct({
+				type: Schema.Literal("header"),
+				name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+					description: "Header that carries the key",
+				}),
+			}).annotate({ description: "The bare key in the named header" }),
+		]).annotate({ description: "How the key is sent. Defaults to bearer." }),
 	),
 })
 /** Decoded request body type describing a provider of the workspace's own. */

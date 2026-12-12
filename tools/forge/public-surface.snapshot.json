@@ -10934,7 +10934,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["definition", "display_name", "key", "metadata", "provider"],
 					"requiredFields": ["display_name", "key", "provider"],
-					"schemaHash": "cd8608fcf6656904bb2ebcd0f5eb5c179fddfd82bcac195417795bb34e9cd4b4"
+					"schemaHash": "c9d6cc722c20b9b417db6a0dde74d26dc1eec2128e9bbea3a932bfb0c0241778"
 				},
 				"responses": {
 					"201": {
