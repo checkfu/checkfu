@@ -5112,6 +5112,9 @@ const Sessions = HttpApiGroup.make("sessions")
 				memory_store_id: Schema.optionalKey(
 					MemoryStoreId.annotate({ description: "Only sessions that mount this memory store." }),
 				),
+				end_user: Schema.optionalKey(
+					EndUser.annotate({ description: "Only sessions created with exactly this end user." }),
+				),
 				statuses: Schema.optionalKey(
 					Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)).annotate({
 						description:

@@ -276,6 +276,38 @@ describe("One vault per end user", () => {
 		)
 	})
 
+	it("lists only the sessions of the end user asked for", async () => {
+		await world().run(({ call }) =>
+			Effect.gen(function* () {
+				const inputs = yield* sessionInputs(call)
+				const open = (end_user?: string) =>
+					Effect.map(
+						call("POST", "/v1/sessions", {
+							...inputs,
+							...(end_user === undefined ? {} : { end_user }),
+						}),
+						(res) => (res.body as SessionBody).id,
+					)
+				const listed = (query: string) =>
+					Effect.map(call("GET", `/v1/sessions${query}`), (res) =>
+						(res.body as { readonly data: ReadonlyArray<SessionBody> }).data.map(
+							(session) => session.id,
+						),
+					)
+				const first = yield* open("user_alice")
+				const second = yield* open("user_alice")
+				const other = yield* open("user_bob")
+				const nobody = yield* open()
+				expect(yield* listed("?end_user=user_alice&order=asc")).toEqual([first, second])
+				expect(yield* listed("?end_user=user_bob")).toEqual([other])
+				expect(yield* listed("?end_user=user_carol")).toEqual([])
+				expect(yield* listed("?end_user=user_alic")).toEqual([])
+				expect(yield* listed("?order=asc")).toEqual([first, second, other, nobody])
+				expect((yield* call("GET", "/v1/sessions?end_user=org/user")).status).toBe(400)
+			}),
+		)
+	})
+
 	it("puts the end user's vault first and drops it from vault_ids when listed again", async () => {
 		await world().run(({ call }) =>
 			Effect.gen(function* () {

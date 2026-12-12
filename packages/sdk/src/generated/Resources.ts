@@ -8030,6 +8030,7 @@ export class EffectSessionsResource {
 							...(params?.["memory_store_id"] === undefined
 								? {}
 								: { memory_store_id: params["memory_store_id"] }),
+							...(params?.["end_user"] === undefined ? {} : { end_user: params["end_user"] }),
 							...(params?.["statuses"] === undefined ? {} : { statuses: params["statuses"] }),
 							...(params?.["requires_action"] === undefined
 								? {}

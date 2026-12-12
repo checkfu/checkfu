@@ -30,6 +30,7 @@ export interface ListQuery {
 	readonly title_contains?: string
 	readonly filename_contains?: string
 	readonly deployment_id?: ListingFilter["deployment_id"]
+	readonly end_user?: ListingFilter["end_user"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
 	readonly session_id?: ListingFilter["session_id"]
 	readonly statuses?: ListingFilter["statuses"]
@@ -211,6 +212,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 						? {}
 						: { filename_contains: input.filename_contains }),
 					...(input.deployment_id === undefined ? {} : { deployment_id: input.deployment_id }),
+					...(input.end_user === undefined ? {} : { end_user: input.end_user }),
 					...(input.memory_store_id === undefined
 						? {}
 						: { memory_store_id: input.memory_store_id }),
@@ -257,6 +259,7 @@ export const makeLister = Effect.gen(function* () {
 				? {}
 				: { filename_contains: filter.filename_contains }),
 			...(filter.deployment_id === undefined ? {} : { deployment_id: filter.deployment_id }),
+			...(filter.end_user === undefined ? {} : { end_user: filter.end_user }),
 			...(filter.memory_store_id === undefined ? {} : { memory_store_id: filter.memory_store_id }),
 			...(filter.session_id === undefined ? {} : { session_id: filter.session_id }),
 			...(filter.statuses === undefined ? {} : { statuses: filter.statuses }),

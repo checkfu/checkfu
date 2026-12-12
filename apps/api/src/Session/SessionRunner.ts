@@ -119,6 +119,7 @@ const makeSessionListingRow = (input: {
 	readonly session_agent_version?: number | null
 	readonly session_title_search?: string | null
 	readonly deployment_id?: string | null
+	readonly session_end_user?: string | null
 	readonly session_status?: string | null
 	readonly session_status_seq?: number | null
 	readonly session_requires_action?: number | null
@@ -143,6 +144,7 @@ const makeSessionListingRow = (input: {
 	session_status: input.session_status ?? null,
 	session_status_seq: input.session_status_seq ?? null,
 	session_requires_action: input.session_requires_action ?? null,
+	session_end_user: input.session_end_user ?? null,
 })
 
 const shouldDrainQueue = (stopReason: StopReason): boolean =>
@@ -1798,6 +1800,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							session_agent_version: input.agent_version,
 							session_title_search: (input.title ?? "").toLowerCase(),
 							deployment_id: input.automation_run?.automation_id ?? null,
+							session_end_user: input.end_user ?? null,
 							session_status: "idle",
 							session_status_seq: createdAt,
 							session_requires_action: 0,

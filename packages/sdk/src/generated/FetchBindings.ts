@@ -306,6 +306,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 			"title",
 			"automation_id",
 			"memory_store_id",
+			"end_user",
 			"statuses",
 			"requires_action",
 			"created_at[gt]",

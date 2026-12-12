@@ -4874,6 +4874,12 @@
 					},
 					{
 						"in": "query",
+						"name": "end_user",
+						"required": false,
+						"schemaHash": "422b8969fa8333270df0c8b5109e193612929409208312478c313c18a43344ef"
+					},
+					{
+						"in": "query",
 						"name": "include_archived",
 						"required": false,
 						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
@@ -23016,6 +23022,12 @@
 				},
 				{
 					"name": "created-at-lte",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "end-user",
 					"aliases": [],
 					"required": false,
 					"type": "string"

@@ -191,4 +191,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_final_dead_v1_tables",
 		statements: ["DROP TABLE IF EXISTS sessions_index", "DROP TABLE IF EXISTS audit_events"],
 	},
+	{
+		version: 12,
+		name: "listing_sessions_by_end_user",
+		statements: [
+			"ALTER TABLE listing ADD COLUMN session_end_user TEXT",
+			"CREATE INDEX IF NOT EXISTS listing_sessions_by_end_user ON listing (session_end_user, created_at, id) WHERE kind = 'session' AND status <= 1",
+		],
+	},
 ]
