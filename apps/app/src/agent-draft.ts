@@ -14,6 +14,8 @@ import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { is, JsonObject } from "effect/Schema"
+import { isOtherTool } from "./agent-tool-kinds.ts"
+import type { OtherTool } from "./agent-tool-kinds.ts"
 
 export type Policy = "always_allow" | "always_ask" | "allow_read_only"
 
@@ -24,6 +26,7 @@ type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_t
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
 type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 type BuiltinToolset = Extract<AgentToolInput, { readonly type: "agent_toolset" }>
+const otherToolKey = (tool: { readonly type: string }): string => tool.type
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
@@ -70,6 +73,7 @@ export interface AgentDraft {
 	readonly skills?: CreateAgentBody["skills"]
 	readonly subagents?: CreateAgentBody["subagents"]
 	readonly builtins?: BuiltinToolset
+	readonly otherTools?: ReadonlyArray<OtherTool>
 	readonly toolOrder: ReadonlyArray<string>
 	readonly savedName?: string | undefined
 	readonly savedModel?: string | undefined
@@ -100,13 +104,16 @@ export const toolKey = (
 	tool:
 		| { readonly type: "custom" | "openapi_toolset"; readonly name: string }
 		| { readonly type: "mcp_toolset"; readonly mcp_server_name: string }
-		| { readonly type: "agent_toolset" },
+		| { readonly type: "agent_toolset" }
+		| OtherTool,
 ): string =>
 	tool.type === "agent_toolset"
 		? "builtin"
 		: tool.type === "mcp_toolset"
 			? `mcp:${tool.mcp_server_name}`
-			: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
+			: tool.type === "openapi_toolset" || tool.type === "custom"
+				? `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
+				: otherToolKey(tool)
 
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
@@ -150,6 +157,7 @@ export const draftOf = ({
 	const builtins = (agent.tools ?? []).find(
 		(tool): tool is BuiltinToolset => tool.type === "agent_toolset",
 	)
+	const otherTools = (agent.tools ?? []).filter(isOtherTool)
 	return {
 		name: agent.name,
 		harness: isAgentHarness(harness) ? harness : "",
@@ -185,6 +193,7 @@ export const draftOf = ({
 		...(agent.skills === undefined ? {} : { skills: agent.skills }),
 		...(agent.subagents ? { subagents: agent.subagents } : {}),
 		...(builtins === undefined ? {} : { builtins }),
+		...(otherTools.length === 0 ? {} : { otherTools }),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
 			tool.type === "custom"
 				? [

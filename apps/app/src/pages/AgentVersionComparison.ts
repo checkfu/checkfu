@@ -45,6 +45,8 @@ type Setting = string | null | { readonly summary: string; readonly value: unkno
 const versionLabel = (id: string, version: number | undefined) =>
 	`${id} · ${version === undefined ? "current version" : `v${version}`}`
 
+const kindOf = (tool: { readonly type: string }): string => tool.type
+
 const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["Name", ({ name }) => name],
 	["Description", ({ description }) => description],
@@ -73,7 +75,9 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 						? tool.mcp_server_name
 						: tool.type === "agent_toolset"
 							? "built-in tools"
-							: tool.name,
+							: "name" in tool
+								? tool.name
+								: kindOf(tool),
 				)
 				.join(", "),
 			value: tools,
