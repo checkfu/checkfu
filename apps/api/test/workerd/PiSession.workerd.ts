@@ -6,6 +6,8 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	WORKER_BUNDLE_SPECS,
+	WORKER_LIMITS,
+	describeEager,
 	describeMeasured,
 	evaluateWorkerBudget,
 	loadWorkerBaselines,
@@ -1220,6 +1222,11 @@ describe("PiSession real Durable Object under workerd", () => {
 					entry,
 				)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
+				if (worker === "PiHarnessWorker") {
+					expect(measured.eagerBytes, describeEager(worker, measured)).toBeLessThanOrEqual(
+						WORKER_LIMITS.piHarnessEagerBytes,
+					)
+				}
 				allViolations.push(...evaluateWorkerBudget(worker, measured, baselines.get(worker)))
 			}
 			expect(allViolations, allViolations.join("\n\n")).toEqual([])

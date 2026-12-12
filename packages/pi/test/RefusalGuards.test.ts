@@ -1,4 +1,5 @@
-import type { Api, AssistantMessage } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
 import { describe, expect, it } from "vitest"
 import {
 	DEFAULT_REFUSAL_TEXT,
@@ -6,6 +7,12 @@ import {
 	isWireFormatRefusalStopReason,
 	normalizeRefusalAssistantMessage,
 } from "../src/Providers/Refusals.ts"
+import { createWireFormatStreams } from "../src/Providers/WireFormats.ts"
+import {
+	runAnthropicMessagesRefusalGuard,
+	runOpenAICompletionsRefusalGuard,
+	runOpenAIResponsesRefusalGuard,
+} from "../src/Providers/WireRefusalGuards.ts"
 
 const makeAssistantMessage = (overrides: Partial<AssistantMessage> = {}): AssistantMessage => ({
 	role: "assistant",
@@ -108,5 +115,73 @@ describe("Provider refusal guards", () => {
 		expect(anthropicRefusal.stopReason).toBe("stop")
 		expect(anthropicRefusal.content).toEqual([{ type: "text", text: DEFAULT_REFUSAL_TEXT }])
 		expect(fallbacks).toBe(2)
+	})
+
+	it("rejects mismatched wire APIs and disallowed endpoints before loading provider codecs", async () => {
+		const model: Model<"openai-responses"> = {
+			id: "gpt-5.4-mini",
+			name: "gpt-5.4-mini",
+			api: "openai-responses",
+			provider: "openai",
+			baseUrl: "https://evil.example/v1",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 16_384,
+		}
+		const context = normalizeContext({ messages: [] })
+		const anthropicWire = createWireFormatStreams("anthropic-messages")
+		const mismatched = await anthropicWire.streamSimple(model, context).result()
+		expect(mismatched.stopReason).toBe("error")
+		expect(mismatched.errorMessage).toContain('expected "anthropic-messages"')
+
+		const responsesWire = createWireFormatStreams("openai-responses", {
+			allowedOrigins: ["https://api.openai.com"],
+		})
+		const disallowed = await responsesWire.streamSimple(model, context).result()
+		expect(disallowed.stopReason).toBe("error")
+		expect(disallowed.errorMessage).toContain("disallowed origin")
+	})
+
+	it("turns async codec load failures into assistant error events across all wire refusal guards", async () => {
+		const base = {
+			id: "probe",
+			name: "probe",
+			provider: "test",
+			baseUrl: "https://api.example/v1",
+			reasoning: false,
+			input: ["text" as const],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 4096,
+		}
+		const fail = async () => {
+			throw new Error("codec load failed")
+		}
+		const results = await Promise.all([
+			runOpenAIResponsesRefusalGuard(
+				{ ...base, api: "openai-responses" },
+				undefined,
+				undefined,
+				fail,
+			).result(),
+			runAnthropicMessagesRefusalGuard(
+				{ ...base, api: "anthropic-messages" },
+				undefined,
+				undefined,
+				fail,
+			).result(),
+			runOpenAICompletionsRefusalGuard(
+				{ ...base, api: "openai-completions" },
+				undefined,
+				undefined,
+				fail,
+			).result(),
+		])
+		for (const result of results) {
+			expect(result.stopReason).toBe("error")
+			expect(result.errorMessage).toBe("codec load failed")
+		}
 	})
 })
