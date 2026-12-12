@@ -202,136 +202,145 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		if (skipped.length > MAX_OUTPUT_FILES) {
 			return skippedTurn(`${skipped.length} outputs could not be saved.`)
 		}
-		const resolvedWorkspace = yield* tenants.resolveSessionWorkspace(sessionId)
-		const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
-		for (const file of smallWanted) {
-			const bytes = read.get(file.path)
-			if (bytes === undefined) {
-				continue
-			}
-			const content_type = Option.getOrElse(
-				Mime.getType(`./${file.path}`),
-				() => DEFAULT_CONTENT_TYPE,
-			)
-			const outcome = yield* storeFile(
-				{
-					id: file.id,
-					workspace_id: workspaceId,
-					filename: file.path.slice(file.path.lastIndexOf("/") + 1),
-					content_type,
-					origin: { session_id: sessionId, turn, path: file.path },
-					body: Stream.make(bytes),
-					size: file.size,
-				},
-				{
-					verify: (stored) =>
-						stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
-				},
-			).pipe(Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })))
-			if (outcome._tag === "Changed") {
-				skipped.push({ path: file.path, reason: CHANGED })
-				if (skipped.length > MAX_OUTPUT_FILES) {
-					return skippedTurn(`${skipped.length} outputs could not be saved.`)
+		if (read.size > 0 || largeWanted.length > 0) {
+			const meta = yield* sessionClient
+				.forSession(sessionId)
+				.getMeta()
+				.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			const resolvedWorkspace =
+				meta !== null && meta.tenantId.length > 0
+					? meta.tenantId
+					: yield* tenants.resolveSessionWorkspace(sessionId)
+			const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
+			for (const file of smallWanted) {
+				const bytes = read.get(file.path)
+				if (bytes === undefined) {
+					continue
 				}
-				continue
-			}
-			if (outcome._tag !== "Stored") {
-				return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
-			}
-			saved.push({
-				path: file.path,
-				file_id: file.id,
-				size: file.size,
-				sha256: file.sha256,
-				content_type,
-			})
-		}
-		for (const file of largeWanted) {
-			const content_type = Option.getOrElse(
-				Mime.getType(`./${file.path}`),
-				() => DEFAULT_CONTENT_TYPE,
-			)
-			let streamFailure: "superseded" | "changed" | undefined
-			const body = Stream.unfold(0, (offset) => {
-				if (offset >= file.size) {
-					return Effect.succeed<readonly [Uint8Array, number] | undefined>(undefined)
-				}
-				const length = Math.min(OUTPUTS_READ_BATCH_BYTES, file.size - offset)
-				return workspaces
-					.readOutputs(sessionId, turn, [{ path: file.path, size: file.size, offset, length }])
-					.pipe(
-						Effect.mapError((cause) => new FileStoreError({ cause })),
-						Effect.flatMap((answered) => {
-							if (answered === null) {
-								streamFailure = "superseded"
-								return Effect.fail(new FileStoreError({ cause: SUPERSEDED }))
-							}
-							const chunk = answered[0]
-							if (
-								answered.length !== 1 ||
-								chunk === undefined ||
-								chunk.path !== file.path ||
-								chunk.bytes.byteLength !== length
-							) {
-								streamFailure = "changed"
-								return Effect.fail(new FileStoreError({ cause: CHANGED }))
-							}
-							return Effect.succeed<readonly [Uint8Array, number] | undefined>([
-								chunk.bytes,
-								offset + length,
-							])
-						}),
-					)
-			})
-			type StreamOutcome = StoreFileOutcome | { readonly _tag: "Changed" }
-			const outcome = yield* storeFile(
-				{
-					id: file.id,
-					workspace_id: workspaceId,
-					filename: file.path.slice(file.path.lastIndexOf("/") + 1),
-					content_type,
-					origin: { session_id: sessionId, turn, path: file.path },
-					body,
-					size: file.size,
-				},
-				{
-					verify: (stored) =>
-						stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
-				},
-			).pipe(
-				Effect.catchTags({
-					OutputChanged: (): Effect.Effect<StreamOutcome> =>
-						Effect.succeed({ _tag: "Changed" as const }),
-					FileStoreError: (
-						error,
-					): Effect.Effect<StreamOutcome, FileStoreError | OutputsSuperseded> => {
-						if (streamFailure === "superseded") {
-							return Effect.fail(new OutputsSuperseded())
-						}
-						if (streamFailure === "changed") {
-							return Effect.succeed({ _tag: "Changed" as const })
-						}
-						return Effect.fail(error)
+				const content_type = Option.getOrElse(
+					Mime.getType(`./${file.path}`),
+					() => DEFAULT_CONTENT_TYPE,
+				)
+				const outcome = yield* storeFile(
+					{
+						id: file.id,
+						workspace_id: workspaceId,
+						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
+						content_type,
+						origin: { session_id: sessionId, turn, path: file.path },
+						body: Stream.make(bytes),
+						size: file.size,
 					},
-				}),
-			)
-			if (outcome._tag === "Changed" || outcome._tag === "SizeMismatch") {
-				skipped.push({ path: file.path, reason: CHANGED })
-				if (skipped.length > MAX_OUTPUT_FILES) {
-					return skippedTurn(`${skipped.length} outputs could not be saved.`)
+					{
+						verify: (stored) =>
+							stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
+					},
+				).pipe(Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })))
+				if (outcome._tag === "Changed") {
+					skipped.push({ path: file.path, reason: CHANGED })
+					if (skipped.length > MAX_OUTPUT_FILES) {
+						return skippedTurn(`${skipped.length} outputs could not be saved.`)
+					}
+					continue
 				}
-				continue
+				if (outcome._tag !== "Stored") {
+					return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
+				}
+				saved.push({
+					path: file.path,
+					file_id: file.id,
+					size: file.size,
+					sha256: file.sha256,
+					content_type,
+				})
 			}
-			if (outcome._tag !== "Stored") {
-				return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
+			for (const file of largeWanted) {
+				const content_type = Option.getOrElse(
+					Mime.getType(`./${file.path}`),
+					() => DEFAULT_CONTENT_TYPE,
+				)
+				let streamFailure: "superseded" | "changed" | undefined
+				const body = Stream.unfold(0, (offset) => {
+					if (offset >= file.size) {
+						return Effect.succeed<readonly [Uint8Array, number] | undefined>(undefined)
+					}
+					const length = Math.min(OUTPUTS_READ_BATCH_BYTES, file.size - offset)
+					return workspaces
+						.readOutputs(sessionId, turn, [{ path: file.path, size: file.size, offset, length }])
+						.pipe(
+							Effect.mapError((cause) => new FileStoreError({ cause })),
+							Effect.flatMap((answered) => {
+								if (answered === null) {
+									streamFailure = "superseded"
+									return Effect.fail(new FileStoreError({ cause: SUPERSEDED }))
+								}
+								const chunk = answered[0]
+								if (
+									answered.length !== 1 ||
+									chunk === undefined ||
+									chunk.path !== file.path ||
+									chunk.bytes.byteLength !== length
+								) {
+									streamFailure = "changed"
+									return Effect.fail(new FileStoreError({ cause: CHANGED }))
+								}
+								return Effect.succeed<readonly [Uint8Array, number] | undefined>([
+									chunk.bytes,
+									offset + length,
+								])
+							}),
+						)
+				})
+				type StreamOutcome = StoreFileOutcome | { readonly _tag: "Changed" }
+				const outcome = yield* storeFile(
+					{
+						id: file.id,
+						workspace_id: workspaceId,
+						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
+						content_type,
+						origin: { session_id: sessionId, turn, path: file.path },
+						body,
+						size: file.size,
+					},
+					{
+						verify: (stored) =>
+							stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
+					},
+				).pipe(
+					Effect.catchTags({
+						OutputChanged: (): Effect.Effect<StreamOutcome> =>
+							Effect.succeed({ _tag: "Changed" as const }),
+						FileStoreError: (
+							error,
+						): Effect.Effect<StreamOutcome, FileStoreError | OutputsSuperseded> => {
+							if (streamFailure === "superseded") {
+								return Effect.fail(new OutputsSuperseded())
+							}
+							if (streamFailure === "changed") {
+								return Effect.succeed({ _tag: "Changed" as const })
+							}
+							return Effect.fail(error)
+						},
+					}),
+				)
+				if (outcome._tag === "Changed" || outcome._tag === "SizeMismatch") {
+					skipped.push({ path: file.path, reason: CHANGED })
+					if (skipped.length > MAX_OUTPUT_FILES) {
+						return skippedTurn(`${skipped.length} outputs could not be saved.`)
+					}
+					continue
+				}
+				if (outcome._tag !== "Stored") {
+					return yield* new OutputsNotSaved({ cause: `${file.path}: ${outcome._tag}` })
+				}
+				saved.push({
+					path: file.path,
+					file_id: file.id,
+					size: file.size,
+					sha256: file.sha256,
+					content_type,
+				})
 			}
-			saved.push({
-				path: file.path,
-				file_id: file.id,
-				size: file.size,
-				sha256: file.sha256,
-				content_type,
-			})
 		}
 		const filesText = encodeSavedOutputs(saved.toSorted(byPath))
 		const skippedText = encodeSkippedOutputs(skipped.toSorted(byPath))

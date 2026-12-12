@@ -13,13 +13,14 @@ import type { SessionEventRow } from "./SessionStore.ts"
 
 /** Wire-safe chunk emitted by `SessionDO.subscribeEvents()` so RPC streams resolve immediately even on idle sessions. */
 export type SessionEventStreamChunk =
-	| { readonly _tag: "ready" }
+	| { readonly _tag: "ready"; readonly latestSeq?: number }
 	| { readonly _tag: "event"; readonly row: SessionEventRow }
 
 /** Active subscription handle for streaming live events from a session. */
 export interface SessionEventSubscription {
 	readonly stream: Stream.Stream<SessionEventRow>
 	readonly close: Effect.Effect<void>
+	readonly latestSeq?: number
 }
 
 /** Service interface for publishing and subscribing to live session events. */
@@ -113,6 +114,8 @@ export const makeSessionEventBusRemote = (
 				Effect.provideService(Scope.Scope, subScope),
 				Effect.onError((cause) => Scope.close(subScope, Exit.failCause(cause))),
 				Effect.map(([head, rest]) => {
+					const latestSeq =
+						Option.isSome(head) && head.value._tag === "ready" ? head.value.latestSeq : undefined
 					const afterReady =
 						Option.isSome(head) && head.value._tag === "event"
 							? Stream.concat(Stream.succeed(head.value), rest)
@@ -122,7 +125,11 @@ export const makeSessionEventBusRemote = (
 						Stream.map((chunk) => chunk.row),
 						Stream.ensuring(close),
 					)
-					return { stream, close } satisfies SessionEventSubscription
+					return {
+						stream,
+						close,
+						...(latestSeq === undefined ? {} : { latestSeq }),
+					} satisfies SessionEventSubscription
 				}),
 			)
 		})

@@ -73,6 +73,18 @@ export interface WebhookFanoutPage {
 	readonly cursor: string | null
 }
 
+export interface PreloadedWebhookFirstPageValue {
+	readonly workspaceId: WorkspaceId
+	readonly pageSize: number
+	readonly page: WebhookFanoutPage
+}
+
+export const PreloadedWebhookFirstPage = Context.Reference<
+	PreloadedWebhookFirstPageValue | undefined
+>("@checkfu/api/PreloadedWebhookFirstPage", {
+	defaultValue: () => undefined,
+})
+
 export type ReadWebhookFanoutPage = (
 	workspaceId: WorkspaceId,
 	page: { readonly take: number; readonly after: string | undefined },
@@ -269,10 +281,16 @@ export const makeWebhookEventsLive = (
 					if (!(yield* dispatchGuard(workspaceId))) {
 						return
 					}
-					const firstPage = yield* pageReader(workspaceId, {
-						take: pageSize,
-						after: undefined,
-					})
+					const preloaded = readPage === undefined ? yield* PreloadedWebhookFirstPage : undefined
+					const firstPage =
+						preloaded !== undefined &&
+						preloaded.workspaceId === workspaceId &&
+						preloaded.pageSize === pageSize
+							? preloaded.page
+							: yield* pageReader(workspaceId, {
+									take: pageSize,
+									after: undefined,
+								})
 					if (firstPage.entries.length === 0) {
 						return
 					}

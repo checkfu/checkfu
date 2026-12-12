@@ -11,6 +11,11 @@ import {
 	SessionStatusSyncOutboxPayload,
 	SessionUsageSettlementOutboxPayload,
 } from "../src/Session/SessionStore.ts"
+import {
+	TenantSettleWorkspaceBudgetsInputSchema,
+	TenantSettleWorkspaceBudgetsResultSchema,
+	TenantTurnContextInputSchema,
+} from "../src/Tenant/Tenant.do.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../src/Webhooks/FanoutPayloads.ts"
 import {
 	AutomationWaitSignalPayload,
@@ -179,6 +184,18 @@ describe("Cross-object RPC payload schemas", () => {
 			...findCodeDerivedDefaults(StoredActiveWaitSchema.ast, "AutomationRun.active_wait"),
 			...findCodeDerivedDefaults(StoredPendingJoinSchema.ast, "AutomationRun.pending_join"),
 			...findCodeDerivedDefaults(StoredRunPositionSchema.ast, "AutomationRun.position"),
+			...findCodeDerivedDefaults(
+				TenantTurnContextInputSchema.ast,
+				"TenantDO.readTurnContext.input",
+			),
+			...findCodeDerivedDefaults(
+				TenantSettleWorkspaceBudgetsInputSchema.ast,
+				"TenantDO.settleWorkspaceBudgets.input",
+			),
+			...findCodeDerivedDefaults(
+				TenantSettleWorkspaceBudgetsResultSchema.ast,
+				"TenantDO.settleWorkspaceBudgets.result",
+			),
 		)
 
 		expect(violations).toEqual([])

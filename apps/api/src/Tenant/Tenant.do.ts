@@ -64,7 +64,11 @@ import type {
 	TenantMemoryWriteResult,
 	TenantNamedApiKeyPage,
 	TenantNamedApiKeyRecord,
+	TenantSettleWorkspaceBudgetsInput,
+	TenantSettleWorkspaceBudgetsResult,
 	TenantStore,
+	TenantTurnContextInput,
+	TenantTurnContextResult,
 	TenantUsageLedgerFilter,
 	TenantUsageLedgerRow,
 	TenantUsageListResult,
@@ -94,6 +98,37 @@ import type {
 } from "./TenantStore.ts"
 
 const WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
+
+/** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
+export const TenantTurnContextInputSchema = Schema.Struct({
+	workspace_id: Schema.String,
+	agent_id: Schema.String,
+	agent_version: Schema.Finite,
+	environment_id: Schema.String,
+	include_workspace_paused: Schema.Boolean,
+	webhook_limit: Schema.NullOr(Schema.Finite),
+	now_ms: Schema.optionalKey(Schema.Finite),
+})
+
+/** Strict cross-object input payload schema for `TenantDO.settleWorkspaceBudgets`. */
+export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
+	workspace_id: Schema.String,
+	agent_id: Schema.String,
+	session_id: Schema.String,
+	request_id: Schema.String,
+	total_tokens: Schema.Finite,
+	cost_micro_usd: Schema.Finite,
+	record_spend: Schema.Boolean,
+	check_runaway: Schema.Boolean,
+	max_count: Schema.Finite,
+	now_ms: Schema.Finite,
+})
+
+/** Strict cross-object output payload schema for `TenantDO.settleWorkspaceBudgets`. */
+export const TenantSettleWorkspaceBudgetsResultSchema = Schema.Struct({
+	recorded_budget_ids: Schema.Array(Schema.String),
+	runaway: Schema.Boolean,
+})
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
 const decodeWebhookExpirePayload = Schema.decodeUnknownOption(
@@ -284,6 +319,12 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly now_ms?: number
 	}) => Effect.Effect<boolean>
+	readonly settleWorkspaceBudgets: (
+		input: TenantSettleWorkspaceBudgetsInput,
+	) => Effect.Effect<TenantSettleWorkspaceBudgetsResult>
+	readonly readTurnContext: (
+		input: TenantTurnContextInput,
+	) => Effect.Effect<TenantTurnContextResult>
 
 	readonly getErasureJob: (id: string) => Effect.Effect<TenantErasureJobRecord | null>
 	readonly openErasureJob: (input: {
@@ -1071,6 +1112,14 @@ export const TenantDOLive = TenantDO.make(
 				isRunawayOverWorkspaceBudget: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().isRunawayOverWorkspaceBudget({
+							...input,
+							now_ms: input.now_ms ?? nowMs,
+						}),
+					),
+				settleWorkspaceBudgets: (input) => Effect.sync(() => store().settleWorkspaceBudgets(input)),
+				readTurnContext: (input) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().readTurnContext({
 							...input,
 							now_ms: input.now_ms ?? nowMs,
 						}),

@@ -40,10 +40,6 @@ import {
 } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
-import {
-	getSettlementBudgetTargets,
-	recordSpendAgainstWorkspaceBudgets,
-} from "../Usage/UsageStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -901,7 +897,10 @@ export const makeSessionObjectController = (
 				Effect.acquireRelease(localBus.open(sessionId), (sub) => sub.close).pipe(
 					Effect.map((sub) =>
 						Stream.concat(
-							Stream.succeed<SessionEventStreamChunk>({ _tag: "ready" }),
+							Stream.succeed<SessionEventStreamChunk>({
+								_tag: "ready",
+								latestSeq: store().getLatestSeq(),
+							}),
 							sub.stream.pipe(
 								Stream.map((row): SessionEventStreamChunk => ({ _tag: "event", row })),
 							),
@@ -1103,15 +1102,6 @@ export const makeSessionObjectController = (
 					const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
 					const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
 					const nowMs = yield* readNow(Clock.currentTimeMillis)
-					const tenants = options.tenants
-					const budgetTargets =
-						input.record_workspace_budgets === true && tenants !== undefined
-							? yield* getSettlementBudgetTargets({
-									workspaceId,
-									agentId,
-									sessionId: input.session_id,
-								}).pipe(Effect.provideService(TenantClient, tenants))
-							: []
 					const settled = yield* runner.settleModelUsage({
 						session_id: input.session_id,
 						workspace_id: workspaceId,
@@ -1124,21 +1114,9 @@ export const makeSessionObjectController = (
 						total_tokens: input.total_tokens,
 						cost_micro_usd: input.cost_micro_usd,
 						priced: input.priced,
+						record_workspace_budgets: input.record_workspace_budgets === true,
+						now_ms: nowMs,
 					})
-					if (
-						input.record_workspace_budgets === true &&
-						budgetTargets.length > 0 &&
-						tenants !== undefined
-					) {
-						yield* recordSpendAgainstWorkspaceBudgets({
-							requestId: input.request_id,
-							budgetTargets,
-							workspaceId,
-							totalTokens: input.total_tokens,
-							costMicroUsd: input.cost_micro_usd,
-							nowMs,
-						}).pipe(Effect.provideService(TenantClient, tenants))
-					}
 					return { ok: true, abortRunaway: settled.abortRunaway }
 				}),
 			),
