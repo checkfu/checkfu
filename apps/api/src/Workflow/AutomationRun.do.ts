@@ -76,6 +76,8 @@ export interface AutomationRunWaitResumeInput {
 /** Service interface invoked by `AutomationRunDO` alarms to resume waiting runs autonomously. */
 export interface AutomationRunDriverService {
 	readonly resumeAfterWait: (input: AutomationRunWaitResumeInput) => Effect.Effect<void>
+	/** Resumes a running run whose executor fell silent mid-action, as after a Worker crash. */
+	readonly resumeInterruptedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
 }
 
 /** Effect service tag providing alarm-driven automation run re-drive to `AutomationRunDO`. */
@@ -219,17 +221,21 @@ export const makeAutomationRunObjectController = (
 		}
 	}
 
-	const invokeDriver = async (input: AutomationRunWaitResumeInput): Promise<void> => {
-		if (options.driver === undefined) {
+	const runDriver = async (
+		drive: (driver: AutomationRunDriverService) => Effect.Effect<void> | undefined,
+	): Promise<void> => {
+		const effect = options.driver === undefined ? undefined : drive(options.driver)
+		if (effect === undefined) {
 			return
 		}
-		const effect = options.driver.resumeAfterWait(input)
 		const retained =
 			options.waitUntil === undefined
 				? effect
 				: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
 		await runEffect(retained)
 	}
+	const invokeDriver = (input: AutomationRunWaitResumeInput) =>
+		runDriver((driver) => driver.resumeAfterWait(input))
 
 	const fireAlarm = async (atMs?: number): Promise<void> => {
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
@@ -247,17 +253,17 @@ export const makeAutomationRunObjectController = (
 					return
 				}
 				await syncRecoveryAlarm(nowMs)
-				if (unresumed !== null) {
-					try {
-						await invokeDriver({
-							runId: meta.runId,
-							waitId: unresumed.wait.waitId,
-							resolution: unresumed.resolution,
-							timedOut: unresumed.timedOut,
-						})
-					} catch {
-						// Recovery alarm remains armed for bounded retry.
-					}
+				try {
+					await (unresumed === null
+						? runDriver((driver) => driver.resumeInterruptedRun?.({ runId: meta.runId }))
+						: invokeDriver({
+								runId: meta.runId,
+								waitId: unresumed.wait.waitId,
+								resolution: unresumed.resolution,
+								timedOut: unresumed.timedOut,
+							}))
+				} catch {
+					// Recovery alarm remains armed for bounded retry.
 				}
 			},
 			[WAIT_TIMEOUT_JOB_KIND]: async (job) => {
