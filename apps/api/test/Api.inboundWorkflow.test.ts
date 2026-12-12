@@ -1,0 +1,2655 @@
+import { createHmac, generateKeyPairSync, sign } from "node:crypto"
+import quickbooks from "@checkfu/integrations/services/quickbooks"
+import {
+	channelBridgeOptions,
+	readChannelBridgeReply,
+	signChannelBridgeMessage,
+} from "@checkfu/sdk/ChannelBridge"
+import * as Callback from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
+import type { Stub } from "alchemy/Workers/ObjectHost"
+import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
+import * as Clock from "effect/Clock"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Context from "effect/Context"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Deferred from "effect/Deferred"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { expect, it } from "vitest"
+import type { JsonObject } from "effect/Schema"
+import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
+import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
+import {
+	InboundChannelVault,
+	makeInboundChannelVault,
+} from "../src/Incoming/InboundChannelVault.ts"
+import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
+import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
+import {
+	InboundSubscription,
+	makeInboundSubscription,
+} from "../src/Incoming/InboundSubscription.ts"
+import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+	TEST_API_KEY,
+	TEST_RUNTIME,
+} from "./helpers/ApiHarness.ts"
+
+const callbackHost = Effect.gen(function* () {
+	const storage = makeMemoryObjectStorage()
+	const alarm = yield* Ref.make<number | null>(null)
+	const mutex = yield* Semaphore.make(1)
+	const scope = yield* Scope.Scope
+	const runtime = yield* RuntimeContext
+	const callbacks = storageCallbacks(storage, {
+		set: (at) => Ref.set(alarm, at),
+		get: Ref.get(alarm),
+	})
+	const state = ObjectState.of({
+		storage,
+		exclusive: mutex.withPermits(1),
+		waitUntil: (effect) => Effect.asVoid(Effect.forkDetach(effect)),
+	})
+	return {
+		storage,
+		fire: callbacks.fire,
+		callbacks: callbacks.callbacks,
+		layer: Layer.succeed(ObjectHost, {
+			declare: (_name, implementation) =>
+				Effect.map(
+					implementation.pipe(
+						Effect.provide(callbacks.callbacks),
+						Effect.provideService(ObjectState, state),
+						Effect.provideService(RuntimeContext, runtime),
+						Effect.provideService(Scope.Scope, scope),
+					),
+					(methods) => ({ getByName: () => methods as Stub }),
+				),
+		}),
+	}
+})
+
+it(
+	"keeps shared-token messages and replies within the checked private conversation",
+	{ timeout: 90_000 },
+	async () => {
+		const inputs: Array<string> = []
+		const replies: Array<{ readonly space: string; readonly thread: string | null }> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			inputs.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					let active = true
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: () => Effect.die("Unexpected resource identity check."),
+										setup: () => Effect.die("Unexpected resource setup check."),
+										subscription: () => Effect.die("Unexpected resource subscription operation."),
+										discover: () => Effect.die("Unexpected resource subscription discovery."),
+										read: () => Effect.die("Unexpected resource message read."),
+										reply: () => Effect.die("Unexpected resource message reply."),
+									},
+									checkShared: () => Effect.die("Unexpected shared conversation check."),
+									checkForm: () => Effect.die("Unexpected form channel check."),
+									readForm: () => Effect.die("Unexpected form message read."),
+									replyForm: () => Effect.die("Unexpected form message reply."),
+									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
+									checkPrivate: (_, __, { identity, space }) =>
+										Effect.succeed(
+											identity === "123456" && space === "654321"
+												? { identity, authorization: "private-revision" }
+												: null,
+										),
+									active: () => Effect.succeed(active ? "active" : "ended"),
+									file: () =>
+										Effect.die(new Error("Unexpected attachment in the private fixture.")),
+									reply: (scope, _, address) =>
+										Effect.sync(() => {
+											expect(scope.authorization).toBe("private-revision")
+											replies.push(address)
+											return true
+										}),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						expect(response.status).toBe(201)
+						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Private channel agent",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* create("/v1/environments", {
+						name: "Private channel environment",
+					})
+					const secret = "fixture-private-callback-token"
+					const target = {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						identity_id: "123456",
+						space: "654321",
+						signing_secret: secret,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+					}
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", { ...target, team_id: "unexpected" }))
+							.status,
+					).toBe(400)
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", { ...target, space: "999" })).status,
+					).toBe(400)
+					const binding = yield* create("/v1/inbound_channels", target)
+					// https://core.telegram.org/bots/api#update
+					const post = ({
+						id = 1,
+						chat = 654_321,
+						kind = "private",
+						topic,
+						token = secret,
+					}: { id?: number; chat?: number; kind?: string; topic?: number; token?: string } = {}) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							body: {
+								update_id: id,
+								message: {
+									message_id: id,
+									chat: { id: chat, type: kind },
+									from: { id: chat },
+									text: `Private message ${id}`,
+									message_thread_id: topic,
+								},
+							},
+							headers: { "x-telegram-bot-api-secret-token": token },
+						})
+					expect((yield* post({ token: "bad-private-secret" })).status).toBe(401)
+					for (const candidate of [{ chat: 654_322 }, { kind: "group" }, { topic: 9 }]) {
+						const response = yield* post(candidate)
+						expect(yield* Effect.promise(() => response.json())).toEqual({ status: "ignored" })
+					}
+					expect((yield* post()).status).toBe(200)
+					expect((yield* post()).status).toBe(200)
+					const advance = host.fire
+					yield* advance.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === 1,
+						}),
+					)
+					expect(inputs).toEqual(["Private message 1"])
+					expect(replies).toEqual([{ space: "654321", thread: null }])
+					active = false
+					expect((yield* post({ id: 2 })).status).toBe(200)
+					yield* advance
+					expect(inputs).toEqual(["Private message 1"])
+					expect(replies).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"edits a signed Discord reply while approval is pending and again when the workflow finishes",
+	{ timeout: 90_000 },
+	async () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("The approval workflow should not start a model.")),
+		)
+		const messages: Array<{ readonly path: string; readonly content: string }> = []
+		const discord: typeof fetch = async (input, init) => {
+			const outgoing = new Request(input, init)
+			const path = new URL(outgoing.url).pathname
+			const body = (await outgoing.json()) as { readonly content: string }
+			expect(outgoing.method).toBe("PATCH")
+			expect(body).toMatchObject({ allowed_mentions: { parse: [] } })
+			messages.push({ path, content: body.content })
+			return new Response(null, { status: 200 })
+		}
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const inboundContext = yield* Layer.build(
+				InboundObjectsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(DiscordNetwork, discord),
+						Layer.succeed(InboundSecrets, {
+							seal: (id, value) => Effect.succeed(`${id}/${value}`),
+							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
+			)
+			const request = <A>(
+				method: string,
+				path: string,
+				body?: unknown,
+				headers: Record<string, string> = {},
+			) =>
+				Effect.gen(function* () {
+					const response = yield* sendRequest(fetch, {
+						method,
+						path,
+						headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+						...(body === undefined ? {} : { body }),
+					})
+					return {
+						status: response.status,
+						body: (yield* Effect.promise(() => response.json())) as A,
+					}
+				})
+			const created = <A extends { readonly id: string }>(path: string, body: unknown) =>
+				request<A>("POST", path, body, { "idempotency-key": `discord-approval-${path}` }).pipe(
+					Effect.map(({ status, body }) => {
+						expect(status, JSON.stringify(body)).toBe(201)
+						return body
+					}),
+				)
+			const { id: agent } = yield* created("/v1/agents", { name: "Reviewer", model: "gpt-4o-mini" })
+			const { id: environment_id } = yield* created("/v1/environments", { name: "Review" })
+			const { id: automation_id } = yield* created("/v1/automations", {
+				name: "Review assignments",
+				agent,
+				environment_id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Review the assignment.",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end", result: "Assignment approved." },
+				},
+			})
+			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+			const createdAt = now
+			const releasedBinding = {
+				type: "discord",
+				automation_id,
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
+			}
+			const binding = yield* created<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				releasedBinding,
+			)
+			const bindingUrl = `/v1/inbound_bindings/${binding.id}`
+			const stamp = DateTime.formatIso(DateTime.makeUnsafe(createdAt))
+			const bindingResource = {
+				id: binding.id,
+				type: "discord",
+				automation_id,
+				path: binding.path,
+				metadata: {},
+			}
+			expect(yield* request("GET", bindingUrl)).toEqual({
+				status: 200,
+				body: { ...bindingResource, created_at: stamp, updated_at: stamp },
+			})
+			// Released bindings stored the input directly, before workspace metadata or timestamps.
+			yield* host.storage.put(`binding:${binding.id}`, releasedBinding)
+			expect(yield* request("GET", "/v1/inbound_bindings")).toEqual({
+				status: 200,
+				body: {
+					data: [{ ...bindingResource, created_at: null, updated_at: null }],
+					next_page: null,
+				},
+			})
+			expect(yield* request("GET", bindingUrl)).toEqual({
+				status: 200,
+				body: { ...bindingResource, created_at: null, updated_at: null },
+			})
+
+			const summary = yield* request("GET", `/v1/automations/${automation_id}`)
+			expect(summary).toMatchObject({
+				status: 200,
+				body: { triggers: { manual: true, incoming: [{ id: binding.id, type: "discord" }] } },
+			})
+			const command = {
+				type: 2,
+				id: "987",
+				application_id: "123",
+				guild_id: "456",
+				channel_id: "789",
+				token: "approval_fixture_token",
+				data: { name: "checkfu", type: 1 },
+			}
+			const timestamp = String(Math.floor(now / 1000))
+			const ack = yield* request("POST", binding.path, command, {
+				"x-signature-timestamp": timestamp,
+				"x-signature-ed25519": sign(
+					null,
+					Buffer.from(timestamp + JSON.stringify(command)),
+					privateKey,
+				).toString("hex"),
+			})
+			expect(ack).toEqual({ status: 200, body: { type: 5, data: { flags: 64 } } })
+			const advance = Effect.gen(function* () {
+				now += 3001
+				yield* host.fire
+			})
+			const advanceToReplies = (count: number) =>
+				advance.pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("100 millis"),
+						times: 40,
+						until: () => messages.length === count,
+					}),
+				)
+			const expectedPath = "/api/v10/webhooks/123/approval_fixture_token/messages/@original"
+			yield* advanceToReplies(1)
+			expect(messages).toEqual([
+				{
+					path: expectedPath,
+					content:
+						"Approval required. Open Workflow approvals in Checkfu.\n\nReview the assignment.",
+				},
+			])
+			const pending = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"GET",
+				`/v1/automation_runs?automation_id=${automation_id}&wait_kind=approval`,
+			)
+			const review = pending.body.data[0]
+			if (review === undefined) {
+				throw new Error("The approval is missing from the inbox.")
+			}
+			expect(
+				(yield* request("POST", `/v1/automation_runs/${review.id}/approval`, {
+					node: "review",
+					resolution: "approved",
+				})).status,
+			).toBe(200)
+			yield* advanceToReplies(2)
+			expect(messages[1]).toEqual({ path: expectedPath, content: "Assignment approved." })
+			const delivery = yield* request("GET", `/v1/automation_runs/${review.id}/delivery`)
+			expect(delivery.body).toMatchObject({ source: "discord", event: "checkfu" })
+			expect(JSON.stringify(delivery.body)).not.toContain(command.token)
+
+			const updated = yield* request("POST", bindingUrl, { metadata: { team: "core" } })
+			expect(updated).toEqual({
+				status: 200,
+				body: {
+					...bindingResource,
+					metadata: { team: "core" },
+					created_at: null,
+					updated_at: DateTime.formatIso(DateTime.makeUnsafe(now)),
+				},
+			})
+
+			expect(
+				(yield* request("POST", bindingUrl, {
+					metadata: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, "v"])),
+				})).status,
+			).toBe(400)
+			expect(yield* request("DELETE", bindingUrl)).toEqual({
+				status: 200,
+				body: { id: binding.id, type: "inbound_binding_deleted" },
+			})
+			expect((yield* request("DELETE", bindingUrl)).status).toBe(200)
+			expect((yield* request("GET", bindingUrl)).status).toBe(404)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.clockWith((clock) =>
+					test.pipe(
+						Effect.provideService(Clock.Clock, {
+							currentTimeMillisUnsafe: () => now,
+							currentTimeMillis: Effect.sync(() => now),
+							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+							monotonicTimeNanos: clock.monotonicTimeNanos,
+							sleep: (duration) => clock.sleep(duration),
+						}),
+					),
+				).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"registers a repository webhook once and routes and revokes catalog-signed deliveries",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("An end-only workflow should not call a model.")),
+		)
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const inFlight = yield* Deferred.make<void>()
+			const reply = yield* Deferred.make<void>()
+			const releaseAfterRevoke = yield* Deferred.make<void>()
+			const startedBeforeRevoke = yield* Deferred.make<void>()
+			const sent: Array<{ readonly method: string; readonly url: string; readonly body?: string }> =
+				[]
+			let authorization = "fixture-registration-v1"
+			const operations = makeInboundSubscription({
+				hasCredential: (_, credential) =>
+					Effect.succeed(credential.credential_id === "vcrd_111111111111111111111111"),
+				authorization: () => Effect.sync(() => authorization),
+				send: (_, _id, request, __, ___, revision) =>
+					Effect.gen(function* () {
+						expect(revision).toBe(authorization)
+						sent.push(request)
+						if (request.method === "DELETE") {
+							return { ok: true, status: 204, body: "", content_type: null, location: null }
+						}
+						const destination = new URL(request.url)
+						const submitted = JSON.parse(request.body ?? "{}") as {
+							url?: string
+							config?: { url?: string }
+							events?: ReadonlyArray<string>
+							event_types?: Readonly<Record<string, boolean>>
+						}
+						if (destination.hostname === "api.typeform.com") {
+							const tag = destination.pathname.startsWith("/forms/mismatched-fixture/")
+								? "other-webhook"
+								: destination.pathname.split("/").at(-1)
+							return {
+								ok: true,
+								status: 200,
+								body: JSON.stringify({
+									id: "fixture-receipt",
+									tag,
+									url: submitted.url,
+									event_types: submitted.event_types,
+									enabled: true,
+									verify_ssl: true,
+								}),
+								content_type: "application/json",
+								location: null,
+							}
+						}
+						if (request.body?.includes('"pull_request"') === true) {
+							return {
+								ok: true,
+								status: 201,
+								body: '{"id":999}',
+								content_type: null,
+								location: null,
+							}
+						}
+						const id = sent.length
+						yield* Deferred.succeed(id === 1 ? inFlight : startedBeforeRevoke, undefined)
+						yield* Deferred.await(id === 1 ? reply : releaseAfterRevoke)
+						return {
+							ok: true,
+							status: 201,
+							body: JSON.stringify({
+								id,
+								config: { url: submitted.config?.url },
+								events: submitted.events,
+							}),
+							content_type: "application/json",
+							location: null,
+						}
+					}),
+			})
+			const inboundContext = yield* Layer.build(
+				InboundObjectsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSubscription, {
+							origin: "https://hooks.example.com",
+							operations,
+						}),
+						Layer.succeed(InboundSecrets, {
+							seal: (id, value) => Effect.succeed(`${id}/${value}`),
+							open: (id, value) => Effect.succeed(value.slice(id.length + 1)),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
+			)
+			const request = <A>(
+				method: string,
+				path: string,
+				body?: unknown,
+				headers: Record<string, string> = {},
+			) =>
+				Effect.gen(function* () {
+					const response = yield* sendRequest(fetch, {
+						method,
+						path,
+						headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+						...(body === undefined ? {} : { body }),
+					})
+					return {
+						status: response.status,
+						body: (yield* Effect.promise(() => response.json())) as A,
+					}
+				})
+			const create = <A extends { readonly id: string }>(path: string, body: unknown, key = path) =>
+				request<A>("POST", path, body, { "idempotency-key": `subscription-test-${key}` }).pipe(
+					Effect.map(({ status, body }) => {
+						expect(status, JSON.stringify(body)).toBe(201)
+						return body
+					}),
+				)
+			const agent = yield* create("/v1/agents", { name: "Webhook listener", model: "gpt-4o-mini" })
+			const environment = yield* create("/v1/environments", { name: "Repository events" })
+			const automation = yield* create("/v1/automations", {
+				name: "Record repository issues",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Record issue." }] },
+				],
+				start: "done",
+				nodes: { done: { type: "end", result: "Recorded." } },
+			})
+			const newBinding = (key: string) =>
+				create<{ readonly id: string; readonly path: string; readonly signing_secret: string }>(
+					"/v1/inbound_bindings",
+					{
+						type: "github",
+						automation_id: automation.id,
+						repository_id: "42",
+						event: "issues.opened",
+					},
+					key,
+				)
+			const binding = yield* newBinding("binding-a")
+			const path = `/v1/inbound_bindings/${binding.id}`
+			const registration = {
+				credential: {
+					vault_id: "vlt_111111111111111111111111",
+					credential_id: "vcrd_111111111111111111111111",
+				},
+				events: ["issues"],
+				inputs: { owner: "fixture", repo: "events" },
+			}
+			expect(
+				yield* request("POST", path + "/subscription", {
+					...registration,
+					credential: {
+						...registration.credential,
+						credential_id: "vcrd_222222222222222222222222",
+					},
+				}),
+			).toMatchObject({ status: 400 })
+			expect(
+				yield* request("POST", path + "/subscription", {
+					...registration,
+					events: ["pull_request"],
+				}),
+			).toMatchObject({ status: 400 })
+			expect(sent).toHaveLength(0)
+			const first = yield* Effect.forkScoped(request("POST", path + "/subscription", registration))
+			yield* Deferred.await(inFlight)
+			expect(yield* request("POST", path + "/subscription", registration)).toMatchObject({
+				status: 200,
+				body: { subscription: "registering" },
+			})
+			expect(sent).toHaveLength(1)
+			yield* Deferred.succeed(reply, undefined)
+			const installed = yield* Fiber.join(first)
+			expect(installed).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			expect(JSON.stringify(installed)).not.toContain(binding.signing_secret)
+			expect(sent[0]).toMatchObject({
+				method: "POST",
+				url: "https://api.github.com/repos/fixture/events/hooks",
+			})
+			expect(JSON.parse(sent[0]?.body ?? "null")).toMatchObject({
+				config: { url: "https://hooks.example.com" + binding.path, secret: binding.signing_secret },
+			})
+			const event = {
+				action: "opened",
+				repository: { id: 42, full_name: "fixture/events" },
+				issue: { number: 123 },
+			}
+			const signature = createHmac("sha256", binding.signing_secret)
+				.update(JSON.stringify(event))
+				.digest("hex")
+			const delivery = () =>
+				request("POST", binding.path, event, { "x-hub-signature-256": "sha256=" + signature })
+			expect(yield* delivery()).toMatchObject({
+				status: 200,
+				body: {
+					run_id: expect.stringMatching(/^arun_/u),
+					session_id: expect.stringMatching(/^sess_/u),
+				},
+			})
+			expect(yield* request("DELETE", path)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(yield* request("DELETE", path)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(yield* delivery()).toMatchObject({ status: 404 })
+			expect(sent[1]).toMatchObject({
+				method: "DELETE",
+				url: "https://api.github.com/repos/fixture/events/hooks/1",
+			})
+
+			const second = yield* newBinding("binding-b")
+			const secondPath = `/v1/inbound_bindings/${second.id}`
+			const racing = yield* Effect.forkScoped(
+				request("POST", secondPath + "/subscription", registration),
+			)
+			yield* Deferred.await(startedBeforeRevoke)
+			expect(yield* request("DELETE", secondPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			yield* Deferred.succeed(releaseAfterRevoke, undefined)
+			expect(yield* Fiber.join(racing)).toMatchObject({ status: 404 })
+			expect(yield* request("DELETE", secondPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "POST", "DELETE"])
+			expect(sent[3]?.url).toBe("https://api.github.com/repos/fixture/events/hooks/3")
+
+			const catalogInput = {
+				type: "webhook",
+				automation_id: automation.id,
+				catalog_source: "typeform",
+				event: "form_response",
+				source_account: "form-fixture",
+			}
+			for (const invalid of [
+				{ ...catalogInput, catalog_source: "not-in-the-catalog" },
+				{ ...catalogInput, event: undefined },
+				{ ...catalogInput, event: "unlisted_event" },
+			]) {
+				expect(
+					yield* request("POST", "/v1/inbound_bindings", invalid, {
+						"idempotency-key": `invalid-catalog-${invalid.catalog_source}-${invalid.event ?? "no-event"}`,
+					}),
+				).toMatchObject({
+					status: 400,
+				})
+			}
+			const catalogBinding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"catalog-typeform",
+			)
+			expect(catalogBinding).toMatchObject({
+				type: "webhook",
+				catalog_source: "typeform",
+				event: "form_response",
+				needs_signing_secret: true,
+			})
+			const catalogPath = `/v1/inbound_bindings/${catalogBinding.id}`
+			const formSecret = "fixture-signing-secret-checkfu"
+			const payload = {
+				event_id: "typeform-event-fixture",
+				event_type: "form_response",
+				form_response: { form_id: "form-fixture" },
+			}
+			const signPayload = (body: typeof payload) =>
+				"sha256=" + createHmac("sha256", formSecret).update(JSON.stringify(body)).digest("base64")
+			const postForm = (body: typeof payload, signature = signPayload(body)) =>
+				request("POST", catalogBinding.path, body, { "typeform-signature": signature })
+			expect(yield* postForm(payload)).toMatchObject({ status: 401 })
+			const installedSecret = yield* request("PUT", catalogPath + "/signing_secret", {
+				signing_secret: formSecret,
+			})
+			expect(installedSecret).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(installedSecret.body)).not.toContain(formSecret)
+			const wrongAccount = { ...payload, form_response: { form_id: "another-form" } }
+			expect(yield* postForm(wrongAccount, signPayload(payload))).toMatchObject({ status: 401 })
+			expect(yield* postForm(wrongAccount)).toMatchObject({
+				status: 200,
+				body: { status: "ignored" },
+			})
+			expect(yield* postForm({ ...payload, event_type: "another-event" })).toMatchObject({
+				status: 200,
+				body: { status: "ignored" },
+			})
+			const received = yield* postForm(payload)
+			expect(received).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* postForm(payload)).toEqual(received)
+			expect(yield* request("DELETE", catalogPath)).toMatchObject({ status: 200 })
+			expect(yield* postForm(payload)).toMatchObject({ status: 404 })
+
+			const automated = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"catalog-typeform-vault",
+			)
+			const automatedPath = `/v1/inbound_bindings/${automated.id}`
+			const typeformRegistration = {
+				credential: registration.credential,
+				events: ["form_response"],
+				inputs: { form_id: "form-fixture" },
+			}
+			expect(
+				yield* request("POST", automatedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { ...typeformRegistration.inputs, form_id: "another-form" },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(
+				yield* request("POST", automatedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { ...typeformRegistration.inputs, tag: "existing-third-party-webhook" },
+				}),
+			).toMatchObject({ status: 400 })
+			expect(sent).toHaveLength(4)
+			const autoRegistered = yield* request(
+				"POST",
+				automatedPath + "/subscription",
+				typeformRegistration,
+			)
+			expect(autoRegistered).toMatchObject({
+				status: 200,
+				body: { subscription: "registered", needs_signing_secret: false },
+			})
+			const requestBody = JSON.parse(sent[4]?.body ?? "null") as {
+				url: string
+				secret: string
+				event_types: unknown
+			}
+			expect(sent[4]).toMatchObject({
+				method: "PUT",
+				url: `https://api.typeform.com/forms/form-fixture/webhooks/${automated.id}`,
+			})
+			expect(requestBody).toMatchObject({
+				url: "https://hooks.example.com" + automated.path,
+				secret: expect.stringMatching(/^whsec_/u),
+				event_types: { form_response: true, form_response_partial: false },
+			})
+			expect(JSON.stringify(autoRegistered.body)).not.toContain(requestBody.secret)
+			expect(
+				yield* request("PUT", automatedPath + "/signing_secret", { signing_secret: formSecret }),
+			).toMatchObject({ status: 409 })
+			expect(yield* request("POST", automatedPath + "/subscription", typeformRegistration)).toEqual(
+				autoRegistered,
+			)
+			expect(sent).toHaveLength(5)
+			const autoSignature = createHmac("sha256", requestBody.secret)
+				.update(JSON.stringify(payload))
+				.digest("base64")
+			const autoDelivery = () =>
+				request("POST", automated.path, payload, {
+					"typeform-signature": "sha256=" + autoSignature,
+				})
+			expect(yield* autoDelivery()).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* request("DELETE", automatedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "removed" },
+			})
+			expect(sent[5]).toMatchObject({
+				method: "DELETE",
+				url: `https://api.typeform.com/forms/form-fixture/webhooks/${automated.id}`,
+			})
+			expect(yield* autoDelivery()).toMatchObject({ status: 404 })
+
+			const unconfirmed = yield* create<{ readonly id: string }>(
+				"/v1/inbound_bindings",
+				{ ...catalogInput, source_account: "mismatched-fixture" },
+				"catalog-typeform-unconfirmed",
+			)
+			const unconfirmedPath = `/v1/inbound_bindings/${unconfirmed.id}`
+			expect(
+				yield* request("PUT", unconfirmedPath + "/signing_secret", { signing_secret: formSecret }),
+			).toMatchObject({ status: 200 })
+			expect(
+				yield* request("POST", unconfirmedPath + "/subscription", {
+					...typeformRegistration,
+					inputs: { form_id: "mismatched-fixture" },
+				}),
+			).toMatchObject({ status: 200, body: { subscription: "uncertain" } })
+			expect(yield* request("DELETE", unconfirmedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			expect(sent).toHaveLength(7)
+
+			const rotated = yield* create<{ readonly id: string }>(
+				"/v1/inbound_bindings",
+				catalogInput,
+				"rotated-registration",
+			)
+			const rotatedPath = `/v1/inbound_bindings/${rotated.id}`
+			const beforeRotation = yield* request(
+				"POST",
+				rotatedPath + "/subscription",
+				typeformRegistration,
+			)
+			expect(beforeRotation).toMatchObject({ status: 200, body: { subscription: "registered" } })
+			expect(JSON.stringify(beforeRotation.body)).not.toContain(authorization)
+			expect(sent).toHaveLength(8)
+			authorization = "fixture-registration-v2"
+			expect(yield* request("DELETE", rotatedPath)).toMatchObject({
+				status: 200,
+				body: { subscription_cleanup: "uncertain" },
+			})
+			expect(yield* request("GET", rotatedPath)).toMatchObject({ status: 404 })
+			expect(sent).toHaveLength(8)
+
+			const options = {
+				signature_header: "X-Fixture-HMAC",
+				signature_prefix: "sha256=",
+				algorithm: "hmac_sha256",
+				encoding: "hex",
+				id_path: "delivery.id",
+				event_path: "delivery.event",
+			}
+			const customInput = {
+				type: "webhook",
+				automation_id: automation.id,
+				event: "task.changed",
+				verification: { kind: "hmac_header", options },
+			}
+			expect(
+				yield* request(
+					"POST",
+					"/v1/inbound_bindings",
+					{ ...customInput, catalog_source: "typeform" },
+					{ "idempotency-key": "invalid-custom-webhook" },
+				),
+			).toMatchObject({ status: 400 })
+			const custom = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				customInput,
+				"custom-webhook",
+			)
+			expect(custom).toMatchObject({ verification_kind: "hmac_header", needs_signing_secret: true })
+			const customPath = `/v1/inbound_bindings/${custom.id}`
+			const customSecret = "fixture-secret-for-private-hmac"
+			const signed = {
+				delivery: { id: "hmac-delivery", event: "task.changed" },
+				message: "A task changed.",
+			}
+			const customSignature = (body: typeof signed, secret = customSecret) =>
+				"sha256=" + createHmac("sha256", secret).update(JSON.stringify(body)).digest("hex")
+			const postCustom = (body: typeof signed, signature = customSignature(body)) =>
+				request("POST", custom.path, body, { "X-Fixture-HMAC": signature })
+			expect(yield* postCustom(signed)).toMatchObject({ status: 401 })
+			const saved = yield* request("PUT", customPath + "/signing_secret", {
+				signing_secret: customSecret,
+			})
+			expect(saved).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(saved.body)).not.toContain(customSecret)
+			expect(
+				yield* postCustom({ ...signed, message: "Altered." }, customSignature(signed)),
+			).toMatchObject({
+				status: 401,
+			})
+			expect(
+				yield* postCustom({ ...signed, delivery: { ...signed.delivery, event: "task.removed" } }),
+			).toMatchObject({ status: 200, body: { status: "ignored" } })
+			const customRun = yield* postCustom(signed)
+			expect(customRun).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* postCustom(signed)).toEqual(customRun)
+			const rotatedSecret = "fixture-rotated-private-hmac-key"
+			expect(
+				yield* request("PUT", customPath + "/signing_secret", { signing_secret: rotatedSecret }),
+			).toMatchObject({ status: 200 })
+			expect(yield* postCustom(signed)).toMatchObject({ status: 401 })
+			expect(yield* request("DELETE", customPath)).toMatchObject({ status: 200 })
+			expect(yield* postCustom(signed, customSignature(signed, rotatedSecret))).toMatchObject({
+				status: 404,
+			})
+
+			const sharedToken = "fixture-private-webhook-token"
+			const tokenBinding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				{
+					type: "webhook",
+					automation_id: automation.id,
+					event: "task.changed",
+					verification: {
+						kind: "shared_token",
+						options: {
+							token_header: "X-Fixture-Token",
+							id_path: "delivery.id",
+							event_path: "delivery.event",
+						},
+					},
+				},
+				"custom-shared-token",
+			)
+			expect(tokenBinding).toMatchObject({
+				verification_scheme: "shared_token",
+				needs_signing_secret: true,
+			})
+			expect(tokenBinding).not.toHaveProperty("verification_kind")
+			const tokenPath = `/v1/inbound_bindings/${tokenBinding.id}`
+			const tokenHeaders = { "X-Fixture-Token": sharedToken }
+			const tokenBody = { delivery: { id: "token-delivery", event: "task.changed" } }
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			const savedToken = yield* request("PUT", tokenPath + "/signing_secret", {
+				signing_secret: sharedToken,
+			})
+			expect(savedToken).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			expect(JSON.stringify(savedToken.body)).not.toContain(sharedToken)
+			expect(
+				yield* request("POST", tokenBinding.path, tokenBody, { "X-Fixture-Token": "wrong" }),
+			).toMatchObject({
+				status: 401,
+			})
+			expect(yield* request("POST", tokenBinding.path, {}, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			expect(
+				yield* request(
+					"POST",
+					tokenBinding.path,
+					{ delivery: { ...tokenBody.delivery, event: "task.removed" } },
+					tokenHeaders,
+				),
+			).toMatchObject({ status: 200, body: { status: "ignored" } })
+			const tokenRun = yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)
+			expect(tokenRun).toMatchObject({
+				status: 200,
+				body: { run_id: expect.stringMatching(/^arun_/u) },
+			})
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toEqual(tokenRun)
+			const replacementToken = "fixture-replacement-webhook-token"
+			expect(
+				yield* request("PUT", tokenPath + "/signing_secret", { signing_secret: replacementToken }),
+			).toMatchObject({ status: 200 })
+			expect(yield* request("POST", tokenBinding.path, tokenBody, tokenHeaders)).toMatchObject({
+				status: 401,
+			})
+			const replacementHeaders = { "X-Fixture-Token": replacementToken }
+			expect(yield* request("POST", tokenBinding.path, tokenBody, replacementHeaders)).toEqual(
+				tokenRun,
+			)
+			expect(yield* request("DELETE", tokenPath)).toMatchObject({ status: 200 })
+			expect(
+				yield* request("POST", tokenBinding.path, tokenBody, replacementHeaders),
+			).toMatchObject({
+				status: 404,
+			})
+		})
+		try {
+			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it("uses the original Vault revision for persisted subscription timers", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("Subscription renewal should not call a model.")),
+	)
+	const hour = 60 * 60 * 1000
+	const due = Date.parse("2026-12-09T09:00:00.000Z")
+	const expiresAt = new Date(due + hour).toISOString()
+	const advanced = new Date(due + 7 * 24 * hour).toISOString()
+	const id = "inb_000000000000000000000001"
+	const attempt = "hook_first_attempt"
+	const credential = { vault_id: "fixture-vault", credential_id: "fixture-credential" }
+	let now = due - 1
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const sent: Array<{ method: string; url: string; revision: string | undefined }> = []
+		let revision = "original-vault-revision"
+		const checking = yield* Deferred.make<void>()
+		const resumeCheck = yield* Deferred.make<void>()
+		let holdAuthorization = false
+		const operations = makeInboundSubscription({
+			hasCredential: (_, selected) =>
+				Effect.succeed(selected.credential_id === credential.credential_id),
+			authorization: () =>
+				Effect.gen(function* () {
+					if (holdAuthorization) {
+						holdAuthorization = false
+						yield* Deferred.succeed(checking, undefined)
+						yield* Deferred.await(resumeCheck)
+					}
+					return revision
+				}),
+			send: (_, __, request, ___, _limit, expected) =>
+				Effect.sync(() => {
+					sent.push({ method: request.method, url: request.url, revision: expected })
+					return {
+						ok: true,
+						status: 200,
+						body: JSON.stringify({ expirationTime: advanced }),
+						content_type: "application/json",
+						location: null,
+					}
+				}),
+		})
+		const persistedTimer = yield* Callback.makeCallback(
+			"renewInboundSubscription",
+			(_job: { id: string; attempt: string; expiresAt: string }) => Effect.void,
+		).pipe(Effect.provide(host.callbacks))
+		const binding = {
+			type: "catalog_webhook",
+			catalog_source: "airtable",
+			account: null,
+			sealed: "stored-signing-key",
+			registration: {
+				status: "registered",
+				id: "achFixture",
+				config: { credential, inputs: { baseId: "appFixture" }, events: ["ping"] },
+				startedAt: due - 3 * hour,
+				receiverUrl: "https://hooks.example.com/v1/incoming/" + id,
+				attempt,
+				expiresAt,
+				authorization: revision,
+			},
+		}
+		yield* host.storage.put(`binding:${id}`, binding)
+		yield* host.storage.put(`route:${id}`, {
+			automation_id: "aut_000000000000000000000001",
+			event: "ping",
+		})
+		yield* persistedTimer.schedule(id, { at: due, payload: { id, attempt, expiresAt } })
+		const context = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) => Effect.succeed(value),
+					}),
+				]),
+			),
+		)
+		const inbound = Context.get(context, Inbound)!
+		yield* host.fire
+		expect(sent).toHaveLength(0)
+		now = due
+		yield* host.fire
+		expect(sent).toEqual([
+			{
+				method: "POST",
+				url: "https://api.airtable.com/v0/bases/appFixture/webhooks/achFixture/refresh",
+				revision,
+			},
+		])
+		expect(host.storage.peek(`binding:${id}`)).toMatchObject({
+			registration: { expiresAt: advanced },
+		})
+
+		yield* persistedTimer.schedule("redelivered", { at: now, payload: { id, attempt, expiresAt } })
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+
+		revision = "replacement-vault-revision"
+		now = Date.parse(advanced) - hour
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect((yield* inbound.get(id))?.subscription).toBe("uncertain")
+		// Replay can arrive after the earlier credential revision appears again.
+		revision = "original-vault-revision"
+		yield* persistedTimer.schedule("redelivered", {
+			at: now,
+			payload: { id, attempt, expiresAt: advanced },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(1)
+		expect(yield* inbound.revoke(id)).toEqual({ subscription_cleanup: "removed" })
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE"])
+
+		const interrupted = "inb_000000000000000000000002"
+		const interruptedExpiry = DateTime.formatIso(DateTime.makeUnsafe(now + hour))
+		yield* host.storage.put(`binding:${interrupted}`, {
+			...binding,
+			registration: {
+				...binding.registration,
+				expiresAt: interruptedExpiry,
+				renewal: "started",
+			},
+		})
+		yield* persistedTimer.schedule(interrupted, {
+			at: now,
+			payload: { id: interrupted, attempt, expiresAt: interruptedExpiry },
+		})
+		yield* host.fire
+		expect(sent).toHaveLength(2)
+
+		const removed = "inb_000000000000000000000003"
+		yield* host.storage.put(`binding:${removed}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(removed, {
+			at: now + 1,
+			payload: { id: removed, attempt, expiresAt: interruptedExpiry },
+		})
+		expect(yield* inbound.revoke(removed)).toEqual({ subscription_cleanup: "removed" })
+		expect(yield* persistedTimer.getStatus(removed)).toBeUndefined()
+		now += 1
+		yield* host.fire
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE"])
+
+		const revoking = "inb_000000000000000000000004"
+		yield* host.storage.put(`binding:${revoking}`, {
+			...binding,
+			registration: { ...binding.registration, expiresAt: interruptedExpiry },
+		})
+		yield* persistedTimer.schedule(revoking, {
+			at: now,
+			payload: { id: revoking, attempt, expiresAt: interruptedExpiry },
+		})
+		holdAuthorization = true
+		const firing = yield* Effect.forkChild(host.fire)
+		yield* Deferred.await(checking)
+		expect(yield* inbound.revoke(revoking)).toEqual({ subscription_cleanup: "removed" })
+		yield* Deferred.succeed(resumeCheck, undefined)
+		yield* Fiber.join(firing)
+		expect(sent.map(({ method }) => method)).toEqual(["POST", "DELETE", "DELETE", "DELETE"])
+
+		const staged = "inb_000000000000000000000005"
+		yield* host.storage.put(`binding:${staged}`, {
+			...binding,
+			registration: {
+				status: "registering",
+				startedAt: now,
+				config: binding.registration.config,
+				attempt,
+				activation: {
+					id: "achStagedFixture",
+					authorization: revision,
+					receiverUrl: binding.registration.receiverUrl,
+					expiresAt: null,
+				},
+			},
+		})
+		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "uncertain" })
+		expect(yield* inbound.get(staged)).toBeNull()
+		now += 69_999
+		yield* host.fire
+		expect(sent).toHaveLength(4)
+		now += 1
+		yield* host.fire
+		expect(sent.slice(4)).toEqual([
+			{
+				method: "DELETE",
+				url: "https://api.airtable.com/v0/bases/appFixture/webhooks/achStagedFixture",
+				revision,
+			},
+		])
+		expect(host.storage.peek(`subscription-cleanup:${staged}`)).toBe("removed")
+		yield* host.fire
+		expect(yield* inbound.revoke(staged)).toEqual({ subscription_cleanup: "removed" })
+		expect(sent).toHaveLength(5)
+	})
+	try {
+		await Effect.runPromise(
+			Effect.clockWith((clock) =>
+				test.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => now,
+						currentTimeMillis: Effect.sync(() => now),
+						currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				),
+			).pipe(Effect.provide(layer), Effect.scoped),
+		)
+	} finally {
+		await closeAll()
+	}
+})
+
+it("drains a managed signed notification through its saved poll without replaying or dispatching after revoke", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("An end-only notification workflow should not call a model.")),
+	)
+	const start = Date.parse("2026-12-09T09:00:00.000Z")
+	let now = start
+	const baseId = "app00000000000000"
+	const webhookId = "ach00000000000000"
+	const secret = Buffer.from("fixture-signing-secret").toString("base64")
+	const revision = "fixture-notification-revision"
+	const token = "fixture-notification-token"
+	const credential = {
+		vault_id: "vlt_111111111111111111111111",
+		credential_id: "vcrd_111111111111111111111111",
+	}
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const calls: Array<string> = []
+		const pollAttempts: Array<{ readonly revision: string; readonly now: number }> = []
+		const resolved: Array<string> = []
+		const outboundRequests: Array<{ readonly path: string; readonly matchedToken: boolean }> = []
+		const activation = DateTime.formatIso(DateTime.makeUnsafe(start + 1))
+		const rows = [1, 2].map((position) => ({
+			timestamp: activation,
+			baseTransactionNumber: 7,
+			position,
+		}))
+		const held = {
+			auth: {
+				type: "static_secret" as const,
+				scope: {
+					match: "prefix" as const,
+					targets: [`https://api.airtable.com/v0/bases/${baseId}/webhooks`],
+				},
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+			token,
+		}
+		const draining = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		let delayed = false
+		const upstream: typeof globalThis.fetch = async (input) => {
+			const request = new Request(input)
+			const url = new URL(request.url)
+			outboundRequests.push({
+				path: url.pathname,
+				matchedToken: request.headers.get("Authorization") === `Bearer ${token}`,
+			})
+			const cursor = url.searchParams.get("cursor")
+			calls.push(`GET:${cursor}`)
+			if (cursor === "1") {
+				return Response.json({ cursor: 3, mightHaveMore: true, payloads: rows })
+			}
+			if (delayed) {
+				draining.resolve()
+				await release.promise
+				return Response.json({ cursor: 4, mightHaveMore: false, payloads: [rows[0]] })
+			}
+			return Response.json({ cursor: 3, mightHaveMore: false, payloads: [] })
+		}
+		const outbound = makeVaultCatalogPoll(
+			{ read: () => held, ended: () => false },
+			upstream,
+			async (_, url, __, expected) => {
+				resolved.push(url)
+				return { held, valid: () => expected === revision }
+			},
+		)
+		const operations = makeInboundSubscription({
+			authorization: () => Effect.succeed(revision),
+			hasCredential: (_, candidate) =>
+				Effect.succeed(candidate.credential_id === credential.credential_id),
+			poll: (_, id, input, __, expected) =>
+				Effect.promise(() => {
+					pollAttempts.push({ revision: expected, now: input.nowMs })
+					return outbound(id, input, undefined, expected)
+				}),
+			send: (_, __, request) =>
+				Effect.sync(() => {
+					calls.push(request.method)
+					if (request.method === "DELETE") {
+						expect(new URL(request.url).pathname).toBe(`/v0/bases/${baseId}/webhooks/${webhookId}`)
+						return { ok: true, status: 204, body: "", content_type: null, location: null }
+					}
+					return {
+						ok: true,
+						status: 201,
+						content_type: "application/json",
+						location: null,
+						body: JSON.stringify({
+							id: webhookId,
+							macSecretBase64: secret,
+							expirationTime: "2026-12-09T11:00:00.000Z",
+						}),
+					}
+				}),
+		})
+		const context = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) => Effect.succeed(value),
+					}),
+				]),
+			),
+		)
+		const { fetch } = yield* makeApiHandler.pipe(
+			Effect.provideService(Inbound, Context.get(context, Inbound)),
+		)
+		const request = (
+			method: string,
+			path: string,
+			body?: unknown,
+			headers?: Record<string, string>,
+		) =>
+			sendRequest(fetch, {
+				method,
+				path,
+				headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+				...(body === undefined ? {} : { body }),
+			})
+		const create = (path: string, body: unknown) =>
+			Effect.gen(function* () {
+				const response = yield* request("POST", path, body, {
+					"idempotency-key": `notification-${path}`,
+				})
+				const result = (yield* Effect.promise(() => response.json())) as {
+					readonly id: string
+					readonly path: string
+				}
+				expect(response.status, JSON.stringify(result)).toBe(201)
+				return result
+			})
+		const agent = yield* create("/v1/agents", {
+			name: "Notification listener",
+			model: "gpt-4o-mini",
+		})
+		const environment = yield* create("/v1/environments", { name: "Change feed" })
+		const automation = yield* create("/v1/automations", {
+			name: "Record changes",
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Record change." }] },
+			],
+			start: "done",
+			nodes: { done: { type: "end", result: "Recorded." } },
+		})
+		const binding = yield* create("/v1/inbound_bindings", {
+			type: "webhook",
+			automation_id: automation.id,
+			catalog_source: "airtable",
+			event: "changes",
+		})
+		const endpoint = `/v1/inbound_bindings/${binding.id}`
+		const registered = yield* request("POST", endpoint + "/subscription", {
+			credential,
+			events: ["changes"],
+			inputs: { baseId },
+		})
+		expect(registered.status).toBe(200)
+		expect(yield* Effect.promise(() => registered.json())).toMatchObject({
+			subscription: "registered",
+		})
+		const signed = (id = baseId) => {
+			const payload = { base: { id }, webhook: { id: webhookId }, timestamp: activation }
+			const signature = createHmac("sha256", Buffer.from(secret, "base64"))
+				.update(JSON.stringify(payload))
+				.digest("hex")
+			return request("POST", binding.path, payload, {
+				"x-airtable-content-mac": `hmac-sha256=${signature}`,
+			})
+		}
+		const runIds = Effect.gen(function* () {
+			const response = yield* request("GET", `/v1/automations/${automation.id}/runs`)
+			expect(response.status).toBe(200)
+			const { data } = (yield* Effect.promise(() => response.json())) as {
+				readonly data: ReadonlyArray<{ readonly id: string }>
+			}
+			return data.map(({ id }) => id)
+		})
+		expect((yield* signed("app11111111111111")).status).toBe(401)
+		yield* host.fire
+		expect(calls).toEqual(["POST"])
+		const accepted = yield* signed()
+		expect(accepted.status).toBe(204)
+		expect(yield* Effect.promise(() => accepted.text())).toBe("")
+		expect((yield* signed()).status).toBe(204)
+		expect(yield* runIds).toEqual([])
+		const jobKey = `cb:drainInboundNotification:${binding.id}`
+		expect(host.storage.peek(jobKey)).toMatchObject({ scheduledAt: now })
+		yield* host.fire
+		expect(pollAttempts).toEqual([{ revision, now: start }])
+		expect(resolved).toEqual([
+			`https://api.airtable.com/v0/bases/${baseId}/webhooks/${webhookId}/payloads?limit=10&cursor=1`,
+		])
+		expect(outboundRequests).toEqual([
+			{ path: `/v0/bases/${baseId}/webhooks/${webhookId}/payloads`, matchedToken: true },
+		])
+		expect(calls).toEqual(["POST", "GET:1"])
+		now += 1000
+		yield* host.fire
+		const delivered = yield* runIds
+		expect(delivered).toHaveLength(2)
+		now += 1000
+		yield* host.fire
+		expect(calls).toEqual(["POST", "GET:1", "GET:1", "GET:3"])
+		expect(yield* runIds).toEqual(delivered)
+		now += 1000
+		delayed = true
+		expect((yield* signed()).status).toBe(204)
+		const firing = yield* Effect.forkChild(host.fire)
+		try {
+			yield* Effect.promise(() => draining.promise)
+			expect((yield* request("DELETE", endpoint)).status).toBe(200)
+		} finally {
+			release.resolve()
+		}
+		yield* Fiber.join(firing)
+		expect(yield* runIds).toEqual(delivered)
+		expect((yield* signed()).status).toBe(404)
+		yield* host.fire
+		expect(calls).toEqual(["POST", "GET:1", "GET:1", "GET:3", "GET:3", "DELETE"])
+	})
+	try {
+		await Effect.runPromise(
+			Effect.clockWith((clock) =>
+				test.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => now,
+						currentTimeMillis: Effect.sync(() => now),
+						currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				),
+			).pipe(Effect.provide(layer), Effect.scoped),
+		)
+	} finally {
+		await closeAll()
+	}
+})
+
+it(
+	"routes signed batches by authenticated item and deduplicates a redelivery",
+	{ timeout: 90_000 },
+	async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("An end-only workflow should not call a model.")),
+		)
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundObjectsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (_, value) => Effect.succeed(value),
+							open: (_, value) => Effect.succeed(value),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(Inbound, Context.get(context, Inbound)),
+			)
+			const request = Effect.fnUntraced(function* <A = unknown>(
+				method: string,
+				path: string,
+				body?: unknown,
+				headers: Record<string, string> = {},
+			) {
+				const response = yield* sendRequest(fetch, {
+					method,
+					path,
+					headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+					...(body === undefined ? {} : { body }),
+				})
+				return {
+					status: response.status,
+					body: (yield* Effect.promise(() => response.json())) as A,
+				}
+			})
+			const create = <A extends { readonly id: string }>(path: string, body: unknown) =>
+				request<A>("POST", path, body, { "idempotency-key": `signed-batch-${path}` }).pipe(
+					Effect.map(({ status, body }) => {
+						expect(status, JSON.stringify(body)).toBe(201)
+						return body
+					}),
+				)
+			const agent = yield* create("/v1/agents", { name: "Batch listener", model: "gpt-4o-mini" })
+			const environment = yield* create("/v1/environments", { name: "Batch events" })
+			const automation = yield* create("/v1/automations", {
+				name: "Record signed batch items",
+				agent: agent.id,
+				environment_id: environment.id,
+				start: "done",
+				nodes: { done: { type: "end", result: "Recorded." } },
+			})
+			const [example] = quickbooks.reference.surfaces.events.examples
+			const [scope] = example.expected.events
+			type EventPayload = {
+				readonly id: string
+				readonly type: string
+				readonly intuitentityid: string
+			}
+			const [first, otherCompany] = JSON.parse(example.body) as readonly [
+				EventPayload,
+				EventPayload,
+			]
+			const signingSecret = example.secret
+			const binding = yield* create<{ readonly id: string; readonly path: string }>(
+				"/v1/inbound_bindings",
+				{
+					type: "webhook",
+					catalog_source: quickbooks.id,
+					source_account: scope.account,
+					event: scope.event,
+					automation_id: automation.id,
+				},
+			)
+			const bindingPath = `/v1/inbound_bindings/${binding.id}`
+			expect(
+				yield* request("PUT", `${bindingPath}/signing_secret`, { signing_secret: signingSecret }),
+			).toMatchObject({ status: 200, body: { needs_signing_secret: false } })
+			const post = (
+				payload: unknown,
+				signature = createHmac("sha256", signingSecret)
+					.update(JSON.stringify(payload))
+					.digest("base64"),
+			) => request("POST", binding.path, payload, { "intuit-signature": signature })
+			const second = {
+				...first,
+				id: "88cd52aa-33b6-4351-9aa4-47572edbd070",
+				intuitentityid: "1236",
+			}
+			const unrelated = {
+				...first,
+				id: "88cd52aa-33b6-4351-9aa4-47572edbd071",
+				type: "qbo.customer.updated.v1",
+			}
+			const ignored = { status: 200, body: { status: "ignored" } }
+			const accepted = { status: 200, body: { status: "accepted" } }
+			expect(yield* post([])).toEqual(ignored)
+			expect(yield* post([otherCompany, unrelated])).toEqual(ignored)
+			expect(yield* post([first], "invalid")).toMatchObject({ status: 401 })
+			expect(yield* post([first, otherCompany], example.headers["intuit-signature"])).toEqual(
+				accepted,
+			)
+			const redelivered = { ...first, data: { fixture: "changed retry body" } }
+			const events = [redelivered, second, otherCompany, unrelated]
+			expect(yield* post(events)).toEqual(accepted)
+			expect(yield* post(events)).toEqual(accepted)
+			const runs = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"GET",
+				`/v1/automations/${automation.id}/runs`,
+			)
+			expect(runs.body.data).toHaveLength(2)
+			const deliveries = yield* Effect.forEach(runs.body.data, ({ id }) =>
+				request("GET", `/v1/automation_runs/${id}/delivery`),
+			)
+			expect(deliveries).toEqual(
+				expect.arrayContaining(
+					[first, second].map((body) => ({
+						status: 200,
+						body: { source: quickbooks.id, event: scope.event, body },
+					})),
+				),
+			)
+			expect(yield* request("DELETE", bindingPath)).toMatchObject({ status: 200 })
+			expect(yield* post(events)).toMatchObject({ status: 404 })
+		})
+		try {
+			await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"persists signed Slack admissions across a Vault outage and fences replies after revocation",
+	{ timeout: 90_000 },
+	async () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const modelInputs: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const input = extractLastUserText(context)
+			modelInputs.push(input)
+			return makeAssistantReply(model, null, `Reply to ${input}`, 1, 1)
+		})
+		const replies: Array<{ thread: string | null; text: string }> = []
+		let access: "active" | "ended" | "unavailable" = "active"
+		let credentialChecks = 0
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundChannelsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (id, value) => Effect.succeed(`${id}/${value}`),
+							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
+						}),
+						Layer.succeed(InboundChannelVault, {
+							resource: {
+								identity: () => Effect.die("Unexpected resource identity check."),
+								setup: () => Effect.die("Unexpected resource setup check."),
+								subscription: () => Effect.die("Unexpected resource subscription operation."),
+								discover: () => Effect.die("Unexpected resource subscription discovery."),
+								read: () => Effect.die("Unexpected resource message read."),
+								reply: () => Effect.die("Unexpected resource message reply."),
+							},
+							checkShared: () => Effect.die("Unexpected shared conversation check."),
+							checkForm: () => Effect.die("Unexpected form channel check."),
+							readForm: () => Effect.die("Unexpected form message read."),
+							replyForm: () => Effect.die("Unexpected form message reply."),
+							check: () =>
+								Effect.sync(() => {
+									credentialChecks += 1
+									return {
+										authorization: "bound-vault",
+										installation: { team: "TLOCAL", botUser: "UBOT" },
+									}
+								}),
+							checkCustom: () => Effect.succeed(null),
+							checkPrivate: () => Effect.succeed(null),
+							active: () => Effect.sync(() => access),
+							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
+							reply: (scope, _source, address, text) =>
+								Effect.sync(() => {
+									expect(scope.authorization).toBe("bound-vault")
+									replies.push({ thread: address.thread, text })
+									return true
+								}),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+			)
+			const api = (method: string, path: string, body?: unknown) =>
+				sendRequest(fetch, {
+					method,
+					path,
+					body,
+					headers: { authorization: `Bearer ${TEST_API_KEY}` },
+				})
+			const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+				const response = yield* api("POST", path, body)
+				const resource = (yield* Effect.promise(() => response.json())) as {
+					id: string
+					path?: string
+				}
+				expect(response.status, JSON.stringify(resource)).toBe(201)
+				return resource
+			})
+			const agent = yield* create("/v1/agents", { name: "Slack agent", model: "gpt-4o-mini" })
+			const environment = yield* create("/v1/environments", { name: "Slack environment" })
+			const secret = "slack-local-signed-callback"
+			const target = {
+				agent_id: agent.id,
+				environment_id: environment.id,
+				application_id: "ALOCAL",
+				team_id: "TLOCAL",
+				space: "DLOCAL",
+				signing_secret: secret,
+				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+			}
+			for (const type of ["catalog-fixture-missing", "telegram"]) {
+				const refused = yield* api("POST", "/v1/inbound_channels", { ...target, type })
+				expect(refused.status).toBe(400)
+				expect(yield* Effect.promise(() => refused.text())).toContain(
+					"This catalog channel does not support direct-message binding.",
+				)
+			}
+			expect(credentialChecks).toBe(0)
+			const binding = yield* create("/v1/inbound_channels", {
+				...target,
+				type: "slack",
+			})
+			expect(credentialChecks).toBe(1)
+			if (binding.path === undefined) {
+				return yield* Effect.die(new Error("Missing channel callback path."))
+			}
+			const path = binding.path
+			const signed = (body: JsonObject, tamper = false) => {
+				const raw = JSON.stringify(body)
+				const timestamp = String(Math.floor(now / 1000))
+				const digest = createHmac("sha256", secret)
+					.update(`v0:${timestamp}:`)
+					.update(raw)
+					.digest("hex")
+				return sendRequest(fetch, {
+					method: "POST",
+					path,
+					rawBody: tamper ? raw + " " : raw,
+					headers: { "x-slack-signature": `v0=${digest}`, "x-slack-request-timestamp": timestamp },
+				})
+			}
+			const challenge = { type: "url_verification", challenge: "signed-local-text" }
+			expect((yield* signed(challenge, true)).status).toBe(401)
+			const accepted = yield* signed(challenge)
+			expect(accepted.status).toBe(200)
+			expect(yield* Effect.promise(() => accepted.text())).toBe(challenge.challenge)
+			const root = "1750000000.000001"
+			const other = "1750000000.000003"
+			const message = (id: string, ts: string, text: string, parent?: string) => ({
+				type: "event_callback",
+				api_app_id: "ALOCAL",
+				team_id: "TLOCAL",
+				event_id: id,
+				is_ext_shared_channel: false,
+				authorizations: [
+					{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
+				],
+				event: {
+					type: "message",
+					channel_type: "im",
+					channel: "DLOCAL",
+					user: "UHUMAN",
+					text,
+					ts,
+					...(parent === undefined ? {} : { thread_ts: parent }),
+				},
+			})
+			const first = message("EONE", root, "Root")
+			const second = message("ETWO", "1750000000.000002", "Follow-up", root)
+			const advance = Effect.gen(function* () {
+				now += 3001
+				yield* host.fire
+			})
+			access = "unavailable"
+			const queued = yield* Effect.all([signed(first), signed(first), signed(second)], {
+				concurrency: 3,
+			})
+			expect(queued.map((response) => response.status)).toEqual([200, 200, 200])
+			yield* advance
+			expect(modelInputs).toEqual([])
+			expect(host.storage.peek("pending")).toBe(2)
+
+			access = "active"
+			expect((yield* signed(message("ETHREE", other, "Another root"))).status).toBe(200)
+			yield* advance.pipe(
+				Effect.repeat({
+					times: 30,
+					schedule: Schedule.spaced("75 millis"),
+					until: () => replies.length >= 3,
+				}),
+			)
+			expect(
+				replies
+					.map((reply) => reply.thread ?? "")
+					.toSorted((left, right) => left.localeCompare(right)),
+			).toEqual([root, root, other])
+			expect(modelInputs.toSorted((left, right) => left.localeCompare(right))).toEqual([
+				"Another root",
+				"Follow-up",
+				"Root",
+			])
+			expect(host.storage.peek("pending")).toBe(0)
+			const response = yield* api("GET", "/v1/sessions")
+			expect(response.status).toBe(200)
+			expect(
+				(yield* Effect.promise(() => response.json()) as Effect.Effect<{ data: Array<unknown> }>)
+					.data,
+			).toHaveLength(2)
+
+			access = "ended"
+			expect((yield* signed(message("EFOUR", "1750000000.000004", "Do not admit"))).status).toBe(
+				200,
+			)
+			yield* advance
+			expect(host.storage.peek("pending")).toBe(0)
+			expect(replies).toHaveLength(3)
+			expect(modelInputs).toHaveLength(3)
+			expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
+			expect((yield* signed(second)).status).toBe(404)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.clockWith((clock) =>
+					test.pipe(
+						Effect.provideService(Clock.Clock, {
+							currentTimeMillisUnsafe: () => now,
+							currentTimeMillis: Effect.sync(() => now),
+							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+							monotonicTimeNanos: clock.monotonicTimeNanos,
+							sleep: (duration) => clock.sleep(duration),
+						}),
+					),
+				).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it("acknowledges a signed provisioning probe without accepting deliveries before the receipt", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(() =>
+		Promise.reject(new Error("The end-only fixture must not call a model.")),
+	)
+	const test = Effect.gen(function* () {
+		const host = yield* callbackHost
+		const creating = yield* Deferred.make<string>()
+		const settle = yield* Deferred.make<void>()
+		const opening = yield* Deferred.make<void>()
+		const resume = yield* Deferred.make<void>()
+		let pauseKeyRead = false
+		const credential = {
+			vault_id: "vlt_111111111111111111111111",
+			credential_id: "vcrd_111111111111111111111111",
+		}
+		const providerId = "e9ed20fd-d45f-4aad-8a00-a19bfba0083e"
+		const calls: Array<string> = []
+		const operations = makeInboundSubscription({
+			authorization: () => Effect.succeed("fixture-provisioning-revision"),
+			hasCredential: (_, candidate) =>
+				Effect.succeed(candidate.credential_id === credential.credential_id),
+			send: (_, __, request) =>
+				Effect.gen(function* () {
+					calls.push(new URL(request.url).pathname)
+					const body = JSON.parse(request.body ?? "{}")
+					if (calls.length === 1) {
+						expect(body.webhookType).toBe("candidateStageChange")
+						expect(body.secretToken).toEqual(expect.any(String))
+						yield* Deferred.succeed(creating, body.secretToken)
+						yield* Deferred.await(settle)
+					} else {
+						expect(body).toEqual({ webhookId: providerId })
+					}
+					return {
+						ok: true,
+						status: 200,
+						content_type: "application/json",
+						location: null,
+						body: JSON.stringify({
+							success: true,
+							results:
+								calls.length === 1
+									? {
+											id: providerId,
+											enabled: true,
+											requestUrl: body.requestUrl,
+											webhookType: body.webhookType,
+										}
+									: { webhookId: providerId },
+						}),
+					}
+				}),
+		})
+		const inboundContext = yield* Layer.build(
+			InboundObjectsLive.pipe(
+				Layer.provide([
+					host.layer,
+					Layer.succeed(InboundSubscription, { origin: "https://hooks.example.com", operations }),
+					Layer.succeed(InboundSecrets, {
+						seal: (_, value) => Effect.succeed(value),
+						open: (_, value) =>
+							Effect.gen(function* () {
+								if (pauseKeyRead) {
+									yield* Deferred.succeed(opening, undefined)
+									yield* Deferred.await(resume)
+								}
+								return value
+							}),
+					}),
+				]),
+			),
+		)
+		const { fetch } = yield* makeApiHandler.pipe(
+			Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
+		)
+		const request = (
+			method: string,
+			path: string,
+			body?: unknown,
+			headers: Record<string, string> = {},
+		) =>
+			sendRequest(fetch, {
+				method,
+				path,
+				headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+				...(body === undefined ? {} : { body }),
+			})
+		const create = (path: string, body: unknown) =>
+			Effect.gen(function* () {
+				const response = yield* request("POST", path, body, {
+					"idempotency-key": "provisioning-" + path,
+				})
+				const result = (yield* Effect.promise(() => response.json())) as {
+					id: string
+					path: string
+				}
+				expect(response.status, JSON.stringify(result)).toBe(201)
+				return result
+			})
+		const environment = yield* create("/v1/environments", { name: "Webhook fixture" })
+		const agent = yield* create("/v1/agents", { name: "Webhook fixture", model: "gpt-4o-mini" })
+		const automation = yield* create("/v1/automations", {
+			name: "Record event",
+			agent: agent.id,
+			environment_id: environment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Record event." }] },
+			],
+			start: "done",
+			nodes: { done: { type: "end", result: "Recorded." } },
+		})
+		const binding = yield* create("/v1/inbound_bindings", {
+			type: "webhook",
+			automation_id: automation.id,
+			catalog_source: "ashby",
+			event: "candidateStageChange",
+		})
+		const endpoint = `/v1/inbound_bindings/${binding.id}`
+		const pending = yield* Effect.forkScoped(
+			request("POST", endpoint + "/subscription", {
+				credential,
+				events: ["candidateStageChange"],
+			}),
+		)
+		const key = yield* Deferred.await(creating)
+		const pendingStatus = yield* request("GET", endpoint)
+		expect(pendingStatus.status).toBe(200)
+		const pendingJson = yield* Effect.promise(() => pendingStatus.text())
+		expect(JSON.parse(pendingJson)).toMatchObject({ subscription: "registering" })
+		expect(pendingJson).not.toContain(key)
+		const ping = { action: "ping", data: {} }
+		const event = {
+			webhookActionId: "75395d87-4044-4dc4-bc29-0cec185e5f06",
+			action: "candidateStageChange",
+			data: {},
+		}
+		const signed = (payload: JsonObject, secret = key) =>
+			request("POST", binding.path, payload, {
+				"ashby-signature":
+					"sha256=" + createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex"),
+			})
+		const runs = Effect.gen(function* () {
+			const response = yield* request("GET", `/v1/automations/${automation.id}/runs`)
+			expect(response.status).toBe(200)
+			const result = (yield* Effect.promise(() => response.json())) as {
+				data: ReadonlyArray<unknown>
+			}
+			return result.data
+		})
+		expect((yield* signed(ping, "wrong-fixture-key")).status).toBe(401)
+		expect((yield* request("POST", binding.path, ping)).status).toBe(401)
+		const acknowledged = yield* signed(ping)
+		expect(acknowledged.status).toBe(200)
+		expect(yield* Effect.promise(() => acknowledged.text())).toBe("")
+		expect((yield* signed(ping)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(503)
+		expect(yield* runs).toEqual([])
+		yield* Deferred.succeed(settle, undefined)
+		expect((yield* Fiber.join(pending)).status).toBe(200)
+		expect((yield* signed(ping)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(200)
+		expect((yield* signed(event)).status).toBe(200)
+		expect(yield* runs).toHaveLength(1)
+		pauseKeyRead = true
+		const duringRevoke = yield* Effect.forkScoped(signed(ping))
+		yield* Deferred.await(opening)
+		expect((yield* request("DELETE", endpoint)).status).toBe(200)
+		yield* Deferred.succeed(resume, undefined)
+		expect((yield* Fiber.join(duringRevoke)).status).toBe(404)
+		expect((yield* signed(ping)).status).toBe(404)
+		expect((yield* signed(event)).status).toBe(404)
+		expect(calls).toEqual(["/webhook.create", "/webhook.delete"])
+	})
+	try {
+		await Effect.runPromise(test.pipe(Effect.provide(layer), Effect.scoped))
+	} finally {
+		await closeAll()
+	}
+})
+
+it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"] as const)(
+	"gates resource callback activation and delivery when create is %s",
+	{ timeout: 90_000 },
+	async (outcome) => {
+		const revoked = outcome === "revoked" || outcome === "lost-revoked"
+		const lost = outcome === "lost" || outcome === "lost-revoked"
+		let now = Date.parse("2026-12-09T12:00:00Z")
+		const turns: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const message = extractLastUserText(context)
+			turns.push(message)
+			return makeAssistantReply(model, null, `Reply to ${message}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const origin = "https://receiver.example.test"
+					const author = "8c0a1a67-50ce-4114-bb6c-da9c5dbcf6ca"
+					const tenant = "2432b57b-0abd-43db-aa7b-16eadd115d34"
+					const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
+					const space = "19:fixture@thread.tacv2"
+					const root = "1765285500000"
+					const replies: Array<string> = []
+					const subscriptionId = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
+					const replacementId = "c321cedd-0440-44e2-b813-00212bfe0100"
+					let providerCreates = 0
+					type RegistrationPayload = {
+						notificationUrl: string
+						lifecycleNotificationUrl: string
+						clientState: string
+						resource: string
+						expirationDateTime: string
+						changeType: string
+					}
+					const registered = yield* Deferred.make<RegistrationPayload>()
+					let providerReceipt: (RegistrationPayload & { id: string; creatorId: string }) | undefined
+					let lostRenewal = false
+					let lostCleanup = false
+					const resume = yield* Deferred.make<void>()
+					const providerCalls: Array<string> = []
+					const host = yield* callbackHost
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								ConfigProvider.layer(
+									ConfigProvider.fromUnknown({ CHECKFU_INBOUND_REGISTRATION_ORIGIN: origin }),
+								),
+								Layer.succeed(InboundSecrets, {
+									seal: (id, secret) => Effect.succeed(`sealed:${id}:${secret}`),
+									open: (id, sealed) => Effect.succeed(sealed.slice(`sealed:${id}:`.length)),
+								}),
+								Layer.succeed(
+									InboundChannelVault,
+									makeInboundChannelVault({
+										hasCredential: () => Effect.succeed(true),
+										authorization: () => Effect.succeed("scoped-registration-fixture"),
+										send: (_, request) =>
+											Effect.gen(function* () {
+												providerCalls.push(request.method)
+												const answer = (body: unknown, status = 200) => ({
+													ok: true as const,
+													status,
+													content_type: "application/json",
+													body: JSON.stringify(body),
+													location: null,
+												})
+												if (request.url.includes("/subscriptions/")) {
+													if (
+														providerReceipt === undefined ||
+														!request.url.endsWith(`/${providerReceipt.id}`)
+													) {
+														return answer({}, 404)
+													}
+													if (request.method === "DELETE") {
+														if (providerReceipt === undefined) {
+															return answer({}, 404)
+														}
+														providerReceipt = undefined
+														if (outcome === "acknowledged" && !lostCleanup) {
+															lostCleanup = true
+															return {
+																ok: false,
+																message: "Fixture dropped cleanup acknowledgement.",
+															} as const
+														}
+														return answer(null, 204)
+													}
+													if (request.method === "PATCH") {
+														const proposed = JSON.parse(request.body ?? "") as {
+															expirationDateTime: string
+														}
+														providerReceipt = {
+															...providerReceipt,
+															expirationDateTime: proposed.expirationDateTime,
+														}
+														if (!lostRenewal) {
+															lostRenewal = true
+															return {
+																ok: false,
+																message: "Fixture dropped successful renewal acknowledgement.",
+															} as const
+														}
+													}
+													return answer(providerReceipt)
+												}
+												if (request.method === "GET" && request.url.endsWith("/subscriptions")) {
+													return answer({
+														value: providerReceipt === undefined ? [] : [providerReceipt],
+													})
+												}
+												if (request.method === "GET") {
+													return request.url.endsWith("/me")
+														? answer({ id: author })
+														: answer({
+																id: root,
+																channelIdentity: { teamId: team, channelId: space },
+																messageType: "message",
+																deletedDateTime: null,
+																replyToId: null,
+																from: { user: { id: "88cf3ed2-2038-4446-ac92-14a306a153bd" } },
+																body: { content: "canonical channel message", contentType: "text" },
+																createdDateTime: "2026-12-09T12:00:00Z",
+															})
+												}
+												if (request.url.endsWith(`/messages/${root}/replies`)) {
+													const body = JSON.parse(request.body ?? "") as {
+														body: { content: string; contentType: string }
+													}
+													expect(body.body.contentType).toBe("text")
+													replies.push(body.body.content)
+													return answer(
+														{
+															id: "1765285500001",
+															replyToId: root,
+															from: { user: { id: author, tenantId: tenant } },
+														},
+														201,
+													)
+												}
+												const payload: RegistrationPayload = JSON.parse(request.body ?? "")
+												providerCreates += 1
+												providerReceipt = {
+													...payload,
+													id: providerCreates === 1 ? subscriptionId : replacementId,
+													creatorId: author,
+												}
+												yield* Deferred.succeed(registered, payload)
+												yield* Deferred.await(resume)
+												if (lost) {
+													return {
+														ok: false,
+														message: "Fixture dropped the create acknowledgement.",
+													} as const
+												}
+												return answer(providerReceipt, 201)
+											}),
+										file: () => Effect.die("Unexpected attachment lookup."),
+									}),
+								),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const callback = (url: string, body?: string) =>
+						fetch.pipe(
+							Effect.provideService(
+								HttpServerRequest.HttpServerRequest,
+								HttpServerRequest.fromWeb(
+									new Request(url, { method: "POST", ...(body === undefined ? {} : { body }) }),
+								),
+							),
+							Effect.provideService(RuntimeContext, TEST_RUNTIME),
+							Effect.map(HttpServerResponse.toWeb),
+						)
+					const agentResponse = yield* api("POST", "/v1/agents", {
+						name: "Resource agent",
+						model: "gpt-4o-mini",
+					})
+					const environmentResponse = yield* api("POST", "/v1/environments", {
+						name: "Resource environment",
+					})
+					const agent = (yield* Effect.promise(() => agentResponse.json())) as { id: string }
+					const environment = (yield* Effect.promise(() => environmentResponse.json())) as {
+						id: string
+					}
+					const opening = yield* api("POST", "/v1/inbound_channels", {
+						type: "microsoft-teams",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						space: "fixture-channel",
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						resource_subscription: {
+							tenant,
+							inputs: { team, channel: space },
+						},
+					}).pipe(Effect.forkScoped)
+					const plan = yield* Effect.raceFirst(
+						Deferred.await(registered),
+						Effect.gen(function* () {
+							const response = yield* Fiber.join(opening)
+							const body = yield* Effect.promise(() => response.text())
+							return yield* Effect.die(
+								new Error(
+									`Registration ended before reaching the provider (${response.status}) ${body}`,
+								),
+							)
+						}),
+					)
+					const { pathname } = new URL(plan.notificationUrl)
+					const channelId = pathname.split("/")[3]
+					const channelPath = `/v1/inbound_channels/${channelId}`
+					const pending = yield* api("GET", channelPath)
+					expect(yield* Effect.promise(() => pending.json())).toMatchObject({
+						id: channelId,
+						resource_state: "pending",
+					})
+					const challenge = "?validationToken=graph%20fixture%2B"
+					for (const url of [plan.notificationUrl, plan.lifecycleNotificationUrl]) {
+						expect((yield* callback(url, "early notification")).status).toBe(503)
+						expect((yield* callback(url + challenge, "unexpected")).status).toBe(404)
+						const result = yield* callback(url + challenge)
+						expect(result.status).toBe(200)
+						expect(yield* Effect.promise(() => result.text())).toBe("graph fixture+")
+						expect(result.headers.get("x-content-type-options")).toBe("nosniff")
+					}
+					expect(
+						(yield* callback(
+							plan.notificationUrl.replace(origin, "https://other.example.test") + challenge,
+						)).status,
+					).toBe(404)
+					expect(
+						(yield* callback(
+							plan.notificationUrl.replace(/[a-f0-9]{32}$/u, "0".repeat(32)) + challenge,
+						)).status,
+					).toBe(404)
+					if (revoked) {
+						expect((yield* api("DELETE", channelPath)).status).toBe(200)
+					}
+					if (outcome === "late") {
+						now += 15_001
+						yield* host.fire
+						const recovered = yield* api("GET", channelPath)
+						expect(yield* Effect.promise(() => recovered.json())).toMatchObject({
+							resource_state: "registered",
+						})
+					}
+					yield* Deferred.succeed(resume, undefined)
+					const response = yield* Fiber.join(opening)
+					expect(response.status).toBe(revoked ? 404 : 201)
+					if (!revoked) {
+						const publicBody = yield* Effect.promise(() => response.text())
+						expect(JSON.parse(publicBody)).toMatchObject({
+							id: channelId,
+							resource_state: lost ? "pending" : "registered",
+						})
+						expect(publicBody).not.toContain(plan.clientState)
+						expect(publicBody).not.toContain(plan.notificationUrl)
+					}
+					if (lost) {
+						now += 15_001
+						yield* host.fire
+					}
+					expect((yield* callback(plan.notificationUrl + challenge)).status).toBe(404)
+					const latest = yield* api("GET", channelPath)
+					expect(latest.status).toBe(revoked ? 404 : 200)
+					if (!revoked) {
+						expect(yield* Effect.promise(() => latest.json())).toMatchObject({
+							resource_state: "registered",
+						})
+					}
+					expect(turns).toEqual([])
+					const advance = Effect.gen(function* () {
+						now += 3001
+						yield* host.fire
+					})
+					if (revoked) {
+						yield* advance
+						expect(providerCalls).toEqual(
+							lost ? ["GET", "POST", "GET", "DELETE"] : ["GET", "POST", "DELETE"],
+						)
+						expect(providerReceipt).toBeUndefined()
+					} else if (lost || outcome === "late") {
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET"])
+						expect(providerReceipt?.id).toBe(subscriptionId)
+					} else {
+						expect(providerCalls).toEqual(["GET", "POST"])
+					}
+					if (outcome === "recreated") {
+						const notice = JSON.stringify({
+							value: [
+								{
+									subscriptionId,
+									clientState: plan.clientState,
+									tenantId: tenant,
+									lifecycleEvent: "subscriptionRemoved",
+								},
+							],
+						})
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(202)
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(202)
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET"])
+						expect(providerCreates).toBe(1)
+						providerReceipt = undefined
+						now += 15_001
+						yield* advance
+						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "GET", "POST"])
+						expect(providerCreates).toBe(2)
+						const recreated = providerReceipt as (RegistrationPayload & { id: string }) | undefined
+						expect(recreated?.id).toBe(replacementId)
+						expect(recreated?.notificationUrl).not.toBe(plan.notificationUrl)
+						expect(recreated?.lifecycleNotificationUrl).not.toBe(plan.lifecycleNotificationUrl)
+						expect(recreated?.clientState).not.toBe(plan.clientState)
+						expect((yield* callback(plan.lifecycleNotificationUrl, notice)).status).toBe(404)
+						const current = yield* api("GET", channelPath)
+						expect(yield* Effect.promise(() => current.json())).toMatchObject({
+							id: channelId,
+							resource_state: "registered",
+						})
+						yield* advance
+						expect(providerCreates).toBe(2)
+					}
+					if (outcome === "acknowledged") {
+						const notification = {
+							tenantId: tenant,
+							subscriptionId,
+							clientState: plan.clientState,
+							changeType: "created",
+							resource: `teams('${team}')/channels('${space}')/messages('${root}')`,
+							resourceData: { id: root, content: "untrusted callback text" },
+						}
+						const post = (row: typeof notification) =>
+							callback(plan.notificationUrl, JSON.stringify({ value: [row] }))
+						expect((yield* post({ ...notification, tenantId: team })).status).toBe(401)
+						expect((yield* post({ ...notification, clientState: "wrong" })).status).toBe(401)
+						expect((yield* post(notification)).status).toBe(202)
+						expect((yield* post(notification)).status).toBe(202)
+						expect(providerCalls).toEqual(["GET", "POST"])
+						expect(host.storage.peek("resource-pending")).toBe(1)
+						yield* advance.pipe(
+							Effect.repeat({
+								times: 30,
+								schedule: Schedule.spaced("75 millis"),
+								until: () => replies.length === 1,
+							}),
+						)
+						expect(turns).toEqual(["canonical channel message"])
+						expect(replies).toEqual(["Reply to canonical channel message"])
+						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "POST"])
+						expect((yield* post(notification)).status).toBe(202)
+						yield* advance
+						const lifecycle = (secret: string) =>
+							callback(
+								plan.lifecycleNotificationUrl,
+								JSON.stringify({
+									value: [
+										{
+											subscriptionId,
+											clientState: secret,
+											tenantId: tenant,
+											lifecycleEvent: "reauthorizationRequired",
+										},
+									],
+								}),
+							)
+						expect((yield* lifecycle("invalid")).status).toBe(401)
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						expect(providerCalls).toHaveLength(5)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH"])
+						const afterRenewal = providerReceipt?.expirationDateTime
+						expect(Date.parse(afterRenewal ?? "")).toBeGreaterThan(
+							Date.parse(plan.expirationDateTime),
+						)
+						now += 15_001
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET"])
+						expect((yield* lifecycle(plan.clientState)).status).toBe(202)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET"])
+						expect((yield* api("DELETE", channelPath)).status).toBe(200)
+						expect((yield* post(notification)).status).toBe(404)
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE"])
+						expect(providerReceipt).toBeUndefined()
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE"])
+						now += 60_001
+						yield* advance
+						expect(providerCalls.slice(5)).toEqual(["PATCH", "GET", "DELETE", "DELETE"])
+						expect(host.storage.peek(`resource-cleanup:${subscriptionId}`)).toBeUndefined()
+					}
+				}).pipe(
+					(test) =>
+						Effect.clockWith((clock) =>
+							test.pipe(
+								Effect.provideService(Clock.Clock, {
+									currentTimeMillisUnsafe: () => now,
+									currentTimeMillis: Effect.sync(() => now),
+									currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+									currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+									monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+									monotonicTimeNanos: clock.monotonicTimeNanos,
+									sleep: (duration) => clock.sleep(duration),
+								}),
+							),
+						),
+					Effect.provide(layer),
+					Effect.scoped,
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"signs exact bridge replies with a separate bound key before the Vault sends them",
+	{ timeout: 90_000 },
+	async () => {
+		const incoming = "whsec_" + Buffer.alloc(32, 7).toString("base64")
+		const outgoing = "whsec_" + Buffer.alloc(32, 8).toString("base64")
+		const origin = "https://bridge.example.test/messages"
+		const replies: Array<{ url: string; method: string; body?: string; headers: Headers }> = []
+		const messages: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			messages.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						hasCredential: (_workspace, _credential, destination) =>
+							Effect.succeed(destination === undefined || destination === origin),
+						authorization: () => Effect.succeed("fixture-bridge-revision"),
+						send: (_credential, request, _invocation, revision) =>
+							Effect.sync(() => {
+								expect(revision).toBe("fixture-bridge-revision")
+								replies.push({
+									...request,
+									headers: new Headers(request.headers.map(([key, value]) => [key, value])),
+								})
+								return {
+									ok: true,
+									status: 200,
+									body: '{"id":"fixture-reply"}',
+									location: null,
+									content_type: "application/json",
+								}
+							}),
+						file: () => Effect.die("The bridge text fixture does not read files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (id, value) => Effect.succeed(id + "|" + value),
+									open: (id, value) => {
+										expect(value.startsWith(id + "|")).toBe(true)
+										return Effect.succeed(value.slice(id.length + 1))
+									},
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (
+						method: string,
+						path: string,
+						body?: unknown,
+						headers: Record<string, string> = {},
+					) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
+						})
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* api("POST", path, input)
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Bridge listener",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* create("/v1/environments", { name: "Bridge environment" })
+					const input = {
+						type: "custom",
+						identity_id: "account",
+						space: "conversation",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						signing_secret: incoming,
+						reply_signing_secret: outgoing,
+						credential: { vault_id: "fixture-vault", credential_id: "fixture-credential" },
+						options: channelBridgeOptions(origin),
+					}
+					for (const invalid of [incoming, "whsec_fake-non-bridge-secret"]) {
+						const refused = yield* api("POST", "/v1/inbound_channels", {
+							...input,
+							reply_signing_secret: invalid,
+						})
+						expect(refused.status).toBe(400)
+					}
+					const binding = yield* create("/v1/inbound_channels", input)
+					const readback = yield* api("GET", `/v1/inbound_channels/${binding.id}`)
+					const visible = yield* Effect.promise(() => readback.text())
+					expect(visible).not.toContain(incoming)
+					expect(visible).not.toContain(outgoing)
+					const payload = {
+						id: "incoming-1",
+						account: "account",
+						space: "conversation",
+						sender: "friend",
+						text: "Hello bridge",
+					}
+					const post = Effect.fnUntraced(function* (secret: string) {
+						const nowSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+						const signed = yield* Effect.promise(() =>
+							signChannelBridgeMessage(payload, { secret, nowSeconds }),
+						)
+						return yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: signed.body,
+							headers: Object.fromEntries(signed.headers),
+						})
+					})
+					expect((yield* post(outgoing)).status).toBe(401)
+					expect((yield* post(incoming)).status).toBe(200)
+					expect((yield* post(incoming)).status).toBe(200)
+					const advance = host.fire
+					yield* advance.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === 1,
+						}),
+					)
+					expect(messages).toEqual(["Hello bridge"])
+					const [reply] = replies
+					expect(replies).toHaveLength(1)
+					expect(reply).toMatchObject({ url: origin, method: "POST" })
+					const receive = (secret: string, space = "conversation", body = reply!.body!) =>
+						readChannelBridgeReply(
+							new Request(origin, { method: "POST", headers: reply!.headers, body }),
+							{ secret, space },
+						)
+					expect(yield* Effect.promise(() => receive(outgoing))).toEqual({
+						id: expect.stringMatching(/^reply_[0-9a-f]{64}$/u),
+						space: "conversation",
+						text: "Reply to Hello bridge",
+					})
+					expect(yield* Effect.promise(() => receive(incoming))).toBeNull()
+					expect(yield* Effect.promise(() => receive(outgoing, "wrong-conversation"))).toBeNull()
+					expect(
+						yield* Effect.promise(() => receive(outgoing, "conversation", reply!.body! + " ")),
+					).toBeNull()
+					const reflected = yield* Effect.promise(() =>
+						signChannelBridgeMessage(payload, { secret: outgoing }),
+					)
+					expect(
+						yield* Effect.promise(() =>
+							readChannelBridgeReply(
+								new Request(origin, {
+									method: "POST",
+									headers: reflected.headers,
+									body: reflected.body,
+								}),
+								{ secret: outgoing, space: "conversation" },
+							),
+						),
+					).toBeNull()
+					expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
+					expect((yield* post(incoming)).status).toBe(404)
+					yield* advance
+					expect(replies).toHaveLength(1)
+				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)

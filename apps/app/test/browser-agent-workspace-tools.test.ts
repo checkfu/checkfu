@@ -20,7 +20,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"edits workspace policies across harnesses and approves the exact Session tool call",
+	"edits workspace policies across harnesses and approves the exact Automation tool call",
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async () => {
 		assert.ok(chrome)
@@ -95,7 +95,7 @@ it.skipIf(!required && !chrome)(
 								(origin) =>
 									withChrome(chrome, async (browser) => {
 										const { send, evaluate } = browser
-										const { click, fill, choose, text } = connectionControls(browser)
+										const { click, fill, choose, text, link } = connectionControls(browser)
 										const agentUrl = `${origin}/agents/${agent.id}`
 										await send("Emulation.setDeviceMetricsOverride", {
 											width: 390,
@@ -158,24 +158,59 @@ it.skipIf(!required && !chrome)(
 										).toEqual([policy])
 
 										await text(saved.name)
-										await click("Start session", "a")
+										await click("Menu")
+										await click("Automations", "a")
+										await click("New automation", "a")
+										await fill("#automation-name", "Publish the visitor list")
+										await fill("#automation-message", "Save the visitor list.")
+										await choose("workspace-agent", saved.id)
 										await choose("workspace-environment", environment.id)
-										await fill("#session-task", "Save the visitor list.")
-										await click("Start session")
-										const sessionId = await until(
+										await click("Resources and credentials")
+										expect(
+											await until(
+												() =>
+													evaluate<string | undefined>(
+														`document.querySelector('#automation-approvals')?.value`,
+													),
+												"the Automation approval control",
+											),
+										).toBe("refuse")
+										expect(
+											await evaluate<string>(
+												`document.querySelector('#automation-context').innerText`,
+											),
+										).toContain("Use Review tool request in the run to allow or deny a call.")
+										await choose("automation-approvals", "wait")
+										await click("Create automation")
+										const automationId = await until(
 											() =>
 												evaluate<string | undefined>(
-													String.raw`location.pathname.match(/^\/sessions\/(sess_[^/]+)$/u)?.[1]`,
+													String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
 												),
-											"the started Session",
+											"the saved Automation",
 										)
-										await until(
-											async () =>
-												(await client.sessions.events.list(sessionId)).data.find(
-													(event) => event.type === "agent.mcp_tool_use",
-												),
-											"the saved approval request",
-										)
+										const automation = await client.automations.retrieve(automationId)
+										expect(automation).toMatchObject({
+											name: "Publish the visitor list",
+											agent: { id: saved.id, version: saved.version },
+											environment_id: environment.id,
+											approvals: "wait",
+											initial_events: [
+												{
+													type: "user.message",
+													content: [{ type: "text", text: "Save the visitor list." }],
+												},
+											],
+										})
+										await click("Run now")
+										const run = await until(async () => {
+											const [item] = (await client.automations.runs.list(automation.id)).data
+											return item?.session_id && item.first_turn?.status === "requires_action"
+												? item
+												: undefined
+										}, "the exact manual run needs an approval")
+										const sessionId = run.session_id
+										assert.ok(sessionId)
 										expect(world.requests[0]?.builtins).toEqual({
 											default: { enabled: false },
 											tools: {
@@ -184,12 +219,36 @@ it.skipIf(!required && !chrome)(
 											},
 										})
 										expect(runs).toEqual([])
+										const pending = await until(
+											async () =>
+												(await client.sessions.events.list(sessionId)).data.find(
+													(event) => event.type === "agent.mcp_tool_use",
+												),
+											"the saved approval request",
+										)
+										expect(pending).toMatchObject({
+											name: "write",
+											mcp_server_name: "builtin",
+											evaluated_permission: "ask",
+										})
+										await click(`Run #${run.run}`, "a")
+										const review = new URL(await link("Review tool request"))
+										expect(review.pathname).toBe(`/sessions/${sessionId}`)
+										expect(review.searchParams.get("review")).toBe(pending.tool_use_id)
+										await click("Review tool request", "a")
 										await text("The agent wants to run this call.")
 										await text("in the workspace")
 										await click("Allow")
 										await text(reply)
 										expect(runs).toEqual(["write"])
 										expect(world.requests).toHaveLength(1)
+										await until(async () => {
+											const settled = await client.automations.runs.retrieve(automation.id, run.run)
+											return (
+												settled.session_id === sessionId &&
+												settled.first_turn?.status === "completed"
+											)
+										}, "the exact manual Automation run completes after approval")
 										await send("Page.navigate", { url: agentUrl })
 										await click("Edit")
 										await click("Workspace tools", "summary")

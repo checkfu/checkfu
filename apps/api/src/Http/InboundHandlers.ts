@@ -1,0 +1,576 @@
+import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
+import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webhooks"
+import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
+import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
+import { InboundChannelId } from "@checkfu/sdk/Api"
+import * as ByteSize from "effect/ByteSize"
+import * as Clock from "effect/Clock"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
+import { customWebhook } from "../Incoming/CustomWebhook.ts"
+import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
+import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
+import { InboundChannels } from "../Incoming/InboundChannels.ts"
+import type { ChannelReply } from "../Incoming/InboundChannels.ts"
+import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
+import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
+import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
+import { CheckfuApi } from "./Api.ts"
+import { RetryHint, randomId, reject, retryAfterSeconds, reusedKey } from "./HttpHelpers.ts"
+import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+const service = Effect.gen(function* () {
+	const inbound = yield* Inbound
+	return inbound === null ? yield* reject(503, "Inbound integrations are unavailable.") : inbound
+})
+
+const mcpSubscriptions = Effect.gen(function* () {
+	const ingress = yield* McpEventIngress
+	return ingress === null ? yield* reject(503, "MCP event management is unavailable.") : ingress
+})
+
+const resource = <A extends InboundBindingRecord>(record: A) => ({
+	...record,
+	created_at: record.created_at === null ? null : DateTime.makeUnsafe(record.created_at),
+	updated_at: record.updated_at === null ? null : DateTime.makeUnsafe(record.updated_at),
+})
+
+const found = <A extends InboundBindingRecord>(record: A | null) =>
+	record === null ? reject(404, "Incoming endpoint not found.") : Effect.succeed(resource(record))
+
+export const InboundBindingsLive = HttpApiBuilder.group(
+	CheckfuApi,
+	"inbound_bindings",
+	(handlers) =>
+		Effect.gen(function* () {
+			const random = yield* SecureRandom.SecureRandom
+			return handlers
+				.handle("list", ({ query }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const page = yield* inbound.list(query.page, workspaceId)
+						return { data: page.data.map(resource), next_page: page.next_page }
+					}),
+				)
+				.handle("get", ({ params }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						return yield* found(yield* inbound.get(params.binding_id, workspaceId))
+					}),
+				)
+				.handle("update", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const updated = yield* inbound.update(params.binding_id, payload.metadata, workspaceId)
+						if (updated === "invalid") {
+							return yield* reject(400, "Metadata may contain up to 16 key/value pairs.")
+						}
+						return yield* found(updated)
+					}),
+				)
+				.handle("create", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						if (payload.type === "webhook") {
+							if (payload.verification !== undefined) {
+								if (
+									payload.catalog_source !== undefined ||
+									payload.source_account !== undefined ||
+									customWebhook(
+										payload.verification.kind,
+										payload.verification.options,
+										payload.event,
+									) === null
+								) {
+									return yield* reject(400, "Enter valid private webhook verification options.")
+								}
+							} else if (payload.catalog_source === undefined) {
+								if (payload.event !== undefined || payload.source_account !== undefined) {
+									return yield* reject(400, "Choose a catalog source to pin an event or account.")
+								}
+							} else {
+								const setup = manualWebhookSetup(payload.catalog_source, catalogWebhookSetupOptions)
+								const pollEvent = webhookPollEvent(payload.catalog_source)
+								if (
+									payload.event === undefined ||
+									(payload.event !== pollEvent && setup?.events.includes(payload.event) !== true)
+								) {
+									return yield* reject(400, "Choose a supported catalog source and an event.")
+								}
+								if ((setup?.requiresAccount === true) !== (payload.source_account !== undefined)) {
+									return yield* reject(
+										400,
+										"Check the account field for the selected webhook source.",
+									)
+								}
+							}
+						}
+						if ("event" in payload && isEndpointWebhookSource(payload.type)) {
+							const events: ReadonlyArray<string> = inboundWebhookEvents[payload.type]
+							if (!events.includes(payload.event)) {
+								return yield* reject(
+									400,
+									"Choose an event supported by the selected webhook source.",
+								)
+							}
+						}
+						const binding = yield* inbound.create(
+							yield* randomId(random, "inb"),
+							payload,
+							workspaceId,
+						)
+						return binding === null
+							? yield* reject(404, "Active deployment not found.")
+							: resource(binding)
+					}),
+				)
+				.handle("setup", ({ params }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const setup = yield* inbound.setup(params.binding_id, workspaceId)
+						return setup === null ? yield* reject(404, "Setup not found.") : setup
+					}),
+				)
+				.handle("confirm", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const confirmed = yield* inbound.confirm(
+							params.binding_id,
+							Redacted.value(payload.verification_token),
+							workspaceId,
+						)
+						if (confirmed === null) {
+							return yield* reject(409, "The verification token is unavailable or does not match.")
+						}
+						return resource(confirmed)
+					}),
+				)
+				.handle("set_signing_secret", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const saved = yield* inbound.setSigningSecret(
+							params.binding_id,
+							Redacted.value(payload.signing_secret),
+							workspaceId,
+						)
+						if (saved === "managed") {
+							return yield* reject(409, "This endpoint uses a Vault-managed subscription.")
+						}
+						if (saved === "invalid") {
+							return yield* reject(
+								400,
+								"Use the signing secret from the settings of the selected webhook endpoint.",
+							)
+						}
+						return yield* found(saved)
+					}),
+				)
+				.handle("list_mcp_event_profiles", () =>
+					Effect.gen(function* () {
+						const profiles = yield* McpEventProfiles
+						return {
+							profiles: profiles.list().map((entry) => ({
+								id: entry.id,
+								name: entry.name,
+								mcp_server_url: entry.address,
+								reconcile_by_subscribe: entry.reconcileBySubscribe,
+								editor_hints: entry.profile.arguments.editorHints,
+							})),
+						}
+					}),
+				)
+				.handle("discover_mcp_events", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const discover = yield* McpEventDiscovery
+						if (discover === null) {
+							return yield* reject(503, "MCP event discovery is unavailable.")
+						}
+						const result = yield* discover(
+							workspace,
+							payload.credential,
+							payload.mcp_server_url,
+							yield* randomId(random, "mcp_events"),
+						)
+						switch (result.status) {
+							case "listed":
+								return { events: result.events }
+							case "uncertain":
+								return yield* reject(503, "The MCP server could not list webhook events.")
+							case "refused":
+								return yield* reject(
+									400,
+									"Choose a webhook-capable MCP server and a workspace Vault credential scoped to it.",
+								)
+						}
+					}),
+				)
+				.handle("list_mcp_event_subscriptions", ({ query }) =>
+					Effect.gen(function* () {
+						const ingress = yield* McpEventIngress
+						if (ingress === null) {
+							return { data: [] }
+						}
+						return {
+							data: yield* ingress.list(yield* CurrentWorkspace, query.automation_id),
+						}
+					}),
+				)
+				.handle("create_mcp_event_subscription", ({ payload, headers }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const ingress = yield* mcpSubscriptions
+						const result = yield* ingress.create(
+							workspace,
+							yield* randomId(random, "inb"),
+							payload,
+							headers["idempotency-key"],
+						)
+						if (result === null || result === "missing") {
+							return yield* reject(404, "Automation not found.")
+						}
+						if (result === "conflict") {
+							return yield* reusedKey
+						}
+						if (result === "unavailable") {
+							return yield* reject(503, "MCP event management is unavailable.")
+						}
+						if (result === "unsupported") {
+							return yield* reject(
+								400,
+								"Choose a supported MCP event and a scoped workspace credential.",
+							)
+						}
+						return result
+					}),
+				)
+				.handle("get_mcp_event_subscription", ({ params }) =>
+					Effect.gen(function* () {
+						const ingress = yield* mcpSubscriptions
+						const resource = yield* ingress.retrieve(yield* CurrentWorkspace, params.binding_id)
+						return resource ?? (yield* reject(404, "MCP event subscription not found."))
+					}),
+				)
+				.handle("revoke_mcp_event_subscription", ({ params }) =>
+					Effect.gen(function* () {
+						const ingress = yield* mcpSubscriptions
+						const resource = yield* ingress.revoke(yield* CurrentWorkspace, params.binding_id)
+						return resource ?? (yield* reject(404, "MCP event subscription not found."))
+					}),
+				)
+				.handle("register_subscription", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const result = yield* inbound.registerSubscription(
+							params.binding_id,
+							payload,
+							workspaceId,
+						)
+						if (result === "unavailable") {
+							return yield* reject(
+								503,
+								"Automatic webhook setup requires the deployment's public API origin.",
+							)
+						}
+						if (result === "refused") {
+							return yield* reject(
+								400,
+								"Choose a supported subscription and an available workspace Vault credential.",
+							)
+						}
+						if (result === "uncertain") {
+							return yield* reject(409, "Check the vendor's subscription before trying again.")
+						}
+						return yield* found(result)
+					}),
+				)
+				.handle("revoke", ({ params }) =>
+					Effect.gen(function* () {
+						const workspaceId = yield* CurrentWorkspace
+						const inbound = yield* service
+						const revoked = yield* inbound.revoke(params.binding_id, workspaceId)
+						if (revoked === null) {
+							return yield* reject(404, "Incoming endpoint not found.")
+						}
+						return { id: params.binding_id, type: "inbound_binding_deleted" as const, ...revoked }
+					}),
+				)
+		}),
+)
+
+const deliveryHeaders = [
+	...allWebhookHeaders.filter((name) => name !== "authorization"),
+	...interactionVerificationHeaders,
+]
+
+const channelService = Effect.gen(function* () {
+	const channels = yield* InboundChannels
+	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
+})
+
+export const InboundChannelsHandlersLive = HttpApiBuilder.group(
+	CheckfuApi,
+	"inbound_channels",
+	(handlers) =>
+		Effect.gen(function* () {
+			const random = yield* SecureRandom.SecureRandom
+			return handlers
+				.handle("create", ({ payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
+						const resource = input.resource_subscription !== undefined
+						if ((signing_secret === undefined) !== resource) {
+							return yield* reject(
+								400,
+								resource
+									? "Managed resource registration generates its signing proof."
+									: "Provide a signing secret for this channel.",
+							)
+						}
+						const created = yield* channels.create(
+							yield* randomId(random, "inc"),
+							input,
+							signing_secret === undefined
+								? yield* newWebhookSecretSalt(random)
+								: Redacted.value(signing_secret),
+							workspace,
+							verification_token === undefined ? undefined : Redacted.value(verification_token),
+							resource ? yield* newWebhookSecretSalt(random) : undefined,
+							reply_signing_secret === undefined ? undefined : Redacted.value(reply_signing_secret),
+						)
+						if (created === "invalid_credential") {
+							return yield* reject(
+								400,
+								resource
+									? "Choose a Vault credential authorized for the resource subscription."
+									: input.type === "custom"
+										? "Choose a Vault credential scoped to the custom reply URL."
+										: input.identity_id === undefined
+											? "Choose a bot credential for the specified team in this workspace."
+											: "Choose a bot credential for the specified private conversation in this workspace.",
+							)
+						}
+						if (created === "unsupported_channel") {
+							return yield* reject(
+								400,
+								"This catalog channel does not support direct-message binding.",
+							)
+						}
+						if (created === "invalid_resource_coordinates") {
+							return yield* reject(
+								400,
+								"Choose a catalog resource subscription and its exact coordinates. The server needs a public callback origin.",
+							)
+						}
+						if (created === "invalid_form_coordinates") {
+							return yield* reject(
+								400,
+								"Choose a catalog channel with a message lookup, an account, a receiving number, and a separate sender number. The server also needs a public callback origin.",
+							)
+						}
+						if (created === "invalid_coordinates") {
+							return yield* reject(
+								400,
+								"Choose either an application and team or a private conversation identity.",
+							)
+						}
+						if (created === "invalid_custom_options") {
+							return yield* reject(
+								400,
+								"Provide a signed direct-message definition for a custom channel.",
+							)
+						}
+						if (created === "invalid_reply_signing_secret") {
+							return yield* reject(
+								400,
+								"Provide two distinct Standard Webhooks keys for a signed custom channel.",
+							)
+						}
+						if (created === "invalid_verification_token") {
+							return yield* reject(
+								400,
+								"Provide a separate verification token for a channel that uses query verification.",
+							)
+						}
+						return created === null
+							? yield* reject(404, "Active agent or environment not found.")
+							: created
+					}),
+				)
+				.handle("get", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const channel = yield* channels.get(params.channel_id, workspace)
+						return channel === null ? yield* reject(404, "Incoming channel not found.") : channel
+					}),
+				)
+				.handle("revoke", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						return (yield* channels.revoke(params.channel_id, workspace))
+							? { id: params.channel_id, type: "inbound_channel_deleted" as const }
+							: yield* reject(404, "Incoming channel not found.")
+					}),
+				)
+		}),
+)
+
+const isChannelId = Schema.is(InboundChannelId)
+const channelResponse = (reply: ChannelReply) =>
+	"text" in reply
+		? HttpServerResponse.text(reply.text, { status: reply.status, headers: reply.headers })
+		: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
+
+const selectHeaders = (
+	request: HttpServerRequest.HttpServerRequest,
+	names: ReadonlyArray<string>,
+) =>
+	Object.fromEntries(
+		names.flatMap((name) => {
+			const value = request.headers[name]
+			return typeof value === "string" && Object.hasOwn(request.headers, name)
+				? [[name, value]]
+				: []
+		}),
+	)
+
+export const InboundDeliveriesLive = HttpApiBuilder.group(
+	CheckfuApi,
+	"inbound_deliveries",
+	(handlers) =>
+		handlers
+			.handleRaw("receiveResource", ({ params, request }) =>
+				Effect.gen(function* () {
+					const url =
+						URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+					if (url === null) {
+						return yield* reject(400, "Invalid resource callback URL.")
+					}
+					const body = yield* request.arrayBuffer.pipe(
+						Effect.provideService(
+							HttpIncomingMessage.MaxBodySize,
+							ByteSize.bytes(MAX_INBOUND_BYTES),
+						),
+						Effect.option,
+					)
+					if (Option.isNone(body)) {
+						return yield* reject(413, "Body is too large.")
+					}
+					const channels = yield* channelService
+					return channelResponse(
+						yield* channels.receiveResource(
+							params.binding_id,
+							url.href,
+							new Uint8Array(body.value),
+						),
+					)
+				}),
+			)
+			.handleRaw("challenge", ({ params, request }) =>
+				Effect.gen(function* () {
+					if (!isChannelId(params.binding_id)) {
+						const inbound = yield* service
+						const names = yield* (
+							inbound.customVerificationHeaders?.(params.binding_id, "GET") ?? Effect.succeed([])
+						)
+						if (names.length === 0 || inbound.challengeActivation === undefined) {
+							return yield* reject(404, "Inbound endpoint not found.")
+						}
+						const body = yield* request.arrayBuffer.pipe(
+							Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1)),
+							Effect.option,
+						)
+						if (Option.isNone(body) || body.value.byteLength !== 0) {
+							return yield* reject(400, "Invalid verification request.")
+						}
+						const reply = yield* inbound.challengeActivation(
+							params.binding_id,
+							selectHeaders(request, names),
+						)
+						return HttpServerResponse.jsonUnsafe(reply.body, {
+							status: reply.status,
+							headers: { "cache-control": "no-store" },
+						})
+					}
+					const url = HttpServerRequest.toURL(request)
+					if (Option.isNone(url)) {
+						return yield* reject(400, "Invalid verification request.")
+					}
+					const channels = yield* channelService
+					return channelResponse(yield* channels.challenge(params.binding_id, url.value.search))
+				}),
+			)
+			.handleRaw("receive", ({ params, request }) =>
+				Effect.gen(function* () {
+					const buffer = yield* request.arrayBuffer.pipe(
+						Effect.provideService(
+							HttpIncomingMessage.MaxBodySize,
+							ByteSize.bytes(MAX_INBOUND_BYTES),
+						),
+						Effect.orDie,
+					)
+					const bytes = new Uint8Array(buffer)
+					if (isChannelId(params.binding_id)) {
+						const channels = yield* channelService
+						const extraHeaders = yield* channels.customVerificationHeaders(params.binding_id)
+						const reply = yield* channels.receive(
+							params.binding_id,
+							selectHeaders(request, [...deliveryHeaders, ...extraHeaders]),
+							bytes,
+						)
+						return channelResponse(reply)
+					}
+					const mcp = yield* McpEventIngress
+					const receipt = yield* (
+						mcp?.receive(params.binding_id, new Headers(request.headers), bytes) ??
+						Effect.succeed(null)
+					)
+					if (receipt !== null) {
+						if (receipt.retry_at !== undefined) {
+							const hint = yield* RetryHint
+							hint.after = retryAfterSeconds(receipt.retry_at, yield* Clock.currentTimeMillis)
+						}
+						return HttpServerResponse.jsonUnsafe(receipt.body, { status: receipt.status })
+					}
+					const inbound = yield* service
+					const extraHeaders = yield* (
+						inbound.customVerificationHeaders?.(params.binding_id) ?? Effect.succeed([])
+					)
+					const reply = yield* inbound.receive(
+						params.binding_id,
+						selectHeaders(request, [...deliveryHeaders, ...extraHeaders]),
+						bytes,
+					)
+					if (reply.retry_at !== undefined) {
+						const hint = yield* RetryHint
+						hint.after = retryAfterSeconds(reply.retry_at, yield* Clock.currentTimeMillis)
+					}
+					return reply.status === 204 || reply.empty === true
+						? HttpServerResponse.empty({ status: reply.status })
+						: HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
+				}),
+			),
+)

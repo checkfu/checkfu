@@ -20,13 +20,18 @@ const NATIVE_PAGES = new Map<string, string>([
 	["Sessions", "src/pages/Sessions.ts"],
 	["SessionDetail", "src/pages/SessionDetail.ts"],
 	["NewSession", "src/pages/NewSession.ts"],
+	["NewAutomation", "src/pages/NewAutomation.ts"],
+	["Automation", "src/pages/Automation.ts"],
+	["WorkflowApprovals", "src/pages/WorkflowApprovals.ts"],
+	["WorkspaceWorkflowRuns", "src/pages/WorkspaceWorkflowRuns.ts"],
+	["AutomationRun", "src/pages/AutomationRun.ts"],
 	["NewAgent", "src/pages/NewAgent.ts"],
 	["AgentDetail", "src/pages/Agent.ts"],
 	["ArtifactDetail", "src/pages/Artifact.ts"],
 	["NewArtifact", "src/pages/NewArtifact.ts"],
 	["NewSkill", "src/pages/NewSkill.ts"],
 	["Files", "src/pages/FileLibrary.ts"],
-	["Integrations", "src/pages/IntegrationCatalog.ts"],
+	["Integrations", "src/pages/Integrations.ts"],
 	["ApiKeys", "src/pages/ApiKeys.ts"],
 	["Webhooks", "src/pages/Webhooks.ts"],
 	["Webhook", "src/pages/Webhooks.ts"],
@@ -41,6 +46,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["Environment", "src/pages/Environment.ts"],
 	["Agents", "src/effect-ui/NativeCatalog.ts"],
 	["Environments", "src/effect-ui/NativeCatalog.ts"],
+	["Automations", "src/effect-ui/NativeCatalog.ts"],
 	["Artifacts", "src/effect-ui/NativeCatalog.ts"],
 	["Memory", "src/effect-ui/NativeCatalog.ts"],
 ])
@@ -233,6 +239,46 @@ describe("first view", () => {
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		expectWithinBudget(route, route, route === "NewAgent" ? ["src/pages/AgentForm.ts"] : [])
+		expectWithinBudget(
+			route,
+			route,
+			route === "NewAgent"
+				? ["src/pages/AgentForm.ts"]
+				: route === "Automation"
+					? ["src/pages/AutomationPage.ts"]
+					: [],
+		)
+	})
+
+	it("keeps a saved Automation revision within budget", () => {
+		expectWithinBudget(
+			"Automation",
+			"Saved Automation revision",
+			["src/pages/AutomationPage.ts"],
+			"src/pages/AutomationVersionHistory.ts",
+		)
+	})
+
+	it("keeps a completed Automation run with its reply within budget", () => {
+		expectWithinBudget("AutomationRun", "Completed Automation run", [
+			"src/pages/AutomationRunReply.ts",
+		])
+	})
+
+	it("keeps the form opened from a session within budget", () => {
+		expectWithinBudget("NewAutomation", "Session scheduling form", ["src/session-schedule.ts"])
+	})
+
+	it("keeps the form opened from a saved resource within budget", () => {
+		expectWithinBudget(
+			"NewAutomation",
+			"Automation draft from a resource",
+			[],
+			"src/pages/MountAutomationDraft.ts",
+		)
+	})
+
+	it("keeps the integration catalog within budget", () => {
+		expectWithinBudget("Integrations", "Integration catalog", [], "src/pages/IntegrationCatalog.ts")
 	})
 })

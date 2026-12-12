@@ -367,12 +367,12 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const event: WebhookEventPublication = {
-				event_id: "evt_schedule_report_2",
-				event_type: "session.schedule_fired",
-				resource_type: "session_schedule",
-				resource_id: "sched_report_1",
+				event_id: "evt_automation_auto_report_2",
+				event_type: "automation_run.succeeded",
+				resource_type: "automation_run",
+				resource_id: "arun_auto_report_1",
+				automation_id: "auto_report",
 				occurred_at: sampleEvent.occurred_at,
-				data: { session_id: "sess_report" },
 			}
 			const payloads = new Map<string, string>()
 			const deps = {
@@ -395,12 +395,14 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 				{
 					id: "whe_wildcard",
 					types: "*",
-					expected: "session.schedule_fired",
+					expected: "automation_run.succeeded",
+					parent: "automation_id",
 				},
 				{
 					id: "whe_explicit",
-					types: "session.schedule_fired",
-					expected: "session.schedule_fired",
+					types: "automation_run.succeeded",
+					expected: "automation_run.succeeded",
+					parent: "automation_id",
 				},
 			]) {
 				const id = WebhookId.make(subscription.id)
@@ -431,7 +433,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					data: {
 						type: subscription.expected,
 						id: event.resource_id,
-						session_id: "sess_report",
+						[subscription.parent]: event.automation_id,
 					},
 				})
 			}

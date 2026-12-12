@@ -1,4 +1,5 @@
 import {
+	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
 	CustomToolFaultsLive,
 	ModelImageSupportLive,
@@ -20,8 +21,6 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -35,11 +34,37 @@ import {
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
+import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
+import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
+import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
+import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
+import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
+import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
+import { McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
+import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
+import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
+import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
 import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
+import { SessionInputsLive } from "./Http/SessionInputs.ts"
+import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { AutomationDOLive } from "./Workflow/Automation.do.ts"
+import { AutomationRunDOLive } from "./Workflow/AutomationRun.do.ts"
+import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
+import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
+import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
+import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
+import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
+import {
+	WorkflowOutputObjectsLive,
+	WorkflowOutputsR2,
+} from "./Workflow/WorkflowOutputObjects.do.ts"
+import { AutomationResourcesLive } from "./Workflow/AutomationResources.ts"
+import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
+import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import { ArtifactBytesLive } from "./Artifacts/ArtifactBytesLive.ts"
 import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObjects.do.ts"
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
@@ -49,11 +74,7 @@ import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
-import { verifySessionToken } from "./Session/SessionToken.ts"
-import { extractSessionWebSocketId } from "./Session/SessionWebSocket.ts"
-import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
-import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
-import { SessionTokenSigningSecret } from "./Http/SessionsHandlers.ts"
+import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
@@ -127,7 +148,26 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
+const McpSigningLive = McpEventSigningLive.pipe(
+	Layer.provide(WebhookMasterKeyLive),
+	Layer.provide(Mac.layerWebCrypto),
+)
+
 const VaultCustodyRuntimeLive = VaultCustodySettlerLive.pipe(Layer.provide(ConnectionExecutorLive))
+
+const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		McpEventRegistrationLive.pipe(Layer.provide([TenantClientLive, McpSigningLive])),
+	]),
+)
+
+const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
+	Layer.provide(WorkflowOutputObjectsLive),
+	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+)
+
+const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
@@ -135,6 +175,12 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),
+	),
+)
+
+const AutomationClientRuntimeLive = AutomationClientLive.pipe(
+	Layer.provide(
+		Layer.mergeAll(AutomationDOLive, AutomationRunDOLive).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )
 
@@ -167,12 +213,64 @@ const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 	]),
 )
 
+const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SkillReaderLive,
+		FileStoreLive,
+		ArtifactStoreLive,
+	]),
+)
+
+const SystemOneJudgmentRuntimeLive = SystemOneJudgmentLive.pipe(
+	Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
+)
+
+const AutomationHttpRuntimeLive = AutomationHttpLive.pipe(Layer.provide(TenantClientLive))
+const AutomationCatalogPollRuntimeLive = AutomationCatalogPollLive.pipe(
+	Layer.provide(TenantClientLive),
+)
+const AutomationToolRuntimeLive = AutomationToolLive.pipe(Layer.provide(TenantClientLive))
+
+const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SessionRunnerRuntimeLive,
+		FileStoreLive,
+		ArtifactStoreLive,
+		ListingLive,
+	]),
+)
+
+const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+	Layer.provide([
+		AutomationClientRuntimeLive,
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SessionRunnerRuntimeLive,
+		SessionInputsRuntimeLive,
+		SystemOneJudgmentRuntimeLive,
+		AutomationHttpRuntimeLive,
+		AutomationCatalogPollRuntimeLive,
+		WorkflowCodeLive,
+		AutomationModelLive,
+		WorkflowOutputsLive,
+		AutomationResourcesRuntimeLive,
+		AutomationToolRuntimeLive,
+		SecureRandom.layerWebCrypto,
+	]),
+)
+
 const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(ArtifactStoreLive))
 const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
 
 export const ApiWorkerLive = Layer.mergeAll(
 	RepoClientLive,
 	SessionEventBusLive,
+	AutomationClientRuntimeLive,
+	AutomationRunExecutorRuntimeLive,
 	ListingLive,
 	UsageStoreLive,
 	AuditStoreLive,
@@ -184,6 +282,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ConnectionExecutorLive,
 	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),
 	VaultCustodyRuntimeLive,
+	McpEventRunnerRuntimeLive,
 	ArtifactStoreLive,
 	ArtifactBytesRuntimeLive,
 	FileStoreLive,
@@ -192,7 +291,54 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ModelImageSupportLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
+	CloudflareDecisionGatewayLive,
+	AutomationToolCatalogLive,
+	WorkflowCodeLive,
+	WorkflowOutputsLive,
+	AutomationHttpRuntimeLive,
+	AutomationCatalogPollRuntimeLive,
+	AutomationModelLive,
+	AutomationResourcesRuntimeLive,
+	AutomationToolRuntimeLive,
+	SystemOneJudgmentRuntimeLive,
+	SessionInputsRuntimeLive,
 	OutputsSaverRuntimeLive,
+	McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive)),
+	McpEventIngressLive.pipe(
+		Layer.provide(McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive))),
+		Layer.provide([
+			TenantClientLive,
+			McpEventRunnerRuntimeLive,
+			AutomationClientRuntimeLive,
+			AutomationRunExecutorRuntimeLive,
+			ListingLive,
+			McpSigningLive,
+			Digest.layerWebCrypto,
+		]),
+	),
+	InboundObjectsLive.pipe(
+		Layer.provide([
+			TenantClientLive,
+			AutomationClientRuntimeLive,
+			AutomationRunExecutorRuntimeLive,
+			PlacedObjectHost,
+			InboundSecretsLive,
+			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
+		]),
+	),
+	InboundChannelsLive.pipe(
+		Layer.provide([
+			TenantClientLive,
+			SessionClientRuntimeLive,
+			SessionRunnerRuntimeLive,
+			ArtifactStoreLive,
+			FileStoreLive,
+			ModelImageSupportLive,
+			PlacedObjectHost,
+			InboundSecretsLive,
+			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
+		]),
+	),
 	HarnessLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
@@ -227,55 +373,16 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			Effect.provide(services),
 		),
 	)
+	const sessionAutomationMcp = yield* Effect.cached(
+		Effect.promise(() => import("./Workflow/SessionAutomationMcp.ts")).pipe(
+			Effect.flatMap(({ makeSessionAutomationMcp }) => makeSessionAutomationMcp),
+			Effect.provide(services),
+		),
+	)
 	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
-	const wsVerifyApiKey = yield* makeApiKeyWorkspaceVerifier.pipe(Effect.provide(services))
-	const wsTenants = yield* TenantClient.pipe(Effect.provide(services))
-	const wsSessions = yield* SessionClient.pipe(Effect.provide(services))
-	const wsTokenSecret = yield* SessionTokenSigningSecret.pipe(Effect.provide(services))
-
-	const fetchWithWebSocket = Effect.gen(function* () {
-		const request = yield* HttpServerRequest.HttpServerRequest
-		const upgradeHeader = request.headers["upgrade"]
-		if (upgradeHeader !== undefined && upgradeHeader.toLowerCase() === "websocket") {
-			const url = new URL(request.url, "http://api.local")
-			const sessionId = extractSessionWebSocketId(url.pathname)
-			if (sessionId !== null) {
-				const authHeader = request.headers["authorization"]
-				const bearer =
-					authHeader !== undefined && authHeader.toLowerCase().startsWith("bearer ")
-						? authHeader.slice(7).trim()
-						: (url.searchParams.get("token") ?? "")
-				if (bearer.length === 0) {
-					return HttpServerResponse.text("Missing bearer token.", { status: 401 })
-				}
-				const nowMs = yield* Clock.currentTimeMillis
-				const claims = yield* Effect.promise(() =>
-					verifySessionToken(bearer, wsTokenSecret, Math.floor(nowMs / 1000)),
-				)
-				let authorized =
-					claims !== null && claims.sessionId === sessionId && claims.scopes.includes("events:read")
-				if (!authorized) {
-					const dir = yield* wsTenants.directory.lookupSessionDirectory(sessionId)
-					if (dir === null) {
-						return HttpServerResponse.text(`Session ${sessionId} not found.`, { status: 404 })
-					}
-					authorized = yield* wsVerifyApiKey(bearer, WorkspaceId.make(dir.workspace_id))
-				}
-				if (!authorized) {
-					return HttpServerResponse.text("Invalid or unauthorized token.", { status: 401 })
-				}
-				const stub = wsSessions.forSession(sessionId)
-				if (stub.connectWebSocket === undefined) {
-					return HttpServerResponse.text("WebSocket upgrade unavailable.", { status: 501 })
-				}
-				return yield* stub.connectWebSocket(request)
-			}
-		}
-		return yield* handler.fetch
-	})
 	return {
 		startMcpAuthorization: (request) =>
 			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
@@ -296,7 +403,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return checkCatalogCredential(request, fetch)
 				}),
 			),
-		fetch: fetchWithWebSocket,
+		fetch: handler.fetch,
 		beginModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {
@@ -391,6 +498,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					Effect.orElseSucceed(() => false),
 				),
 			),
+		sessionAutomationMcp: (...args) =>
+			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 		...sessionMounts,
 		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),

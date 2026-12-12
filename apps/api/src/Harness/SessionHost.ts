@@ -1,7 +1,17 @@
 import type { ApiRequest } from "@checkfu/pi/openapi"
+import type { McpEventRpcRequest, McpEventRpcResult } from "../Connection/McpEventRpc.ts"
 import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
 import type * as Schema from "effect/Schema"
 import type { Connection } from "../Connection/Connection.do.ts"
+import type {
+	ChannelImageDownload,
+	ChannelImageRequest,
+	ChannelImageSource,
+} from "../Connection/VaultChannelFile.ts"
+import type {
+	VaultCatalogPollAnswer,
+	VaultCatalogPollInput,
+} from "../Connection/VaultCatalogPoll.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
@@ -31,6 +41,14 @@ export type SessionHostShape = {
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 } & VaultToolCalls & {
+		readonly downloadChannelFile: (
+			vaultId: string,
+			callId: string,
+			credentialId: string,
+			authorization: string,
+			source: ChannelImageSource,
+			file: ChannelImageRequest,
+		) => Effect.Effect<ChannelImageDownload>
 		readonly apiCallWithFixedHeaders?: (
 			vaultId: string,
 			credentialId: string,
@@ -39,6 +57,21 @@ export type SessionHostShape = {
 			callId: string,
 			responseLimit?: number,
 		) => Effect.Effect<Schema.Json>
+		readonly mcpEventRpc?: (
+			vaultId: string,
+			credentialId: string,
+			url: string,
+			request: McpEventRpcRequest,
+			callId: string,
+			expectedAuthorization: string,
+		) => Effect.Effect<McpEventRpcResult>
+		readonly catalogPoll: (
+			vaultId: string,
+			credentialId: string,
+			input: VaultCatalogPollInput,
+			callId: string,
+			expectedAuthorization?: string,
+		) => Effect.Effect<VaultCatalogPollAnswer>
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
 		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>

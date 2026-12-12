@@ -19,6 +19,7 @@ export const makeProviderCredentialTestStore = () => {
 		updateProviderCredential: (id, change, workspaceId) =>
 			Effect.sync(() => store.update(id, change, workspaceId)),
 		deleteProviderCredential: (id, workspaceId) => Effect.sync(() => store.remove(id, workspaceId)),
+		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 	}
 	return { registry, close: () => db.close() }
 }

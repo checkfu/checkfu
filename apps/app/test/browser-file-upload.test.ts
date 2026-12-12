@@ -85,6 +85,259 @@ const interruptedWorkspaceReads = (forward: typeof fetch) => {
 }
 
 it.skipIf(!required && !chrome)(
+	"keeps new and edited Automation drafts through attachment sign-in",
+	{ timeout: 75_000, tags: ["acceptance"] },
+	async () => {
+		assert.ok(chrome)
+		const directory = await mkdtemp(join(tmpdir(), "automation-attachment-"))
+		const filename = "reading-list.txt"
+		const path = join(directory, filename)
+		const bytes = Buffer.from("Bring the next title to the reading group. Café.\n")
+		const followUp = "follow-up.txt"
+		const followUpPath = join(directory, followUp)
+		const followUpBytes = Buffer.from("Discuss the two shortlisted titles.\n")
+		try {
+			await writeFile(path, bytes)
+			await writeFile(followUpPath, followUpBytes)
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const owner = new Checkfu({
+							dangerouslyAllowBrowser: true,
+							baseURL: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const uploads: Array<{ key: string | null; status: number }> = []
+						const workspaceReads = interruptedWorkspaceReads(apiFetch)
+						const forward: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const pathname = new URL(request.url).pathname
+							const response = await workspaceReads.fetch(request)
+							if (request.method === "POST" && pathname === "/v1/files") {
+								uploads.push({
+									key: request.headers.get("idempotency-key"),
+									status: response.status,
+								})
+							}
+							return response
+						}
+						try {
+							const reviewer = await owner.agents.create({
+								name: "Notes reviewer",
+								model: "fixture",
+							})
+							const readingGroup = await owner.environments.create({ name: "Reading group" })
+							const name = "Review reading list"
+							const task = "Summarize the attached reading list.\nKeep the titles in order."
+							await withDashboard(forward, (origin) =>
+								withChrome(chrome, async (browser) => {
+									const { evaluate, send } = browser
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 390,
+										height: 844,
+										deviceScaleFactor: 1,
+										mobile: true,
+									})
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(`[...document.querySelectorAll("main button")].some(button => {
+													if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
+													button.click(); return true
+												})`),
+											label,
+										)
+									const pickAttachment = async (filePath: string) => {
+										await until(
+											() => evaluate<boolean>('!!document.querySelector("main input[type=file]")'),
+											"the Automation attachment picker",
+										)
+										const document = await send("DOM.getDocument")
+										assert.ok(document?.root)
+										const picker = await send("DOM.querySelector", {
+											nodeId: document.root.nodeId,
+											selector: "main input[type=file]",
+										})
+										assert.ok(picker?.nodeId)
+										await send("DOM.setFileInputFiles", {
+											nodeId: picker.nodeId,
+											files: [filePath],
+										})
+									}
+									await send("Page.navigate", { url: origin + "/automations/new" })
+									await enterDashboardKey(browser, TEST_API_KEY)
+									await click("Sign in")
+									for (const [label, value] of [
+										["Name", name],
+										["Message", task],
+									] as const) {
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const field = [...document.querySelectorAll("label")].find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control;
+													if (!field || field.disabled) return false;
+													field.focus();
+													return document.activeElement === field
+												})()`),
+											label,
+										)
+										await send("Input.insertText", { text: value })
+									}
+									await click("On demand")
+									await click("Resources and credentials")
+									const documentStartedAt = await evaluate<number>("performance.timeOrigin")
+									await send("Network.clearBrowserCookies")
+									await pickAttachment(path)
+									await focusAttachmentSignIn(evaluate)
+									expect(
+										await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+									).toBe(true)
+									await click("Back to draft")
+									await until(
+										() =>
+											evaluate<boolean>(
+												'document.activeElement?.textContent.trim() === "Sign in to retry attachment"',
+											),
+										"focus on the attachment sign-in action after returning to the draft",
+									)
+									expect(
+										await evaluate<string>('document.getElementById("automation-message").value'),
+									).toBe(task)
+									expect(uploads.map(({ status }) => status)).toEqual([401])
+									await pressEnter(send)
+									await renewAttachmentSignIn(browser)
+									expect(await evaluate<string>("location.pathname")).toBe("/automations/new")
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+									expect(
+										await evaluate<string>('document.getElementById("automation-message").value'),
+									).toBe(task)
+									expect(uploads.map(({ status }) => status)).toEqual([401])
+									expect((await owner.files.list()).data).toEqual([])
+									expect((await owner.automations.list()).data).toEqual([])
+									await pressEnter(send)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.body.innerText.includes(${JSON.stringify(filename + " · read-only")})`,
+											),
+										"the original File attached to the Automation",
+									)
+									expect(uploads.map(({ status }) => status)).toEqual([401, 201])
+									expect(uploads[0]?.key).toBeTruthy()
+									expect(uploads[1]?.key).toBe(uploads[0]?.key)
+									await click("Create automation")
+									const automation = await until(
+										async () =>
+											(await owner.automations.list()).data.find((item) => item.name === name),
+										"the Automation created from the recovered draft",
+									)
+									const saved = await owner.automations.retrieve(automation.id)
+									const files = (await owner.files.list()).data
+									expect(files).toHaveLength(1)
+									expect(saved.resources).toEqual([
+										expect.objectContaining({ type: "file", file_id: files[0]?.id }),
+									])
+									expect(saved.initial_events).toEqual([
+										expect.objectContaining({
+											type: "user.message",
+											content: [{ type: "text", text: task }],
+										}),
+									])
+									assert.ok(files[0])
+									expect(Buffer.from(await owner.files.bytes(files[0].id))).toEqual(bytes)
+
+									const location = `/automations/${saved.id}`
+									await until(
+										() => evaluate<boolean>(`location.pathname === ${JSON.stringify(location)}`),
+										"the saved Automation opened in the dashboard",
+									)
+									workspaceReads.expire(reviewer.id, readingGroup.id)
+									await click("Edit")
+									await until(
+										() => workspaceReads.saw(401),
+										"the saved Agent and Environment reads are refused while signed out",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const field = document.getElementById("automation-message")
+												if (!field || field.disabled) return false
+												field.focus()
+												field.select()
+												return document.activeElement === field
+											})()`),
+										"the existing Automation task editor",
+									)
+									const editedTask = "Summarize both files for the next reading group."
+									await send("Input.insertText", { text: editedTask })
+									await send("Network.clearBrowserCookies")
+									await pickAttachment(followUpPath)
+									workspaceReads.renew()
+									await renewAttachmentSignIn(browser)
+									expect(await evaluate<string>("location.pathname")).toBe(location)
+									expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStartedAt)
+									expect(
+										await evaluate<string>('document.getElementById("automation-message").value'),
+									).toBe(editedTask)
+									expect(uploads.map(({ status }) => status)).toEqual([401, 201, 401])
+									expect((await owner.automations.retrieve(saved.id)).revision).toBe(saved.revision)
+									await pressEnter(send)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.body.innerText.includes(${JSON.stringify(followUp + " · read-only")})`,
+											),
+										"the additional File in the edited Automation",
+									)
+									await until(
+										() => workspaceReads.saw(200),
+										"the saved Agent and Environment are rechecked after sign-in",
+									)
+									await click("Save")
+									const updated = await until(async () => {
+										const candidate = await owner.automations.retrieve(saved.id)
+										return candidate.revision > saved.revision ? candidate : undefined
+									}, "the edited Automation saved at a new revision")
+									const available = (await owner.files.list()).data
+									const second = available.find(({ filename }) => filename === followUp)
+									assert.ok(second)
+									expect(available).toHaveLength(2)
+									expect(updated.resources).toEqual(
+										expect.arrayContaining([
+											expect.objectContaining({ type: "file", file_id: files[0].id }),
+											expect.objectContaining({ type: "file", file_id: second.id }),
+										]),
+									)
+									expect(updated.resources).toHaveLength(2)
+									expect(updated.initial_events).toEqual([
+										expect.objectContaining({
+											type: "user.message",
+											content: [{ type: "text", text: editedTask }],
+										}),
+									])
+									expect(Buffer.from(await owner.files.bytes(second.id))).toEqual(followUpBytes)
+									expect(uploads.map(({ status }) => status)).toEqual([401, 201, 401, 201])
+									expect(uploads[3]?.key).toBe(uploads[2]?.key)
+									expect(uploads[2]?.key).not.toBe(uploads[0]?.key)
+								}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)
+
+it.skipIf(!required && !chrome)(
 	"confirms and recovers deleting the reviewed File without removing a same-name File or Artifact copy",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
@@ -617,6 +870,45 @@ it.skipIf(!required && !chrome)(
 										evaluate<boolean>(`location.pathname === ${JSON.stringify("/sessions/" + session.id)} &&
 										document.querySelector('[aria-label="Session transcript"]') !== null`),
 									"the opened Session after the File was attached",
+								)
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								for (const [label, value] of [
+									["Name", "Review saved report"],
+									["Message", "Summarize the attached report."],
+								] as const) {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const label = Array.from(document.querySelectorAll('label')).find(
+													label => label.textContent.trim() === ${JSON.stringify(label)});
+												if (!label?.control) return false;
+												label.control.focus();
+												return true;
+											})()`),
+										label,
+									)
+									await send("Input.insertText", { text: value })
+								}
+								await click("On demand")
+								await click("Resources and credentials")
+								await click("Choose a saved File")
+								await search("café %_!")
+								expect((await owner.automations.list()).data).toEqual([])
+								await attach()
+								await click("Create automation")
+								const automation = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the Automation using the saved File",
+								)
+								expect((await owner.automations.retrieve(automation.id)).resources).toEqual([
+									expect.objectContaining({ type: "file", file_id: target.id }),
+								])
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/automations/" + automation.id)}`,
+										),
+									"the saved Automation in the dashboard",
 								)
 								const follow = (label: string) =>
 									until(

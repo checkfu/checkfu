@@ -1,19 +1,81 @@
 ---
-title: "Routines and channels"
-sidebarTitle: "Routines & channels"
-description: "Attach scheduled routines to durable Sessions and route inbound HTTP, email, Slack, and Telegram messages into keyed Sessions."
+title: "Automations"
+description: "Build workflows that run on demand, on a schedule, or in response to incoming events."
 ---
 
-Checkfu handles recurring background work and inbound messages directly on [Sessions](/concepts/sessions):
+An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
-- **Session-attached routines** (`/v1/sessions/{session_id}/schedules`) attach cron or one-shot schedules to a durable Session, with optional `watch_command` shell gating, `quiet_hours`, and `mode` controls.
-- **Thin inbound channels** (`/v1/channels` and `/v1/channels/{channel_id}/ingress`) verify provider signatures, deduplicate deliveries, wrap external payloads in untrusted input boundaries, and route messages into keyed Sessions.
+Use the CLI and SDK that match your deployed server revision. CLI 0.0.3 supports the legacy single-Agent definition in `checkfu apply` and recognizes the `started` and `failed` run statuses. SDK 0.0.3 requires an Agent, Environment and starting message in the Automation response. Update both clients to author workflows and read Automations with unset defaults. See [Update Checkfu](/self-hosting/deploy#update).
 
-## Attach a schedule to a Session
+Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. This example checks a report's delivery for a title and returns it. It runs on demand without an Agent or a model call.
 
-Create a recurring cron schedule or a one-shot (`once`) schedule on an existing Session. Cron expressions run in the supplied IANA time zone (default `UTC`).
+To start with an app, select **Choose an app trigger** on the new Automation page. For a polling integration, select its setup action in the catalog and create the workflow. Then choose a polling recipe and a matching Vault credential in Trigger settings. The polling trigger starts after you save those settings.
 
 Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
+
+<CodeGroup>
+
+```ts TypeScript workflow
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+const key = process.env.AUTOMATION_CREATE_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating the Automation.")
+
+const automation = await client.automations.create(
+	{
+		name: "Read a report title",
+		start: "check",
+		nodes: {
+			check: {
+				type: "if",
+				cases: [
+					{
+						when: { all: [{ value: "{{trigger.body.title}}", op: "exists" }] },
+						then: "done",
+					},
+				],
+				else: null,
+			},
+			done: { type: "end", result: "{{trigger.body.title}}" },
+		},
+	},
+	{ idempotencyKey: key },
+)
+console.log(automation.id)
+```
+
+```sh CLI workflow
+export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
+checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
+  --name "Read a report title" <<'JSON'
+{
+  "start": "check",
+  "nodes": {
+    "check": {
+      "type": "if",
+      "cases": [{"when": {"all": [{"value": "{{trigger.body.title}}", "op": "exists"}]}, "then": "done"}],
+      "else": null
+    },
+    "done": {"type": "end", "result": "{{trigger.body.title}}"}
+  }
+}
+JSON
+```
+
+</CodeGroup>
+
+Send the same `Idempotency-Key` and body when retrying a create. Set `AUTOMATION_CREATE_KEY` from your saved key when using the SDK.
+
+Run the example with input such as `{"title":"Weekly inventory"}` to get that title in the run result. The workflow skips a delivery with no title.
+
+An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
+
+Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
+
+## Run an Agent on a schedule
+
+To open a Session on each firing, create an Automation with the Agent, Environment, and starting message. This example runs at 09:00 on weekdays in New York.
 
 <CodeGroup>
 
@@ -21,28 +83,30 @@ Save a unique create key with the intended request before you send it. For a she
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
-const key = process.env.SCHEDULE_CREATE_KEY
-if (!key) throw new Error("Load the saved SCHEDULE_CREATE_KEY before creating the schedule.")
+const key = process.env.AUTOMATION_CREATE_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_CREATE_KEY before creating the Automation.")
 
-const schedule = await client.sessions.schedules.create(
-	process.env.SESSION_ID!,
+const automation = await client.automations.create(
 	{
 		name: "Morning report",
-		prompt: "Write the morning report.",
+		agent: process.env.AGENT_ID!,
+		environment_id: process.env.ENVIRONMENT_ID!,
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
+		],
 		schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
 	},
 	{ idempotencyKey: key },
 )
-console.log(schedule.id)
+console.log(automation.id)
 ```
 
 ```sh CLI
-export SCHEDULE_CREATE_KEY="$(cat .report-create-key)"
-checkfu sessions:schedules create --session-id "$SESSION_ID" \
-  --idempotency-key "${SCHEDULE_CREATE_KEY:?Load the saved create key}" \
-  --name "Morning report" \
-  --prompt "Write the morning report." <<'JSON'
+export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
+checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
+  --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
 {
+  "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
   "schedule": {"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}
 }
 JSON
@@ -50,11 +114,368 @@ JSON
 
 </CodeGroup>
 
-Send the same `Idempotency-Key` and body when retrying a create. Set `SCHEDULE_CREATE_KEY` from your saved key when using the SDK.
+Passing an Agent ID pins its latest version. To move to a newer version, update the Automation's `agent`.
 
-## Trigger a schedule on demand
+## Session inputs
 
-Call `POST /v1/sessions/{session_id}/schedules/{schedule_id}/trigger` to evaluate a routine immediately. Reuse the same `Idempotency-Key` after an uncertain response so retries recover the original trigger result instead of enqueueing a second turn.
+`resources` mounts memory stores, files, artifacts, skills, and GitHub repositories in each new Session. An artifact or skill without a `version` uses the current one when the run starts. `vault_ids` and `mcp_server_credentials` choose the credentials for the Agent's MCP servers. The credentials are resolved when the run starts, so rotations apply to subsequent runs.
+
+Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in an Automation cannot include `authorization_token`. To mount a private repository, put a Credential for it in one of the Automation's Vaults and bind it in `machine_credentials`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
+
+By default an Automation refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
+
+Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-ins, are refused in Automation Sessions by default: the agent is told nobody will approve the call. Set `approvals: "wait"` to pause the Session with `stop_reason.type` equal to `requires_action` instead, until your application sends `user.tool_confirmation`. A paused run Session waits like one you started yourself.
+
+### Model spend limits
+
+Configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
+
+```sh
+checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
+  --model-spend-limit-micro-usd 250000 <<'JSON'
+{
+  "initial_events": [
+    { "type": "user.message", "content": [{ "type": "text", "text": "Write the morning report." }] }
+  ]
+}
+JSON
+```
+
+This example sets a limit of $0.25. A request already in flight can bring the total above the limit. Set the limit to zero to block new managed requests. See [Session model spend limits](/concepts/sessions#set-a-model-spend-limit) for usage receipts and recovery after a spend stop.
+
+## Schedule a follow-up from a Session
+
+To let an Agent schedule work for its own Session, edit the Agent and add the **Checkfu scheduled follow-ups** MCP connector. In the API or a project file, add an MCP server named `checkfu_followups` with URL `https://session-automations.checkfu.invalid/mcp`. Checkfu serves this connector inside the Session. If the Environment restricts MCP hosts, allow `session-automations.checkfu.invalid`. Use the Agent's tool permissions to choose when a person approves creation or archiving.
+
+Ask the Agent to schedule a specific check and say when it should message you. For example, ask it to check a status tool every five minutes and send a message to the current Session only when the status changes. The Automation accepts a cron or one-time schedule and uses `code`, `if`, `message`, and `end` nodes. Its message returns to the creating Session. A script tool must already be configured and automatically allowed for the Agent and Session, with the Session's Vault credential. Only GET and HEAD operations can be marked repeatable in a Session-created workflow.
+
+The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
+
+Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
+
+The native verification with Harnesses 0.0.37 created a follow-up and delivered one message on each of the eight harnesses. The suite records Grok Build first-turn retry exhaustion when it occurs before the harness calls the connector.
+
+## Conditions and decisions
+
+Use `start` to name the first node and `nodes` to set its steps and exits. An `if` node follows its first matching case, then falls back to `else`. A `decide` node sends its rendered `input` and typed question to TypeSafe System One. Set `provider_credential_id` on a decision or configure `TYPESAFE_API_KEY` for the deployment. Checkfu sends the fields named in `input`, the question, and any criteria you write.
+
+The `yes_no` exits are `yes`, `no`, and `unsure`. By default, a yes probability of at least 0.7 takes `yes`, a probability of at most 0.3 takes `no`, and the middle takes `unsure`. A `choose` question uses its named options and `unsure` with a default threshold of 0.67. A `score` question uses `pass`, `fail`, and `unsure` with a default threshold of 0.7 on the probability of meeting `pass_at`. Scores count levels from zero. Set `sure_at` to override a threshold. An optional `error` exit handles a model failure. Set an exit to `null` to end that path.
+
+Ask one concrete question per decision. Use criteria to clarify examples near the boundary. Use exact conditions for tasks such as counting and comparing known values. [TypeSafe quick start](https://docs.typesafe.ai/introduction/quickstart)
+
+Reference delivery fields with `{{trigger.body.path}}`, earlier decisions with `{{nodes.<id>.answer}}` or `{{nodes.<id>.probability}}`, and action results with `{{nodes.<id>.output}}`. A referenced node must run on every path to the reference. Missing values render as empty text. [Run an agent only for events worth its time](/guides/gate-incoming-automation)
+
+An `agent` node can supply its own `prompt`. With `then` exits, the workflow waits for the session's first turn. Use `done` for a normal reply, `needs_action` for a turn that asks for input, and `error` for a refusal, interruption, or timeout. Subsequent nodes can read the reply through `{{nodes.<id>.output.text}}`.
+
+On an agent node, `agent: { type: "agent", id: "…", version: 1 }` pins a different agent. You can also override `environment_id`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, and `approvals`. Omitted fields inherit the automation's configuration. The `agent_id` list filter matches the default Agent. To clear the defaults, update `agent`, `environment_id`, or `initial_events` to `null`. Each remaining Agent node must still resolve its inputs. The Automation response returns `null` for each cleared field.
+
+Use `criteria.checks` to evaluate an agent reply against named yes-or-no questions. All checks share one judgment request per attempt. A failed check sends revision instructions to the same session. Set `on_unsure` to `accept` if an uncertain answer may pass. The workflow takes `not_met` after it uses `max_attempts`, which defaults to three. Run history shows the probabilities for each attempt. Choose a workspace **Decision credential** when setting up a recipe that uses judgments. You can also change the credential under **Output checks** on a saved Agent step.
+
+Set `criteria.source` to review an Artifact file. Each attempt reads the current version of that file and records the version with its answers. The revision prompt tells the Agent where to save a revised version. The Agent reply remains available to later steps through `{{nodes.<id>.output.text}}`.
+
+```yaml
+criteria:
+  checks:
+    - name: next_action
+      ask: Does the draft explain the reader's next action?
+  source:
+    type: artifact
+    artifact_id: art_report
+    path: draft.md
+    revision_prompt: Update draft.md in the report Artifact to address the checks below.
+```
+
+Use an `http` node to send a request to a public HTTPS endpoint. Attach a vault credential to authenticate the request. `out` exposes the response status and a bounded body as `{{nodes.<id>.output}}`. Request failures take `error`, or fail the run if that exit is `null`. Preview stops before sending the request.
+
+Add `guard: { ask: "…" }` and wire `then.refused` to check an HTTP request, script, or tool call before it runs. The guard sends the rendered action and trigger to the judgment provider. A confident `run` proceeds. `review` and `unsure` wait for approval. `refuse`, a decline, or an approval timeout takes `refused`. The trace records the guard's probabilities and any approval outcome.
+
+Use a `code` node to transform data in a JavaScript sandbox. Its `script` can read the delivery through `trigger` and earlier results through `nodes`. Return a JSON value to make it available as `{{nodes.<id>.output}}`. The sandbox has no `fetch` or filesystem access. Declare each script tool under `tools` with its MCP tool or OpenAPI operation and Vault credential. The script calls it with `await tools.<name>(args)`. Credentials stay in the Vault, and the same target and workspace checks apply as for a `tool` node.
+
+```yaml
+start: check
+connections:
+  status: https://status.example.com/mcp
+nodes:
+  check:
+    type: code
+    tools:
+      lookup:
+        target: { type: mcp, url: "connection:status", name: get_status }
+        vault_id: vlt_example
+        credential_id: vcrd_example
+        idempotent: true
+    script: |
+      const status = await tools.lookup({ service: trigger.body.service })
+      return { status }
+    then: { out: finished, error: null }
+  finished:
+    type: end
+    result: "{{nodes.check.output.status}}"
+```
+
+A script can make eight calls by default. Set `max_calls` to allow up to 16. The trace lists the script tool, outcome, and duration of each call. Preview stops before running a script with declared tools. Tool check lists declared MCP tools without invoking them. A workflow that requires approval for a script tool puts an `approve` node before the script. A `guard` applies to the whole script step.
+
+Set `idempotent: true` only for operations safe to repeat. Once a script attempt claims a non-idempotent call, a restarted attempt reports `tool_outcome_unconfirmed` so you can check the destination. Wire `then.out` and `then.error` for both outcomes. A script can run for five seconds by default. Set `timeout` up to 30 seconds for a script without tools, or up to 300 seconds when it declares a tool. Tool wait time counts toward that deadline.
+
+Scripts can remember JSON values between runs. `load(key)` reads Automation state and `store(key, value)` changes it. `store(key, undefined)` removes a key. State is shared by every script step on that Automation. Keys may contain up to 128 characters and names beginning with `$checkfu:` are reserved. A script commits only on `out`. If another script commits or someone resets state after a script reads it, that script takes the `error` exit with `code_state_conflict`. Use `concurrency: 1` for an `each` action whose scripts write to the same Automation state.
+
+In the Dashboard, Preview reads the saved Automation state for scripts without declared tools and discards changes. Use `checkfu automations retrieve-state --automation-id ID` to inspect state and `checkfu automations reset-state --automation-id ID` to clear it. Workspace erasure clears the saved state and its event history.
+
+A `GET` or `HEAD` request can retry. `tool` nodes and script tools can retry when you declare `idempotent: true`. Set `retry: { max_attempts: 3, backoff_seconds: 5 }` to allow up to three total attempts, spaced five seconds apart. Transient transport failures and HTTP 408, 429, 502, 503 and 504 can be retried. The trace shows every attempt.
+
+See the [scheduled CI example](../guides/wake-agent-on-ci-change) for a workflow that combines tools, state, and a five-minute schedule.
+
+Use **Transform items** to map fields or filter a list without a model or connector. Pick a list from the sample or enter a single reference such as `{{trigger.body.entries}}`. Choose **Map fields** to define each output field as a literal or a single reference. For example, use `{{trigger.item.name}}` for the item's name and `{{trigger.index}}` for its zero-based position. Whole-value references preserve numbers, booleans, arrays, and objects. Choose **Filter items** to keep the original items that match all or any of the comparisons you specify.
+
+Output field names keep their capitalization, punctuation, and spaces. Use a single-line name of at most 128 characters with at least one non-whitespace character. For example, a map named `map` can write `Order.ID` and the next step can read it with `{{nodes#/map/output/0/Order.ID}}`.
+
+The `transform` node returns its list as `{{nodes.<id>.output}}`, in input order. An empty list takes `out`. An input that is missing, isn't a list or has more than 50 items takes `error`. Map accepts up to 16 fields. The result limit is 256 KiB with stored outputs and 16 KiB in Preview or on a deployment without workflow output storage.
+
+Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
+
+For Memory, Files, Artifacts, Sessions, and Session messages, each result contains `exit` and `output`. The `missing`, `conflict`, and `none` resource exits are item outcomes you can check downstream. The run trace shows each resource exit in input order, including when an error ends the step. Reading Sessions requires concurrency of one so the Session cursor advances in order. Child workflows also require concurrency of one. Each item waits for its child outcome, and the ordered results include the child run ID, status, and any result.
+
+Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
+
+If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
+
+Use `parallel` to run two to eight paths and join their results. In the Dashboard, choose **Run paths in parallel** to add paths inside the current workflow or **Run child workflows in parallel** to call other Automations. An inline branch names its first step with `{ type: inline, start: check_stock }`. A child branch names an `automation_id` and accepts optional `input` and `timeout`.
+
+An inline path reads the delivery, outputs produced before the fork, and outputs from earlier steps on that path. Give each path its own steps and use `end` to return a result. The parent waits for all branches and can read results by name, for example `{{nodes.checks.output.inventory.result}}`. If a branch fails, is cancelled or times out, the join takes `error` after the remaining branches finish. Cancelling the parent requests cancellation of every active branch. Each inline step appears in the parent run's branch trace and counts toward the run's shared step limit. An approval in one branch can be answered while another branch waits.
+
+An `if` or `decide` can repeat an earlier section. Wire an exit back to a node that always precedes it, then set `repeat` with `exit`, `max_attempts`, and `exhausted`. For example, `repeat: { exit: "case_1", max_attempts: 3, exhausted: "review" }` redirects the third match to `review`. Each visit counts toward the run's step limit. When a wait or approval recurs, use the `visit` from the current wait when answering it.
+
+An `http` response that exceeds the 256 KiB workflow limit takes `then.error` with `http_result_too_large`. The trace records the error without retaining the oversized body.
+
+A `tool` node uses a vault credential for a public HTTPS target. Give an MCP target's `url` and tool `name`, or an OpenAPI target's `url` and normalized `operation`. `arguments` accepts templates anywhere in its JSON object. A value that is exactly one reference keeps its type. `then.out` exposes the result under `{{nodes.<id>.output}}`. Missing tools, credential refusals and call failures take `then.error`.
+
+### Generate text or JSON with a model
+
+A `model` step sends one prompt to an OpenRouter model using a provider credential from the Automation's workspace. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+
+If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
+
+Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
+
+```yaml
+start: summarize
+nodes:
+  summarize:
+    type: model
+    model: openai/gpt-4o-mini
+    provider_credential_id: pcrd_00000000000000000000000000000000
+    prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
+    output_schema:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { type: string }
+    then: { out: done, error: null }
+  done:
+    type: end
+    result: "{{nodes.summarize.output.summary}}"
+```
+
+### Reuse named connections
+
+A workflow can declare up to 16 public HTTPS servers in `connections`. Use `connection:<name>` as the target `url` of a `tool` node or a declared script tool. Each tool still selects its own Vault credential for the resolved address. Open **Named connections** in the Dashboard editor to add or update a server. When a tool or script tool uses a named connection, the credential picker checks the resolved address. For an MCP tool, **List tools** uses that address and the saved step keeps the connection reference. Changing a used connection in the Dashboard shows each affected tool and its retry policy before you confirm the new server. Check that the selected Vault credentials cover the new address and the retry settings still apply. Send `connections: {}` to clear the map once its references have been removed.
+
+### Run one tool call without a model
+
+In the workflow editor, add an **OpenAPI operation**, then choose **Browse apps**. Search for an app by name or by an action it offers. Select an app and an action, such as creating a GitHub issue or sending a Slack message. For an app with a linked OpenAPI document, choose **Use linked OpenAPI document** to list its available operations. You can also import your own OpenAPI document. Choose a matching Vault credential and map trigger fields or enter references to earlier step outputs. The editor saves the operation as a `tool` node in the workflow document.
+
+Choose a Vault credential again when you change the server URL or operation path. Review **Repeat after interruption** before saving a step with a different OpenAPI operation.
+
+Enter a literal value in the OpenAPI argument field for text, numbers, or booleans. To map an input in the Dashboard, add or load a sample delivery under **Try it**, then choose a sample field beside the operation argument. The mapping is saved in the workflow and reads the field from each delivery. Where the operation declares a JSON type, the picker offers matching sample values. Existing mappings stay editable if a later sample supplies a different type. The OpenAPI and MCP pickers show saved references even when the current sample is missing those fields. Selecting a different OpenAPI operation updates fixed query and header values inherited from the previous operation. Preview and execution reject changes to required fixed headers. If a Vault credential or the transport owns the same header, the workflow reports `tool_fixed_header_refused` before sending the request.
+
+Changing an MCP tool restores write protection and clears its retry policy. Choose a Vault credential again when you change the MCP server URL.
+
+For an **MCP tool**, choose a Vault credential, list its tools, and open **View schema** for the tool you want. Choose **Map arguments**, then choose sample fields for its named inputs. The mapper offers fields of the declared type when the tool supplies one. Enter text, numbers or booleans directly in their named fields. Use the argument JSON for nested values. The workflow saves the mappings in its arguments and keeps the selected field types available when you reopen the editor. To refresh the available fields, list the tools with the selected account and choose **Map arguments** again. **Preview selected step** compares resolved argument values with these saved types and reports the first mismatch. An `each` step also reports the item number.
+
+An **HTTP request** can use a sample text field as the complete URL and any sample field as the request body. Objects and arrays are sent as JSON text. The workflow saves the field reference and reads its value when a run reaches the step.
+
+In **For each**, choose an array from a delivery or earlier step output under **Use a sample list**. HTTP, MCP and OpenAPI actions can map fields from the first sample item. The saved references read the current item when the action runs. **Preview selected step** checks the rendered HTTP requests and OpenAPI arguments for the planned items and identifies the first one it cannot use.
+
+Resource steps can map sample text into fields such as a File name, Memory path, or Session message. The field picker also works inside **For each**. An Artifact save step can map each file's path and content. Enter Artifact versions and Session limits directly.
+
+To keep a sample for your next editing session, choose **Load input from a run**, then **Pin this run's input**. Reopen the editor and choose **Load pinned input** to work with that delivery again. Each Automation can pin one delivery at a time. The pin reads the retained delivery and becomes unavailable when that delivery is deleted. Pinning leaves the published workflow revision as it is.
+
+After loading a run's input, select a later step and choose **Load earlier step output** in **Try it**. The picker offers outputs from steps that always precede the selected step, including earlier steps in its inline branch and outputs available before the fork. For a pinned run with a recorded revision, the picker uses that revision to locate outputs after a branch is renamed. Those values are available to **Preview selected step** and to field pickers for MCP tools, OpenAPI operations, HTTP requests, and resource steps. Loading a different run resets the earlier step samples. These reads leave the run and published workflow unchanged.
+
+In an **Agent** or **Model** step, use **Add a sample field to the prompt** to append a reference to the task or prompt. In a **Decision** step, use **Add a sample field to question input** to append a reference to the text sent for judgment. In an **End** step, use **Add a sample field to the run result** to include a value from the workflow in its result. These pickers use fields from the delivery and loaded earlier step outputs. A run fills in the references with its own values. In an **If** step, select a **Sample field** beside **Compare** to branch on a delivery value or an earlier output.
+
+To call one tool with arguments you supply, and no model in between, make a graph of an optional `approve` node followed by a `tool` node that ends at an `end` node. Template the tool's `arguments` from `trigger.body`:
+
+```ts
+const automation = await client.automations.create({
+	name: "Create an issue",
+	start: "review",
+	nodes: {
+		review: {
+			type: "approve",
+			message: "Create the issue {{trigger.body.title}}?",
+			then: { approved: "create", declined: null, timed_out: null },
+		},
+		create: {
+			type: "tool",
+			target: { type: "mcp", url: "https://mcp.example.com/mcp", name: "create_issue" },
+			vault_id: process.env.VAULT_ID!,
+			credential_id: process.env.CREDENTIAL_ID!,
+			arguments: { title: "{{trigger.body.title}}", labels: "{{trigger.body.labels}}" },
+			then: { out: "done", error: null },
+		},
+		done: { type: "end", result: "{{nodes.create.output}}" },
+	},
+})
+
+const run = await client.automations.runWithInput(automation.id, {
+	input: { title: "Broken link on the pricing page", labels: ["web"] },
+})
+```
+
+Each call to `run_with_input` starts one run. Leave out the `approve` node to call the tool at once. A value that is exactly one reference, such as `labels` here, keeps its JSON type. Retrieve the run with `client.automationRuns.retrieve(run.id)` until its `status` is `succeeded`, then read the tool's output, as JSON text, from `result`, or from the `create` step in `steps`. A failed call ends the run with `status: "failed"` and an `error`. A declined or expired approval ends it as `skipped`.
+
+If a preview reaches a tool step, it shows the resolved arguments for the sample delivery without calling the tool. The API, SDK, CLI, and MCP preview response includes them in `action.arguments`. The value is `null` when the arguments exceed the tool input limit.
+
+A `wait` node pauses for `for` seconds. An `approve` node displays a message and takes `approved`, `declined`, or `timed_out`. The timeout defaults to 24 hours. Respond from run history or `POST /v1/automation_runs/{automation_run_id}/approval` with the waiting `node` and a `resolution` of `approved` or `declined`. To cancel a run, use `POST /v1/automation_runs/{automation_run_id}/cancel`. Pass `node=review`, replacing `review` with the current node, to limit the request to that wait. The overall workflow deadline is normally 24 hours. If the workflow declares an explicit wait or approval timeout longer than 24 hours, its deadline is 24 hours plus the longest such wait, up to 31 days total. The deadline includes all time spent waiting.
+
+Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
+
+Open **Approvals** from the Automations page to see and answer pending requests across your workflows. To fetch the same requests through the API, use `GET /v1/automation_runs?wait_kind=approval`.
+
+To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with `out` and `timed_out` exits. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
+
+### Check MCP tools before saving
+
+Use **Check MCP tools** in the workflow editor to find unavailable tools or credentials in the draft. The check reads each MCP catalog using the step's Vault credential and reports any problems by node, including tools inside `each` steps. It does not call a tool or create a run. The result reflects the catalog when you checked it. Saving a graph does not depend on the catalog being online.
+
+The check accepts the same `start` and `nodes` graph used by Apply. Pass it to `checkfu automations test-tools` as JSON or YAML on stdin, to `client.automations.testTools(graph)` in the SDK, or to the `automations_testTools` MCP operation. OpenAPI steps still validate their rendered requests and credentials at execution time.
+
+When you choose an OpenAPI operation, the editor fills in required query parameters that declare a single value. Those parameters appear under **Fixed query values**. Other query parameters can still use sample mappings. If you edit a fixed value in the arguments JSON, **Preview selected step** reports the conflict before the request is sent.
+
+### Preview one step
+
+Select a step in the workflow editor and choose **Preview selected step**. To preview a step that reads earlier outputs, supply sample values keyed by node ID. For example, `{"check":{"output":{"ready":true}}}` supplies the value at `{{nodes.check.output.ready}}`. The step Preview uses those samples and the trigger body, and reports the selected step only. It never calls tools or models, sends HTTP requests, writes resources, or opens Sessions. A tool step shows the arguments it would send. A Model step shows the rendered prompt and checks that it is nonempty and at most 64 KiB. Preview checks the argument size and request format for OpenAPI actions. For a selected HTTP step or OpenAPI operation, Preview shows the rendered method, URL, header names and body before Vault credentials are applied. For resource actions, selected Preview checks the rendered inputs and confirms that each resource is available in the current workspace. Preview reads availability metadata and stops before the resource operation. It also checks the name, text media type, and byte limit for File writes. For Memory steps it validates the path, any supplied checksum, and the write size. For Artifact steps it checks paths and validates the files that a save would bundle. In **For each**, it reports the first item that fails these checks. If every item passes for an HTTP or tool action, Preview shows the first HTTP request or tool call, including the encoded request for an OpenAPI operation. Use **Previous item** and **Next item** to inspect the others, or send a one-based `step.item` in your Preview request.
+
+The last selected step Preview stays with its step as you move through the workflow map. Select the step again to see its result.
+
+For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
+
+## Draft and publish changes
+
+Open **Draft workflow** to start from the current published workflow. Save your edits with **Save draft**. Use **Publish draft** to publish those edits as a new revision. Schedules, incoming events and manual runs keep using the published definition while you edit. If another edit publishes first, discard the stale draft and start again from the current version.
+
+The draft has its own edit revision. Read it with `checkfu automations retrieve-draft --automation-id ID`. To save changes, pass `revision`, `base_revision` and `definition` on stdin to `checkfu automations save-draft --automation-id ID`. Use the current draft revision for `publish-draft` or `discard-draft`. The definition uses the same workflow document fields as Automation creation, including triggers and default Session inputs. The SDK and MCP expose the same operations and revision checks.
+
+To roll back, open an earlier revision in **Version history** and choose **Restore as draft**. Review the two revision numbers, select **Create draft**, then select **Open draft** to see the restored definition. Publishing the draft creates the next live revision, and earlier versions remain available. If there is already a saved draft, review or discard it before restoring a version.
+
+Pass the current draft `revision`, current published `base_revision` and earlier `source_revision` to `checkfu automations restore-draft --automation-id ID` on stdin. The same request is available through `client.automations.restoreDraft(id, body)` and the `automations_restoreDraft` MCP operation.
+
+## Run and inspect an Automation
+
+Open **Version history** in an Automation's Dashboard to inspect the workflow at a saved revision. The history includes the steps, triggers configured on the definition, and the default Agent, Environment and Session inputs. Runs and later edits leave earlier versions intact.
+
+Retrieve a version with `GET /v1/automations/{automation_id}/versions/{revision}`, `client.automations.retrieveVersion(automationId, revision)`, `checkfu automations retrieve-version --automation-id ID --revision 1`, or `automations_getAutomationVersion` in MCP.
+
+Use `schedule: { type: "once", at: "2027-01-05T14:00:00Z" }` to run at one UTC instant. The schedule retires after firing. If a firing limit delays the run, the next retry appears under upcoming runs and the run records the original scheduled time. In the dashboard, choose **Once** and enter the timestamp in **Run once at**. A timestamp that has already passed when you set it has no upcoming firing.
+
+A manual run works while the Automation is paused and leaves its schedule as configured. The run details show the Automation version selected at the firing. The API returns that revision as `automation_revision`. To trigger an Automation from a signed endpoint, see [Start an automation from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
+
+### Platform events
+
+Set `platform_triggers` in the automation definition to run when a session idles or terminates, an automation run finishes, or an artifact, memory store, or file changes.
+
+```yaml
+platform_triggers:
+  - event: memory_store.created
+    dedupe: "{{trigger.body.resource.id}}"
+```
+
+The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
+
+Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
+
+### Workflow usage
+
+From **Automations**, select **Workflow runs** to see recent runs across the current workspace. Filter by status, or select **Choose Workflow** to search active and archived Automations by name. You can combine both filters. Open a run to inspect its trace and use **Workflow runs** to return to the same filtered history. From an individual Automation, **Runs** shows its metered runs, recorded steps, and workflow tool calls. The Automation resource exposes the same totals in `workflow_usage`. The totals include settled runs from when metering started, including skipped, failed and cancelled runs. A workflow tool invocation counts once, including one call per tool action in an `each` step and one call per script invocation of a declared tool. Retries count as part of the original invocation.
+
+### Step outputs
+
+Use `{{nodes.<id>.output}}` to read a previous step's output in a template. Scripts can read the same value from `nodes`. Outputs larger than 2 KiB are stored separately. The run trace shows their size, SHA-256 and a short preview. Expand an output in the Dashboard, retrieve it with `checkfu automation-runs step-output`, or call `GET /v1/automation_runs/{id}/steps/{position}/output`. Step positions start at 1 and include every visit through a repeat. Agent steps expose up to 16,384 characters from the last committed reply.
+
+For keys that contain dots or other punctuation, the field picker uses JSON Pointer references. For example, `{{trigger#/body/@odata.nextLink}}` reads `@odata.nextLink` from a delivery body, and `{{nodes#/read/output/delivery.note}}` reads `delivery.note` from the `read` step output. Escape a slash in a key as `~1` and a tilde as `~0`. Use URI percent escapes such as `%20` for a space. A value that consists of one reference keeps its JSON type. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901.html)
+
+Expand an inline path under the parallel step to see its trace. In the workflow editor, **Load earlier step output** shows the branch path and fork visit so you can select the output from a specific pass through a repeat. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
+
+Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
+
+### Workspace resource steps
+
+Resource steps read and write resources in the Automation's workspace. Use an ID or a template that resolves to an ID. When applying a YAML project, `memory_store_id` on a Memory step and `agent_id` on a Sessions step also accept relative resource file paths.
+
+| Step                              | Inputs                                                                                | Output and exits                                                                                                                                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read Memory                       | `memory_store_id`, absolute `path`                                                    | `{ content, sha256 }` on `out`, or `missing` when the path does not exist.                                                                                                                                                                     |
+| Write Memory                      | `memory_store_id`, absolute `path`, `content`, and `precondition`                     | `{ path, sha256 }` on `out`, or `conflict` when the path already exists or its checksum has changed. Use `{ type: absent }` to create a new entry or `{ type: content_sha256, content_sha256: "{{nodes.read.output.sha256}}" }` to update one. |
+| Delete Memory                     | `memory_store_id`, absolute `path`, and `expected_content_sha256`                     | `out` when deleted, or `conflict` when the path is missing or its checksum has changed.                                                                                                                                                        |
+| Read File                         | `file_id`                                                                             | `{ name, content, sha256 }` on `out`. The file must contain UTF-8 text.                                                                                                                                                                        |
+| Write File                        | `name`, `mime_type`, and `content`                                                    | `{ file_id }` on `out`. Use a text media type such as `text/plain`, `application/json`, or `application/yaml`.                                                                                                                                 |
+| Read Artifact or Skill            | `artifact_id`, relative `path`, and optional `version`                                | `{ content, version }` on `out`, or `missing` when the version or path does not exist. The file must contain UTF-8 text.                                                                                                                       |
+| Save an Artifact or Skill version | `artifact_id`, `expected_version`, and `files` containing `{ path, content }` entries | `{ version }` on `out`, or `conflict` when the current version has changed. Supply the full set of files for the new version. To save a Skill, include `SKILL.md` at the root.                                                                 |
+| Read Sessions                     | `agent_id`, `limit` up to 50, and optional `status`                                   | `{ sessions, count }` on `out`, or `none` when no new Session matches. Each Session includes its ID, title, creation time, and recent transcript.                                                                                              |
+| Message a Session                 | `session_id` and `text`                                                               | `{ session_id }` on `out`. Sending a message can start another model turn in the target Session.                                                                                                                                               |
+
+Every resource step also has an `error` exit. A Sessions step reads in creation order and remembers its position for that node, Agent, and status filter. Successful, skipped, and started runs commit the position. Failed and cancelled runs leave it available to read again. If a Session has yet to reach the requested status, the step can revisit it on a later run. Preview pauses before resource steps.
+
+### Polling
+
+Use a polling trigger to fetch new records from a public HTTPS endpoint. In the dashboard, choose **Edit triggers** and fill in **Polling endpoint**. The same settings are available in the automation definition.
+
+```yaml
+polling:
+  url: https://example.com/api/changes
+  every_seconds: 300
+  cursor_parameter: after
+```
+
+The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Keep the page at 50 items or fewer and within the 64 KiB delivery limit. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
+
+Retrieve an automation to see its `triggers` summary, including any registered incoming endpoints.
+
+A page with new items and an advanced cursor starts one run. Read `trigger.body.items` in an `each` step to process the items in order. The cursor stays available after request failures or firing limits. The dashboard shows the last check and any error. Pausing the automation suspends polls. Updating with `polling: null` removes the trigger.
+
+In the dashboard, open an Automation and choose **Edit triggers**. Choose
+a **Polling source** and **Polling recipe**, enter the vendor's fields,
+then choose a Vault and a credential scoped to that endpoint. Set the
+interval and select **Save triggers**.
+
+Set `kind: catalog` in an automation definition to use the same request and
+checkpoint rules. This example reads new and edited GitHub issue comments
+from one repository.
+
+```yaml
+polling:
+  kind: catalog
+  source: github
+  poll: updated_issue_comments
+  every_seconds: 300
+  inputs:
+    owner: example-org
+    repo: support
+  credential:
+    vault_id: vlt_example
+    credential_id: vcrd_example
+```
+
+Use a Vault credential scoped to the selected vendor endpoint. The initial
+check establishes the cursor without starting a run for pre-existing
+records. Later runs receive items with `id`, `occurredAt`, and `payload`.
+[Catalog polling recipes](https://github.com/checkfu/integrations#poll-for-changes)
+
+For a manual run with `trigger.body`, use `checkfu automations run-with-input --automation-id "$AUTOMATION_ID" --input '{"title":"Review this issue"}'` or call `client.automations.runWithInput(automationId, { input })`. Retry with the same key and input to recover the original run.
+
+Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Automation ID with the key.
 
 <CodeGroup>
 
@@ -62,54 +483,65 @@ Call `POST /v1/sessions/{session_id}/schedules/{schedule_id}/trigger` to evaluat
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
-const key = process.env.SCHEDULE_TRIGGER_KEY
-if (!key) throw new Error("Load the saved SCHEDULE_TRIGGER_KEY before triggering the schedule.")
+const key = process.env.AUTOMATION_RUN_KEY
+if (!key) throw new Error("Load the saved AUTOMATION_RUN_KEY before starting the run.")
+const queued = await client.automations.run(process.env.AUTOMATION_ID!, { idempotencyKey: key })
+const run = await client.automationRuns.retrieve(queued.id)
 
-const result = await client.sessions.schedules.trigger(
-	process.env.SESSION_ID!,
-	process.env.SCHEDULE_ID!,
-	{ idempotencyKey: key },
-)
-const session = await client.sessions.retrieve(result.session_id)
-console.log(`${session.id}:${result.message_event_id}`)
+if (run.session_id !== null) {
+	const session = await client.sessions.retrieve(run.session_id)
+	console.log(session.id)
+} else {
+	console.log(run.error)
+}
 ```
 
 ```sh CLI
-export SCHEDULE_TRIGGER_KEY="$(cat .report-trigger-key)"
-checkfu sessions:schedules trigger --session-id "$SESSION_ID" \
-  --schedule-id "$SCHEDULE_ID" \
-  --idempotency-key "${SCHEDULE_TRIGGER_KEY:?Load the saved trigger key}"
+export AUTOMATION_RUN_KEY="$(cat .report-run-key)"
+checkfu automations run --automation-id "$AUTOMATION_ID" \
+  --idempotency-key "${AUTOMATION_RUN_KEY:?Load the saved run key}"
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
+checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 ```
 
 </CodeGroup>
 
-## Watch commands, quiet hours, and execution modes
+Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
 
-- **`watch_command`:** An optional shell command executed in the Session's workspace before waking the model. Checkfu hashes `stdout` and compares it with `last_watch_hash`. If the hash is unchanged, the firing returns `skipped_unchanged` without spending model tokens.
-- **`quiet_hours`:** An optional `{ start_hour, end_hour, timezone }` window (hours `0`–`23` in an IANA time zone) during which scheduled firings are skipped (`skipped_quiet_hours`).
-- **`mode`:** Controls how each firing interacts with the Session:
-  - `continue` (default) appends the prompt to the attached Session.
-  - `alongside` starts a parallel fork from the attached Session's current state.
-  - `fresh` opens a new Session with the attached Session's Agent and Environment.
-- **`background_model`:** Optionally override the model used for background scheduled turns.
-- **`end_at` and `status`:** Set an ISO 8601 `end_at` deadline to auto-complete a recurring schedule, or pause and resume it via `PATCH /v1/sessions/{session_id}/schedules/{schedule_id}` (`status: "paused"` or `"active"`).
+`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-Every fired routine emits a `session.schedule_fired` [Webhook](/concepts/webhooks) event.
+A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
 
-## Route external messages with Channels
+If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
 
-A Channel (`POST /v1/channels`) binds an inbound transport (`http`, `email`, `slack`, or `telegram`) to an Agent, verifies signatures at `POST /v1/channels/{channel_id}/ingress`, deduplicates retries for 24 hours, wraps incoming content inside `<untrusted_channel_input>` boundaries, and routes messages into keyed Sessions using `session_key_template` (for example `slack:{thread_id}`, `email:{sender}`, or the default `channel:{channel_id}:{thread_id}`).
+To run a saved delivery again, select **Rerun**. The new run uses the current published workflow and records the original run ID in `rerun_of`. For a skipped delivery with a default Agent step, select **Run anyway** to start directly at that step.
+
+When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start worth` to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
+
+For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
+
+If that step failed inside an inline branch, recovery is available when it was the sole failing branch at each enclosing join and the completed sibling results are still available. The new run resumes the failed step and shows **reused** beside each sibling whose result it carried forward. A fork that could revisit a completed branch cannot be resumed this way.
+
+When a recovery is queued or running, wait for it to settle before erasing its source delivery.
+
+Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. The run result and step history stay available, and replay of that delivery ends. Session transcripts and runs created by earlier replays retain their own data.
+
+If the run retained step outputs without a delivery, use **Delete stored outputs** in the same panel. The action also removes stored outputs from inline branches.
+
+For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
 
 ```sh
-checkfu channels create \
-  --channel-type http \
-  --name "Support inbox" \
-  --agent-id "$AGENT_ID" \
-  --session-key-template 'support:{thread_id}' <<'JSON'
-{
-  "signing_secret": "replace_with_a_strong_shared_secret"
-}
-JSON
+checkfu automations list
+checkfu automations retrieve --automation-id "$AUTOMATION_ID"
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type manual
+checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
+checkfu sessions retrieve --session-id "$SESSION_ID"
 ```
 
-Each accepted delivery emits a `channel.message_received` [Webhook](/concepts/webhooks) event. See [Incoming integrations](/guides/incoming-integrations) for transport setup, signature headers, and `allowed_senders`.
+## Pause and archive
+
+- **Pause** suspends schedules, platform events, and polling and keeps manual runs available.
+- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
+- **Archive** stops the Automation permanently and frees a live slot. [Automation limits](/reference/limits#vaults-automations-webhooks)
+
+An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.

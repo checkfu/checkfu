@@ -1,11 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { isInQuietHours, nextOccurrence } from "@checkfu/domain/Schedule"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import * as Schema from "effect/Schema"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -20,93 +16,22 @@ import type {
 import { makeSessionStore } from "./SessionStore.ts"
 import type {
 	ChildSessionRecord,
-	CreateSessionInteractionInput,
-	CreateSessionScheduleInput,
-	RecordScheduleTickInput,
-	ResolveSessionInteractionInput,
-	ResolveSessionInteractionResult,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionEventRow,
 	SessionForkSnapshot,
-	SessionInteractionRecord,
-	SessionInteractionStatus,
 	SessionMeta,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
 	SessionOutputRecord,
-	SessionScheduleRecord,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
-	UpdateSessionSchedulePatch,
 } from "./SessionStore.ts"
-import {
-	formatSessionWebSocketErrorFrame,
-	formatSessionWebSocketEventFrame,
-	formatSessionWebSocketPongFrame,
-	parseSessionWebSocketFrame,
-} from "./SessionWebSocket.ts"
 
 const RECOVERY_JOB_ID = "session:recovery-tick"
 const RECOVERY_JOB_KIND = "session_recovery_tick"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
-const SCHEDULE_JOB_PREFIX = "session:schedule:"
-const SCHEDULE_JOB_KIND = "session_schedule"
-const DREAM_JOB_ID = "session:memory-dream"
-const DREAM_JOB_KIND = "session_memory_dream"
-
-const handleSessionWebSocketClose: NonNullable<Cloudflare.DurableObjectShape["webSocketClose"]> = (
-	socket,
-	code,
-	reason,
-) => socket.close(code, reason).pipe(Effect.ignore)
-
-const ScheduleAlarmPayload = Schema.fromJsonString(Schema.Struct({ scheduleId: Schema.String }))
-const StoredScheduleSpec = Schema.fromJsonString(
-	Schema.Union([
-		Schema.Struct({
-			type: Schema.Literal("cron"),
-			expression: Schema.String,
-			timezone: Schema.optionalKey(Schema.String),
-		}),
-		Schema.Struct({
-			type: Schema.Literal("once"),
-			at: Schema.String,
-		}),
-	]),
-)
-const StoredQuietHours = Schema.fromJsonString(
-	Schema.Struct({
-		start_hour: Schema.Finite,
-		end_hour: Schema.Finite,
-		timezone: Schema.String,
-	}),
-)
-
-const computeNextScheduleRunMs = (
-	scheduleJson: string,
-	afterMs: number,
-	endAtMs: number | null,
-): number | null => {
-	const parsed = Schema.decodeOption(StoredScheduleSpec)(scheduleJson)
-	if (parsed._tag === "None") {
-		return null
-	}
-	const spec = parsed.value
-	if (spec.type === "once") {
-		const target = Date.parse(spec.at)
-		if (!Number.isFinite(target) || target <= afterMs) {
-			return null
-		}
-		return endAtMs !== null && target > endAtMs ? null : target
-	}
-	const nextMs = nextOccurrence(spec.expression, spec.timezone ?? "UTC", afterMs)
-	if (nextMs === null) {
-		return null
-	}
-	return endAtMs !== null && nextMs > endAtMs ? null : nextMs
-}
 
 export type SessionObjectShape = {
 	readonly init: (input: {
@@ -240,33 +165,6 @@ export type SessionObjectShape = {
 		| { readonly status: "reused"; readonly result_json: string }
 		| { readonly status: "conflict" }
 	>
-	readonly createSchedule: (
-		input: CreateSessionScheduleInput,
-	) => Effect.Effect<SessionScheduleRecord>
-	readonly getSchedule: (id: string) => Effect.Effect<SessionScheduleRecord | null>
-	readonly listSchedules: () => Effect.Effect<ReadonlyArray<SessionScheduleRecord>>
-	readonly updateSchedule: (
-		id: string,
-		patch: UpdateSessionSchedulePatch,
-	) => Effect.Effect<SessionScheduleRecord | null>
-	readonly deleteSchedule: (id: string) => Effect.Effect<boolean>
-	readonly recordScheduleTick: (
-		input: RecordScheduleTickInput,
-	) => Effect.Effect<SessionScheduleRecord | null>
-	readonly createInteraction: (
-		input: CreateSessionInteractionInput,
-	) => Effect.Effect<SessionInteractionRecord>
-	readonly getInteraction: (id: string) => Effect.Effect<SessionInteractionRecord | null>
-	readonly listInteractions: (options?: {
-		readonly status?: SessionInteractionStatus
-		readonly limit?: number
-	}) => Effect.Effect<ReadonlyArray<SessionInteractionRecord>>
-	readonly resolveInteraction: (
-		input: ResolveSessionInteractionInput,
-	) => Effect.Effect<ResolveSessionInteractionResult>
-	readonly countPendingInteractions: () => Effect.Effect<number>
-	readonly scheduleIdleDream: (idleDelayMs: number) => Effect.Effect<number | null>
-	readonly cancelIdleDream: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -316,24 +214,8 @@ export const SessionDOLive = SessionDO.make(
 						deleteAlarm: () => storage.deleteAlarm(),
 					}))
 
-				const broadcastEventToSockets = (row: SessionEventRow): void => {
-					const sockets = state.raw.getWebSockets("session")
-					if (sockets.length === 0) {
-						return
-					}
-					const frame = formatSessionWebSocketEventFrame(row)
-					for (const socket of sockets) {
-						try {
-							socket.send(frame)
-						} catch {
-							// Closed peer socket will be reclaimed by Cloudflare runtime.
-						}
-					}
-				}
-
 				const armRecoveryIfRunning = async (core: SessionCoreState, nowMs: number) => {
 					if (core.status === "running") {
-						await alarms().cancel(DREAM_JOB_ID)
 						await alarms().schedule({
 							jobId: RECOVERY_JOB_ID,
 							kind: RECOVERY_JOB_KIND,
@@ -341,20 +223,6 @@ export const SessionDOLive = SessionDO.make(
 						})
 					} else {
 						await alarms().cancel(RECOVERY_JOB_ID)
-					}
-				}
-
-				const syncScheduleAlarm = async (record: SessionScheduleRecord | null, id: string) => {
-					const jobId = `${SCHEDULE_JOB_PREFIX}${id}`
-					if (record !== null && record.status === "active" && record.next_run_at_ms !== null) {
-						await alarms().schedule({
-							jobId,
-							kind: SCHEDULE_JOB_KIND,
-							dueAt: record.next_run_at_ms,
-							payload: { scheduleId: record.id },
-						})
-					} else {
-						await alarms().cancel(jobId)
 					}
 				}
 
@@ -374,148 +242,12 @@ export const SessionDOLive = SessionDO.make(
 								[OUTBOX_JOB_KIND]: async () => {
 									await currentStore.flushTenantOutbox(async () => undefined, nowMs)
 								},
-								[DREAM_JOB_KIND]: async () => {
-									const core = currentStore.getState()
-									if (core.status !== "idle") {
-										return
-									}
-									const row = await currentStore.appendEvent({
-										eventId: `sevt_dream_${nowMs}`,
-										turn: core.turn,
-										type: "session.memory_dream_triggered",
-										payload: { triggered_at_ms: nowMs },
-									})
-									broadcastEventToSockets(row)
-								},
-								[SCHEDULE_JOB_KIND]: async (job) => {
-									const payload = Schema.decodeOption(ScheduleAlarmPayload)(job.payloadJson ?? "")
-									if (payload._tag === "None") {
-										return
-									}
-									const schedule = currentStore.getSchedule(payload.value.scheduleId)
-									if (schedule === null || schedule.status !== "active") {
-										return
-									}
-									if (schedule.end_at_ms !== null && nowMs >= schedule.end_at_ms) {
-										currentStore.recordScheduleTick({
-											id: schedule.id,
-											fired_at_ms: null,
-											next_run_at_ms: null,
-											incremented: false,
-											completed: true,
-										})
-										return
-									}
-									const nextMs = computeNextScheduleRunMs(
-										schedule.schedule_json,
-										nowMs,
-										schedule.end_at_ms,
-									)
-									const quiet =
-										schedule.quiet_hours_json === null
-											? null
-											: Schema.decodeOption(StoredQuietHours)(schedule.quiet_hours_json)
-									if (
-										quiet !== null &&
-										quiet._tag === "Some" &&
-										isInQuietHours(nowMs, quiet.value)
-									) {
-										const skipped = currentStore.recordScheduleTick({
-											id: schedule.id,
-											fired_at_ms: null,
-											next_run_at_ms: nextMs,
-											incremented: false,
-											completed: nextMs === null,
-										})
-										await syncScheduleAlarm(skipped, schedule.id)
-										return
-									}
-									const updated = currentStore.recordScheduleTick({
-										id: schedule.id,
-										fired_at_ms: nowMs,
-										next_run_at_ms: nextMs,
-										incremented: true,
-										completed: nextMs === null,
-									})
-									await syncScheduleAlarm(updated, schedule.id)
-								},
 							})
 						}),
 					)
 
-				const fetch: NonNullable<Cloudflare.DurableObjectShape["fetch"]> = Effect.gen(function* () {
-					const request = yield* HttpServerRequest.HttpServerRequest
-					const upgradeHeader = request.headers["upgrade"]
-					if (upgradeHeader === undefined || upgradeHeader.toLowerCase() !== "websocket") {
-						return HttpServerResponse.text("Expected WebSocket upgrade", { status: 426 })
-					}
-					const url = new URL(request.url, "http://session.local")
-					const afterSeqRaw = url.searchParams.get("after_seq")
-					const parsedAfter = afterSeqRaw === null ? 0 : Number.parseInt(afterSeqRaw, 10)
-					const afterSeq = Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 0
-					const [response, socket] = yield* Cloudflare.upgrade({ tags: ["session"] })
-					const replay = store().listEvents({ afterSeq, limit: 200, order: "asc" })
-					for (const row of replay.data) {
-						yield* socket.send(formatSessionWebSocketEventFrame(row))
-					}
-					return response
-				})
-
-				const webSocketMessage: NonNullable<Cloudflare.DurableObjectShape["webSocketMessage"]> = (
-					socket,
-					message,
-				) =>
-					Effect.gen(function* () {
-						const nowMs = yield* Clock.currentTimeMillis
-						const frame = parseSessionWebSocketFrame(message)
-						if (frame === null) {
-							yield* socket.send(formatSessionWebSocketErrorFrame("Invalid WebSocket frame."))
-							return
-						}
-						if (frame.type === "ping") {
-							yield* socket.send(formatSessionWebSocketPongFrame(nowMs))
-							return
-						}
-						if (frame.type === "subscribe") {
-							const replay = store().listEvents({
-								afterSeq: frame.after_seq ?? 0,
-								limit: 200,
-								order: "asc",
-							})
-							for (const row of replay.data) {
-								yield* socket.send(formatSessionWebSocketEventFrame(row))
-							}
-							return
-						}
-						const currentStore = store()
-						const core = currentStore.getState()
-						const row = yield* Effect.promise(() =>
-							frame.type === "user.message"
-								? currentStore.appendEvent({
-										eventId: frame.client_event_id ?? `sevt_ws_${nowMs}`,
-										turn: Math.max(1, core.turn),
-										type: "user.message",
-										payload: { content: [{ type: "text", text: frame.text }] },
-									})
-								: currentStore.appendEvent({
-										eventId: `sevt_ws_tool_${nowMs}`,
-										turn: Math.max(1, core.turn),
-										type: "user.custom_tool_result",
-										payload: {
-											custom_tool_use_id: frame.custom_tool_use_id,
-											content: frame.content,
-											is_error: frame.is_error === true,
-										},
-									}),
-						)
-						broadcastEventToSockets(row)
-					})
-
 				return {
-					fetch,
 					alarm,
-					webSocketMessage,
-					webSocketClose: handleSessionWebSocketClose,
 					init: (input) => Effect.sync(() => store().initSession(input)),
 					getMeta: () => Effect.sync(() => store().getMeta()),
 					getState: () => Effect.sync(() => store().getState()),
@@ -527,12 +259,7 @@ export const SessionDOLive = SessionDO.make(
 								return transition
 							}),
 						),
-					appendEvent: (input) =>
-						Effect.promise(async () => {
-							const row = await store().appendEvent(input)
-							broadcastEventToSockets(row)
-							return row
-						}),
+					appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
 					listEvents: (options) => Effect.sync(() => store().listEvents(options)),
 					getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
 					recordStep: (input) => Effect.promise(() => store().recordStep(input)),
@@ -570,50 +297,6 @@ export const SessionDOLive = SessionDO.make(
 					listModelRequests: (options) => Effect.sync(() => store().listModelRequests(options)),
 					getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
 					claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
-					createSchedule: (input) =>
-						Effect.promise(async () => {
-							const created = store().createSchedule(input)
-							await syncScheduleAlarm(created, created.id)
-							return created
-						}),
-					getSchedule: (id) => Effect.sync(() => store().getSchedule(id)),
-					listSchedules: () => Effect.sync(() => store().listSchedules()),
-					updateSchedule: (id, patch) =>
-						Effect.promise(async () => {
-							const updated = store().updateSchedule(id, patch)
-							await syncScheduleAlarm(updated, id)
-							return updated
-						}),
-					deleteSchedule: (id) =>
-						Effect.promise(async () => {
-							const deleted = store().deleteSchedule(id)
-							if (deleted) {
-								await alarms().cancel(`${SCHEDULE_JOB_PREFIX}${id}`)
-							}
-							return deleted
-						}),
-					recordScheduleTick: (input) =>
-						Effect.promise(async () => {
-							const updated = store().recordScheduleTick(input)
-							await syncScheduleAlarm(updated, input.id)
-							return updated
-						}),
-					createInteraction: (input) => Effect.sync(() => store().createInteraction(input)),
-					getInteraction: (id) => Effect.sync(() => store().getInteraction(id)),
-					listInteractions: (options) => Effect.sync(() => store().listInteractions(options)),
-					resolveInteraction: (input) => Effect.sync(() => store().resolveInteraction(input)),
-					countPendingInteractions: () => Effect.sync(() => store().countPendingInteractions()),
-					scheduleIdleDream: (idleDelayMs) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(() =>
-								alarms().schedule({
-									jobId: DREAM_JOB_ID,
-									kind: DREAM_JOB_KIND,
-									dueAt: nowMs + Math.max(1000, idleDelayMs),
-								}),
-							),
-						),
-					cancelIdleDream: () => Effect.promise(() => alarms().cancel(DREAM_JOB_ID)),
 					erase: () =>
 						Effect.promise(async () => {
 							store().eraseAll()

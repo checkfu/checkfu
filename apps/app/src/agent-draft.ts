@@ -15,13 +15,10 @@ import type { JsonAgent } from "@checkfu/sdk/client"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { is, JsonObject } from "effect/Schema"
 
-export type Policy = "always_allow" | "always_ask" | "allow_read_only" | "review"
+export type Policy = "always_allow" | "always_ask" | "allow_read_only"
 
 export const isPolicy = (value: string): value is Policy =>
-	value === "always_allow" ||
-	value === "always_ask" ||
-	value === "allow_read_only" ||
-	value === "review"
+	value === "always_allow" || value === "always_ask" || value === "allow_read_only"
 
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>

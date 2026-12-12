@@ -21,7 +21,7 @@ import type {
 	TenantUsageLedgerRow,
 } from "./TenantStore.ts"
 
-const GLOBAL_DIRECTORY_KINDS = new Set(["workspace", "api_key"])
+const GLOBAL_DIRECTORY_KINDS = new Set(["workspace", "api_key", "mcp_event_subscription"])
 
 const toStoredAuditRow = (row: TenantAuditChainRow): StoredAuditRow => ({
 	id: AuditRecordId.make(row.id),
@@ -153,10 +153,10 @@ export const TenantListingStore = Layer.effect(
 							session_title_search: row.session_title_search ?? null,
 							file_name_search: row.file_name_search ?? null,
 							file_session_id: row.file_session_id ?? null,
-							deployment_id: null,
-							run_trigger: null,
-							run_has_error: null,
-							run_status: null,
+							deployment_id: row.deployment_id ?? null,
+							run_trigger: row.run_trigger ?? null,
+							run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
+							run_status: row.run_status ?? null,
 							session_status: row.session_status?.value ?? null,
 							session_status_seq: row.session_status?.seq ?? null,
 							session_requires_action:

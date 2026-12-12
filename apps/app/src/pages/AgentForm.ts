@@ -1,7 +1,6 @@
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -742,9 +741,7 @@ export const AgentForm = Html.component({
 				!h.queries.models.waiting &&
 				suggestions?.items.length === 0 &&
 				suggestions.more._tag === "End"
-			const keys = (valueOf(h.queries.keys) ?? []).filter(
-				({ provider }) => provider !== HOST_CREDENTIAL_PROVIDER,
-			)
+			const keys = (valueOf(h.queries.keys) ?? []).filter(({ provider }) => provider !== "typesafe")
 			const keysError = errorOf(h.queries.keys)
 			const section = (title: string, ...fields: ReadonlyArray<View.Input<Message>>) =>
 				h.section

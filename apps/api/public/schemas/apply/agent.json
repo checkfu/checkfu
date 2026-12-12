@@ -153,8 +153,8 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+												"enum": ["always_allow", "always_ask", "allow_read_only"],
+												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 											}
 										},
 										"required": ["type"],
@@ -183,8 +183,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+													"enum": ["always_allow", "always_ask", "allow_read_only"],
+													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 												}
 											},
 											"required": ["type"],
@@ -488,8 +488,8 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+												"enum": ["always_allow", "always_ask", "allow_read_only"],
+												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 											}
 										},
 										"required": ["type"],
@@ -518,8 +518,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+													"enum": ["always_allow", "always_ask", "allow_read_only"],
+													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 												}
 											},
 											"required": ["type"],
@@ -624,8 +624,8 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+												"enum": ["always_allow", "always_ask", "allow_read_only"],
+												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 											}
 										},
 										"required": ["type"],
@@ -654,8 +654,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+													"enum": ["always_allow", "always_ask", "allow_read_only"],
+													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 												}
 											},
 											"required": ["type"],
@@ -760,8 +760,8 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+												"enum": ["always_allow", "always_ask", "allow_read_only"],
+												"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 											}
 										},
 										"required": ["type"],
@@ -790,8 +790,8 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["always_allow", "always_ask", "allow_read_only", "review"],
-													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves."
+													"enum": ["always_allow", "always_ask", "allow_read_only"],
+													"description": "always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest."
 												}
 											},
 											"required": ["type"],
@@ -826,7 +826,7 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["always_allow", "always_ask", "review"]
+												"enum": ["always_allow", "always_ask"]
 											}
 										},
 										"required": ["type"],
@@ -854,10 +854,7 @@
 												"bash",
 												"copy_file",
 												"save_artifact",
-												"codemode",
-												"web_search",
-												"web_fetch",
-												"remember"
+												"codemode"
 											]
 										},
 										"enabled": {
@@ -869,7 +866,7 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["always_allow", "always_ask", "review"]
+													"enum": ["always_allow", "always_ask"]
 												}
 											},
 											"required": ["type"],
@@ -879,7 +876,7 @@
 									"required": ["name"],
 									"additionalProperties": false
 								},
-								"maxItems": 14
+								"maxItems": 11
 							}
 						},
 						"required": ["type"],

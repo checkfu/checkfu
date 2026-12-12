@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import * as codec from "@checkfu/authoring/document"
 import { connectors } from "@checkfu/integrations/connectors"
-import type { JsonAgent, JsonSession } from "@checkfu/sdk/client"
+import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
+import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { waitFor, within } from "@testing-library/dom"
@@ -60,8 +61,8 @@ const agent: JsonAgent = {
 
 const Changed = UiSchema.TaggedEnum({ Draft: { draft: Draft } })
 
-const open = async (initial = agent, openApiVisible = false) => {
-	const held = { draft: draftOf(initial) }
+const open = async () => {
+	const held = { draft: draftOf(agent) }
 	const Form = Html.component({ name: "AgentToolFixture", model: Draft, message: Changed }).make({
 		init: () => held.draft,
 		update: {
@@ -78,16 +79,14 @@ const open = async (initial = agent, openApiVisible = false) => {
 					problemsOf(draft),
 					(next) => Changed.Draft({ draft: next }),
 					{ accounts: {}, choose: () => Changed.Draft({ draft }) },
-					{ visible: openApiVisible, toggle: Changed.Draft({ draft }), service: undefined },
+					{ visible: false, toggle: Changed.Draft({ draft }), service: undefined },
 				),
 			),
 	})
 	const mounted = await mountView("/", (container) =>
 		BrowserHost.mountEffect(Form, Effect.succeed({}), container),
 	)
-	await waitFor(() => expect(names(mounted.container)).toHaveLength(initial.mcp_servers.length), {
-		timeout: 5000,
-	})
+	await waitFor(() => expect(names(mounted.container)).toHaveLength(1), { timeout: 5000 })
 	return { ...mounted, held }
 }
 
@@ -102,6 +101,29 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
 
 afterEach(() => vi.unstubAllGlobals())
+
+it("enables Session follow-ups with the reserved MCP connector and default approval", async () => {
+	const form = await open()
+	try {
+		expect(bodyOf(form.held.draft).mcp_servers).toEqual(agent.mcp_servers)
+		await click(button(form.container, "Add server"))
+		await waitFor(() => expect(names(form.container)).toHaveLength(2))
+		const field = within(form.container).getByRole<HTMLSelectElement>("combobox", {
+			name: "Connector",
+		})
+		await choose(field, SESSION_AUTOMATION_MCP_SERVER.name)
+		expect(bodyOf(form.held.draft).mcp_servers).toEqual([
+			...agent.mcp_servers,
+			{ type: "url", ...SESSION_AUTOMATION_MCP_SERVER },
+		])
+		expect(permissions(form.container)).toEqual(["always_allow", ""])
+		await waitFor(() =>
+			expect(within(form.container).getByText(/needs no Vault credential/u)).toBeDefined(),
+		)
+	} finally {
+		await form.unmount()
+	}
+})
 
 const validInputSchemaText = `{
   "type": "object",
@@ -300,132 +322,6 @@ describe("the agent form's MCP servers", () => {
 		expect(bodyOf(form.held.draft).tools).toEqual([])
 		await form.unmount()
 	})
-	it("supports review policy for MCP servers and built-in bot tools in the form", async () => {
-		const form = await open()
-		try {
-			await choose(permissionFields(form.container)[0] ?? null, "review")
-			const summary = await waitFor(() => {
-				const element = [...form.container.querySelectorAll("summary")].find(
-					(node) => node.textContent === "Workspace tools",
-				)
-				if (element === undefined) {
-					throw new Error("Missing Workspace tools summary")
-				}
-				return element
-			})
-			await click(summary)
-			const defaultApproval = await waitFor(() => {
-				const element = form.container.querySelector<HTMLSelectElement>(
-					"#workspace-default-approval",
-				)
-				expect(element).not.toBeNull()
-				return element
-			})
-			await choose(defaultApproval, "review")
-			const choice = form.container.querySelector<HTMLSelectElement>("#workspace-tool-choice")
-			expect([...(choice?.options ?? [])].map((option) => option.value)).toEqual(
-				expect.arrayContaining(["web_search", "web_fetch", "remember"]),
-			)
-			await choose(choice, "web_search")
-			await choose(
-				form.container.querySelector<HTMLSelectElement>("#workspace-tool-web_search-approval"),
-				"review",
-			)
-			await choose(choice, "web_fetch")
-			await choose(
-				form.container.querySelector<HTMLSelectElement>("#workspace-tool-web_fetch-approval"),
-				"always_ask",
-			)
-			await choose(choice, "remember")
-			await choose(
-				form.container.querySelector<HTMLSelectElement>("#workspace-tool-remember-availability"),
-				"disabled",
-			)
-			expect(bodyOf(form.held.draft).tools).toEqual([
-				{
-					type: "mcp_toolset",
-					mcp_server_name: "git",
-					default_config: { permission_policy: { type: "review" } },
-				},
-				{
-					type: "agent_toolset",
-					default_config: { permission_policy: { type: "review" } },
-					configs: [
-						{ name: "web_search", permission_policy: { type: "review" } },
-						{ name: "web_fetch", permission_policy: { type: "always_ask" } },
-						{ name: "remember", enabled: false },
-					],
-				},
-			])
-		} finally {
-			await form.unmount()
-		}
-	})
-
-	it("preserves and edits review policies on OpenAPI operations", async () => {
-		const withOpenApi: JsonAgent = {
-			...agent,
-			tools: [
-				...agent.tools,
-				{
-					type: "openapi_toolset",
-					name: "billing",
-					base_url: "https://billing.example.com",
-					default_config: { permission_policy: { type: "always_ask" } },
-					configs: [{ name: "refund", permission_policy: { type: "review" } }],
-					operations: [
-						{
-							name: "refund",
-							description: "Issue a refund.",
-							method: "post",
-							path: "/refunds",
-							parameters: [],
-							input_schema: { type: "object" },
-						},
-						{
-							name: "listRefunds",
-							description: "List refunds.",
-							method: "get",
-							path: "/refunds",
-							parameters: [],
-							input_schema: { type: "object" },
-						},
-					],
-				},
-			],
-		}
-		const form = await open(withOpenApi, true)
-		try {
-			const reviewButton = await waitFor(() => button(form.container, "Review billing"), {
-				timeout: 5000,
-			})
-			await click(reviewButton)
-			const refundSelect = await waitFor(() => {
-				const element = form.container.querySelector<HTMLSelectElement>("#openapi-policy-refund")
-				expect(element).not.toBeNull()
-				return element
-			})
-			expect(refundSelect?.value).toBe("review")
-			const listSelect = form.container.querySelector<HTMLSelectElement>(
-				"#openapi-policy-listRefunds",
-			)
-			expect(listSelect?.value).toBe("always_ask")
-			await choose(listSelect, "review")
-			await click(button(form.container, "Use selected operations"))
-			const saved = bodyOf(form.held.draft).tools.find((tool) => tool.type === "openapi_toolset")
-			expect(saved).toMatchObject({
-				type: "openapi_toolset",
-				name: "billing",
-				default_config: { permission_policy: { type: "always_ask" } },
-				configs: [
-					{ name: "refund", permission_policy: { type: "review" } },
-					{ name: "listRefunds", permission_policy: { type: "review" } },
-				],
-			})
-		} finally {
-			await form.unmount()
-		}
-	})
 })
 
 describe("the default MCP permission", () => {
@@ -476,6 +372,36 @@ describe("agent revision navigation", () => {
 		updated_at: AT,
 		archived_at: null,
 	}
+	const automation: JsonAutomation = {
+		id: "auto_1",
+		type: "automation",
+		metadata: {},
+		start: "agent",
+		nodes: { agent: { type: "agent" } },
+		name: "Morning report",
+		description: null,
+		agent: { id: revision.id, version: revision.version },
+		environment_id: "env_1",
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+		],
+		schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+		status: "active",
+		pause_reason: null,
+		resources: [],
+		vault_ids: [],
+		mcp_server_credentials: [],
+		machine_credentials: [],
+		custom_tools: "refuse" as const,
+		approvals: "refuse" as const,
+		run_count: 0,
+		revision: 1,
+		upcoming_runs_at: [],
+		last_run_at: null,
+		created_at: AT,
+		updated_at: AT,
+		archived_at: null,
+	}
 
 	const openRoute = async (
 		initialPath: string,
@@ -501,7 +427,10 @@ describe("agent revision navigation", () => {
 				case `/v1/sessions/${session.id}`:
 					return { body: session }
 				case `/v1/sessions/${session.id}/events`:
+				case `/v1/automations/${automation.id}/runs`:
 					return { body: { data: [], next_page: null } }
+				case `/v1/automations/${automation.id}`:
+					return { body: automation }
 				case `${agentApiPath}/versions`:
 					return { body: { data: [current, ...history], next_page: null } }
 				case `${agentApiPath}/archive`:
@@ -512,7 +441,7 @@ describe("agent revision navigation", () => {
 								type: "conflict_error",
 								message:
 									url.searchParams.get("version") === String(current.version)
-										? "This agent is still in use."
+										? "An active automation uses this agent."
 										: "Agent changed.",
 							},
 						},
@@ -634,38 +563,6 @@ describe("agent revision navigation", () => {
 		expect(view.container.textContent).not.toMatch(/read-only/iu)
 	})
 
-	it("shows review policies on saved MCP servers and OpenAPI operations", async () => {
-		const view = await openRoute(agentPath, {
-			...agent,
-			tools: [
-				{
-					type: "mcp_toolset",
-					mcp_server_name: "git",
-					default_config: { permission_policy: { type: "review" } },
-				},
-				{
-					type: "openapi_toolset",
-					name: "billing",
-					base_url: "https://billing.example.com",
-					default_config: { permission_policy: { type: "always_ask" } },
-					configs: [{ name: "refund", permission_policy: { type: "review" } }],
-					operations: [
-						{
-							name: "refund",
-							description: "Issue a refund.",
-							method: "post",
-							path: "/refunds",
-							parameters: [],
-							input_schema: { type: "object" },
-						},
-					],
-				},
-			],
-		})
-		await view.findByText("All tools · Review first (fail closed)", undefined, routeRenderWait)
-		await view.findByText("Review first", undefined, routeRenderWait)
-	})
-
 	it("refreshes the shown version after archive refusal and preserves dependency errors", async () => {
 		const view = await openRoute(agentPath)
 		await click(await view.findByRole("button", { name: "Archive" }, routeRenderWait))
@@ -678,7 +575,7 @@ describe("agent revision navigation", () => {
 		expect(view.archives()).toEqual([`${agentApiPath}/archive?version=2`])
 		await click(button(view.container, "Archive"))
 		await click(await view.findByRole("button", { name: "Archive agent" }, routeRenderWait))
-		await view.findByText("This agent is still in use.", undefined, routeRenderWait)
+		await view.findByText("An active automation uses this agent.", undefined, routeRenderWait)
 		expect(view.archives()).toEqual([
 			`${agentApiPath}/archive?version=2`,
 			`${agentApiPath}/archive?version=3`,
@@ -689,11 +586,18 @@ describe("agent revision navigation", () => {
 	it.each([
 		{ path: "/sessions", name: `${revision.name} v${revision.version}` },
 		{ path: `/sessions/${session.id}`, name: `${revision.name} v${revision.version}` },
+		{ path: `/automations/${automation.id}`, name: revision.name },
 	])("opens the pinned revision from $path", async ({ path, name }) => {
-		const view = await openRoute(path, head)
+		const fromAutomation = path.startsWith("/automations/")
+		const view = await openRoute(path, fromAutomation ? { ...head, name: "Current triage" } : head)
 		const link = await view.findByRole("link", { name }, routeRenderWait)
 		const pinnedRead = `${agentApiPath}?version=1`
 		expect(link.getAttribute("href")).toBe(`${agentPath}?version=1`)
+		if (fromAutomation) {
+			await waitFor(() =>
+				expect(view.agentRequests()).toEqual(expect.arrayContaining([agentApiPath, pinnedRead])),
+			)
+		}
 		const initialReads = view.agentRequests().length
 		await view.followLink(link)
 		await view.findByText("historical-model", undefined, routeRenderWait)

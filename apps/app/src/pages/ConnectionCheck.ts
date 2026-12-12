@@ -200,7 +200,7 @@ function SignInToRetry(h: Html.H<typeof Message.Type>) {
 	return h.span.children("Sign in to Checkfu, then retry here. ", SignInNewTab(h))
 }
 
-function mcpArgumentProperties(inputSchema: Schema.JsonObject | undefined) {
+export function mcpArgumentProperties(inputSchema: Schema.JsonObject | undefined) {
 	const properties = inputSchema?.["properties"]
 	return properties !== undefined &&
 		properties !== null &&
@@ -299,15 +299,8 @@ function ListedTools(
 			page.items.map(({ name, description }, index) => {
 				const rule = server?.overrides.find((item) => item.name === name)
 				const enabled = (rule?.enabled ?? server?.defaultEnabled) !== false
-				const policy = rule?.policy || server?.fallback
 				const permission =
-					policy === "always_allow"
-						? "Always run"
-						: policy === "review"
-							? "Review first (fail closed)"
-							: policy === "allow_read_only"
-								? "Run reads, ask before changes"
-								: "Ask first"
+					(rule?.policy || server?.fallback) === "always_allow" ? "Always run" : "Ask first"
 				const usableName = name.length > 0 && name.length <= MAX_MCP_TOOL_NAME_LENGTH
 				const canAdd =
 					server !== undefined &&

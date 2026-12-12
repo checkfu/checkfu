@@ -1,9 +1,9 @@
 ---
 title: "Webhooks"
-description: "Get a signed HTTPS request when a Session, Channel, Artifact, or other resource changes."
+description: "Get a signed HTTPS request when a Session, Automation, Artifact, or other resource changes."
 ---
 
-A Webhook is an HTTPS endpoint of yours that Checkfu calls when something happens, such as a Session going idle, a Session schedule firing, or a Channel receiving a message. Requests are signed with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme and retried on failure. For a complete Node.js receiver, see [Receive webhooks](/guides/receive-webhooks).
+A Webhook is an HTTPS endpoint of yours that Checkfu calls when something happens, such as a Session going idle or a scheduled run failing. Requests are signed with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme and retried on failure. For a complete Node.js receiver, see [Receive webhooks](/guides/receive-webhooks).
 
 ## Register in the Dashboard
 
@@ -29,7 +29,7 @@ import { dirname, join } from "node:path"
 import { WebhookId } from "@checkfu/sdk"
 import type Checkfu from "@checkfu/sdk"
 
-const eventTypes = ["session.status_idled", "session.schedule_fired"] as const
+const eventTypes = ["session.status_idled", "automation_run.failed"] as const
 
 export class RegistrationError extends Error {}
 
@@ -171,19 +171,19 @@ Subscribe to specific event types, or `["*"]` to receive every event.
 
 A wildcard subscription also receives new event types as they are added. Use the [receiver example](/guides/receive-webhooks) to verify every delivery and dispatch the types you handle. If your code uses the SDK's typed decoder, list the event types it handles in `event_types`. You can update the event types of an existing Webhook in place.
 
-- **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`, `session.schedule_fired`, `session.interaction_requested`, `session.interaction_resolved`
-- **Channel:** `channel.message_received`
-- **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.deleted`
+- **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`
+- **Automation:** `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`
+- **Automation run:** `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`
+- **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.published`, `artifact.unpublished`, `artifact.deleted`
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`
 - **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
 - **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
 - **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended and someone must reconnect it from the dashboard)
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
 - **File:** `file.created`, `file.deleted`
-- **Workspace & governance:** `workspace.created`, `workspace.archived`, `workspace.erased`, `api_key.created`, `api_key.archived`, `budget.threshold_reached`, `budget.exceeded`
 - **Webhook:** `webhook.test` (sent only by the test endpoint)
 
-A `session.status_idled` notification signals either a pause for input or the end of a turn. Read the Session's `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
+`automation_run.succeeded` is sent when a graph finishes or when an automation opens a terminal agent session. Read the run to see its status and path. On a terminal agent session, a `session.status_idled` notification signals either a pause for input or the end of a turn. Read its `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
 
 Webhooks can arrive out of order. Read the turn number from the Session history. For work that depends on a particular turn completing, find its `end_turn` event and record the Session ID and turn so you can process it once.
 
@@ -191,7 +191,7 @@ An endpoint must be active and subscribed at the event's recorded timestamp. If 
 
 A `session.outputs_recorded` notification means an [output capture](/concepts/files#files-from-session-outputs) was saved or skipped. Use the event ID for deduplication and the Session ID in `data.id` to refresh the latest record. A delayed delivery can arrive after a newer capture. Check `turn` and `status`, and use output history to find an earlier capture.
 
-Each payload identifies what happened and which resource changed. Nested resources also carry their parent ID, such as `vault_id` on `vault_credential.*`. Fetch the resource from the API for full details.
+Each payload identifies what happened and which resource changed. Nested resources also carry their parent ID, including `automation_id` on `automation_run.*` and `vault_id` on `vault_credential.*`. Fetch the resource from the API for full details.
 
 ```json
 {

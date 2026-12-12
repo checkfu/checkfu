@@ -6,17 +6,17 @@ import type {
 import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
 
-import { isProvider, providerName, providerNames } from "./model-provider-names.ts"
+import { isProvider, providerNames } from "./model-provider-names.ts"
 
-export { isProvider, providerName } from "./model-provider-names.ts"
+export { isProvider, providerNames } from "./model-provider-names.ts"
 
 export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
 	/^pcrd_[0-9a-f]{32}$/u.test(value)
-export const Provider = Schema.Literals([...providerNames.keys()])
+export const Provider = Schema.Literals(Object.keys(providerNames).filter(isProvider))
 export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
 type CredentialLabel = Omit<CredentialChoice, "id"> & { readonly id: string }
 const credentialLabel = ({ display_name, provider }: CredentialLabel) =>
-	`${display_name} · ${providerName(provider)}`
+	`${display_name} · ${providerNames[provider]}`
 export const credentialLabels = (credentials: ReadonlyArray<CredentialLabel>) => {
 	const labelFor = distinctOptionLabels(
 		credentials.map((credential) => ({ id: credential.id, text: credentialLabel(credential) })),

@@ -42,7 +42,7 @@
 			"Checkfu is open source (https://github.com/checkfu/checkfu) and runs in the reader's own Cloudflare account. There is no shared hosted base URL: `checkfu deploy` prints the deployment's API URL (`https://<api-worker>.workers.dev` or the CHECKFU_API_DOMAIN hostname, exported as `CHECKFU_BASE_URL` for the CLI, SDK, and curl) and MCP URL (`.../mcp`). Local development serves the API on http://localhost:1337 and MCP on http://localhost:1338/mcp.",
 			"Authenticated HTTP requests send the deployment's CHECKFU_API_KEY as `Authorization: Bearer $CHECKFU_API_KEY` (or `x-api-key`) and `Content-Type: application/json` for JSON bodies. Pass `Idempotency-Key` on retriable writes.",
 			"Core workflow: create an Agent (`POST /v1/agents`) and an Environment (`POST /v1/environments`), create a Session that references both (`POST /v1/sessions`), send a `user.message` event (`POST /v1/sessions/{session_id}/events`), and follow `GET /v1/sessions/{session_id}/events/stream` until `session.status_idle`.",
-			"Other resources: Session schedules (`/v1/sessions/{session_id}/schedules`), Channels (`/v1/channels` and `/v1/channels/{channel_id}/ingress`), Memory stores (`/v1/memory_stores`), Files (`/v1/files`), Artifacts (`/v1/artifacts`), Vaults and credentials (`/v1/vaults`), Provider credentials (`/v1/provider_credentials`), Webhooks (`/v1/webhooks`), and named API keys (`/v1/api_keys`, root key only). The deployment serves its OpenAPI 3.1 specification at `GET /openapi.json`."
+			"Other resources: Memory stores (`/v1/memory_stores`), Files (`/v1/files`), Artifacts (`/v1/artifacts`), Vaults and credentials (`/v1/vaults`), Provider credentials (`/v1/provider_credentials`), Automations (`/v1/automations`), Inbound bindings (`/v1/inbound_bindings`), Webhooks (`/v1/webhooks`), and named API keys (`/v1/api_keys`, root key only). The deployment serves its OpenAPI 3.1 specification at `GET /openapi.json`."
 		]
 	},
 	"navigation": {
@@ -81,7 +81,15 @@
 							"guides/work-on-a-github-repo",
 							"guides/publish-an-artifact",
 							"guides/receive-webhooks",
-							"guides/incoming-integrations"
+							"guides/incoming-integrations",
+							"guides/gate-incoming-automation",
+							"guides/wake-agent-on-ci-change",
+							"guides/automation-workflow-recipes",
+							"guides/sync-changelog-without-ai",
+							"guides/screen-incoming-issues",
+							"guides/draft-against-a-rubric",
+							"guides/write-nightly-lessons",
+							"guides/follow-up-on-an-idle-session"
 						]
 					},
 					{
@@ -366,34 +374,6 @@
 		},
 		{
 			"source": "/guides/write-nightly-lessons",
-			"destination": "/concepts/automations"
-		},
-		{
-			"source": "/guides/automation-workflow-recipes",
-			"destination": "/concepts/automations"
-		},
-		{
-			"source": "/guides/draft-against-a-rubric",
-			"destination": "/concepts/automations"
-		},
-		{
-			"source": "/guides/follow-up-on-an-idle-session",
-			"destination": "/concepts/automations"
-		},
-		{
-			"source": "/guides/gate-incoming-automation",
-			"destination": "/guides/incoming-integrations"
-		},
-		{
-			"source": "/guides/screen-incoming-issues",
-			"destination": "/guides/incoming-integrations"
-		},
-		{
-			"source": "/guides/sync-changelog-without-ai",
-			"destination": "/concepts/automations"
-		},
-		{
-			"source": "/guides/wake-agent-on-ci-change",
 			"destination": "/concepts/automations"
 		},
 		{

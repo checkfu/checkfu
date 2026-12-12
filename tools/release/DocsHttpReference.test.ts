@@ -51,7 +51,7 @@ it("documents every method accepting an idempotency key with its requiredness", 
 		)
 		.sort(alphabetical)
 	expect(keysIn(http)).toEqual(expected)
-	expect(keysIn(http.replace("`/v1/channels`", "`/v1/oops`"))).not.toEqual(expected)
+	expect(keysIn(http.replace("`/v1/automations`", "`/v1/oops`"))).not.toEqual(expected)
 	expect(keysIn(http.replace("| Optional |", "| Required |"))).not.toEqual(expected)
 	expect(keysIn(http + "\n| `PUT` | `/v1/extra` | Optional |\n")).not.toEqual(expected)
 })
@@ -79,8 +79,8 @@ it("documents every idle stop reason once in the Stop reasons table", () => {
 	)
 })
 
-it("describes the raw channel ingress route separately from channel management", () => {
-	const path = "/v1/channels/{channel_id}/ingress"
+it("describes the raw provider route separately from endpoint management", () => {
+	const path = "/v1/incoming/{binding_id}"
 	const document = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(read("openapi.json"))
 	const paths = Schema.decodeUnknownSync(Schema.JsonObject)(document["paths"])
 	const post = (name: string) => {
@@ -91,32 +91,80 @@ it("describes the raw channel ingress route separately from channel management",
 	expect(delivery).toMatchObject({
 		security: [],
 		"x-forge-skip": true,
+		requestBody: {
+			required: false,
+			content: {
+				"application/json": { schema: {} },
+				"application/octet-stream": { schema: { format: "binary" } },
+			},
+		},
 	})
 	const schemaAt = (operation: Schema.JsonObject, status: number) => {
 		const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 		const response = jsonObject(jsonObject(operation["responses"])[String(status)])
 		return jsonObject(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
 	}
-	expect(schemaAt(delivery, 200)).toMatchObject({
-		required: ["status", "channel_id", "session_id", "session_key", "message_event_id"],
-		properties: {
-			status: { enum: ["accepted", "duplicate", "ignored"] },
+	const responseVariants = schemaAt(delivery, 200)["anyOf"]
+	expect(responseVariants).toHaveLength(7)
+	expect(responseVariants).toMatchObject([
+		{ required: ["run_id", "session_id"] },
+		{ required: ["run_id"] },
+		{ required: ["challenge"] },
+		{ properties: { status: { enum: ["ignored", "awaiting_confirmation", "accepted"] } } },
+		{ required: ["type"], properties: { type: { const: 1 } } },
+		{
+			required: ["type", "data"],
+			properties: {
+				type: { const: 4 },
+				data: {
+					required: ["content", "flags", "allowed_mentions"],
+					properties: {
+						flags: { const: 64 },
+						allowed_mentions: { properties: { parse: { maxItems: 0 } } },
+					},
+				},
+			},
 		},
-	})
-	for (const status of [400, 404]) {
+		{
+			required: ["type", "data"],
+			properties: {
+				type: { const: 5 },
+				data: {
+					required: ["flags"],
+					properties: { flags: { const: 64 } },
+				},
+			},
+		},
+	])
+	const description = Schema.decodeUnknownSync(Schema.String)(delivery["description"])
+	for (const header of [
+		"webhook-id",
+		"webhook-timestamp",
+		"webhook-signature",
+		"x-hub-signature-256",
+		"linear-signature",
+		"x-notion-signature",
+		"x-signature-ed25519",
+		"x-signature-timestamp",
+	]) {
+		expect(description).toContain(`\`${header}\``)
+	}
+	for (const status of [401, 404]) {
 		expect(schemaAt(delivery, status)).toMatchObject({
-			required: ["type", "error", "request_id"],
-			properties: { error: { type: "object" } },
+			required: ["error"],
+			properties: { error: { type: "string" } },
 		})
 	}
-	const management = post("/v1/channels")
+	const management = post("/v1/inbound_bindings")
 	expect(management["security"]).not.toEqual([])
-	expect(schemaAt(management, 201)).toEqual({ $ref: "#/components/schemas/Channel" })
 	expect(schemaAt(management, 400)).toMatchObject({ properties: { error: { type: "object" } } })
+	const channel = post("/v1/inbound_channels")
+	expect(channel["security"]).not.toEqual([])
+	expect(schemaAt(channel, 201)).toMatchObject({ required: expect.arrayContaining(["id", "path"]) })
 	expect(http).toContain(path)
-	expect(error).toContain("Invalid channel signature.")
+	expect(error).toContain('{ "error": "Invalid or expired signature." }')
 	expect(read("apps/docs/reference/limits.mdx")).toMatch(
-		/channels\/\{channel_id\}\/ingress.*163,840 \(160 KiB\)/u,
+		/incoming\/\{binding_id\}.*65,536 \(64 KiB\)/u,
 	)
 })
 

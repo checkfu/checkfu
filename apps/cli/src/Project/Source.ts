@@ -1,5 +1,6 @@
 import {
 	CreateAgentBody,
+	CreateAutomationBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
@@ -8,7 +9,13 @@ import { fillProjectProse, parseProjectDocument } from "@checkfu/authoring/docum
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { maxProjectSourceBytes, resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
-import { projectSourceExtension as sourceExtension } from "@checkfu/authoring/schemas"
+import { VaultId } from "@checkfu/sdk/Schemas"
+import {
+	looksLikeProjectPath as looksLikePath,
+	projectNodeAgentReference,
+	projectSchemas,
+	projectSourceExtension as sourceExtension,
+} from "@checkfu/authoring/schemas"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
@@ -21,6 +28,7 @@ const directories: Readonly<Record<ResourceKind, string>> = {
 	environment: "environments",
 	memory_store: "memory_stores",
 	vault: "vaults",
+	automation: "automations",
 }
 const markdownExtension = /\.(?:md|markdown)$/iu
 
@@ -35,6 +43,7 @@ export type Definition =
 	| { readonly kind: "vault"; readonly body: CreateVaultBody }
 	| { readonly kind: "agent"; readonly body: CreateAgentBody }
 	| { readonly kind: "environment"; readonly body: CreateEnvironmentBody }
+	| { readonly kind: "automation"; readonly body: CreateAutomationBody }
 
 export const decodeDefinition = (kind: ResourceKind, body: unknown, label: string) => {
 	switch (kind) {
@@ -52,6 +61,10 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 			)
 		case "vault":
 			return decode(CreateVaultBody, body, label).pipe(
+				Effect.map((body): Definition => ({ kind, body })),
+			)
+		case "automation":
+			return decode(CreateAutomationBody, body, label).pipe(
 				Effect.map((body): Definition => ({ kind, body })),
 			)
 	}
@@ -148,7 +161,8 @@ export const readSource = (
 		if (expected !== undefined && kind !== expected) {
 			return yield* usageError(`${key}: expected a ${expected} file, found ${kind}.`)
 		}
-		const field = kind === "agent" ? "system" : "description"
+		const field =
+			kind === "agent" ? "system" : kind === "automation" ? "initial_events" : "description"
 		if (kind === "vault" && prose.trim().length > 0) {
 			return yield* usageError(`${key}: put the vault configuration in its frontmatter.`)
 		}
@@ -204,10 +218,229 @@ function* discover(
 	return files
 }
 
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+type ReferenceField = "agent" | "environment_id" | "vault_ids" | "resources"
+
+interface RootReference {
+	readonly field: ReferenceField
+	readonly kind: "agent" | "environment" | "vault" | "memory_store"
+	readonly target: string
+	readonly object: Schema.JsonObject | undefined
+	readonly index?: number
+}
+
+interface NodeAgentReference {
+	readonly field: "node_agent"
+	readonly kind: "agent"
+	readonly target: string
+	readonly node: string
+	readonly version?: number
+}
+
+type NodeResourceReference = {
+	readonly field: "node_resource"
+	readonly target: string
+	readonly node: string
+	readonly in_each: boolean
+} & (
+	| { readonly kind: "agent"; readonly key: "agent_id" }
+	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
+)
+
+type Reference = RootReference | NodeAgentReference | NodeResourceReference
+
+const resourceFile = (value: Schema.Json | undefined): value is string =>
+	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
+
+const referencesFor = (source: Source) =>
+	Effect.gen(function* () {
+		const references: Array<Reference> = []
+		if (source.kind !== "automation") {
+			return references
+		}
+		const { environment_id } = source.body
+		if (source.body.agent !== undefined) {
+			const agent = yield* decode(
+				projectSchemas.automation.fields.agent.schema,
+				source.body.agent,
+				`${source.key} agent`,
+			)
+			const agentPath = typeof agent === "string" ? agent : "path" in agent ? agent.path : agent.id
+			if ((typeof agent !== "string" && "path" in agent) || looksLikePath(agentPath)) {
+				references.push({
+					field: "agent",
+					kind: "agent",
+					target: agentPath,
+					object: typeof agent === "string" ? undefined : agent,
+				})
+			}
+		}
+		if (typeof environment_id === "string" && looksLikePath(environment_id)) {
+			references.push({
+				field: "environment_id",
+				kind: "environment",
+				target: environment_id,
+				object: undefined,
+			})
+		}
+		if (isJsonArray(source.body.vault_ids)) {
+			for (const [index, id] of source.body.vault_ids.entries()) {
+				if (typeof id === "string" && looksLikePath(id)) {
+					references.push({
+						field: "vault_ids",
+						kind: "vault",
+						target: id,
+						index,
+						object: undefined,
+					})
+				}
+			}
+		}
+		if (isJsonArray(source.body.resources)) {
+			for (const [index, mount] of source.body.resources.entries()) {
+				if (
+					isJsonObject(mount) &&
+					mount.type === "memory_store" &&
+					typeof mount.memory_store_id === "string" &&
+					looksLikePath(mount.memory_store_id)
+				) {
+					references.push({
+						field: "resources",
+						kind: "memory_store",
+						target: mount.memory_store_id,
+						index,
+						object: mount,
+					})
+				}
+			}
+		}
+		if (isJsonObject(source.body.nodes)) {
+			for (const [node, spec] of Object.entries(source.body.nodes)) {
+				if (!isJsonObject(spec)) {
+					continue
+				}
+				const action = spec.type === "each" && isJsonObject(spec.do) ? spec.do : spec
+				if (action.type === "memory" && resourceFile(action.memory_store_id)) {
+					references.push({
+						field: "node_resource",
+						kind: "memory_store",
+						key: "memory_store_id",
+						node,
+						in_each: spec.type === "each",
+						target: action.memory_store_id,
+					})
+				}
+				if (action.type === "sessions" && resourceFile(action.agent_id)) {
+					references.push({
+						field: "node_resource",
+						kind: "agent",
+						key: "agent_id",
+						node,
+						in_each: spec.type === "each",
+						target: action.agent_id,
+					})
+				}
+				if (spec.type !== "agent" || spec.agent === undefined) {
+					continue
+				}
+				const agent = yield* decode(
+					projectNodeAgentReference,
+					spec.agent,
+					`${source.key} nodes.${node}.agent`,
+				)
+				if (typeof agent === "string") {
+					references.push({ field: "node_agent", kind: "agent", node, target: agent })
+				} else if ("path" in agent) {
+					const { path: target, version } = agent
+					references.push({
+						field: "node_agent",
+						kind: "agent",
+						node,
+						target,
+						...(version === undefined ? {} : { version }),
+					})
+				}
+			}
+		}
+		return references
+	})
+
 export interface ProjectResource {
 	readonly key: string
 	readonly definition: Definition
 	readonly document: Schema.JsonObject
+	readonly references: ReadonlyArray<Reference>
+}
+
+export interface AppliedReference {
+	readonly id: string
+	readonly version?: number
+}
+
+export const withReferenceIds = (
+	resource: ProjectResource,
+	lookup: (reference: Reference) => AppliedReference | undefined,
+): Definition => {
+	const { definition, references } = resource
+	if (definition.kind !== "automation") {
+		return definition
+	}
+	const body = { ...definition.body }
+	for (const reference of references) {
+		const matched = lookup(reference)
+		if (matched === undefined) {
+			continue
+		}
+		if (reference.field === "node_agent") {
+			const node = body.nodes?.[reference.node]
+			const version = reference.version ?? matched.version
+			if (node?.type === "agent" && version !== undefined) {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, agent: { type: "agent", id: matched.id, version } },
+				}
+			}
+		} else if (reference.field === "node_resource") {
+			const node = body.nodes?.[reference.node]
+			if (node?.type === "memory") {
+				body.nodes = { ...body.nodes, [reference.node]: { ...node, memory_store_id: matched.id } }
+			} else if (node?.type === "sessions") {
+				body.nodes = { ...body.nodes, [reference.node]: { ...node, agent_id: matched.id } }
+			} else if (node?.type === "each" && node.do.type === "memory") {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, do: { ...node.do, memory_store_id: matched.id } },
+				}
+			} else if (node?.type === "each" && node.do.type === "sessions") {
+				body.nodes = {
+					...body.nodes,
+					[reference.node]: { ...node, do: { ...node.do, agent_id: matched.id } },
+				}
+			}
+		} else if (reference.field === "environment_id") {
+			body.environment_id = matched.id
+		} else if (reference.field === "vault_ids") {
+			body.vault_ids =
+				body.vault_ids?.map((id, index) =>
+					index === reference.index ? VaultId.make(matched.id) : id,
+				) ?? []
+		} else if (reference.field === "resources") {
+			body.resources =
+				body.resources?.map((mount, index) =>
+					index === reference.index && mount.type === "memory_store"
+						? { ...mount, memory_store_id: matched.id }
+						: mount,
+				) ?? []
+		} else {
+			const explicitVersion = typeof body.agent === "string" ? undefined : body.agent?.version
+			const version = explicitVersion ?? matched.version
+			body.agent = version === undefined ? matched.id : { type: "agent", id: matched.id, version }
+		}
+	}
+	return { kind: "automation", body }
 }
 
 const projectRelative = (path: Path.Path, root: string, file: string) => {
@@ -381,8 +614,73 @@ export const loadProject = (
 			if (source === undefined) {
 				return
 			}
-			const definition = yield* decodeDefinition(source.kind, source.body, key)
-			resources.set(key, { key, definition, document: source.body })
+			const body = Object.fromEntries(Object.entries(source.body))
+			const references: Array<Reference> = []
+			for (const reference of yield* referencesFor(source)) {
+				const target = yield* checkPath(path.resolve(path.dirname(file), reference.target))
+				const targetKey = keyOf(target)
+				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
+					const field =
+						reference.field === "node_agent"
+							? `nodes.${reference.node}.agent`
+							: reference.field === "node_resource"
+								? `nodes.${reference.node}${reference.in_each ? ".do" : ""}.${reference.key}`
+								: reference.field
+					return yield* usageError(
+						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
+					)
+				}
+				yield* load(target, "explicit", reference.kind)
+				references.push({ ...reference, target: targetKey })
+				if (reference.field === "node_agent" || reference.field === "node_resource") {
+					const nodes = body.nodes
+					if (!isJsonObject(nodes)) {
+						continue
+					}
+					const node = nodes[reference.node]
+					if (isJsonObject(node)) {
+						const placeholder: readonly [string, Schema.Json] =
+							reference.field === "node_agent"
+								? ["agent", { type: "agent", id: "agent_pending", version: reference.version ?? 1 }]
+								: [reference.key, `${reference.kind}_pending`]
+						const updated =
+							reference.field === "node_resource" && reference.in_each && isJsonObject(node.do)
+								? Object.fromEntries([
+										...Object.entries(node),
+										["do", Object.fromEntries([...Object.entries(node.do), placeholder])],
+									])
+								: Object.fromEntries([...Object.entries(node), placeholder])
+						body.nodes = Object.fromEntries([...Object.entries(nodes), [reference.node, updated]])
+					}
+					continue
+				}
+				if (reference.field === "vault_ids" && isJsonArray(body.vault_ids)) {
+					body.vault_ids = body.vault_ids.map((id, index) =>
+						index === reference.index ? "vlt_pending" : id,
+					)
+					continue
+				}
+				if (reference.field === "resources" && isJsonArray(body.resources)) {
+					body.resources = body.resources.map((mount, index) =>
+						index === reference.index
+							? Object.fromEntries([
+									...Object.entries(reference.object ?? {}),
+									["memory_store_id", "memstore_pending"],
+								])
+							: mount,
+					)
+					continue
+				}
+				const placeholder = reference.kind === "agent" ? "agent_pending" : "env_pending"
+				if (reference.object === undefined) {
+					body[reference.field] = placeholder
+				} else {
+					const { path: _sourcePath, ...fields } = reference.object
+					body[reference.field] = { ...fields, type: "agent", id: placeholder }
+				}
+			}
+			const definition = yield* decodeDefinition(source.kind, body, key)
+			resources.set(key, { key, definition, document: source.body, references })
 		})
 
 		const selected = new Map<string, boolean>()
@@ -422,6 +720,7 @@ export const loadProject = (
 				selected.set(file, true)
 			}
 		}
+		const deferred: Array<string> = []
 		for (const [input, named] of selected) {
 			const file = yield* checkPath(input)
 			const key = keyOf(file)
@@ -430,13 +729,21 @@ export const loadProject = (
 			}
 			const type = yield* fileType(file)
 			if (type === "File") {
-				yield* load(file, named ? "explicit" : "discovered")
+				const mayDefer = named && key !== undefined && tracked.get(key) === undefined
+				yield* load(file, mayDefer ? "defer-untyped" : named ? "explicit" : "discovered")
+				if (mayDefer && !resources.has(key)) {
+					deferred.push(file)
+				}
 			} else if (type === undefined && key !== undefined && tracked.has(key)) {
 				yield* checkBoundary(file, false)
 				missing.add(key)
 			} else {
 				return yield* usageError(`${file}: expected a regular resource file.`)
 			}
+		}
+		// An automation can supply the kind of an otherwise untyped input.
+		for (const file of deferred) {
+			yield* load(file, "explicit")
 		}
 		return { resources: Array.from(resources.values()), missing }
 	})

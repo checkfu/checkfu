@@ -73,32 +73,37 @@ export function AgentToolFields<M>(
 						},
 					},
 				}),
-		toolSection(h, "MCP servers", "Choose a Vault for the server when setting up a Session.", [
-			...draft.servers.map((server, index) => {
-				const problem = problems.servers.get(index)
-				const testAccount = testing.accounts[server.row]
-				return AgentServerRow(h, {
-					key: server.row,
-					props: {
-						server,
-						problem,
-						testAccount: testAccount?.server_url === server.url ? testAccount : undefined,
-					},
-					fallback,
-					onEmit: {
-						Changed: ({ server }) => change(withServer(draft, server)),
-						Removed: () => change(withoutServer(draft, server.row)),
-						TestAccount: ({ account }) => testing.choose(server.row, account),
-					},
-				})
-			}),
-			Button(h, { variant: "outline", size: "sm" })
-				.on("click", () => change({ ...draft, servers: [...draft.servers, newServer()] }))
-				.children(Plus(h), "Add server"),
-			h.a
-				.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
-				.children("Manage connection credentials (new tab)"),
-		]),
+		toolSection(
+			h,
+			"MCP servers",
+			"Choose a Vault for the server when setting up a Session or Automation.",
+			[
+				...draft.servers.map((server, index) => {
+					const problem = problems.servers.get(index)
+					const testAccount = testing.accounts[server.row]
+					return AgentServerRow(h, {
+						key: server.row,
+						props: {
+							server,
+							problem,
+							testAccount: testAccount?.server_url === server.url ? testAccount : undefined,
+						},
+						fallback,
+						onEmit: {
+							Changed: ({ server }) => change(withServer(draft, server)),
+							Removed: () => change(withoutServer(draft, server.row)),
+							TestAccount: ({ account }) => testing.choose(server.row, account),
+						},
+					})
+				}),
+				Button(h, { variant: "outline", size: "sm" })
+					.on("click", () => change({ ...draft, servers: [...draft.servers, newServer()] }))
+					.children(Plus(h), "Add server"),
+				h.a
+					.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
+					.children("Manage connection credentials (new tab)"),
+			],
+		),
 		toolSection(h, "Custom tools", "Your app runs these tools. The turn waits for its result.", [
 			...draft.customTools.map((tool, index) => {
 				const problem = problems.customTools.get(index)

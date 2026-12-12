@@ -155,7 +155,8 @@ const FixtureLive = FanoutFixture.make(
 										workspace_id: DEFAULT_WORKSPACE_ID,
 										url: "https://receiver.example.test/callback",
 										description: "Fan-out fixture subscriber",
-										event_types: webhook_id === retrySubscriberId ? "session.schedule_fired" : "*",
+										event_types:
+											webhook_id === retrySubscriberId ? "automation_run.succeeded" : "*",
 										secret_salt: "0123456789abcdef0123456789abcdef",
 									})
 									yield* tenants.directory.registerWebhookDirectory(
@@ -165,11 +166,11 @@ const FixtureLive = FanoutFixture.make(
 								}
 								event = {
 									event_id: eventId,
-									event_type: "session.schedule_fired",
-									resource_type: "session_schedule",
-									resource_id: "sched_fanout_retry_fixture_1",
+									event_type: "automation_run.succeeded",
+									resource_type: "automation_run",
+									resource_id: "arun_auto_fanout_retry_fixture_1",
+									automation_id: "auto_fanout_retry_fixture",
 									occurred_at: yield* Clock.currentTimeMillis,
-									data: { session_id: "sess_fanout_retry_fixture" },
 								}
 							}
 							const page = yield* readTenantWebhookPage(tenants, DEFAULT_WORKSPACE_ID, {

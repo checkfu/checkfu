@@ -8,15 +8,15 @@ Checkfu gives you the durable backend primitives for an autonomous assistant or 
 
 ## What Checkfu handles for your bot
 
-| Primitive                        | How your app uses it                                                                                                                                                                                                     |
-| :------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Durable Sessions**             | One `Session` per user thread or task. Live SSE streaming with monotonic `seq` reconnection, zero-copy `fork`, and hard `model_spend_limit_micro_usd` caps.                                                              |
-| **Persistent Memory**            | Mount one or more `Memory Store`s at `/mnt/memory/<name>` (`read_write` for user preferences and long-term notes, `read_only` for org handbooks).                                                                        |
-| **On-Demand Computer**           | Fast file tools run in the Durable Object; `bash`, Python, Node, and git run in an unprivileged Linux container that boots on demand and sleeps when idle.                                                               |
-| **Connected Apps & Approvals**   | Store OAuth tokens and API keys in isolated `Vault` Durable Objects. Require human approval on mutating MCP or OpenAPI calls—the session pauses at `$0` compute until approved.                                          |
-| **App-Handled Custom Tools**     | Define client-side or backend-only tools with `defineTool` and `runWithLocalTools`.                                                                                                                                      |
-| **Scheduled & Channel Routines** | Attach cron or one-shot [Session schedules](/concepts/automations) (with optional `watch_command` shell gating) and route HTTP, email, Slack, or Telegram [Channels](/guides/incoming-integrations) into keyed Sessions. |
-| **Shareable Artifacts**          | Let the bot save reports, charts, or interactive HTML dashboards with `save_artifact` and serve them on signed links.                                                                                                    |
+| Primitive                      | How your app uses it                                                                                                                                                            |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Durable Sessions**           | One `Session` per user thread or task. Live SSE streaming with monotonic `seq` reconnection, zero-copy `fork`, and hard `model_spend_limit_micro_usd` caps.                     |
+| **Persistent Memory**          | Mount one or more `Memory Store`s at `/mnt/memory/<name>` (`read_write` for user preferences and long-term notes, `read_only` for org handbooks).                               |
+| **On-Demand Computer**         | Fast file tools run in the Durable Object; `bash`, Python, Node, and git run in an unprivileged Linux container that boots on demand and sleeps when idle.                      |
+| **Connected Apps & Approvals** | Store OAuth tokens and API keys in isolated `Vault` Durable Objects. Require human approval on mutating MCP or OpenAPI calls—the session pauses at `$0` compute until approved. |
+| **App-Handled Custom Tools**   | Define client-side or backend-only tools with `defineTool` and `runWithLocalTools`.                                                                                             |
+| **Scheduled & Event Routines** | Run `Automations` on cron schedules or incoming webhooks (GitHub, Slack, Linear, Stripe, custom) to wake your bot proactively.                                                  |
+| **Shareable Artifacts**        | Let the bot save reports, charts, or interactive HTML dashboards with `save_artifact` and serve them on signed links.                                                           |
 
 ## 1. Create the bot's Agent, Environment, and Memory Store
 
@@ -106,6 +106,5 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 
 ## 4. Add scheduled routines and instant forks
 
-- **Morning briefing:** Attach a [Session schedule](/concepts/automations) (`POST /v1/sessions/{session_id}/schedules`) with a cron expression and optional `watch_command` so the Session wakes on schedule (with its mounted `memory_store` already in place) and posts updates via [Webhook](/concepts/webhooks).
-- **Inbound messages:** Create a [Channel](/guides/incoming-integrations) (`POST /v1/channels`) to verify HTTP, email, Slack, or Telegram deliveries and route each thread into a keyed Session.
+- **Morning briefing:** Create an [Automation](/concepts/automations) with a cron trigger that opens or resumes a Session with the same `memory_store` mounted and posts the result via [Webhook](/concepts/webhooks).
 - **What-if exploration:** Call `POST /v1/sessions/{session_id}/fork` at any `at_seq` to branch a conversation and its `/workspace` snapshot instantly with zero byte copies.

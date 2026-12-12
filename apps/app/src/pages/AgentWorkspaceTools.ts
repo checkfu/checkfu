@@ -24,9 +24,6 @@ const labels: Record<typeof WorkspaceToolName.Type, string> = {
 	copy_file: "Copy files",
 	save_artifact: "Save artifacts",
 	codemode: "Run code-mode tools",
-	web_search: "Search the web",
-	web_fetch: "Fetch web pages",
-	remember: "Save memory notes",
 }
 const styles = stylex.create({
 	summary: { cursor: "pointer", paddingBlock: space.sm },
@@ -41,7 +38,7 @@ const styles = stylex.create({
 })
 
 const Availability = Schema.Literals(["inherit", "enabled", "disabled"])
-const Approval = Schema.Literals(["inherit", "always_allow", "always_ask", "review"])
+const Approval = Schema.Literals(["inherit", "always_allow", "always_ask"])
 const toolName = Schema.is(WorkspaceToolName)
 const availability = Schema.is(Availability)
 const approval = Schema.is(Approval)
@@ -101,13 +98,10 @@ export const AgentWorkspaceTools = Html.component({
 	view: (h, selected) => {
 		const { toolset, issue } = h.props
 		const defaultAvailability = toolset?.default_config?.enabled === false ? "Disabled" : "Enabled"
-		const defaultPolicy = toolset?.default_config?.permission_policy?.type
 		const defaultApproval =
-			defaultPolicy === "always_ask"
+			toolset?.default_config?.permission_policy?.type === "always_ask"
 				? "Require approval"
-				: defaultPolicy === "review"
-					? "Review first (fail closed)"
-					: "Run automatically"
+				: "Run automatically"
 
 		const fields = (
 			name: typeof WorkspaceToolName.Type | null,
@@ -162,7 +156,6 @@ export const AgentWorkspaceTools = Html.component({
 									`${defaultLabel} (${name === null ? "Run automatically" : defaultApproval})`,
 								),
 							h.option.attr("value", "always_allow").children("Run automatically"),
-							h.option.attr("value", "review").children("Review first (fail closed)"),
 							h.option.attr("value", "always_ask").children("Require approval"),
 						),
 				]),

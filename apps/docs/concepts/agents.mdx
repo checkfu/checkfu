@@ -61,7 +61,7 @@ An update that sends `model` without `effort` keeps the current effort, and `eff
 
 ## Skills
 
-`skills` lists [Skills](/concepts/sessions#resources) to mount in every Session of the Agent: `[{ "type": "skill", "artifact_id": "art_..." }]`. Each entry must be an Artifact with a `SKILL.md` at its root. Add `version` to pin an Artifact version; without it, the Agent version pins the Artifact's current version when it is saved, and the response lists that version. A Session that lists its own `skill` resource for the same Artifact uses that entry instead, and the merged list counts toward the Session's limit of 16 skills. Skills are part of the Agent version, so every Session, including one opened by a Channel or scheduled routine, mounts the skills of the Agent version it pins.
+`skills` lists [Skills](/concepts/sessions#resources) to mount in every Session of the Agent: `[{ "type": "skill", "artifact_id": "art_..." }]`. Each entry must be an Artifact with a `SKILL.md` at its root. Add `version` to pin an Artifact version; without it, the Agent version pins the Artifact's current version when it is saved, and the response lists that version. A Session that lists its own `skill` resource for the same Artifact uses that entry instead, and the merged list counts toward the Session's limit of 16 skills. Skills are part of the Agent version, so every Session, including one an Automation opens, mounts the skills of the Agent version it pins.
 
 ## Subagents
 

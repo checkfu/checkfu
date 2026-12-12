@@ -28,11 +28,11 @@ describe("CoreDashboard", () => {
 			expect(corePageTitle(artifact)).toBe("Artifacts")
 		}
 
-		const newSession = Option.getOrThrow(DashboardRoute.parse("/sessions/new"))
-		expect(isCoreRoute(newSession)).toBe(true)
-		if (isCoreRoute(newSession)) {
-			expect(corePageTitle(newSession)).toBe("New session")
-			expect(coreArtifactLocation(newSession)).toBeNull()
+		const newAutomation = Option.getOrThrow(DashboardRoute.parse("/automations/new"))
+		expect(isCoreRoute(newAutomation)).toBe(true)
+		if (isCoreRoute(newAutomation)) {
+			expect(corePageTitle(newAutomation)).toBe("New automation")
+			expect(coreArtifactLocation(newAutomation)).toBeNull()
 		}
 
 		for (const shellPath of ["/", "/sign-in", "/missing-route"]) {

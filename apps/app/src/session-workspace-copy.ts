@@ -1,46 +1,14 @@
-import { apiRequest, checkfu, isSignedOut, withSignal } from "./api.ts"
+import { checkfu, isSignedOut } from "./api.ts"
+import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
 import { savedAgentBindings } from "./session-connection-copy.ts"
-import { resourceDraftsOf, sessionResourceInput } from "./session-resources.ts"
+import { sessionResourceInput } from "./session-resources.ts"
 import { hasSessionToolOverrides, sessionTitle } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 
-export const readStartingEvents = async (session_id: string, signal?: AbortSignal) => {
-	let page: string | undefined
-	const seen = new Set<string>()
-	for (;;) {
-		const result = await apiRequest("sessions.events.list", {
-			path: { session_id },
-			query: {
-				order: "asc",
-				limit: 1,
-				types: ["user.message"],
-				...(page === undefined ? {} : { page }),
-			},
-			...withSignal(signal),
-		})
-		const task = result.data.find((event) => event.type === "user.message")
-		if (task !== undefined) {
-			return [
-				{
-					type: "user.message" as const,
-					content: task.content.flatMap((block) => (block.type === "text" ? [block] : [])),
-				},
-			]
-		}
-		if (result.next_page === null) {
-			return []
-		}
-		if (seen.has(result.next_page)) {
-			throw new Error("Could not load the session's first message: the history cursor repeated.")
-		}
-		seen.add(result.next_page)
-		page = result.next_page
-	}
-}
-
 export async function readSourceMessage(id: string, signal: AbortSignal) {
 	try {
+		const { readStartingEvents } = await import("./session-schedule.ts")
 		const [message] = await readStartingEvents(id, signal)
 		return { _tag: "SourceMessageLoaded", message: message ?? null } as const
 	} catch (error) {

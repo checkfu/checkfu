@@ -334,7 +334,7 @@ describe("Alchemy stack and worker entry", () => {
 						adopt: false,
 					}),
 				)
-				const retained = ["SessionDO"]
+				const retained = ["SessionDO", "AutomationDO", "AutomationRunDO"]
 				const omitted = [
 					"Checkfu.AgentVersionByNumberViewViewV12",
 					"Checkfu.AgentVersionByNumberViewViewV12Run",

@@ -227,7 +227,7 @@ export const McpServerName = Schema.String.check(
 	}),
 )
 
-const PermissionPolicy = Schema.Literals(["always_allow", "always_ask", "review"])
+const PermissionPolicy = Schema.Literals(["always_allow", "always_ask"])
 const MAX_MCP_TOOL_POLICIES = 128
 const MAX_MCP_TOOL_NAME_LENGTH = 128
 const MAX_CUSTOM_TOOLS = 64
@@ -237,10 +237,9 @@ const ConnectorPermissionPolicy = Schema.Literals([
 	"always_allow",
 	"always_ask",
 	"allow_read_only",
-	"review",
 ]).annotate({
 	description:
-		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves.",
+		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
 })
 
 const permissionConfig = <S extends Schema.Top>(policy: S) =>

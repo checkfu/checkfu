@@ -65,8 +65,7 @@ export interface ProviderModelDefaults {
 export interface ProviderSpec {
 	readonly id: string
 	readonly name: string
-	/** `catalog` providers come from the integrations catalog and run with a saved key. */
-	readonly source: "builtin" | "catalog" | "custom"
+	readonly source: "builtin" | "custom"
 	readonly defaultModel?: string
 	readonly defaultFormat: WireFormat
 	readonly formats: ReadonlyArray<WireFormat>

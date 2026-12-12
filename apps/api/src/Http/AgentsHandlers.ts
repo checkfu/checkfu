@@ -41,7 +41,7 @@ import {
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, AutomationId, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -76,6 +76,7 @@ import {
 	validateManagedModelTool,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
+import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { handled, idempotentId, randomId, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
@@ -953,6 +954,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Agent version does not match.")
 					}
+					if (version !== undefined) {
+						yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
+					}
 					const archived = yield* tenant.archiveAgentV2({
 						id,
 						expected_version: version ?? null,
@@ -962,6 +966,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")
+					}
+					if (archived.status === "in_use") {
+						return yield* reject(
+							409,
+							`Automation ${archived.automation_id} still references this resource.`,
+							{
+								code: ERROR_CODES.automationDependencyInUse,
+								automation_id: AutomationId.make(archived.automation_id),
+							},
+						)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")

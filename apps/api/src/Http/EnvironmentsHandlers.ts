@@ -8,7 +8,8 @@ import {
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { AutomationId, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -23,6 +24,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { CheckfuApi } from "./Api.ts"
+import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
 import { handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
@@ -399,6 +401,13 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Environment version does not match.")
 					}
+					if (version !== undefined) {
+						yield* checkAutomationArchiveConflict(
+							tenants,
+							{ field: "environment_id", id },
+							workspaceId,
+						)
+					}
 					const archived = yield* tenant.archiveEnvironmentV2({
 						id,
 						expected_version: version ?? null,
@@ -408,6 +417,16 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Environment version does not match.")
+					}
+					if (archived.status === "in_use") {
+						return yield* reject(
+							409,
+							`Automation ${archived.automation_id} still references this resource.`,
+							{
+								code: ERROR_CODES.automationDependencyInUse,
+								automation_id: AutomationId.make(archived.automation_id),
+							},
+						)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive environment.")

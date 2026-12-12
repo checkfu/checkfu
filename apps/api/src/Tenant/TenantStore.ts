@@ -8,16 +8,12 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { makeTenantChannelStore } from "./TenantChannelStore.ts"
 import { makeTenantControlPlaneStore } from "./TenantControlPlaneStore.ts"
-import { makeTenantInteractionStore } from "./TenantInteractionStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
-export * from "./TenantChannelStore.ts"
 export * from "./TenantControlPlaneStore.ts"
-export * from "./TenantInteractionStore.ts"
 export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
@@ -1800,15 +1796,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const controlPlane = makeTenantControlPlaneStore(sql, now)
 	const vaults = makeTenantVaultStore(sql, now)
 	const resources = makeTenantResourceStore(sql, now)
-	const channels = makeTenantChannelStore(sql)
-	const interactions = makeTenantInteractionStore(sql)
 
 	return {
 		...controlPlane,
 		...vaults,
 		...resources,
-		...channels,
-		...interactions,
 		migrationReport,
 		ensureTenant,
 		ensureDefaultEnvironment,

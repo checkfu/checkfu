@@ -3,7 +3,7 @@ import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@chec
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { createFetchClient } from "@checkfu/sdk/fetch"
-import { AgentId, ArtifactId } from "@checkfu/sdk/Schemas"
+import { ArtifactId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -11,38 +11,28 @@ import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
 const client = new Checkfu({ apiKey: "type-check", baseURL: "https://example.com" })
-export const channelsAndSchedules = (
-	channel_id: string,
-	session_id: string,
-	schedule_id: string,
-) => {
+type JsonInboundBinding = {
+	readonly id: string
+	readonly metadata: Readonly<Record<string, string>>
+	readonly created_at: string | null
+	readonly updated_at: string | null
+}
+export const inboundBindings = (binding_id: string) => {
 	const request = createFetchClient()
-	const removeChannel: Promise<{ readonly id: string; readonly type: "channel_deleted" }> = request(
-		"channels.delete",
-		{ path: { channel_id } },
+	const revoke: Promise<{ readonly id: string; readonly type: "inbound_binding_deleted" }> =
+		request("inboundBindings.revoke", { path: { binding_id } })
+	const retrieve: Promise<JsonInboundBinding> = client.inboundBindings.retrieve(binding_id)
+	const update: Promise<JsonInboundBinding> = client.inboundBindings.update(binding_id, {
+		metadata: { team: "core", stale: null },
+	})
+	const confirm: Promise<JsonInboundBinding> = client.inboundBindings.confirm(binding_id, {
+		verification_token: secret("notion-fixture-token"),
+	})
+	const setSigningSecret: Promise<JsonInboundBinding> = client.inboundBindings.setSigningSecret(
+		binding_id,
+		{ signing_secret: secret("linear-fixture-secret") },
 	)
-	const createChannel = client.channels.create({
-		channel_type: "http",
-		name: "Support",
-		agent_id: AgentId.make("agent_fixture"),
-		signing_secret: secret("channel-fixture-secret"),
-	})
-	const retrieveChannel = client.channels.retrieve(channel_id)
-	const updateChannel = client.channels.update(channel_id, { status: "paused" })
-	const createSchedule = client.sessions.schedules.create(session_id, {
-		name: "Daily check",
-		prompt: "Review open tasks.",
-		schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
-	})
-	const triggerSchedule = client.sessions.schedules.trigger(session_id, schedule_id)
-	return {
-		removeChannel,
-		createChannel,
-		retrieveChannel,
-		updateChannel,
-		createSchedule,
-		triggerSchedule,
-	}
+	return { revoke, retrieve, update, confirm, setSigningSecret }
 }
 const created = (): Promise<JsonAgent> => client.agents.create(body)
 const sessionHistory = async (

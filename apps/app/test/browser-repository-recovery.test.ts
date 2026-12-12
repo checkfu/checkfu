@@ -41,8 +41,8 @@ describe.skipIf(!required && !chrome)("repository access in Chrome", () => {
 			const running = await startAlchemyDev(provider.baseUrl, fakeGitHub.baseUrl, undefined, {
 				oauthProviderUrl: provider.baseUrl,
 				fixture: {
-					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
-					stack: "ProviderCredentialsFixture",
+					config: "apps/api/test/workerd/InboundFixture.stack.ts",
+					stack: "InboundFixture",
 					worker: "ApiWorker",
 					harness: true,
 				},

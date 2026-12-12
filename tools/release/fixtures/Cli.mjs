@@ -39,6 +39,26 @@ const get = async (path) => {
 	assert.equal(response.status, 200, path)
 	return response.json()
 }
+const waitForRun = async (id, status, node) => {
+	const path = `automation_runs/${id}`
+	const deadline = Date.now() + 15_000
+	while (Date.now() < deadline) {
+		const response = await fetchResource(path)
+		if (response.status === 200) {
+			const run = await response.json()
+			if (run.status === status && (node === undefined || run.wait?.node === node)) {
+				return run
+			}
+		} else {
+			await response.body?.cancel()
+			assert.equal(response.status, 503, path)
+		}
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+	}
+	assert.fail(`${path} never reached ${status}${node === undefined ? "" : ` at ${node}`}`)
+}
 const listed = async (args, id) => {
 	for (let attempt = 0; attempt < 100; attempt++) {
 		const page = await run(args)
@@ -475,84 +495,9 @@ const singleRun = await run([
 ])
 assert.equal(singleRun.type, "session_run")
 await run(["sessions", "delete", "--session-id", forkedSession.id])
-const schedule = await run(["sessions:schedules", "create", ...sessionId], {
-	name: "CLI morning routine",
-	prompt: "Check pending items.",
-	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
-})
-const scheduleId = [...sessionId, "--schedule-id", schedule.id]
-assert.equal(schedule.session_id, session.id)
-assert.equal(schedule.status, "active")
-await listed(["sessions:schedules", "list", ...sessionId], schedule.id)
-assert.deepEqual(
-	await run(["sessions:schedules", "retrieve", ...scheduleId]),
-	await get(`sessions/${session.id}/schedules/${schedule.id}`),
-)
-const updatedSchedule = await run([
-	"sessions:schedules",
-	"update",
-	...scheduleId,
-	"--name",
-	"CLI paused routine",
-	"--status",
-	"paused",
-])
-assert.equal(updatedSchedule.name, "CLI paused routine")
-assert.equal(updatedSchedule.status, "paused")
-const triggeredSchedule = await run([
-	"sessions:schedules",
-	"trigger",
-	...scheduleId,
-	"--idempotency-key",
-	"cli-trigger-routine",
-])
-assert.equal(triggeredSchedule.id, schedule.id)
-assert.equal(triggeredSchedule.session_id, session.id)
-assert.deepEqual(await run(["sessions:schedules", "delete", ...scheduleId]), {
-	id: schedule.id,
-	type: "session_schedule_deleted",
-})
-const keyedUpsert = await run([
-	"sessions",
-	"upsert-by-key",
-	"--session-key",
-	"cli:keyed:1",
-	"--agent",
-	agent.id,
-	"--environment-id",
-	environment.id,
-	"--issue-token",
-])
-assert.equal(keyedUpsert.type, "session_upsert")
-assert.equal(keyedUpsert.created, true)
-assert.match(keyedUpsert.session_token.token, /^ses_tok_/)
-const keyedAgain = await run([
-	"sessions",
-	"upsert-by-key",
-	"--session-key",
-	"cli:keyed:1",
-	"--agent",
-	agent.id,
-])
-assert.equal(keyedAgain.created, false)
-assert.equal(keyedAgain.session.id, keyedUpsert.session.id)
-await run(["sessions", "delete", "--session-id", keyedUpsert.session.id])
-const interaction = await run(["sessions:interactions", "create", ...sessionId], {
-	kind: "ask_user",
-	title: "CLI confirm rollout",
-	prompt: "Proceed with release?",
-})
-const interactionId = [...sessionId, "--interaction-id", interaction.id]
-assert.equal(interaction.status, "pending")
-await listed(["sessions:interactions", "list", ...sessionId], interaction.id)
-await listed(["interactions", "list", "--status", "pending"], interaction.id)
-const resolvedInteraction = await run(["sessions:interactions", "resolve", ...interactionId], {
-	resolution: { approved: true },
-})
-assert.equal(resolvedInteraction.status, "resolved")
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data
-assert.equal(events.filter(({ type }) => type === "agent.message").length, 3)
+assert.equal(events.filter(({ type }) => type === "agent.message").length, 2)
 const stream = await raw(["sessions:events", "stream", ...sessionId])
 assert.match(stream.stdout, /Final message without newline/)
 const outputs = await run(["sessions:outputs", "retrieve", ...sessionId])
@@ -586,45 +531,389 @@ assert.deepEqual(await run(["sessions", "delete", ...sessionId]), {
 await fails(["sessions", "retrieve", ...sessionId], 4, /404/)
 await fails(["sessions:events", "list", ...sessionId], 4, /404/)
 
-const channel = await run(
-	[
-		"channels",
-		"create",
-		"--channel-type",
-		"http",
-		"--name",
-		"CLI HTTP channel",
-		"--agent-id",
-		agent.id,
-		"--session-key-template",
-		"cli:{thread_id}",
+const automation = await run(["automations", "create"], {
+	name: "CLI report",
+	agent: agent.id,
+	environment_id: environment.id,
+	initial_events: [
+		{ type: "user.message", content: [{ type: "text", text: "Produce the report" }] },
 	],
-	{ signing_secret: "cli_channel_signing_secret_1234" },
-)
-const channelId = ["--channel-id", channel.id]
-assert.equal(channel.channel_type, "http")
-assert.equal(channel.status, "active")
-assert.equal(JSON.stringify(channel).includes("cli_channel_signing_secret_1234"), false)
-await listed(["channels", "list"], channel.id)
-assert.deepEqual(
-	await run(["channels", "retrieve", ...channelId]),
-	await get(`channels/${channel.id}`),
-)
-const updatedChannel = await run([
-	"channels",
-	"update",
-	...channelId,
-	"--name",
-	"CLI updated channel",
-	"--status",
-	"paused",
-])
-assert.equal(updatedChannel.name, "CLI updated channel")
-assert.equal(updatedChannel.status, "paused")
-assert.deepEqual(await run(["channels", "delete", ...channelId]), {
-	id: channel.id,
-	type: "channel_deleted",
+	schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
 })
+const automationId = ["--automation-id", automation.id]
+assert.deepEqual(await run(["automations", "retrieve-state", ...automationId]), {
+	revision: 0,
+	values: {},
+})
+assert.deepEqual(await run(["automations", "reset-state", ...automationId]), { cleared: true })
+assert.deepEqual(await run(["automations", "retrieve-state", ...automationId]), {
+	revision: 1,
+	values: {},
+})
+await run(["automations", "pause", ...automationId])
+await run(["automations", "update", ...automationId, "--description", "Updated report"])
+const firstVersion = await run([
+	"automations",
+	"retrieve-version",
+	...automationId,
+	"--revision",
+	"1",
+])
+assert.equal(firstVersion.type, "automation_version")
+assert.equal(firstVersion.automation_id, automation.id)
+assert.equal(firstVersion.revision, 1)
+assert.equal(firstVersion.description, automation.description)
+await run(["automations", "unpause", ...automationId])
+await run(["automations", "run", ...automationId])
+await listed(["automations", "list"], automation.id)
+assert.equal((await run(["automations", "retrieve", ...automationId])).run_count, 1)
+let runs
+for (let i = 0; i < 100; i++) {
+	runs = (await run(["automations:runs", "list", ...automationId])).data
+	if (runs.length) {
+		break
+	}
+	await new Promise((resolve) => {
+		setTimeout(resolve, 10)
+	})
+}
+assert.equal(runs.length, 1)
+assert.equal(
+	(await run(["automations:runs", "retrieve", ...automationId, "--run", "1"])).id,
+	runs[0].id,
+)
+assert.equal(
+	(await run(["automation-runs", "retrieve", "--automation-run-id", runs[0].id])).automation_id,
+	automation.id,
+)
+await run(["automations", "archive", ...automationId])
+
+const onDemand = await run(["automations", "create"], {
+	name: "CLI on-demand report",
+	agent: agent.id,
+	environment_id: environment.id,
+	initial_events: [
+		{ type: "user.message", content: [{ type: "text", text: "Deploy the report" }] },
+	],
+})
+assert.equal(onDemand.schedule, null)
+const onDemandId = ["--automation-id", onDemand.id]
+await listed(["automations", "list"], onDemand.id)
+const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
+const scheduled = await run(["automations", "update", ...onDemandId], { schedule })
+assert.equal(scheduled.schedule.expression, schedule.expression)
+assert.equal((await run(["automations", "pause", ...onDemandId])).status, "paused")
+assert.equal((await run(["automations", "unpause", ...onDemandId])).status, "active")
+const unscheduled = await run(["automations", "update", ...onDemandId], { schedule: null })
+assert.equal(unscheduled.schedule, null)
+assert.deepEqual(await run(["automations", "retrieve", ...onDemandId]), unscheduled)
+const manual = await run(["automations", "run", ...onDemandId])
+const manualRuns = await listed(
+	["automation-runs", "list", ...onDemandId, "--trigger-type", "manual"],
+	manual.id,
+)
+const recorded = await run(["automation-runs", "retrieve", "--automation-run-id", manual.id])
+assert.deepEqual(manualRuns.data, [recorded])
+assert.equal(recorded.automation_id, onDemand.id)
+assert.equal(recorded.automation_revision, unscheduled.revision)
+assert.equal(recorded.error, null)
+assert.deepEqual(recorded.trigger, { type: "manual" })
+assert.ok(recorded.session_id)
+assert.ok((await run(["automations", "archive", ...onDemandId])).archived_at)
+
+const child = await run(["automations", "create"], {
+	name: "CLI workflow check",
+	start: "done",
+	nodes: { done: { type: "end", result: "Ready" } },
+})
+const childId = ["--automation-id", child.id]
+const draftOf = () => run(["automations", "retrieve-draft", ...childId])
+const proposed = {
+	name: child.name,
+	start: "done",
+	nodes: { done: { type: "end", result: "Ready to publish" } },
+}
+const saveDraft = async (revision) => {
+	// JSON is valid YAML, but a block document also exercises the CLI's YAML body reader.
+	const input = `revision: ${revision}
+base_revision: ${child.revision}
+definition:
+  name: ${JSON.stringify(proposed.name)}
+  start: done
+  nodes:
+    done:
+      type: end
+      result: ${JSON.stringify(proposed.nodes.done.result)}
+`
+	return JSON.parse((await raw(["automations", "save-draft", ...childId], input)).stdout)
+}
+assert.deepEqual((await draftOf()).draft, { status: "empty" })
+const firstDraft = await saveDraft(0)
+assert.equal(firstDraft.draft.definition.nodes.done.result, "Ready to publish")
+const discarded = await run(["automations", "discard-draft", ...childId], {
+	revision: firstDraft.revision,
+})
+assert.deepEqual(discarded.draft, { status: "empty" })
+const secondDraft = await saveDraft(discarded.revision)
+assert.equal((await run(["automations", "retrieve", ...childId])).nodes.done.result, "Ready")
+const publication = await run(["automations", "publish-draft", ...childId], {
+	revision: secondDraft.revision,
+})
+assert.equal(publication.revision, child.revision + 1)
+assert.equal(
+	(await run(["automations", "retrieve", ...childId])).nodes.done.result,
+	"Ready to publish",
+)
+assert.deepEqual((await draftOf()).draft, { status: "empty" })
+const restored = await run(["automations", "restore-draft", ...childId], {
+	revision: publication.draft_revision,
+	base_revision: publication.revision,
+	source_revision: child.revision,
+})
+assert.equal(restored.draft.source_revision, child.revision)
+assert.equal(restored.draft.definition.nodes.done.result, "Ready")
+const parent = await run(["automations", "create"], {
+	name: "CLI workflow output",
+	start: "check",
+	nodes: {
+		check: { type: "run", automation_id: child.id, then: { out: "done", error: null } },
+		done: { type: "end", result: "{{nodes.check.output.result}}" },
+	},
+})
+const parentRun = await run(["automations", "run", "--automation-id", parent.id])
+const checked = await waitForRun(parentRun.id, "succeeded")
+const { output: childOutput } = await run([
+	"automation-runs",
+	"step-output",
+	"--automation-run-id",
+	parentRun.id,
+	"--position",
+	"1",
+])
+assert.equal(childOutput.status, "succeeded")
+assert.equal(childOutput.result, "Ready to publish")
+assert.deepEqual(childOutput, checked.steps[0].output)
+const rollback = await run(["automations", "publish-draft", ...childId], {
+	revision: restored.revision,
+})
+assert.equal(rollback.revision, publication.revision + 1)
+const publishedVersion = await run([
+	"automations",
+	"retrieve-version",
+	...childId,
+	"--revision",
+	String(publication.revision),
+])
+assert.equal(publishedVersion.nodes.done.result, "Ready to publish")
+const rolledBack = await run(["automations", "run", ...childId])
+const rollbackRun = await waitForRun(rolledBack.id, "succeeded")
+assert.equal(rollbackRun.automation_revision, rollback.revision)
+assert.equal(rollbackRun.result, "Ready")
+const repeatedRollback = await run([
+	"automation-runs",
+	"rerun",
+	"--automation-run-id",
+	rolledBack.id,
+])
+const repeatedRollbackRun = await waitForRun(repeatedRollback.id, "succeeded")
+assert.equal(repeatedRollbackRun.rerun_of, rolledBack.id)
+assert.equal(repeatedRollbackRun.result, "Ready")
+assert.equal(repeatedRollbackRun.session_id, null)
+
+const articleWorkflow = await run(["automations", "create"], {
+	name: "CLI workflow recovery",
+	start: "send",
+	nodes: {
+		send: {
+			type: "http",
+			method: "POST",
+			url: "https://publisher.example.com/articles",
+			then: { out: "check", error: null },
+		},
+		check: {
+			type: "http",
+			method: "GET",
+			url: "https://publisher.example.com/articles/{{nodes.send.output.body.id}}",
+			then: { out: "done", error: null },
+		},
+		done: { type: "end", result: "{{nodes.check.output.body.state}}" },
+	},
+})
+const articleWorkflowId = ["--automation-id", articleWorkflow.id]
+const failed = await run(["automations", "run", ...articleWorkflowId])
+const failedRun = await waitForRun(failed.id, "failed")
+assert.deepEqual(failedRun.recoverable_step, { node: "check", position: 2 })
+const replacement = await run(["automations", "update", ...articleWorkflowId], {
+	start: "done",
+	nodes: { done: { type: "end", result: "A new publication" } },
+})
+assert.equal(replacement.revision, articleWorkflow.revision + 1)
+const recover = () =>
+	run([
+		"automation-runs",
+		"recover",
+		"--automation-run-id",
+		failed.id,
+		"--idempotency-key",
+		"check-publication",
+	])
+const resumed = await recover()
+assert.equal((await recover()).id, resumed.id)
+await waitForRun(resumed.id, "succeeded")
+const recovered = await run(["automation-runs", "retrieve", "--automation-run-id", resumed.id])
+assert.equal(recovered.automation_revision, articleWorkflow.revision)
+assert.deepEqual(recovered.recovered_from, {
+	run_id: failed.id,
+	run: failedRun.run,
+	node: "check",
+	position: 2,
+})
+assert.equal(recovered.result, "Published")
+assert.deepEqual(
+	recovered.steps.map(({ node }) => node),
+	["check", "done"],
+)
+
+const graph = {
+	start: "gate",
+	nodes: {
+		gate: {
+			type: "decide",
+			input: "{{trigger.body.item}}",
+			question: { type: "yes_no", ask: "Keep this item?" },
+			then: { yes: "review", no: null, unsure: null },
+		},
+		review: {
+			type: "approve",
+			message: "Review the result",
+			then: { approved: "release", declined: null, timed_out: null },
+		},
+		release: {
+			type: "wait",
+			until: { signal: "ready", timeout: 90 },
+			then: { out: "done", timed_out: null },
+		},
+		done: { type: "end", result: "Released {{trigger.body.item}}" },
+	},
+}
+const input = { item: "keep" }
+assert.deepEqual(await run(["automations", "test-tools"], graph), { checked: 0, problems: [] })
+const workflowPreview = await run(["automations", "test"], { ...graph, trigger: { body: input } })
+assert.equal(workflowPreview.verdict, "waiting")
+assert.equal(workflowPreview.steps[0].exit, "yes")
+const selectedPreview = await run(["automations", "test"], {
+	...graph,
+	trigger: { body: input },
+	step: { node: "done" },
+})
+assert.equal(selectedPreview.verdict, "completed")
+assert.equal(selectedPreview.result, "Released keep")
+assert.deepEqual(selectedPreview.steps, [{ node: "done", type: "end", exit: null }])
+
+const workflow = await run(["automations", "create"], {
+	...graph,
+	name: "CLI gated workflow",
+	agent: agent.id,
+	environment_id: environment.id,
+	initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
+})
+const workflowId = ["--automation-id", workflow.id]
+const startWorkflow = () =>
+	run(["automations", "run-with-input", ...workflowId, "--idempotency-key", "workflow-input"], {
+		input,
+	})
+const original = await startWorkflow()
+assert.deepEqual(await startWorkflow(), original)
+assert.equal((await waitForRun(original.id, "waiting", "review")).wait.kind, "approval")
+const sample = await run(["automations", "update-sample", ...workflowId], {
+	revision: 0,
+	run_id: original.id,
+})
+assert.equal(sample.revision, 1)
+assert.equal(sample.sample.run_id, original.id)
+assert.deepEqual(sample.sample.delivery.body, input)
+assert.deepEqual(await run(["automations", "retrieve-sample", ...workflowId]), sample)
+assert.equal(
+	(await run(["automations", "update-sample", ...workflowId], { revision: 1, run_id: null }))
+		.sample,
+	null,
+)
+const originalId = ["--automation-run-id", original.id]
+assert.deepEqual(await run(["automation-runs", "delivery", ...originalId]), {
+	source: "manual",
+	event: null,
+	body: input,
+})
+assert.deepEqual(
+	await run(["automation-runs", "resolve-approval", ...originalId], {
+		node: "review",
+		resolution: "approved",
+	}),
+	{ run_id: original.id, resolution: "approved" },
+)
+const waiting = await waitForRun(original.id, "waiting", "release")
+const signal = await run(["automation-runs", "signal-token", ...originalId])
+assert.equal(signal.node, "release")
+assert.equal(typeof signal.token, "string")
+assert.equal(JSON.stringify(waiting).includes(signal.token), false)
+assert.deepEqual(await run(["automation-runs", "resume", ...originalId], signal), {
+	run_id: original.id,
+	resolution: "received",
+})
+const released = await waitForRun(original.id, "succeeded")
+assert.equal(released.result, "Released keep")
+assert.equal(JSON.stringify(released).includes(signal.token), false)
+
+const gate = ["--node", "gate"]
+assert.deepEqual(
+	await run([
+		"automation-runs",
+		"label-decision",
+		...originalId,
+		...gate,
+		"--expected-exit",
+		"yes",
+	]),
+	{ run_id: original.id, node: "gate", expected_exit: "yes" },
+)
+const calibration = await run(["automations", "calibration", ...workflowId, ...gate])
+assert.equal(calibration.samples, 1)
+assert.equal(calibration.ignored, 0)
+assert.deepEqual(calibration, await get(`automations/${workflow.id}/nodes/gate/calibration`))
+assert.deepEqual(await run(["automations", "clear-decision-labels", ...workflowId, ...gate]), {
+	cleared: true,
+})
+assert.equal((await get(`automations/${workflow.id}/nodes/gate/calibration`)).samples, 0)
+
+const rerun = () =>
+	run([
+		"automation-runs",
+		"rerun",
+		...originalId,
+		"--start",
+		"release",
+		"--idempotency-key",
+		"workflow-replay",
+	])
+const replay = await rerun()
+assert.deepEqual(await rerun(), replay)
+assert.equal((await waitForRun(replay.id, "waiting", "release")).rerun_of, original.id)
+await fails(
+	["automation-runs", "recover", "--automation-run-id", replay.id],
+	5,
+	/no recoverable failed step/u,
+)
+assert.deepEqual(
+	await run(["automation-runs", "cancel", "--automation-run-id", replay.id, "--node", "release"]),
+	{ run_id: replay.id, resolution: "cancelled" },
+)
+assert.equal((await waitForRun(replay.id, "cancelled")).rerun_of, original.id)
+assert.deepEqual(await run(["automation-runs", "delete-delivery", ...originalId]), {
+	deleted: true,
+})
+assert.equal((await fetchResource(`automation_runs/${original.id}/delivery`)).status, 404)
+assert.equal((await fetchResource(`automation_runs/${replay.id}/delivery`)).status, 200)
+assert.equal((await get(`automations/${workflow.id}`)).run_count, 2)
 
 const webhook = await run(["webhooks", "create"], {
 	url: "https://hooks.example.com/checkfu",
@@ -711,6 +1000,81 @@ const authoredId = Object.values(lock.resources)[0].id
 assert.equal((await get(`agents/${authoredId}`)).system, "Exact authored instructions.")
 const noChanges = await raw(["apply", ".", "--dry-run"])
 assert.match(noChanges.stdout, /unchanged/)
+
+const skillEnvironment = await run(["environments", "create", "--name", "Reading room"])
+const skill = await run(["artifacts", "create"], {
+	name: "Reading instructions",
+	files: [
+		{
+			path: "SKILL.md",
+			content:
+				"---\nname: reading-list\ndescription: Sort reading lists by title.\n---\nKeep every title.\n",
+		},
+	],
+})
+const automationFile = join(authored, "automation.yaml")
+const writeSkillAutomation = (name, version) =>
+	writeFile(
+		automationFile,
+		JSON.stringify({
+			name,
+			agent: authoredId,
+			environment_id: skillEnvironment.id,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Sort my list." }] },
+			],
+			resources: [{ type: "skill", artifact_id: skill.id, version }],
+		}),
+	)
+const preview = async () => (await run(["apply", automationFile, "--dry-run"]))[0]
+const save = ["apply", automationFile, "--yes"]
+const lockFile = join(authored, "checkfu-lock.json")
+const originalLock = await readFile(lockFile, "utf8")
+const existingAutomations = (await get("automations?limit=100")).data.map(({ id }) => id)
+
+await writeSkillAutomation("Read in the morning")
+assert.equal((await preview()).action, "create")
+await run(["artifacts:versions", "create", "--artifact-id", skill.id], {
+	version: 1,
+	files: [{ path: "README.md", content: "This version has no skill." }],
+})
+const blockedCreate = await preview()
+assert.equal(blockedCreate.action, "blocked")
+assert.match(blockedCreate.reason, /version 2.*no SKILL\.md/)
+await fails(save, 2, /version 2.*no SKILL\.md/)
+assert.equal(await readFile(lockFile, "utf8"), originalLock)
+assert.deepEqual(
+	(await get("automations?limit=100")).data.map(({ id }) => id),
+	existingAutomations,
+)
+
+await writeSkillAutomation("Read in the morning", 1)
+assert.equal((await preview()).action, "create")
+const [{ id: skillAutomationId }] = await run(save)
+const skillAutomationPath = `automations/${skillAutomationId}`
+const savedAutomation = await get(skillAutomationPath)
+assert.equal(savedAutomation.name, "Read in the morning")
+assert.deepEqual(savedAutomation.resources, [{ type: "skill", artifact_id: skill.id, version: 1 }])
+const savedLock = await readFile(lockFile, "utf8")
+
+await writeSkillAutomation("Read in the evening")
+const blockedUpdate = await preview()
+assert.equal(blockedUpdate.action, "blocked")
+assert.match(blockedUpdate.reason, /version 2.*no SKILL\.md/)
+await fails(save, 2, /version 2.*no SKILL\.md/)
+assert.equal(await readFile(lockFile, "utf8"), savedLock)
+const afterRefusal = await get(skillAutomationPath)
+assert.equal(afterRefusal.name, savedAutomation.name)
+assert.equal(afterRefusal.revision, savedAutomation.revision)
+assert.deepEqual(afterRefusal.resources, savedAutomation.resources)
+
+await writeSkillAutomation("Read in the evening", 1)
+assert.equal((await preview()).action, "update")
+await run(save)
+const updatedAutomation = await get(skillAutomationPath)
+assert.equal(updatedAutomation.name, "Read in the evening")
+assert.equal(updatedAutomation.revision, savedAutomation.revision + 1)
+assert.deepEqual(updatedAutomation.resources, savedAutomation.resources)
 
 process.stdout.write(
 	JSON.stringify({

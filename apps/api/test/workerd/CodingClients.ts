@@ -6,17 +6,26 @@ import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import type { ApplicationToolPause, ResumeToolCallsResult } from "@checkfu/sdk"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type {
+	AutomationRunQueued,
+	AutomationRunResource,
 	CreateAgentBody,
+	CreateAutomationBody,
 	CreateSessionBody,
+	InboundBinding,
+	InboundBindingInput,
+	InboundBindingPage,
+	ListAutomationRunsResponse,
 	ListFilesResponse,
 	ListSessionEventsResponse,
 	ListSessionsResponse,
 	RunnerKeyCreated,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
+	TestAutomationBody,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
@@ -26,6 +35,8 @@ import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
 import type { SavedOutputs } from "./PiSessionStack.ts"
+import { automationBody, automationContextEdit } from "./ScheduledAutomationJourney.ts"
+import type { ScheduleDriver } from "./ScheduledAutomationJourney.ts"
 import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
 
 const execute = promisify(execFile)
@@ -225,6 +236,47 @@ export const installCodingClients = async () => {
 					child.stdin.end(surface === "sdk" ? JSON.stringify({ id }) : "")
 					return child
 				}
+				const createAutomation = async (
+					surface: "sdk" | "cli",
+					body: typeof CreateAutomationBody.Encoded,
+					key: string,
+				) =>
+					decodeId(
+						await (surface === "sdk"
+							? sdk("createAutomation", { body, idempotencyKey: key })
+							: cli(["automations", "create", "--idempotency-key", key], body)),
+					).id
+				const runAutomation = async (surface: "sdk" | "cli", id: string, key: string) => {
+					const run = () =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("runAutomation", {
+									id,
+									idempotencyKey: key,
+								})
+							: cli<typeof AutomationRunQueued.Encoded>([
+									"automations",
+									"run",
+									"--automation-id",
+									id,
+									"--idempotency-key",
+									key,
+								])
+					const queued = await run()
+					expect(await run()).toEqual(queued)
+					return queued
+				}
+				const sdkSchedule: ScheduleDriver = {
+					upload: async (filename, text) =>
+						(await sdkDriver.upload(filename, new TextEncoder().encode(text))).id,
+					create: (input) => createAutomation("sdk", automationBody(input), crypto.randomUUID()),
+					edit: async (id, revision, change) => {
+						await sdk("editAutomation", {
+							id,
+							body: { revision, ...automationContextEdit(change) },
+						})
+					},
+					run: (id) => runAutomation("sdk", id, crypto.randomUUID()),
+				}
 				return {
 					sdk: sdkDriver,
 					createRunnerKey: () =>
@@ -268,6 +320,85 @@ export const installCodingClients = async () => {
 						surface === "sdk"
 							? sdk<UsageRequestPage>("usageRequests", { id })
 							: cli<UsageRequestPage>(["sessions:usage:requests", "list", "--session-id", id]),
+					sdkSchedule,
+					createAutomation,
+					runAutomation,
+					checkWorkflowTools: (
+						surface: "cli" | "sdk" | "yaml",
+						body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">,
+					) =>
+						surface === "sdk"
+							? sdk("checkWorkflowTools", body)
+							: cli(["automations", "test-tools"], body, { yaml: surface === "yaml" }),
+					previewWorkflow: (surface: "cli" | "sdk", body: typeof TestAutomationBody.Encoded) =>
+						surface === "sdk" ? sdk("previewWorkflow", body) : cli(["automations", "test"], body),
+					runWorkflow: (surface: "cli" | "sdk", id: string, delivery: Schema.Json) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("runWorkflow", { id, delivery })
+							: cli<typeof AutomationRunQueued.Encoded>(
+									["automations", "run-with-input", "--automation-id", id],
+									{ input: delivery },
+								),
+					listAutomationRuns: (surface: "cli" | "sdk", id: string, outcome: AutomationRunOutcome) =>
+						surface === "sdk"
+							? sdk<typeof ListAutomationRunsResponse.Encoded>("listAutomationRuns", {
+									id,
+									outcome,
+								})
+							: cli<typeof ListAutomationRunsResponse.Encoded>([
+									"automations:runs",
+									"list",
+									"--automation-id",
+									id,
+									"--outcome",
+									outcome,
+								]),
+					retrieveWorkflow: (id: string) =>
+						cli<typeof AutomationRunResource.Encoded>([
+							"automation-runs",
+							"retrieve",
+							"--automation-run-id",
+							id,
+						]),
+					replayWorkflow: (surface: "cli" | "sdk", id: string, start: string, key: string) =>
+						surface === "sdk"
+							? sdk<typeof AutomationRunQueued.Encoded>("replayWorkflow", { id, start, key })
+							: cli<typeof AutomationRunQueued.Encoded>([
+									"automation-runs",
+									"rerun",
+									"--automation-run-id",
+									id,
+									"--start",
+									start,
+									"--idempotency-key",
+									key,
+								]),
+					deleteDelivery: (surface: "cli" | "sdk", id: string) =>
+						surface === "sdk"
+							? sdk("deleteDelivery", { id })
+							: cli(["automation-runs", "delete-delivery", "--automation-run-id", id]),
+					cancelWorkflow: (surface: "cli" | "sdk", id: string) =>
+						surface === "sdk"
+							? sdk("cancelWorkflow", { id })
+							: cli(["automation-runs", "cancel", "--automation-run-id", id]),
+					createInboundBinding: (
+						surface: "cli" | "sdk",
+						body: typeof InboundBindingInput.Encoded,
+					) =>
+						surface === "cli"
+							? cli<InboundBinding>(["inbound-bindings", "create"], body)
+							: sdk<InboundBinding>("createInboundBinding", body),
+					setInboundSigningSecret: async (surface: "cli" | "sdk", id: string, value: string) => {
+						const saved =
+							surface === "cli"
+								? await cli<InboundBinding>(
+										["inbound-bindings", "set-signing-secret", "--binding-id", id],
+										{ signing_secret: value },
+									)
+								: await sdk<InboundBinding>("setInboundSigningSecret", { id, value })
+						expect(saved.id).toBe(id)
+						expect(saved).not.toHaveProperty("signing_secret")
+					},
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
 					interruptFromCli: async (id: string) => {
@@ -387,6 +518,68 @@ export const installCodingClients = async () => {
 									],
 						)
 					},
+					applyAutomation: async (
+						body: typeof CreateAutomationBody.Encoded,
+						nodeAgent?: {
+							readonly node: string
+							readonly definition: typeof CreateAgentBody.Encoded
+						},
+					) => {
+						const project = await mkdtemp(join(root, "project-"))
+						const directory = join(project, "automations")
+						await mkdir(directory, { recursive: true })
+						const file = join(directory, "connected.yaml")
+						const expectedActions = nodeAgent === undefined ? ["create"] : ["create", "create"]
+						const authored =
+							nodeAgent === undefined
+								? body
+								: {
+										...body,
+										nodes: {
+											...body.nodes,
+											[nodeAgent.node]: {
+												...body.nodes?.[nodeAgent.node],
+												agent: "../agents/override.yaml",
+											},
+										},
+									}
+						if (nodeAgent !== undefined) {
+							const agents = join(project, "agents")
+							await mkdir(agents, { recursive: true })
+							await writeFile(join(agents, "override.yaml"), stringify(nodeAgent.definition))
+						}
+						await writeFile(file, stringify(authored))
+						const preview = await applyProject(project, "--dry-run")
+						expect(preview.map(({ action }) => action)).toEqual(expectedActions)
+						const applied = await applyProject(project, "--yes")
+						expect(applied.map(({ action }) => action)).toEqual(expectedActions)
+						const id = applied.find(({ file }) => file === "./automations/connected.yaml")?.id
+						expect(id).toMatch(/^auto_/u)
+						if (id === undefined) {
+							throw new Error("The applied automation has no ID")
+						}
+						expect((await applyProject(project, "--yes")).map(({ action }) => action)).toEqual(
+							expectedActions.map(() => "unchanged"),
+						)
+						return {
+							id,
+							nodeAgentId: applied.find(({ file }) => file === "./agents/override.yaml")?.id,
+							updateContext: async (change: Parameters<typeof automationContextEdit>[0]) => {
+								const changed = { action: "update", id }
+								await writeFile(file, stringify({ ...authored, ...automationContextEdit(change) }))
+								const preview = await applyProject(project, "--dry-run")
+								expect(preview.map(({ action }) => action)).toEqual(
+									nodeAgent === undefined ? ["update"] : ["unchanged", "update"],
+								)
+								const applied = await applyProject(project, "--yes")
+								expect(applied).toMatchObject(
+									nodeAgent === undefined ? [changed] : [{ action: "unchanged" }, changed],
+								)
+							},
+							run: () => runAutomation("cli", id, crypto.randomUUID()),
+							archive: () => cli(["automations", "archive", "--automation-id", id]),
+						}
+					},
 				}
 			},
 		}
@@ -500,7 +693,52 @@ export const codingMcpClient = async (
 			await call("sessions_archiveSession", { path: { session_id } })
 		},
 	}
+	const createAutomation = async (body: typeof CreateAutomationBody.Encoded, key: string) => {
+		await listCodeModeTools()
+		const discovered = await searchCatalog("automations")
+		expect(discovered.map(({ name }) => name)).toEqual(
+			expect.arrayContaining([
+				"automations_createAutomation",
+				"automations_updateAutomation",
+				"automations_runAutomation",
+			]),
+		)
+		return decodeId(await call("automations_createAutomation", { body, idempotency_key: key })).id
+	}
+	const runAutomation = async (automation_id: string, key: string) => {
+		const args = { path: { automation_id }, idempotency_key: key }
+		const queued = await call<typeof AutomationRunQueued.Encoded>("automations_runAutomation", args)
+		expect(await call("automations_runAutomation", args)).toEqual(queued)
+		return queued
+	}
+	const schedule: ScheduleDriver = {
+		upload: async (filename, text) =>
+			(await driver.upload(filename, new TextEncoder().encode(text))).id,
+		create: (input) => createAutomation(automationBody(input), crypto.randomUUID()),
+		edit: async (automation_id, revision, change) => {
+			await call("automations_updateAutomation", {
+				path: { automation_id },
+				body: { revision, ...automationContextEdit(change) },
+			})
+		},
+		run: (id) => runAutomation(id, crypto.randomUUID()),
+	}
 	return {
+		inboundBindings: async () => {
+			await listCodeModeTools()
+			const tools = (await searchCatalog("inbound_bindings")).filter(({ name }) =>
+				name.startsWith("inbound_bindings_"),
+			)
+			expect(tools.map(({ name }) => name)).toEqual(
+				expect.arrayContaining([
+					"inbound_bindings_createMcpEventSubscription",
+					"inbound_bindings_discoverMcpEvents",
+					"inbound_bindings_getBinding",
+					"inbound_bindings_listBindings",
+				]),
+			)
+			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
+		},
 		driver,
 		spendLimit: {
 			create: async (limit: number) =>
@@ -517,6 +755,33 @@ export const codingMcpClient = async (
 		},
 		usageRequests: (session_id: string) =>
 			call<UsageRequestPage>("sessions_listUsageRequests", { path: { session_id } }),
+		schedule,
+		createAutomation,
+		runAutomation,
+		checkWorkflowTools: (body: Pick<typeof TestAutomationBody.Encoded, "start" | "nodes">) =>
+			call("automations_testTools", { body }),
+		previewWorkflow: (body: typeof TestAutomationBody.Encoded) =>
+			call("automations_testAutomation", { body }),
+		deleteDelivery: (automation_run_id: string) =>
+			call("automationRuns_deleteDelivery", { path: { automation_run_id } }),
+		cancelWorkflow: (automation_run_id: string) =>
+			call("automationRuns_cancel", { path: { automation_run_id } }),
+		runWorkflow: (automation_id: string, input: Schema.Json) =>
+			call<typeof AutomationRunQueued.Encoded>("automations_runWithInput", {
+				path: { automation_id },
+				body: { input },
+			}),
+		listAutomationRuns: (automation_id: string, outcome: AutomationRunOutcome) =>
+			call<typeof ListAutomationRunsResponse.Encoded>("automations_listRuns", {
+				path: { automation_id },
+				query: { outcome },
+			}),
+		replayWorkflow: (automation_run_id: string, start: string, idempotency_key: string) =>
+			call<typeof AutomationRunQueued.Encoded>("automationRuns_rerun", {
+				path: { automation_run_id },
+				query: { start },
+				idempotency_key,
+			}),
 		eventTools: async () => {
 			await listCodeModeTools()
 			const endpoints = await searchCatalog("sessions")

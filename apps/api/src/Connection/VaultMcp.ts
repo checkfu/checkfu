@@ -21,6 +21,9 @@ import {
 	sentSecrets,
 } from "@checkfu/sdk/CredentialTarget"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
+import { makeMcpNetwork, mcpAddressAllowed } from "./McpDestination.ts"
+import { sendMcpEventRpc } from "./McpEventRpc.ts"
+import type { McpEventRpcRequest, McpEventRpcResult } from "./McpEventRpc.ts"
 import { scrubValue } from "./Scrub.ts"
 import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
@@ -159,8 +162,61 @@ export const makeVaultMcp = (
 			return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)
 		})
 
+	const eventRpc = (
+		credentialId: string,
+		url: string,
+		request: McpEventRpcRequest,
+		callId: string,
+		expectedAuthorization: string,
+	): Promise<McpEventRpcResult> =>
+		withCall(callId, async (signal) => {
+			const address = URL.parse(url)
+			if (
+				address === null ||
+				!mcpAddressAllowed(address.href, allowLocalEvents) ||
+				signal.aborted
+			) {
+				return { status: "refused" }
+			}
+			const scope = mcpCallScope(0, MAX_MCP_RESPONSE_BYTES, signal)
+			const credential = await exitOf(credentialId, expectedAuthorization)(address.href, scope)
+			if ("refused" in credential || credential.valid === undefined) {
+				return { status: "refused" }
+			}
+			const network = makeMcpNetwork(fetchFn ?? fetch, allowLocalEvents)
+			const reply = await sendMcpEventRpc(
+				address,
+				request,
+				{ headers: credential.headers, valid: credential.valid },
+				signal,
+				async (input, init) => {
+					const response = await network(input, init)
+					if (response.status === 401) {
+						credential.rejected?.()
+					}
+					return response
+				},
+			)
+			if (reply.status !== "received") {
+				return reply
+			}
+			const delivery = request.params?.delivery
+			const signingSecret =
+				typeof delivery === "object" &&
+				delivery !== null &&
+				"secret" in delivery &&
+				typeof delivery.secret === "string"
+					? [delivery.secret]
+					: []
+			return {
+				status: "received",
+				message: scrubValue([...credential.secrets, ...signingSecret])(reply.message),
+			}
+		})
+
 	return {
 		withCall,
+		eventRpc,
 		list: (
 			credentialId: string,
 			sessionKey: string,

@@ -29,10 +29,15 @@ export interface ListQuery {
 	readonly name_contains?: string
 	readonly title_contains?: string
 	readonly filename_contains?: string
+	readonly deployment_id?: ListingFilter["deployment_id"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
 	readonly session_id?: ListingFilter["session_id"]
 	readonly statuses?: ListingFilter["statuses"]
 	readonly requires_action?: boolean
+	readonly trigger_type?: ListingFilter["trigger_type"]
+	readonly has_error?: ListingFilter["has_error"]
+	readonly run_status?: ListingFilter["run_status"]
+	readonly run_statuses?: ListingFilter["run_statuses"]
 }
 
 export const byResourceName = (query: ListQuery & { readonly name?: string }): ListQuery => {
@@ -205,6 +210,7 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					...(input.filename_contains === undefined
 						? {}
 						: { filename_contains: input.filename_contains }),
+					...(input.deployment_id === undefined ? {} : { deployment_id: input.deployment_id }),
 					...(input.memory_store_id === undefined
 						? {}
 						: { memory_store_id: input.memory_store_id }),
@@ -213,6 +219,10 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 					...(input.requires_action === undefined
 						? {}
 						: { requires_action: input.requires_action }),
+					...(input.trigger_type === undefined ? {} : { trigger_type: input.trigger_type }),
+					...(input.has_error === undefined ? {} : { has_error: input.has_error }),
+					...(input.run_status === undefined ? {} : { run_status: input.run_status }),
+					...(input.run_statuses === undefined ? {} : { run_statuses: input.run_statuses }),
 					...(input.created_from === undefined ? {} : { created_from: input.created_from }),
 					...(input.created_through === undefined
 						? {}
@@ -246,10 +256,15 @@ export const makeLister = Effect.gen(function* () {
 			...(filter.filename_contains === undefined
 				? {}
 				: { filename_contains: filter.filename_contains }),
+			...(filter.deployment_id === undefined ? {} : { deployment_id: filter.deployment_id }),
 			...(filter.memory_store_id === undefined ? {} : { memory_store_id: filter.memory_store_id }),
 			...(filter.session_id === undefined ? {} : { session_id: filter.session_id }),
 			...(filter.statuses === undefined ? {} : { statuses: filter.statuses }),
 			...(filter.requires_action === undefined ? {} : { requires_action: filter.requires_action }),
+			...(filter.trigger_type === undefined ? {} : { trigger_type: filter.trigger_type }),
+			...(filter.has_error === undefined ? {} : { has_error: filter.has_error }),
+			...(filter.run_status === undefined ? {} : { run_status: filter.run_status }),
+			...(filter.run_statuses === undefined ? {} : { run_statuses: filter.run_statuses }),
 			...(filter.created_from === undefined ? {} : { created_from: filter.created_from }),
 			...(filter.created_through === undefined ? {} : { created_through: filter.created_through }),
 		}

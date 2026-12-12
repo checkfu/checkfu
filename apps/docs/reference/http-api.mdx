@@ -20,11 +20,11 @@ The SDK, CLI, MCP server, and Dashboard all call this API. Each endpoint has a g
 | `checkfu deploy` | The URL printed after `Checkfu is live at`, or `CHECKFU_API_DOMAIN` |
 | `bun run dev`    | `http://localhost:1337`                                             |
 
-| No key needed                                                    | Returns                                                    |
-| :--------------------------------------------------------------- | :--------------------------------------------------------- |
-| `GET /health`                                                    | `{ "status": "ok" }`                                       |
-| `GET /openapi.json`                                              | The OpenAPI 3.1 document                                   |
-| `GET /schemas/apply/{agent,environment,memory_store,vault}.json` | [Editor schemas](/guides/agents-as-code#validate-and-edit) |
+| No key needed                                                               | Returns                                                    |
+| :-------------------------------------------------------------------------- | :--------------------------------------------------------- |
+| `GET /health`                                                               | `{ "status": "ok" }`                                       |
+| `GET /openapi.json`                                                         | The OpenAPI 3.1 document                                   |
+| `GET /schemas/apply/{agent,environment,automation,memory_store,vault}.json` | [Editor schemas](/guides/agents-as-code#validate-and-edit) |
 
 ## Authentication
 
@@ -35,13 +35,13 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/auth/verify" -H "Authorization: Bear
 
 Send `CHECKFU_API_KEY` as `Authorization: Bearer` or `x-api-key`. There is one key per deployment, with full access. A missing or wrong key returns `401`; a deployment with no key configured returns `503`.
 
-`POST /v1/channels/{channel_id}/ingress` authenticates deliveries with the channel's configured signing secret (`x-slack-signature` / `x-slack-request-timestamp`, `x-telegram-bot-api-secret-token`, or `x-checkfu-signature` HMAC-SHA256 for HTTP and email channels). See the [incoming integrations guide](/guides/incoming-integrations) for each transport's setup.
+`POST /v1/incoming/{binding_id}` authenticates the original delivery bytes with a provider signature. See the [incoming integrations guide](/guides/incoming-integrations) for each sender's setup.
 
 ## Conventions
 
-- JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` and `POST /v1/channels/{channel_id}/ingress` accept raw payloads; signed channel deliveries are verified against the raw request body bytes.
+- JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes. Signed deliveries are verified against the bytes exactly as sent, regardless of their content type.
 - Fields are `snake_case`. Timestamps are ISO 8601 UTC. IDs are opaque.
-- Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents and provider credentials; `PATCH` is used for Channels and Session schedules). Optimistic concurrency uses `version` (Agents, Environments) or `precondition.content_sha256` (Memories); a stale value returns `409`.
+- Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents, provider credentials, and inbound signing secrets). Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); a stale value returns `409`.
 - Body size limits are in [Limits](/reference/limits#request-bodies).
 
 ## Pagination
@@ -68,28 +68,31 @@ Agent versions and Webhook deliveries return newest first. Memories sort by path
 
 Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on the requests below to make retries safe. Repeating the same key and body returns the original result. Reusing a key with a different body returns `409` `idempotency_key_reused`.
 
-| Method | Endpoint                                                    | Key      |
-| :----- | :---------------------------------------------------------- | :------- |
-| `POST` | `/v1/agents`                                                | Optional |
-| `POST` | `/v1/artifacts`                                             | Optional |
-| `POST` | `/v1/channels`                                              | Optional |
-| `POST` | `/v1/environments`                                          | Optional |
-| `POST` | `/v1/files`                                                 | Optional |
-| `POST` | `/v1/memory_stores`                                         | Optional |
-| `POST` | `/v1/provider_credentials`                                  | Optional |
-| `POST` | `/v1/sessions`                                              | Optional |
-| `POST` | `/v1/sessions/{session_id}/events`                          | Optional |
-| `POST` | `/v1/sessions/{session_id}/fork`                            | Optional |
-| `POST` | `/v1/sessions/{session_id}/runs`                            | Optional |
-| `POST` | `/v1/sessions/{session_id}/schedules`                       | Optional |
-| `POST` | `/v1/sessions/{session_id}/schedules/{schedule_id}/trigger` | Optional |
-| `POST` | `/v1/vaults`                                                | Optional |
-| `POST` | `/v1/vaults/{vault_id}/credentials`                         | Optional |
-| `POST` | `/v1/webhooks`                                              | Optional |
-| `POST` | `/v1/webhooks/{webhook_id}/rotate_secret`                   | Optional |
-| `POST` | `/v1/workspaces`                                            | Optional |
+| Method | Endpoint                                          | Key      |
+| :----- | :------------------------------------------------ | :------- |
+| `POST` | `/v1/agents`                                      | Optional |
+| `POST` | `/v1/environments`                                | Optional |
+| `POST` | `/v1/sessions`                                    | Optional |
+| `POST` | `/v1/sessions/{session_id}/events`                | Optional |
+| `POST` | `/v1/sessions/{session_id}/fork`                  | Optional |
+| `POST` | `/v1/sessions/{session_id}/runs`                  | Optional |
+| `POST` | `/v1/automations`                                 | Optional |
+| `POST` | `/v1/automations/{automation_id}/run`             | Optional |
+| `POST` | `/v1/automations/{automation_id}/run_with_input`  | Optional |
+| `POST` | `/v1/automation_runs/{automation_run_id}/rerun`   | Optional |
+| `POST` | `/v1/automation_runs/{automation_run_id}/recover` | Optional |
+| `POST` | `/v1/inbound_bindings/mcp_events/subscriptions`   | Optional |
+| `POST` | `/v1/artifacts`                                   | Optional |
+| `POST` | `/v1/files`                                       | Optional |
+| `POST` | `/v1/vaults`                                      | Optional |
+| `POST` | `/v1/vaults/{vault_id}/credentials`               | Optional |
+| `POST` | `/v1/webhooks`                                    | Optional |
+| `POST` | `/v1/webhooks/{webhook_id}/rotate_secret`         | Optional |
+| `POST` | `/v1/memory_stores`                               | Optional |
+| `POST` | `/v1/provider_credentials`                        | Optional |
+| `POST` | `/v1/workspaces`                                  | Optional |
 
-Use the same key to recover a manual schedule trigger after an uncertain response. Each unkeyed call can enqueue a new turn. Session events can also carry their own `id`.
+Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 
 Idempotency keys are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
 
@@ -103,16 +106,17 @@ Lists are eventually consistent. A resource you just wrote can take a moment to 
 
 An archived resource stays readable with `archived_at` set, is hidden from lists unless `include_archived=true`, and rejects edits with `409`. A deleted resource returns `404`.
 
-| Resource                                                                 | Archive        | Delete |
-| :----------------------------------------------------------------------- | :------------- | :----- |
-| Agent                                                                    | Yes            | No     |
-| Environment                                                              | Yes            | Yes    |
-| Session                                                                  | Yes, ends it   | Yes    |
-| Memory store                                                             | Yes, read-only | Yes    |
-| Vault, Credential                                                        | Yes            | Yes    |
-| Memory, File, Artifact, Channel, Session schedule, Webhook, Provider key | No             | Yes    |
+| Resource                                                              | Archive        | Delete |
+| :-------------------------------------------------------------------- | :------------- | :----- |
+| Agent                                                                 | Yes            | No     |
+| Environment                                                           | Yes            | Yes    |
+| Session                                                               | Yes, ends it   | No     |
+| Automation                                                            | Yes, stops it  | No     |
+| Memory store                                                          | Yes, read-only | Yes    |
+| Vault, Credential                                                     | Yes            | Yes    |
+| Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No             | Yes    |
 
-To archive only if nothing changed, pass `version` (Agent, Environment) as a query parameter (for example, `POST /v1/agents/{agent_id}/archive?version=2`).
+To archive only if nothing changed, pass `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example, `POST /v1/agents/{agent_id}/archive?version=2`).
 
 ## Request IDs
 

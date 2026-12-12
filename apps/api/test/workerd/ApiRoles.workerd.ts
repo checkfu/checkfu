@@ -52,6 +52,10 @@ const expected = {
 	sessionArtifactSourceCheck: ["harness", idle],
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
+	sessionAutomationMcp: [
+		"harness",
+		{ status: 403, body: '{"error":"The Session turn is no longer running."}' },
+	],
 	storeWorkBody: ["harness", storedBody],
 	takeWorkBody: ["harness", null],
 	dropWorkBody: ["harness", undefined],

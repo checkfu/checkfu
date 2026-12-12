@@ -5,28 +5,29 @@ description: "The Workers, SQLite Durable Objects, and R2 storage a Checkfu depl
 
 A Checkfu deployment uses direct SQLite Durable Objects and R2 with explicit per-object ownership—no D1 database on the request path and no separate multi-harness translation layer. All API traffic enters `ApiWorker`, which coordinates lean domain Workers and the Pi session host over private service bindings.
 
-| Worker            | Role                                                                                                                                                                                                                     |
-| :---------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ApiWorker`       | Serves `/v1/*`, `/v1/sessions/:id/ws`, `/openapi.json`, and `/schemas/apply/*`, authenticates API keys and `ses_tok_` tokens, and hosts `SessionDO`, Files, Artifacts, and webhook delivery.                             |
-| `TenantWorker`    | Lean Worker hosting `TenantDO` (workspace metadata, Agents, Environments, Channels, keyed sessions, cross-session interaction inbox, API keys, usage/budgets, and retention-capped audit logs). Private service binding. |
-| `RepoWorker`      | Lean Worker hosting `RepoLineageDO` (content-addressed SHA-256 blobs, trees, commits, and zero-copy fork refs in R2). Private service binding.                                                                           |
-| `PiHarnessWorker` | Runs Pi Durable turns (`PiSession`), hosts `SessionWorkspace` + on-demand Linux `SandboxMachine` containers, QuickJS `CodemodeSandbox`, and isolated Vault `Connection` Durable Objects. Private service binding.        |
-| `McpWorker`       | Serves the Streamable HTTP MCP server at `/mcp` (3-tool Code Mode + generated API tools).                                                                                                                                |
-| `App`             | Serves the Effect UI [Dashboard](/dashboard) and proxies signed-in browser requests to `ApiWorker`.                                                                                                                      |
+| Worker              | Role                                                                                                                                                                                                              |
+| :------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ApiWorker`         | Serves `/v1/*`, `/openapi.json`, and `/schemas/apply/*`, authenticates API keys, and hosts `SessionDO`, `AutomationDO`, `AutomationRunDO`, Files, Artifacts, and webhook delivery.                                |
+| `TenantWorker`      | Lean Worker hosting `TenantDO` (workspace metadata, Agents, Environments, API keys, session index, usage/budgets, and retention-capped audit logs). Private service binding.                                      |
+| `RepoWorker`        | Lean Worker hosting `RepoLineageDO` (content-addressed SHA-256 blobs, trees, commits, and zero-copy fork refs in R2). Private service binding.                                                                    |
+| `SessionHostWorker` | Runs Pi Durable turns (`PiSession`), hosts `SessionWorkspace` + on-demand Linux `SandboxMachine` containers, QuickJS `CodemodeSandbox`, and isolated Vault `Connection` Durable Objects. Private service binding. |
+| `McpWorker`         | Serves the Streamable HTTP MCP server at `/mcp` (3-tool Code Mode + generated API tools).                                                                                                                         |
+| `App`               | Serves the Effect UI [Dashboard](/dashboard) and proxies signed-in browser requests to `ApiWorker`.                                                                                                               |
 
 Simple file operations (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly in `SessionWorkspace` without booting a container. When a turn invokes `bash` or mounts a GitHub repository, Checkfu boots a dedicated unprivileged Linux container from the unified sandbox image and proxies outbound HTTP/HTTPS through the [Environment](/concepts/environments)'s networking policy.
 
 ## Where data lives
 
-| Data                                                               | Storage                                                               |
-| :----------------------------------------------------------------- | :-------------------------------------------------------------------- |
-| Tenant metadata, Agents, Envs, Channels, Inbox, Keys, Usage, Audit | `TenantDO` SQLite (`TenantWorker`)                                    |
-| Session state, schedules, interactions, event log, step journal    | `SessionDO` SQLite (`ApiWorker`)                                      |
-| Workspace snapshots, forks, Memory Stores                          | `RepoLineageDO` SQLite (`RepoWorker`) + content-addressed blobs in R2 |
-| File and Artifact bytes                                            | R2 (`ApiWorker`)                                                      |
-| Pi conversation and turn state                                     | `PiSession` SQLite Durable Objects (`PiHarnessWorker`)                |
-| Session workspace & Linux machine                                  | `SessionWorkspace` + `SandboxMachine` (`PiHarnessWorker`)             |
-| Vault credentials & OAuth grants                                   | `Connection` Durable Objects, one per Vault (`PiHarnessWorker`)       |
-| Webhook deliveries                                                 | `WebhookFanout` and `WebhookDeliverer` Durable Objects (`ApiWorker`)  |
+| Data                                              | Storage                                                               |
+| :------------------------------------------------ | :-------------------------------------------------------------------- |
+| Tenant metadata, Agents, Envs, Keys, Usage, Audit | `TenantDO` SQLite (`TenantWorker`)                                    |
+| Session state, event log, step journal            | `SessionDO` SQLite (`ApiWorker`)                                      |
+| Automation triggers, schedules, runs              | `AutomationDO` and `AutomationRunDO` SQLite (`ApiWorker`)             |
+| Workspace snapshots, forks, Memory Stores         | `RepoLineageDO` SQLite (`RepoWorker`) + content-addressed blobs in R2 |
+| File and Artifact bytes                           | R2 (`ApiWorker`)                                                      |
+| Pi conversation and turn state                    | `PiSession` SQLite Durable Objects (`SessionHostWorker`)              |
+| Session workspace & Linux machine                 | `SessionWorkspace` + `SandboxMachine` (`SessionHostWorker`)           |
+| Vault credentials & OAuth grants                  | `Connection` Durable Objects, one per Vault (`SessionHostWorker`)     |
+| Webhook deliveries                                | `WebhookFanout` and `WebhookDeliverer` Durable Objects (`ApiWorker`)  |
 
 Checkfu stores data in your Cloudflare account using [`CHECKFU_JURISDICTION`](/self-hosting/configuration#jurisdiction). Running `checkfu destroy --stage <name>` deletes those deployment resources.

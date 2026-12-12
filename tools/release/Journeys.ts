@@ -19,9 +19,30 @@ const workerd = (tag: string, files: ReadonlyArray<string>) => ({
 const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
 
 const workerdGroups = {
-	project: workerd("acceptance", ["OAuthCustody", "ApiRoles", "MemoryStat", "PiSession"]),
+	project: workerd("acceptance", [
+		"InboundIntegrations",
+		"InboundRegistration",
+		"InboundQueryChallenge",
+		"InboundCustomChannel",
+		"InboundSharedChannel",
+		"OAuthCustody",
+		"ApiRoles",
+		"MemoryStat",
+		"PiSession",
+	]),
+	"workflow-tools": workerd("acceptance", ["WorkflowTools"]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
 	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
+	"harness-automations": workerd("acceptance", [
+		"HarnessAutomations",
+		"SessionAutomationFollowUps",
+		"HarnessAutomationTriggers",
+	]),
+	"harness-recipes": workerd("acceptance", [
+		"HarnessAutomationRecipes",
+		"ScheduleArming",
+		"WorkerRetirement",
+	]),
 	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [
@@ -31,6 +52,13 @@ const workerdGroups = {
 	]),
 	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
 	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
+	"workflow-workerd": workerd("acceptance", [
+		"AutomationWorkflows",
+		"CatalogPolling",
+		"WorkflowJudgment",
+		"WorkflowModel",
+	]),
+	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
 	sandboxes: workerd("acceptance", ["Sandboxes", "PlatformSandboxes", "SandboxMount"]),
 } as const
 
@@ -90,7 +118,7 @@ export const groups = {
 		tag: "acceptance",
 		files: [
 			"Api.webhooks",
-			"Api.channels",
+			"Api.inboundWorkflow",
 			"OAuthGrantStore",
 			"OAuthCustody.qualification",
 			"OAuthCredentials",
@@ -100,7 +128,7 @@ export const groups = {
 			"Api.model-usage",
 			"Api.sessions",
 			"ProviderCredentials",
-			"Api.schedules",
+			"Api.automations",
 			"Api.mounted-admission",
 			"Api.outputs",
 			"Stack",

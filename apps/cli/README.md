@@ -18,7 +18,7 @@ checkfu agents list
 checkfu sessions connect SESSION_ID
 ```
 
-Author agents, environments, memory stores, and vaults in YAML, JSON, or Markdown, preview the changes, then apply them:
+Author agents, environments, automations, memory stores, and vaults in YAML, JSON, or Markdown, preview the changes, then apply them:
 
 ```sh
 checkfu agent info agents/assistant.md
@@ -26,7 +26,7 @@ checkfu apply . --dry-run
 checkfu apply . --yes
 ```
 
-Commit `checkfu-lock.json` with the project. For one API URL, each entry links a file to its remote resource kind, ID, and configuration fingerprint. By default, `apply` blocks writes when the remote resource differs from both the lock fingerprint and your file; pass `--force` to overwrite remote edits.
+Commit `checkfu-lock.json` with the project. For one API URL, each entry links a file to its remote resource kind, ID, and configuration fingerprint. By default, `apply` blocks writes when the remote resource differs from both the lock fingerprint and your file; pass `--force` to overwrite remote edits. To pin an agent version, use `agent: { type: agent, id: agent_ID, version: 3 }` or `{ path: ../agents/assistant.md, version: 3 }`.
 
 Use `--format json` for scripts, `--transform id` to extract fields, and `--help` on any command to inspect its flags.
 

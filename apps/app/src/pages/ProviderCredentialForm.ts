@@ -12,7 +12,7 @@ import {
 	isProvider,
 	isProviderCredentialId,
 	Provider,
-	providerName,
+	providerNames,
 } from "../model-provider-credentials.ts"
 
 const styles = stylex.create({
@@ -148,7 +148,7 @@ export const ProviderCredentialForm = Html.component({
 									)
 									.children(
 										Provider.literals.map((value) =>
-											h.option.key(value).attr("value", value).children(providerName(value)),
+											h.option.key(value).attr("value", value).children(providerNames[value]),
 										),
 									),
 							]),

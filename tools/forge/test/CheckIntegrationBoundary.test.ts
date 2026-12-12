@@ -60,15 +60,15 @@ it("reads API header ownership from the installed catalog", async () => {
 
 it("allows only the existing first-party endpoint occurrences", () => {
 	const source = [
-		'const first = "registry.npmjs.org";',
-		'const repeated = "registry.npmjs.org";',
-		'const connector = "https://registry.npmjs.org/checkfu";',
+		'const first = "https://openrouter.ai/api/alpha/decisions";',
+		'const repeated = "https://openrouter.ai/api/alpha/decisions";',
+		'const connector = "https://openrouter.ai/api/v1/models";',
 	].join("\n")
 	expect(
 		integrationLiteralViolations(
-			"packages/authoring/src/EnvironmentSetup.ts",
+			"apps/api/src/Judgment/StoredJudgmentRequest.ts",
 			source,
-			new Set(["registry.npmjs.org"]),
+			new Set(["openrouter.ai"]),
 		),
 	).toHaveLength(2)
 })
@@ -89,6 +89,9 @@ it("keeps GET activation challenge headers out of application source", () => {
 
 it("keeps catalog channel IDs out of generic channel admission", () => {
 	const source = 'const provider = "slack"; const note = "Slack can send direct messages.";'
+	expect(
+		integrationLiteralViolations("apps/api/src/Incoming/InboundChannels.ts", source, new Set()),
+	).toHaveLength(1)
 	expect(integrationLiteralViolations("packages/sdk/src/Api.ts", source, new Set())).toHaveLength(1)
 })
 
@@ -113,7 +116,7 @@ it("keeps legacy webhook wire tags when a catalog source also supports channels"
 	expect(integrationLiteralViolations("packages/sdk/src/Api.ts", source, new Set())).toHaveLength(1)
 	expect(
 		integrationLiteralViolations(
-			"apps/api/src/Example.ts",
+			"apps/api/src/Incoming/InboundObjects.ts",
 			'const type = "slack"; const signatureHeader = "Webhook-Signature"',
 			new Set(),
 		),

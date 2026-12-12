@@ -390,6 +390,36 @@ describe("List endpoints", () => {
 				expect(forEarlierVersion.status).toBe(200)
 				expect(idsOf(forEarlierVersion)).toEqual([v1])
 				expect(forEarlierVersion.body).toMatchObject({ next_page: null, prev_page: null })
+				expect(
+					idsOf(yield* call<ListBody>(apiFetch, "GET", idle + "&automation_id=auto_nonexistent")),
+				).toEqual([])
+				const created = yield* call<Resource>(
+					apiFetch,
+					"POST",
+					"/v1/automations",
+					{
+						name: "Daily report",
+						agent,
+						environment_id,
+						schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Draft a report." }] },
+						],
+						resources,
+					},
+					{ "idempotency-key": "list-session-automation" },
+				)
+				expect(created.status).toBe(201)
+				const automation = created.body.id
+				const fired = yield* call<{ readonly session_id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${automation}/run`,
+				)
+				expect(fired.status).toBe(201)
+				expect(
+					idsOf(yield* listed(apiFetch, collection + `&automation_id=${automation}`, 1)),
+				).toEqual([fired.body.session_id])
 				expect((yield* call(apiFetch, "POST", `/v1/sessions/${second}/archive`)).status).toBe(200)
 				expect(
 					idsOf(

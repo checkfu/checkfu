@@ -1,8 +1,12 @@
-import { catalogInferenceRoutes } from "@checkfu/pi/catalog-providers"
-import type { CatalogInferenceRoute } from "@checkfu/pi/catalog-providers"
-import { TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import { providers } from "@checkfu/integrations/providers"
+import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import { DEFAULT_WORKSPACE_ID, ProviderCredential, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	isDecisionCredentialProvider,
+	ProviderCredential,
+	ResourceMetadata,
+} from "@checkfu/sdk/Schemas"
 import type {
 	CredentialSecret,
 	ProviderCredentialId,
@@ -11,6 +15,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import {
@@ -25,11 +30,50 @@ import type {
 } from "./CustodyCipher.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
+import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
+
+type InferenceRoute = {
+	readonly base_url: string
+	readonly send: { readonly header: string; readonly value: string }
+}
 
 interface ProviderDispatch {
 	readonly response: Response
 	readonly outcome_unconfirmed?: true
 }
+
+const inferenceRoute = ({ base_url, send }: InferenceRoute, path: string) => ({
+	url: base_url + path,
+	send: {
+		type: "header" as const,
+		name: send.header,
+		value: send.value.replace("{key}", TOKEN_PLACEHOLDER),
+	},
+})
+
+const openRouterChat = inferenceRoute(
+	providers.openrouter.routes["openai-completions"],
+	"/chat/completions",
+)
+
+const routes = {
+	openai: [inferenceRoute(providers.openai.routes["openai-responses"], "/responses")],
+	deepseek: [inferenceRoute(providers.deepseek.routes["anthropic-messages"], "/v1/messages")],
+	anthropic: [
+		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages"),
+		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages?beta=true"),
+	],
+	openrouter: [
+		inferenceRoute(providers.openrouter.routes["openai-responses"], "/responses"),
+		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages"),
+		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages?beta=true"),
+		openRouterChat,
+	],
+	typesafe: [],
+} as const satisfies Record<
+	ProviderCredentialProvider,
+	ReadonlyArray<ReturnType<typeof inferenceRoute>>
+>
 
 const inferenceHeaders = [
 	"accept",
@@ -143,7 +187,7 @@ export const makeProviderCredentials = (
 		id: ProviderCredentialId,
 		provider: ProviderCredentialProvider,
 		request: Request,
-		route: CatalogInferenceRoute,
+		send: ReturnType<typeof inferenceRoute>["send"],
 	): Promise<ProviderDispatch> => {
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
@@ -162,11 +206,7 @@ export const makeProviderCredentials = (
 			auth: {
 				type: "static_secret",
 				scope: { match: "exact", targets: [request.url] },
-				send: {
-					type: "header",
-					name: route.header,
-					value: route.value.replace("{key}", TOKEN_PLACEHOLDER),
-				},
+				send,
 			},
 		}
 		const headers = new Headers({ [CREDENTIAL_HEADER]: id })
@@ -367,12 +407,41 @@ export const makeProviderCredentials = (
 			provider: ProviderCredentialProvider,
 			request: Request,
 		): Promise<Response> => {
-			const route = catalogInferenceRoutes(provider).find(({ url }) => url === request.url)
+			const route = routes[provider].find(({ url }) => url === request.url)
 			return request.method === "POST" && route !== undefined
-				? forwardWithCredential(id, provider, request, route)
+				? forwardWithCredential(id, provider, request, route.send)
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
+		},
+		dispatchWorkflowModel: (
+			workspaceId: WorkspaceId,
+			id: ProviderCredentialId,
+			body: string,
+		): Promise<ProviderDispatch> => {
+			if (get(id, workspaceId)?.provider !== "openrouter") {
+				return Promise.resolve({ response: new Response(null, { status: 403 }) })
+			}
+			const request = new Request(openRouterChat.url, {
+				method: "POST",
+				redirect: "manual",
+				headers: { "content-type": "application/json" },
+				body,
+				signal: AbortSignal.timeout(90_000),
+			})
+			return dispatchWithCredential(id, "openrouter", request, openRouterChat.send)
+		},
+		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
+			const provider = get(id)?.provider
+			if (!isDecisionCredentialProvider(provider)) {
+				return Promise.resolve(
+					new Response("The decision credential is unavailable.", { status: 403 }),
+				)
+			}
+			const request = storedJudgmentRequest(provider, body)
+			return Result.isFailure(request)
+				? Promise.resolve(request.failure)
+				: forwardWithCredential(id, provider, request.success, BEARER_SEND)
 		},
 	}
 }

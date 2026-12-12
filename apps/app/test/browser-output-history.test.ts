@@ -510,27 +510,41 @@ it.skipIf(!required && !chrome)(
 											() =>
 												evaluate<boolean>(`(() => {
 													const capture = document.querySelector('[aria-label="Output capture from turn 2"]');
-													const action = capture?.querySelector('a[aria-label="Use in new session: result.html"]');
+													const action = capture?.querySelector('a[aria-label="Use in new automation: result.html"]');
 													if (!action) return false;
 													action.click(); return true;
 												})()`),
-											"the older capture's Use in new session action",
+											"the older capture's Use in new automation action",
 											5000,
 										)
-										await contains("New session")
+										await contains("New automation")
 										expect(
 											await evaluate<string>("new URLSearchParams(location.search).get('file')"),
 										).toBe(laterFile.id)
+										const name = "Review an earlier build"
 										const task = "Summarize the attached build status page."
-										await fill("#session-task", task)
-										await click("Start session")
-										const started = await until(
+										await fill("#automation-name", name)
+										await fill("#automation-message", task)
+										await click("Create automation")
+										const automation = await until(
 											async () =>
-												(await owner.sessions.list()).data.find((item) => item.id !== session.id),
-											"the Session reviewing the older build",
+												(await owner.automations.list()).data.find((item) => item.name === name),
+											"the Automation reviewing the older build",
 										)
 										const mounted = { type: "file", file_id: laterFile.id }
-										expect((await owner.sessions.retrieve(started.id)).resources).toMatchObject([
+										expect(await owner.automations.retrieve(automation.id)).toMatchObject({
+											resources: [mounted],
+											initial_events: [
+												{ type: "user.message", content: [{ type: "text", text: task }] },
+											],
+										})
+										await click("Run now")
+										const runSession = await until(
+											async () =>
+												(await owner.automations.runs.list(automation.id)).data[0]?.session_id,
+											"the resulting Automation run",
+										)
+										expect((await owner.sessions.retrieve(runSession)).resources).toMatchObject([
 											mounted,
 										])
 										expect(Buffer.from(await owner.files.bytes(laterFile.id)).toString()).toBe(

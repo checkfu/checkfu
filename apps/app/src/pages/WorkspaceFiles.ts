@@ -379,3 +379,7 @@ export const WorkspaceFileUpload = Html.component({
 		},
 	})
 	.pipe(Component.provide([Upload.layer, RefreshSavedFiles.layer]))
+
+export const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
+	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
+)

@@ -26,14 +26,17 @@ import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
 import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AuditLive } from "./AuditHandlers.ts"
+import { AutomationsLive } from "./AutomationsHandlers.ts"
 import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
-import { ChannelIngressLive, ChannelsLive } from "./ChannelsHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
+import {
+	InboundBindingsLive,
+	InboundChannelsHandlersLive,
+	InboundDeliveriesLive,
+} from "./InboundHandlers.ts"
 import { EnvironmentsLive } from "./EnvironmentsHandlers.ts"
-import { InteractionsLive, SessionInteractionsLive } from "./InteractionsHandlers.ts"
-import { SessionSchedulesLive } from "./SchedulesHandlers.ts"
 import { RunnerAuthenticationLive, RunnerLive, WorkBodyLimitLive } from "./RunnerHandlers.ts"
 import {
 	AgentBodyLimitLive,
@@ -81,7 +84,7 @@ export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
 	HttpMiddleware.TracerDisabledWhen,
 	(request) => {
 		const path = requestPath(request)
-		return path === "/health"
+		return path === "/health" || (request.method === "GET" && path.startsWith("/v1/incoming/"))
 	},
 )
 
@@ -108,13 +111,12 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	AgentsLive,
 	ModelsLive,
 	ProviderCredentialsLive,
-	ChannelsLive,
-	ChannelIngressLive,
+	InboundBindingsLive,
+	InboundChannelsHandlersLive,
+	InboundDeliveriesLive,
 	EnvironmentsLive,
 	SessionsLive,
-	SessionSchedulesLive,
-	SessionInteractionsLive,
-	InteractionsLive,
+	AutomationsLive,
 	ArtifactsLive,
 	FilesLive,
 	VaultsLive,

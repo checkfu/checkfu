@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { byteSize } from "../artifact-view.ts"
+import { makeFiringLabel } from "../automation-firing-label.ts"
 import { checkfu } from "../api.ts"
 import { idCell, lifecycle, ListCatalog, text, updated } from "../pages/Catalog.ts"
 import type { CatalogKind, CatalogRow } from "../pages/Catalog.ts"
@@ -13,12 +14,13 @@ const pageOf = <Row>(
 const direct = {
 	agents: checkfu.agents.list,
 	environments: checkfu.environments.list,
+	automations: checkfu.automations.list,
 	artifacts: checkfu.artifacts.list,
 	vaults: checkfu.vaults.list,
 	"memory-stores": checkfu.memoryStores.list,
 }
 
-const readCatalogPage = async (
+export const readCatalogPage = async (
 	kind: CatalogKind,
 	page: string | undefined,
 	signal: AbortSignal,
@@ -81,6 +83,57 @@ const readCatalogPage = async (
 					updated(artifact.updated_at),
 				],
 			}))
+		case "automations": {
+			const response = await readers.automations(page, signal, includeArchived, name)
+			const firingLabel = makeFiringLabel()
+			return pageOf(response, (automation) => {
+				const schedule = automation.schedule
+				const next = automation.upcoming_runs_at[0]
+				const events = [
+					...((automation.triggers?.incoming.length ?? 0) > 0 ? ["Incoming endpoint"] : []),
+					...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
+					...(automation.polling ? ["Polling"] : []),
+				].join(" · ")
+				return {
+					id: automation.id,
+					name: automation.name,
+					cells: [
+						schedule === null
+							? text(events || "No schedule", "muted")
+							: schedule.type === "once"
+								? text(
+										[firingLabel(schedule.at, "UTC"), events].filter(Boolean).join(" · "),
+										"muted",
+									)
+								: {
+										_tag: "Schedule",
+										expression: schedule.expression,
+										timezone: schedule.timezone,
+										events,
+									},
+						{
+							_tag: "Badge",
+							value: automation.status.charAt(0).toUpperCase() + automation.status.slice(1),
+							tone:
+								automation.status === "active"
+									? "green"
+									: automation.status === "paused"
+										? "yellow"
+										: "gray",
+						},
+						text(
+							next === undefined
+								? "—"
+								: firingLabel(next, schedule?.type === "cron" ? schedule.timezone : "UTC"),
+							"muted",
+						),
+						automation.last_run_at === null
+							? text("Never", "muted")
+							: updated(automation.last_run_at),
+					],
+				}
+			})
+		}
 	}
 }
 
