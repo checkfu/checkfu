@@ -444,7 +444,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					if (outcome.allowed) {
 						return { ok: true as const }
 					}
-					return outcome.reason === "not_found"
+					return outcome.reason === "not_found" || outcome.reason === "turn_ended"
 						? { ok: false as const }
 						: { ok: false as const, stop_reason: outcome.reason }
 				}).pipe(
