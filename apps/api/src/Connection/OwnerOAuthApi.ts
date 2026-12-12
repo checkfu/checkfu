@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { toolEffect } from "@checkfu/integrations/connectors"
 import { truncateText } from "@checkfu/sdk/Schemas"
 import {
 	CredentialId,
@@ -25,6 +26,7 @@ import { MAX_TOOL_LIST_BYTES, MCP_LIST_TIMEOUT_MS, McpListOutcome } from "@check
 import type { McpToolDescriptor } from "@checkfu/pi/mcp"
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/pi/session-protocol"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { isCatalogMcpServer } from "./CatalogMcpServers.ts"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
@@ -54,14 +56,16 @@ const isApiManagedOAuth = (auth: string) => {
 	return kind?.type === "mcp_oauth" && kind.refresh !== undefined
 }
 
-const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>): McpPreview => {
-	const summaries = tools.map(({ name, description }) => ({
-		name,
-		description: truncateText(description, 4096),
+const previewCatalog = (tools: ReadonlyArray<McpToolDescriptor>, url: string): McpPreview => {
+	const catalog = isCatalogMcpServer({ url })
+	const summaries = tools.map((tool) => ({
+		name: tool.name,
+		description: truncateText(tool.description, 4096),
+		effect: toolEffect(tool, { trusted: catalog }),
 	}))
 	return new TextEncoder().encode(JSON.stringify(summaries)).byteLength > MAX_TOOL_LIST_BYTES
 		? { status: "too_large" }
-		: { status: "listed", tools: summaries }
+		: { status: "listed", catalog, tools: summaries }
 }
 
 const previewSchema = (
@@ -289,7 +293,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						return previewUnavailable()
 					}
 					if (request.tool_name === undefined) {
-						return previewCatalog(tools)
+						return previewCatalog(tools, url)
 					}
 					const tool = tools.find(({ name }) => name === request.tool_name)
 					return tool === undefined

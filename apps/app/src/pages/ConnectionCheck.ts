@@ -172,7 +172,7 @@ export const ConnectionCheck = Html.component({
 					ListedTools(
 						h,
 						id,
-						result.tools,
+						result,
 						server,
 						{
 							chooseTool: h.props.chooseTool === true,
@@ -253,7 +253,7 @@ export const toolPage = <Tool extends { readonly name: string; readonly descript
 function ListedTools(
 	h: Html.H<typeof Message.Type>,
 	id: string,
-	tools: ReadonlyArray<{ readonly name: string; readonly description: string }>,
+	{ tools, catalog }: Extract<McpPreview, { readonly status: "listed" }>,
 	server: typeof ServerDraft.Type | undefined,
 	{
 		chooseTool,
@@ -295,12 +295,17 @@ function ListedTools(
 					? "No tools match your search."
 					: `${page.total} ${page.total === 1 ? "tool" : "tools"}`,
 			),
+		catalog &&
+			h.p
+				.attrs(sx(ui.controlHint))
+				.children("Catalog server: tools it marks read-only run without asking by default."),
 		h.ul.attrs(sx(styles.previewList)).children(
-			page.items.map(({ name, description }, index) => {
+			page.items.map(({ name, description, effect }, index) => {
 				const rule = server?.overrides.find((item) => item.name === name)
 				const enabled = (rule?.enabled ?? server?.defaultEnabled) !== false
+				const policy = rule?.policy || server?.fallback
 				const permission =
-					(rule?.policy || server?.fallback) === "always_allow" ? "Always run" : "Ask first"
+					policy === "always_allow" || (!policy && effect === "read") ? "Always run" : "Ask first"
 				const usableName = name.length > 0 && name.length <= MAX_MCP_TOOL_NAME_LENGTH
 				const canAdd =
 					server !== undefined &&
