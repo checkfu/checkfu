@@ -7,6 +7,7 @@ import type { Workspace } from "@cloudflare/computer"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -557,11 +558,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					ran: noteMachineTime,
 					environment: sandboxEnvironment,
 					onEvent: ({ level, event, fields }) => {
-						fork(
-							(level === "warning" ? Effect.logWarning(event) : Effect.logInfo(event)).pipe(
-								Effect.annotateLogs(fields),
-							),
-						)
+						const log =
+							level === "error"
+								? Effect.logError
+								: level === "warning"
+									? Effect.logWarning
+									: Effect.logInfo
+						fork(log(event).pipe(Effect.annotateLogs(fields)))
 					},
 				})
 				const egress = createMachineEgress({
@@ -911,10 +914,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				}
 
-				const stayAwake: Effect.Effect<void> = Effect.suspend(() =>
-					idle
-						.schedule(SLEEP, { after: idleAfter, payload: null })
-						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+				const sleepAfter = (after: Duration.Duration): Effect.Effect<void> =>
+					Effect.suspend(() =>
+						idle
+							.schedule(SLEEP, { after, payload: null })
+							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+					)
+				const stayAwake = sleepAfter(idleAfter)
+				const retrySleep = Effect.suspend(() =>
+					sleepAfter(Duration.millis(machine.sleepRetryMs(Duration.toMillis(idleAfter)))),
 				)
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.suspend(() =>
@@ -944,7 +952,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									Effect.catchCause((cause) =>
 										Effect.andThen(
 											Effect.logError("Machine not put to sleep", sessionId, cause),
-											stayAwake,
+											retrySleep,
 										),
 									),
 								),

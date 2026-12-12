@@ -245,6 +245,9 @@ ${SAVE}`
 const MACHINE = "machine"
 const SETUP = "machine-setup"
 const SAVE_STATE = "machine-save"
+const SLEEP_FAILURES = "machine-sleep-failures"
+const SLEEP_SAVE_ATTEMPTS = 4
+const SLEEP_RETRY_MS = 60_000
 
 interface StoredSetup {
 	readonly incarnation: string
@@ -260,13 +263,14 @@ interface StoredSaveState {
 }
 
 export interface WorkspaceMachineEvent {
-	readonly level: "info" | "warning"
+	readonly level: "info" | "warning" | "error"
 	readonly event:
 		| "workspace.machine.started"
 		| "workspace.machine.restored"
 		| "workspace.machine.replaced"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
+		| "workspace.save.abandoned"
 	readonly fields: Readonly<Record<string, string | number | boolean | null>>
 }
 
@@ -561,6 +565,7 @@ export const makeWorkspaceMachine = (options: {
 					noticePending: false,
 					lastFailure: null,
 				} satisfies StoredSaveState)
+				options.store.delete(SLEEP_FAILURES)
 				emit({
 					level: "info",
 					event: "workspace.save.succeeded",
@@ -587,7 +592,33 @@ export const makeWorkspaceMachine = (options: {
 		if (now.incarnation === "") {
 			return
 		}
-		await saveWorkspace("sleep")
+		try {
+			await saveWorkspace("sleep")
+		} catch (error) {
+			// A machine whose save keeps failing is not kept running for ever: it is let go, and
+			// the next call is told that it works from the last save that succeeded.
+			const attempts = (options.store.get<number>(SLEEP_FAILURES) ?? 0) + 1
+			options.store.put(SLEEP_FAILURES, attempts)
+			if (attempts < SLEEP_SAVE_ATTEMPTS) {
+				throw error
+			}
+			await run(options.sandboxes.remove(options.key))
+			options.store.delete(SLEEP_FAILURES)
+			write({ ...machineSlept(record()), notice: true })
+			emit({
+				level: "error",
+				event: "workspace.save.abandoned",
+				fields: {
+					session_id: options.key,
+					attempts,
+					last_saved_at: storedSave()?.lastSavedAt ?? null,
+					cause: errorMessage(error),
+					message:
+						"The machine was stopped because its workspace could not be saved. Changes since the last successful save were not saved.",
+				},
+			})
+			return
+		}
 		await run(options.sandboxes.remove(options.key))
 		write(machineSlept(record()))
 	}
@@ -833,6 +864,11 @@ export const makeWorkspaceMachine = (options: {
 				await rest()
 				return awake
 			}),
+		/** How long to wait before the next try at sleep after one failed, at most the idle time. */
+		sleepRetryMs: (idleMs: number): number => {
+			const failures = options.store.get<number>(SLEEP_FAILURES) ?? 0
+			return failures === 0 ? idleMs : Math.min(idleMs, SLEEP_RETRY_MS * 2 ** (failures - 1))
+		},
 		remove: (): Promise<boolean> =>
 			inTurn(async () => {
 				if (record().phase === "local") {
