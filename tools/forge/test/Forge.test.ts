@@ -1114,7 +1114,8 @@ describe("Cloudflare Forge pipeline", () => {
 	})
 
 	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
-		const [cli, sdk] = generateDocsTables(parse(exportDeterministicOpenApiJson()))
+		const openApi = exportDeterministicOpenApiJson()
+		const [cli, sdk] = generateDocsTables(parse(openApi), openApi)
 		expect(cli?.path).toBe("cli-resource-commands.mdx")
 		expect(cli?.content).toContain("| `sessions:usage:requests` | `list` |\n")
 		expect(cli?.content).toContain(
