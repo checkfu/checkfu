@@ -32,6 +32,11 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS mcp_event_firings_sub_idx ON mcp_event_firings (subscription_id, created_at DESC)",
 		],
 	},
+	{
+		version: 3,
+		name: "drop_dead_inbound_bindings",
+		statements: ["DROP TABLE IF EXISTS inbound_bindings"],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [

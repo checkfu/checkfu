@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -78,6 +80,14 @@ describe("AutomationDO and AutomationRunDO", () => {
 				expect(bound.reused).toBe(firing > 0)
 			}
 			expect([...seenSessions]).toEqual(["sess_firing_0"])
+
+			// Dead inbound_bindings table is dropped by migration v3.
+			const tables = new Set(
+				Array.from(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'"), (row) =>
+					String(row["name"]),
+				),
+			)
+			expect(tables.has("inbound_bindings")).toBe(false)
 		} finally {
 			close()
 		}
@@ -217,5 +227,35 @@ describe("AutomationDO and AutomationRunDO", () => {
 		)
 		expect(dispatched).toBe(1)
 		expect(result).toEqual({ output: "All green", input_tokens: 10, output_tokens: 4 })
+	})
+
+	it("keeps Workflow modules on shared Sqlite alarm/recovery helpers and public SessionRunner entry points", () => {
+		const workflowDir = resolve(import.meta.dirname, "../src/Workflow")
+		const files = readdirSync(workflowDir).filter((name) => name.endsWith(".ts"))
+		const violations: Array<string> = []
+
+		for (const file of files) {
+			const source = readFileSync(join(workflowDir, file), "utf8")
+			if (file !== "AutomationMigrations.ts") {
+				if (/\b(?:FROM|INTO|UPDATE|JOIN)\s+(?:inbound_bindings|run_traces)\b/iu.test(source)) {
+					violations.push(`${file} references dropped workflow table`)
+				}
+				if (/CREATE\s+TABLE\b.*alarm/iu.test(source) || /CREATE\s+TABLE\b.*outbox/iu.test(source)) {
+					violations.push(`${file} defines a private alarm or outbox SQLite table`)
+				}
+			}
+			if (
+				file !== "Automation.do.ts" &&
+				file !== "AutomationRun.do.ts" &&
+				/\.setAlarm\s*\(/u.test(source)
+			) {
+				violations.push(`${file} calls storage.setAlarm directly instead of Sqlite/AlarmJobs.ts`)
+			}
+		}
+
+		const executorSource = readFileSync(join(workflowDir, "AutomationRunExecutor.ts"), "utf8")
+		expect(executorSource).toContain("sessionRunner.openSession")
+		expect(executorSource).toContain("sessionRunner.sendUserMessage")
+		expect(violations).toEqual([])
 	})
 })
