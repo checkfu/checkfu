@@ -82,6 +82,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							metadata,
 							Redacted.value(payload.key),
 							fingerprint,
+							null,
 							workspaceId,
 						)
 						return credential ?? (yield* reusedKey)

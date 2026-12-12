@@ -12,14 +12,32 @@ export const makeProviderCredentialTestStore = () => {
 		listProviderCredentials: (cursor, limit, workspaceId) =>
 			Effect.sync(() => store.list(cursor, limit, workspaceId)),
 		getProviderCredential: (id, workspaceId) => Effect.sync(() => store.get(id, workspaceId)),
-		createProviderCredential: (id, provider, name, metadata, secret, fingerprint, workspaceId) =>
+		createProviderCredential: (
+			id,
+			provider,
+			name,
+			metadata,
+			secret,
+			fingerprint,
+			definition,
+			workspaceId,
+		) =>
 			Effect.sync(() =>
-				store.create(id, provider, name, metadata, Redacted.make(secret), fingerprint, workspaceId),
+				store.create(
+					id,
+					provider,
+					name,
+					metadata,
+					Redacted.make(secret),
+					fingerprint,
+					workspaceId,
+					definition,
+				),
 			),
 		updateProviderCredential: (id, change, workspaceId) =>
 			Effect.sync(() => store.update(id, change, workspaceId)),
 		deleteProviderCredential: (id, workspaceId) => Effect.sync(() => store.remove(id, workspaceId)),
 		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 	}
-	return { registry, close: () => db.close() }
+	return { registry, store, close: () => db.close() }
 }

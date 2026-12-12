@@ -10,6 +10,7 @@ import {
 	MODEL_PROVIDER_HEADER,
 	PROVIDER_CREDENTIAL_REGISTRY,
 } from "./ProviderCredentialRegistry.ts"
+import type { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "./ProviderCredentials.ts"
 import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -269,6 +270,7 @@ const makeConnection = connectionInit.pipe(
 				metadata: ResourceMetadata,
 				secret: string,
 				fingerprint: string | null,
+				definition: StoredProviderDefinition | null,
 				workspaceId?: WorkspaceId,
 			) =>
 				Effect.sync(() =>
@@ -280,6 +282,7 @@ const makeConnection = connectionInit.pipe(
 						Redacted.make(secret),
 						fingerprint,
 						workspaceId,
+						definition,
 					),
 				),
 			updateProviderCredential: (

@@ -1,9 +1,11 @@
 import { providers } from "@checkfu/integrations/providers"
 import { describe, expect, it } from "vitest"
 import {
+	BEARER_KEY_ROUTE,
 	CATALOG_PROVIDERS,
 	catalogInferenceRoutes,
 	deriveCatalogProviders,
+	deriveStoredProvider,
 } from "../src/Providers/CatalogProviders.ts"
 import { resolveModelSpecifier } from "../src/Providers/Catalog.ts"
 import { parseCustomProvidersManifest } from "../src/Providers/CustomProviders.ts"
@@ -267,5 +269,38 @@ describe("catalog providers", () => {
 				{ url: "https://messages.example/v1/messages?beta=true" },
 			],
 		})
+	})
+
+	it("derives a stored provider through the catalog derivation", () => {
+		const base_url = "https://llm.acme.example/v1"
+		const derived = deriveStoredProvider("acme", {
+			base_url,
+			format: "anthropic-messages",
+			header: "x-api-key",
+			value: "{key}",
+		})
+		expect(derived).toMatchObject({
+			spec: {
+				id: "acme",
+				source: "catalog",
+				baseUrl: base_url,
+				formats: ["anthropic-messages"],
+				allowUnlistedModels: true,
+				resolveBareModelIds: false,
+			},
+			routes: [
+				{ url: `${base_url}/v1/messages`, header: "x-api-key", value: "{key}" },
+				{ url: `${base_url}/v1/messages?beta=true` },
+			],
+		})
+		for (const refused of [
+			{ base_url: "https://{region}.acme.example/v1", ...BEARER_KEY_ROUTE },
+			{ base_url, header: "Authorization", value: "Token {key}" },
+			{ base_url, header: "x-api-key", value: "Bearer {key}" },
+		]) {
+			expect(
+				deriveStoredProvider("acme", { format: "openai-completions", ...refused }),
+			).toBeUndefined()
+		}
 	})
 })

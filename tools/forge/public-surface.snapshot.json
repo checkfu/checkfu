@@ -14174,24 +14174,30 @@
 			},
 			"ProviderCredential": {
 				"fields": [
+					"base_url",
 					"created_at",
 					"display_name",
+					"format",
 					"id",
 					"metadata",
 					"provider",
+					"source",
 					"type",
 					"updated_at"
 				],
 				"required": [
+					"base_url",
 					"created_at",
 					"display_name",
+					"format",
 					"id",
 					"metadata",
 					"provider",
+					"source",
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "a746f34c72dc93f57a6772ade6bc885bafd0d7ba69f1d4d4bf77d5de79c4f687"
+				"schemaHash": "4f07f70a0348aae48280545dd4229271ee2e92a9349dd112d7f5b652f21d5d3f"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
@@ -15186,6 +15192,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RateLimitError",
 					"RecordedMemoryPath",
 					"RecordedSha256",
@@ -15585,6 +15592,7 @@
 					"ProviderCredentialListParams",
 					"ProviderCredentialProvider",
 					"ProviderCredentialUpdateParams",
+					"ProviderWireFormat",
 					"QueryOf",
 					"RepositoryCheckout",
 					"RepositoryToken",
@@ -16874,6 +16882,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RateLimitError",
 					"RecordedMemoryPath",
 					"RecordedSha256",
@@ -17233,6 +17242,7 @@
 					"ProviderCredentialListParams",
 					"ProviderCredentialProvider",
 					"ProviderCredentialUpdateParams",
+					"ProviderWireFormat",
 					"QueryOf",
 					"RepositoryCheckout",
 					"RepositoryToken",
@@ -17962,6 +17972,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RecordedMemoryPath",
 					"RecordedSha256",
 					"repositoriesOf",
@@ -18179,6 +18190,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RepositoryCheckout",
 					"RepositoryToken",
 					"RequiresActionStopReason",
