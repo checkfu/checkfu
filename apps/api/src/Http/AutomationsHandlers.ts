@@ -773,7 +773,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const hasStored =
 					outputs !== undefined &&
 					(run.steps.some((s) => s.stored_output?.preview !== undefined) ||
-						(outcome?.stored_outputs === true && !details.delivery_erased))
+						outcome?.stored_outputs === true)
 				return hasStored ? { ...run, stored_outputs_available: !details.delivery_erased } : run
 			}
 			const steps = yield* readBranchSteps(raw, branch_id)
