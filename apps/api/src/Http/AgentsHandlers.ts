@@ -259,6 +259,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const publishEvent = (input: {
 			readonly event_type: WebhookPublicationEventType
 			readonly resource_id: string
+			readonly change: number | "archived"
 			readonly workspace_id: WorkspaceId
 			readonly occurred_at: number
 		}) =>
@@ -266,10 +267,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (webhookEvents === undefined) {
 					return
 				}
-				const suffix = yield* random.uuidV4()
 				yield* webhookEvents
 					.publish({
-						event_id: `evt_agent_${input.resource_id}_${suffix.slice(0, 8)}`,
+						event_id: `evt_agent_${input.resource_id}_${input.change}`,
 						event_type: input.event_type,
 						resource_type: "agent",
 						resource_id: input.resource_id,
@@ -631,6 +631,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						yield* publishEvent({
 							event_type: "agent.created",
 							resource_id: created.agent.id,
+							change: created.agent.version,
 							workspace_id: workspaceId,
 							occurred_at: created.agent.created_at,
 						})
@@ -916,6 +917,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					yield* publishEvent({
 						event_type: "agent.updated",
 						resource_id: id,
+						change: updated.agent.version,
 						workspace_id: workspaceId,
 						occurred_at: updated.agent.updated_at,
 					})
@@ -968,6 +970,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					yield* publishEvent({
 						event_type: "agent.archived",
 						resource_id: id,
+						change: "archived",
 						workspace_id: workspaceId,
 						occurred_at: archived.agent.archived_at ?? archived.agent.updated_at,
 					})
