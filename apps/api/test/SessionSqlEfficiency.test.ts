@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest"
+import {
+	MAX_INLINE_TOOL_RESULT_BYTES,
+	decodeSessionUsageSettlementOutboxPayload,
+	makeSessionStore,
+} from "../src/Session/SessionStore.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+const makeCountedDoSql = () => {
+	const base = makeTestDoSql()
+	let count = 0
+	const sql: DoSql = {
+		exec: (query, ...bindings) => {
+			count += 1
+			return base.sql.exec(query, ...bindings)
+		},
+		transaction: (run) => base.sql.transaction(run),
+	}
+	const measure = <T>(fn: () => T) => {
+		const before = count
+		return { value: fn(), statements: count - before }
+	}
+	const measureAsync = async <T>(fn: () => Promise<T>) => {
+		const before = count
+		return { value: await fn(), statements: count - before }
+	}
+	return { sql, db: base.db, close: base.close, measure, measureAsync }
+}
+
+const initInput = (sessionId: string) => ({
+	sessionId,
+	tenantId: "t_perf",
+	agentId: "agnt_perf",
+	agentVersion: 1,
+	environmentId: "env_perf",
+	harness: "pi",
+	model: "provider/test-model",
+})
+
+describe("SessionDO SQLite hot-path statement efficiency", () => {
+	it("runs <= 1 statement for inline appendEvent while keeping idempotency and R2 spillover", async () => {
+		const { sql, close, measureAsync } = makeCountedDoSql()
+		const r2 = new Map<string, Uint8Array>()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => (clock += 1),
+				spillover: {
+					put: async (key, bytes) => void r2.set(key, bytes),
+					get: async (key) => r2.get(key) ?? null,
+				},
+			})
+			store.initSession(initInput("sess_evt"))
+			const inline = await measureAsync(() =>
+				store.appendEvent({ eventId: "evt_1", turn: 1, type: "agent.message", payload: { ok: 1 } }),
+			)
+			expect(inline.statements).toBeLessThanOrEqual(1)
+			expect(inline.value).toMatchObject({ seq: 1, spilloverR2Key: null })
+			expect(
+				await store.appendEvent({
+					eventId: "evt_1",
+					turn: 1,
+					type: "agent.message",
+					payload: { ok: 2 },
+				}),
+			).toEqual(inline.value)
+
+			const big = { output: "x".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 2048) }
+			const spilled = await store.appendEvent({
+				eventId: "evt_big",
+				turn: 1,
+				type: "agent.tool_result",
+				payload: big,
+			})
+			expect(spilled.spilloverR2Key).toBe("session-spillover/t_perf/sess_evt/evt_big.json")
+			expect(r2.has(spilled.spilloverR2Key!)).toBe(true)
+			expect(
+				await store.appendEvent({
+					eventId: "evt_big",
+					turn: 1,
+					type: "agent.tool_result",
+					payload: big,
+				}),
+			).toEqual(spilled)
+		} finally {
+			close()
+		}
+	})
+
+	it("runs 1 statement for patchDetails and getSnapshot, preserves fields, and handles legacy DOs", () => {
+		const { sql, db, close, measure } = makeCountedDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 2000 })
+			store.initSession(initInput("sess_det"))
+			expect(
+				measure(() => store.patchDetails({ title: "Initial", metadata_json: '{"k":"v"}' }))
+					.statements,
+			).toBe(1)
+			const updated = measure(() =>
+				store.patchDetails({ paused: true, open_model_request_id: "req_open" }),
+			)
+			expect(updated.statements).toBe(1)
+			expect(updated.value).toMatchObject({
+				title: "Initial",
+				metadata_json: '{"k":"v"}',
+				paused: true,
+				open_model_request_id: "req_open",
+			})
+			const cleared = measure(() => store.patchDetails({ open_model_request_id: null }))
+			expect(cleared.statements).toBe(1)
+			expect(cleared.value).toMatchObject({ title: "Initial", open_model_request_id: null })
+
+			const snap = measure(() => store.getSnapshot())
+			expect(snap.statements).toBe(1)
+			expect(snap.value?.details).toEqual(cleared.value)
+
+			// Simulate a legacy pre-existing DO missing its session_details row.
+			db.exec("DELETE FROM session_details")
+			const legacy = measure(() => store.patchDetails({ interrupted: true }))
+			expect(legacy.statements).toBe(1)
+			expect(legacy.value).toMatchObject({ interrupted: true, title: null, metadata_json: "{}" })
+		} finally {
+			close()
+		}
+	})
+
+	it("minimizes statements for model requests, confirmations, and idempotency while preserving outbox", async () => {
+		const { sql, close, measure } = makeCountedDoSql()
+		let clock = 3000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 1) })
+			store.initSession(initInput("sess_model"))
+			const req = {
+				request_id: "req_1",
+				turn: 1,
+				provider: "provider",
+				model: "provider/test-model",
+			}
+			const began = measure(() => store.beginModelRequest(req))
+			expect(began.statements).toBe(1)
+			expect(store.beginModelRequest({ ...req, model: "provider/other" })).toEqual(began.value)
+
+			const settleInput = {
+				request_id: "req_1",
+				status: "settled" as const,
+				input_tokens: 120,
+				output_tokens: 45,
+				total_tokens: 165,
+				cost_micro_usd: 300,
+				priced: true,
+			}
+			const settled = measure(() => store.settleModelRequest(settleInput))
+			expect(settled.statements).toBeLessThanOrEqual(2)
+			expect(store.countPendingOutbox()).toBe(1)
+			store.settleModelRequest(settleInput)
+			expect(store.countPendingOutbox()).toBe(1)
+
+			store.beginModelRequest({ ...req, request_id: "req_unpriced" })
+			store.settleModelRequest({
+				...settleInput,
+				request_id: "req_unpriced",
+				cost_micro_usd: 0,
+				priced: false,
+			})
+			const outbox: Array<ReturnType<typeof decodeSessionUsageSettlementOutboxPayload>> = []
+			await store.flushTenantOutbox(async (item) => {
+				if (item.kind === "usage_settlement") {
+					outbox.push(decodeSessionUsageSettlementOutboxPayload(item.payloadJson))
+				}
+			}, clock + 10)
+			expect(outbox).toMatchObject([
+				{ requestId: "req_1", costMicroUsd: 300, totalTokens: 165 },
+				{ requestId: "req_unpriced", costMicroUsd: null, totalTokens: 165 },
+			])
+			expect(store.getUsageSummary()).toMatchObject({
+				requests_started: 2,
+				requests_settled: 2,
+				unpriced_requests: 1,
+				known_cost_micro_usd: 300,
+			})
+
+			expect(
+				measure(() =>
+					store.putToolConfirmation({
+						id: "conf_1",
+						turn: 1,
+						tool_use_id: "tu_1",
+						tool_name: "read_file",
+						input_json: "{}",
+						kind: "confirmation",
+					}),
+				).statements,
+			).toBe(1)
+			const resolved = measure(() =>
+				store.resolveToolConfirmation({ id: "conf_1", status: "approved", approved: true }),
+			)
+			expect(resolved.statements).toBe(1)
+			expect(resolved.value?.status).toBe("approved")
+			expect(
+				measure(() =>
+					store.claimIdempotency({ key_hash: "k1", fingerprint: "fp1", result_json: "{}" }),
+				),
+			).toEqual({ value: { status: "claimed" }, statements: 1 })
+			expect(
+				measure(() =>
+					store.claimIdempotency({ key_hash: "k1", fingerprint: "fp1", result_json: '{"ok":1}' }),
+				),
+			).toEqual({ value: { status: "reused", result_json: '{"ok":1}' }, statements: 1 })
+		} finally {
+			close()
+		}
+	})
+
+	it("cuts full-turn SessionStore SQLite statements by >= 40% vs the 46-statement baseline", async () => {
+		const { sql, close, measureAsync } = makeCountedDoSql()
+		let clock = 4000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 1) })
+			const turn = await measureAsync(async () => {
+				store.initSession(initInput("sess_turn"))
+				store.applyAction({ type: "start_turn", runId: "run_1" })
+				store.patchDetails({ open_model_request_id: "req_t1", model_requests_started: 1 })
+				store.beginModelRequest({
+					request_id: "req_t1",
+					turn: 1,
+					provider: "provider",
+					model: "provider/test-model",
+				})
+				for (let i = 0; i < 5; i += 1) {
+					await store.appendEvent({
+						eventId: `evt_${i}`,
+						turn: 1,
+						type: "agent.step",
+						payload: { step: i },
+					})
+				}
+				store.settleModelRequest({
+					request_id: "req_t1",
+					status: "settled",
+					input_tokens: 100,
+					output_tokens: 50,
+					total_tokens: 150,
+					cost_micro_usd: 200,
+					priced: true,
+				})
+				store.patchDetails({ open_model_request_id: null })
+				store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			})
+			// Baseline prior to optimization is 46 statements; optimized path runs 22 (-52.2%).
+			expect(turn.statements).toBeLessThanOrEqual(22)
+		} finally {
+			close()
+		}
+	})
+})

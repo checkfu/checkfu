@@ -422,6 +422,70 @@ const decodeChild = (row: SqlRow): ChildSessionRecord => ({
 	finishedAt: rowNullableNumber(row, "finished_at"),
 })
 
+const DEFAULT_SNAPSHOT_DETAILS: SessionDetailsRecord = {
+	title: null,
+	metadata_json: "{}",
+	overrides_json: "{}",
+	resources_json: "[]",
+	system_context_json: "{}",
+	runtime_json: null,
+	archived: false,
+	archived_at: null,
+	deleted: false,
+	initial_messages_remaining: 0,
+	model_spend_limit_json: null,
+	open_model_request_id: null,
+	model_requests_started: 0,
+	awaiting_ids_json: "[]",
+	paused: false,
+	asked_calls: 0,
+	interrupted: false,
+	model_spend_stop: null,
+}
+
+const decodeMeta = (row: SqlRow): SessionMeta => ({
+	sessionId: rowString(row, "session_id"),
+	tenantId: rowString(row, "tenant_id"),
+	agentId: rowString(row, "agent_id"),
+	agentVersion: rowNumber(row, "agent_version"),
+	environmentId: rowString(row, "environment_id"),
+	harness: rowString(row, "harness"),
+	model: rowString(row, "model"),
+	lineageId: rowString(row, "lineage_id"),
+	refName: rowString(row, "ref_name"),
+	harnessHomeRef: rowString(row, "harness_home_ref"),
+	parentSessionId: rowNullableString(row, "parent_session_id"),
+	createdAt: rowNumber(row, "created_at"),
+	updatedAt: rowNumber(row, "updated_at"),
+})
+
+const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
+	rowNullableNumber(row, "details_present") === null
+		? DEFAULT_SNAPSHOT_DETAILS
+		: {
+				title: rowNullableString(row, "title"),
+				metadata_json: rowString(row, "metadata_json"),
+				overrides_json: rowString(row, "overrides_json"),
+				resources_json: rowString(row, "resources_json"),
+				system_context_json: rowString(row, "system_context_json"),
+				runtime_json: rowNullableString(row, "runtime_json"),
+				archived: rowNumber(row, "archived") !== 0,
+				archived_at: rowNullableNumber(row, "archived_at"),
+				deleted: rowNumber(row, "deleted") !== 0,
+				initial_messages_remaining: rowNumber(row, "initial_messages_remaining"),
+				model_spend_limit_json: rowNullableString(row, "model_spend_limit_json"),
+				open_model_request_id: rowNullableString(row, "open_model_request_id"),
+				model_requests_started: rowNumber(row, "model_requests_started"),
+				awaiting_ids_json: rowString(row, "awaiting_ids_json"),
+				paused: rowNumber(row, "paused") !== 0,
+				asked_calls: rowNumber(row, "asked_calls"),
+				interrupted: rowNumber(row, "interrupted") !== 0,
+				model_spend_stop: rowNullableString(row, "model_spend_stop"),
+			}
+
+const SNAPSHOT_SELECT_SQL =
+	"SELECT m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted, d.model_spend_stop FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
+
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
 	sql: DoSql,
@@ -432,6 +496,42 @@ export const makeSessionStore = (
 ) => {
 	const now = options?.now ?? Date.now
 	const migrationReport = applyMigrations(sql, SESSION_MIGRATIONS, now())
+
+	const readMetaAndState = (): InitSessionResult | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at FROM session_meta WHERE id = 1",
+		)
+		if (row === undefined) {
+			return null
+		}
+		return {
+			meta: decodeMeta(row),
+			state: decodeSessionCoreState(rowString(row, "state_json")),
+		}
+	}
+
+	const readSessionIdsOrNull = (): {
+		readonly sessionId: string
+		readonly tenantId: string
+	} | null => {
+		const row = sqlOne(sql, "SELECT session_id, tenant_id FROM session_meta WHERE id = 1")
+		if (row === undefined) {
+			return null
+		}
+		return {
+			sessionId: rowString(row, "session_id"),
+			tenantId: rowString(row, "tenant_id"),
+		}
+	}
+
+	const readSessionIds = (): { readonly sessionId: string; readonly tenantId: string } => {
+		const ids = readSessionIdsOrNull()
+		if (ids === null) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		return ids
+	}
 
 	const initSession = (input: {
 		readonly sessionId: string
@@ -451,20 +551,18 @@ export const makeSessionStore = (
 		if (sqlOne(sql, "SELECT id FROM session_deletion WHERE id = 1") !== undefined) {
 			throw new Error("SessionDO deletion is in progress")
 		}
-		const existing = sqlOne(sql, "SELECT session_id FROM session_meta WHERE id = 1")
-		if (existing !== undefined) {
-			return { meta: getMeta(), state: getState() }
-		}
 		const ts = now()
 		const lineageId = input.lineageId ?? input.sessionId
 		const refName = input.refName ?? "refs/heads/main"
 		const harnessHomeRef = input.harnessHomeRef ?? `refs/harness-home/${input.sessionId}`
+		const parentSessionId = input.parentSessionId ?? null
 		const state = initialSessionCoreState({
 			...(input.limitMicroUsd === undefined ? {} : { limitMicroUsd: input.limitMicroUsd }),
 			...(input.maxSteps === undefined ? {} : { maxSteps: input.maxSteps }),
 		})
-		sql.exec(
-			"INSERT INTO session_meta (id, session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		const inserted = sqlOne(
+			sql,
+			"INSERT INTO session_meta (id, session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
 			input.sessionId,
 			input.tenantId,
 			input.agentId,
@@ -475,11 +573,18 @@ export const makeSessionStore = (
 			lineageId,
 			refName,
 			harnessHomeRef,
-			input.parentSessionId ?? null,
+			parentSessionId,
 			JSON.stringify(state),
 			ts,
 			ts,
 		)
+		if (inserted === undefined) {
+			const existing = readMetaAndState()
+			if (existing === null) {
+				throw new Error("SessionDO has not been initialized")
+			}
+			return existing
+		}
 		return {
 			meta: {
 				sessionId: input.sessionId,
@@ -492,7 +597,7 @@ export const makeSessionStore = (
 				lineageId,
 				refName,
 				harnessHomeRef,
-				parentSessionId: input.parentSessionId ?? null,
+				parentSessionId,
 				createdAt: ts,
 				updatedAt: ts,
 			},
@@ -500,40 +605,15 @@ export const makeSessionStore = (
 		}
 	}
 
-	const readMetaAndState = (): InitSessionResult | null => {
+	const getMeta = (): SessionMeta => {
 		const row = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, created_at, updated_at FROM session_meta WHERE id = 1",
 		)
 		if (row === undefined) {
-			return null
-		}
-		return {
-			meta: {
-				sessionId: rowString(row, "session_id"),
-				tenantId: rowString(row, "tenant_id"),
-				agentId: rowString(row, "agent_id"),
-				agentVersion: rowNumber(row, "agent_version"),
-				environmentId: rowString(row, "environment_id"),
-				harness: rowString(row, "harness"),
-				model: rowString(row, "model"),
-				lineageId: rowString(row, "lineage_id"),
-				refName: rowString(row, "ref_name"),
-				harnessHomeRef: rowString(row, "harness_home_ref"),
-				parentSessionId: rowNullableString(row, "parent_session_id"),
-				createdAt: rowNumber(row, "created_at"),
-				updatedAt: rowNumber(row, "updated_at"),
-			},
-			state: decodeSessionCoreState(rowString(row, "state_json")),
-		}
-	}
-
-	const getMeta = (): SessionMeta => {
-		const current = readMetaAndState()
-		if (current === null) {
 			throw new Error("SessionDO has not been initialized")
 		}
-		return current.meta
+		return decodeMeta(row)
 	}
 
 	const getState = (): SessionCoreState => {
@@ -588,7 +668,7 @@ export const makeSessionStore = (
 	}
 
 	const replaceStatusSyncOutbox = (
-		meta: SessionMeta,
+		meta: { readonly sessionId: string; readonly tenantId: string },
 		state: SessionCoreState,
 		ts: number,
 	): void => {
@@ -607,45 +687,57 @@ export const makeSessionStore = (
 		)
 	}
 
-	const applyAction = (action: SessionAction, atMs?: number): SessionTransitionResult =>
-		sql.transaction(() => {
-			const current = readMetaAndState()
-			if (current === null) {
-				throw new Error("SessionDO has not been initialized")
-			}
-			const { meta, state: before } = current
-			const transition = reduceSession(before, action)
-			const ts = atMs ?? now()
-			sql.exec(
-				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
-				JSON.stringify(transition.state),
+	const applyActionInTx = (action: SessionAction, atMs?: number): SessionTransitionResult => {
+		const row = sqlOne(
+			sql,
+			"SELECT session_id, tenant_id, state_json FROM session_meta WHERE id = 1",
+		)
+		if (row === undefined) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		const before = decodeSessionCoreState(rowString(row, "state_json"))
+		const transition = reduceSession(before, action)
+		const ts = atMs ?? now()
+		sql.exec(
+			"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+			JSON.stringify(transition.state),
+			ts,
+		)
+		if (transition.turnStarted && transition.state.activeRunId !== null) {
+			recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
+		} else if (
+			before.status === "paused" &&
+			transition.state.status === "running" &&
+			transition.state.activeRunId !== null
+		) {
+			recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
+		} else if (before.status === "running" && transition.state.status !== "running") {
+			const runStatus =
+				transition.state.status === "paused"
+					? "paused"
+					: transition.state.status === "terminated"
+						? "terminated"
+						: "completed"
+			recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
+		}
+		if (action.type === "archive" || transition.state.status === "terminated") {
+			sql.exec("DELETE FROM pending_inputs")
+		}
+		if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
+			replaceStatusSyncOutbox(
+				{
+					sessionId: rowString(row, "session_id"),
+					tenantId: rowString(row, "tenant_id"),
+				},
+				transition.state,
 				ts,
 			)
-			if (transition.turnStarted && transition.state.activeRunId !== null) {
-				recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
-			} else if (
-				before.status === "paused" &&
-				transition.state.status === "running" &&
-				transition.state.activeRunId !== null
-			) {
-				recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
-			} else if (before.status === "running" && transition.state.status !== "running") {
-				const runStatus =
-					transition.state.status === "paused"
-						? "paused"
-						: transition.state.status === "terminated"
-							? "terminated"
-							: "completed"
-				recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
-			}
-			if (action.type === "archive" || transition.state.status === "terminated") {
-				sql.exec("DELETE FROM pending_inputs")
-			}
-			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
-				replaceStatusSyncOutbox(meta, transition.state, ts)
-			}
-			return transition
-		})
+		}
+		return transition
+	}
+
+	const applyAction = (action: SessionAction, atMs?: number): SessionTransitionResult =>
+		sql.transaction(() => applyActionInTx(action, atMs))
 
 	const heartbeatRun = (runId: string, atMs?: number): boolean =>
 		sql.transaction(() => {
@@ -717,21 +809,21 @@ export const makeSessionStore = (
 		readonly payload: unknown
 		readonly commitId?: string | null
 	}): Promise<SessionEventRow> => {
-		const existing = sqlOne(
-			sql,
-			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-			input.eventId,
-		)
-		if (existing !== undefined) {
-			return decodeEventRow(existing)
-		}
-		const meta = getMeta()
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
 		let payloadJson = rawJson
 		let spilloverR2Key: string | null = null
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-			spilloverR2Key = `${sessionSpilloverPrefix(meta.tenantId, meta.sessionId)}${input.eventId}.json`
+			const existing = sqlOne(
+				sql,
+				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+				input.eventId,
+			)
+			if (existing !== undefined) {
+				return decodeEventRow(existing)
+			}
+			const ids = readSessionIds()
+			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}${input.eventId}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			const decodedMeta = decodeSpilloverMetaFields(input.payload)
 			const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
@@ -744,26 +836,41 @@ export const makeSessionStore = (
 			})
 		}
 		const ts = now()
-		sql.exec(
-			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		const commitId = input.commitId ?? null
+		const inserted = sqlOne(
+			sql,
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING RETURNING seq",
 			input.eventId,
 			input.turn,
 			input.type,
 			payloadJson,
 			spilloverR2Key,
 			rawBytes.byteLength,
-			input.commitId ?? null,
+			commitId,
 			ts,
 		)
-		const inserted = sqlOne(
+		if (inserted !== undefined) {
+			return {
+				seq: rowNumber(inserted, "seq"),
+				eventId: input.eventId,
+				turn: input.turn,
+				type: input.type,
+				payloadJson,
+				spilloverR2Key,
+				bytes: rawBytes.byteLength,
+				commitId,
+				createdAt: ts,
+			}
+		}
+		const existing = sqlOne(
 			sql,
 			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
 			input.eventId,
 		)
-		if (inserted === undefined) {
+		if (existing === undefined) {
 			throw new Error(`Event ${input.eventId} missing after insert`)
 		}
-		return decodeEventRow(inserted)
+		return decodeEventRow(existing)
 	}
 
 	/**
@@ -840,7 +947,6 @@ export const makeSessionStore = (
 		readonly compactionSummary?: string | null
 		readonly stepSchemaVersion?: number
 	}): Promise<JournalStepSummary> => {
-		const meta = getMeta()
 		const stepSchemaVersion = input.stepSchemaVersion ?? CURRENT_STEP_SCHEMA_VERSION
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
@@ -848,7 +954,8 @@ export const makeSessionStore = (
 		let spilloverR2Key: string | null = null
 		const ts = now()
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-			spilloverR2Key = `${sessionSpilloverPrefix(meta.tenantId, meta.sessionId)}step-${input.runId}-${ts}.json`
+			const ids = readSessionIds()
+			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}step-${input.runId}-${ts}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			payloadJson = JSON.stringify({
 				spilled: true,
@@ -856,27 +963,36 @@ export const makeSessionStore = (
 				original_bytes: rawBytes.byteLength,
 			})
 		}
-		sql.exec(
-			"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			input.runId,
-			input.turn,
-			stepSchemaVersion,
-			input.kind,
-			input.commitId ?? null,
-			payloadJson,
-			spilloverR2Key,
-			input.compactionSummary ?? null,
-			ts,
-		)
-		applyAction({ type: "step_recorded", commitId: input.commitId ?? null })
-		const row = sqlOne(
-			sql,
-			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps ORDER BY step_seq DESC LIMIT 1",
-		)
-		if (row === undefined) {
-			throw new Error("Step missing after insert")
-		}
-		return decodeStepSummary(row)
+		const commitId = input.commitId ?? null
+		const compactionSummary = input.compactionSummary ?? null
+		return sql.transaction(() => {
+			applyActionInTx({ type: "step_recorded", commitId })
+			const inserted = sqlOne(
+				sql,
+				"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING step_seq",
+				input.runId,
+				input.turn,
+				stepSchemaVersion,
+				input.kind,
+				commitId,
+				payloadJson,
+				spilloverR2Key,
+				compactionSummary,
+				ts,
+			)
+			if (inserted === undefined) {
+				throw new Error("Step missing after insert")
+			}
+			return {
+				stepSeq: rowNumber(inserted, "step_seq"),
+				turn: input.turn,
+				stepSchemaVersion,
+				kind: input.kind,
+				commitId,
+				payloadJson,
+				compactionSummary,
+			}
+		})
 	}
 
 	const listSteps = (options?: {
@@ -1067,12 +1183,15 @@ export const makeSessionStore = (
 		readonly costMicroUsd: number | null
 		readonly settledAt: number
 	}): void => {
-		const meta = getMeta()
+		const row = sqlOne(sql, "SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1")
+		if (row === undefined) {
+			throw new Error("SessionDO has not been initialized")
+		}
 		enqueueOutbox("usage_settlement", {
 			requestId: input.requestId,
-			workspaceId: meta.tenantId,
-			sessionId: meta.sessionId,
-			agentId: meta.agentId,
+			workspaceId: rowString(row, "tenant_id"),
+			sessionId: rowString(row, "session_id"),
+			agentId: rowString(row, "agent_id"),
 			model: input.model,
 			inputTokens: input.inputTokens,
 			outputTokens: input.outputTokens,
@@ -1141,48 +1260,32 @@ export const makeSessionStore = (
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const runtimeStore = makeSessionRuntimeStore(sql, now)
-
-	const settleModelRequest: typeof runtimeStore.settleModelRequest = (input) =>
-		sql.transaction(() => {
-			const previous = runtimeStore.getModelRequest(input.request_id)
-			const settled = runtimeStore.settleModelRequest(input)
-			if (
-				settled !== null &&
-				input.status === "settled" &&
-				(previous === null || previous.status !== "settled")
-			) {
-				const metaRow = sqlOne(
-					sql,
-					"SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1",
-				)
-				if (metaRow !== undefined) {
-					enqueueOutbox("usage_settlement", {
-						requestId: settled.request_id,
-						workspaceId: rowString(metaRow, "tenant_id"),
-						sessionId: rowString(metaRow, "session_id"),
-						agentId: rowString(metaRow, "agent_id"),
-						model: settled.model,
-						inputTokens: settled.input_tokens,
-						outputTokens: settled.output_tokens,
-						totalTokens: settled.total_tokens,
-						costMicroUsd: settled.priced ? settled.cost_micro_usd : null,
-						settledAt: settled.settled_at ?? now(),
-					} satisfies SessionUsageSettlementOutboxPayload)
-				}
-			}
-			return settled
-		})
+	const runtimeStore = makeSessionRuntimeStore(sql, now, {
+		onModelRequestSettled: (settled, ts) => {
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1",
+				settled.request_id,
+				settled.model,
+				settled.input_tokens,
+				settled.output_tokens,
+				settled.total_tokens,
+				settled.priced ? settled.cost_micro_usd : null,
+				settled.settled_at ?? ts,
+				ts,
+				ts,
+			)
+		},
+	})
 
 	const getSnapshot = (): SessionSnapshot | null => {
-		const current = readMetaAndState()
-		if (current === null) {
+		const row = sqlOne(sql, SNAPSHOT_SELECT_SQL)
+		if (row === undefined) {
 			return null
 		}
 		return {
-			meta: current.meta,
-			state: current.state,
-			details: runtimeStore.getDetails(),
+			meta: decodeMeta(row),
+			state: decodeSessionCoreState(rowString(row, "state_json")),
+			details: decodeJoinedDetails(row),
 		}
 	}
 
@@ -1203,11 +1306,11 @@ export const makeSessionStore = (
 			let payloadJson = rawJson
 			let spilloverR2Key: string | null = null
 			if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-				const existingMeta = readMetaAndState()
-				if (existingMeta === null) {
+				const existingIds = readSessionIdsOrNull()
+				if (existingIds === null) {
 					return { status: "not_found" }
 				}
-				spilloverR2Key = `${sessionSpilloverPrefix(existingMeta.meta.tenantId, existingMeta.meta.sessionId)}${input.inputId}.json`
+				spilloverR2Key = `${sessionSpilloverPrefix(existingIds.tenantId, existingIds.sessionId)}${input.inputId}.json`
 				await options.spillover.put(spilloverR2Key, rawBytes)
 				const decodedMeta = decodeSpilloverMetaFields(input.eventPayload)
 				const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
@@ -1227,15 +1330,14 @@ export const makeSessionStore = (
 		}
 
 		return sql.transaction(() => {
-			const current = readMetaAndState()
-			if (current === null) {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
 				return { status: "not_found" as const }
 			}
-			const { meta, state: before } = current
+			const { meta, state: before, details } = snapshot
 			if (input.expectedTenantId !== undefined && meta.tenantId !== input.expectedTenantId) {
 				return { status: "not_found" as const }
 			}
-			const details = runtimeStore.getDetails()
 			if (details.deleted) {
 				return { status: "not_found" as const }
 			}
@@ -1279,8 +1381,9 @@ export const makeSessionStore = (
 				if (preparedEvent === undefined) {
 					return null
 				}
-				sql.exec(
-					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?)",
+				const inserted = sqlOne(
+					sql,
+					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?) RETURNING seq",
 					input.inputId,
 					turn,
 					preparedEvent.payloadJson,
@@ -1288,15 +1391,20 @@ export const makeSessionStore = (
 					preparedEvent.bytes,
 					ts,
 				)
-				const inserted = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
 				if (inserted === undefined) {
 					throw new Error(`Event ${input.inputId} missing after insert`)
 				}
-				return decodeEventRow(inserted)
+				return {
+					seq: rowNumber(inserted, "seq"),
+					eventId: input.inputId,
+					turn,
+					type: "user.message",
+					payloadJson: preparedEvent.payloadJson,
+					spilloverR2Key: preparedEvent.spilloverR2Key,
+					bytes: preparedEvent.bytes,
+					commitId: null,
+					createdAt: ts,
+				}
 			}
 
 			if (before.status === "idle") {
@@ -1373,12 +1481,11 @@ export const makeSessionStore = (
 			if (rows.length === 0) {
 				return { claimed: false as const, inputs: [] }
 			}
-			const current = readMetaAndState()
-			if (current === null) {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
 				return { claimed: false as const, inputs: [] }
 			}
-			const { meta, state: before } = current
-			const details = runtimeStore.getDetails()
+			const { meta, state: before, details } = snapshot
 			if (details.deleted || details.archived || before.status !== "idle") {
 				return { claimed: false as const, inputs: [] }
 			}
@@ -1500,7 +1607,6 @@ export const makeSessionStore = (
 
 	return {
 		...runtimeStore,
-		settleModelRequest,
 		migrationReport,
 		initSession,
 		getMeta,
