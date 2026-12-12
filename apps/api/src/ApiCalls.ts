@@ -41,6 +41,11 @@ export const ApiCalls = {
 	},
 	/** Where the session's workspace commits, asked once before its storage proxy is bound. */
 	workspaceStorage: { args: Schema.Tuple([Schema.String]), result: WorkspaceStorageTarget },
+	/** Records the commit that saved the session's workspace during a turn, for forks of that turn. */
+	recordWorkspaceCommit: {
+		args: Schema.Tuple([Schema.String, Schema.Finite, Schema.String]),
+		result: Schema.Void,
+	},
 	/** Whether the operator paused new work in the session's workspace, asked before a machine starts. */
 	newWorkPaused: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
 	storeWorkBody: {

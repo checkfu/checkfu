@@ -39,6 +39,8 @@ export const SESSION_SCHEMA_VERSION = SESSION_MIGRATIONS.length
 export const MAX_INLINE_TOOL_RESULT_BYTES = 128 * 1024
 /** Maximum number of event rows returned in a single paginated `listEvents` response. */
 export const MAX_EVENT_PAGE_LIMIT = 200
+/** The step kind that records the commit saving a session's workspace at a turn, for its forks. */
+export const WORKSPACE_COMMIT_STEP = "workspace_commit"
 /** Maximum serialized byte budget returned in a single paginated `listEvents` response. */
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 /** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
@@ -1064,7 +1066,10 @@ export const makeSessionStore = (
 		const compactionSummary = input.compactionSummary ?? null
 		try {
 			return sql.transaction(() => {
-				applyActionInTx({ type: "step_recorded", commitId })
+				// A workspace commit saves the turn's files for forks; it is not one of the turn's steps.
+				if (input.kind !== WORKSPACE_COMMIT_STEP) {
+					applyActionInTx({ type: "step_recorded", commitId })
+				}
 				const inserted = sqlOne(
 					sql,
 					"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING step_seq",

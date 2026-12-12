@@ -87,6 +87,7 @@ import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusRemoteLive } from "./Session/SessionEventBus.ts"
 import { SessionRunnerRemoteLive } from "./Session/SessionRunner.ts"
+import { WORKSPACE_COMMIT_STEP } from "./Session/SessionStore.ts"
 import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
@@ -528,6 +529,15 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	)
 	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
+	const ofSession = <A>(
+		sessionId: string,
+		use: (session: ReturnType<SessionClient["Service"]["forSession"]>) => Effect.Effect<A>,
+	) =>
+		fromHarness(
+			Effect.gen(function* () {
+				return yield* use((yield* SessionClient).forSession(sessionId))
+			}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+		)
 	const tenants = yield* TenantClient.pipe(Effect.provide(services))
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
@@ -558,12 +568,25 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 		workspaceStorage: (sessionId) =>
-			fromHarness(
-				Effect.gen(function* () {
-					const sessions = yield* SessionClient
-					const { tenantId, lineageId, refName } = yield* sessions.forSession(sessionId).getMeta()
-					return { tenantId, lineageId, refName }
-				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+			ofSession(sessionId, (session) =>
+				Effect.zipWith(session.getMeta(), session.getState(), (meta, state) => ({
+					tenantId: meta.tenantId,
+					lineageId: meta.lineageId,
+					refName: meta.refName,
+					headCommitId: state.headCommitId,
+				})),
+			),
+		recordWorkspaceCommit: (sessionId, turn, commitId) =>
+			ofSession(sessionId, (session) =>
+				Effect.asVoid(
+					session.recordStep({
+						runId: "",
+						turn,
+						kind: WORKSPACE_COMMIT_STEP,
+						commitId,
+						payload: {},
+					}),
+				),
 			),
 		newWorkPaused: (sessionId) =>
 			fromHarness(
