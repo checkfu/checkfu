@@ -330,7 +330,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						? Object.entries(node.branches).flatMap(([name, branch]) =>
 								"start" in branch ? [] : [[`${id}.${name}`, branch.automation_id] as const],
 							)
-						: node.type === "each" && action.type === "run"
+						: action.type === "run"
 							? [[id, action.automation_id] as const]
 							: []
 				for (const [step, childId] of branches) {
@@ -605,17 +605,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
+		const MAX_BRANCH_TRAVERSAL_DEPTH = 16
+		const MAX_BRANCH_TRAVERSAL_VISITS = 256
+
 		const loadBranchWaits = Effect.fnUntraced(function* (
 			branchIds: ReadonlyArray<string> | undefined,
+			workspaceId?: WorkspaceId,
 		): Effect.fn.Return<NonNullable<AutomationRun["branch_waits"]>> {
 			if (branchIds === undefined || branchIds.length === 0) {
 				return []
 			}
+			const ws = workspaceId ?? (yield* CurrentWorkspace)
 			const waits: Array<NonNullable<AutomationRun["branch_waits"]>[number]> = []
 			// A stack of branches yet to read, so waits are listed in the order the branches are declared.
 			const pending = branchIds.toReversed()
 			const seen = new Set<string>()
-			while (pending.length > 0) {
+			while (pending.length > 0 && seen.size < MAX_BRANCH_TRAVERSAL_VISITS) {
 				const branchId = pending.pop()
 				if (branchId === undefined || seen.has(branchId)) {
 					continue
@@ -625,6 +630,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const meta = yield* stub.getRun()
 				if (
 					meta === null ||
+					meta.tenantId !== ws ||
 					meta.status === "completed" ||
 					meta.status === "failed" ||
 					meta.status === "cancelled"
@@ -673,7 +679,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const pos = parseRunPosition(details.position_json)
 			const branchWaits =
 				meta.status === "running" || meta.status === "waiting"
-					? yield* loadBranchWaits(pos.branch_ids)
+					? yield* loadBranchWaits(pos.branch_ids, WorkspaceId.make(meta.tenantId))
 					: []
 			const base = presentAutomationRun(meta, details, { branchWaits })
 			if (base.status === "started" && base.session_id !== null) {
@@ -715,20 +721,92 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const readBranchSteps = Effect.fnUntraced(function* (
 			runId: string,
 			branchId: string,
+			workspaceId: WorkspaceId,
 		): Effect.fn.Return<ReadonlyArray<AutomationRun["steps"][number]>, HandlerError> {
 			const rootDetails = yield* automations.forRun(runId).getDetails()
-			const progress = parseRunProgress(rootDetails.progress_json)
-			const embedded = progress.branch_steps?.[branchId]
-			if (embedded !== undefined) {
-				return embedded
+			const rootProgress = parseRunProgress(rootDetails.progress_json)
+			if (
+				rootProgress.branch_steps !== undefined &&
+				Object.hasOwn(rootProgress.branch_steps, branchId)
+			) {
+				const embedded = rootProgress.branch_steps[branchId]
+				if (embedded !== undefined) {
+					return embedded
+				}
 			}
-			const branchStub = automations.forRun(branchId)
-			const branchMeta = yield* branchStub.getRun()
-			if (branchMeta === null) {
-				return yield* reject(404, "This run has no branch with that ID.")
+			const visited = new Set<string>([runId])
+			const queue: Array<{ readonly id: string; readonly depth: number }> = []
+			const enqueueChildren = (
+				positionJson: string,
+				progress: ReturnType<typeof parseRunProgress>,
+				depth: number,
+			) => {
+				const pos = parseRunPosition(positionJson)
+				const ids = new Set<string>(pos.branch_ids ?? [])
+				if (pos.pending_join?.kind === "parallel") {
+					for (const branch of pos.pending_join.branches) {
+						if (branch.kind !== "child" && branch.run_id !== undefined) {
+							ids.add(branch.run_id)
+						}
+					}
+				}
+				for (const step of progress.steps) {
+					if (step.branch_runs !== undefined) {
+						for (const childId of Object.values(step.branch_runs)) {
+							ids.add(childId)
+						}
+					}
+				}
+				if (progress.branch_steps !== undefined) {
+					for (const childId of Object.keys(progress.branch_steps)) {
+						ids.add(childId)
+					}
+				}
+				if (ids.has(branchId) && !visited.has(branchId)) {
+					visited.add(branchId)
+					queue.push({ id: branchId, depth })
+				}
+				for (const childId of ids) {
+					if (!visited.has(childId)) {
+						visited.add(childId)
+						queue.push({ id: childId, depth })
+					}
+				}
 			}
-			const branchDetails = yield* branchStub.getDetails()
-			return parseRunProgress(branchDetails.progress_json).steps
+			enqueueChildren(rootDetails.position_json, rootProgress, 1)
+			let visits = 0
+			let index = 0
+			while (index < queue.length && visits < MAX_BRANCH_TRAVERSAL_VISITS) {
+				const current = queue[index++]
+				if (current === undefined) {
+					continue
+				}
+				visits += 1
+				const branchStub = automations.forRun(current.id)
+				const branchMeta = yield* branchStub.getRun()
+				if (branchMeta === null || branchMeta.tenantId !== workspaceId) {
+					continue
+				}
+				const branchDetails = yield* branchStub.getDetails()
+				const branchProgress = parseRunProgress(branchDetails.progress_json)
+				if (current.id === branchId) {
+					return branchProgress.steps
+				}
+				if (
+					branchProgress.branch_steps !== undefined &&
+					Object.hasOwn(branchProgress.branch_steps, branchId)
+				) {
+					const nestedEmbedded = branchProgress.branch_steps[branchId]
+					if (nestedEmbedded !== undefined) {
+						return nestedEmbedded
+					}
+				}
+				if (current.depth >= MAX_BRANCH_TRAVERSAL_DEPTH) {
+					continue
+				}
+				enqueueChildren(branchDetails.position_json, branchProgress, current.depth + 1)
+			}
+			return yield* reject(404, "This run has no branch with that ID.")
 		})
 
 		const withRecoveryCandidate = Effect.fnUntraced(function* (
@@ -806,7 +884,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						(outcome?.stored_outputs === true && !details.delivery_erased))
 				return hasStored ? { ...run, stored_outputs_available: !details.delivery_erased } : run
 			}
-			const steps = yield* readBranchSteps(raw, branch_id)
+			const steps = yield* readBranchSteps(raw, branch_id, yield* CurrentWorkspace)
 			const detail = yield* withOutputPreviews({ ...run, steps })
 			return { ...run, branch_steps: { branch_id, steps: detail.steps } }
 		})
@@ -816,8 +894,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			position: number,
 			branch: string | undefined,
 		) {
-			const run = yield* findRunById(raw)
-			const steps = branch === undefined ? run.steps : yield* readBranchSteps(raw, branch)
+			const workspace_id = yield* CurrentWorkspace
+			const run = yield* findRunById(raw, workspace_id)
+			const steps =
+				branch === undefined ? run.steps : yield* readBranchSteps(raw, branch, workspace_id)
 			const step = steps[position - 1]
 			if (step?.output !== undefined) {
 				return { output: step.output }
@@ -826,7 +906,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (reference === undefined || outputs === undefined) {
 				return yield* reject(404, "This step has no available output.")
 			}
-			const workspace_id = yield* CurrentWorkspace
 			const { stored } = yield* outputs
 				.get({
 					workspace_id,
