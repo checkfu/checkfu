@@ -1,3 +1,6 @@
+import { indexedProviders } from "@checkfu/integrations/index"
+import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
+import { findProvider } from "@checkfu/pi/providers"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -183,6 +186,107 @@ describe("Provider credentials", () => {
 			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
 			expect(written).not.toContain(KEY)
 			expect(written).not.toContain(ROTATED)
+		} finally {
+			close()
+		}
+	})
+
+	it("saves an indexed or described provider with its address", async () => {
+		const { run, close, transcript } = world()
+		const path = "/v1/provider_credentials"
+		const indexed = indexedProviders.find(
+			({ id, status }) => status === "active" && findProvider(id) === undefined,
+		)
+		const stale = indexedProviders.find(({ status }) => status !== "active")
+		if (indexed === undefined) {
+			throw new Error("The provider index has no active provider outside the catalog.")
+		}
+		const definition = {
+			name: "Acme",
+			base_url: "https://llm.acme.example/v1",
+			format: "openai-completions",
+			auth: "header",
+			header: "x-acme-key",
+		}
+		try {
+			await run((call) =>
+				Effect.gen(function* () {
+					const saved = yield* call("POST", path, {
+						provider: indexed.id,
+						display_name: "Indexed",
+						key: KEY,
+					})
+					expect(saved).toMatchObject({
+						status: 201,
+						body: {
+							provider: indexed.id,
+							source: "indexed",
+							base_url: indexed.base_url,
+							format: indexed.format,
+						},
+					})
+
+					const custom = yield* call("POST", path, {
+						provider: "acme",
+						display_name: "Described",
+						key: KEY,
+						definition,
+					})
+					expect(custom).toMatchObject({
+						status: 201,
+						body: {
+							provider: "acme",
+							source: "custom",
+							base_url: definition.base_url,
+							format: definition.format,
+						},
+					})
+					expect(JSON.stringify(custom.body)).not.toContain(definition.header)
+					const customId = (custom.body as CredentialBody).id
+					expect(yield* call("GET", `${path}/${customId}`)).toEqual({
+						status: 200,
+						body: custom.body,
+					})
+
+					const refusals = [
+						...[...CATALOG_PROVIDERS.keys(), "cloudflare-workers-ai", indexed.id].map(
+							(provider) => [{ provider, definition }, "is already defined"] as const,
+						),
+						...(stale === undefined
+							? []
+							: [[{ provider: stale.id }, "cannot run with a saved key"] as const]),
+						...[
+							"http://llm.acme.example/v1",
+							"https://127.0.0.1/v1",
+							"https://10.1.2.3/v1",
+							"https://localhost/v1",
+							"https://[::1]/v1",
+							"https://user:pass@llm.acme.example/v1",
+							"https://llm.acme.example/v1?key=1",
+						].map(
+							(base_url) =>
+								[
+									{ provider: "acme-two", definition: { ...definition, base_url } },
+									"provider",
+								] as const,
+						),
+						[
+							{ provider: "acme-two", definition: { ...definition, format: "gemini" } },
+							"",
+						] as const,
+						[
+							{ provider: "acme-two", definition: { ...definition, header: "bad header" } },
+							"not valid",
+						] as const,
+					]
+					for (const [body, reason] of refusals) {
+						const refused = yield* call("POST", path, { display_name: "No", key: KEY, ...body })
+						expect([body, refused.status]).toEqual([body, 400])
+						expect(JSON.stringify(refused.body)).toContain(reason)
+					}
+				}),
+			)
+			expect(transcript.join("\n")).not.toContain(KEY)
 		} finally {
 			close()
 		}

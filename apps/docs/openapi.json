@@ -25173,7 +25173,7 @@
 						}
 					}
 				},
-				"description": "Store a model provider API key that agents can select. The key is never returned.",
+				"description": "Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else.",
 				"summary": "Create a provider credential",
 				"requestBody": {
 					"content": {
@@ -25184,7 +25184,7 @@
 									"provider": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9-]{0,63}$",
-										"description": "Model provider the key is for. Another ID than a provider Checkfu runs with a saved key is refused with the supported IDs."
+										"description": "Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own."
 									},
 									"display_name": {
 										"type": "string",
@@ -25201,6 +25201,42 @@
 										"minLength": 8,
 										"maxLength": 16384,
 										"pattern": "^[!-~]+$"
+									},
+									"definition": {
+										"type": "object",
+										"properties": {
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 120,
+												"description": "Provider name"
+											},
+											"base_url": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 2048,
+												"description": "Public HTTPS address the inference format's request path is appended to. The key is sent nowhere else."
+											},
+											"format": {
+												"type": "string",
+												"enum": ["openai-completions", "openai-responses", "anthropic-messages"],
+												"description": "Inference format the provider speaks"
+											},
+											"auth": {
+												"type": "string",
+												"enum": ["bearer", "header"],
+												"description": "How the key is sent: bearer in the Authorization header (the default), or header as the bare key in the named header"
+											},
+											"header": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128,
+												"description": "Header that carries the key when auth is header"
+											}
+										},
+										"required": ["name", "base_url", "format"],
+										"additionalProperties": false,
+										"description": "Describes a provider of the workspace's own. The provider ID must not be one Checkfu already knows."
 									},
 									"metadata": {
 										"type": "object",

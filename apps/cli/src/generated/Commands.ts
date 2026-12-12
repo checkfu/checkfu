@@ -6717,6 +6717,14 @@ const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "definition",
+			flagName: "definition",
+			wireName: "definition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "metadata",
 			flagName: "metadata",
 			wireName: "metadata",
@@ -6740,12 +6748,19 @@ const providerCredentialsCreateCommand = CommandMake(
 	{
 		provider: FlagString("provider").pipe(
 			FlagWithDescription(
-				"Model provider the key is for. Another ID than a provider Checkfu runs with a saved key is refused with the supported IDs.",
+				"Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
 			),
 			FlagOptional,
 		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable credential name"),
+			FlagOptional,
+		),
+		definition: FlagString("definition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Describes a provider of the workspace's own. The provider ID must not be one Checkfu already knows. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -6762,7 +6777,7 @@ const providerCredentialsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(providerCredentialsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Store a model provider API key that agents can select. The key is never returned. (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
+		"Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else. (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
 	),
 )
 
