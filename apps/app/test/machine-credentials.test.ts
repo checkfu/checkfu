@@ -34,7 +34,6 @@ const github: JsonVaultCredential = {
 }
 
 const vault: JsonVault = {
-	end_user: null,
 	id: "vlt_a",
 	type: "vault",
 	metadata: {},

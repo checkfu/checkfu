@@ -11,7 +11,6 @@ import { button, mountView, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
-	end_user: null,
 	type: "session",
 	id: "sess_trace",
 	title: "Fix the parser",
