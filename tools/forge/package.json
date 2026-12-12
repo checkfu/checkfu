@@ -11,6 +11,7 @@
 	},
 	"dependencies": {
 		"@checkfu/authoring": "workspace:*",
+		"@checkfu/cli": "workspace:*",
 		"@checkfu/integrations": "catalog:",
 		"@checkfu/mcp": "workspace:*",
 		"@checkfu/pi": "workspace:*",
