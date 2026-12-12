@@ -81,16 +81,20 @@ export const injectDynamicSystemContext = (
 		return messages
 	}
 	const insertAt = leadingSystemMessageCount(messages)
-	return [
-		...messages.slice(0, insertAt),
-		{
-			role: "system",
-			content: "",
-			sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
-			timestamp,
-		},
-		...messages.slice(insertAt),
-	]
+	const dynamicMessage: Message =
+		insertAt === 0
+			? {
+					role: "system",
+					content: dynamicText,
+					timestamp,
+				}
+			: {
+					role: "system",
+					content: "",
+					sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
+					timestamp,
+				}
+	return [...messages.slice(0, insertAt), dynamicMessage, ...messages.slice(insertAt)]
 }
 
 interface AnthropicSystemTextBlock {

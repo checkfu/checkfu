@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -136,7 +135,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 
 	it("keeps the static cached head byte-identical across two different sessions and meets the long-history cached-token share baseline", async () => {
 		const baseline = loadPromptCacheBaseline()
-		const { apiJson, createSession, waitForSession } = helpers()
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
 		fakeOpenAI.setHandler(makePrefixCachingHandler())
 
 		const sendTurn = async (sessionId: string, text: string, expectedTurn: number) => {
@@ -205,11 +204,12 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		expect(typeof reqA.body.prompt_cache_key).toBe("string")
 
 		// Verify Session B actually received a cross-session cache hit on the shared static head.
-		const sessionBReceipts = await apiJson<{
-			readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
-		}>(`/v1/sessions/${sessionB.id}/usage/requests`)
-		expect(sessionBReceipts.status).toBe(200)
-		const crossSessionCached = sessionBReceipts.body.data[0]?.usage?.cache_read_input_tokens ?? 0
+		const sessionBEvents = await listAllEvents(sessionB.id)
+		const sessionBSpans = sessionBEvents.filter((event) => event.type === "span.model_request_end")
+		expect(sessionBSpans).toHaveLength(1)
+		const crossSessionCached =
+			(sessionBSpans[0]?.model_usage as { readonly cache_read_input_tokens?: number } | undefined)
+				?.cache_read_input_tokens ?? 0
 		expect(crossSessionCached).toBeGreaterThanOrEqual(
 			baseline.min_cross_session_prefix_cached_tokens,
 		)
@@ -223,17 +223,21 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 			)
 		}
 
-		const receipts = await apiJson<{
-			readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
-		}>(`/v1/sessions/${sessionA.id}/usage/requests`)
-		expect(receipts.status).toBe(200)
-		expect(receipts.body.data).toHaveLength(baseline.long_history_turns)
+		const sessionAEvents = await listAllEvents(sessionA.id)
+		const sessionASpans = sessionAEvents.filter((event) => event.type === "span.model_request_end")
+		expect(sessionASpans).toHaveLength(baseline.long_history_turns)
 
 		let totalUncachedInput = 0
 		let totalCacheRead = 0
-		for (const receipt of receipts.body.data) {
-			totalUncachedInput += receipt.usage?.input_tokens ?? 0
-			totalCacheRead += receipt.usage?.cache_read_input_tokens ?? 0
+		for (const span of sessionASpans) {
+			const usage = span.model_usage as
+				| {
+						readonly input_tokens?: number
+						readonly cache_read_input_tokens?: number
+				  }
+				| undefined
+			totalUncachedInput += usage?.input_tokens ?? 0
+			totalCacheRead += usage?.cache_read_input_tokens ?? 0
 		}
 		const totalPromptTokens = totalUncachedInput + totalCacheRead
 		expect(totalPromptTokens).toBeGreaterThan(0)
