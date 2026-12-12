@@ -174,7 +174,6 @@ describe("Named API keys", () => {
 			"budgets",
 			"usage",
 			"audit",
-			"erasure_jobs",
 		])
 		const projectApi = HttpApi.make(CheckfuApi.identifier)
 			.add(health, ...Object.values(projectGroups))

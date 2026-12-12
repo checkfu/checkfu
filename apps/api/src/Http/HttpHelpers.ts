@@ -5,12 +5,7 @@ import {
 } from "@checkfu/domain/Agent"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import {
-	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
-	MAX_EVENTS_BODY_BYTES,
-	MAX_FILE_BYTES,
-	MAX_SESSION_BODY_BYTES,
-} from "@checkfu/sdk/Limits"
+import { MAX_EVENTS_BODY_BYTES, MAX_FILE_BYTES, MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
 import { MAX_AGENT_TOOLS_TEXT_LENGTH, MAX_MCP_SERVERS_TEXT_LENGTH } from "@checkfu/domain/Mcp"
 import {
 	MAX_METADATA_KEY_LENGTH,
@@ -42,7 +37,6 @@ import {
 	AgentBodyLimit,
 	FileBodyLimit,
 	ArtifactBodyLimit,
-	ArtifactDocumentBodyLimit,
 	ERROR_CODES,
 	EventBatchBodyLimit,
 	MemoryBodyLimit,
@@ -395,16 +389,6 @@ export const ArtifactBodyLimitLive = Layer.succeed(ArtifactBodyLimit, (httpEffec
 		),
 		Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_ARTIFACT_BODY_BYTES)),
 	),
-)
-
-export const ArtifactDocumentBodyLimitLive = Layer.succeed(
-	ArtifactDocumentBodyLimit,
-	(httpEffect) =>
-		Effect.provideService(
-			httpEffect,
-			HttpIncomingMessage.MaxBodySize,
-			ByteSize.bytes(MAX_ARTIFACT_DOCUMENT_BODY_BYTES),
-		),
 )
 
 export const FileBodyLimitLive = Layer.succeed(FileBodyLimit, (httpEffect) =>

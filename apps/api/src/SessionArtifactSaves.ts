@@ -3,21 +3,8 @@ import { FileId } from "@checkfu/domain/File"
 import { LISTED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session"
-import {
-	ArtifactDocumentData,
-	ArtifactDocumentDeleted,
-	ArtifactDocumentResource,
-	MAX_ARTIFACT_DOCUMENT_DEPTH,
-} from "@checkfu/sdk/Api"
 import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
-import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
 import {
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-} from "@checkfu/sdk/Limits"
-import {
-	ArtifactCollectionName,
-	ArtifactDocumentId,
 	ArtifactName,
 	ArtifactPath,
 	DEFAULT_WORKSPACE_ID,
@@ -34,7 +21,6 @@ import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { DocumentCalls, DocumentRefused, isDocumentRefused } from "./ArtifactData/DocumentCalls.ts"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
@@ -63,8 +49,6 @@ import type {
 	CheckedSessionArtifactSource,
 	SavedSessionArtifact,
 	SavedSessionFile,
-	SessionDataRequest,
-	SessionDataResult,
 } from "./Workspace/SessionArtifactTool.ts"
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
@@ -96,28 +80,6 @@ const isArtifactSave = Schema.is(SessionArtifactToolCalls.sessionArtifactSave.ar
 const isArtifactSourceCheck = Schema.is(SessionArtifactToolCalls.sessionArtifactSourceCheck.args)
 
 const refused = (message: string) => ({ ok: false as const, message })
-
-const told = (value: unknown, id: string | null = null, next_page: string | null = null) => ({
-	ok: true as const,
-	text: JSON.stringify(value),
-	id,
-	next_page,
-})
-
-const DATA_HELP = `data must be a JSON value with arrays and objects nested at most ${MAX_ARTIFACT_DOCUMENT_DEPTH} deep.`
-
-const isCollection = Schema.is(ArtifactCollectionName)
-const isDocumentId = Schema.is(ArtifactDocumentId)
-const isDataCall = Schema.is(SessionArtifactToolCalls.sessionArtifactData.args)
-const decodeData = Schema.decodeUnknownOption(Schema.fromJsonString(ArtifactDocumentData))
-const encodeDocument = Schema.encodeSync(ArtifactDocumentResource)
-const encodeDeleted = Schema.encodeSync(ArtifactDocumentDeleted)
-const encodeList = Schema.encodeSync(
-	Schema.Struct({
-		data: Schema.Array(ArtifactDocumentResource),
-		next_page: Schema.NullOr(Schema.String),
-	}),
-)
 
 export const sessionArtifactId = (
 	digest: Digest.Digest["Service"],
@@ -152,7 +114,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
-	const { build, loadFiles, copyIn, stage, capabilitiesOf } = yield* artifactWrites
+	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
 	const automationExecutor = Option.getOrUndefined(
@@ -206,96 +168,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			return { id, version: source.version, manifest: yield* loadManifest(id, source.manifest) }
 		})
 
-	const documents = yield* DocumentCalls
-
-	const dataOf = (
-		id: ArtifactId,
-		request: SessionDataRequest,
-		beforeMutation: Effect.Effect<void, DocumentRefused>,
-	) =>
-		Effect.gen(function* () {
-			const { operation, collection } = request
-			if (!isCollection(collection)) {
-				return refused(
-					"collection must be a lowercase name of up to 32 letters, digits, - and _, starting with a letter.",
-				)
-			}
-			if (operation === "list") {
-				const after = request.page === "" ? 0 : Number(request.page)
-				if (
-					!Number.isSafeInteger(after) ||
-					after < 0 ||
-					(request.page !== "" && String(after) !== request.page)
-				) {
-					return refused("page must be the next_page of an earlier list.")
-				}
-				const result = yield* documents.list(
-					id,
-					collection,
-					after,
-					request.limit === 0 ? DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE : request.limit,
-				)
-				return told(encodeList(result), null, result.next_page)
-			}
-			if (
-				(operation === "add" || operation === "put") &&
-				utf8Encoder.encode(request.data).byteLength > MAX_ARTIFACT_DOCUMENT_BYTES
-			) {
-				return refused(`A document may be at most ${MAX_ARTIFACT_DOCUMENT_BYTES} bytes of JSON.`)
-			}
-			if (operation === "add") {
-				if (!isClientEventId(request.key)) {
-					return refused(
-						"add needs an idempotency key of 1 to 128 characters without surrounding whitespace.",
-					)
-				}
-				const data = decodeData(request.data)
-				if (Option.isNone(data)) {
-					return refused(DATA_HELP)
-				}
-				const document = yield* documents.add(
-					id,
-					collection,
-					data.value,
-					request.key,
-					"owner",
-					beforeMutation,
-				)
-				return told(encodeDocument(document), document.id)
-			}
-			if (!isDocumentId(request.id)) {
-				return refused(
-					"id must be up to 64 letters, digits, - and _, starting with a letter or digit.",
-				)
-			}
-			if (operation === "get") {
-				const document = yield* documents.get(id, collection, request.id)
-				return told(encodeDocument(document), document.id)
-			}
-			if (operation === "delete") {
-				return told(
-					encodeDeleted(yield* documents.remove(id, collection, request.id, beforeMutation)),
-					request.id,
-				)
-			}
-			const data = decodeData(request.data)
-			if (Option.isNone(data)) {
-				return refused(DATA_HELP)
-			}
-			const document = yield* documents.put(id, collection, request.id, data.value, beforeMutation)
-			return told(encodeDocument(document), document.id)
-		}).pipe(
-			Effect.catchIf(isDocumentRefused, ({ message, status }) =>
-				Effect.succeed(
-					refused(
-						request.operation === "add" && status === 503
-							? `The add could have succeeded. Repeat it with key ${JSON.stringify(request.key)} to avoid another document.`
-							: message,
-					),
-				),
-			),
-		)
-
 	return {
 		sessionArtifactSourceCheck: (
 			...args: typeof SessionArtifactToolCalls.sessionArtifactSourceCheck.args.Type
@@ -333,43 +205,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					return exceedsToolSizeLimits(inherited, inheritedBytes)
 						? refused(ARTIFACT_SIZE_LIMITS)
 						: { ok: true as const }
-				}),
-			),
-
-		sessionArtifactData: (
-			...args: typeof SessionArtifactToolCalls.sessionArtifactData.args.Type
-		): Effect.Effect<SessionDataResult> =>
-			explained(
-				"Reaching the artifact's data",
-				args[0],
-				Effect.gen(function* () {
-					const [sessionId, turn, name, request] = args
-					if (!isDataCall(args) || !isSessionId(sessionId)) {
-						return refused("Invalid session artifact data call.")
-					}
-					if (!isArtifactName(name)) {
-						return refused("The artifact needs a name of 1 to 256 characters.")
-					}
-					const ended = yield* stopped(sessionId, turn)
-					if (ended !== undefined) {
-						return ended
-					}
-					const workspaceId = yield* workspaceOf(sessionId)
-					const id = yield* sessionArtifactId(digest, sessionId, name)
-					const existing = yield* tenants.forTenant(workspaceId).getArtifactV2(id)
-					if (existing === null || existing.status !== "active") {
-						return refused(
-							`No artifact named ${JSON.stringify(name)} has been saved in this session. Save it with save_artifact first.`,
-						)
-					}
-					const beforeMutation = stopped(sessionId, turn).pipe(
-						Effect.flatMap((state) =>
-							state === undefined
-								? Effect.void
-								: Effect.fail(new DocumentRefused({ status: 409, message: state.message })),
-						),
-					)
-					return yield* dataOf(id, request, beforeMutation)
 				}),
 			),
 
@@ -519,7 +354,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (exceedsToolSizeLimits(built.manifest.files, built.total_bytes)) {
 						return refused(ARTIFACT_SIZE_LIMITS)
 					}
-					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					const saved = (version: number, changed: boolean) => ({
 						ok: true as const,
 						artifact_id: id,
@@ -552,7 +386,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 								id,
 								expected_version: state.version,
 								manifest: built.manifest_hash,
-								capabilities,
+								capabilities: "",
 								made_from,
 								version_request: "",
 								file_count: built.file_count,
@@ -611,7 +445,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							reservation,
 							name,
 							manifest: built.manifest_hash,
-							capabilities,
+							capabilities: "",
 							made_from,
 							creation_request: "",
 							file_count: built.file_count,

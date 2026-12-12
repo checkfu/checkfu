@@ -1,4 +1,4 @@
-import { ArtifactId } from "@checkfu/domain/Artifact"
+import type { ArtifactId } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import type { ArtifactVersionNotReady } from "../Api.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -48,20 +48,3 @@ export const ArtifactManifestAt = Effect.map(
 	(versionAt) => (id: ArtifactId, state: ArtifactVersionState | null, version: number) =>
 		Effect.map(versionAt(id, state, version), (found) => found?.manifest ?? null),
 )
-
-export const ArtifactVersionResolver = Effect.gen(function* () {
-	const tenants = yield* TenantClient
-	const manifestAt = yield* ArtifactManifestAt
-	return (
-		artifactId: string,
-		version: number,
-	): Effect.Effect<string | null, ArtifactVersionNotReady> =>
-		Effect.gen(function* () {
-			if (artifactId === "" || !Number.isSafeInteger(version) || version < 1) {
-				return null
-			}
-			const id = ArtifactId.make(artifactId)
-			const state = yield* tenants.getArtifactById(id)
-			return yield* manifestAt(id, state, version)
-		})
-})

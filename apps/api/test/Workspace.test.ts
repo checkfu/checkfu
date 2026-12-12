@@ -3,11 +3,7 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
 import * as Harnesses from "@checkfu/pi/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
-import { artifactData, readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
-import { callSignal } from "../src/Workspace/CallSignal.ts"
-import { ARTIFACT_DATA_RESULTS_PATH } from "../src/Workspace/SessionArtifactTool.ts"
 import {
-	artifactDataResultWriter,
 	clearPersistedMountState,
 	readPersistedMountState,
 	writePersistedMountState,
@@ -23,7 +19,7 @@ import {
 	workspaceExtension,
 	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
-import type { WorkspaceTool, WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
+import type { WorkspaceTool } from "../src/Workspace/WorkspaceTools.ts"
 
 const store = () => {
 	let newest: FencedTurn | undefined
@@ -43,99 +39,6 @@ const untilAborted = (signal: AbortSignal): Promise<string> =>
 const turn = (number: number): TurnToken => ({ turn: number })
 
 describe("session workspace", () => {
-	it("keeps artifact data result writes scoped to the invocation that started them", async () => {
-		const fence = makeTurnFence<WorkspaceToolResult>(store())
-		const token = turn(1)
-		const caller = new AbortController()
-		await fence.enter(token)
-		const files = new Map<string, string>()
-		const start = (task: number) => {
-			const entered = Promise.withResolvers<void>()
-			const release = Promise.withResolvers<void>()
-			const text = JSON.stringify({ content: String(task).repeat(20 * 1024) })
-			let mountedSignal: AbortSignal | undefined
-			const answer = fence.runTask(token, task, caller.signal, (signal) =>
-				artifactData(
-					{ name: "Report", collection: "notes", operation: "list" },
-					{
-						defaultKey: `task-${task}`,
-						ask: async () => ({ ok: true, text, id: null, next_page: "more" }),
-						writeResult: artifactDataResultWriter(signal, (write) => {
-							mountedSignal = callSignal()
-							return write({
-								mkdir: async () => {
-									entered.resolve()
-									await release.promise
-								},
-								writeFile: async (path, bytes) => {
-									if (typeof bytes !== "string") {
-										throw new Error("Expected the serialized result as text")
-									}
-									files.set(path, bytes)
-								},
-							})
-						}),
-					},
-				),
-			)
-			return {
-				entered: entered.promise,
-				release: release.resolve,
-				answer,
-				text,
-				signal: () => mountedSignal,
-			}
-		}
-		const cancelled = start(1)
-		const sibling = start(2)
-		await Promise.all([cancelled.entered, sibling.entered])
-		const stopping = fence.stopTask(token, 1)
-		cancelled.release()
-		await stopping
-		const stopped = await cancelled.answer
-		expect(stopped?.isError).toBe(true)
-		const refused = stopped?.content[0]
-		expect(refused?.type === "text" && JSON.parse(refused.text)).toEqual({
-			id: null,
-			next_page: "more",
-			message: "The operation finished but its full result could not be saved in the workspace.",
-		})
-		expect(files.size).toBe(0)
-		expect(cancelled.signal()?.aborted).toBe(true)
-		expect(sibling.signal()?.aborted).toBe(false)
-		sibling.release()
-		const saved = await sibling.answer
-		expect(saved?.isError).toBe(false)
-		const content = saved?.content[0]
-		const path = content?.type === "text" ? JSON.parse(content.text).path : undefined
-		expect(path).toMatch(`${ARTIFACT_DATA_RESULTS_PATH}/`)
-		expect([...files]).toEqual([[path, sibling.text]])
-	})
-
-	it("reads a large artifact data result without clipping a line or splitting UTF-8", async () => {
-		const text = JSON.stringify({ data: "x".repeat(4086) + "🔒".repeat(4000) })
-		const bytes = new TextEncoder().encode(text)
-		const stream = async (offset: number, length: number) =>
-			new Blob([bytes.slice(offset, offset + length)]).stream()
-		let offset: number | null = 0
-		let full = ""
-		while (offset !== null) {
-			const result = await readArtifactDataResult(offset, stream)
-			expect(result.isError).toBe(false)
-			const part = result.content[0]
-			if (part?.type !== "text") {
-				throw new Error("Expected a text result")
-			}
-			const chunk = JSON.parse(part.text) as { text: string; next_byte_offset: number | null }
-			full += chunk.text
-			if (chunk.next_byte_offset !== null) {
-				expect(chunk.next_byte_offset).toBeGreaterThan(offset)
-			}
-			offset = chunk.next_byte_offset
-		}
-		expect(full).toBe(text)
-	})
-
 	it("admits the newest turn and refuses every older one", async () => {
 		const fence = makeTurnFence(store())
 		expect(await fence.enter(turn(1))).toBe(true)
@@ -452,7 +355,6 @@ describe("session workspace", () => {
 			"bash",
 			"copy_file",
 			"save_artifact",
-			"artifact_data",
 		]
 		const { tools } = workspaceExtension(names.map(tool), () =>
 			Promise.resolve({ content: [], isError: false }),
@@ -468,7 +370,6 @@ describe("session workspace", () => {
 			bash: "unsafe",
 			copy_file: "unsafe",
 			save_artifact: "unsafe",
-			artifact_data: "unsafe",
 		})
 	})
 
@@ -490,7 +391,6 @@ describe("session workspace", () => {
 			"bash",
 			"copy_file",
 			"save_artifact",
-			"artifact_data",
 		])
 		expect(
 			declared.map(({ name }) => name).filter((name) => !RESERVED_TOOL_NAMES.includes(name)),

@@ -14,7 +14,6 @@
 		"./Budgets": "./src/Budgets.ts",
 		"./Bytes": "./src/Bytes.ts",
 		"./Environment": "./src/Environment.ts",
-		"./Erasure": "./src/Erasure.ts",
 		"./File": "./src/File.ts",
 		"./Listing": "./src/Listing.ts",
 		"./Mcp": "./src/Mcp.ts",

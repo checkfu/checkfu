@@ -191,14 +191,6 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "list">,
 		EndpointJsonBody<"artifacts", "list">
 	>
-	readonly "artifacts.publish": OperationShape<
-		EndpointParams<"artifacts", "publish">,
-		EndpointQuery<"artifacts", "publish">,
-		RequestBody<"artifacts", "publish">,
-		EndpointSuccess<"artifacts", "publish">,
-		EndpointJsonSuccess<"artifacts", "publish">,
-		EndpointJsonBody<"artifacts", "publish">
-	>
 	readonly "artifacts.retrieve": OperationShape<
 		EndpointParams<"artifacts", "get">,
 		EndpointQuery<"artifacts", "get">,
@@ -206,62 +198,6 @@ export interface CheckfuOperations {
 		EndpointSuccess<"artifacts", "get">,
 		EndpointJsonSuccess<"artifacts", "get">,
 		EndpointJsonBody<"artifacts", "get">
-	>
-	readonly "artifacts.unpublish": OperationShape<
-		EndpointParams<"artifacts", "unpublish">,
-		RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
-		RequestBody<"artifacts", "unpublish">,
-		EndpointSuccess<"artifacts", "unpublish">,
-		EndpointJsonSuccess<"artifacts", "unpublish">,
-		EndpointJsonBody<"artifacts", "unpublish">
-	>
-	readonly "artifacts.data.add": OperationShape<
-		EndpointParams<"artifact_data", "addDocument">,
-		EndpointQuery<"artifact_data", "addDocument">,
-		RequestBody<"artifact_data", "addDocument">,
-		EndpointSuccess<"artifact_data", "addDocument">,
-		EndpointJsonSuccess<"artifact_data", "addDocument">,
-		EndpointJsonBody<"artifact_data", "addDocument">
-	>
-	readonly "artifacts.data.delete": OperationShape<
-		EndpointParams<"artifact_data", "deleteDocument">,
-		EndpointQuery<"artifact_data", "deleteDocument">,
-		RequestBody<"artifact_data", "deleteDocument">,
-		EndpointSuccess<"artifact_data", "deleteDocument">,
-		EndpointJsonSuccess<"artifact_data", "deleteDocument">,
-		EndpointJsonBody<"artifact_data", "deleteDocument">
-	>
-	readonly "artifacts.data.describe": OperationShape<
-		EndpointParams<"artifact_data", "getDatabase">,
-		EndpointQuery<"artifact_data", "getDatabase">,
-		RequestBody<"artifact_data", "getDatabase">,
-		EndpointSuccess<"artifact_data", "getDatabase">,
-		EndpointJsonSuccess<"artifact_data", "getDatabase">,
-		EndpointJsonBody<"artifact_data", "getDatabase">
-	>
-	readonly "artifacts.data.list": OperationShape<
-		EndpointParams<"artifact_data", "listDocuments">,
-		RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		RequestBody<"artifact_data", "listDocuments">,
-		EndpointSuccess<"artifact_data", "listDocuments">,
-		EndpointJsonSuccess<"artifact_data", "listDocuments">,
-		EndpointJsonBody<"artifact_data", "listDocuments">
-	>
-	readonly "artifacts.data.put": OperationShape<
-		EndpointParams<"artifact_data", "putDocument">,
-		EndpointQuery<"artifact_data", "putDocument">,
-		RequestBody<"artifact_data", "putDocument">,
-		EndpointSuccess<"artifact_data", "putDocument">,
-		EndpointJsonSuccess<"artifact_data", "putDocument">,
-		EndpointJsonBody<"artifact_data", "putDocument">
-	>
-	readonly "artifacts.data.retrieve": OperationShape<
-		EndpointParams<"artifact_data", "getDocument">,
-		EndpointQuery<"artifact_data", "getDocument">,
-		RequestBody<"artifact_data", "getDocument">,
-		EndpointSuccess<"artifact_data", "getDocument">,
-		EndpointJsonSuccess<"artifact_data", "getDocument">,
-		EndpointJsonBody<"artifact_data", "getDocument">
 	>
 	readonly "artifacts.versions.create": OperationShape<
 		EndpointParams<"artifacts", "createVersion">,
@@ -278,14 +214,6 @@ export interface CheckfuOperations {
 		EndpointSuccess<"artifacts", "getFile">,
 		EndpointJsonSuccess<"artifacts", "getFile">,
 		EndpointJsonBody<"artifacts", "getFile">
-	>
-	readonly "artifacts.versions.link": OperationShape<
-		EndpointParams<"artifacts", "createLink">,
-		EndpointQuery<"artifacts", "createLink">,
-		RequestBody<"artifacts", "createLink">,
-		EndpointSuccess<"artifacts", "createLink">,
-		EndpointJsonSuccess<"artifacts", "createLink">,
-		EndpointJsonBody<"artifacts", "createLink">
 	>
 	readonly "artifacts.versions.list": OperationShape<
 		EndpointParams<"artifacts", "listVersions">,
@@ -742,38 +670,6 @@ export interface CheckfuOperations {
 		EndpointSuccess<"environments", "update">,
 		EndpointJsonSuccess<"environments", "update">,
 		EndpointJsonBody<"environments", "update">
-	>
-	readonly "erasureJobs.create": OperationShape<
-		EndpointParams<"erasure_jobs", "create">,
-		EndpointQuery<"erasure_jobs", "create">,
-		RequestBody<"erasure_jobs", "create">,
-		EndpointSuccess<"erasure_jobs", "create">,
-		EndpointJsonSuccess<"erasure_jobs", "create">,
-		EndpointJsonBody<"erasure_jobs", "create">
-	>
-	readonly "erasureJobs.list": OperationShape<
-		EndpointParams<"erasure_jobs", "list">,
-		RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		RequestBody<"erasure_jobs", "list">,
-		EndpointSuccess<"erasure_jobs", "list">,
-		EndpointJsonSuccess<"erasure_jobs", "list">,
-		EndpointJsonBody<"erasure_jobs", "list">
-	>
-	readonly "erasureJobs.retrieve": OperationShape<
-		EndpointParams<"erasure_jobs", "get">,
-		EndpointQuery<"erasure_jobs", "get">,
-		RequestBody<"erasure_jobs", "get">,
-		EndpointSuccess<"erasure_jobs", "get">,
-		EndpointJsonSuccess<"erasure_jobs", "get">,
-		EndpointJsonBody<"erasure_jobs", "get">
-	>
-	readonly "erasureJobs.retry": OperationShape<
-		EndpointParams<"erasure_jobs", "retry">,
-		EndpointQuery<"erasure_jobs", "retry">,
-		RequestBody<"erasure_jobs", "retry">,
-		EndpointSuccess<"erasure_jobs", "retry">,
-		EndpointJsonSuccess<"erasure_jobs", "retry">,
-		EndpointJsonBody<"erasure_jobs", "retry">
 	>
 	readonly "files.delete": OperationShape<
 		EndpointParams<"files", "delete">,
@@ -2041,359 +1937,6 @@ export class EffectApiKeysResource {
 	}
 }
 
-export class EffectArtifactsDataResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Add a document to a collection under a new id. A collection holds up to 10000 documents. While the added document exists, a matching retry with the same Idempotency-Key returns the same document ID and its current contents. Retries compare JSON values with object member order ignored and array order preserved. Reusing the key with a different JSON value answers 409. The raw JSON request body may be at most 163840 bytes. The stored data value may be at most 65536 bytes when encoded as JSON, with arrays and objects nested at most 32 levels deep. */
-	add(
-		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RequestBody<"artifact_data", "addDocument">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "addDocument">>, CheckfuSdkError>
-	add(
-		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RequestBody<"artifact_data", "addDocument">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"artifact_data", "addDocument">, CheckfuSdkError>
-	add(
-		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RequestBody<"artifact_data", "addDocument">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "addDocument">
-		| WithResponse<EndpointSuccess<"artifact_data", "addDocument">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "addDocument", {
-					artifact_id: artifactId,
-					collection,
-				}),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.add",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.artifact_data.addDocument({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: requestPayload("artifact_data", "addDocument", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "artifact_data", endpoint: "addDocument" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Remove one document from a collection */
-	delete(
-		artifactId: PathParam<"artifact_data", "deleteDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "deleteDocument", "collection">,
-		documentId: PathParam<"artifact_data", "deleteDocument", "document_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "deleteDocument">>, CheckfuSdkError>
-	delete(
-		artifactId: PathParam<"artifact_data", "deleteDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "deleteDocument", "collection">,
-		documentId: PathParam<"artifact_data", "deleteDocument", "document_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifact_data", "deleteDocument">, CheckfuSdkError>
-	delete(
-		artifactId: PathParam<"artifact_data", "deleteDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "deleteDocument", "collection">,
-		documentId: PathParam<"artifact_data", "deleteDocument", "document_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "deleteDocument">
-		| WithResponse<EndpointSuccess<"artifact_data", "deleteDocument">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "deleteDocument", {
-					artifact_id: artifactId,
-					collection,
-					document_id: documentId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.delete", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.delete",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.artifact_data.deleteDocument({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** List the collections an artifact's database holds, with how many documents and bytes are in each. A database holds up to 16 collections and 67108864 bytes of documents */
-	describe(
-		artifactId: PathParam<"artifact_data", "getDatabase", "artifact_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "getDatabase">>, CheckfuSdkError>
-	describe(
-		artifactId: PathParam<"artifact_data", "getDatabase", "artifact_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifact_data", "getDatabase">, CheckfuSdkError>
-	describe(
-		artifactId: PathParam<"artifact_data", "getDatabase", "artifact_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "getDatabase">
-		| WithResponse<EndpointSuccess<"artifact_data", "getDatabase">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "getDatabase", { artifact_id: artifactId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.describe", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.describe",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.artifact_data.getDatabase({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** List documents oldest first. Pages hold up to 512 KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null. */
-	list(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError>
-	list(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifact_data", "listDocuments">, CheckfuSdkError>
-	list(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "listDocuments">
-		| WithResponse<EndpointSuccess<"artifact_data", "listDocuments">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "listDocuments", {
-					artifact_id: artifactId,
-					collection,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.list", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.list",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.artifact_data.listDocuments({
-									params: pathParams,
-									query: {
-										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
-										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
-									},
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List documents oldest first. Pages hold up to 512 KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null. */
-	listPages(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"artifact_data", "listDocuments">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) =>
-					this.list(
-						artifactId,
-						collection,
-						{ ...query, ...(page === undefined ? {} : { page }) },
-						requestOptions,
-					),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List documents oldest first. Pages hold up to 512 KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null. */
-	listStream(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) =>
-					this.list(
-						artifactId,
-						collection,
-						{ ...query, ...(page === undefined ? {} : { page }) },
-						requestOptions,
-					),
-				query?.page,
-			)
-		})
-	}
-
-	/** Store a document under an id you choose, replacing the document already there. The raw JSON request body may be at most 163840 bytes. The stored data value may be at most 65536 bytes when encoded as JSON, with arrays and objects nested at most 32 levels deep. */
-	put(
-		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "putDocument", "collection">,
-		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RequestBody<"artifact_data", "putDocument">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "putDocument">>, CheckfuSdkError>
-	put(
-		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "putDocument", "collection">,
-		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RequestBody<"artifact_data", "putDocument">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifact_data", "putDocument">, CheckfuSdkError>
-	put(
-		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "putDocument", "collection">,
-		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RequestBody<"artifact_data", "putDocument">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "putDocument">
-		| WithResponse<EndpointSuccess<"artifact_data", "putDocument">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "putDocument", {
-					artifact_id: artifactId,
-					collection,
-					document_id: documentId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.put", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.put",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.artifact_data.putDocument({
-									params: pathParams,
-									payload: requestPayload("artifact_data", "putDocument", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "artifact_data", endpoint: "putDocument" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Retrieve one document from a collection */
-	retrieve(
-		artifactId: PathParam<"artifact_data", "getDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "getDocument", "collection">,
-		documentId: PathParam<"artifact_data", "getDocument", "document_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "getDocument">>, CheckfuSdkError>
-	retrieve(
-		artifactId: PathParam<"artifact_data", "getDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "getDocument", "collection">,
-		documentId: PathParam<"artifact_data", "getDocument", "document_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifact_data", "getDocument">, CheckfuSdkError>
-	retrieve(
-		artifactId: PathParam<"artifact_data", "getDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "getDocument", "collection">,
-		documentId: PathParam<"artifact_data", "getDocument", "document_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifact_data", "getDocument">
-		| WithResponse<EndpointSuccess<"artifact_data", "getDocument">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifact_data", "getDocument", {
-					artifact_id: artifactId,
-					collection,
-					document_id: documentId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.data.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.artifact_data.getDocument({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-}
-
 export class EffectArtifactsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -2487,54 +2030,6 @@ export class EffectArtifactsVersionsResource {
 									},
 									responseMode: "decoded-and-response",
 								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Create a link that opens one artifact version in a browser until it expires; anyone holding the link can view it */
-	link(
-		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
-		version: PathParam<"artifacts", "createLink", "version">,
-		params: RequestBody<"artifacts", "createLink">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifacts", "createLink">>, CheckfuSdkError>
-	link(
-		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
-		version: PathParam<"artifacts", "createLink", "version">,
-		params: RequestBody<"artifacts", "createLink">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"artifacts", "createLink">, CheckfuSdkError>
-	link(
-		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
-		version: PathParam<"artifacts", "createLink", "version">,
-		params: RequestBody<"artifacts", "createLink">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"artifacts", "createLink">
-		| WithResponse<EndpointSuccess<"artifacts", "createLink">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifacts", "createLink", { artifact_id: artifactId, version }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.versions.link", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.versions.link",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.artifacts.createLink({
-									params: pathParams,
-									payload: requestPayload("artifacts", "createLink", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "createLink" }),
 						),
 					),
 			),
@@ -2677,12 +2172,10 @@ export class EffectArtifactsVersionsResource {
 
 export class EffectArtifactsResource {
 	readonly #runtime: EffectSdkRuntime
-	readonly data: EffectArtifactsDataResource
 	readonly versions: EffectArtifactsVersionsResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
-		this.data = new EffectArtifactsDataResource(runtime)
 		this.versions = new EffectArtifactsVersionsResource(runtime)
 	}
 
@@ -2870,50 +2363,6 @@ export class EffectArtifactsResource {
 		})
 	}
 
-	/** Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409. */
-	publish(
-		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RequestBody<"artifacts", "publish">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"artifacts", "publish">>, CheckfuSdkError>
-	publish(
-		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RequestBody<"artifacts", "publish">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"artifacts", "publish">, CheckfuSdkError>
-	publish(
-		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RequestBody<"artifacts", "publish">,
-		options?: AnyRequestOptions,
-	): Effect<
-		EndpointSuccess<"artifacts", "publish"> | WithResponse<EndpointSuccess<"artifacts", "publish">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifacts", "publish", { artifact_id: artifactId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.publish",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.artifacts.publish({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: requestPayload("artifacts", "publish", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "publish" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
 	/** Retrieve an artifact and the files of its latest version */
 	retrieve(
 		artifactId: PathParam<"artifacts", "get", "artifact_id">,
@@ -2946,56 +2395,6 @@ export class EffectArtifactsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Take down an artifact's public address and keep the artifact. Supply if_current to revoke a specific address. The request returns 409 if that address is no longer current. Retrying the same request with the same Idempotency-Key preserves any later publication. */
-	unpublish(
-		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> | undefined,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"artifacts", "unpublish">>, CheckfuSdkError>
-	unpublish(
-		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"artifacts", "unpublish">, CheckfuSdkError>
-	unpublish(
-		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"artifacts", "unpublish">
-		| WithResponse<EndpointSuccess<"artifacts", "unpublish">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("artifacts", "unpublish", { artifact_id: artifactId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.artifacts.unpublish",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.artifacts.unpublish({
-									params: pathParams,
-									query:
-										params?.["if_current"] === undefined
-											? {}
-											: { if_current: params?.["if_current"] },
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									responseMode: "decoded-and-response",
-								}),
-							key === undefined
-								? undefined
-								: decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "unpublish" }),
 						),
 					),
 			),
@@ -5533,194 +4932,6 @@ export class EffectEnvironmentsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "environments", endpoint: "update" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectErasureJobsResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Fence and physically erase a session or the current workspace across Durable Objects and R2 storage. */
-	create(
-		params: RequestBody<"erasure_jobs", "create">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "create">>, CheckfuSdkError>
-	create(
-		params: RequestBody<"erasure_jobs", "create">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"erasure_jobs", "create">, CheckfuSdkError>
-	create(
-		params: RequestBody<"erasure_jobs", "create">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"erasure_jobs", "create">
-		| WithResponse<EndpointSuccess<"erasure_jobs", "create">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("erasureJobs.create", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.erasureJobs.create",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.erasure_jobs.create({
-							payload: requestPayload("erasure_jobs", "create", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "erasure_jobs", endpoint: "create" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** List physical erasure jobs for the current workspace. */
-	list(
-		params: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"erasure_jobs", "list">, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		EndpointSuccess<"erasure_jobs", "list"> | WithResponse<EndpointSuccess<"erasure_jobs", "list">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("erasureJobs.list", options), () =>
-				executeWithRetries(this.#runtime, "checkfu.erasureJobs.list", "idempotent", options, () =>
-					this.#runtime.raw.erasure_jobs.list({
-						query: {
-							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
-							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
-							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
-						},
-						responseMode: "decoded-and-response",
-					}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List physical erasure jobs for the current workspace. */
-	listPages(
-		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"erasure_jobs", "list">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List physical erasure jobs for the current workspace. */
-	listStream(
-		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"erasure_jobs", "list">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Retrieve an erasure job by ID. */
-	retrieve(
-		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "get">>, CheckfuSdkError>
-	retrieve(
-		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"erasure_jobs", "get">, CheckfuSdkError>
-	retrieve(
-		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		EndpointSuccess<"erasure_jobs", "get"> | WithResponse<EndpointSuccess<"erasure_jobs", "get">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("erasure_jobs", "get", { erasure_job_id: erasureJobId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("erasureJobs.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.erasureJobs.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.erasure_jobs.get({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Re-run physical erasure for a blocked erasure job. */
-	retry(
-		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"erasure_jobs", "retry">>, CheckfuSdkError>
-	retry(
-		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"erasure_jobs", "retry">, CheckfuSdkError>
-	retry(
-		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"erasure_jobs", "retry">
-		| WithResponse<EndpointSuccess<"erasure_jobs", "retry">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("erasure_jobs", "retry", { erasure_job_id: erasureJobId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("erasureJobs.retry", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.erasureJobs.retry",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.erasure_jobs.retry({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
 						),
 					),
 			),
@@ -10471,7 +9682,6 @@ export class EffectResources {
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
 	readonly environments: EffectEnvironmentsResource
-	readonly erasureJobs: EffectErasureJobsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
 	readonly inboundChannels: EffectInboundChannelsResource
@@ -10493,7 +9703,6 @@ export class EffectResources {
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
-		this.erasureJobs = new EffectErasureJobsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)
@@ -10699,119 +9908,6 @@ export class ApiKeysResource {
 	}
 }
 
-export class ArtifactsDataResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Add a document to a collection under a new id. A collection holds up to 10000 documents. While the added document exists, a matching retry with the same Idempotency-Key returns the same document ID and its current contents. Retries compare JSON values with object member order ignored and array order preserved. Reusing the key with a different JSON value answers 409. The raw JSON request body may be at most 163840 bytes. The stored data value may be at most 65536 bytes when encoded as JSON, with arrays and objects nested at most 32 levels deep. */
-	add(
-		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RequestBody<"artifact_data", "addDocument">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"artifact_data", "addDocument">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsDataResource(effectRuntime).add(artifactId, collection, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Remove one document from a collection */
-	delete(
-		artifactId: PathParam<"artifact_data", "deleteDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "deleteDocument", "collection">,
-		documentId: PathParam<"artifact_data", "deleteDocument", "document_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"artifact_data", "deleteDocument">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsDataResource(effectRuntime).delete(artifactId, collection, documentId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List the collections an artifact's database holds, with how many documents and bytes are in each. A database holds up to 16 collections and 67108864 bytes of documents */
-	describe(
-		artifactId: PathParam<"artifact_data", "getDatabase", "artifact_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"artifact_data", "getDatabase">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsDataResource(effectRuntime).describe(artifactId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List documents oldest first. Pages hold up to 512 KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null. */
-	list(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"artifact_data", "listDocuments">>>,
-		ItemOf<EndpointJsonSuccess<"artifact_data", "listDocuments">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectArtifactsDataResource(effectRuntime).list(
-					artifactId,
-					collection,
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** Store a document under an id you choose, replacing the document already there. The raw JSON request body may be at most 163840 bytes. The stored data value may be at most 65536 bytes when encoded as JSON, with arrays and objects nested at most 32 levels deep. */
-	put(
-		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "putDocument", "collection">,
-		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RequestBody<"artifact_data", "putDocument">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"artifact_data", "putDocument">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsDataResource(effectRuntime).put(
-				artifactId,
-				collection,
-				documentId,
-				params,
-				{ ...effectOpts, withResponse: true },
-			),
-		)
-	}
-
-	/** Retrieve one document from a collection */
-	retrieve(
-		artifactId: PathParam<"artifact_data", "getDocument", "artifact_id">,
-		collection: PathParam<"artifact_data", "getDocument", "collection">,
-		documentId: PathParam<"artifact_data", "getDocument", "document_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"artifact_data", "getDocument">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsDataResource(effectRuntime).retrieve(artifactId, collection, documentId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-}
-
 export class ArtifactsVersionsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -10842,21 +9938,6 @@ export class ArtifactsVersionsResource {
 	): APIPromise<EndpointJsonResult<"artifacts", "getFile">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsVersionsResource(effectRuntime).file(artifactId, version, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Create a link that opens one artifact version in a browser until it expires; anyone holding the link can view it */
-	link(
-		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
-		version: PathParam<"artifacts", "createLink", "version">,
-		params: RequestBody<"artifacts", "createLink">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"artifacts", "createLink">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsVersionsResource(effectRuntime).link(artifactId, version, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10906,12 +9987,10 @@ export class ArtifactsVersionsResource {
 
 export class ArtifactsResource {
 	readonly #runtime: PromiseSdkRuntime
-	readonly data: ArtifactsDataResource
 	readonly versions: ArtifactsVersionsResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
-		this.data = new ArtifactsDataResource(runtime)
 		this.versions = new ArtifactsVersionsResource(runtime)
 	}
 
@@ -10979,20 +10058,6 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409. */
-	publish(
-		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RequestBody<"artifacts", "publish">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"artifacts", "publish">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsResource(effectRuntime).publish(artifactId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
 	/** Retrieve an artifact and the files of its latest version */
 	retrieve(
 		artifactId: PathParam<"artifacts", "get", "artifact_id">,
@@ -11000,20 +10065,6 @@ export class ArtifactsResource {
 	): APIPromise<EndpointJsonResult<"artifacts", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).retrieve(artifactId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Take down an artifact's public address and keep the artifact. Supply if_current to revoke a specific address. The request returns 409 if that address is no longer current. Retrying the same request with the same Idempotency-Key preserves any later publication. */
-	unpublish(
-		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"artifacts", "unpublish">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectArtifactsResource(effectRuntime).unpublish(artifactId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -11867,77 +10918,6 @@ export class EnvironmentsResource {
 	): APIPromise<EndpointJsonResult<"environments", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).update(environmentId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-}
-
-export class ErasureJobsResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Fence and physically erase a session or the current workspace across Durable Objects and R2 storage. */
-	create(
-		params: RequestBody<"erasure_jobs", "create">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"erasure_jobs", "create">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectErasureJobsResource(effectRuntime).create(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List physical erasure jobs for the current workspace. */
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"erasure_jobs", "list">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"erasure_jobs", "list">>>,
-		ItemOf<EndpointJsonSuccess<"erasure_jobs", "list">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectErasureJobsResource(effectRuntime).list(
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** Retrieve an erasure job by ID. */
-	retrieve(
-		erasureJobId: PathParam<"erasure_jobs", "get", "erasure_job_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"erasure_jobs", "get">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectErasureJobsResource(effectRuntime).retrieve(erasureJobId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Re-run physical erasure for a blocked erasure job. */
-	retry(
-		erasureJobId: PathParam<"erasure_jobs", "retry", "erasure_job_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"erasure_jobs", "retry">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectErasureJobsResource(effectRuntime).retry(erasureJobId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -13591,7 +12571,6 @@ export class PromiseResources {
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
 	readonly environments: EnvironmentsResource
-	readonly erasureJobs: ErasureJobsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
 	readonly inboundChannels: InboundChannelsResource
@@ -13613,7 +12592,6 @@ export class PromiseResources {
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
-		this.erasureJobs = new ErasureJobsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)
 		this.inboundChannels = new InboundChannelsResource(runtime)

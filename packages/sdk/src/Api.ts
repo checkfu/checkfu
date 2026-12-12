@@ -46,13 +46,6 @@ import {
 	MAX_MODEL_USAGE_PAGE_SIZE,
 	MAX_EVENTS_BODY_BYTES,
 	MAX_MESSAGE_TEXT_LENGTH,
-	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
-	MAX_ARTIFACT_DATABASE_BYTES,
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_FILE_NAME_LENGTH,
 	MAX_SESSION_BODY_BYTES,
@@ -76,12 +69,6 @@ import {
 	AgentSystem,
 	AutomationPolling,
 	AutomationIncomingTrigger,
-	ArtifactAccessLevel,
-	ArtifactCapabilities,
-	ArtifactCollectionName,
-	ArtifactDataGrant,
-	ArtifactDocumentId,
-	MAX_ARTIFACT_COLLECTIONS,
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	ArtifactFile,
@@ -148,8 +135,6 @@ import {
 	MAX_ARTIFACT_TOTAL_BYTES,
 	MAX_ARTIFACT_FILE_BYTES,
 	MAX_ARTIFACT_FILES,
-	MAX_LINK_TTL_SECONDS,
-	MIN_LINK_TTL_SECONDS,
 	MAX_MCP_SERVERS,
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
@@ -185,7 +170,6 @@ import {
 	ResourceMetadataPatch,
 	NonEmptyString,
 	PositiveInt,
-	PublicationAddress,
 	RepositoryTokenText,
 	ResourceId,
 	Timezone,
@@ -248,7 +232,6 @@ import {
 	ApiKey,
 	ApiKeyId,
 	ApiKeyName,
-	ArtifactPublicationVisibility,
 	AuditExportResponse,
 	AuditVerifyResponse,
 	Budget,
@@ -259,13 +242,9 @@ import {
 	BudgetScopeKind,
 	BudgetWindowKind,
 	DeletedWorkspace,
-	ErasureJob,
-	ErasureJobId,
-	ErasureScopeKind,
 	ListApiKeysResponse,
 	ListAuditResponse,
 	ListBudgetsResponse,
-	ListErasureJobsResponse,
 	ListUsageResponse,
 	ListWorkspacesResponse,
 	UsageSeriesGranularity,
@@ -605,11 +584,6 @@ export class EventBatchBodyLimit extends HttpApiMiddleware.Service<EventBatchBod
 
 export class ArtifactBodyLimit extends HttpApiMiddleware.Service<ArtifactBodyLimit>()(
 	"@checkfu/api/ArtifactBodyLimit",
-	{ error: ERRORS[413] },
-) {}
-
-export class ArtifactDocumentBodyLimit extends HttpApiMiddleware.Service<ArtifactDocumentBodyLimit>()(
-	"@checkfu/api/ArtifactDocumentBodyLimit",
 	{ error: ERRORS[413] },
 ) {}
 
@@ -2289,45 +2263,17 @@ export type AutomationRunQueued = typeof AutomationRunQueued.Type
 
 const ArtifactCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const ArtifactPublication = Schema.Struct({
-	address: PublicationAddress,
-	url: Schema.String,
-	version: Schema.NullOr(PositiveInt).annotate({
-		description: "The version served, or null when the latest version is served",
-	}),
-	access: ArtifactAccessLevel.annotate({
-		description:
-			"What anyone with the address may do: view the files only, also read the artifact's data, or also write it",
-	}),
-	grants: ArtifactDataGrant.annotate({
-		description:
-			"The most a visitor may do in each collection, recorded when the access level was set from the version then served. A later version cannot widen it",
-	}),
-	visibility: Schema.optionalKey(
-		ArtifactPublicationVisibility.annotate({
-			description:
-				"Self-hosted publication visibility. Anyone with the address can open a public publication. A private publication requires a workspace API key. Hosted deployments manage access separately and omit this field.",
-		}),
-	),
-	published_at: Schema.DateTimeUtc,
-})
-export type ArtifactPublication = typeof ArtifactPublication.Type
-
 export const ArtifactResource = Schema.Struct({
 	id: ArtifactId,
 	type: Schema.Literal("artifact"),
 	name: Schema.String,
 	version: PositiveInt.annotate({ description: "Current version" }),
-	capabilities: ArtifactCapabilities,
 	made_from: Schema.NullOr(ArtifactMadeFrom).annotate({
 		description: "The artifact version this version's files were started from, or null",
 	}),
 	file_count: ArtifactCount,
 	total_bytes: ArtifactCount,
 	files: Schema.Array(ArtifactFile),
-	publication: Schema.NullOr(ArtifactPublication).annotate({
-		description: "The artifact's public address, or null when it is not published",
-	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 })
@@ -2338,51 +2284,10 @@ export const ArtifactSummaryResource = ArtifactResource.mapFields(
 )
 export type ArtifactSummary = typeof ArtifactSummaryResource.Type
 
-export const PublishArtifactBody = Schema.Struct({
-	version: Schema.optionalKey(
-		Schema.Union([PositiveInt, Schema.Literal("latest")]).annotate({
-			description:
-				'Version to serve, or "latest" (the default) to serve each new version as it is added',
-		}),
-	),
-	access: Schema.optionalKey(
-		ArtifactAccessLevel.annotate({
-			description:
-				"What anyone with the address may do with the artifact's data: view (files only), read or write. Each collection still allows at most what the version served declares for visitors. Collections a later version adds stay closed to visitors until a level is set again. Omit it to keep the level already set; a new publication starts at view",
-		}),
-	),
-	visibility: Schema.optionalKey(
-		ArtifactPublicationVisibility.annotate({
-			description:
-				'Set "public" or "private" on a self-hosted deployment. Omit to keep the current visibility. The first publication defaults to public. For hosted deployments, use the host\'s site access controls.',
-		}),
-	),
-	if_current: Schema.optionalKey(
-		Schema.Struct({
-			version: PositiveInt.annotate({
-				description: "The current artifact version you reviewed, regardless of the version served",
-			}),
-			publication: Schema.NullOr(
-				ArtifactPublication.mapFields(
-					({ url: _url, published_at: _publishedAt, ...settings }) => settings,
-				),
-			).annotate({
-				description:
-					"The address and settings you reviewed, or null if the artifact was unpublished",
-			}),
-		}).annotate({
-			description:
-				"Require the artifact version and publication settings to match the values you reviewed. Answers 409 if either changed",
-		}),
-	),
-})
-export type PublishArtifactBody = typeof PublishArtifactBody.Type
-
 export const ArtifactVersionResource = Schema.Struct({
 	type: Schema.Literal("artifact_version"),
 	artifact_id: Schema.String,
 	version: PositiveInt,
-	capabilities: ArtifactCapabilities,
 	made_from: Schema.NullOr(ArtifactMadeFrom).annotate({
 		description: "The artifact version this version's files were started from, or null",
 	}),
@@ -2418,33 +2323,6 @@ export const ArtifactFileResource = Schema.Struct({
 	content: Schema.String,
 })
 export type ArtifactFileContent = typeof ArtifactFileResource.Type
-
-export const CreateArtifactLinkBody = Schema.Struct({
-	expires_in: Schema.optionalKey(
-		Schema.Int.check(
-			Schema.isBetween({ minimum: MIN_LINK_TTL_SECONDS, maximum: MAX_LINK_TTL_SECONDS }),
-		).annotate({
-			description: "Seconds until the link stops working (default 3600, at most 7 days)",
-		}),
-	),
-	access: Schema.optionalKey(
-		ArtifactAccessLevel.annotate({
-			description:
-				"What anyone with the link may do with the artifact's data: view (files only, the default), read or write. Each collection still allows at most what this version declares for visitors",
-		}),
-	),
-})
-export type CreateArtifactLinkBody = typeof CreateArtifactLinkBody.Type
-
-export const ArtifactLinkResource = Schema.Struct({
-	type: Schema.Literal("artifact_link"),
-	artifact_id: Schema.String,
-	version: PositiveInt,
-	url: Schema.String,
-	access: ArtifactAccessLevel,
-	expires_at: Schema.DateTimeUtc,
-})
-export type ArtifactLink = typeof ArtifactLinkResource.Type
 
 export const FileOrigin = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("upload") }),
@@ -2524,69 +2402,6 @@ export const ArtifactDeleted = Schema.Struct({
 	type: Schema.Literal("artifact_deleted"),
 })
 export type ArtifactDeleted = typeof ArtifactDeleted.Type
-
-export const MAX_ARTIFACT_DOCUMENT_DEPTH = 32
-
-const nestedWithin = (value: Schema.Json, limit: number): boolean => {
-	let level: Array<Schema.Json> = [value]
-	for (let depth = 0; level.length > 0; depth += 1) {
-		if (depth > limit) {
-			return false
-		}
-		level = level.flatMap((entry): ReadonlyArray<Schema.Json> =>
-			entry === null || typeof entry !== "object" ? [] : Object.values(entry),
-		)
-	}
-	return true
-}
-
-export const ArtifactDocumentData = Schema.Json.check(
-	Schema.makeFilter(
-		(data) =>
-			nestedWithin(data, MAX_ARTIFACT_DOCUMENT_DEPTH) ||
-			`arrays and objects nested at most ${MAX_ARTIFACT_DOCUMENT_DEPTH} deep`,
-	),
-)
-
-export const ArtifactDocumentResource = Schema.Struct({
-	id: ArtifactDocumentId,
-	type: Schema.Literal("artifact_document"),
-	artifact_id: ArtifactId,
-	collection: ArtifactCollectionName,
-	data: Schema.Json.annotate({ description: "The document: any JSON value" }),
-	created_at: Schema.DateTimeUtc,
-	updated_at: Schema.DateTimeUtc,
-})
-export type ArtifactDocument = typeof ArtifactDocumentResource.Type
-
-export const ArtifactDocumentBody = Schema.Struct({
-	data: ArtifactDocumentData.annotate({
-		description: `The document: any JSON value of at most ${MAX_ARTIFACT_DOCUMENT_BYTES} bytes once encoded, with arrays and objects nested at most ${MAX_ARTIFACT_DOCUMENT_DEPTH} deep`,
-	}),
-})
-export type ArtifactDocumentBody = typeof ArtifactDocumentBody.Type
-
-const artifactDocumentLimits = `The raw JSON request body may be at most ${MAX_ARTIFACT_DOCUMENT_BODY_BYTES} bytes. The stored data value may be at most ${MAX_ARTIFACT_DOCUMENT_BYTES} bytes when encoded as JSON, with arrays and objects nested at most ${MAX_ARTIFACT_DOCUMENT_DEPTH} levels deep.`
-
-export const ArtifactDocumentDeleted = Schema.Struct({
-	id: Schema.String,
-	type: Schema.Literal("artifact_document_deleted"),
-})
-export type ArtifactDocumentDeleted = typeof ArtifactDocumentDeleted.Type
-
-export const ArtifactDatabaseResource = Schema.Struct({
-	type: Schema.Literal("artifact_database"),
-	artifact_id: ArtifactId,
-	bytes: NonNegativeInt.annotate({ description: "Encoded size of every document held" }),
-	collections: Schema.Array(
-		Schema.Struct({
-			name: Schema.String,
-			documents: NonNegativeInt,
-			bytes: NonNegativeInt,
-		}),
-	).annotate({ description: "Every collection that holds a document, by name" }),
-})
-export type ArtifactDatabase = typeof ArtifactDatabaseResource.Type
 
 export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
@@ -3104,19 +2919,6 @@ const positiveIntegerFromString = (description: string) =>
 			),
 		)
 
-const ArtifactDocumentLimitFromString = Schema.String.check(
-	Schema.isPattern(new RegExp(String.raw`^(?:[1-9]\d?|${MAX_ARTIFACT_DOCUMENT_PAGE_SIZE})$`, "u")),
-)
-	.annotate({
-		description: `Maximum number of results to return (1-${MAX_ARTIFACT_DOCUMENT_PAGE_SIZE}, default ${DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE})`,
-	})
-	.pipe(
-		Schema.decodeTo(
-			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_ARTIFACT_DOCUMENT_PAGE_SIZE })),
-			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
-		),
-	)
-
 const RunNumberFromString = positiveIntegerFromString("Run number as a positive integer")
 const AgentVersionFromString = positiveIntegerFromString(
 	"Agent version. Omit to retrieve the latest version.",
@@ -3183,14 +2985,6 @@ const automationParams = {
 }
 const artifactParams = { artifact_id: ArtifactId.annotate({ description: "Artifact ID" }) }
 const artifactVersionParams = { ...artifactParams, version: ArtifactVersionFromString }
-const artifactCollectionParams = {
-	...artifactParams,
-	collection: ArtifactCollectionName.annotate({ description: "Collection name" }),
-}
-const artifactDocumentParams = {
-	...artifactCollectionParams,
-	document_id: ArtifactDocumentId.annotate({ description: "Document ID" }),
-}
 const memoryStoreParams = {
 	memory_store_id: MemoryStoreId.annotate({ description: "Memory store ID" }),
 }
@@ -6513,214 +6307,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
 			}),
 	)
-	.add(
-		HttpApiEndpoint.post("createLink", "/v1/artifacts/:artifact_id/versions/:version/links", {
-			params: artifactVersionParams,
-			payload: CreateArtifactLinkBody,
-			success: ArtifactLinkResource.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Create a viewing link")
-			.annotate(
-				OpenApi.Description,
-				"Create a link that opens one artifact version in a browser until it expires; anyone holding the link can view it",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.versions",
-				"x-forge-method-name": "link",
-				"x-checkfu-endpoint": { group: "artifacts", endpoint: "createLink" },
-				"x-checkfu-mcp": { name: "artifacts_createArtifactLink", destructive: false },
-				"x-checkfu-cli": {
-					examples: [
-						{
-							command:
-								"checkfu artifacts:versions link --artifact-id art_123 --at-version 1 --expires-in 600",
-							description: "Create a link that works for ten minutes",
-						},
-					],
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("publish", "/v1/artifacts/:artifact_id/publication", {
-			params: artifactParams,
-			headers: IdempotencyHeaders,
-			payload: PublishArtifactBody,
-			success: ArtifactResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Publish an artifact")
-			.annotate(
-				OpenApi.Description,
-				"Serve an artifact at a stable address. Publishing again keeps the address. Unpublishing revokes it. A retry with the same Idempotency-Key leaves newer settings in place. Reusing the key for a different request returns 409.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts",
-				"x-forge-method-name": "publish",
-				"x-checkfu-endpoint": { group: "artifacts", endpoint: "publish" },
-				"x-checkfu-mcp": { name: "artifacts_publishArtifact" },
-				"x-checkfu-cli": {
-					versionFlag: "at-version",
-					examples: [
-						{
-							command: "checkfu artifacts publish --artifact-id art_123",
-							description: "Publish an artifact and serve each new version as it is added",
-						},
-					],
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.delete("unpublish", "/v1/artifacts/:artifact_id/publication", {
-			params: artifactParams,
-			query: {
-				if_current: Schema.optionalKey(
-					PublicationAddress.annotate({ description: "The public address to revoke" }),
-				),
-			},
-			headers: IdempotencyHeaders,
-			success: ArtifactResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Unpublish an artifact")
-			.annotate(
-				OpenApi.Description,
-				"Take down an artifact's public address and keep the artifact. Supply if_current to revoke a specific address. The request returns 409 if that address is no longer current. Retrying the same request with the same Idempotency-Key preserves any later publication.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts",
-				"x-forge-method-name": "unpublish",
-				"x-checkfu-endpoint": { group: "artifacts", endpoint: "unpublish" },
-				"x-checkfu-mcp": { name: "artifacts_unpublishArtifact" },
-			}),
-	)
 	.annotate(OpenApi.Description, "Manage artifacts")
-	.middleware(WorkspaceScope)
-	.middleware(Authentication)
-
-const ArtifactData = HttpApiGroup.make("artifact_data")
-	.add(
-		HttpApiEndpoint.get("getDatabase", "/v1/artifacts/:artifact_id/data", {
-			params: artifactParams,
-			success: ArtifactDatabaseResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Describe an artifact's database")
-			.annotate(
-				OpenApi.Description,
-				`List the collections an artifact's database holds, with how many documents and bytes are in each. A database holds up to ${MAX_ARTIFACT_COLLECTIONS} collections and ${MAX_ARTIFACT_DATABASE_BYTES} bytes of documents`,
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "describe",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "getDatabase" },
-				"x-checkfu-mcp": { name: "artifacts_getDatabase" },
-				"x-checkfu-cli": {
-					groupDescription: "Read and write the documents in an artifact's database",
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("listDocuments", "/v1/artifacts/:artifact_id/data/:collection", {
-			params: artifactCollectionParams,
-			query: {
-				page: Schema.optionalKey(EventListPage),
-				limit: Schema.optionalKey(ArtifactDocumentLimitFromString),
-			},
-			success: listResponse(ArtifactDocumentResource),
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "List documents")
-			.annotate(
-				OpenApi.Description,
-				`List documents oldest first. Pages hold up to ${MAX_ARTIFACT_DOCUMENT_PAGE_BYTES / 1024} KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null.`,
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "listDocuments" },
-				"x-checkfu-mcp": { name: "artifacts_listDocuments" },
-				"x-checkfu-cli": {
-					intQueryParams: { limit: { min: 1, max: MAX_ARTIFACT_DOCUMENT_PAGE_SIZE, metavar: "N" } },
-				},
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("addDocument", "/v1/artifacts/:artifact_id/data/:collection", {
-			params: artifactCollectionParams,
-			headers: IdempotencyHeaders,
-			payload: ArtifactDocumentBody,
-			success: ArtifactDocumentResource.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Add a document")
-			.annotate(
-				OpenApi.Description,
-				`Add a document to a collection under a new id. A collection holds up to ${MAX_ARTIFACT_COLLECTION_DOCUMENTS} documents. While the added document exists, a matching retry with the same Idempotency-Key returns the same document ID and its current contents. Retries compare JSON values with object member order ignored and array order preserved. Reusing the key with a different JSON value answers 409. ${artifactDocumentLimits}`,
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "add",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "addDocument" },
-				"x-checkfu-mcp": { name: "artifacts_addDocument", destructive: false },
-			})
-			.middleware(ArtifactDocumentBodyLimit),
-	)
-	.add(
-		HttpApiEndpoint.get("getDocument", "/v1/artifacts/:artifact_id/data/:collection/:document_id", {
-			params: artifactDocumentParams,
-			success: ArtifactDocumentResource,
-			error: HandlerErrors,
-		})
-			.annotate(OpenApi.Summary, "Retrieve a document")
-			.annotate(OpenApi.Description, "Retrieve one document from a collection")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "getDocument" },
-				"x-checkfu-mcp": { name: "artifacts_getDocument" },
-			}),
-	)
-	.add(
-		HttpApiEndpoint.put("putDocument", "/v1/artifacts/:artifact_id/data/:collection/:document_id", {
-			params: artifactDocumentParams,
-			payload: ArtifactDocumentBody,
-			success: ArtifactDocumentResource,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Put a document")
-			.annotate(
-				OpenApi.Description,
-				`Store a document under an id you choose, replacing the document already there. ${artifactDocumentLimits}`,
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "put",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "putDocument" },
-				"x-checkfu-mcp": { name: "artifacts_putDocument" },
-			})
-			.middleware(ArtifactDocumentBodyLimit),
-	)
-	.add(
-		HttpApiEndpoint.delete(
-			"deleteDocument",
-			"/v1/artifacts/:artifact_id/data/:collection/:document_id",
-			{
-				params: artifactDocumentParams,
-				success: ArtifactDocumentDeleted,
-				error: HandlerErrors,
-			},
-		)
-			.annotate(OpenApi.Summary, "Delete a document")
-			.annotate(OpenApi.Description, "Remove one document from a collection")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "artifacts.data",
-				"x-forge-method-name": "delete",
-				"x-checkfu-endpoint": { group: "artifact_data", endpoint: "deleteDocument" },
-				"x-checkfu-mcp": { name: "artifacts_deleteDocument" },
-			}),
-	)
-	.annotate(OpenApi.Description, "Manage the documents in an artifact's database")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
@@ -8025,91 +7612,6 @@ const Audit = HttpApiGroup.make("audit")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-export const CreateErasureJobBody = Schema.Struct({
-	scope_kind: ErasureScopeKind.annotate({
-		description: 'Erase either a single "session" or the entire current "workspace".',
-	}),
-	session_id: Schema.optionalKey(
-		SessionId.annotate({
-			description: 'Required when scope_kind is "session". Must be omitted for "workspace".',
-		}),
-	),
-})
-export type CreateErasureJobBody = typeof CreateErasureJobBody.Type
-
-const erasureJobParams = {
-	erasure_job_id: ErasureJobId.annotate({ description: "Erasure job ID" }),
-}
-
-const ErasureJobs = HttpApiGroup.make("erasure_jobs")
-	.add(
-		HttpApiEndpoint.post("create", "/v1/erasure_jobs", {
-			payload: CreateErasureJobBody,
-			success: ErasureJob.pipe(HttpApiSchema.status(201)),
-			error: [...BodyErrors, ERRORS[403]],
-		})
-			.annotate(OpenApi.Summary, "Start a physical erasure job")
-			.annotate(
-				OpenApi.Description,
-				"Fence and physically erase a session or the current workspace across Durable Objects and R2 storage.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "erasureJobs",
-				"x-forge-method-name": "create",
-				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "create" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("list", "/v1/erasure_jobs", {
-			query: artifactListQuery,
-			success: ListErasureJobsResponse,
-			error: [...HandlerErrors, ERRORS[403]],
-		})
-			.annotate(OpenApi.Summary, "List erasure jobs")
-			.annotate(OpenApi.Description, "List physical erasure jobs for the current workspace.")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "erasureJobs",
-				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "list" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.get("get", "/v1/erasure_jobs/:erasure_job_id", {
-			params: erasureJobParams,
-			success: ErasureJob,
-			error: [...HandlerErrors, ERRORS[403]],
-		})
-			.annotate(OpenApi.Summary, "Retrieve an erasure job")
-			.annotate(OpenApi.Description, "Retrieve an erasure job by ID.")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "erasureJobs",
-				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "get" },
-				"x-checkfu-mcp": false,
-			}),
-	)
-	.add(
-		HttpApiEndpoint.post("retry", "/v1/erasure_jobs/:erasure_job_id/retry", {
-			params: erasureJobParams,
-			success: ErasureJob,
-			error: [...HandlerErrors, ERRORS[403]],
-		})
-			.annotate(OpenApi.Summary, "Retry a blocked erasure job")
-			.annotate(OpenApi.Description, "Re-run physical erasure for a blocked erasure job.")
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "erasureJobs",
-				"x-forge-method-name": "retry",
-				"x-checkfu-endpoint": { group: "erasure_jobs", endpoint: "retry" },
-				"x-checkfu-mcp": false,
-				"x-checkfu-idempotent": true,
-			}),
-	)
-	.annotate(OpenApi.Description, "Run and inspect fenced physical erasure jobs.")
-	.middleware(WorkspaceScope)
-	.middleware(Authentication)
-
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof Auth
@@ -8118,7 +7620,6 @@ type CheckfuApiGroup =
 	| typeof Budgets
 	| typeof Usage
 	| typeof Audit
-	| typeof ErasureJobs
 	| typeof Agents
 	| typeof Models
 	| typeof ProviderCredentials
@@ -8129,7 +7630,6 @@ type CheckfuApiGroup =
 	| typeof Sessions
 	| typeof Automations
 	| typeof Artifacts
-	| typeof ArtifactData
 	| typeof Files
 	| typeof Vaults
 	| typeof Webhooks
@@ -8148,7 +7648,6 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Budgets,
 		Usage,
 		Audit,
-		ErasureJobs,
 		Agents,
 		Models,
 		ProviderCredentials,
@@ -8159,7 +7658,6 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Sessions,
 		Automations,
 		Artifacts,
-		ArtifactData,
 		Files,
 		Vaults,
 		Webhooks,

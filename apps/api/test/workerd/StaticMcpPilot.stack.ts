@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
+import { checkfuApiWorkers } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 
@@ -17,7 +17,5 @@ export default Alchemy.Stack(
 		}
 		const api = yield* ApiWorker
 		return { url: api.url }
-	}).pipe(Effect.provide([...checkfuApiWorkers]), publishDomainOnlyWhenRouted, (stack) =>
-		Effect.andThen(customDomains, stack),
-	),
+	}).pipe(Effect.provide([...checkfuApiWorkers]), (stack) => Effect.andThen(customDomains, stack)),
 )

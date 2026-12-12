@@ -585,7 +585,6 @@ describe("Artifacts API", () => {
 					type: "artifact_version",
 					artifact_id: artifact.id,
 					total_bytes: 14,
-					capabilities: expect.any(Object),
 					created_at: artifact.created_at,
 				})
 				expect(all.data.every((entry) => !("files" in entry))).toBe(true)
@@ -1048,12 +1047,6 @@ describe("Artifacts API", () => {
 				expect(head).toMatchObject({ version: 2, name: "A", file_count: 2, total_bytes: 8 })
 				expect(head.created_at).toBe(artifact.created_at)
 				expect(head.files.map((file) => file.path)).toEqual(["b.txt", "c.txt"])
-				const link = yield* callViewless(
-					"POST",
-					`/v1/artifacts/${artifact.id}/versions/1/links`,
-					{},
-				)
-				expect(link.status).toBe(201)
 				expect(viewReads()).toBe(0)
 				expect((yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/2`)).status).toBe(
 					200,
@@ -1190,10 +1183,6 @@ describe("Artifacts API", () => {
 					version: 1,
 					files: [{ path: "b.txt", content: "two" }],
 				})
-				expect((yield* call("POST", `/v1/artifacts/${created.id}/publication`, {})).status).toBe(
-					200,
-				)
-				expect(created).toMatchObject({ publication: null })
 				expect(
 					yield* json<ArtifactBody>(yield* call("POST", "/v1/artifacts", body, headers)),
 				).toEqual(created)
@@ -1611,7 +1600,7 @@ describe("Artifacts API", () => {
 			}),
 		))
 
-	it("lists each artifact's size and publication without its files or a storage read", () =>
+	it("lists each artifact's size without its files or a storage read", () =>
 		withApi(({ call, store }) =>
 			Effect.gen(function* () {
 				const { id } = yield* json<ArtifactBody>(
@@ -1642,7 +1631,6 @@ describe("Artifacts API", () => {
 					version: 2,
 					file_count: 1,
 					total_bytes: 1,
-					publication: null,
 				})
 				expect(listed).not.toHaveProperty("files")
 				expect(reads).toBe(0)
@@ -2187,192 +2175,18 @@ describe("Artifact bytes", () => {
 			}),
 		))
 
-	it("records what a version's artifact.json declares, and shows it on the artifact and each version", () =>
-		withApi(({ call, uploadFile }) =>
-			Effect.gen(function* () {
-				const capabilities = {
-					database: {
-						collections: { responses: { visitors: "add" }, settings: { visitors: "read" } },
-					},
-				}
-				const declaration = JSON.stringify({ capabilities })
-				const page = { path: "index.html", content: "<h1>Form</h1>" }
-				const created = yield* call("POST", "/v1/artifacts", {
-					name: "Form",
-					files: [page, { path: "artifact.json", content: declaration }],
-				})
-				expect(created.status).toBe(201)
-				const artifact = yield* json<ArtifactBody & { capabilities: unknown }>(created)
-				expect(artifact.capabilities).toEqual(capabilities)
-				const path = `/v1/artifacts/${artifact.id}`
-				const shown = (suffix: string) =>
-					Effect.map(
-						Effect.flatMap(call("GET", `${path}${suffix}`), (res) =>
-							json<{ capabilities: unknown }>(res),
-						),
-						(body) => body.capabilities,
-					)
-				expect(yield* shown("")).toEqual(capabilities)
-				expect(yield* shown("/versions/1")).toEqual(capabilities)
-
-				const kept = artifact.files.find((file) => file.path === "artifact.json")?.sha256 ?? ""
-				const second = yield* call("POST", `${path}/versions`, {
-					version: 1,
-					files: [
-						{ path: "index.html", content: "<h1>Form, improved</h1>" },
-						{ path: "artifact.json", sha256: kept },
-					],
-				})
-				expect((yield* json<{ capabilities: unknown }>(second)).capabilities).toEqual(capabilities)
-
-				const third = yield* call("POST", `${path}/versions`, { version: 2, files: [page] })
-				expect((yield* json<{ capabilities: unknown }>(third)).capabilities).toEqual({})
-				expect(yield* shown("")).toEqual({})
-				expect(yield* shown("/versions/2")).toEqual(capabilities)
-				expect(yield* shown("/versions/3")).toEqual({})
-
-				const uploaded = yield* json<{ id: string }>(
-					yield* uploadFile("artifact.json", new TextEncoder().encode(declaration)),
-				)
-				const fromFile = yield* call("POST", "/v1/artifacts", {
-					name: "From a file",
-					files: [page, { path: "artifact.json", file_id: uploaded.id }],
-				})
-				expect((yield* json<{ capabilities: unknown }>(fromFile)).capabilities).toEqual(
-					capabilities,
-				)
-				const plain = yield* call("POST", "/v1/artifacts", {
-					name: "Nothing declared",
-					files: [page, { path: "artifact.json", content: "{}" }],
-				})
-				expect((yield* json<{ capabilities: unknown }>(plain)).capabilities).toEqual({})
-			}),
-		))
-
-	it("answers a retried create with the committed artifact after the file that declared its capabilities is deleted", () =>
-		withApi(({ call, uploadFile }) =>
-			Effect.gen(function* () {
-				const capabilities = { database: { collections: { votes: { visitors: "add" } } } }
-				const declaration = yield* json<{ id: string }>(
-					yield* uploadFile(
-						"artifact.json",
-						new TextEncoder().encode(JSON.stringify({ capabilities })),
-					),
-				)
-				const body = {
-					name: "Poll",
-					files: [
-						{ path: "index.html", content: "<h1>Poll</h1>" },
-						{ path: "artifact.json", file_id: declaration.id },
-					],
-				}
-				const key = { "idempotency-key": "poll" }
-				const created = yield* json<ArtifactBody & { capabilities: unknown }>(
-					yield* call("POST", "/v1/artifacts", body, key),
-				)
-				expect(created.capabilities).toEqual(capabilities)
-				expect((yield* call("DELETE", `/v1/files/${declaration.id}`)).status).toBe(200)
-				const retried = yield* call("POST", "/v1/artifacts", body, key)
-				expect(retried.status).toBe(201)
-				expect(yield* json(retried)).toMatchObject({ id: created.id, capabilities })
-			}),
-		))
-
-	it("refuses a new version with an unusable artifact.json or a reserved path, and keeps the version before", () =>
+	it("makes an artifact from another artifact's version: its files, plus the new artifact's own", () =>
 		withApi(({ call }) =>
 			Effect.gen(function* () {
-				const page = { path: "index.html", content: "x" }
-				const artifact = yield* json<ArtifactBody>(
-					yield* call("POST", "/v1/artifacts", { name: "Page", files: [page] }),
-				)
-				const add = (files: ReadonlyArray<unknown>) =>
-					Effect.map(
-						call("POST", `/v1/artifacts/${artifact.id}/versions`, { version: 1, files }),
-						(res) => res.status,
-					)
-				expect(yield* add([page, { path: "artifact.json", content: "[]" }])).toBe(400)
-				expect(yield* add([page, { path: "_/data/votes", content: "x" }])).toBe(400)
-				expect(
-					yield* add([
-						page,
-						{ path: "artifact.json", content: `{"pad":"${"x".repeat(64 * 1024)}"}` },
-					]),
-				).toBe(400)
-				expect(
-					(yield* json<ArtifactBody>(yield* call("GET", `/v1/artifacts/${artifact.id}`))).version,
-				).toBe(1)
-				expect(yield* add([page, { path: "docs/artifact.json", content: "not read" }])).toBe(201)
-			}),
-		))
-
-	it("refuses a version whose artifact.json cannot be used, or that holds files under the reserved directory", () =>
-		withApi(({ call, statusForKey }) =>
-			Effect.gen(function* () {
-				const refusal = (files: ReadonlyArray<unknown>, key: string) =>
-					Effect.flatMap(
-						call("POST", "/v1/artifacts", { name: "Bad", files }, { "idempotency-key": key }),
-						(res) =>
-							Effect.map(json<ErrorBody>(res), ({ error }) => [res.status, error.message] as const),
-					)
-				const declared = (declaration: unknown) => [
-					{ path: "index.html", content: "x" },
-					{
-						path: "artifact.json",
-						content: typeof declaration === "string" ? declaration : JSON.stringify(declaration),
-					},
-				]
-				const database = (collections: unknown) => ({ capabilities: { database: { collections } } })
-				const cases: ReadonlyArray<readonly [string, unknown, string]> = [
-					["not-json", "{", "it is not JSON"],
-					["unknown-capability", { capabilities: { email: {} } }, "it may hold only"],
-					["unknown-key", { capabilities: {}, theme: "dark" }, "it may hold only"],
-					["bad-name", database({ Responses: { visitors: "add" } }), "it may hold only"],
-					["bad-access", database({ responses: { visitors: "all" } }), "it may hold only"],
-					[
-						"too-many",
-						database(
-							Object.fromEntries(
-								Array.from({ length: 17 }, (_, index) => [`c${index}`, { visitors: "read" }]),
-							),
-						),
-						"it may hold only",
-					],
-				]
-				for (const [key, declaration, reason] of cases) {
-					const [status, message] = yield* refusal(declared(declaration), key)
-					expect([key, status]).toEqual([key, 400])
-					expect(message).toContain(`artifact.json cannot be used: ${reason}`)
-					expect(yield* statusForKey(key)).toBe("")
-				}
-				for (const path of ["_/data.js", "_/data/responses", "_"]) {
-					const [status, message] = yield* refusal([{ path, content: "x" }], `reserved-${path}`)
-					expect([path, status]).toEqual([path, 400])
-					expect(message).toContain("is reserved")
-				}
-				expect(
-					(yield* call("POST", "/v1/artifacts", {
-						name: "Fine",
-						files: [{ path: "_private/notes.txt", content: "x" }],
-					})).status,
-				).toBe(201)
-			}),
-		))
-
-	it("makes an artifact from another artifact's version: its files and declaration, plus the new artifact's own", () =>
-		withApi(({ call }) =>
-			Effect.gen(function* () {
-				const capabilities = { database: { collections: { comments: { visitors: "add" } } } }
 				const typeFiles = (page: string) => [
 					{ path: "index.html", content: page },
 					{ path: "style.css", content: "body{}" },
-					{ path: "artifact.json", content: JSON.stringify({ capabilities }) },
 				]
 				const type = yield* json<ArtifactBody>(
 					yield* call("POST", "/v1/artifacts", { name: "Document type", files: typeFiles("v1") }),
 				)
 				const from = (version: number) => ({ artifact_id: type.id, version })
 				interface Made extends ArtifactBody {
-					readonly capabilities: unknown
 					readonly made_from: unknown
 				}
 				const read = (id: string, version: number, file: string) =>
@@ -2389,12 +2203,10 @@ describe("Artifact bytes", () => {
 				expect(created.status).toBe(201)
 				const made = yield* json<Made>(created)
 				expect(made.files.map((file) => file.path)).toEqual([
-					"artifact.json",
 					"content.md",
 					"index.html",
 					"style.css",
 				])
-				expect(made.capabilities).toEqual(capabilities)
 				expect(made.made_from).toEqual(from(1))
 				expect(yield* read(made.id, 1, "index.html")).toBe("v1")
 				expect(yield* read(made.id, 1, "content.md")).toBe("# Q3")
@@ -2405,11 +2217,7 @@ describe("Artifact bytes", () => {
 				const bare = yield* json<Made>(
 					yield* call("POST", "/v1/artifacts", { name: "Bare", made_from: from(1) }),
 				)
-				expect(bare.files.map((file) => file.path)).toEqual([
-					"artifact.json",
-					"index.html",
-					"style.css",
-				])
+				expect(bare.files.map((file) => file.path)).toEqual(["index.html", "style.css"])
 
 				const key = { "idempotency-key": "from-type" }
 				const keyed = { name: "Keyed", made_from: from(1), files: [{ path: "a.md", content: "a" }] }
@@ -2522,21 +2330,6 @@ describe("Artifact bytes", () => {
 				expect(retried.status).toBe(201)
 				expect(yield* json<Made>(retried)).toEqual(first)
 				expect(yield* status({ name: "Late", made_from: from(2) })).toBe(404)
-				const withoutDeclaration = yield* json<ArtifactBody>(
-					yield* call("POST", "/v1/artifacts", {
-						name: "Without declaration",
-						files: [{ path: "index.html", content: "plain" }],
-					}),
-				)
-				const rejectedDeclaration = yield* call("POST", "/v1/artifacts", {
-					name: "Tries to declare access",
-					made_from: { artifact_id: withoutDeclaration.id, version: 1 },
-					files: [{ path: "artifact.json", content: JSON.stringify({ capabilities }) }],
-				})
-				expect(rejectedDeclaration.status).toBe(400)
-				expect((yield* json<ErrorBody>(rejectedDeclaration)).error.message).toContain(
-					"artifact.json is supplied by the source version",
-				)
 
 				const plain = yield* call("POST", `/v1/artifacts/${made.id}/versions`, {
 					version: 2,

@@ -124,7 +124,7 @@ class Checkfu:
     def api_keys_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("apiKeys.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
-    # artifacts operations (18)
+    # artifacts operations (9)
     def artifacts_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -133,30 +133,12 @@ class Checkfu:
         return self.request("artifacts.inspectSkill", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_publish(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.publish", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_unpublish(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.unpublish", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_add(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.add", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.delete", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_describe(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.describe", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_put(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.put", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_data_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.data.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_versions_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.versions.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_versions_file(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.versions.file", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def artifacts_versions_link(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("artifacts.versions.link", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_versions_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("artifacts.versions.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def artifacts_versions_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -281,16 +263,6 @@ class Checkfu:
         return self.request("environments.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def environments_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("environments.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-
-    # erasure_jobs operations (4)
-    def erasure_jobs_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("erasureJobs.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def erasure_jobs_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("erasureJobs.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def erasure_jobs_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("erasureJobs.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def erasure_jobs_retry(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("erasureJobs.retry", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
     # files operations (3)
     def files_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:

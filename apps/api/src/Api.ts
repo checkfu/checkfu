@@ -7,7 +7,7 @@ import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { beginModelUsageInput, ModelUsageCalls, settleModelUsageInput } from "@checkfu/pi/usage"
-import { ArtifactPublicationVisibility, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { SessionId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
@@ -22,35 +22,6 @@ export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
 	{ readonly brand: unique symbol }
 >()("ArtifactVersionNotReady", { artifactId: Schema.String, version: Schema.Int }) {}
-
-export const ResolvedPublication = Schema.Struct({
-	artifact_id: Schema.String,
-	manifest: Schema.String,
-	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
-	workspace_id: Schema.optionalKey(WorkspaceId),
-})
-export type ResolvedPublication = typeof ResolvedPublication.Type
-
-export const DataAddress = Schema.Union([
-	Schema.Struct({ kind: Schema.Literal("link"), token: Schema.String }),
-	Schema.Struct({ kind: Schema.Literal("publication"), address: Schema.String }),
-])
-export type DataAddress = typeof DataAddress.Type
-
-export const DataCall = Schema.Struct({
-	operation: Schema.Literals(["list", "get", "add", "put", "delete"]),
-	collection: Schema.String,
-	id: Schema.String,
-	body: Schema.String,
-	page: Schema.String,
-	limit: Schema.String,
-	idempotency_key: Schema.String,
-	caller: Schema.String,
-})
-export type DataCall = typeof DataCall.Type
-
-export const DataReply = Schema.Struct({ status: Schema.Int, body: Schema.String })
-export type DataReply = typeof DataReply.Type
 
 export const CredentialAccess = Schema.Literals(["held", "empty", "ended"])
 export type CredentialAccess = typeof CredentialAccess.Type
@@ -82,25 +53,6 @@ export const ApiCalls = {
 	machineCredentials: {
 		args: Schema.Tuple([Schema.String]),
 		result: Schema.Array(MachineCredentialBinding),
-	},
-	resolveArtifactVersion: {
-		args: Schema.Tuple([Schema.String, Schema.Int]),
-		result: Schema.NullOr(Schema.String),
-		error: ArtifactVersionNotReady,
-	},
-	resolvePublication: {
-		args: Schema.Tuple([Schema.String]),
-		result: Schema.NullOr(ResolvedPublication),
-		error: ArtifactVersionNotReady,
-	},
-	authorizePublicationAccess: {
-		args: Schema.Tuple([Schema.String, WorkspaceId]),
-		result: Schema.Boolean,
-	},
-	artifactData: {
-		args: Schema.Tuple([DataAddress, DataCall]),
-		result: DataReply,
-		error: ArtifactVersionNotReady,
 	},
 	storeWorkBody: {
 		args: Schema.Tuple([Schema.Uint8Array]),
@@ -134,7 +86,7 @@ export type ApiShape = {
 
 export class ApiWorker extends Cloudflare.Worker<ApiWorker, ApiShape>()("ApiWorker") {}
 
-export type ApiCaller = "harness" | "content" | "app"
+export type ApiCaller = "harness" | "app"
 
 export const bindApiAs = <R>(caller: ApiCaller, api: Effect.Effect<Cloudflare.Worker, never, R>) =>
 	Effect.gen(function* () {

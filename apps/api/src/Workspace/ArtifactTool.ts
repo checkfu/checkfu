@@ -1,18 +1,6 @@
-import {
-	ARTIFACT_DECLARATION_FILE,
-	ArtifactName,
-	ArtifactPath,
-	FileName,
-	MAX_ARTIFACT_DECLARATION_BYTES,
-} from "@checkfu/sdk/Schemas"
+import { ArtifactName, ArtifactPath, FileName } from "@checkfu/sdk/Schemas"
 import * as Predicate from "effect/Predicate"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import {
-	readDeclaration,
-	reservedArtifactPathProblem,
-	SOURCE_ARTIFACT_DECLARATION_MESSAGE,
-} from "../Artifacts/ArtifactFiles.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -66,11 +54,6 @@ const told = (text: string, isError: boolean): WorkspaceToolResult => ({
 })
 
 const refused = (text: string) => told(text, true)
-
-const declarationTooLarge = () =>
-	refused(
-		`${ARTIFACT_DECLARATION_FILE} cannot be used: it is larger than ${MAX_ARTIFACT_DECLARATION_BYTES} bytes.`,
-	)
 
 const missingPath = (error: unknown) =>
 	Predicate.hasProperty(error, "code") && (error.code === "ENOENT" || error.code === "ENOTDIR")
@@ -144,18 +127,6 @@ export const saveArtifact = async (
 		if (!isFileName(path.slice(path.lastIndexOf("/") + 1))) {
 			return refused(`${JSON.stringify(path)} is not a path an artifact can hold. Rename it.`)
 		}
-		const reserved = reservedArtifactPathProblem(path)
-		if (reserved !== undefined) {
-			return refused(reserved)
-		}
-		if (path === ARTIFACT_DECLARATION_FILE) {
-			if (madeFrom !== "") {
-				return refused(SOURCE_ARTIFACT_DECLARATION_MESSAGE)
-			}
-			if (size > MAX_ARTIFACT_DECLARATION_BYTES) {
-				return declarationTooLarge()
-			}
-		}
 		if (size > MAX_TOOL_ARTIFACT_FILE_BYTES) {
 			return tooLarge(path)
 		}
@@ -184,18 +155,6 @@ export const saveArtifact = async (
 		signal?.throwIfAborted()
 		return bytes
 	}
-	const declaration = paths.includes(ARTIFACT_DECLARATION_FILE)
-		? await read(ARTIFACT_DECLARATION_FILE, MAX_ARTIFACT_DECLARATION_BYTES)
-		: undefined
-	if (declaration === null) {
-		return refused(`${ARTIFACT_DECLARATION_FILE} could not be read.`)
-	}
-	if (declaration !== undefined) {
-		const checked = readDeclaration(declaration)
-		if (Result.isFailure(checked)) {
-			return refused(`${ARTIFACT_DECLARATION_FILE} cannot be used: ${checked.failure}.`)
-		}
-	}
 	const orderedPaths = paths.toSorted()
 	if (madeFrom !== "" && orderedPaths.length > 0) {
 		signal?.throwIfAborted()
@@ -212,10 +171,7 @@ export const saveArtifact = async (
 	let total = 0
 	for (const path of orderedPaths) {
 		signal?.throwIfAborted()
-		const bytes =
-			path === ARTIFACT_DECLARATION_FILE && declaration !== undefined
-				? declaration
-				: await read(path, MAX_TOOL_ARTIFACT_FILE_BYTES)
+		const bytes = await read(path, MAX_TOOL_ARTIFACT_FILE_BYTES)
 		if (bytes === null) {
 			return refused(`${path} could not be read.`)
 		}

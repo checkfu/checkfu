@@ -37,10 +37,6 @@ const expected = {
 		"app",
 		{ ok: false, message: "This catalog credential cannot be checked with a single secret." },
 	],
-	resolveArtifactVersion: ["content", null],
-	resolvePublication: ["content", null],
-	authorizePublicationAccess: ["content", false],
-	artifactData: ["content", { status: 404, body: '{"error":{"message":"Not found."}}' }],
 	memoryMounts: ["harness", []],
 	machineCredentials: ["harness", []],
 	memoryList: ["harness", []],
@@ -56,7 +52,6 @@ const expected = {
 	sessionArtifactSourceCheck: ["harness", idle],
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
-	sessionArtifactData: ["harness", idle],
 	sessionAutomationMcp: [
 		"harness",
 		{ status: 403, body: '{"error":"The Session turn is no longer running."}' },
@@ -110,7 +105,7 @@ it(
 				Record<string, ApiRoleProbeResult>
 			>
 			for (const [method, [role, value]] of Object.entries(expected)) {
-				for (const caller of ["harness", "content", "app", "plain"] as const) {
+				for (const caller of ["harness", "app", "plain"] as const) {
 					expect(matrix[caller][method], `${caller} calls ${method}`).toEqual(
 						caller === role ? { ok: true, value } : denied(role),
 					)

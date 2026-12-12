@@ -101,12 +101,10 @@ const report: JsonArtifact = {
 	id: "art_report",
 	name: "Report",
 	version: 2,
-	capabilities: {},
 	made_from: null,
 	file_count: 0,
 	total_bytes: 0,
 	files: [],
-	publication: null,
 	created_at: AT,
 	updated_at: AT,
 }

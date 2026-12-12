@@ -71,7 +71,6 @@ describe("version-pinned artifact bytes", () => {
 			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)
 			expect(calls).toBe(1)
 			expect(typeof client.artifacts.versions.file).toBe("function")
-			expect(typeof client.artifacts.versions.link).toBe("function")
 		} finally {
 			await client.close()
 		}

@@ -56,12 +56,6 @@ import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
 import { subagentExtension } from "./Subagent.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
-import {
-	deferSavedTurnCompaction,
-	savedCatalogProjectionFor,
-	uninstallLegacySearchExtension,
-} from "../LegacyDiscovery/index.ts"
-import type { SavedConnectorResultProjection } from "../LegacyDiscovery/index.ts"
 
 type RawDurableObjectState = WorkerObjectState
 
@@ -82,8 +76,6 @@ export interface PiConnectorSession {
 	readonly extensions: (workspace?: McpResultWorkspace) => ReadonlyArray<Extension>
 	readonly toolOf: Parameters<typeof actionsExtension>[0]
 	readonly mcpErrors: (turn: number) => ReadonlyArray<McpServerError>
-	readonly legacyDiscovery?: (turn: number) => boolean
-	readonly savedCatalogProjection?: (turn: number) => SavedConnectorResultProjection
 }
 
 type SessionMcp = PiConnectorSession
@@ -407,10 +399,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 				const pi = await Harness.open(
 					storage,
 					{
-						models: deferSavedTurnCompaction(
-							models,
-							() => mcp?.legacyDiscovery?.(admittedTurn()) === true,
-						),
+						models,
 						registry,
 						onWake,
 						settings: PI_HARNESS_SETTINGS,
@@ -448,17 +437,11 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			async (turn, operationId) => {
 				const entered = await workspace.enter(turn)
 				if (entered) {
-					const replaceSavedSearch =
-						currentOperationId() !== operationId && mcp?.legacyDiscovery?.(admittedTurn()) === true
 					rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
 						turn,
 						operationId,
 						segment: 1,
 					})
-					if (replaceSavedSearch) {
-						uninstallLegacySearchExtension(registry)
-						installTools()
-					}
 				}
 				return entered
 			},
@@ -480,8 +463,6 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			},
 			turnCalls,
 			toolLimitReached: toolLimit.reached,
-			savedCatalogProjection: (operationId, turn) =>
-				savedCatalogProjectionFor(mcp, currentOperationId() === operationId, turn),
 			publishMcp: async (request) => {
 				const execution = admittedExecution()
 				if (

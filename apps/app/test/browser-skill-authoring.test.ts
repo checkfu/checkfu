@@ -157,7 +157,7 @@ it.skipIf(!required && !chrome)(
 								} = await owner.artifacts.list()
 								assert.ok(artifact)
 								expect(duplicates).toEqual([])
-								expect(artifact).toMatchObject({ name, version: 1, publication: null })
+								expect(artifact).toMatchObject({ name, version: 1 })
 								const file = await owner.artifacts.versions.file(artifact.id, 1, {
 									file: "SKILL.md",
 								})

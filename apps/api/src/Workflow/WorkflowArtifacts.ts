@@ -1,18 +1,11 @@
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
-import {
-	ARTIFACT_DECLARATION_FILE,
-	ArtifactPath,
-	MAX_ARTIFACT_DECLARATION_BYTES,
-	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
-} from "@checkfu/sdk/Schemas"
+import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { buildArtifactVersion, readDeclaration } from "../Artifacts/ArtifactFiles.ts"
-import type { BuiltArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
+import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
@@ -43,24 +36,6 @@ const buildWorkflowArtifact = (
 	digest: Digest.Digest["Service"],
 	files: Extract<ArtifactStep, { readonly action: "save" }>["files"],
 ) => buildArtifactVersion(digest, files).pipe(Effect.mapError(() => invalid))
-
-const capabilitiesOfBuilt = (built: BuiltArtifactVersion) => {
-	const declared = built.manifest.files.find((file) => file.path === ARTIFACT_DECLARATION_FILE)
-	if (declared === undefined) {
-		return Effect.succeed("")
-	}
-	if (declared.size > MAX_ARTIFACT_DECLARATION_BYTES) {
-		return Effect.fail(invalid)
-	}
-	const bytes =
-		built.blobs.find((blob) => blob.sha256 === declared.sha256)?.bytes ??
-		(declared.size === 0 ? new Uint8Array() : undefined)
-	if (bytes === undefined) {
-		return Effect.fail(invalid)
-	}
-	const parsed = readDeclaration(bytes)
-	return Result.isFailure(parsed) ? Effect.fail(invalid) : Effect.succeed(parsed.success)
-}
 
 export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: ArtifactStep) =>
 	node.action === "read"
@@ -131,13 +106,12 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 				: conflict
 		}
 		const built = yield* buildWorkflowArtifact(digest, node.files)
-		const capabilities = yield* capabilitiesOfBuilt(built)
 		yield* store.stage(id, built, null).pipe(Effect.mapError(() => unavailable))
 		const added = yield* tenant.addArtifactVersionV2({
 			id,
 			expected_version: node.expected_version,
 			manifest: built.manifest_hash,
-			capabilities,
+			capabilities: "",
 			made_from: "",
 			version_request: request,
 			file_count: built.file_count,

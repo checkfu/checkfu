@@ -65,18 +65,10 @@ import {
 import { AutomationResourcesLive } from "./Workflow/AutomationResources.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
-import {
-	ArtifactDataObjectsLive,
-	ArtifactDatabaseDurable,
-} from "./ArtifactData/ArtifactDatabase.do.ts"
-import { DataThrottleLive } from "./ArtifactData/DataThrottleLive.ts"
 import { ArtifactBytesLive } from "./Artifacts/ArtifactBytesLive.ts"
 import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObjects.do.ts"
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
-import { ArtifactVersionResolver } from "./Artifacts/ResolveArtifactVersion.ts"
-import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
-import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
 import { RepoClientLive } from "./Repo/RepoClient.ts"
 import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
@@ -88,7 +80,6 @@ import {
 	TenantListingStore,
 	TenantUsageStore,
 } from "./Tenant/TenantDataStores.ts"
-import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
 import {
 	getSettlementBudgetTargets,
 	recordSpendAgainstWorkspaceBudgets,
@@ -113,8 +104,6 @@ const ArtifactStoreLive = ArtifactStoreR2.pipe(
 	Layer.provide(ArtifactObjectsLive),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
-
-const ArtifactDatabaseLive = ArtifactDatabaseDurable.pipe(Layer.provide(ArtifactDataObjectsLive))
 
 const FileStoreLive = FileStoreR2.pipe(
 	Layer.provide(FileObjectsLive),
@@ -252,7 +241,6 @@ const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		FileStoreLive,
 		ArtifactStoreLive,
 		ListingLive,
-		ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	]),
 )
 
@@ -275,9 +263,7 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 	]),
 )
 
-const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
-	Layer.provide([ArtifactStoreLive, ArtifactDatabaseLive]),
-)
+const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(ArtifactStoreLive))
 const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
 
 export const ApiWorkerLive = Layer.mergeAll(
@@ -298,9 +284,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	VaultCustodyRuntimeLive,
 	McpEventRunnerRuntimeLive,
 	ArtifactStoreLive,
-	ArtifactDatabaseLive,
 	ArtifactBytesRuntimeLive,
-	DataThrottleLive,
 	FileStoreLive,
 	FileBytesRuntimeLive,
 	CustomToolFaultsLive,
@@ -355,7 +339,6 @@ export const ApiWorkerLive = Layer.mergeAll(
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
 		]),
 	),
-	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
@@ -396,18 +379,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			Effect.provide(services),
 		),
 	)
-	const visitorData = yield* Effect.cached(
-		Effect.promise(() => import("./ArtifactData/VisitorData.ts")).pipe(
-			Effect.flatMap(({ VisitorData }) => VisitorData),
-			Effect.provide(services),
-		),
-	)
-	const resolveArtifactVersion = yield* ArtifactVersionResolver.pipe(Effect.provide(services))
-	const resolvePublication = yield* PublicationResolver.pipe(Effect.provide(services))
-	const verifyPublicationApiKey = yield* makeApiKeyWorkspaceVerifier.pipe(Effect.provide(services))
 	const { from, sessionMounts } = yield* makeApiWorkerCalls.pipe(Effect.provide(services))
 	const fromHarness = from("harness")
-	const fromContent = from("content")
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
 	return {
@@ -528,12 +501,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		sessionAutomationMcp: (...args) =>
 			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
-		artifactData: (address, call) =>
-			fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
-		resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),
-		resolvePublication: (...args) => fromContent(resolvePublication(...args)),
-		authorizePublicationAccess: (token, workspaceId) =>
-			fromContent(verifyPublicationApiKey(token, workspaceId)),
 		...sessionMounts,
 		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),
 		takeWorkBody: (fileId) => fromHarness(Effect.orDie(bodies.take(fileId))),
@@ -544,7 +511,5 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
-		sessionArtifactData: (...args) =>
-			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactData(...args))),
 	} satisfies Parameters<typeof ApiWorker.of>[0]
 })

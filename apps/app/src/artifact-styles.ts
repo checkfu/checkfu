@@ -2,41 +2,6 @@ import * as stylex from "@stylexjs/stylex"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 
 export const styles = stylex.create({
-	row: {
-		display: "flex",
-		maxWidth: "42rem",
-		alignItems: "center",
-		gap: space.md,
-	},
-	addressBox: {
-		display: "flex",
-		height: "2rem",
-		minWidth: "0",
-		flex: "1",
-		alignItems: "center",
-		gap: space.xs,
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
-		paddingRight: space.xs,
-		paddingLeft: space.control,
-	},
-	shrinkable: {
-		minWidth: "0",
-		flex: "1",
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		whiteSpace: "nowrap",
-		fontFamily: font.mono,
-		fontSize: font.xs,
-		lineHeight: "1rem",
-	},
-	spacing: {
-		marginTop: space.md,
-		display: "block",
-	},
 	section: {
 		display: "flex",
 		flexDirection: "column",
@@ -113,25 +78,5 @@ export const styles = stylex.create({
 		borderColor: color.border,
 		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
 		objectFit: "contain",
-	},
-	accessField: {
-		width: "12rem",
-	},
-	sectionHeading: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.xs,
-	},
-	lifetimeField: {
-		width: "10rem",
-	},
-	span: {
-		marginRight: space.lg,
-		display: "inline-block",
-	},
-	publicationActions: {
-		display: "flex",
-		flexWrap: "wrap",
-		gap: space.md,
 	},
 })

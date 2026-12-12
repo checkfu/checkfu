@@ -237,31 +237,6 @@ assert.equal(
 )
 await run(["environments", "delete", ...runnerEnvironmentId])
 
-const erasableSession = await run([
-	"sessions",
-	"create",
-	"--agent",
-	agent.id,
-	"--environment-id",
-	environment.id,
-])
-const erasureJob = await run([
-	"erasure-jobs",
-	"create",
-	"--scope-kind",
-	"session",
-	"--session-id",
-	erasableSession.id,
-])
-const erasureJobId = ["--erasure-job-id", erasureJob.id]
-assert.equal(erasureJob.status, "completed")
-assert.deepEqual(
-	await run(["erasure-jobs", "retrieve", ...erasureJobId]),
-	await get(`erasure_jobs/${erasureJob.id}`),
-)
-await listed(["erasure-jobs", "list"], erasureJob.id)
-await fails(["erasure-jobs", "retry", ...erasureJobId], 5, /blocked/i)
-
 const store = await run(["memory-stores", "create", "--name", "CLI memory"])
 const storeId = ["--memory-store-id", store.id]
 await run(["memory-stores", "update", ...storeId, "--description", "Shared notes"])
@@ -345,44 +320,6 @@ assert.deepEqual(
 		(version) => version.version,
 	),
 	[2],
-)
-const link = await run(["artifacts:versions", "link", ...artifactId, "--at-version", "2"], {})
-assert.equal(link.artifact_id, artifact.id)
-assert.equal(link.version, 2)
-assert.match(link.url, /^https?:\/\//)
-const published = await run(["artifacts", "publish", ...artifactId])
-assert.notEqual(published.publication, null)
-assert.equal(published.publication.version, null)
-assert.equal(
-	(
-		await run([
-			"artifacts",
-			"unpublish",
-			...artifactId,
-			"--if-current",
-			published.publication.address,
-		])
-	).publication,
-	null,
-)
-
-const notes = [...artifactId, "--collection", "notes"]
-const note = await run([
-	"artifacts:data",
-	"add",
-	...notes,
-	"--data",
-	JSON.stringify({ text: "first" }),
-])
-assert.deepEqual(note.data, { text: "first" })
-const pinnedNote = [...notes, "--document-id", "pinned"]
-assert.equal((await run(["artifacts:data", "put", ...pinnedNote], { data: ["a", 1] })).id, "pinned")
-assert.deepEqual((await run(["artifacts:data", "retrieve", ...pinnedNote])).data, ["a", 1])
-assert.equal((await run(["artifacts:data", "list", ...notes])).data.length, 2)
-assert.equal((await run(["artifacts:data", "describe", ...artifactId])).collections[0].documents, 2)
-assert.equal(
-	(await run(["artifacts:data", "delete", ...pinnedNote])).type,
-	"artifact_document_deleted",
 )
 
 const vault = await run(["vaults", "create", "--display-name", "CLI secrets"])

@@ -151,7 +151,6 @@ it.skipIf(!required && !chrome)(
 						).toBe(oldFile.content)
 						expect(await owner.artifacts.retrieve(artifact.id)).toMatchObject({
 							version: 2,
-							publication: null,
 						})
 					} finally {
 						await owner.close()

@@ -3,9 +3,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ApiWorker } from "./apps/api/src/Api.ts"
 import ApiWorkerLive from "./apps/api/src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "./apps/api/src/Compatibility.ts"
-import { PUBLISH_DOMAIN_ENV, customDomains, publishDomain } from "./apps/api/src/CustomDomain.ts"
-import { ContentWorker } from "./apps/api/src/Content/Content.ts"
-import ContentWorkerLive from "./apps/api/src/Content/ContentWorker.ts"
+import { customDomains } from "./apps/api/src/CustomDomain.ts"
 import RepoWorkerLive, { RepoWorker } from "./apps/api/src/Repo/RepoWorker.ts"
 import TenantWorkerLive, { TenantWorker } from "./apps/api/src/Tenant/TenantWorker.ts"
 import { SessionHostWorker } from "./apps/api/src/Harness/SessionHost.ts"
@@ -17,9 +15,7 @@ import {
 } from "./apps/api/src/Protection.ts"
 import SessionHostWorkerLive from "./apps/api/src/Harness/SessionHostWorker.ts"
 import * as Alchemy from "alchemy"
-import * as Output from "alchemy/Output"
 import * as Config from "effect/Config"
-import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 
@@ -44,26 +40,8 @@ export const forRetainedStage = <E, R>(check: Effect.Effect<void, E, R>) =>
 		}
 	})
 
-export const publishDomainOnlyWhenRouted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-	Effect.gen(function* () {
-		if (!(yield* Alchemy.AlchemyContext).dev) {
-			return yield* effect
-		}
-		const provider = yield* ConfigProvider.ConfigProvider
-		return yield* Effect.provideService(
-			effect,
-			ConfigProvider.ConfigProvider,
-			ConfigProvider.make((path) =>
-				path.length === 1 && path[0] === PUBLISH_DOMAIN_ENV
-					? Effect.undefined
-					: provider.load(path),
-			),
-		)
-	})
-
 export const checkfuApiWorkers = [
 	SessionHostWorkerLive,
-	ContentWorkerLive,
 	ApiWorkerLive,
 	TenantWorkerLive,
 	RepoWorkerLive,
@@ -88,17 +66,6 @@ export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 			yield* TenantWorker
 			yield* RepoWorker
 			yield* SessionHostWorker
-			const content = yield* ContentWorker
-			const publish = yield* publishDomain
-			if (publish !== undefined) {
-				yield* Cloudflare.DNS.Record("PublishWildcard", {
-					zoneId: Output.map(content.routes, (routes) => routes[0]?.zoneId ?? ""),
-					name: `*.${publish}`,
-					type: "AAAA",
-					content: "100::",
-					proxied: true,
-				})
-			}
 			const api = yield* ApiWorker
 			const mcp = yield* Cloudflare.Worker("McpWorker", {
 				...(yield* customDomains).mcp,
@@ -112,13 +79,11 @@ export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 			yield* forRetainedStage(keepDurableObjects(RETIRED_DURABLE_OBJECTS))
 			return {
 				api: api.url.as<string>(),
-				content: content.url.as<string>(),
 				mcp: mcp.url.as<string>(),
 				app: app.url.as<string>(),
 			}
 		}).pipe(
 			Effect.provide([...checkfuApiWorkers]),
-			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 			protectInProduction,
 		),

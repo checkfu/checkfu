@@ -187,9 +187,7 @@ const Preview = Html.component({
 							? h.pre.attrs(sx(styles.preview)).children(view.text)
 							: view.kind === "image"
 								? h.img.attrs({ src: view.src, alt: file.path, ...sx(styles.image) })
-								: Callout(h, "info", [
-										`Binary file, ${byteSize(file.size)}. Create a viewing link to open it in a browser.`,
-									]),
+								: Callout(h, "info", [`Binary file, ${byteSize(file.size)}. Download it instead.`]),
 			)
 		},
 	})

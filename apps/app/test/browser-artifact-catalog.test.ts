@@ -96,8 +96,6 @@ it.skipIf(!required && !chrome)(
 								await click(name, "a")
 								await click("SKILL.md", "a")
 								await text(instructions)
-								await click("Create link")
-								await text("Link ready for v1")
 								await click("Artifacts", 'main nav[aria-label="Breadcrumb"] a')
 								await until(
 									() =>

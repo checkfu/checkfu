@@ -86,4 +86,4 @@ export const fileRange =
 			Effect.mapError((cause) => new FileStoreError({ cause })),
 			Effect.provideService(RuntimeContext, runtime),
 		)
-import type { ByteRange } from "../Content/ByteRange.ts"
+import type { ByteRange } from "./ByteRange.ts"

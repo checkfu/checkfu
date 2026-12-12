@@ -298,7 +298,6 @@ export const ArtifactVersionEditor = Html.component({
 				validPath(path) &&
 				fits(base, stageEdit(edits, { path: destination, source }))
 			const editing = !pending && !replay && problem?.kind !== "conflict"
-			const latestPublished = h.props.artifact.publication?.version === null
 			const form = h.section
 				.attrs({ "aria-labelledby": "new-artifact-version", ...sx(styles.panel) })
 				.children(
@@ -307,11 +306,6 @@ export const ArtifactVersionEditor = Html.component({
 							.attrs({ id: "new-artifact-version", tabindex: "-1", ...sx(ui.label) })
 							.onMount(FocusOnMount({ enabled: !model.focusSave }))
 							.children(`New version from v${base.version}`),
-						latestPublished
-							? Callout(h, "info", [
-									`The published address follows the latest version and will serve v${next} after saving.`,
-								])
-							: null,
 					),
 					edits.length === 0
 						? null

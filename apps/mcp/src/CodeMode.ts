@@ -32,7 +32,7 @@ export const CODE_MODE_TOOLS: ReadonlyArray<CodeModeToolDefinition> = [
 		name: "search",
 		title: "Search Checkfu API endpoints",
 		description:
-			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact paths and JSON schemas before calling execute_read or execute_write.",
+			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -213,7 +213,6 @@ export const makeCodeModeMcp = (
 				title: tool.title,
 				description: tool.description,
 				readOnly: tool.readOnly,
-				inputSchema: tool.inputSchema,
 			}))
 
 		return { total: matched.length, endpoints: matched }

@@ -1,43 +1,10 @@
+import type { GeneratedToolDescriptor } from "@checkfu/mcp/GeneratedRuntime"
 import type { Forge, Json, Method, Type } from "@cloudflare/forge"
-import {
-	IDEMPOTENCY_KEY_PATTERN,
-	importInputSchema,
-	pathParameterPattern,
-} from "@checkfu/mcp/GeneratedRuntime"
 import * as Schema from "effect/Schema"
 import { buildSurfaceCatalog, isJsonArray } from "./SurfaceCatalog.ts"
 import type { GeneratedFile, SurfaceOperation } from "./SurfaceCatalog.ts"
 
-const DECIMAL_KEYS: ReadonlySet<string> = new Set(["type", "pattern", "description"])
-const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["type", "enum", "description"])
-const LIST_LIMITS = new Map([
-	[String.raw`^(?:[1-9]\d?|100)$`, 100],
-	[String.raw`^(?:[1-9]|10)$`, 10],
-])
-
-const POSITIVE_DECIMAL = /^\^\[1-9\]\\d\{0,(\d{1,2})\}\$$/u
-
-const positiveDecimal = (pattern: Json | undefined) => {
-	const more = typeof pattern === "string" ? POSITIVE_DECIMAL.exec(pattern)?.[1] : undefined
-	if (more === undefined || Number(more) > 14) {
-		return undefined
-	}
-	return { minimum: 1, maximum: 10 ** (Number(more) + 1) - 1 }
-}
-
 type JsonRecord = Readonly<Record<string, Json>>
-
-interface McpTool {
-	readonly name: string
-	readonly title: string
-	readonly description: string
-	readonly method: string
-	readonly path: string
-	readonly readOnly: boolean
-	readonly idempotent: boolean
-	readonly destructive: boolean
-	readonly inputSchema: JsonRecord
-}
 
 const MCP_EXTENSION = "x-checkfu-mcp"
 const MCP_TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u
@@ -59,48 +26,6 @@ const recordAt = (value: Json | undefined, key: string): JsonRecord | undefined 
 	}
 	const child = value[key]
 	return isJsonRecord(child) ? child : undefined
-}
-
-const rewriteRefs = (value: Json, referenced: Set<string>): Json => {
-	if (Array.isArray(value)) {
-		return value.map((item: Json) => rewriteRefs(item, referenced))
-	}
-	if (!isJsonRecord(value)) {
-		return value
-	}
-	const out: Record<string, Json> = {}
-	for (const [key, child] of Object.entries(value)) {
-		if (key === "$ref" && typeof child === "string" && child.startsWith(SCHEMA_REF_PREFIX)) {
-			const name = child.slice(SCHEMA_REF_PREFIX.length)
-			referenced.add(name)
-			out[key] = `#/$defs/${name}`
-		} else {
-			out[key] = rewriteRefs(child, referenced)
-		}
-	}
-	return out
-}
-
-const withDefinitions = (
-	schema: JsonRecord,
-	components: JsonRecord,
-	label: string,
-	prepare: (component: Json) => Json,
-): JsonRecord => {
-	const referenced = new Set<string>()
-	const rewritten = rewriteRefs(schema, referenced)
-	const definitions: Record<string, Json> = {}
-	for (const name of referenced) {
-		const component = components[name]
-		if (component === undefined) {
-			throw new Error(`${label}: unresolved schema reference ${SCHEMA_REF_PREFIX}${name}.`)
-		}
-		definitions[name] = rewriteRefs(prepare(component), referenced)
-	}
-	if (!isJsonRecord(rewritten)) {
-		throw new Error(`${label}: input schema is not an object.`)
-	}
-	return referenced.size === 0 ? rewritten : { ...rewritten, $defs: definitions }
 }
 
 const isSecret = (
@@ -134,12 +59,32 @@ const isSecret = (
 	)
 }
 
-const withoutSecrets = (value: Json, components: JsonRecord, label: string): Json => {
-	if (Array.isArray(value)) {
-		return value.map((item: Json) => withoutSecrets(item, components, label))
+const validateNoSecrets = (
+	value: Json,
+	components: JsonRecord,
+	label: string,
+	visited: Set<string>,
+): void => {
+	if (isJsonArray(value)) {
+		for (const item of value) {
+			validateNoSecrets(item, components, label, visited)
+		}
+		return
 	}
 	if (!isJsonRecord(value)) {
-		return value
+		return
+	}
+	const ref = value["$ref"]
+	if (typeof ref === "string" && ref.startsWith(SCHEMA_REF_PREFIX)) {
+		const name = ref.slice(SCHEMA_REF_PREFIX.length)
+		if (!visited.has(name)) {
+			visited.add(name)
+			const component = components[name]
+			if (component === undefined) {
+				throw new Error(`${label}: unresolved schema reference ${SCHEMA_REF_PREFIX}${name}.`)
+			}
+			validateNoSecrets(component, components, label, visited)
+		}
 	}
 	const properties = value["properties"]
 	const secrets = isJsonRecord(properties)
@@ -160,18 +105,17 @@ const withoutSecrets = (value: Json, components: JsonRecord, label: string): Jso
 			`${label}: MCP tools cannot leave out the secret ${JSON.stringify(secrets[0])} from an object that accepts other keys, because the key would still be accepted. Close the object or set "${MCP_EXTENSION}" to false for this operation.`,
 		)
 	}
-	return Object.fromEntries(
-		Object.entries(value).map(([key, child]): [string, Json] => [
-			key,
-			key === "properties" && isJsonRecord(child)
-				? Object.fromEntries(
-						Object.entries(child).flatMap(([name, schema]): Array<[string, Json]> =>
-							secrets.includes(name) ? [] : [[name, withoutSecrets(schema, components, label)]],
-						),
-					)
-				: withoutSecrets(child, components, label),
-		]),
-	)
+	for (const [key, child] of Object.entries(value)) {
+		if (key === "properties" && isJsonRecord(child)) {
+			for (const [name, schema] of Object.entries(child)) {
+				if (!secrets.includes(name)) {
+					validateNoSecrets(schema, components, label, visited)
+				}
+			}
+		} else {
+			validateNoSecrets(child, components, label, visited)
+		}
+	}
 }
 
 interface Parameter {
@@ -179,46 +123,6 @@ interface Parameter {
 	readonly in: string
 	readonly required: boolean
 	readonly schema: JsonRecord
-}
-
-const integerParameter = (parameter: Parameter): Parameter | undefined => {
-	const { type, pattern, description } = parameter.schema
-	if (type !== "string" || !Object.keys(parameter.schema).every((key) => DECIMAL_KEYS.has(key))) {
-		return undefined
-	}
-	const maximum = typeof pattern === "string" ? LIST_LIMITS.get(pattern) : undefined
-	const bounds =
-		parameter.in === "query" && parameter.name === "limit" && maximum !== undefined
-			? { minimum: 1, maximum }
-			: positiveDecimal(pattern)
-	return bounds === undefined
-		? undefined
-		: {
-				...parameter,
-				schema: {
-					type: "integer",
-					...bounds,
-					...(description === undefined ? {} : { description }),
-				},
-			}
-}
-
-const queryParameter = (parameter: Parameter): Parameter => {
-	const { type, enum: values, description } = parameter.schema
-	if (
-		type === "string" &&
-		isJsonArray(values) &&
-		values.length === 2 &&
-		values.includes("true") &&
-		values.includes("false") &&
-		Object.keys(parameter.schema).every((key) => BOOLEAN_KEYS.has(key))
-	) {
-		return {
-			...parameter,
-			schema: { type: "boolean", ...(description === undefined ? {} : { description }) },
-		}
-	}
-	return integerParameter(parameter) ?? parameter
 }
 
 const readParameters = (
@@ -291,11 +195,32 @@ const isObjectType = (type: Type): boolean => {
 	}
 }
 
+const toMcpHttpMethod = (raw: string, label: string): GeneratedToolDescriptor["method"] => {
+	switch (raw.toUpperCase()) {
+		case "GET":
+			return "GET"
+		case "HEAD":
+			return "HEAD"
+		case "POST":
+			return "POST"
+		case "PUT":
+			return "PUT"
+		case "PATCH":
+			return "PATCH"
+		case "DELETE":
+			return "DELETE"
+		case "OPTIONS":
+			return "OPTIONS"
+		default:
+			throw new Error(`${label}: unsupported HTTP method ${JSON.stringify(raw)} for MCP tool.`)
+	}
+}
+
 const projectOperation = (
 	operation: SurfaceOperation,
 	paths: JsonRecord,
 	components: JsonRecord,
-): McpTool | undefined => {
+): GeneratedToolDescriptor | undefined => {
 	const { method, httpMethod } = operation
 	const label = `${httpMethod} ${method.path}`
 	const exposure = readExposure(method, label)
@@ -355,30 +280,11 @@ const projectOperation = (
 	const properties: Record<string, Json> = {}
 	const required: Array<string> = []
 	if (pathParameters.length > 0) {
-		properties["path"] = parameterObject(
-			pathParameters.map((parameter) => {
-				const own = parameter.schema["pattern"]
-				const clauses = parameter.schema["allOf"]
-				const integer = integerParameter(parameter)
-				if (integer !== undefined) {
-					return integer
-				}
-				return {
-					...parameter,
-					schema: {
-						...parameter.schema,
-						pattern: pathParameterPattern(parameter.name),
-						...(own === undefined
-							? {}
-							: { allOf: [...(isJsonArray(clauses) ? clauses : []), { pattern: own }] }),
-					},
-				}
-			}),
-		)
+		properties["path"] = parameterObject(pathParameters)
 		required.push("path")
 	}
 	if (queryParameters.length > 0) {
-		properties["query"] = parameterObject(queryParameters.map(queryParameter))
+		properties["query"] = parameterObject(queryParameters)
 		if (queryParameters.some((parameter) => parameter.required)) {
 			required.push("query")
 		}
@@ -398,57 +304,39 @@ const projectOperation = (
 		}
 	}
 	if (idempotencyHeader !== undefined) {
-		properties["idempotency_key"] = {
-			...idempotencyHeader.schema,
-			pattern: IDEMPOTENCY_KEY_PATTERN,
-			description:
-				"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
-		}
+		properties["idempotency_key"] = idempotencyHeader.schema
 		if (idempotencyHeader.required) {
 			required.push("idempotency_key")
 		}
 	}
 
-	const unsecret = withoutSecrets(
+	validateNoSecrets(
 		{ type: "object", properties, required, additionalProperties: false },
 		components,
 		label,
+		new Set(),
 	)
-	if (!isJsonRecord(unsecret)) {
-		throw new Error(`${label}: input schema is not an object.`)
-	}
-	const inputSchema = withDefinitions(unsecret, components, label, (component) =>
-		withoutSecrets(component, components, label),
-	)
-	if (!isJsonRecord(inputSchema)) {
-		throw new Error(`${label}: input schema is not an object.`)
-	}
-	try {
-		importInputSchema(inputSchema)
-	} catch (error) {
-		throw new Error(`${label}: the MCP server cannot enforce this operation's input schema.`, {
-			cause: error,
-		})
-	}
 
 	return {
 		name: exposure.name,
 		title: method.summary,
 		description: method.description || method.summary,
-		method: httpMethod,
+		method: toMcpHttpMethod(httpMethod, label),
 		path: method.path,
 		readOnly,
 		idempotent: operation.retrySafety === "idempotent" || operation.requiresIdempotencyKey,
 		destructive: !readOnly && exposure.destructive !== false,
-		inputSchema,
 	}
 }
 
-export const projectMcpTools = (forge: Forge, openApiJson: string): ReadonlyArray<McpTool> => {
+export const projectMcpTools = (
+	forge: Forge,
+	openApiJson: string,
+): ReadonlyArray<GeneratedToolDescriptor> => {
 	const document = parseDocument(openApiJson)
 	const paths = recordAt(document, "paths") ?? {}
 	const components = recordAt(recordAt(document, "components"), "schemas") ?? {}
-	const tools: Array<McpTool> = []
+	const tools: Array<GeneratedToolDescriptor> = []
 	const names = new Set<string>()
 	for (const operation of buildSurfaceCatalog(forge).operations) {
 		const tool = projectOperation(operation, paths, components)

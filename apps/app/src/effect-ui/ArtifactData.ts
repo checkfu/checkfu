@@ -1,21 +1,8 @@
-import { ArtifactAccessLevel, ArtifactPublicationVisibility } from "@checkfu/sdk/ArtifactAccess"
-import { Command, Query, UiSchema } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { artifactDetails, describeArtifactDatabase } from "../artifact-details-api.ts"
-import { ApiError, apiRequest, checkfu, errorMessage } from "../api.ts"
-import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
+import { apiRequest, checkfu } from "../api.ts"
+import { CollectionError, collectionError } from "./Collection.ts"
 
-const ArtifactDataGrant = Schema.Record(Schema.String, Schema.Literals(["read", "add", "write"]))
-const ArtifactCapabilities = Schema.Struct({
-	database: Schema.optionalKey(
-		Schema.Struct({
-			collections: Schema.Record(
-				Schema.String,
-				Schema.Struct({ visitors: Schema.Literals(["none", "read", "add", "write"]) }),
-			),
-		}),
-	),
-})
 const Id = Schema.Struct({ id: Schema.String })
 export const ArtifactVersionKey = Schema.Struct({ ...Id.fields, version: Schema.Finite })
 export const ArtifactFileKey = Schema.Struct({ ...ArtifactVersionKey.fields, path: Schema.String })
@@ -25,62 +12,15 @@ export const ArtifactFile = Schema.Struct({
 	size: Schema.Finite,
 	content_type: Schema.String,
 })
-const Publication = Schema.Struct({
-	address: Schema.String,
-	url: Schema.String,
-	version: Schema.NullOr(Schema.Finite),
-	access: ArtifactAccessLevel,
-	grants: ArtifactDataGrant,
-	visibility: Schema.optionalKey(ArtifactPublicationVisibility),
-	published_at: Schema.String,
-})
 export const Artifact = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	version: Schema.Finite,
-	capabilities: ArtifactCapabilities,
 	file_count: Schema.Finite,
 	total_bytes: Schema.Finite,
 	files: Schema.Array(ArtifactFile),
-	publication: Schema.NullOr(Publication),
 	created_at: Schema.String,
 	updated_at: Schema.String,
-})
-export type Artifact = typeof Artifact.Type
-export const LinkReceipt = Schema.Struct({
-	version: Schema.Finite,
-	url: Schema.String,
-	access: ArtifactAccessLevel,
-	expires_at: Schema.String,
-})
-export const publicationCondition = ({ version, publication }: Artifact) => {
-	if (publication === null) {
-		return { version, publication: null }
-	}
-	const { url: _url, published_at: _at, ...settings } = publication
-	return { version, publication: settings }
-}
-const Condition = Schema.Struct({
-	version: Schema.Finite,
-	publication: Schema.NullOr(
-		Publication.mapFields(({ url: _url, published_at: _at, ...fields }) => fields),
-	),
-})
-
-export const PublicationRequest = UiSchema.TaggedEnum({
-	Publish: {
-		version: Schema.Union([Schema.Finite, Schema.Literal("latest")]),
-		access: Schema.optionalKey(ArtifactAccessLevel),
-		visibility: Schema.optionalKey(ArtifactPublicationVisibility),
-		condition: Condition,
-	},
-	Unpublish: { address: Schema.String },
-})
-export type PublicationRequest = typeof PublicationRequest.Type
-export const PublicationArgs = Schema.Struct({
-	...Id.fields,
-	request: PublicationRequest,
-	key: Schema.String,
 })
 
 export class GetArtifact extends Query.Service<GetArtifact>()("dashboard/GetArtifact", {
@@ -105,7 +45,6 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 			files: Artifact.fields.files,
 			file_count: Artifact.fields.file_count,
 			total_bytes: Artifact.fields.total_bytes,
-			capabilities: ArtifactCapabilities,
 		}),
 		error: CollectionError,
 		staleTime: "1 minute",
@@ -141,100 +80,6 @@ export class GetArtifactFile extends Query.Service<GetArtifactFile>()("dashboard
 					signal,
 				}),
 			catch: collectionError,
-		}),
-	)
-}
-
-export class GetArtifactDatabase extends Query.Service<GetArtifactDatabase>()(
-	"dashboard/GetArtifactDatabase",
-	{
-		args: Id,
-		success: Schema.Struct({ bytes: Schema.Finite, documents: Schema.Finite }),
-		error: CollectionError,
-		staleTime: 0,
-	},
-) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: (signal) => describeArtifactDatabase(id, signal),
-			catch: collectionError,
-		}),
-	)
-}
-
-const PublicationReport = Schema.Struct({
-	error: Schema.NullOr(Schema.String),
-	notice: Schema.String,
-	conflict: Schema.Boolean,
-})
-
-export class GetPublicationReport extends Query.Service<GetPublicationReport>()(
-	"dashboard/GetPublicationReport",
-	{
-		args: Id,
-		success: PublicationReport,
-		staleTime: "Infinity",
-	},
-) {
-	static readonly layer = this.toLayer(() =>
-		Effect.succeed({ error: null, notice: "", conflict: false }),
-	)
-}
-
-export class ChangePublication extends Command.Service<ChangePublication>()(
-	"dashboard/ChangePublication",
-	{
-		args: PublicationArgs,
-		success: Schema.Struct({
-			id: Schema.String,
-			report: PublicationReport,
-			artifact: Schema.NullOr(Artifact),
-		}),
-		invalidates: ({ id }) => [GetArtifact.entry({ id }), CatalogChanged],
-		writes: ({ report, artifact }, { id }) => [
-			GetPublicationReport.set({ id }, report),
-			...(artifact === null ? [] : [GetArtifact.set({ id }, artifact)]),
-		],
-	},
-) {
-	static readonly layer = this.toLayer(({ id, request, key }) =>
-		Effect.promise(async () => {
-			try {
-				const artifact =
-					request._tag === "Unpublish"
-						? await artifactDetails.unpublish(id, request.address, key)
-						: await artifactDetails.publish(
-								id,
-								{
-									version: request.version,
-									...(request.access === undefined ? {} : { access: request.access }),
-									...(request.visibility === undefined ? {} : { visibility: request.visibility }),
-									if_current: request.condition,
-								},
-								key,
-							)
-				const notice =
-					request._tag === "Publish" &&
-					request.access !== undefined &&
-					artifact.publication !== null &&
-					(request.condition.publication === null ||
-						request.condition.publication.address === artifact.publication.address)
-						? request.condition.publication === null
-							? "Artifact published."
-							: "Public data access updated."
-						: ""
-				return { id, artifact, report: { error: null, notice, conflict: false } }
-			} catch (error) {
-				return {
-					id,
-					artifact: null,
-					report: {
-						error: errorMessage(error),
-						notice: "",
-						conflict: error instanceof ApiError && error.status === 409,
-					},
-				}
-			}
 		}),
 	)
 }

@@ -64,7 +64,6 @@ import {
 	TEST_API_KEY,
 	TestRuntimeContext,
 } from "./helpers/ApiHarness.ts"
-import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import {
 	createInMemoryPiDurableBackend,
 	recoverPiDurableTurn,
@@ -90,7 +89,6 @@ const makeDirectDoLayer = (
 	return webhooks.layer.pipe(
 		Layer.provideMerge(core),
 		Layer.provideMerge(Layer.succeed(HarnessLimits, limits)),
-		Layer.provideMerge(ArtifactLinksTest),
 		Layer.provideMerge(VaultsTestLive),
 		Layer.provideMerge(TestRuntimeContext),
 		Layer.provideMerge(

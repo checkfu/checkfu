@@ -88,52 +88,21 @@ describe("MCP tool projection", () => {
 			path: "/v1/agents",
 			readOnly: false,
 			destructive: false,
-			inputSchema: { required: ["body"], additionalProperties: false },
 		})
-		expect(Object.keys(byName.get("agents_createAgent")?.inputSchema["properties"] ?? {})).toEqual([
-			"body",
-			"idempotency_key",
-		])
-		const listEvents = byName.get("sessions_listEvents")
-		expect(listEvents).toMatchObject({
+		expect(byName.get("sessions_listEvents")).toMatchObject({
 			method: "GET",
 			path: "/v1/sessions/{session_id}/events",
 			readOnly: true,
-			inputSchema: {
-				properties: {
-					path: {
-						properties: {
-							session_id: {
-								pattern: String.raw`^(?:[^/\\.][^/\\]*|\.[^/\\.][^/\\]*|\.\.[^/\\]+)$`,
-							},
-						},
-						required: ["session_id"],
-						additionalProperties: false,
-					},
-					query: { required: [], additionalProperties: false },
-				},
-				required: ["path"],
-			},
+			idempotent: true,
+			destructive: false,
 		})
-		expect(Object.keys(listEvents?.inputSchema["properties"] ?? {})).toEqual(["path", "query"])
-		expect(byName.get("agents_createAgent")?.inputSchema).toMatchObject({
-			properties: {
-				idempotency_key: {
-					type: "string",
-					pattern: String.raw`^[!-~](?:[\t -~]*[!-~])?$`,
-					minLength: 1,
-					maxLength: 128,
-				},
-			},
-		})
+		expect(tools.every((tool) => !("inputSchema" in tool))).toBe(true)
 
 		expect(
 			tools.filter((tool) => tool.idempotent && !tool.readOnly).map((tool) => tool.name),
 		).toEqual([
 			"agents_archiveAgent",
 			"artifacts_deleteArtifact",
-			"artifacts_deleteDocument",
-			"artifacts_putDocument",
 			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
 			"automations_clearDecisionLabels",
@@ -171,9 +140,7 @@ describe("MCP tool projection", () => {
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),
 		).toEqual([
 			"agents_createAgent",
-			"artifacts_addDocument",
 			"artifacts_createArtifact",
-			"artifacts_createArtifactLink",
 			"artifacts_createArtifactVersion",
 			"automations_createAutomation",
 			"automations_restoreDraft",
@@ -207,14 +174,15 @@ describe("MCP tool projection", () => {
 				"x-checkfu-mcp": { name: "agents_searchAgents" },
 			}),
 		).find((tool) => tool.name === "agents_searchAgents")
-		expect(exposed).toMatchObject({
+		expect(exposed).toEqual({
+			name: "agents_searchAgents",
+			title: "Search agents",
+			description: "Search agents",
+			method: "GET",
+			path: "/v1/agents",
 			readOnly: true,
-			inputSchema: {
-				properties: {
-					query: { properties: { limit: { type: "integer", description: "Page size" } } },
-				},
-				required: [],
-			},
+			idempotent: true,
+			destructive: false,
 		})
 
 		const hidden = project(
@@ -323,21 +291,6 @@ describe("MCP tool projection", () => {
 			).toThrow(message)
 		}
 
-		const patterned = project(
-			withOperation("/v1/agents/{agent_id}", "get", {
-				...exposed,
-				parameters: [
-					{
-						name: "agent_id",
-						in: "path",
-						required: true,
-						schema: { type: "string", pattern: "^agent_", allOf: [{ minLength: 2 }] },
-					},
-				],
-			}),
-		)
-		expect(JSON.stringify(patterned)).toContain('"allOf":[{"minLength":2},{"pattern":"^agent_"}]')
-
 		const spec = JSON.parse(withOperation("/v1/agents", "get", exposed)) as {
 			paths: Record<string, Record<string, Json>>
 		}
@@ -354,141 +307,17 @@ describe("MCP tool projection", () => {
 				],
 			}),
 		).find((tool) => tool.name === "agents_searchAgents")
-		expect(Object.keys(retryable?.inputSchema["properties"] ?? {})).toEqual(["idempotency_key"])
-		expect(retryable?.inputSchema["required"]).toEqual([])
+		expect(retryable).toBeDefined()
 
 		const mandatory = project(
-			withOperation("/v1/agents", "get", {
+			withOperation("/v1/agents", "post", {
 				...exposed,
 				parameters: [
 					{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string" } },
 				],
 			}),
 		).find((tool) => tool.name === "agents_searchAgents")
-		expect(mandatory?.inputSchema["required"]).toEqual(["idempotency_key"])
-	})
-
-	it("keeps a path parameter's own pattern beside the path-segment rule, and publishes a digits-only one as an integer", () => {
-		const segment = String.raw`^(?:[^/\\.][^/\\]*|\.[^/\\.][^/\\]*|\.\.[^/\\]+)$`
-		const [tool] = project(
-			withOperation("/v1/agents/{agent_id}", "get", {
-				...searchAgents,
-				"x-checkfu-mcp": { name: "agents_getAgent" },
-				parameters: [
-					{
-						name: "agent_id",
-						in: "path",
-						required: true,
-						schema: { type: "string", pattern: "^agent_" },
-					},
-				],
-			}),
-		).filter((projected) => projected.name === "agents_getAgent")
-		expect(tool?.inputSchema["properties"]).toMatchObject({
-			path: {
-				properties: {
-					agent_id: { type: "string", pattern: segment, allOf: [{ pattern: "^agent_" }] },
-				},
-			},
-		})
-
-		const [named] = project(
-			withOperation("/v1/agents/{agent_id}", "get", {
-				...searchAgents,
-				"x-checkfu-mcp": { name: "agents_getAgent" },
-				parameters: [
-					{
-						name: "agent_id",
-						in: "path",
-						required: true,
-						schema: { type: "string", pattern: "^(1|latest)$" },
-					},
-				],
-			}),
-		).filter((projected) => projected.name === "agents_getAgent")
-		expect(named?.inputSchema["properties"]).toMatchObject({
-			path: {
-				properties: {
-					agent_id: { type: "string", pattern: segment, allOf: [{ pattern: "^(1|latest)$" }] },
-				},
-			},
-		})
-
-		const [bounded] = project(
-			withOperation("/v1/agents/{agent_id}", "get", {
-				...searchAgents,
-				"x-checkfu-mcp": { name: "agents_getAgent" },
-				parameters: [
-					{
-						name: "agent_id",
-						in: "path",
-						required: true,
-						schema: { type: "string", pattern: String.raw`^[1-9]\d{0,8}$`, maxLength: 2 },
-					},
-				],
-			}),
-		).filter((projected) => projected.name === "agents_getAgent")
-		expect(bounded?.inputSchema["properties"]).toMatchObject({
-			path: { properties: { agent_id: { type: "string", maxLength: 2 } } },
-		})
-
-		const version = project(exportDeterministicOpenApiJson()).find(
-			(projected) => projected.name === "artifacts_getArtifactVersion",
-		)
-		expect(version?.inputSchema["properties"]).toMatchObject({
-			path: {
-				properties: {
-					version: { type: "integer", minimum: 1, maximum: 999_999_999 },
-				},
-			},
-		})
-	})
-
-	it("publishes bounded numeric and boolean queries while retaining string filters", () => {
-		const tool = project(
-			withOperation("/v1/agents", "get", {
-				...searchAgents,
-				"x-checkfu-mcp": { name: "agents_searchAgents" },
-				parameters: [
-					{
-						name: "limit",
-						in: "query",
-						schema: { type: "string", pattern: String.raw`^(?:[1-9]\d?|100)$` },
-					},
-					{
-						name: "version",
-						in: "query",
-						schema: { type: "string", pattern: String.raw`^[1-9]\d{0,2}$` },
-					},
-					{
-						name: "include_archived",
-						in: "query",
-						description: "Include archived results",
-						schema: { type: "string", enum: ["false", "true"] },
-					},
-					{ name: "name", in: "query", schema: { type: "string" } },
-					{
-						name: "page",
-						in: "query",
-						schema: { type: "string", pattern: String.raw`^\d{1,15}$` },
-					},
-				],
-			}),
-		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(tool?.inputSchema["properties"]).toEqual({
-			query: {
-				type: "object",
-				properties: {
-					limit: { type: "integer", minimum: 1, maximum: 100 },
-					version: { type: "integer", minimum: 1, maximum: 999 },
-					include_archived: { type: "boolean", description: "Include archived results" },
-					name: { type: "string" },
-					page: { type: "string", pattern: String.raw`^\d{1,15}$` },
-				},
-				required: [],
-				additionalProperties: false,
-			},
-		})
+		expect(mandatory?.idempotent).toBe(true)
 	})
 
 	it("refuses a request body on GET", () => {
@@ -506,32 +335,7 @@ describe("MCP tool projection", () => {
 		).toThrow(/GET \/v1\/agents: MCP tools cannot send a request body with GET/)
 	})
 
-	it("refuses an input schema the server could publish but not enforce", () => {
-		expect(() =>
-			project(
-				withOperation("/v1/agents/search", "post", {
-					...searchAgents,
-					"x-checkfu-mcp": { name: "agents_searchAgents" },
-					requestBody: {
-						required: true,
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									if: { required: ["a"] },
-									then: { required: ["b"] },
-								},
-							},
-						},
-					},
-				}),
-			),
-		).toThrow(
-			/POST \/v1\/agents\/search: the MCP server cannot enforce this operation's input schema/,
-		)
-	})
-
-	it("inlines referenced component schemas as $defs", () => {
+	it("validates referenced component schemas and rejects unresolved $refs", () => {
 		const openApiJson = withOperation(
 			"/v1/agents/search",
 			"post",
@@ -548,15 +352,19 @@ describe("MCP tool projection", () => {
 			exportDeterministicOpenApiJson(),
 		)
 		const tool = project(openApiJson).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(tool?.inputSchema).toMatchObject({
-			properties: { body: { $ref: "#/$defs/SessionEvent" } },
-			required: ["body"],
-		})
-		expect(JSON.stringify(tool?.inputSchema)).not.toContain("#/components/schemas/")
-		expect(Object.keys((tool?.inputSchema["$defs"] ?? {}) as object)).toContain("SessionEvent")
+		expect(tool).toBeDefined()
+		expect("inputSchema" in (tool ?? {})).toBe(false)
+
+		const validRefDoc = JSON.parse(openApiJson) as {
+			components: { schemas: Record<string, Json> }
+		}
+		delete validRefDoc.components.schemas["SessionEvent"]
+		expect(() => projectMcpTools(parse(openApiJson), JSON.stringify(validRefDoc))).toThrow(
+			/unresolved schema reference #\/components\/schemas\/SessionEvent/,
+		)
 	})
 
-	it("leaves a secret out of a tool's arguments, wherever in the body it is, and refuses a required one", () => {
+	it("validates secret fields wherever in the body they appear, refusing required secrets and open objects", () => {
 		const withSearchOperation = (operation: Operation) =>
 			withOperation("/v1/agents/search", "post", operation)
 		const secret = { type: "string", format: "password" }
@@ -591,18 +399,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(tool?.inputSchema["properties"]).toMatchObject({
-			body: {
-				properties: {
-					name: { type: "string" },
-					sources: {
-						items: { anyOf: [{ properties: { url: { type: "string" } }, required: ["url"] }] },
-					},
-				},
-				required: ["name"],
-			},
-		})
-		expect(JSON.stringify(tool?.inputSchema)).not.toContain("token")
+		expect(tool).toBeDefined()
 		expect(() =>
 			project(
 				withSearchOperation(
@@ -626,8 +423,7 @@ describe("MCP tool projection", () => {
 				additionalProperties: false,
 			}),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(JSON.stringify(referenced?.inputSchema)).not.toContain("token")
-		expect(JSON.stringify(referenced?.inputSchema)).not.toContain("TokenText")
+		expect(referenced).toBeDefined()
 		expect(() =>
 			project(
 				withSecretComponent({
@@ -662,8 +458,7 @@ describe("MCP tool projection", () => {
 				additionalProperties: false,
 			}),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(JSON.stringify(inObject?.inputSchema)).toContain("Credentials")
-		expect(JSON.stringify(inObject?.inputSchema)).not.toContain("secret_token")
+		expect(inObject).toBeDefined()
 		expect(() =>
 			project(
 				withObjectComponent({
@@ -684,7 +479,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(JSON.stringify(composed?.inputSchema)).not.toContain("maybe_token")
+		expect(composed).toBeDefined()
 		expect(() =>
 			project(
 				withSearchOperation(
@@ -711,8 +506,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(JSON.stringify(collected?.inputSchema)).not.toContain("tokens")
-		expect(JSON.stringify(collected?.inputSchema)).not.toContain("by_host")
+		expect(collected).toBeDefined()
 		expect(() =>
 			project(
 				withSearchOperation(
@@ -740,20 +534,15 @@ describe("MCP tool projection", () => {
 		).toThrow(/cannot leave out the secret "token" from an object that accepts other keys/)
 	})
 
-	it("leaves the repository token out of the published session-create tool", () => {
-		const created = project(exportDeterministicOpenApiJson()).find(
-			(candidate) => candidate.name === "sessions_createSession",
-		)
-		expect(JSON.stringify(created?.inputSchema)).toContain("github_repository")
-		expect(JSON.stringify(created?.inputSchema)).not.toContain("authorization_token")
-	}, 30_000)
-
-	it("emits one module that carries the API version and the tool manifest", () => {
+	it("emits one compact module that carries the API version and endpoint descriptors without inputSchema", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
 		const forge = parse(openApiJson)
 		const files = generateMcpFiles(forge, openApiJson)
 		expect(files.map((file) => file.path)).toEqual(["Tools.ts"])
-		expect(files[0]?.content).toContain(`GENERATED_API_VERSION = "${forge.version}"`)
-		expect(files[0]?.content).toContain('"name": "sessions_sendSessionEvents"')
+		const content = files[0]?.content ?? ""
+		expect(content).toContain(`GENERATED_API_VERSION = "${forge.version}"`)
+		expect(content).toContain('"name": "sessions_sendSessionEvents"')
+		expect(content).not.toContain('"inputSchema"')
+		expect(content.split("\n").length).toBeLessThan(2500)
 	})
 })

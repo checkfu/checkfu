@@ -81,7 +81,6 @@ export const artifactPath = "report.txt"
 const artifactReusePrompt = "Verify the original version of the saved handoff report."
 const artifactReuseReply = "The original handoff report is intact and read-only."
 const revisedArtifactText = "Replacement report for version 2. ✓\n"
-const artifactData = { status: "handoff-complete", checks: 8 }
 export const artifactText =
 	[
 		productJourneyRepoText,
@@ -288,11 +287,6 @@ const publishHandoff: ReadonlyArray<Step> = [
 		name: "save_artifact",
 		input: { name: artifactName, directory: "/mnt/session/outputs" },
 		expected: `Saved "${artifactName}"`,
-	},
-	{
-		name: "artifact_data",
-		input: { name: artifactName, collection: "handoffs", operation: "add", data: artifactData },
-		expected: artifactData.status,
 	},
 ]
 
@@ -803,11 +797,6 @@ export const runProductJourney = async (
 	const saved = await apiJson(`/v1/artifacts/${artifact}/versions/1/file?file=${artifactPath}`)
 	expect(saved.status).toBe(200)
 	expect(saved.body).toMatchObject({ content: artifactText, encoding: "utf8" })
-	const rows = await apiJson<{ readonly data: ReadonlyArray<{ readonly data: Schema.Json }> }>(
-		`/v1/artifacts/${artifact}/data/handoffs`,
-	)
-	expect(rows.status).toBe(200)
-	expect(rows.body.data.map(({ data }) => data)).toEqual([artifactData])
 	const original = await apiFetch(
 		`/v1/artifacts/${inputArtifact.id}/versions/1/content?file=${inputArtifactPath}`,
 	)

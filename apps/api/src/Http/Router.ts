@@ -30,21 +30,18 @@ import { AutomationsLive } from "./AutomationsHandlers.ts"
 import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
-import { ErasureJobsLive } from "./ErasureHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
 import {
 	InboundBindingsLive,
 	InboundChannelsHandlersLive,
 	InboundDeliveriesLive,
 } from "./InboundHandlers.ts"
-import { ArtifactDataLive } from "./ArtifactDataHandlers.ts"
 import { EnvironmentsLive } from "./EnvironmentsHandlers.ts"
 import { RunnerAuthenticationLive, RunnerLive, WorkBodyLimitLive } from "./RunnerHandlers.ts"
 import {
 	AgentBodyLimitLive,
 	FileBodyLimitLive,
 	ArtifactBodyLimitLive,
-	ArtifactDocumentBodyLimitLive,
 	DEFAULT_RETRY_AFTER_SECONDS,
 	EventBatchBodyLimitLive,
 	MemoryBodyLimitLive,
@@ -121,7 +118,6 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	SessionsLive,
 	AutomationsLive,
 	ArtifactsLive,
-	ArtifactDataLive,
 	FilesLive,
 	VaultsLive,
 	WebhooksLive,
@@ -136,7 +132,6 @@ const ApiMiddlewareLive = Layer.mergeAll(
 	AgentBodyLimitLive,
 	FileBodyLimitLive,
 	ArtifactBodyLimitLive,
-	ArtifactDocumentBodyLimitLive,
 	EventBatchBodyLimitLive,
 	MemoryBodyLimitLive,
 	SessionBodyLimitLive,
@@ -150,7 +145,6 @@ const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 		BudgetsLive,
 		UsageLive,
 		AuditLive,
-		ErasureJobsLive,
 	]),
 	Layer.provide([
 		WorkspaceScopeLive,

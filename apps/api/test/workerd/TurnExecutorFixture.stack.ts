@@ -1,8 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
-import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import SessionHostWorkerLive from "../../src/Harness/SessionHostWorker.ts"
 import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
@@ -27,12 +25,10 @@ export default Alchemy.Stack(
 		Effect.provide([
 			TurnExecutorTestWorkerLive,
 			SessionHostWorkerLive,
-			ContentWorkerLive,
 			TenantWorkerLive,
 			RepoWorkerLive,
 			TurnExecutorApiWorker,
 		]),
-		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),
 	),
 )

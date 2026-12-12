@@ -1,11 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
 import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
 import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
@@ -34,10 +32,8 @@ export const automationWorkflowStack = (
 				})
 			}
 			return { url: api.url }
-		}).pipe(
-			Effect.provide([sessionHost, ContentWorkerLive, TenantWorkerLive, RepoWorkerLive, apiWorker]),
-			publishDomainOnlyWhenRouted,
-			(stack) => Effect.andThen(customDomains, stack),
+		}).pipe(Effect.provide([sessionHost, TenantWorkerLive, RepoWorkerLive, apiWorker]), (stack) =>
+			Effect.andThen(customDomains, stack),
 		),
 	)
 

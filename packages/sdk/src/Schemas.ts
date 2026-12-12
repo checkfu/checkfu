@@ -64,7 +64,6 @@ import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
 export { truncateText } from "./TextBounds.ts"
-export { ArtifactAccessLevel, ArtifactPublicationVisibility } from "./ArtifactAccess.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -535,7 +534,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"bash",
 	"copy_file",
 	"save_artifact",
-	"artifact_data",
 	"codemode",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
@@ -2012,21 +2010,10 @@ export const MAX_ARTIFACT_BODY_BYTES =
 	MAX_ARTIFACT_FILES * (MAX_ARTIFACT_PATH_LENGTH * 6 + 512) +
 	16 * 1024
 
-export const MIN_LINK_TTL_SECONDS = 60
-export const DEFAULT_LINK_TTL_SECONDS = 60 * 60
-export const MAX_LINK_TTL_SECONDS = 7 * 24 * 60 * 60
-
 export const ArtifactId = Schema.String.check(Schema.isMinLength(1)).pipe(
 	Schema.brand("ArtifactId"),
 )
 export type ArtifactId = typeof ArtifactId.Type
-
-export const PUBLICATION_TOKEN_LENGTH = 25
-
-export const PublicationAddress = Schema.String.check(
-	Schema.isPattern(/^a[0-9a-f]{1,32}-[0-9a-z]{25}$/u),
-).pipe(Schema.brand("PublicationAddress"))
-export type PublicationAddress = typeof PublicationAddress.Type
 
 export const ArtifactName = Schema.String.check(
 	Schema.isMinLength(1),
@@ -2142,63 +2129,6 @@ export const ArtifactFile = Schema.Struct({
 })
 export type ArtifactFile = typeof ArtifactFile.Type
 
-export const ARTIFACT_DECLARATION_FILE = "artifact.json"
-export const ARTIFACT_RESERVED_DIRECTORY = "_"
-export const MAX_ARTIFACT_DECLARATION_BYTES = 64 * 1024
-export const MAX_ARTIFACT_COLLECTIONS = 16
-export const MAX_ARTIFACT_CAPABILITIES_TEXT_LENGTH = 4096
-
-export const ArtifactCollectionName = Schema.String.check(
-	Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u, {
-		expected: "a lowercase name of up to 32 letters, digits, - and _, starting with a letter",
-	}),
-)
-
-export const ArtifactDocumentId = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u, {
-		expected: "an id of up to 64 letters, digits, - and _, starting with a letter or digit",
-	}),
-)
-
-export const ArtifactVisitorAccess = Schema.Literals(["none", "read", "add", "write"]).annotate({
-	description:
-		"What someone opening the page may do with a collection: nothing, list and get, add only, or everything",
-})
-
-export const MAX_ARTIFACT_GRANT_TEXT_LENGTH = 1024
-
-export const ArtifactDataGrant = Schema.Record(
-	ArtifactCollectionName,
-	Schema.Literals(["read", "add", "write"]),
-)
-export type ArtifactDataGrant = typeof ArtifactDataGrant.Type
-
-export const ArtifactDatabaseCapability = Schema.Struct({
-	collections: Schema.Record(
-		ArtifactCollectionName,
-		Schema.Struct({ visitors: ArtifactVisitorAccess }),
-	).check(
-		Schema.makeFilter(
-			(collections) =>
-				Object.keys(collections).length <= MAX_ARTIFACT_COLLECTIONS ||
-				`at most ${MAX_ARTIFACT_COLLECTIONS} collections`,
-		),
-	),
-})
-
-export const ArtifactCapabilities = Schema.Struct({
-	database: Schema.optionalKey(ArtifactDatabaseCapability),
-}).annotate({
-	description:
-		"What the version's page may ask of the platform at run time, as declared in its artifact.json. Empty when it declares nothing",
-})
-export type ArtifactCapabilities = typeof ArtifactCapabilities.Type
-
-export const ArtifactDeclaration = Schema.Struct({
-	capabilities: Schema.optionalKey(ArtifactCapabilities),
-})
-export type ArtifactDeclaration = typeof ArtifactDeclaration.Type
-
 export const MAX_WEBHOOK_ID_LENGTH = 128
 export const MAX_WEBHOOK_EVENT_ID_LENGTH = 320
 export const MAX_WEBHOOK_URL_LENGTH = 2048
@@ -2259,8 +2189,6 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"automation_run.cancelled",
 	"artifact.created",
 	"artifact.version_added",
-	"artifact.published",
-	"artifact.unpublished",
 	"artifact.deleted",
 	"vault.created",
 	"vault.archived",
@@ -2285,8 +2213,6 @@ export const WEBHOOK_EVENT_TYPES = [
 	"api_key.archived",
 	"budget.threshold_reached",
 	"budget.exceeded",
-	"erasure_job.completed",
-	"erasure_job.blocked",
 	"webhook.test",
 ] as const
 
@@ -3329,48 +3255,3 @@ export const AuditExportResponse = Schema.Struct({
 	records: Schema.Array(AuditRecord),
 })
 export type AuditExportResponse = typeof AuditExportResponse.Type
-
-export const ErasureJobId = Schema.String.check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(128),
-	SinglePathSegmentCheck,
-).pipe(Schema.brand("ErasureJobId"))
-export type ErasureJobId = typeof ErasureJobId.Type
-
-export const ErasureScopeKind = Schema.Literals(["session", "workspace"])
-export type ErasureScopeKind = typeof ErasureScopeKind.Type
-
-export const ErasureJobStatus = Schema.Literals([
-	"pending",
-	"fencing",
-	"purging_objects",
-	"purging_storage",
-	"purging_index",
-	"completed",
-	"blocked",
-])
-export type ErasureJobStatus = typeof ErasureJobStatus.Type
-
-export const ErasureJob = Schema.Struct({
-	id: ErasureJobId,
-	type: Schema.Literal("erasure_job"),
-	workspace_id: WorkspaceId,
-	scope_kind: ErasureScopeKind,
-	target_session_id: Schema.NullOr(SessionId),
-	status: ErasureJobStatus,
-	objects_purged: NonNegativeInt,
-	storage_purged: NonNegativeInt,
-	index_purged: NonNegativeInt,
-	blocked_reason: Schema.NullOr(Schema.String),
-	attempts: PositiveInt,
-	created_at: Schema.DateTimeUtc,
-	updated_at: Schema.DateTimeUtc,
-	completed_at: Schema.NullOr(Schema.DateTimeUtc),
-})
-export type ErasureJob = typeof ErasureJob.Type
-
-export const ListErasureJobsResponse = Schema.Struct({
-	data: Schema.Array(ErasureJob),
-	next_page: Schema.NullOr(Schema.String),
-})
-export type ListErasureJobsResponse = typeof ListErasureJobsResponse.Type
