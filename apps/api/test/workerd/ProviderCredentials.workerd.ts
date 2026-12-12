@@ -688,10 +688,14 @@ describe("Agent model credentials through public clients", () => {
 			onTestFinished(async () => {
 				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
-			const requests = () =>
+			const withKey = () =>
 				calls.filter(
 					({ authorization, apiKey }) => authorization === `Bearer ${key}` || apiKey === key,
 				)
+			// Saving the key reads the provider's model list once to check it (#2228).
+			const keyChecks = withKey().filter(({ url }) => url?.split("?")[0]?.endsWith("/models"))
+			expect(keyChecks).toHaveLength(1)
+			const requests = () => withKey().filter((call) => !keyChecks.includes(call))
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list helper",
 				harness,
