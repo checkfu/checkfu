@@ -562,6 +562,7 @@ export type DomainSessionEvent = {
 	readonly machine?: unknown
 	readonly mcp_server_name?: unknown
 	readonly name?: unknown
+	readonly tool_kind?: unknown
 	readonly input?: unknown
 	readonly evaluated_permission?: unknown
 	readonly display?: unknown
@@ -1039,6 +1040,7 @@ const serializeStoredEventRow = (
 					? {}
 					: { mcp_server_name: parsed.mcp_server_name }),
 				...(parsed.name === undefined ? {} : { name: parsed.name }),
+				...(parsed.tool_kind === undefined ? {} : { tool_kind: parsed.tool_kind }),
 				...(parsed.input === undefined ? {} : { input: parsed.input }),
 				...(parsed.evaluated_permission === undefined
 					? {}
