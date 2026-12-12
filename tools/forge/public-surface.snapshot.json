@@ -12421,7 +12421,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata"],
 					"requiredFields": ["auth"],
-					"schemaHash": "9b06dff7626056824feb504961bfa0708b70a2c8b8dd89b784032088a4e7aee1"
+					"schemaHash": "47dade19fed3c4cc7c8194467bb6aec825eeb8c9ae191c341f83d75e43132b5b"
 				},
 				"responses": {
 					"201": {
