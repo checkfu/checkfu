@@ -62,7 +62,7 @@
 		"test:bun": "bun --cwd apps/api test:bun",
 		"test:workerd": "bun --cwd apps/api test:workerd",
 		"knip": "knip --no-progress",
-		"lint": "bun tools/forge/src/CheckDirectives.ts && bun tools/forge/src/CheckIntegrationBoundary.ts && effect-tsgo oxlint --disable-nested-config --type-aware --deny-warnings --report-unused-disable-directives .",
+		"lint": "bun tools/forge/src/CheckDirectives.ts && bun tools/forge/src/CheckIntegrationBoundary.ts && bun tools/forge/src/CheckKernelExportDocs.ts && effect-tsgo oxlint --disable-nested-config --type-aware --deny-warnings --report-unused-disable-directives .",
 		"format": "oxfmt .",
 		"format:check": "oxfmt --check .",
 		"prepare": "bun .githooks/install.mjs",

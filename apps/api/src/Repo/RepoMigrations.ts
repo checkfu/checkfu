@@ -1,6 +1,7 @@
 import { ALARM_JOBS_STATEMENTS } from "../Sqlite/AlarmJobs.ts"
 import type { DoMigration } from "../Sqlite/Migrations.ts"
 
+/** Append-only SQLite schema migrations for `RepoLineageDO`. */
 export const REPO_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	{
 		version: 1,

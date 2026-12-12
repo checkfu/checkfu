@@ -1,12 +1,14 @@
 import { rowNumber, sqlOne } from "./SqlStorage.ts"
 import type { DoSql } from "./SqlStorage.ts"
 
+/** Append-only SQLite schema migration applied once per Durable Object. */
 export interface DoMigration {
 	readonly version: number
 	readonly name: string
 	readonly statements: ReadonlyArray<string>
 }
 
+/** Result of running pending migrations against a Durable Object SQLite database. */
 export interface MigrationReport {
 	readonly previousVersion: number
 	readonly currentVersion: number
@@ -16,6 +18,7 @@ export interface MigrationReport {
 const SCHEMA_META_TABLE =
 	"CREATE TABLE IF NOT EXISTS schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
 
+/** Verifies that a migration list is strictly sequential (1..N) with non-empty names and SQL. */
 export const assertMonotonicMigrations = (migrations: ReadonlyArray<DoMigration>): void => {
 	for (let index = 0; index < migrations.length; index += 1) {
 		const migration = migrations[index]
@@ -34,12 +37,14 @@ export const assertMonotonicMigrations = (migrations: ReadonlyArray<DoMigration>
 	}
 }
 
+/** Reads the currently applied schema version from `schema_meta`, initializing it if absent. */
 export const currentSchemaVersion = (sql: DoSql): number => {
 	sql.exec(SCHEMA_META_TABLE)
 	const row = sqlOne(sql, "SELECT schema_version FROM schema_meta WHERE id = 1")
 	return row === undefined ? 0 : rowNumber(row, "schema_version")
 }
 
+/** Applies all unapplied append-only migrations transactionally and refuses schema downgrades. */
 export const applyMigrations = (
 	sql: DoSql,
 	migrations: ReadonlyArray<DoMigration>,

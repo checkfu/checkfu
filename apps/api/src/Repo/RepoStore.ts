@@ -14,22 +14,32 @@ import {
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { REPO_MIGRATIONS } from "./RepoMigrations.ts"
 
+/** Maximum size (256 KiB) for caching a blob inline in `RepoLineageDO` SQLite. */
 export const MAX_CACHED_BLOB_BYTES = 256 * 1024
+/** Default per-lineage SQLite blob LRU cache budget (256 MiB). */
 export const DEFAULT_MAX_SQLITE_CACHE_BYTES = 256 * 1024 * 1024
+/** Maximum concurrent R2 requests permitted within a single `RepoLineageDO` invocation. */
 export const MAX_R2_CONCURRENCY = 6
+/** Maximum number of R2 outbox uploads drained per alarm tick. */
 export const MAX_R2_OUTBOX_BATCH = 500
+/** Default cap on R2 blob fetches during a single `grepRef` scan. */
 export const DEFAULT_GREP_MAX_R2_FETCHES = 24
+/** Default cap on total bytes scanned during a single `grepRef` call (4 MiB). */
 export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
+/** Default maximum matching lines returned by `grepRef`. */
 export const DEFAULT_GREP_MAX_MATCHES = 200
 
 const SHA256_RE = /^[0-9a-f]{64}$/
 
+/** Builds the tenant- and lineage-scoped R2 object key for a content-addressed blob. */
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
 	`blobs/${tenantId}/${lineageId}/${sha256}`
 
+/** Builds the R2 object key for a per-session dependency cache archive. */
 export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
 	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
 
+/** Builds the R2 object key for an environment-built shared lockfile dependency seed archive. */
 export const environmentSeedDepCacheKey = (input: {
 	readonly tenantId: string
 	readonly environmentId: string
@@ -39,6 +49,7 @@ export const environmentSeedDepCacheKey = (input: {
 }): string =>
 	`dep-cache/${input.tenantId}/seeds/${input.environmentId}/${input.imageDigest}/${input.arch}/${input.lockfileHash}.tar.gz`
 
+/** Computes the lowercase hex SHA-256 digest of a byte array. */
 export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
 	const copy = new Uint8Array(bytes.byteLength)
 	copy.set(bytes)
@@ -50,12 +61,14 @@ export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
 	return out
 }
 
+/** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly get: (key: string) => Promise<Uint8Array | null>
 	readonly deleteMany: (keys: ReadonlyArray<string>) => Promise<void>
 }
 
+/** Single file entry stored inside a content-addressed repository tree. */
 export interface TreeEntry {
 	readonly path: string
 	readonly sha256: string
@@ -63,6 +76,7 @@ export interface TreeEntry {
 	readonly mode: number
 }
 
+/** Immutable commit record linking a tree snapshot to its optional parent commit. */
 export interface CommitRecord {
 	readonly commitId: string
 	readonly parentId: string | null
@@ -73,6 +87,7 @@ export interface CommitRecord {
 	readonly createdAt: number
 }
 
+/** Mutable named branch/ref record with optional fencing lease state. */
 export interface RefRecord {
 	readonly refName: string
 	readonly commitId: string
@@ -82,12 +97,14 @@ export interface RefRecord {
 	readonly updatedAt: number
 }
 
+/** Single matching line returned by `grepRef`. */
 export interface GrepMatch {
 	readonly path: string
 	readonly line: number
 	readonly text: string
 }
 
+/** Bounded search result returned by `grepRef`, including truncation and wake hints. */
 export interface GrepResult {
 	readonly matches: ReadonlyArray<GrepMatch>
 	readonly scannedFiles: number
@@ -97,6 +114,7 @@ export interface GrepResult {
 	readonly wakeContainerRecommended: boolean
 }
 
+/** File-level change entry produced by diffing two commit trees. */
 export interface DiffEntry {
 	readonly path: string
 	readonly status: "added" | "modified" | "deleted"
@@ -104,6 +122,7 @@ export interface DiffEntry {
 	readonly afterSha256: string | null
 }
 
+/** Reachability garbage-collection statistics returned by `collectGarbage`. */
 export interface GcReport {
 	readonly liveRefs: number
 	readonly liveCommits: number
@@ -112,6 +131,7 @@ export interface GcReport {
 	readonly deletedCommits: number
 }
 
+/** Batch of file writes and deletions applied atomically to a ref as a new commit. */
 export interface ApplyFileChangesInput {
 	readonly refName: string
 	readonly author: string
@@ -126,8 +146,10 @@ export interface ApplyFileChangesInput {
 	readonly leaseEpoch?: number
 }
 
+/** Result summary returned when draining the `r2_outbox` upload queue. */
 export type OutboxFlushReport = SqlOutboxDrainResult
 
+/** Runs an async worker over `items` with concurrency bounded by `MAX_R2_CONCURRENCY`. */
 export const runBoundedConcurrency = async <T, R>(
 	items: ReadonlyArray<T>,
 	limit: number,
@@ -198,6 +220,7 @@ const parseTreeEntries: (raw: string) => ReadonlyArray<TreeEntry> = Schema.decod
 	Schema.fromJsonString(Schema.Array(TreeEntrySchema)),
 )
 
+/** Constructs the SQLite + R2 repository store backing a single `RepoLineageDO`. */
 export const makeRepoStore = (
 	sql: DoSql,
 	r2: RepoR2Port,
@@ -994,4 +1017,5 @@ export const makeRepoStore = (
 	}
 }
 
+/** Instance type of a `RepoLineageDO` repository store. */
 export type RepoStore = ReturnType<typeof makeRepoStore>

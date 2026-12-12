@@ -23,6 +23,7 @@ const OUTBOX_FLUSH_JOB_ID = "repo:r2-outbox-flush"
 const OUTBOX_FLUSH_JOB_KIND = "r2_outbox_flush"
 const CACHE_PRUNE_JOB_KIND = "blob_cache_prune"
 
+/** RPC contract exposed by `RepoLineageDO` for blobs, trees, commits, refs, grep, and GC. */
 export type RepoLineageShape = {
 	readonly init: (
 		tenantId: string,
@@ -94,10 +95,12 @@ export type RepoLineageShape = {
 	readonly deleteRefsAndGc: (refs: ReadonlyArray<string>) => Effect.Effect<GcReport>
 }
 
+/** Lean Durable Object owning content-addressed trees, commits, refs, and blob indexes per lineage. */
 export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoLineageShape>()(
 	"RepoLineageDO",
 ) {}
 
+/** Live Alchemy Durable Object implementation for `RepoLineageDO`. */
 export const RepoLineageDOLive = RepoLineageDO.make(
 	Effect.map(
 		Effect.gen(function* () {
