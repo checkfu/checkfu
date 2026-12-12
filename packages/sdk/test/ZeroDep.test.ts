@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import {
+	CheckfuFetchError,
 	CheckfuLite,
 	createCheckfuClient,
 	defineTool,
 	isLocalToolJsonObject,
 	verifyWebhookSignatureLite,
 } from "../src/ZeroDep.ts"
+import type { SseFrame } from "../src/ZeroDep.ts"
 
 describe("@checkfu/sdk/lite zero-dependency client", () => {
 	it("retries transient 503 responses on idempotent calls, streams SSE, and runs local tools", async () => {
@@ -272,5 +274,306 @@ describe("@checkfu/sdk/lite zero-dependency client", () => {
 		expect(forked.id).toBe("sess_forked")
 		const token = await session.createToken({ ttlSeconds: 300 })
 		expect(token.token).toBe("ses_tok_abc")
+	})
+
+	it("cancels the underlying SSE ReadableStream when consumer breaks early", async () => {
+		const encoder = new TextEncoder()
+		let cancelCount = 0
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode('id: 1\nevent: tick\ndata: {"n":1}\n\n'))
+				controller.enqueue(encoder.encode('id: 2\nevent: tick\ndata: {"n":2}\n\n'))
+			},
+			cancel() {
+				cancelCount += 1
+			},
+		})
+		const client = createCheckfuClient({
+			apiKey: "ck_sse_cancel",
+			baseURL: "https://api.example.test",
+			fetch: async () =>
+				new Response(body, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+		})
+
+		const seen = []
+		for await (const frame of client.streamSse("/v1/sessions/sess_1/events/stream")) {
+			seen.push(frame)
+			break
+		}
+
+		expect(seen).toEqual([{ id: "1", event: "tick", data: '{"n":1}' }])
+		expect(cancelCount).toBe(1)
+
+		let throwCancelCount = 0
+		const throwBody = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode('id: 1\nevent: tick\ndata: {"n":1}\n\n'))
+			},
+			cancel() {
+				throwCancelCount += 1
+			},
+		})
+		const throwClient = createCheckfuClient({
+			apiKey: "ck_sse_throw_cancel",
+			baseURL: "https://api.example.test",
+			fetch: async () =>
+				new Response(throwBody, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+		})
+		await expect(
+			(async () => {
+				for await (const _frame of throwClient.streamSse("/v1/sessions/sess_1/events/stream")) {
+					throw new Error("consumer failure")
+				}
+			})(),
+		).rejects.toThrow("consumer failure")
+		expect(throwCancelCount).toBe(1)
+	})
+
+	it("parses CRLF SSE frames across chunk boundaries and flushes trailing EOF frames", async () => {
+		const encoder = new TextEncoder()
+		const chunks = [
+			encoder.encode('id: 1\r\nevent: first\r\ndata: {"n":1}\r\n\r'),
+			encoder.encode(""),
+			encoder.encode("\nid: 2\r\nevent: multi\r\ndata: line1\r"),
+			encoder.encode('\ndata: line2\r\n\r\nid: 3\r\nevent: final\r\ndata: {"eof":true}'),
+		]
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				for (const chunk of chunks) {
+					controller.enqueue(chunk)
+				}
+				controller.close()
+			},
+		})
+		const client = createCheckfuClient({
+			apiKey: "ck_sse_crlf",
+			baseURL: "https://api.example.test",
+			fetch: async () =>
+				new Response(body, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+		})
+
+		const frames = []
+		for await (const frame of client.streamSse("/v1/sessions/sess_1/events/stream")) {
+			frames.push(frame)
+		}
+
+		expect(frames).toEqual([
+			{ id: "1", event: "first", data: '{"n":1}' },
+			{ id: "2", event: "multi", data: "line1\nline2" },
+			{ id: "3", event: "final", data: '{"eof":true}' },
+		])
+	})
+
+	it("clears the request open timeout after SSE headers arrive while honoring caller abort signal mid-stream", async () => {
+		const encoder = new TextEncoder()
+		// 1. Long-lived idle SSE stream outlives timeoutMs once headers arrive.
+		const slowStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode('id: 1\ndata: {"part":1}\n\n'))
+				setTimeout(() => {
+					controller.enqueue(encoder.encode('id: 2\ndata: {"part":2}\n\n'))
+					controller.close()
+				}, 150)
+			},
+		})
+		const slowClient = createCheckfuClient({
+			apiKey: "ck_sse_idle",
+			baseURL: "https://api.example.test",
+			timeoutMs: 100,
+			maxRetries: 0,
+			fetch: async () =>
+				new Response(slowStream, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+		})
+		const idleFrames = []
+		for await (const frame of slowClient.streamSse("/v1/sessions/sess_1/events/stream")) {
+			idleFrames.push(frame)
+		}
+		expect(idleFrames).toEqual([
+			{ id: "1", event: null, data: '{"part":1}' },
+			{ id: "2", event: null, data: '{"part":2}' },
+		])
+
+		// 2. Caller AbortSignal aborts an open SSE stream mid-read and propagates abort to fetch signal.
+		let capturedSignal: AbortSignal | null | undefined
+		let cancelled = false
+		const hangingStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode('id: 1\ndata: {"hello":true}\n\n'))
+			},
+			cancel() {
+				cancelled = true
+			},
+		})
+		const abortClient = createCheckfuClient({
+			apiKey: "ck_sse_abort",
+			baseURL: "https://api.example.test",
+			timeoutMs: 5000,
+			maxRetries: 0,
+			fetch: async (_input, init) => {
+				capturedSignal = init?.signal
+				return new Response(hangingStream, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				})
+			},
+		})
+		const callerAbort = new AbortController()
+		const abortReason = new Error("caller aborted SSE")
+		const received: Array<SseFrame> = []
+		const consume = async () => {
+			for await (const frame of abortClient.streamSse("/v1/sessions/sess_1/events/stream", {
+				signal: callerAbort.signal,
+			})) {
+				received.push(frame)
+				setTimeout(() => {
+					callerAbort.abort(abortReason)
+				}, 20)
+			}
+		}
+		const raceResult = await Promise.race([
+			consume().then(
+				() => "completed",
+				(error: unknown) => error,
+			),
+			new Promise<string>((resolve) => {
+				setTimeout(() => {
+					resolve("timed_out_waiting_for_abort")
+				}, 400)
+			}),
+		])
+
+		expect(received).toEqual([{ id: "1", event: null, data: '{"hello":true}' }])
+		expect(raceResult).toBe(abortReason)
+		expect(capturedSignal?.aborted).toBe(true)
+		expect(cancelled).toBe(true)
+
+		// 3. Open timeout still aborts when SSE response headers never arrive.
+		const openTimeoutClient = createCheckfuClient({
+			apiKey: "ck_sse_open_timeout",
+			baseURL: "https://api.example.test",
+			timeoutMs: 100,
+			maxRetries: 0,
+			fetch: (_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener(
+						"abort",
+						() => {
+							reject(
+								init.signal?.reason instanceof Error ? init.signal.reason : new Error("aborted"),
+							)
+						},
+						{ once: true },
+					)
+				}),
+		})
+		await expect(
+			(async () => {
+				for await (const _frame of openTimeoutClient.streamSse(
+					"/v1/sessions/sess_1/events/stream",
+				)) {
+					// never reached
+				}
+			})(),
+		).rejects.toThrow("Request timed out")
+	})
+
+	it('passes redirect: "manual" on fetch requests to prevent leaking bearer tokens across redirects', async () => {
+		const redirects: Array<RequestRedirect | undefined> = []
+		const client = createCheckfuClient({
+			apiKey: "ck_redirect_guard",
+			baseURL: "https://api.example.test",
+			retryBaseDelayMs: 0,
+			fetch: async (input, init) => {
+				redirects.push(init?.redirect)
+				const url = new URL(
+					typeof input === "string" ? input : "href" in input ? input.href : input.url,
+				)
+				if (url.pathname === "/v1/agents/agent_1") {
+					return Response.json({ id: "agent_1", type: "agent", name: "Guard", version: 1 })
+				}
+				return new Response("data: ok\n\n", {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				})
+			},
+		})
+
+		await client.request("agents.retrieve", { path: { agent_id: "agent_1" } })
+		for await (const _frame of client.streamSse("/v1/sessions/sess_1/events/stream")) {
+			// consume
+		}
+
+		expect(redirects).toEqual(["manual", "manual"])
+	})
+
+	it("does not retry 409 Conflict responses", async () => {
+		let attempts = 0
+		const client = createCheckfuClient({
+			apiKey: "ck_no_409_retry",
+			baseURL: "https://api.example.test",
+			maxRetries: 2,
+			retryBaseDelayMs: 0,
+			fetch: async () => {
+				attempts += 1
+				return Response.json(
+					{ error: { type: "conflict_error", message: "Already exists" } },
+					{ status: 409 },
+				)
+			},
+		})
+
+		await expect(
+			client.request("agents.retrieve", { path: { agent_id: "agent_1" } }),
+		).rejects.toSatisfy(
+			(error: unknown) => error instanceof CheckfuFetchError && error.status === 409,
+		)
+		expect(attempts).toBe(1)
+	})
+
+	it("cancels retried 503 response bodies before issuing the retry request", async () => {
+		const encoder = new TextEncoder()
+		let attempts = 0
+		let firstBodyCancelled = false
+		let cancelledBeforeSecondAttempt = false
+		const client = createCheckfuClient({
+			apiKey: "ck_retry_cancel",
+			baseURL: "https://api.example.test",
+			maxRetries: 2,
+			retryBaseDelayMs: 0,
+			fetch: async () => {
+				attempts += 1
+				if (attempts === 1) {
+					const retryBody = new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(encoder.encode("service unavailable"))
+						},
+						cancel() {
+							firstBodyCancelled = true
+						},
+					})
+					return new Response(retryBody, { status: 503 })
+				}
+				cancelledBeforeSecondAttempt = firstBodyCancelled
+				return Response.json({ id: "agent_1", type: "agent", name: "Recovered", version: 1 })
+			},
+		})
+
+		const agent = await client.request("agents.retrieve", { path: { agent_id: "agent_1" } })
+		expect(agent.id).toBe("agent_1")
+		expect(attempts).toBe(2)
+		expect(firstBodyCancelled).toBe(true)
+		expect(cancelledBeforeSecondAttempt).toBe(true)
 	})
 })
