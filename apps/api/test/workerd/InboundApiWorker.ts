@@ -8,7 +8,11 @@ import {
 	makeMcpEventProfileLookup,
 	McpEventProfiles,
 } from "../../src/Incoming/McpEventProfile.ts"
-import { DiscordNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
+import {
+	ChannelNetwork,
+	DiscordNetwork,
+	INBOUND_REGISTRATION_ORIGIN_ENV,
+} from "../../src/Incoming/Inbound.ts"
 
 const inboundFixtureOrigin = "https://inbound-registration.example.com"
 
@@ -140,8 +144,21 @@ export default ApiWorker.make(
 				signal: request.signal,
 			})
 		}
+		const channelNetwork: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			const headers = new Headers(request.headers)
+			headers.set("x-fixture-provider-url", request.url)
+			return fetch(discord, {
+				method: request.method,
+				headers,
+				...(request.body === null ? {} : { body: await request.arrayBuffer() }),
+				redirect: request.redirect,
+				signal: request.signal,
+			})
+		}
 		const implementation = yield* apiWorkerImplementation.pipe(
 			Effect.provideService(DiscordNetwork, network),
+			Effect.provideService(ChannelNetwork, channelNetwork),
 			Effect.provideService(McpEventProfiles, fixtureMcpEventProfiles),
 		)
 		return ApiWorker.of({

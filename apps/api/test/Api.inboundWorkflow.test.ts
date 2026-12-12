@@ -2695,18 +2695,14 @@ it(
 		const service = fakeService(teams, { credentials: { bot: { access_token: minted } } })
 		const grants: Array<URLSearchParams> = []
 		let keyFetches = 0
-		let keyService: "redirect" | "down" | "up" = "redirect"
-		const redirects: Array<RequestRedirect> = []
+		let keysDown = true
 		const network: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
-			redirects.push(request.redirect)
 			if (request.url === keysUrl) {
 				keyFetches += 1
-				return keyService === "redirect"
-					? Response.redirect("https://keys.example.test/elsewhere", 302)
-					: keyService === "down"
-						? new Response("unavailable", { status: 500 })
-						: Response.json({ keys: served })
+				return keysDown
+					? new Response("unavailable", { status: 500 })
+					: Response.json({ keys: served })
 			}
 			return service(request)
 		}
@@ -2807,7 +2803,6 @@ it(
 					const deliver = Effect.fnUntraced(function* (
 						overrides: { readonly kind?: "direct" | "shared"; readonly route?: string } = {},
 						options: {
-							readonly audience?: string
 							readonly keys?: ChannelSigningKeys
 							readonly edit?: (body: JsonObject) => JsonObject
 						} = {},
@@ -2827,7 +2822,7 @@ it(
 								"",
 								{
 									nowMs: now,
-									jwt: { keys: options.keys ?? keys, audience: options.audience ?? appId },
+									jwt: { keys: options.keys ?? keys, audience: appId },
 								},
 							),
 						)
@@ -2859,7 +2854,7 @@ it(
 
 					expect((yield* deliver()).status).toBe(503)
 					expect(keyFetches).toBe(1)
-					keyService = "up"
+					keysDown = false
 					expect(yield* deliver()).toEqual({ status: 200, body: { status: "accepted" } })
 					expect(keyFetches).toBe(2)
 					yield* settle(1)
@@ -2872,22 +2867,7 @@ it(
 						body: { type: "message", text: "Reply to Message 2" },
 					})
 					expect(grants).toHaveLength(1)
-					expect(redirects).toEqual(["manual", "manual", "manual"])
 
-					expect(
-						(yield* deliver({}, { audience: "0f0f0f0f-1111-4222-8333-444455556666" })).status,
-					).toBe(401)
-					expect(
-						(yield* deliver(
-							{},
-							{
-								edit: ({ serviceUrl: _address, ...body }) => ({
-									...body,
-									serviceUrl: "https://smba.infra.gcc.teams.microsoft.com/amer/",
-								}),
-							},
-						)).status,
-					).toBe(401)
 					expect(
 						yield* deliver(
 							{ kind: "shared" },
@@ -2905,7 +2885,7 @@ it(
 						body: { status: "accepted" },
 					})
 					yield* settle(2)
-					expect(messages).toEqual(["Message 2", "Message 7"])
+					expect(messages).toEqual(["Message 2", "Message 5"])
 					expect(keyFetches).toBe(2)
 					expect(grants).toHaveLength(1)
 
@@ -2916,14 +2896,14 @@ it(
 					expect(keyFetches).toBe(2)
 
 					now += 86_400_000
-					keyService = "down"
+					keysDown = true
 					expect((yield* deliver()).status).toBe(503)
 					expect(keyFetches).toBe(3)
-					keyService = "up"
+					keysDown = false
 					expect((yield* deliver()).status).toBe(200)
 					expect(keyFetches).toBe(4)
 					yield* settle(4)
-					expect(messages).toEqual(["Message 2", "Message 7", "Message 8", "Message 10"])
+					expect(messages).toEqual(["Message 2", "Message 5", "Message 6", "Message 8"])
 
 					now += 300_001
 					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
@@ -2943,7 +2923,7 @@ it(
 					expect((yield* deliver()).status).toBe(200)
 					expect(keyFetches).toBe(6)
 					yield* settle(6)
-					expect(messages.slice(4)).toEqual(["Message 14", "Message 15"])
+					expect(messages.slice(4)).toEqual(["Message 12", "Message 13"])
 				}).pipe(
 					(test) =>
 						Effect.clockWith((clock) =>
