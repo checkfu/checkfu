@@ -1278,4 +1278,77 @@ describe("workspace machine", () => {
 			await expect(say()).rejects.toThrow("restored from the last save")
 		})
 	})
+
+	describe("a save before sleep that keeps failing", () => {
+		const IDLE_MS = 600_000
+		const start = async () => {
+			const events: Array<WorkspaceMachineEvent> = []
+			const made = makeMachine(undefined, {
+				onEvent: (event) => {
+					events.push(event)
+				},
+			})
+			await made.content(made.machine)
+			made.state.disk!.content = "first"
+			await made.machine.sleep()
+			await made.content(made.machine)
+			made.state.disk!.content = "second"
+			made.saved.fail = true
+			const failing = async (times: number): Promise<ReadonlyArray<number>> => {
+				const waits: Array<number> = []
+				for (let attempt = 0; attempt < times; attempt += 1) {
+					await expect(made.machine.sleep()).rejects.toThrow("no room to save")
+					waits.push(made.machine.sleepRetryMs(IDLE_MS))
+				}
+				return waits
+			}
+			const abandoned = () => events.filter((event) => event.event === "workspace.save.abandoned")
+			return { ...made, failing, abandoned }
+		}
+
+		it("is tried a few times, further apart each time, and then the machine is let go", async () => {
+			const { machine, state, saved, content, savedContent, failing, abandoned } = await start()
+			expect(machine.sleepRetryMs(IDLE_MS)).toBe(IDLE_MS)
+			expect(await failing(3)).toEqual([60_000, 120_000, 240_000])
+			expect(machine.sleepRetryMs(90_000)).toBe(90_000)
+			expect([state.disk?.content, state.removed, abandoned()]).toEqual(["second", 1, []])
+			expect(await machine.sleep()).toBe(true)
+			expect([state.disk, state.removed, savedContent()]).toEqual([undefined, 2, "first"])
+			expect(abandoned()).toMatchObject([
+				{
+					level: "error",
+					fields: {
+						session_id: "sess_1",
+						attempts: 4,
+						cause: "no room to save",
+						message: expect.stringContaining(
+							"Changes since the last successful save were not saved",
+						),
+					},
+				},
+			])
+			expect(machine.sleepRetryMs(IDLE_MS)).toBe(IDLE_MS)
+			expect(await machine.sleep()).toBe(false)
+			saved.fail = false
+			await expect(content(machine)).rejects.toThrow("replaced after its last save failed")
+			expect(await content(machine)).toBe("first")
+		})
+
+		it("is counted from the start again after a save succeeds", async () => {
+			const { machine, state, saved, content, savedContent, failing, abandoned } = await start()
+			await failing(3)
+			saved.fail = false
+			await machine.checkpoint()
+			expect(machine.sleepRetryMs(IDLE_MS)).toBe(IDLE_MS)
+			saved.fail = true
+			await failing(3)
+			saved.fail = false
+			expect(await machine.sleep()).toBe(true)
+			expect([state.removed, savedContent(), abandoned()]).toEqual([2, "second", []])
+			expect(await content(machine)).toBe("second")
+			saved.fail = true
+			expect(await failing(1)).toEqual([60_000])
+			expect(state.disk).toBeDefined()
+		})
+	})
 })
