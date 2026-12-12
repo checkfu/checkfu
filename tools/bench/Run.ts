@@ -16,6 +16,7 @@ import { join, resolve, sep } from "node:path"
 import { performance } from "node:perf_hooks"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import * as Schema from "effect/Schema"
+import { collectCodebaseMetrics } from "./CodebaseMetrics.ts"
 import { BenchmarkBaselineJson } from "./Schema.ts"
 import type { BenchmarkBaseline, WorkerBundleMetric } from "./Schema.ts"
 
@@ -252,6 +253,7 @@ export const runBenchmark = async (options?: {
 		workers,
 		stat_walk_50k: statWalk,
 		fan_in_50_sessions: fanIn,
+		codebase: collectCodebaseMetrics(),
 		live_stage: null,
 	}
 }
