@@ -294,7 +294,7 @@
   "catalog": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/docker": "2.0.0-beta.88",
-    "@checkfu/integrations": "0.0.9-main-6896352f2",
+    "@checkfu/integrations": "0.0.9-main-a00f120e3",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "1.0.0-rc.23",
@@ -465,7 +465,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/integrations": ["@checkfu/integrations@0.0.9-main-6896352f2", "", {}, "sha512-TVGeqSiB7/v1A+0baaxZPNjnpsXJunUq46g+TNKdfzqkXRq36jDn/8d72tbzWAYPTyVPELHsCXx0Xmwl98KfCA=="],
+    "@checkfu/integrations": ["@checkfu/integrations@0.0.9-main-a00f120e3", "", {}, "sha512-uqfhKpf6n1RMtMHRQmdWXByDL0lUrRXgnivdgdcw42RMnTcZhcDb0QyyEUwYB34UEKPalWFl32hISsRGn9kFRA=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
