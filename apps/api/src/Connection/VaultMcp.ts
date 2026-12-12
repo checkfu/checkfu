@@ -98,7 +98,11 @@ export const makeVaultMcp = (
 			if (!matchesBinding(binding, url)) {
 				return { refused: "This credential is not for this address.", kind: "authentication" }
 			}
-			if (binding.send.type === "path_prefix" || binding.send.type === "query") {
+			if (
+				binding.send.type === "path_prefix" ||
+				binding.send.type === "query" ||
+				binding.send.type === "jwt_bearer"
+			) {
 				return {
 					refused: "This credential is configured for API requests.",
 					kind: "authentication",

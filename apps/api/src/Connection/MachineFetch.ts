@@ -14,6 +14,7 @@ import type { SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
+import { signedTokenRequest } from "./JwtBearer.ts"
 
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
@@ -95,6 +96,17 @@ export const makeCredentialedFetch =
 				status: 403,
 			}
 		}
+		const signed =
+			binding.send.type === "jwt_bearer"
+				? await signedTokenRequest(request, held.token, Date.now())
+				: undefined
+		if (signed === null) {
+			return {
+				refused:
+					"This credential only signs token requests: a form POST with the jwt-bearer grant_type and an optional scope.",
+				status: 403,
+			}
+		}
 		const address = sendAddress(binding.send, held.token, request.url)
 		if (address === null) {
 			return { refused: "The credential cannot be attached to this request.", status: 403 }
@@ -111,7 +123,7 @@ export const makeCredentialedFetch =
 		) {
 			return fixedHeaderConflict
 		}
-		const headers = new Headers(request.headers)
+		const headers = new Headers((signed?.request ?? request).headers)
 		for (const name of replaced) {
 			headers.delete(name)
 		}
@@ -122,7 +134,10 @@ export const makeCredentialedFetch =
 		if (lease?.valid() === false || request.signal.aborted) {
 			return { refused: "The connection changed before this request.", status: 403 }
 		}
-		const requestWithCredential = new Request(request, { headers, redirect: "manual" })
+		const requestWithCredential = new Request(signed?.request ?? request, {
+			headers,
+			redirect: "manual",
+		})
 		const outbound =
 			address === request.url ? requestWithCredential : new Request(address, requestWithCredential)
 		if (fixedHeaders.some(([name, value]) => outbound.headers.get(name) !== value)) {
@@ -144,7 +159,10 @@ export const makeCredentialedFetch =
 			void response.body?.cancel().catch(() => undefined)
 			return { refused: COMPRESSED, status: 502 }
 		}
-		const secrets = sentSecrets(binding.send, held.token)
+		const secrets = [
+			...sentSecrets(binding.send, held.token),
+			...(signed === undefined ? [] : [signed.assertion]),
+		]
 		const scrub = scrubValue(secrets)
 		const headerNameSecrets = secrets.flatMap(secretForms).map((form) => form.toLowerCase())
 		const clean = (value: string): string => {

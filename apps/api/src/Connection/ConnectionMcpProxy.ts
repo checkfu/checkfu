@@ -416,7 +416,11 @@ export const makeConnectionMcpProxy = (deps: ConnectionMcpProxyDeps) => {
 			throw new McpProxyAuthError(resolved.refused, status)
 		}
 		const binding = credentialBinding(resolved.held.auth)
-		if (binding.send.type === "path_prefix" || binding.send.type === "query") {
+		if (
+			binding.send.type === "path_prefix" ||
+			binding.send.type === "query" ||
+			binding.send.type === "jwt_bearer"
+		) {
 			throw new McpProxyAuthError("This credential is configured for API requests.", 403)
 		}
 		const latest = deps.grants.read(credentialId)

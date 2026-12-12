@@ -77,14 +77,14 @@ import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } fr
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
 import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
 import {
-	clientCredentialsGrant,
-	clientCredentialsRequest,
 	fetchKeySet,
 	fetchWithoutRedirect,
 	readBearer,
+	tokenGrant,
 	tokenKeyId,
+	tokenRequest,
 } from "./TokenChannels.ts"
-import type { Bearer, ClientCredentialsGrant, KeySet } from "./TokenChannels.ts"
+import type { Bearer, KeySet, TokenGrant } from "./TokenChannels.ts"
 
 type ChannelInput = Omit<
 	CreateInboundChannel,
@@ -301,6 +301,8 @@ const channelSource = (binding: Binding) =>
 		? binding.channel.type
 		: customChannel(binding.customOptions)?.source
 
+const boundedId = (value: string) => value.length > 0 && value.length <= 512
+
 function deliveryRoute(
 	channel: InboundChannel,
 	source: CatalogChannelSource,
@@ -312,23 +314,31 @@ function deliveryRoute(
 	readonly retrySeconds?: number
 	readonly address?: ChannelAddress
 } | null {
-	if (typeof source === "string" && tokenChannel(source) !== undefined) {
-		const { route, base } = message
+	const tokenSurface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
+	if (
+		typeof source === "string" &&
+		tokenSurface !== undefined &&
+		tokenChannel(source) !== undefined
+	) {
+		const { route, base, space, thread } = message
 		return event.proof !== "jwt" ||
 			event.account !== undefined ||
 			event.admission !== undefined ||
-			route !== channel.space ||
-			base === undefined ||
-			message.thread !== null ||
-			message.id.length === 0 ||
-			message.id.length > 512 ||
-			message.space.length === 0 ||
-			message.space.length > 512
+			(tokenSurface.route === undefined ? route !== undefined : route !== channel.space) ||
+			(tokenSurface.base === undefined) !== (base === undefined) ||
+			!boundedId(message.id) ||
+			!boundedId(space) ||
+			(thread !== null && !boundedId(thread))
 			? null
 			: {
 					deliveryId: message.id,
-					thread: message.space,
-					address: { space: message.space, thread: null, route, base },
+					thread: space,
+					address: {
+						space,
+						thread,
+						...(route === undefined ? {} : { route }),
+						...(base === undefined ? {} : { base }),
+					},
 				}
 	}
 	const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
@@ -540,6 +550,7 @@ const channelObject = Effect.gen(function* () {
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
+				source: string,
 				keys: { readonly url: string; readonly maxAgeSeconds: number },
 				now: number,
 				kid: string | null,
@@ -562,7 +573,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					yield* storage.put(KEYS_REFETCHED, now)
 				}
-				const fetched = yield* Effect.promise(() => fetchKeySet(network, keys.url, now))
+				const fetched = yield* Effect.promise(() => fetchKeySet(network, source, keys.url, now))
 				if (fetched !== null) {
 					yield* storage.put(KEYS, fetched)
 				}
@@ -571,7 +582,7 @@ const channelObject = Effect.gen(function* () {
 
 			const bearerFor = Effect.fnUntraced(function* (
 				owned: Binding,
-				grant: ClientCredentialsGrant,
+				grant: TokenGrant,
 				callId: string,
 			) {
 				const now = yield* Clock.currentTimeMillis
@@ -580,7 +591,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const minted = yield* vault.grant(
 					owned,
-					clientCredentialsRequest(grant, owned.channel.bot_user_id),
+					tokenRequest(grant, owned.channel.bot_user_id),
 					callId,
 					owned.authorization,
 				)
@@ -600,9 +611,7 @@ const channelObject = Effect.gen(function* () {
 				text: string,
 				callId: string,
 			) {
-				const grant = yield* Effect.promise(() =>
-					clientCredentialsGrant(source, owned.channel.settings),
-				)
+				const grant = yield* Effect.promise(() => tokenGrant(source, owned.channel.settings))
 				const prepared = yield* Effect.try({
 					try: () => channelReplyRequest(source, address, text),
 					catch: () => "invalid_reply" as const,
@@ -1601,24 +1610,36 @@ const channelObject = Effect.gen(function* () {
 				if (replySigningSecret !== undefined) {
 					return "invalid_reply_signing_secret"
 				}
-				const grant = yield* Effect.promise(() =>
-					clientCredentialsGrant(input.type, input.settings),
-				)
-				if (grant === null) {
+				const grant = yield* Effect.promise(() => tokenGrant(input.type, input.settings))
+				const audience =
+					grant === null || grant.audience === null ? undefined : input.settings?.[grant.audience]
+				if (
+					grant === null ||
+					(audience !== undefined &&
+						(!isBotUser(audience) ||
+							(catalogChannel(input.type)?.surface.route === undefined &&
+								input.space !== audience)))
+				) {
 					return "invalid_settings"
 				}
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
 				}
 				const scope = { workspaceId, credential: input.credential }
-				const clientId = yield* vault.clientId(scope, grant.tokenUrl)
-				if (clientId === null || !isBotUser(clientId)) {
+				const signer = yield* vault.tokenSigner(scope, grant.tokenUrl)
+				const botUser =
+					signer?.type === "client_secret" && grant.type === "client_credentials"
+						? signer.clientId
+						: signer?.type === "jwt_bearer" && grant.type === "jwt_bearer"
+							? audience
+							: undefined
+				if (botUser === undefined || !isBotUser(botUser)) {
 					return "invalid_credential"
 				}
 				const now = yield* Clock.currentTimeMillis
 				const minted = yield* vault.grant(
 					scope,
-					clientCredentialsRequest(grant, clientId),
+					tokenRequest(grant, botUser),
 					`channel:${id}:check`,
 				)
 				const read =
@@ -1633,7 +1654,7 @@ const channelObject = Effect.gen(function* () {
 					environment_id: input.environment_id,
 					space: input.space,
 					...(input.settings === undefined ? {} : { settings: input.settings }),
-					bot_user_id: clientId,
+					bot_user_id: botUser,
 					path: `/v1/incoming/${id}`,
 				}
 				const inserted = yield* insert({
@@ -2214,12 +2235,12 @@ const channelObject = Effect.gen(function* () {
 				}
 				const token = typeof source === "string" ? tokenChannel(source) : undefined
 				let jwt: WebhookJwtOptions | undefined
-				if (token !== undefined) {
+				if (token !== undefined && typeof source === "string") {
 					const kid =
 						webhookHeaders(source)
 							.map((name) => tokenKeyId(request.headers.get(name)))
 							.find((id) => id !== null) ?? null
-					const keySet = yield* keysFor(token.keys, now, kid)
+					const keySet = yield* keysFor(source, token.keys, now, kid)
 					if (keySet === null) {
 						return keysUnavailable
 					}
