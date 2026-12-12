@@ -237,6 +237,28 @@ The page at `url` is served by Checkfu and runs no scripts. It lists the allowed
 
 The signed token in the `url` is the only authorization the page needs. It names one Vault and can only add a Credential there: it reads nothing and reaches no other Vault. Anyone holding the link can use it until it expires, so send it only to the user it is for.
 
+### Let a user sign in with OAuth
+
+To let users sign in to a catalog service instead of pasting a key, register your application's own OAuth client for that service once, from your server:
+
+```ts
+const oauthClient = await client.oauthClients.create({
+	service: "github",
+	client_id: "Iv1.8a61f9b3a7aba766",
+	client_secret: secret(process.env.GITHUB_CLIENT_SECRET!),
+	scopes: ["repo", "read:user"],
+})
+// Register oauthClient.redirect_uri as the callback URL of your app with the vendor
+```
+
+`POST /v1/oauth_clients` takes the catalog entry's ID as `service`, the `client_id` and `client_secret` the vendor issued, and optional `settings` (the entry's settings, such as a region), `scopes`, `display_name` and `metadata`. Leave out `scopes` to request the entry's defaults. Some services take a public client: leave out `client_secret` there, and Checkfu refuses one. A workspace has one OAuth client per service. Creating a second answers `409`: update the existing client with `POST /v1/oauth_clients/{oauth_client_id}`, which also rotates its secret, or delete it first. Reads return `redirect_uri`, the callback URL to register with the vendor, and never return the secret. List clients with `GET /v1/oauth_clients`, optionally filtered by `service`.
+
+A connect page then shows **Sign in with GitHub** above the key form for each of the link's services that has an OAuth client. The user approves the access at the vendor and comes back to Checkfu, which saves an `api_oauth` Credential in the link's Vault, scoped to the service's API address with the service's send rule, and sends the browser to `return_url` as for a key. A Credential that came with a refresh token keeps a copy of the client secret so it can refresh. Rotating the client's secret later does not change Credentials already saved.
+
+Checkfu runs the authorization code flow with PKCE. The `state` it sends is signed and names the link, the Vault, the service and a single-use attempt that expires after ten minutes, or when the link does. A callback that reuses or alters it, comes after the link expired, or carries the vendor's `error` saves nothing. The page stays script-free; its form may post only to the page itself and to the vendor's authorization address.
+
+A service takes an OAuth client only when Checkfu can run its sign-in and refresh its tokens without the callback URL. For any other service, creating one answers `400` with the reason.
+
 ## Use Credentials with workspace commands
 
 Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session or Automation clone and push a mounted repository that has no `authorization_token`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
