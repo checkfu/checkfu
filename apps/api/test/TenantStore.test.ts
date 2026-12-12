@@ -270,6 +270,55 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("debits, blocks and aborts on a workspace budget created after 120 other sessions' budgets", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const budget = (
+			id: string,
+			scope_kind: "session" | "workspace",
+			scope_resource_id: string,
+		) => ({
+			id,
+			workspace_id: "ws_many",
+			name: id,
+			scope_kind,
+			scope_resource_id,
+			metric: "total_spend_micro_usd" as const,
+			window_kind: "lifetime" as const,
+			soft_limit: 0,
+			hard_limit: 100,
+			action: "block" as const,
+			period_key: "lifetime",
+			now_ms: at,
+		})
+		const scope = { workspace_id: "ws_many", agent_id: "agnt_1", session_id: "sess_mine" }
+		try {
+			const store = makeTenantStore(sql, () => at)
+			for (let i = 0; i < 120; i++) {
+				expect(store.createWorkspaceBudget(budget(`bdg_s${i}`, "session", `sess_${i}`)).ok).toBe(
+					true,
+				)
+			}
+			expect(store.createWorkspaceBudget(budget("bdg_ws", "workspace", "")).ok).toBe(true)
+			expect(store.getMatchingActiveBudgetIds(scope)).toEqual(["bdg_ws"])
+			const settled = store.settleWorkspaceBudgets({
+				...scope,
+				request_id: "req_1",
+				total_tokens: 10,
+				cost_micro_usd: 200,
+				record_spend: true,
+				check_runaway: true,
+				max_count: 100,
+				now_ms: at,
+			})
+			expect(settled).toEqual({ recorded_budget_ids: ["bdg_ws"], runaway: true })
+			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(true)
+			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
+		} finally {
+			close()
+		}
+	})
+
 	it("cleans webhook_outcome_dedup on deleteWebhookEndpoint and prunes rows past 14d retention", () => {
 		const { sql, close } = makeTestDoSql()
 		const dayMs = 24 * 60 * 60 * 1000

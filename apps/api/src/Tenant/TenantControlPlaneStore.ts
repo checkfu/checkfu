@@ -489,6 +489,9 @@ const parseSavedRotation = (
 	}
 }
 
+const APPLIES_TO_SCOPE =
+	"AND (scope_kind = 'workspace' OR (scope_kind = 'agent' AND scope_resource_id = ?) OR (scope_kind = 'session' AND scope_resource_id = ?))"
+
 const shouldAbortRunaway = (settled: number, limit: number): boolean =>
 	limit <= 0 ? settled > 0 : settled >= limit * RUNAWAY_BUDGET_ABORT_MULTIPLIER
 
@@ -1300,25 +1303,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const maxCount = clampPageLimit(input.max_count, 100, 200)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, scope_kind, scope_resource_id FROM workspace_budgets
-			 WHERE workspace_id = ? AND status = 'active'
+			`SELECT id FROM workspace_budgets
+			 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 			 ORDER BY created_at ASC, id ASC LIMIT ?`,
 			input.workspace_id,
+			input.agent_id,
+			input.session_id,
 			maxCount,
 		)
-		const targets: Array<string> = []
-		for (const row of rows) {
-			const scopeKind = rowString(row, "scope_kind")
-			const scopeResourceId = rowString(row, "scope_resource_id")
-			if (
-				scopeKind === "workspace" ||
-				(scopeKind === "agent" && scopeResourceId === input.agent_id) ||
-				(scopeKind === "session" && scopeResourceId === input.session_id)
-			) {
-				targets.push(rowString(row, "id"))
-			}
-		}
-		return targets
+		return rows.map((row) => rowString(row, "id"))
 	}
 
 	const recordWorkspaceBudgetSpend = (input: {
@@ -1402,19 +1395,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
 			        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
 			 FROM workspace_budgets
-			 WHERE workspace_id = ? AND status = 'active' AND action = 'block'
-			 ORDER BY created_at ASC, id ASC LIMIT 100`,
+			 WHERE workspace_id = ? AND status = 'active' AND action = 'block' ${APPLIES_TO_SCOPE}
+			 ORDER BY created_at ASC, id ASC`,
 			input.workspace_id,
+			input.agent_id,
+			input.session_id,
 		)
 		for (const row of rows) {
 			const budget = decodeWorkspaceBudget(row)
-			const applies =
-				budget.scope_kind === "workspace" ||
-				(budget.scope_kind === "agent" && budget.scope_resource_id === input.agent_id) ||
-				(budget.scope_kind === "session" && budget.scope_resource_id === input.session_id)
-			if (!applies) {
-				continue
-			}
 			const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 			const effectiveSpent =
 				budget.window_kind === "lifetime" || budget.period_key === currentPeriod
@@ -1445,22 +1433,17 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
 				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
 				 FROM workspace_budgets
-				 WHERE workspace_id = ? AND status = 'active'
+				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 				 ORDER BY created_at ASC, id ASC LIMIT ?`,
 				input.workspace_id,
+				input.agent_id,
+				input.session_id,
 				maxCount,
 			)
 			const recordedIds: Array<string> = []
 			let runaway = false
 			for (const row of rows) {
 				const budget = decodeWorkspaceBudget(row)
-				const applies =
-					budget.scope_kind === "workspace" ||
-					(budget.scope_kind === "agent" && budget.scope_resource_id === input.agent_id) ||
-					(budget.scope_kind === "session" && budget.scope_resource_id === input.session_id)
-				if (!applies) {
-					continue
-				}
 				const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 				let currentPeriodKey = budget.period_key
 				let currentSpentUnits = budget.spent_units
