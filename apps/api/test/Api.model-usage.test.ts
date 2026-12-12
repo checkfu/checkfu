@@ -342,7 +342,7 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 						cost_micro_usd: 110,
 						priced: true,
 					}),
-				).toEqual({ abortRunaway: false })
+				).toEqual({ ok: true, abortRunaway: false })
 				expect(yield* startRequest("par-4")).toEqual({
 					allowed: false,
 					reason: "budget_reached",
@@ -377,7 +377,7 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 						cost_micro_usd: 100,
 						priced: true,
 					}),
-				).toEqual({ abortRunaway: true })
+				).toEqual({ ok: true, abortRunaway: true })
 				expect(world.workspaceCalls).toContain(`interrupt ${session_id} 1`)
 				const abortedState = yield* sessionClient.forSession(session_id).getState()
 				expect(abortedState).toMatchObject({

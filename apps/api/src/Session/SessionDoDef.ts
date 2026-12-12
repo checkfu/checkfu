@@ -165,7 +165,7 @@ export type RunnerBeginModelUsageResult =
 	| { readonly allowed: true }
 	| {
 			readonly allowed: false
-			readonly reason: "budget_reached" | "budget_unavailable" | "not_found"
+			readonly reason: "budget_reached" | "budget_unavailable" | "not_found" | "not_running"
 	  }
 
 /** Wire-safe input payload for `SessionDO.runnerSettleModelUsage`. */

@@ -1126,6 +1126,7 @@ export const makeSessionObjectController = (
 						priced: input.priced,
 					})
 					if (
+						settled.ok &&
 						input.record_workspace_budgets === true &&
 						budgetTargets.length > 0 &&
 						tenants !== undefined
@@ -1139,7 +1140,7 @@ export const makeSessionObjectController = (
 							nowMs,
 						}).pipe(Effect.provideService(TenantClient, tenants))
 					}
-					return { ok: true, abortRunaway: settled.abortRunaway }
+					return settled
 				}),
 			),
 	}
