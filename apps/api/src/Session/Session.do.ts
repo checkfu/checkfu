@@ -1133,7 +1133,7 @@ export const makeSessionObjectController = (
 						record_workspace_budgets: input.record_workspace_budgets === true,
 						now_ms: nowMs,
 					})
-					return { ok: true, abortRunaway: settled.abortRunaway }
+					return settled
 				}),
 			),
 	}

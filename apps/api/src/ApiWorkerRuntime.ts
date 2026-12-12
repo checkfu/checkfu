@@ -569,7 +569,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					const outcome = yield* client.forSession(input.session_id).runnerSettleModelUsage({
 						session_id: DomainSessionId.make(input.session_id),
 						request_id: input.request_id,
-						status: input.usage_known && !input.close_unadmitted ? "settled" : "failed",
+						status: input.close_unadmitted === true ? "failed" : "settled",
 						input_tokens: inputTokens,
 						output_tokens: outputTokens,
 						total_tokens: totalTokens,
