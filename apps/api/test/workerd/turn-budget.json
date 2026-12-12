@@ -18,14 +18,14 @@
 					"kvWrites": 6
 				},
 				"TenantDO": {
-					"rowsRead": 17,
-					"rowsWritten": 32,
-					"statements": 21,
+					"rowsRead": 15,
+					"rowsWritten": 30,
+					"statements": 17,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 97,
+			"totalRpcCalls": 95,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.appendEvent": 6,
 				"ApiWorker->SessionDO.applyAction": 4,
@@ -55,7 +55,6 @@
 				"ApiWorker->TenantDO.lookupSessionDirectory": 1,
 				"ApiWorker->TenantDO.recordListingRows": 2,
 				"ApiWorker->TenantDO.recordUsageLedgerRow": 1,
-				"ApiWorker->TenantDO.syncSessionStatus": 2,
 				"PiSession->ApiWorker.beginModelUsage": 1,
 				"PiSession->ApiWorker.settleModelUsage": 1,
 				"PiSession->SessionWorkspace.enter": 1,
@@ -83,14 +82,14 @@
 					"kvWrites": 10
 				},
 				"TenantDO": {
-					"rowsRead": 17,
-					"rowsWritten": 36,
-					"statements": 25,
+					"rowsRead": 15,
+					"rowsWritten": 34,
+					"statements": 21,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 117,
+			"totalRpcCalls": 115,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.appendEvent": 8,
 				"ApiWorker->SessionDO.applyAction": 6,
@@ -121,7 +120,6 @@
 				"ApiWorker->TenantDO.lookupSessionDirectory": 1,
 				"ApiWorker->TenantDO.recordListingRows": 2,
 				"ApiWorker->TenantDO.recordUsageLedgerRow": 2,
-				"ApiWorker->TenantDO.syncSessionStatus": 2,
 				"PiSession->ApiWorker.beginModelUsage": 2,
 				"PiSession->ApiWorker.settleModelUsage": 2,
 				"PiSession->SessionWorkspace.enter": 1,

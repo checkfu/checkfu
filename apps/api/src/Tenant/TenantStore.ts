@@ -1276,90 +1276,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return count
 	}
 
-	// --- Metadata tables (files, memory stores, automations, vaults, webhooks, artifacts, erasure) ---
-	const putFileMeta = (input: {
-		readonly id: string
-		readonly filename: string
-		readonly contentType: string
-		readonly size: number
-		readonly sha256: string
-		readonly originJson?: string | null
-		readonly expiresAt?: number | null
-		readonly internal?: boolean
-	}) => {
-		const ts = now()
-		sql.exec(
-			"INSERT INTO files_meta (id, filename, content_type, size, sha256, origin_json, expires_at, internal, deleted, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT(id) DO UPDATE SET filename = excluded.filename, content_type = excluded.content_type, size = excluded.size, sha256 = excluded.sha256",
-			input.id,
-			input.filename,
-			input.contentType,
-			input.size,
-			input.sha256,
-			input.originJson ?? null,
-			input.expiresAt ?? null,
-			input.internal === true ? 1 : 0,
-			ts,
-		)
-	}
-
-	const putMemoryStoreMeta = (input: {
-		readonly id: string
-		readonly name: string
-		readonly lineageId: string
-		readonly configJson?: string
-	}) => {
-		const ts = now()
-		sql.exec(
-			"INSERT INTO memory_stores_meta (id, name, lineage_id, archived, config_json, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, config_json = excluded.config_json, updated_at = excluded.updated_at",
-			input.id,
-			input.name,
-			input.lineageId,
-			input.configJson ?? "{}",
-			ts,
-			ts,
-		)
-	}
-
-	const putAutomationMeta = (input: {
-		readonly id: string
-		readonly name: string
-		readonly status: string
-		readonly configJson: string
-	}) => {
-		const ts = now()
-		sql.exec(
-			"INSERT INTO automations_meta (id, name, status, latest_version, archived, config_json, created_at, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, status = excluded.status, latest_version = latest_version + 1, config_json = excluded.config_json, updated_at = excluded.updated_at",
-			input.id,
-			input.name,
-			input.status,
-			input.configJson,
-			ts,
-			ts,
-		)
-	}
-
-	const putErasureJob = (input: {
-		readonly id: string
-		readonly status: string
-		readonly targetsJson: string
-		readonly progressJson: string
-		readonly error?: string | null
-		readonly completedAt?: number | null
-	}) => {
-		const ts = now()
-		sql.exec(
-			"INSERT INTO erasure_jobs (id, status, targets_json, progress_json, error, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, progress_json = excluded.progress_json, error = excluded.error, updated_at = excluded.updated_at, completed_at = excluded.completed_at",
-			input.id,
-			input.status,
-			input.targetsJson,
-			input.progressJson,
-			input.error ?? null,
-			ts,
-			ts,
-			input.completedAt ?? null,
-		)
-	}
-
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		memoryMounts: ReadonlyArray<TenantListingMemoryMount>,
@@ -1831,10 +1747,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		appendAuditEvent,
 		listAuditEvents,
 		pruneAuditEvents,
-		putFileMeta,
-		putMemoryStoreMeta,
-		putAutomationMeta,
-		putErasureJob,
 		recordListingRows,
 		pageListingRows,
 		getListingRow,
