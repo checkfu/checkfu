@@ -136,13 +136,29 @@ export async function* packDirectories(
 }
 
 const PART_BYTES = 2 * 1024 * 1024
+const AGENT_UNIX_USER = "agent"
+const AGENT_HOME = "/home/agent"
 const UNPACK = `cat "$1"/* | if [ "$2" = zstd ]; then zstd -dc; else cat; fi | tar -x -C /
 for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
 shift 2
 for directory; do
  [ -e "$directory" ] || [ -L "$directory" ] || mkdir -p -- "$directory" || exit 1
+ if [ -d "$directory" ] && [ ! -L "$directory" ] && id -u ${AGENT_UNIX_USER} >/dev/null 2>&1; then
+  chown -hR ${AGENT_UNIX_USER}:${AGENT_UNIX_USER} -- "$directory" || exit 1
+  chmod 2775 -- "$directory" || exit 1
+ fi
 done`
-const STOP_COMMANDS = `marked() { for env in /proc/[0-9]*/environ; do pid=\${env#/proc/}; tr '\\0' '\\n' <"$env" 2>/dev/null | grep -qx ${COMMAND_MARK} && echo "\${pid%/environ}"; done; }
+const STOP_COMMANDS = `agent_uid=$(id -u ${AGENT_UNIX_USER} 2>/dev/null || true)
+marked() {
+	for proc in /proc/[0-9]*; do
+		pid=\${proc#/proc/}
+		if [ -n "$agent_uid" ] && awk -v uid="$agent_uid" '$1=="Uid:"{found=($2==uid)} END{exit !found}' "$proc/status" 2>/dev/null; then
+			echo "$pid"
+		elif tr '\\0' '\\n' <"$proc/environ" 2>/dev/null | grep -qx ${COMMAND_MARK}; then
+			echo "$pid"
+		fi
+	done
+}
 for signal in STOP STOP KILL; do for pid in $(marked); do kill -"$signal" "$pid" 2>/dev/null; done; done
 sleep 0.2`
 const SAVE = `directory=$1; staging=$2; bytes=$3
@@ -839,7 +855,15 @@ export const makeWorkspaceMachine = (options: {
 							env:
 								settings.internal === true
 									? { ...DEFAULT_GIT_IDENTITY, ...settings.env }
-									: { ...options.environment?.(), ...DEFAULT_GIT_IDENTITY, ...settings.env },
+									: {
+											HOME: AGENT_HOME,
+											USER: AGENT_UNIX_USER,
+											LOGNAME: AGENT_UNIX_USER,
+											...options.environment?.(),
+											...DEFAULT_GIT_IDENTITY,
+											...settings.env,
+										},
+							...(settings.internal === true ? {} : { user: AGENT_UNIX_USER }),
 							...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
 						},
 						signal,

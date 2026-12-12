@@ -316,6 +316,59 @@ func TestScannerUsesNoDirectBlockingRootOpen(t *testing.T) {
 	}
 }
 
+func TestScanNormalizesGroupWriteModesToCanonicalRepoModes(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+
+	regPath := filepath.Join(ws, "regular.txt")
+	execPath := filepath.Join(ws, "run.sh")
+	if err := os.WriteFile(regPath, []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write regular.txt: %v", err)
+	}
+	if err := os.Chmod(regPath, 0o664); err != nil {
+		t.Fatalf("chmod regular.txt: %v", err)
+	}
+	if err := os.WriteFile(execPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write run.sh: %v", err)
+	}
+	if err := os.Chmod(execPath, 0o775); err != nil {
+		t.Fatalf("chmod run.sh: %v", err)
+	}
+
+	res, err := Scan(ctx, ws, nil, Options{})
+	if err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+	if got := res.NextIndex.Entries["regular.txt"].Mode; got != 0o644 {
+		t.Fatalf("regular.txt canonical mode = %04o, want 0644", got)
+	}
+	if got := res.NextIndex.Entries["run.sh"].Mode; got != 0o755 {
+		t.Fatalf("run.sh canonical mode = %04o, want 0755", got)
+	}
+
+	// Changing 0664 -> 0644 must not trigger a mode change; changing 0644 -> 0755 must.
+	if err := os.Chmod(regPath, 0o644); err != nil {
+		t.Fatalf("chmod 0644: %v", err)
+	}
+	res2, err := Scan(ctx, ws, res.NextIndex, Options{})
+	if err != nil {
+		t.Fatalf("second Scan failed: %v", err)
+	}
+	if len(res2.Changed) != 0 {
+		t.Fatalf("expected 0 changed files after 0664->0644, got %+v", res2.Changed)
+	}
+	if err := os.Chmod(regPath, 0o755); err != nil {
+		t.Fatalf("chmod 0755: %v", err)
+	}
+	res3, err := Scan(ctx, ws, res2.NextIndex, Options{})
+	if err != nil {
+		t.Fatalf("third Scan failed: %v", err)
+	}
+	if len(res3.Changed) != 1 || res3.Changed[0].Mode != 0o755 {
+		t.Fatalf("expected regular.txt changed to 0755, got %+v", res3.Changed)
+	}
+}
+
 func BenchmarkScan10kIncremental(b *testing.B) {
 	ctx := context.Background()
 	ws := b.TempDir()

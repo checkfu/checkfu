@@ -293,8 +293,8 @@ func TestHydrateSkipsMatchingRemovesStalePreservesDeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat run.sh: %v", err)
 	}
-	if scriptInfo.Mode().Perm() != 0o755 {
-		t.Fatalf("run.sh mode = %04o, want 0755", scriptInfo.Mode().Perm())
+	if scriptInfo.Mode().Perm() != 0o775 {
+		t.Fatalf("run.sh mode = %04o, want 0775", scriptInfo.Mode().Perm())
 	}
 	emptyInfo, err := os.Lstat(filepath.Join(ws, "empty.txt"))
 	if err != nil || emptyInfo.Size() != 0 {
@@ -767,10 +767,10 @@ func TestHydrateRootContainedOperationsAndSymlinkParentRejection(t *testing.T) {
 	if err != nil || string(gotSecret) != "do-not-delete" {
 		t.Fatalf("outside secret was mutated/deleted! got=%q err=%v", gotSecret, err)
 	}
-	// Matched file mode must have been updated to 0755 without re-downloading.
+	// Matched file mode must have been updated to group-writable 0775 without re-downloading.
 	toolInfo, err := os.Lstat(filepath.Join(ws, "bin/tool.sh"))
-	if err != nil || toolInfo.Mode().Perm() != 0o755 {
-		t.Fatalf("bin/tool.sh mode = %04o (err=%v), want 0755", toolInfo.Mode().Perm(), err)
+	if err != nil || toolInfo.Mode().Perm() != 0o775 {
+		t.Fatalf("bin/tool.sh mode = %04o (err=%v), want 0775", toolInfo.Mode().Perm(), err)
 	}
 	// Conflicting directory was replaced by regular file.
 	gotConflict, err := os.ReadFile(filepath.Join(ws, "conflict"))
@@ -800,5 +800,92 @@ func TestHydrateRootContainedOperationsAndSymlinkParentRejection(t *testing.T) {
 	}
 	if _, statErr := os.Lstat(filepath.Join(outsideDir, "pwned.txt")); !os.IsNotExist(statErr) {
 		t.Fatalf("pwned.txt was created in outsideDir!")
+	}
+}
+
+func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+
+	mock.seedRef(DefaultRef, "c-perms", map[string][]byte{
+		"src/app.ts":      []byte("export const a = 1;\n"),
+		"src/git-reg.txt": []byte("from git mode\n"),
+		"bin/run.sh":      []byte("#!/bin/sh\necho ok\n"),
+		"bin/git-exec.sh": []byte("#!/bin/sh\necho git\n"),
+		"readonly.txt":    []byte("immutable\n"),
+	}, map[string]uint32{
+		"src/app.ts":      0o644,
+		"src/git-reg.txt": 0o100644,
+		"bin/run.sh":      0o755,
+		"bin/git-exec.sh": 0o100755,
+		"readonly.txt":    0o444,
+	})
+
+	ws := t.TempDir()
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+
+	// Hydrated subdirectories must be group-writable (0775) despite process umask 0022.
+	for _, dir := range []string{"src", "bin"} {
+		info, err := os.Lstat(filepath.Join(ws, dir))
+		if err != nil {
+			t.Fatalf("lstat dir %s: %v", dir, err)
+		}
+		if info.Mode().Perm() != 0o775 {
+			t.Fatalf("dir %s mode = %04o, want 0775", dir, info.Mode().Perm())
+		}
+	}
+
+	// Hydrated regular files must be 0664, executables 0775, and explicitly read-only files 0444.
+	wantFileModes := map[string]os.FileMode{
+		"src/app.ts":      0o664,
+		"src/git-reg.txt": 0o664,
+		"bin/run.sh":      0o775,
+		"bin/git-exec.sh": 0o775,
+		"readonly.txt":    0o444,
+	}
+	for rel, want := range wantFileModes {
+		info, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("lstat %s: %v", rel, err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s mode = %04o, want %04o", rel, info.Mode().Perm(), want)
+		}
+	}
+
+	// Unchanged commit immediately after hydrate must report 0 hashed / 0 changed files.
+	cleanCommit, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+	if err != nil {
+		t.Fatalf("clean Commit failed: %v", err)
+	}
+	if cleanCommit.ChangedFiles != 0 || cleanCommit.HashedFiles != 0 {
+		t.Fatalf("expected clean commit after hydrate, got %+v", cleanCommit)
+	}
+
+	// Edit a 0664 file and a 0775 executable; committed tree must record canonical 0644 / 0755 modes.
+	if err := os.WriteFile(filepath.Join(ws, "src/app.ts"), []byte("export const a = 2;\n"), 0o664); err != nil {
+		t.Fatalf("edit app.ts: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "bin/run.sh"), []byte("#!/bin/sh\necho v2\n"), 0o775); err != nil {
+		t.Fatalf("edit run.sh: %v", err)
+	}
+	if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("edit Commit failed: %v", err)
+	}
+	gotCommittedModes := make(map[string]uint32, len(mock.lastCommitReq.Entries))
+	for _, entry := range mock.lastCommitReq.Entries {
+		gotCommittedModes[entry.Path] = entry.Mode
+	}
+	if gotCommittedModes["src/app.ts"] != 0o644 {
+		t.Fatalf("committed src/app.ts mode = %04o, want canonical 0644", gotCommittedModes["src/app.ts"])
+	}
+	if gotCommittedModes["bin/run.sh"] != 0o755 {
+		t.Fatalf("committed bin/run.sh mode = %04o, want canonical 0755", gotCommittedModes["bin/run.sh"])
 	}
 }

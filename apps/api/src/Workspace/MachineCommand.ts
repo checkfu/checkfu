@@ -2,13 +2,26 @@ import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 
-const CALLS = "/tmp/checkfu-calls"
+const AGENT_CALLS = "/tmp/checkfu-calls"
+const INTERNAL_CALLS = "/run/checkfu-internal-calls"
+const VALID_UNIX_USER = /^[a-z_][a-z0-9_-]*$/u
 export const COMMAND_MARK = "CHECKFU_COMMAND=1"
 const GRACE_SECONDS = 30
 const NOT_STARTED = "0 0 not-started"
 
-const COMMAND = `dir=$1; seconds=$2; bytes=$3; lines=$4; call=${CALLS}/$5; root=$6; signal=$7; has_stdin=$8; shift 8
-mkdir -p ${CALLS}; [ -e "$call.stop" ] && { rm -f -- "$call.stop"; echo "${NOT_STARTED}" >&2; exit 143; }
+const callsDirFor = (user: string | undefined): string => {
+	if (user === undefined) {
+		return INTERNAL_CALLS
+	}
+	if (!VALID_UNIX_USER.test(user)) {
+		throw new RangeError(`Invalid machine command user: ${user}`)
+	}
+	return user === "agent" ? AGENT_CALLS : `/tmp/checkfu-calls-${user}`
+}
+
+const commandScript = (calls: string): string =>
+	`dir=$1; seconds=$2; bytes=$3; lines=$4; call=${calls}/$5; root=$6; signal=$7; has_stdin=$8; shift 8
+mkdir -p -m 0700 ${calls}; [ -e "$call.stop" ] && { rm -f -- "$call.stop"; echo "${NOT_STARTED}" >&2; exit 143; }
 [ "$dir" != "$root" ] || mkdir -p -- "$root" 2>/dev/null
 work=$(mktemp -d); mkfifo "$work/in" "$work/out"
 if [ "$has_stdin" = 1 ]; then cat >"$work/stdin"; stdin_src="$work/stdin"; else stdin_src=/dev/null; fi
@@ -25,7 +38,9 @@ wait "$copier" "$keeper" 2>/dev/null
 total=$(sed -n '$s/ .*//p' "$work/total"); deadline=0
 [ ! -s "$work/deadline" ] || deadline=1
 printf '%s %s\\n' "\${total:-0}" "$deadline" >&2; tail -n "$lines" "$work/log"; rm -rf -- "$work"; exit "$code"`
-const STOP = `mkdir -p ${CALLS}; call=${CALLS}/$1; signal=$2; : >"$call.stop"
+
+const stopScript = (calls: string): string =>
+	`mkdir -p -m 0700 ${calls}; call=${calls}/$1; signal=$2; : >"$call.stop"
 pid=$(cat "$call" 2>/dev/null) || exit 0
 kill -s "$signal" -- "-$pid" 2>/dev/null || kill -s "$signal" "$pid" 2>/dev/null; exit 0`
 
@@ -41,10 +56,13 @@ export const runMachineCommand = (
 		readonly env: Readonly<Record<string, string>>
 		readonly stdin?: string
 		readonly killImmediately?: true
+		readonly user?: string
 	},
 	signal?: AbortSignal,
 ) =>
 	Effect.gen(function* () {
+		const calls = callsDirFor(settings.user)
+		const userOption = settings.user === undefined ? {} : { user: settings.user }
 		const random = yield* SecureRandom.SecureRandom
 		const name = yield* random.uuidV4()
 		const context = yield* Effect.context<never>()
@@ -54,7 +72,10 @@ export const runMachineCommand = (
 		const stopSignal = settings.killImmediately === true ? "KILL" : "TERM"
 		const stop = (): void => {
 			void Effect.runPromiseWith(context)(
-				sandbox.exec(["bash", "-c", STOP, "bash", name, stopSignal], { timeout: 5000 }),
+				sandbox.exec(["bash", "-c", stopScript(calls), "bash", name, stopSignal], {
+					timeout: 5000,
+					...userOption,
+				}),
 			).catch(() => undefined)
 		}
 		signal?.addEventListener("abort", stop, { once: true })
@@ -63,7 +84,7 @@ export const runMachineCommand = (
 				[
 					"bash",
 					"-c",
-					COMMAND,
+					commandScript(calls),
 					"bash",
 					settings.cwd,
 					String(settings.seconds),
@@ -79,6 +100,7 @@ export const runMachineCommand = (
 					env: settings.env,
 					timeout: (settings.seconds + GRACE_SECONDS) * 1000,
 					...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
+					...userOption,
 				},
 			),
 			Effect.sync(() => signal?.removeEventListener("abort", stop)),

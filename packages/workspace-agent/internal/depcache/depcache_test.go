@@ -523,8 +523,8 @@ func TestUnpackOverwritesReadOnlyFile(t *testing.T) {
 		t.Fatalf("readonly.js after 2nd unpack = %q (err=%v), want new-content-v3", got, err)
 	}
 	info, err = os.Lstat(target)
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Fatalf("readonly.js mode after 2nd unpack = %04o (err=%v), want 0644", info.Mode().Perm(), err)
+	if err != nil || info.Mode().Perm() != 0o664 {
+		t.Fatalf("readonly.js mode after 2nd unpack = %04o (err=%v), want 0664", info.Mode().Perm(), err)
 	}
 }
 
@@ -847,5 +847,46 @@ func TestUnpackHardlinkAndSymlinkReplacementThroughRoot(t *testing.T) {
 	linkTarget, err := os.Readlink(filepath.Join(ws, "node_modules/pkg/sym.txt"))
 	if err != nil || linkTarget != "orig.txt" {
 		t.Fatalf("sym.txt target = %q (err=%v), want orig.txt", linkTarget, err)
+	}
+}
+
+func TestUnpackCreatesGroupWritableDirsAndFiles(t *testing.T) {
+	ctx := context.Background()
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+
+	ws := t.TempDir()
+	archive := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/explicit/", Mode: 0o755}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/explicit/index.js", Mode: 0o644}, body: "export {}\n"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/implicit/bin/cli.sh", Mode: 0o755}, body: "#!/bin/sh\n"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/explicit/ro.txt", Mode: 0o444}, body: "ro"},
+	})
+	if _, err := UnpackStream(ctx, bytes.NewReader(archive), ws); err != nil {
+		t.Fatalf("UnpackStream failed: %v", err)
+	}
+
+	for _, dir := range []string{"node_modules", "node_modules/explicit", "node_modules/implicit", "node_modules/implicit/bin"} {
+		info, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(dir)))
+		if err != nil {
+			t.Fatalf("lstat dir %s: %v", dir, err)
+		}
+		if info.Mode().Perm() != 0o775 {
+			t.Fatalf("dir %s mode = %04o, want 0775", dir, info.Mode().Perm())
+		}
+	}
+	wantFiles := map[string]os.FileMode{
+		"node_modules/explicit/index.js":   0o664,
+		"node_modules/implicit/bin/cli.sh": 0o775,
+		"node_modules/explicit/ro.txt":     0o444,
+	}
+	for rel, want := range wantFiles {
+		info, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("lstat %s: %v", rel, err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s mode = %04o, want %04o", rel, info.Mode().Perm(), want)
+		}
 	}
 }

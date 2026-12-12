@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
@@ -254,7 +255,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		validatedEntries = append(validatedEntries, norm)
 	}
 
-	if err := os.MkdirAll(absTarget, 0o755); err != nil {
+	if err := os.MkdirAll(absTarget, 0o775); err != nil {
 		return nil, fmt.Errorf("syncer: create target_dir %q: %w", absTarget, err)
 	}
 	realTarget, err := filepath.EvalSymlinks(absTarget)
@@ -683,7 +684,7 @@ func (s *Syncer) downloadAndWriteBlob(
 		Path:        entry.Path,
 		Size:        written,
 		MtimeUnixNs: info.ModTime().UnixNano(),
-		Mode:        uint32(info.Mode().Perm()),
+		Mode:        scanner.CanonicalFileMode(info.Mode()),
 		SHA256:      entry.SHA256,
 	}, written, nil
 }
@@ -933,9 +934,16 @@ func matchLocalFile(root *os.Root, entry TreeEntry) (bool, scanner.IndexEntry, e
 				return false, scanner.IndexEntry{}, err
 			}
 			if err := f.Chmod(wantMode); err != nil {
-				return false, scanner.IndexEntry{}, fmt.Errorf("syncer: chmod matched file %q: %w", entry.Path, err)
-			}
-			if updated, err := f.Stat(); err == nil {
+				if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EPERM) {
+					if scanner.CanonicalFileMode(finfo.Mode()) != scanner.CanonicalFileMode(wantMode) {
+						// Owned by another UID (e.g. agent UID 1001) with a different executable bit;
+						// re-materialize via atomic rename so the manifest mode takes effect.
+						return false, scanner.IndexEntry{}, nil
+					}
+				} else {
+					return false, scanner.IndexEntry{}, fmt.Errorf("syncer: chmod matched file %q: %w", entry.Path, err)
+				}
+			} else if updated, err := f.Stat(); err == nil {
 				finfo = updated
 			}
 		}
@@ -945,7 +953,7 @@ func matchLocalFile(root *os.Root, entry TreeEntry) (bool, scanner.IndexEntry, e
 		Path:        entry.Path,
 		Size:        entry.Size,
 		MtimeUnixNs: finfo.ModTime().UnixNano(),
-		Mode:        uint32(finfo.Mode().Perm()),
+		Mode:        scanner.CanonicalFileMode(finfo.Mode()),
 		SHA256:      entry.SHA256,
 	}, nil
 }
@@ -1034,8 +1042,12 @@ func ensureDirInRoot(root *os.Root, relDir string) error {
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("syncer: lstat dir %q: %w", cur, err)
 		}
-		if err := root.Mkdir(cur, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("syncer: mkdir %q: %w", cur, err)
+		if err := root.Mkdir(cur, 0o775); err != nil {
+			if !errors.Is(err, fs.ErrExist) {
+				return fmt.Errorf("syncer: mkdir %q: %w", cur, err)
+			}
+		} else if err := safefs.ChmodDir(root, cur, 0o775); err != nil {
+			return fmt.Errorf("syncer: chmod dir %q: %w", cur, err)
 		}
 	}
 	return nil
@@ -1240,10 +1252,14 @@ func validateSHA256(raw string) (string, error) {
 
 func normalizeFileMode(raw uint32) fs.FileMode {
 	if raw == 0 {
-		return 0o644
+		return 0o664
 	}
-	// Strip setuid/setgid/sticky bits; keep standard rwx bits only.
-	return fs.FileMode(raw & 0o777)
+	// Strip file-type and setuid/setgid/sticky bits; keep standard rwx bits only.
+	mode := fs.FileMode(raw & 0o777)
+	// Mirror owner rwx bits to group so UID 1001 (agent, GID 1001) shares read/write/exec
+	// access with UID 1002 (workspace-agent) while preserving explicitly read-only modes (e.g. 0444).
+	mode |= (mode & 0o700) >> 3
+	return mode
 }
 
 func readUpstreamError(method, endpointPath string, resp *http.Response) error {

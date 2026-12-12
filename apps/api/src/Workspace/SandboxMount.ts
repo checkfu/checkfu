@@ -172,7 +172,9 @@ const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
 }
 
 const atRoot = (rel: string, script: string): string =>
-	rel === "" ? `mkdir -p -- "$1" 2>/dev/null; ${script}` : script
+	rel === ""
+		? `[ -e "$1" ] || [ -L "$1" ] || { mkdir -p -- "$1" 2>/dev/null && { [ "$(id -u)" -eq 0 ] && id -u agent >/dev/null 2>&1 && chown agent:agent -- "$1" && chmod 2775 -- "$1" || true; }; }; ${script}`
+		: script
 
 export interface SandboxCallOptions {
 	readonly internal?: true

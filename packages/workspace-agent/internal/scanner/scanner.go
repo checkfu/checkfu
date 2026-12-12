@@ -41,6 +41,16 @@ func DefaultExcludedDirs() []string {
 	}
 }
 
+// CanonicalFileMode normalizes on-disk regular-file permissions to canonical repo
+// modes (0644 regular, 0755 owner-executable) so group-writable workspace modes
+// (0664 / 0775) shared between UID 1001 and UID 1002 do not leak into commits.
+func CanonicalFileMode(mode fs.FileMode) uint32 {
+	if mode.Perm()&0o100 != 0 {
+		return 0o755
+	}
+	return 0o644
+}
+
 // IndexEntry records stat metadata and content hash for a single tracked regular file.
 type IndexEntry struct {
 	Path        string `json:"path"`
@@ -215,7 +225,7 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 
 		size := info.Size()
 		mtimeNs := info.ModTime().UnixNano()
-		mode := uint32(info.Mode().Perm())
+		mode := CanonicalFileMode(info.Mode())
 
 		prevEntry, hadPrev := prevEntries[relSlash]
 		if hadPrev &&
@@ -345,7 +355,7 @@ func hashCandidate(root *os.Root, cand dirtyCandidate, buf []byte) hashOutcome {
 	}
 
 	digest := hex.EncodeToString(h.Sum(nil))
-	mode := uint32(finfo.Mode().Perm())
+	mode := CanonicalFileMode(finfo.Mode())
 	entry := IndexEntry{
 		Path:        cand.relPath,
 		Size:        n,

@@ -43,6 +43,7 @@ export const sandboxCommand = (
 		`--reuid=${options.user}`,
 		`--regid=${options.user}`,
 		"--init-groups",
+		"--no-new-privs",
 		"--",
 		...withHome,
 	]
