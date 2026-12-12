@@ -263,7 +263,6 @@ jobs:
 
   workerd-pr:
     name: workerd pr (${{ matrix.leg.name }})
-    needs: [typecheck]
     if: github.event_name != 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
