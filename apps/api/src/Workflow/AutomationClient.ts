@@ -99,6 +99,8 @@ export const AutomationClientLive = Layer.effect(
 				settleForkBranch: (branchId, status, outputJson) =>
 					call((s) => s.settleForkBranch(branchId, status, outputJson)),
 				listForkBranches: (forkNodeId) => call((s) => s.listForkBranches(forkNodeId)),
+				claimDispatch: (marker) => call((s) => s.claimDispatch(marker)),
+				isDispatchClaimed: (marker) => call((s) => s.isDispatchClaimed(marker)),
 				finishRun: (status, outputsJson, error) =>
 					call((s) => s.finishRun(status, outputsJson, error)),
 				getDetails: () => call((s) => s.getDetails()),
@@ -176,6 +178,8 @@ export const makeAutomationClientFromStores = (
 			settleForkBranch: (branchId, status, outputJson) =>
 				runSync(() => s().settleForkBranch(branchId, status, outputJson)),
 			listForkBranches: (forkNodeId) => runSync(() => s().listForkBranches(forkNodeId)),
+			claimDispatch: (marker) => runSync(() => s().claimDispatch(marker)),
+			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			finishRun: (status, outputsJson, error) =>
 				runSync(() => s().finishRun(status, outputsJson, error)),
 			getDetails: () => runSync(() => s().getDetails()),

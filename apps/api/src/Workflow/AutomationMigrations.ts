@@ -66,4 +66,11 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_dead_run_traces",
 		statements: ["DROP TABLE IF EXISTS run_traces"],
 	},
+	{
+		version: 4,
+		name: "run_dispatch_claims",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_dispatch_claims (marker TEXT PRIMARY KEY, claimed_at INTEGER NOT NULL)",
+		],
+	},
 ]

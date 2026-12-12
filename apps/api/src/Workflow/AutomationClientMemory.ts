@@ -178,6 +178,10 @@ export const makeAutomationClientMemory = (
 					),
 				listForkBranches: (forkNodeId) =>
 					withCapturedClock(Effect.suspend(() => c().listForkBranches(forkNodeId))),
+				claimDispatch: (marker) =>
+					withCapturedClock(Effect.suspend(() => c().claimDispatch(marker))),
+				isDispatchClaimed: (marker) =>
+					withCapturedClock(Effect.suspend(() => c().isDispatchClaimed(marker))),
 				finishRun: (status, outputsJson, error) =>
 					withCapturedClock(Effect.suspend(() => c().finishRun(status, outputsJson, error))),
 				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),

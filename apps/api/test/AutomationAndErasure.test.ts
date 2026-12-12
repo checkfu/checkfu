@@ -93,6 +93,22 @@ describe("AutomationDO and AutomationRunDO", () => {
 		}
 	})
 
+	it("claims a run's dispatch marker once, until the run is erased", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const run = makeAutomationRunStore(sql, () => 1000)
+			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(false)
+			expect(run.claimDispatch("run_1/write/script-writes")).toBe(true)
+			expect(run.claimDispatch("run_1/write/script-writes")).toBe(false)
+			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(true)
+			expect(run.isDispatchClaimed("run_1/other/script-writes")).toBe(false)
+			run.eraseAll()
+			expect(run.isDispatchClaimed("run_1/write/script-writes")).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
 	it("tracks versioned steps, durable waits/signals, fork/join branches, and 3-strike recovery in AutomationRunDO", () => {
 		const { sql, close } = makeTestDoSql()
 		const clock = 50_000

@@ -26,6 +26,7 @@ import {
 	WorkflowOutputs,
 	WorkflowResourceRefused,
 	WorkflowResources,
+	WorkflowScriptDispatch,
 	WorkflowTool,
 	WorkflowToolRefused,
 	addRunUsage,
@@ -2342,16 +2343,28 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								)
 							}
 							const currentState = yield* readAutomationUserState(autoStub)
+							const call_id = `${params.runId}/${id}`
+							const execute = code.run({
+								call_id,
+								workspace_id: params.workspaceId,
+								request: {
+									...request,
+									state: currentState.values,
+									...(outputStorage === undefined ? {} : { large_outputs: true as const }),
+								},
+							})
+							// A script's first non-idempotent tool call claims this marker, so a script
+							// restarted after a Worker crash reports its writes as unconfirmed.
+							const marker = `${call_id}/script-writes`
 							const result = yield* withRuntime(
-								code.run({
-									call_id: `${params.runId}/${id}`,
-									workspace_id: params.workspaceId,
-									request: {
-										...request,
-										state: currentState.values,
-										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
-									},
-								}),
+								Object.keys(request.tools ?? {}).length === 0
+									? execute
+									: execute.pipe(
+											Effect.provideService(WorkflowScriptDispatch, {
+												claimed: runStub.isDispatchClaimed(marker),
+												claim: runStub.claimDispatch(marker),
+											}),
+										),
 							)
 							const writes = result.state_writes
 							if (
