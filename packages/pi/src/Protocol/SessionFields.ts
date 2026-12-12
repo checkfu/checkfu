@@ -197,6 +197,13 @@ export const ToolUse = Schema.Struct({
 })
 export type ToolUse = typeof ToolUse.Type
 
+/** When a tool call that ran in the session's machine started, and how long it took. */
+export const MachineTime = Schema.Struct({
+	started_at: Schema.String,
+	duration_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type MachineTime = typeof MachineTime.Type
+
 export const ToolResult = Schema.Struct({
 	type: Schema.Literal("tool_result"),
 	tool_use_id: ResourceId,
@@ -206,6 +213,7 @@ export const ToolResult = Schema.Struct({
 	rejected: Schema.optionalKey(ToolRejection),
 	mcp: Schema.optionalKey(Schema.Literal(true)),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
+	machine: Schema.optionalKey(MachineTime),
 	subagent_id: Schema.optionalKey(ResourceId),
 })
 export type ToolResult = typeof ToolResult.Type

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
-import { withCallSignal } from "../src/Workspace/CallSignal.ts"
+import { machineTime, noteMachineTime, withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
 import type { Archive, WorkspaceCheckpointStore } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
@@ -1277,5 +1277,52 @@ describe("workspace machine", () => {
 			kill()
 			await expect(say()).rejects.toThrow("restored from the last save")
 		})
+	})
+})
+
+describe("machine time", () => {
+	it("reports how long each operation ran in the ready machine, a failed one too, and not the start", async () => {
+		let at = 1000
+		const ran: Array<readonly [number, number]> = []
+		const { machine, state } = makeMachine(undefined, {
+			now: () => at,
+			ran: (startedAt, ms) => ran.push([startedAt, ms]),
+		})
+		state.opening = Promise.resolve().then(() => {
+			at += 5000
+		})
+		const spend = (ms: number, fail = false) =>
+			machine.inMachine(() =>
+				Effect.suspend(() => {
+					at += ms
+					return fail ? Effect.die(new Error("timed out")) : Effect.void
+				}),
+			)
+		await spend(40)
+		await expect(spend(7, true)).rejects.toThrow("timed out")
+		expect(ran).toEqual([
+			[6000, 40],
+			[6040, 7],
+		])
+	})
+
+	it("adds up one tool call's operations, apart from another call's and from work outside a call", async () => {
+		const { signal } = new AbortController()
+		noteMachineTime(1, 5)
+		const call = (startedAt: number, ms: number) =>
+			withCallSignal(signal, async () => {
+				await pause(1)
+				await withCallSignal(signal, async () => {
+					noteMachineTime(startedAt, ms)
+				})
+				noteMachineTime(startedAt + ms, 1)
+				return machineTime()
+			})
+		const none = withCallSignal(signal, async () => machineTime())
+		expect(await Promise.all([call(1000, 20), call(2000, 30), none])).toEqual([
+			{ started_at: "1970-01-01T00:00:01.000Z", duration_ms: 21 },
+			{ started_at: "1970-01-01T00:00:02.000Z", duration_ms: 31 },
+			undefined,
+		])
 	})
 })

@@ -55,6 +55,7 @@ import {
 } from "./PiRefusals.ts"
 import { ActiveUsage, OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
 import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
+import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
@@ -358,6 +359,7 @@ export const readTurnToolEvents = async (
 					}
 					const rejected = rejectionIn(message.details)
 					const published = publishedIn(message.details)
+					const machine = machineTimeIn(message.details)
 					const truncated =
 						published === undefined
 							? cutBeforeStored(entry) ||
@@ -380,6 +382,7 @@ export const readTurnToolEvents = async (
 							? { unconfirmed: true as const }
 							: {}),
 						...(rejected === undefined ? {} : { rejected }),
+						...(machine === undefined ? {} : { machine }),
 						...(waitedOnAnAnswer(message.details) ? { use_published: true as const } : {}),
 					})
 				}

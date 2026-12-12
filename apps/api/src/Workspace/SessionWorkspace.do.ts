@@ -100,7 +100,13 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import type { ToolResultFile } from "@checkfu/pi/workspace"
-import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
+import {
+	callSignal,
+	machineTime,
+	noteMachineTime,
+	throwIfCallStopped,
+	withCallSignal,
+} from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
@@ -548,6 +554,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						fork(stayAwake)
 					},
 					setup: () => machineSetupOf(environmentConfig()),
+					ran: noteMachineTime,
 					environment: sandboxEnvironment,
 					onEvent: ({ level, event, fields }) => {
 						fork(
@@ -1022,9 +1029,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									async () => {
 										await initializeWorkspace((await workspace()).fs)
 										const { content, isError } = await answer(call, signal, token.turn, taskId)
+										const value = boundWorkspaceResult(call.name, { content, isError })
+										const machine = machineTime()
 										return {
 											kind: "tool",
-											value: boundWorkspaceResult(call.name, { content, isError }),
+											value: machine === undefined ? value : { ...value, machine },
 										}
 									},
 									turn,

@@ -324,6 +324,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
 	readonly setup?: () => MachineSetupPlan | null
+	/** Told of each operation once it ends, however it ends: when it started in the ready machine and how long it ran. */
+	readonly ran?: (startedAt: number, ms: number) => void
 	readonly now?: () => number
 	readonly environment?: () => Readonly<Record<string, string>>
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
@@ -632,10 +634,13 @@ export const makeWorkspaceMachine = (options: {
 		try {
 			const sandbox = await enter()
 			signal?.throwIfAborted()
+			const startedAt = clock()
 			const running = run(call(sandbox), access?.retainOutcome === true ? undefined : signal)
 			calls.add(running)
 			try {
-				return await running
+				return await running.finally(() => {
+					options.ran?.(startedAt, Math.max(0, clock() - startedAt))
+				})
 			} catch (error) {
 				calls.delete(running)
 				if (signal?.aborted !== true) {

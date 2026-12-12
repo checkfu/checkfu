@@ -1828,6 +1828,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(await turn("Take too long.")).toBe("Done: [Stopped after 1 seconds.]")
 
 		expect(await turn("Leave a mark outside.")).toBe("Done: left")
+		const results = (await listAllEvents(session.id)).filter((e) => e.type === "agent.tool_result")
+		const ended = (text: string) => results.find((e) => e.content?.[0]?.text?.includes(text))
+		expect(results[0]?.machine).toBeUndefined()
+		expect(results.slice(1).every((e) => Date.parse(e.machine?.started_at ?? "") > 0)).toBe(true)
+		const failed = ended("[Exit code 3.]")
+		expect([failed?.is_error, typeof failed?.machine?.duration_ms]).toEqual([true, "number"])
+		expect(ended("[Stopped after 1 seconds.]")?.machine?.duration_ms).toBeGreaterThanOrEqual(1000)
 		const logged = (line: string) =>
 			stripAnsi(workerLogs.join(""))
 				.split("\n")

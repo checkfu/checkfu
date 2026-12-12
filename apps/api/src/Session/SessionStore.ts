@@ -232,6 +232,7 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 	name: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	rejected: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	unconfirmed: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+	machine: Schema.optionalKey(Schema.Unknown),
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
 

@@ -9,6 +9,7 @@ import {
 	classifyToolKind,
 } from "./SessionFields.ts"
 import type {
+	MachineTime,
 	PermissionSource,
 	TextBlock,
 	ToolAnnotations,
@@ -60,6 +61,7 @@ export interface TranscriptToolResult {
 	readonly truncated?: true
 	readonly rejected?: ToolRejection
 	readonly unconfirmed?: true
+	readonly machine?: MachineTime
 	readonly use_published?: true
 }
 
@@ -196,6 +198,7 @@ export const boundToolEvents = (
 				...(truncated ? { truncated: true as const } : {}),
 				...(result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(result.rejected === undefined ? {} : { rejected: result.rejected }),
+				...(result.machine === undefined ? {} : { machine: result.machine }),
 				...(mcp === undefined ? {} : { mcp: true as const }),
 				...subagent,
 			}

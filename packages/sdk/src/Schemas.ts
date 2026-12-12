@@ -1146,6 +1146,15 @@ export const SessionEventFields = {
 					"The remote operation may have taken effect. Check provider state before retrying.",
 			}),
 		),
+		machine: Schema.optionalKey(
+			Schema.Struct({
+				started_at: Schema.DateTimeUtc,
+				duration_ms: NonNegativeInt,
+			}).annotate({
+				description:
+					"Present when the call ran in the session's machine: when its first operation there started, and how long its operations ran there in all, whether they succeeded, failed or timed out. Waiting for the machine to start or wake is not counted. Absent for a call that did not use the machine.",
+			}),
+		),
 		subagent_id: SubagentId,
 	},
 	"agent.mcp_tool_use": {
