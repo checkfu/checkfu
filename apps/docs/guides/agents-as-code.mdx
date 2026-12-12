@@ -1,9 +1,9 @@
 ---
 title: "Agents as code"
-description: "Keep Agents, Environments, Memory Stores, and Vaults in files with checkfu apply."
+description: "Keep Agents, Environments, Automations, Memory Stores, and Vaults in files with checkfu apply."
 ---
 
-Keep Agents, Environments, Memory Stores, and Vaults in git and sync them with `checkfu apply`. The CLI must be [connected to your deployment](/reference/cli#connect-to-a-deployment).
+Keep Agents, Environments, Automations, Memory Stores, and Vaults in git and sync them with `checkfu apply`. The CLI must be [connected to your deployment](/reference/cli#connect-to-a-deployment).
 
 ```md agents/support.md
 ---
@@ -26,8 +26,25 @@ metadata:
 ```
 
 ```yaml vaults/support.yaml
-# yaml-language-server: $schema=https://your-api.workers.dev/schemas/apply/vault.json
 display_name: Support credentials
+```
+
+```yaml automations/report.yaml
+# yaml-language-server: $schema=https://your-api.workers.dev/schemas/apply/automation.json
+type: automation
+name: Weekday report
+agent: ../agents/support.md
+environment_id: ../environments/cloud.yaml
+vault_ids:
+  - ../vaults/support.yaml
+resources:
+  - type: memory_store
+    memory_store_id: ../memory_stores/reports.yaml
+    access: read_only
+initial_events:
+  - type: user.message
+    content: [{ type: text, text: Write the daily support report. }]
+schedule: { type: cron, expression: "0 9 * * 1-5", timezone: America/New_York }
 ```
 
 Preview the plan, then apply it:
@@ -39,17 +56,27 @@ checkfu apply . --yes
 
 The first apply creates the resources and writes `checkfu-lock.json`. Commit the lock file so later runs update those same resources instead of creating duplicates.
 
+Omit `schedule` for an on-demand Automation.
+
+An Automation can reference an Agent or Environment by ID or by a file path relative to the Automation definition. A local path can be longer than a resource ID. To pin a local Agent version, use `agent: { path: ../agents/support.md, version: 2 }`.
+
 ## Files
 
-Each file describes one resource. The schemas follow the create requests for Agents, Environments, Memory Stores, and Vaults. Apply rejects unknown fields.
+Each file describes one resource. The schemas follow the create requests for Agents, Environments, Automations, Memory Stores, and Vaults. Apply rejects unknown fields.
 
-In Markdown files, YAML frontmatter holds the structured fields. The Markdown body fills `system` for an Agent or `description` for an Environment.
+In Markdown files, YAML frontmatter holds the structured fields. The Markdown body fills `system` for an Agent, `description` for an Environment, or a single `user.message` in `initial_events` for an Automation.
 
-`checkfu apply` identifies each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `memory_stores/`, or `vaults/`), or its kind prefix in the filename. Unclassified files such as `README.md` are skipped.
+`checkfu apply` identifies each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, or `vaults/`), or its kind prefix in the filename. Unclassified files such as `README.md` are skipped.
 
-## Metadata and drift detection
+## References
 
-For Memory Stores and Vaults, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
+An Automation file can reference local files in place of resource IDs. `agent: ../agents/support.md` points at the version this apply creates or confirms. Editing the agent moves the Automation to the new version on the next apply. To pin a specific version, write `{ path: ../agents/support.md, version: 3 }`.
+
+Both forms also work in the `agent` field of an Agent workflow step. Resolve the path from the Automation file. Applying just that file also includes the referenced Agent in the plan.
+
+An Automation can mount a Memory Store and attach a Vault by relative path, as shown above. The paths resolve to the IDs recorded by apply. Use the [Vault credential API](/concepts/vaults) to add or rotate tokens. Project files and locks carry resource configuration and IDs.
+
+For Memory Stores, Vaults and Automations, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
 
 The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview. Archive these resources explicitly when they are no longer needed.
 
@@ -61,16 +88,16 @@ checkfu agent info agents/support.md
 
 `agent info` validates one Agent file offline and prints the decoded definition. A model written as `model: your-model-id` appears as a string in that output. When `apply` creates the Agent, it sends the model as `{ "id": "your-model-id" }` and fills in defaults such as `harness`.
 
-Editors with `yaml-language-server` can load the JSON Schema served by your deployment at `$CHECKFU_BASE_URL/schemas/apply/agent.json`, `environment.json`, `memory_store.json`, or `vault.json`, as shown in the comment above.
+Editors with `yaml-language-server` can load the JSON Schema served by your deployment at `$CHECKFU_BASE_URL/schemas/apply/agent.json`, `environment.json`, `automation.json`, `memory_store.json`, or `vault.json`, as shown in the comment above.
 
 ## Flags
 
-| Flag          | Effect                                                                       |
-| :------------ | :--------------------------------------------------------------------------- |
-| `--dry-run`   | Print the plan without writing anything.                                     |
-| `--yes`, `-y` | Skip the confirmation prompt. Required in non-interactive shells and CI.     |
-| `--force`     | Overwrite remote edits, or recreate a resource that was archived or deleted. |
-| `--prune`     | Archive Agents and Environments whose files were removed.                    |
+| Flag          | Effect                                                                                                         |
+| :------------ | :------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`   | Print the plan without writing anything.                                                                       |
+| `--yes`, `-y` | Skip the confirmation prompt. Required in non-interactive shells and CI.                                       |
+| `--force`     | Overwrite remote edits, or recreate a resource that was archived or deleted.                                   |
+| `--prune`     | Archive Agents, Environments, and Automations whose files were removed. Refused while an Automation uses them. |
 
 To archive a Memory Store or Vault, use its archive command. After it is archived, `apply --prune` removes the missing file's lock entry.
 

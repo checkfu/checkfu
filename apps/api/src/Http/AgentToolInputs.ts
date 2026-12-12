@@ -10,6 +10,10 @@ import {
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import * as Effect from "effect/Effect"
 import { reject } from "./HttpHelpers.ts"
+import {
+	isSessionAutomationAddress,
+	isSessionAutomationConnector,
+} from "../Workflow/SessionAutomationConnector.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import {
 	allowLoopbackMcp,
@@ -21,6 +25,17 @@ export const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
 		if (servers.length > 0) {
 			const allowLoopback = yield* allowLoopbackMcp
+			if (
+				servers.some(
+					(server) =>
+						isSessionAutomationAddress(server.url) && !isSessionAutomationConnector(server),
+				)
+			) {
+				return yield* reject(
+					400,
+					"Use the Checkfu Session follow-up connector's reserved name and URL together.",
+				)
+			}
 			if (servers.some(({ url }) => !mcpAddressAllowed(url, allowLoopback))) {
 				return yield* reject(400, MCP_ADDRESS_REQUIRED)
 			}
@@ -56,6 +71,13 @@ export const toolsetsNameServers = (
 export const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		yield* toolsetsNameServers(tools, servers)
+		if (
+			tools.some(
+				(tool) => tool.type === "openapi_toolset" && isSessionAutomationAddress(tool.base_url),
+			)
+		) {
+			return yield* reject(400, "The Checkfu Session follow-up connector uses MCP.")
+		}
 		const customTools = tools.filter((tool) => tool.type === "custom")
 		if (customTools.length > 0) {
 			const faults = yield* (yield* CustomToolFaults)(

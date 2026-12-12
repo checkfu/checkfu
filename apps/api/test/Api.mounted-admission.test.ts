@@ -81,6 +81,28 @@ it("normalizes file mount paths before admission and preserves the filename defa
 					],
 				})
 				expect(collision.status).toBe(400)
+				const automation = yield* bodyOf<Mounted>(
+					yield* post(
+						"/v1/automations",
+						{
+							...session,
+							name: "Read reports",
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Read." }] },
+							],
+							schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+							resources: [
+								{ ...mount, mount_path: "/reports/input.csv" },
+								{ ...mount, mount_path: null },
+							],
+						},
+						"rooted-automation-mount",
+					),
+				)
+				expect(automation.resources.map(({ mount_path }) => mount_path)).toEqual([
+					"reports/input.csv",
+					file.id,
+				])
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {

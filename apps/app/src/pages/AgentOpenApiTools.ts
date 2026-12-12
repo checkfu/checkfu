@@ -21,7 +21,7 @@ const CatalogActionPicker = Component.lazy("CatalogActionPicker", () =>
 	import("./CatalogActionPicker.ts").then(({ CatalogActionPicker }) => CatalogActionPicker),
 )
 
-const Permission = Schema.Literals(["excluded", "always_ask", "review", "always_allow"])
+const Permission = Schema.Literals(["excluded", "always_ask", "always_allow"])
 const Selection = Schema.Struct({ name: Schema.String, policy: Permission })
 const Selections = Schema.Array(Selection)
 const initialSource: typeof SourceFields.Type = {
@@ -67,9 +67,8 @@ function selectedToolset(
 		selections.some((entry) => entry.name === name && entry.policy !== "excluded"),
 	)
 	const configs = selections.flatMap(({ name, policy }) =>
-		(policy === "always_allow" || policy === "review") &&
-		operations.some((operation) => operation.name === name)
-			? [{ name, permission_policy: { type: policy } }]
+		policy === "always_allow" && operations.some((operation) => operation.name === name)
+			? [{ name, permission_policy: { type: "always_allow" as const } }]
 			: [],
 	)
 	return {
@@ -133,11 +132,9 @@ export const AgentOpenApiTools = Html.component({
 							policy:
 								permission === "allow"
 									? "always_allow"
-									: permission === "review"
-										? "review"
-										: permission === "ask"
-											? "always_ask"
-											: "excluded",
+									: permission === "ask"
+										? "always_ask"
+										: "excluded",
 						}
 					}),
 				})
@@ -372,9 +369,7 @@ export const AgentOpenApiTools = Html.component({
 																	selection: {
 																		name,
 																		policy:
-																			value === "always_allow" ||
-																			value === "always_ask" ||
-																			value === "review"
+																			value === "always_allow" || value === "always_ask"
 																				? value
 																				: "excluded",
 																	},
@@ -383,9 +378,6 @@ export const AgentOpenApiTools = Html.component({
 															.children(
 																h.option.attr("value", "excluded").children("Excluded"),
 																h.option.attr("value", "always_ask").children("Ask first"),
-																h.option
-																	.attr("value", "review")
-																	.children("Review first (fail closed)"),
 																h.option.attr("value", "always_allow").children("Always run"),
 															),
 													)

@@ -17,6 +17,11 @@ import { sourceStyles } from "../agent-definition-styles.ts"
 import { toolStyles } from "../agent-tool-styles.ts"
 import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import {
+	ArchiveFailure,
+	archiveFailureOf,
+	archiveFailureNotice,
+} from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
 	artifactPath,
@@ -107,7 +112,7 @@ const Message = UiSchema.TaggedEnum({
 	CancelArchive: {},
 	ConfirmArchive: {},
 	Archived: {},
-	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
+	FailedArchive: { error: ArchiveFailure, stale: Schema.Boolean },
 })
 const Events = UiSchema.TaggedEnum({
 	ChangedEdit: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
@@ -182,7 +187,7 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 				return Message.Archived()
 			} catch (error) {
 				return Message.FailedArchive({
-					error: errorMessage(error),
+					error: archiveFailureOf(error),
 					stale: error instanceof ApiError && error.status === 409,
 				})
 			}
@@ -232,7 +237,7 @@ const model = Schema.Struct({
 	loadingYaml: Schema.Boolean,
 	exportError: Schema.NullOr(Schema.String),
 	exportState: Schema.Literals(["idle", "exporting", "ready"]),
-	archiveError: Schema.NullOr(Schema.String),
+	archiveError: Schema.NullOr(ArchiveFailure),
 	archiveReview: Schema.NullOr(ArchiveReview),
 	archiving: Schema.Boolean,
 })
@@ -493,7 +498,9 @@ const AgentDetail = Html.component({
 			Archived: ($) => $.evolve({ archiving: false, archiveReview: null }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
-					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+					...(error.automationId === null
+						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
+						: []),
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
@@ -625,7 +632,9 @@ const AgentDetail = Html.component({
 							},
 							fallback: (result) => deferred(result, h, "Loading draft review…"),
 						}),
-				archiveError === null ? null : Callout(h, "error", [archiveError]),
+				archiveError === null
+					? null
+					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),
 				archiveReview === null
 					? null
 					: ConfirmAction(h, {
@@ -995,9 +1004,7 @@ function toolSummary(h: Html.H<Message>, agent: Agent) {
 															? "Disabled"
 															: permission === "allow"
 																? "Always run"
-																: permission === "review"
-																	? "Review first"
-																	: "Ask first",
+																: "Ask first",
 													),
 											)
 									}),
@@ -1020,11 +1027,9 @@ function policySummary(agent: Agent, server: string) {
 			? "Always run"
 			: type === "always_ask"
 				? "Always ask first"
-				: type === "review"
-					? "Review first (fail closed)"
-					: type === "allow_read_only"
-						? "Run reads, ask before changes"
-						: "Ask first (default)"
+				: type === "allow_read_only"
+					? "Run reads, ask before changes"
+					: "Ask first (default)"
 	if (toolset?.type !== "mcp_toolset") {
 		return `All tools · ${fallback}`
 	}

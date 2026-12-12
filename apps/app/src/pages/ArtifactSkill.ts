@@ -85,6 +85,7 @@ export const ArtifactSkill = Html.component({
 			if (skill?._tag === "Active") {
 				const pin = { ...h.props, kind: "skill" } as const
 				const session = artifactMountPath("/sessions/new", pin)
+				const automation = artifactMountPath("/automations/new", pin)
 				return panel.children(
 					heading,
 					h.p.attrs(sx(ui.body)).children(skill.label),
@@ -93,6 +94,9 @@ export const ArtifactSkill = Html.component({
 						.children(
 							actionLink(h, session, Message.Open({ href: session }), "outline").children(
 								"Use as skill in a new session",
+							),
+							actionLink(h, automation, Message.Open({ href: automation }), "outline").children(
+								"Use as skill in a new automation",
 							),
 						),
 				)

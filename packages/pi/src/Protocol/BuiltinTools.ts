@@ -12,9 +12,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"copy_file",
 	"save_artifact",
 	"codemode",
-	"web_search",
-	"web_fetch",
-	"remember",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
@@ -26,7 +23,7 @@ export const BUILTIN_TOOL_SERVER = "builtin"
 
 export const BuiltinToolConfig = Schema.Struct({
 	enabled: Schema.optionalKey(Schema.Boolean),
-	policy: Schema.optionalKey(Schema.Literals(["always_allow", "always_ask", "review"])),
+	policy: Schema.optionalKey(Schema.Literals(["always_allow", "always_ask"])),
 })
 export type BuiltinToolConfig = typeof BuiltinToolConfig.Type
 
@@ -45,7 +42,7 @@ export const BuiltinTools = Schema.Struct({
 })
 export type BuiltinTools = typeof BuiltinTools.Type
 
-export type BuiltinPermission = "allow" | "ask" | "review"
+export type BuiltinPermission = "allow" | "ask"
 
 export const builtinPermission = (
 	config: BuiltinTools | undefined,
@@ -58,37 +55,16 @@ export const builtinPermission = (
 	if ((named?.enabled ?? config.default?.enabled) === false) {
 		return null
 	}
-	const policy = named?.policy ?? config.default?.policy
-	if (policy === "always_ask") {
-		return "ask"
-	}
-	if (policy === "review") {
-		return "review"
-	}
-	return "allow"
+	return (named?.policy ?? config.default?.policy) === "always_ask" ? "ask" : "allow"
 }
 
 export const disabledBuiltinTools = (config: BuiltinTools): ReadonlyArray<BuiltinToolName> =>
 	BUILTIN_TOOL_NAMES.filter((name) => builtinPermission(config, name) === null)
 
-export interface BuiltinToolOfOptions {
-	readonly reviewed?: boolean
-}
-
 export const builtinToolOf = (
 	config: BuiltinTools | undefined,
 	name: string,
-	options?: BuiltinToolOfOptions,
-): { readonly server: string; readonly tool: string; readonly permission: "ask" } | undefined => {
-	if (config === undefined || !isBuiltinToolName(name)) {
-		return undefined
-	}
-	const permission = builtinPermission(config, name)
-	if (permission === "ask") {
-		return { server: BUILTIN_TOOL_SERVER, tool: name, permission: "ask" }
-	}
-	if (permission === "review" && options?.reviewed !== true) {
-		return { server: BUILTIN_TOOL_SERVER, tool: name, permission: "ask" }
-	}
-	return undefined
-}
+): { readonly server: string; readonly tool: string; readonly permission: "ask" } | undefined =>
+	config !== undefined && isBuiltinToolName(name) && builtinPermission(config, name) === "ask"
+		? { server: BUILTIN_TOOL_SERVER, tool: name, permission: "ask" }
+		: undefined

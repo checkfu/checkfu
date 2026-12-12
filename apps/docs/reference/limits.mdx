@@ -16,7 +16,7 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions` | 16,183,296            |
 | Artifact document `POST` and `PUT`                                | 163,840 (160 KiB)     |
 | `POST /v1/files`                                                  | 104,857,600 (100 MiB) |
-| `POST /v1/channels/{channel_id}/ingress`                          | 163,840 (160 KiB)     |
+| `POST /v1/incoming/{binding_id}`                                  | 65,536 (64 KiB)       |
 | Memory create and update                                          | 616,384               |
 | MCP `POST /mcp`                                                   | 16,248,832            |
 
@@ -117,29 +117,67 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 
 The [request body limit](#request-bodies) applies to document `POST` and `PUT` on the owner API, signed links, and public sites that allow writes. A request over the body limit returns `413`. A valid request whose encoded JSON `data` value exceeds the stored document limit returns `400`.
 
-## Vaults, Channels, Schedules, Webhooks
+## Vaults, Automations, Webhooks
 
-| Limit                                   | Value                            |
-| :-------------------------------------- | :------------------------------- |
-| Vault and Credential `display_name`     | 255                              |
-| Credentials per Vault                   | 20 (over it returns `409`)       |
-| Credential secret                       | 8 to 16,384                      |
-| Channel `name` / `session_key_template` | 256 / 256                        |
-| Channel `signing_secret`                | 8 to 256                         |
-| Channel `allowed_senders`               | 64 entries (256 characters each) |
-| Channel `prompt_prefix`                 | 4,096                            |
-| Channel delivery deduplication TTL      | 24 hours                         |
-| Schedule `name` / `prompt`              | 256 / 16,384                     |
-| Schedule `watch_command`                | 4,096                            |
-| Cron `expression` / `timezone`          | 256 / 64                         |
-| Webhook `url` / `description`           | 2,048 / 1,024                    |
-| Event types per Webhook                 | 64                               |
-| Pending deliveries per Webhook          | 1,000                            |
-| SDK signature tolerance                 | 300 seconds                      |
+| Limit                                  | Value                                                                               |
+| :------------------------------------- | :---------------------------------------------------------------------------------- |
+| Vault and Credential `display_name`    | 255                                                                                 |
+| Credentials per Vault                  | 20 (over it returns `409`)                                                          |
+| Credential secret                      | 8 to 16,384                                                                         |
+| Live Automations                       | 100. The next returns `429` `automation_capacity_reached`.                          |
+| Automation `name` / `description`      | 256 / 2,048                                                                         |
+| Workflow nodes / node name             | 32 per automation / 40 characters                                                   |
+| Condition cases / comparisons          | 16 per condition node / 8 per case                                                  |
+| Choice options / score levels          | 32 options / 10 levels                                                              |
+| Decision question / criterion          | 4,096 / 1,024 characters                                                            |
+| Workflow template                      | 4,096 characters                                                                    |
+| Named workflow connections             | 16 public HTTPS server URLs per Automation                                          |
+| Workflow result                        | 65,536 characters                                                                   |
+| Agent node timeout                     | 24 hours maximum, 1 hour by default                                                 |
+| Workflow run deadline                  | 24 hours normally, up to 31 days with explicit waits                                |
+| Agent output in a workflow             | Up to 16,384 characters of the last reply                                           |
+| Wait and approval timeout              | 30 days maximum                                                                     |
+| HTTP response in a workflow            | 256 KiB                                                                             |
+| Workflow script source                 | 16,384 characters                                                                   |
+| Workflow script timeout                | 30 seconds maximum, 5 seconds by default                                            |
+| Workflow script input / output         | 1 MiB / 256 KiB                                                                     |
+| Declared tools / calls per script      | 16 tools / 8 calls by default, up to 16 calls                                       |
+| Script tool arguments / result         | 64 KiB / 256 KiB                                                                    |
+| Script timeout with tools              | 5 seconds by default, up to 300 seconds                                             |
+| Script calls in a single each step     | 400, based on item limit × calls per script × attempts per call                     |
+| Workflow tool arguments / result       | 64 KiB / 256 KiB                                                                    |
+| Workflow steps                         | 100 per run, including each item action                                             |
+| Workflow each items / concurrency      | 50 items / 8 concurrent actions, 1 by default                                       |
+| Workflow each combined result          | 1 MiB                                                                               |
+| Inline output in a workflow trace      | 2 KiB per step                                                                      |
+| List transform items / mapped fields   | 50 items / 16 fields                                                                |
+| Stored workflow outputs                | 8 MiB per run                                                                       |
+| Polling page                           | 64 KiB / 50 items                                                                   |
+| Workflow nested automation depth       | 3 child calls from the original run                                                 |
+| Workflow action retry attempts / delay | 3 total attempts / 1 to 30 seconds                                                  |
+| Automation state                       | 32 keys, 64 KiB total, 128 characters per key                                       |
+| Workflow repeat attempts               | 10 per repeated exit                                                                |
+| Unfinished runs per automation         | 50                                                                                  |
+| Firings per automation                 | 60 per rolling minute                                                               |
+| Criteria per agent node / attempts     | 16 checks / 5 attempts                                                              |
+| Calibration labels per decision        | 500                                                                                 |
+| Incoming delivery                      | 64 KiB                                                                              |
+| Cron `expression` / `timezone`         | 256 / 64                                                                            |
+| Schedule                               | Once per minute, or once per clock hour if the workflow starts with an `agent` node |
+| Webhook `url` / `description`          | 2,048 / 1,024                                                                       |
+| Event types per Webhook                | 64                                                                                  |
+| Pending deliveries per Webhook         | 1,000                                                                               |
+| SDK signature tolerance                | 300 seconds                                                                         |
+
+### Workflow resource steps
+
+A resource step can produce up to 256 KiB of JSON output. File and Artifact reads accept UTF-8 text. A new Artifact version can contain up to 32 workflow-supplied files, and Memory writes use the Memory entry limit of 100,000 bytes.
+
+A Sessions step returns up to 50 Sessions per visit. Each transcript contains up to the most recent 128 events and 4 KiB of user and agent text. If a status filter leaves more than 64 Sessions waiting to match, the step takes its `error` exit. A single Automation can hold up to 128 Session cursors within a 64 KiB budget.
 
 ## Rate limits
 
-`/v1` limits queued messages per Session to 8 behind a running turn (the next returns `429` with `Retry-After`). Artifact data calls from signed links and public sites are also rate-limited.
+`/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. Every `429` from `/v1` carries `Retry-After` in seconds: the time until the firing window reopens when that is known, otherwise 30. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.
 
 | Limit                                                        | Value                                   |
 | :----------------------------------------------------------- | :-------------------------------------- |

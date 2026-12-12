@@ -37,6 +37,7 @@ import { reject } from "./Http/HttpHelpers.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
+import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -116,6 +117,9 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
+	const automationExecutor = Option.getOrUndefined(
+		yield* Effect.serviceOption(AutomationRunExecutor),
+	)
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
@@ -404,6 +408,17 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 									})
 									.pipe(Effect.ignore)
 							}
+							if (automationExecutor !== undefined) {
+								yield* automationExecutor.dispatchPlatformEvent({
+									workspaceId,
+									eventId: `evt_artifact_${id}_${added.artifact.version}`,
+									eventType: "artifact.version_added",
+									resourceId: id,
+									resourceType: "artifact",
+									occurredAt: added.artifact.updated_at,
+									originSessionId: sessionId,
+								})
+							}
 							return saved(added.artifact.version, true)
 						}
 						let reservation = state?.open_reservation ?? 0
@@ -452,6 +467,17 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 									occurred_at: created.artifact.created_at,
 								})
 								.pipe(Effect.ignore)
+						}
+						if (automationExecutor !== undefined) {
+							yield* automationExecutor.dispatchPlatformEvent({
+								workspaceId,
+								eventId: `evt_artifact_${id}_${created.artifact.version}`,
+								eventType: "artifact.created",
+								resourceId: id,
+								resourceType: "artifact",
+								occurredAt: created.artifact.created_at,
+								originSessionId: sessionId,
+							})
 						}
 						return saved(created.artifact.version, true)
 					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))

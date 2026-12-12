@@ -1,9 +1,4 @@
-import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
-import {
-	DEFAULT_WORKSPACE_ID,
-	HOST_CREDENTIAL_PROVIDER,
-	ProviderCredentialId,
-} from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -58,15 +53,6 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 			return handlers
 				.handle("create", ({ payload, headers }) =>
 					Effect.gen(function* () {
-						if (
-							payload.provider !== HOST_CREDENTIAL_PROVIDER &&
-							!CATALOG_PROVIDERS.has(payload.provider)
-						) {
-							return yield* reject(
-								400,
-								`Provider "${payload.provider}" cannot run with a saved key. Supported providers: ${[...CATALOG_PROVIDERS.keys()].sort().join(", ")}.`,
-							)
-						}
 						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
 						const metadata = payload.metadata ?? {}

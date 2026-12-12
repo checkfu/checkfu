@@ -124,27 +124,29 @@ const credential = await client.vaults.credentials.retrieve(credentialId, { vaul
 await client.agents.archive(agentId, { version: 2 })
 ```
 
-| Property              | Subresources                                                                             |
-| :-------------------- | :--------------------------------------------------------------------------------------- |
-| `agents`              | `versions`                                                                               |
-| `environments`        |                                                                                          |
-| `sessions`            | `events`, `interactions`, `outputs`, `resources`, `schedules`, `usage`, `usage.requests` |
-| `interactions`        |                                                                                          |
-| `channels`            |                                                                                          |
-| `memoryStores`        | `memories`                                                                               |
-| `files`               |                                                                                          |
-| `artifacts`           | `versions`                                                                               |
-| `vaults`              | `credentials`                                                                            |
-| `models`              |                                                                                          |
-| `providerCredentials` |                                                                                          |
-| `webhooks`            | `deliveries`                                                                             |
-| `workspaces`          |                                                                                          |
-| `apiKeys`             |                                                                                          |
-| `budgets`             |                                                                                          |
-| `usage`               |                                                                                          |
-| `audit`               |                                                                                          |
+| Property              | Subresources                                                |
+| :-------------------- | :---------------------------------------------------------- |
+| `agents`              | `versions`                                                  |
+| `environments`        |                                                             |
+| `sessions`            | `events`, `outputs`, `resources`, `usage`, `usage.requests` |
+| `memoryStores`        | `memories`                                                  |
+| `files`               |                                                             |
+| `artifacts`           | `versions`                                                  |
+| `vaults`              | `credentials`                                               |
+| `automations`         | `runs`                                                      |
+| `automationRuns`      |                                                             |
+| `models`              |                                                             |
+| `providerCredentials` |                                                             |
+| `inboundBindings`     |                                                             |
+| `inboundChannels`     |                                                             |
+| `webhooks`            | `deliveries`                                                |
+| `workspaces`          |                                                             |
+| `apiKeys`             |                                                             |
+| `budgets`             |                                                             |
+| `usage`               |                                                             |
+| `audit`               |                                                             |
 
-Use `client.channels` to manage inbound channels that route messages into keyed Sessions, `client.sessions.schedules` to attach cron or one-shot routines to a Session, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
+Use `client.inboundBindings` to manage incoming automation endpoints, `client.inboundChannels` to manage conversations bound to agents, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 
 Use `client.sessions.usage.retrieve(sessionId)` for recorded model usage totals and `client.sessions.usage.requests.list(sessionId)` for individual request receipts. [Session usage](/concepts/sessions#usage)
 
@@ -217,14 +219,17 @@ The SDK retries with exponential backoff (500 ms to 8 seconds, with jitter) and 
 
 A response with `x-should-retry: true` is retried on reads, idempotent writes, and keyed writes whatever its status, and `x-should-retry: false` is never retried.
 
-With `autoIdempotencyKey`, each call generates one key and reuses it across retries within that call; to survive a process restart, pass your own key. Resending `sessions.schedules.create` with the same key and body returns the schedule the first call created:
+With `autoIdempotencyKey`, each call generates one key and reuses it across retries within that call; to survive a process restart, pass your own key. Resending `automations.create` with the same key and body returns the automation the first call created:
 
 ```ts
-await client.sessions.schedules.create(
-	session.id,
+await client.automations.create(
 	{
 		name: "Weekday report",
-		prompt: "Write the daily report.",
+		agent: agent.id,
+		environment_id: environment.id,
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write the daily report." }] },
+		],
 		schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
 	},
 	{ idempotencyKey: "weekday-report" },

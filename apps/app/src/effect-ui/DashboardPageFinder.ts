@@ -60,6 +60,7 @@ const creationPages: ReadonlyArray<SidebarEntry> = (
 		"NewSession",
 		"NewAgent",
 		"NewEnvironment",
+		"NewAutomation",
 		"NewArtifact",
 		"NewSkill",
 		"NewMemoryStore",

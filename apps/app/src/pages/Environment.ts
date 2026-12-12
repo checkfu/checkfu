@@ -11,8 +11,13 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import { ApiError, checkfu, errorMessage, isSignedOut } from "../api.ts"
+import { ApiError, checkfu, isSignedOut } from "../api.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import {
+	ArchiveFailure,
+	archiveFailureOf,
+	archiveFailureNotice,
+} from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import {
@@ -200,7 +205,7 @@ const Message = UiSchema.TaggedEnum({
 	ChooseSetup: { field: SetupKey, choice: Choice },
 	Review: {},
 	Succeeded: {},
-	Failed: { error: Schema.String, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
+	Failed: { error: ArchiveFailure, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
 })
 
 const Events = UiSchema.TaggedEnum({
@@ -233,7 +238,7 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 				return Message.Succeeded()
 			} catch (error) {
 				return Message.Failed({
-					error: errorMessage(error),
+					error: archiveFailureOf(error),
 					conflicted: error instanceof ApiError && error.status === 409,
 					signedOut: isSignedOut(error),
 				})
@@ -316,7 +321,7 @@ export const EnvironmentPage = Html.component({
 		writing: Schema.Boolean,
 		edit: Schema.NullOr(Edit),
 		archiveReview: Schema.NullOr(Environment),
-		error: Schema.NullOr(Schema.String),
+		error: Schema.NullOr(ArchiveFailure),
 		recovery: Recovery,
 		discard: DraftDiscard,
 		leaving: Schema.Boolean,
@@ -550,7 +555,9 @@ export const EnvironmentPage = Html.component({
 					return next
 				}
 				return next.run(
-					HtmlCommand.focus(ArchiveTrigger, () => Component.noop),
+					...(error.automationId === null
+						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
+						: []),
 					...(conflicted ? [RefreshEnvironment.make({ id: $.props.id })] : []),
 				)
 			},
@@ -620,6 +627,7 @@ export const EnvironmentPage = Html.component({
 			const from = catalogOrigin(h.props.from, "/environments")
 			const back = from === undefined ? "/environments" : withAnchor(from, current.id)
 			const start = hrefWith("/sessions/new", { environment: current.id })
+			const automation = hrefWith("/automations/new", { environment: current.id })
 			return frame.children(
 				draftReview,
 				PageHeader(h, {
@@ -646,6 +654,14 @@ export const EnvironmentPage = Html.component({
 												Message.ClickedLink({ href: start }),
 												"default",
 											).children("Start session"),
+									blocked || archiveOpen
+										? null
+										: actionLink(
+												h,
+												automation,
+												Message.ClickedLink({ href: automation }),
+												"outline",
+											).children("Use in new automation"),
 									Button(h, { size: "sm", variant: "outline" })
 										.ref(EditTrigger)
 										.disabled(blocked || archiveOpen)
@@ -667,7 +683,7 @@ export const EnvironmentPage = Html.component({
 					? ConfirmAction(h, {
 							id: archiveConfirmationId,
 							label: model.writing ? "Archiving…" : "Archive environment",
-							description: `Archive ${archiveReview.name} (v${archiveReview.version})? New Sessions will need a different Environment.`,
+							description: `Archive ${archiveReview.name} (v${archiveReview.version})? New Sessions will need a different Environment. Move or archive any Automations that still use this one first.`,
 							pending: model.writing,
 							confirm: Message.ConfirmArchive(),
 							cancel: Message.CancelArchive(),
@@ -675,7 +691,11 @@ export const EnvironmentPage = Html.component({
 					: null,
 				edit === null
 					? [
-							model.error === null ? null : Callout(h, "error", [model.error]),
+							model.error === null
+								? null
+								: archiveFailureNotice(h, model.error, "Environment", (href) =>
+										Message.ClickedLink({ href }),
+									),
 							DescriptionList(h, [
 								...Description(h, "Machines", [
 									current.config.type === "self_hosted" ? "Self-hosted runner" : "Managed",
@@ -692,7 +712,7 @@ export const EnvironmentPage = Html.component({
 									})
 								: null,
 						]
-					: editor(h, current, edit, blocked, model.error),
+					: editor(h, current, edit, blocked, model.error?.message ?? null),
 			)
 		},
 	})

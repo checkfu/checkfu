@@ -10,7 +10,7 @@ const tracked = execFileSync("git", ["ls-files", "README.md", "apps/docs"], {
 	encoding: "utf8",
 })
 	.split("\n")
-	.filter((file) => (file.endsWith(".md") || file.endsWith(".mdx")) && existsSync(join(root, file)))
+	.filter((file) => file.endsWith(".md") || file.endsWith(".mdx"))
 const link = /\]\(([^)\s]+)\)/gu
 const external = /^(?:[a-z][a-z0-9+.-]*:|#|\/)/iu
 

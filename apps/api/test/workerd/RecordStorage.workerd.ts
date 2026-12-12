@@ -166,6 +166,19 @@ it.runIf(output !== undefined)(
 				},
 			})
 			expect(webhook.status, JSON.stringify(webhook.body)).toBe(201)
+			const automation = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				body: {
+					name: "Morning reading list",
+					agent: { type: "agent", id: agent.id, version: 1 },
+					environment_id: environment.id,
+					initial_events: [userMessage(prompt)],
+					resources: [{ type: "file", file_id: file.id }],
+					vault_ids: [vault.id],
+					metadata,
+				},
+			})
+			expect([201, 202], JSON.stringify(automation.body)).toContain(automation.status)
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environment.id,
@@ -249,6 +262,9 @@ it.runIf(output !== undefined)(
 			}
 			const pending = withStatus("pending")
 			const returned = withStatus("returned")
+			const automationCreated = find("Automation", automation.body.id).events[0]?.event as {
+				readonly session_inputs?: string
+			}
 			const recorded = {
 				revision: execFileSync("git", ["rev-parse", "HEAD"], {
 					cwd: REPO_ROOT,
@@ -261,6 +277,7 @@ it.runIf(output !== undefined)(
 				credential: find("Credential", credential.id).snapshot,
 				webhook: find("WebhookEndpoint", webhook.body.id).snapshot,
 				session: find("Session", session.id).events[0]?.event,
+				automationInputs: automationCreated.session_inputs,
 				toolConfirmation: {
 					pending: pending.snapshot,
 					returned: returned.snapshot,

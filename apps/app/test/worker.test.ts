@@ -190,6 +190,34 @@ describe("app worker", () => {
 	})
 
 	it.each([
+		{ path: "/v1/automations", receiptPath: "/v1/automations/auto_fixture", requiresProof: true },
+		{
+			path: "/v1/automations/auto_fixture/run",
+			receiptPath: "/v1/automations/auto_fixture/runs/1",
+			requiresProof: true,
+		},
+		{
+			path: "/v1/automation_runs/arun_fixture/rerun",
+			receiptPath: "/v1/automations/auto_fixture/runs/1",
+			requiresProof: true,
+		},
+		{
+			method: "DELETE",
+			path: "/v1/automation_runs/arun_fixture/delivery",
+			receiptPath: "/v1/automation_runs/arun_fixture/delivery",
+			requiresProof: true,
+		},
+		{
+			method: "DELETE",
+			path: "/v1/automations/auto_fixture/nodes/gate/feedback",
+			receiptPath: "/v1/automations/auto_fixture/nodes/gate/calibration",
+			requiresProof: true,
+		},
+		{
+			path: "/v1/automations/auto_fixture",
+			receiptPath: "/v1/automations/auto_fixture",
+			requiresProof: false,
+		},
 		{ path: "/v1/agents", receiptPath: "/v1/agents/agent_fixture", requiresProof: false },
 		{
 			path: "/v1/agents/agent_fixture",
@@ -198,8 +226,7 @@ describe("app worker", () => {
 		},
 	])(
 		"checks the owner and deployment before forwarding a scoped write to $path",
-		async ({ path, receiptPath, requiresProof }) => {
-			const method = "POST"
+		async ({ method = "POST", path, receiptPath, requiresProof }) => {
 			const { env, seen } = makeEnv()
 			const deployment = { ...env, CHECKFU_PUBLIC_API_URL: "https://api.example" }
 			const originalCookie = await sessionCookie(deployment)
@@ -271,6 +298,38 @@ describe("app worker", () => {
 		expect(exported.headers.get("cache-control")).toBe("no-store")
 		expect(await exported.json()).toEqual({ api_url: apiUrl })
 		expect((await worker.fetch(new Request(url, { headers: { cookie } }), env)).status).toBe(503)
+	})
+
+	it("allows schedule previews only with a signed-in dashboard session", async () => {
+		const { env, seen } = makeEnv()
+		const url = `${ORIGIN}/dashboard/automation-schedule?${new URLSearchParams({
+			expression: "0 9 * * *",
+			timezone: "UTC",
+		})}`
+		const caller = new Request(url, { headers: { authorization: `Bearer ${KEY}` } })
+		expect((await worker.fetch(caller, env)).status).toBe(401)
+
+		const cookie = await sessionCookie(env)
+		const preview = await worker.fetch(new Request(url, { headers: { cookie } }), env)
+		expect(preview.status).toBe(200)
+		expect(preview.headers.get("cache-control")).toBe("no-store")
+		expect(await preview.json()).toHaveLength(5)
+		expect(seen).toEqual([])
+	})
+
+	it.each(["HEAD", "POST"])("rejects %s on the schedule preview route", async (method) => {
+		const { env, seen } = makeEnv()
+		const preview = await worker.fetch(
+			new Request(`${ORIGIN}/dashboard/automation-schedule`, {
+				method,
+				headers: { origin: ORIGIN },
+			}),
+			env,
+		)
+		expect(preview.status).toBe(405)
+		expect(preview.headers.get("allow")).toBe("GET")
+		expect(preview.headers.get("cache-control")).toBe("no-store")
+		expect(seen).toEqual([])
 	})
 
 	it("forwards no credential without a valid session, whatever the cookie holds", async () => {

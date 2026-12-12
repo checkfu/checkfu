@@ -23,6 +23,7 @@ import { makeStoreFile } from "../Files/StoreFile.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
@@ -179,6 +180,9 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+		const automationExecutor = Option.getOrUndefined(
+			yield* Effect.serviceOption(AutomationRunExecutor),
+		)
 
 		const publishDeleted = (id: string, workspaceId: WorkspaceId, occurredAt: number) =>
 			Effect.gen(function* () {
@@ -194,6 +198,16 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							occurred_at: occurredAt,
 						})
 						.pipe(Effect.ignore)
+				}
+				if (automationExecutor !== undefined) {
+					yield* automationExecutor.dispatchPlatformEvent({
+						workspaceId,
+						eventId,
+						eventType: "file.deleted",
+						resourceId: id,
+						resourceType: "file",
+						occurredAt,
+					})
 				}
 			})
 

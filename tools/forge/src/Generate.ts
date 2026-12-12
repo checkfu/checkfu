@@ -10,6 +10,9 @@ import {
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
 import * as HarnessLimits from "@checkfu/pi/session-protocol"
+import { channels } from "@checkfu/integrations/channels"
+import { webhooks } from "@checkfu/integrations/webhooks"
+import { InboundBindingType } from "@checkfu/sdk/InboundSources"
 import * as SdkLimits from "@checkfu/sdk/Limits"
 import { parse } from "@cloudflare/forge"
 import * as Schema from "effect/Schema"
@@ -40,6 +43,20 @@ const sharedHarnessLimits = [
 	"MAX_TOOL_INPUT_JSON_LENGTH",
 	"MAX_QUERY_INTEGER",
 ] as const
+
+const inboundSourceNames = (): string => {
+	const names = Object.fromEntries(
+		InboundBindingType.literals.map((source) => [
+			source,
+			source === "webhook"
+				? "Signed webhook"
+				: source === "discord"
+					? channels.discord.name
+					: webhooks[source].name,
+		]),
+	)
+	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`
+}
 
 const decodeSdkManifest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
@@ -79,6 +96,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			content: openApiJson,
 		},
 		...generateApplySchemas(),
+		{
+			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
+			content: inboundSourceNames(),
+		},
 		{
 			relativePath: `${generatedDirectories.sdk}/Version.ts`,
 			content: sdkVersion(),

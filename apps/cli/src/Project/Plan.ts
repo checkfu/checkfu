@@ -1,17 +1,23 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
 import {
+	automationDependencyIds,
 	configurationChanges,
+	matchesConfiguration,
 	configurationFields,
 	desiredBody,
 	fingerprint,
-	matchesConfiguration,
+	invalidAutomationSkill,
+	listLiveAutomations,
+	makeAutomationAgentPinResolver,
 	readRemote,
 	remoteBody,
 } from "./Resources.ts"
 import type { Resource } from "./Resources.ts"
-import type { Definition, ProjectResource, loadProject } from "./Source.ts"
+import { withReferenceIds } from "./Source.ts"
+import type { AppliedReference, Definition, ProjectResource, loadProject } from "./Source.ts"
 
 export interface PlanRow {
 	readonly file: string
@@ -21,22 +27,70 @@ export interface PlanRow {
 	readonly reason?: string
 }
 
+interface AgentPin {
+	readonly id: string
+	readonly version: number
+}
+
 interface PlannedResource {
 	readonly row: PlanRow
 	readonly source: ProjectResource
 	readonly current: Resource | null
 	readonly desired: Definition
+	readonly deferredReferences: ProjectResource["references"]
 	readonly pending: PendingCreate | undefined
+	readonly replayAgent: AgentPin | undefined
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
+	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
+	return typeof agent === "object" && agent.version !== undefined
+		? { id: agent.id, version: agent.version }
+		: undefined
+}
 
 export const pendingDefinition = (source: ProjectResource, pending: PendingCreate) => {
 	if (source.definition.kind !== pending.kind) {
 		return undefined
 	}
-	const definition = desiredBody(source.definition)
-	return fingerprint(definition) === pending.hash ? definition : undefined
+	const lookup = ({ field, target }: ProjectResource["references"][number]) => {
+		if (pending.kind !== "automation") {
+			return undefined
+		}
+		if (field === "node_agent") {
+			return pending.dependencies.node_agents?.[target]
+		}
+		if (field === "resources" || field === "vault_ids" || field === "node_resource") {
+			const id = pending.dependencies.attachments?.[target]
+			return id === undefined ? undefined : { id }
+		}
+		const binding = pending.dependencies[field]
+		return binding?.path === target ? binding : undefined
+	}
+	if (source.references.some((reference) => lookup(reference) === undefined)) {
+		return undefined
+	}
+	const definition = desiredBody(withReferenceIds(source, lookup))
+	const savedAgent = pending.kind === "automation" ? pending.dependencies.agent : undefined
+	const resolved =
+		definition.kind === "automation" &&
+		savedAgent !== undefined &&
+		definition.body.agent === savedAgent.id
+			? {
+					...definition,
+					body: {
+						...definition.body,
+						agent: {
+							type: "agent" as const,
+							id: savedAgent.id,
+							version: savedAgent.version,
+						},
+					},
+				}
+			: definition
+	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
 export const planProject = (
@@ -46,6 +100,8 @@ export const planProject = (
 	options: { readonly force: boolean; readonly prune: boolean },
 ) =>
 	Effect.gen(function* () {
+		const applied = new Map<string, AppliedReference>()
+		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -57,7 +113,15 @@ export const planProject = (
 				pending !== undefined && current !== null && current.archived_at === null
 			const replay =
 				pending === undefined || activeOverlap ? undefined : pendingDefinition(source, pending)
-			const desired = desiredBody(definition, replacing || pending !== undefined ? null : current)
+			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
+			const requested = desiredBody(
+				withReferenceIds(source, (ref) => applied.get(ref.target)),
+				replacing || pending !== undefined ? null : current,
+			)
+			const desired =
+				activeOverlap || deferredReferences.some(({ field }) => field === "agent")
+					? requested
+					: yield* pinAutomationAgent(requested)
 			let row: PlanRow
 			if (entry !== undefined && entry.kind !== definition.kind) {
 				row = {
@@ -91,7 +155,7 @@ export const planProject = (
 							id: entry.id,
 							reason: "Resource was archived or deleted. Use --force to replace it.",
 						}
-			} else if (matchesConfiguration(current, desired)) {
+			} else if (deferredReferences.length === 0 && matchesConfiguration(current, desired)) {
 				row = { file, action: "unchanged", id: current.id }
 			} else if (hashOf(current) !== entry.hash && !options.force) {
 				row = {
@@ -110,12 +174,40 @@ export const planProject = (
 					fields: Object.keys(configurationChanges(current, desired.body)),
 				}
 			}
+			// A pending create can already be committed, so its idempotent replay takes precedence.
+			if (
+				pending === undefined &&
+				desired.kind === "automation" &&
+				(row.action === "create" ||
+					(row.action === "update" &&
+						row.fields?.some(
+							(field) =>
+								field === "agent" ||
+								field === "environment_id" ||
+								Object.hasOwn(AutomationSessionInputs.fields, field),
+						)))
+			) {
+				const reason = yield* invalidAutomationSkill(api, desired)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
+			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
+				applied.set(
+					file,
+					current.type === "agent"
+						? { id: current.id, version: current.version + Number(row.action === "update") }
+						: { id: current.id },
+				)
+			}
 			resources.push({
 				row,
 				source,
 				current: replacing ? null : current,
 				desired,
+				deferredReferences,
 				pending,
+				replayAgent: agentPin(replay),
 			})
 		}
 
@@ -173,20 +265,175 @@ export const planProject = (
 				}
 			}
 		}
-
+		// An automation can refer to an agent or environment that is also being archived.
+		removed.sort(
+			(a, b) => Number(b.remote?.type === "automation") - Number(a.remote?.type === "automation"),
+		)
+		const archivedAutomations = new Map<string, Extract<Resource, { type: "automation" }>>()
+		const archivedDependencies = new Map<string, string>()
+		for (const { row, remote } of removed) {
+			if (row.action === "archive" && remote !== null) {
+				archivedDependencies.set(remote.id, row.file)
+				if (remote.type === "automation") {
+					archivedAutomations.set(remote.id, remote)
+				}
+			}
+		}
+		const retainedBy = new Map<string, Set<string>>()
+		const retainedAutomations: Array<{
+			readonly file: string
+			readonly automation: Extract<Resource, { type: "automation" }>
+		}> = []
+		const checkDependencies = (file: string, ids: ReadonlyArray<string>) => {
+			for (const id of ids) {
+				const dependency = archivedDependencies.get(id)
+				if (dependency !== undefined) {
+					const automation = archivedAutomations.get(id)
+					if (automation !== undefined && !retainedBy.has(dependency)) {
+						retainedAutomations.push({ file: dependency, automation })
+					}
+					const references = retainedBy.get(dependency) ?? new Set<string>()
+					references.add(file)
+					retainedBy.set(dependency, references)
+				}
+			}
+		}
+		if (archivedDependencies.size > 0) {
+			const selected = new Set<string>()
+			const updatedAutomations = new Set<string>()
+			for (const { row, current, desired } of resources) {
+				selected.add(row.file)
+				if (desired.kind === "automation") {
+					checkDependencies(row.file, automationDependencyIds(desired.body))
+					if (row.action === "update" && current?.type === "automation") {
+						updatedAutomations.add(current.id)
+					}
+				}
+			}
+			const trackedAutomations = new Map<string, string>()
+			for (const [file, entry] of Object.entries(state.resources)) {
+				if (entry.kind === "automation") {
+					trackedAutomations.set(entry.id, file)
+				}
+			}
+			const inspected = new Set<string>()
+			for (const remote of yield* listLiveAutomations(api)) {
+				inspected.add(remote.id)
+				if (!updatedAutomations.has(remote.id) && !archivedAutomations.has(remote.id)) {
+					checkDependencies(
+						trackedAutomations.get(remote.id) ?? remote.id,
+						automationDependencyIds(remote),
+					)
+				}
+			}
+			// A known automation can be retrieved before it appears in the deployment listing.
+			for (const [id, file] of trackedAutomations) {
+				if (!selected.has(file) && !archivedAutomations.has(id) && !inspected.has(id)) {
+					const remote = yield* readRemote(api, "automation", id)
+					if (remote?.type === "automation" && remote.archived_at === null) {
+						checkDependencies(file, automationDependencyIds(remote))
+					}
+				}
+			}
+			for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
+				if (!selected.has(file) && pending.kind === "automation") {
+					const { agent, environment_id, attachments, node_agents } = pending.dependencies
+					checkDependencies(file, [
+						...(agent === undefined ? [] : [agent.id]),
+						...(environment_id === undefined ? [] : [environment_id.id]),
+						...Object.values(attachments ?? {}),
+						...Object.values(node_agents ?? {}).map(({ id }) => id),
+					])
+				}
+			}
+			for (const { file, automation } of retainedAutomations) {
+				checkDependencies(file, automationDependencyIds(automation))
+			}
+		}
+		const removals = removed.map((item) => {
+			const references = retainedBy.get(item.row.file)
+			if (references === undefined) {
+				return item
+			}
+			const row: PlanRow = {
+				...item.row,
+				action: "blocked",
+				reason: `Automation dependencies in ${Array.from(references).join(", ")} must be resolved before archiving.`,
+			}
+			return { ...item, row }
+		})
 		return {
 			resources,
-			removed,
-			rows: [...resources.map(({ row }) => row), ...removed.map(({ row }) => row)],
+			removed: removals,
+			rows: [...resources.map(({ row }) => row), ...removals.map(({ row }) => row)],
 		}
 	})
 
 export type ProjectPlan = Effect.Success<ReturnType<typeof planProject>>
 
+const attachmentPaths = (
+	references: ProjectResource["references"],
+	field: "resources" | "vault_ids",
+) =>
+	new Map(
+		references.flatMap((reference) =>
+			reference.field === field && reference.index !== undefined
+				? [[reference.index, reference.target] as const]
+				: [],
+		),
+	)
+
+const automationRecovery = ({
+	replayAgent,
+	desired,
+	source,
+	deferredReferences,
+}: PlannedResource) => {
+	if (replayAgent === undefined) {
+		return undefined
+	}
+	const replay = { agent: replayAgent }
+	const deferredAgent = deferredReferences.find(({ field }) => field === "agent")
+	if (deferredAgent?.field === "agent") {
+		const authored = source.document["agent"]
+		const reference =
+			typeof authored === "string"
+				? authored
+				: (deferredAgent.object?.["path"] ?? deferredAgent.object?.["id"])
+		return {
+			replay,
+			reconcile_if_needed: {
+				agent: {
+					reference: typeof reference === "string" ? reference : deferredAgent.target,
+					deferred: true,
+				},
+			},
+		}
+	}
+	const plannedAgent = agentPin(desired)
+	if (
+		plannedAgent === undefined ||
+		(plannedAgent.id === replayAgent.id && plannedAgent.version === replayAgent.version)
+	) {
+		return { replay }
+	}
+	return { replay, reconcile_if_needed: { agent: plannedAgent } }
+}
+
 export const detailedPlan = (plan: ProjectPlan) => [
-	...plan.resources.map(({ row, source, current, desired }) => {
+	...plan.resources.map((resource) => {
+		const { row, source, current, desired, deferredReferences, pending } = resource
+		const deferred = new Set(deferredReferences.map(({ field }) => field))
 		if (row.action === "create") {
-			return { ...row, configuration: source.document }
+			const configuration =
+				pending === undefined &&
+				desired.kind === "automation" &&
+				desired.body.agent !== undefined &&
+				!deferred.has("agent")
+					? Object.fromEntries([...Object.entries(source.document), ["agent", desired.body.agent]])
+					: source.document
+			const recovery = automationRecovery(resource)
+			return { ...row, configuration, ...(recovery === undefined ? {} : { recovery }) }
 		}
 		if (row.fields !== undefined && current !== null) {
 			const before = new Map<string, unknown>(
@@ -195,6 +442,27 @@ export const detailedPlan = (plan: ProjectPlan) => [
 			const after = new Map<string, unknown>(
 				Object.entries(configurationFields(desired.kind, desired.body)),
 			)
+			if (desired.kind === "automation") {
+				const memoryPaths = attachmentPaths(deferredReferences, "resources")
+				const vaultPaths = attachmentPaths(deferredReferences, "vault_ids")
+				if (memoryPaths.size > 0) {
+					after.set(
+						"resources",
+						desired.body.resources?.map((mount, index) => {
+							const path = memoryPaths.get(index)
+							return path !== undefined && mount.type === "memory_store"
+								? { ...mount, memory_store_id: path }
+								: mount
+						}),
+					)
+				}
+				if (vaultPaths.size > 0) {
+					after.set(
+						"vault_ids",
+						desired.body.vault_ids?.map((id, index) => vaultPaths.get(index) ?? id),
+					)
+				}
+			}
 			return {
 				...row,
 				changes: Object.fromEntries(
@@ -202,7 +470,11 @@ export const detailedPlan = (plan: ProjectPlan) => [
 						field,
 						{
 							from: before.get(field),
-							to: after.get(field),
+							to:
+								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
+								(field === "nodes" && deferred.has("node_agent"))
+									? source.document[field]
+									: after.get(field),
 						},
 					]),
 				),

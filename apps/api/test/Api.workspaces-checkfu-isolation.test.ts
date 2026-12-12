@@ -82,7 +82,7 @@ const runWorld = async <A, E>(
 	}
 }
 
-describe("Cross-workspace isolation (Agents, Environments, Files, Artifacts, Memories, Sessions)", () => {
+describe("Cross-workspace isolation (Agents, Environments, Files, Artifacts, Memories, Sessions, Automations)", () => {
 	it("isolates all Checkfu core resources, mounts, references, and listings across workspaces", async () => {
 		await runWorld(({ call, raw }) =>
 			Effect.gen(function* () {
@@ -377,6 +377,61 @@ describe("Cross-workspace isolation (Agents, Environments, Files, Artifacts, Mem
 				expect((yield* call("DELETE", `/v1/sessions/${sessA}`, undefined, headersB)).status).toBe(
 					404,
 				)
+
+				// 6. Automations & Automation Runs (cross-workspace agent/env refusal + access isolation)
+				expect(
+					(yield* call(
+						"POST",
+						"/v1/automations",
+						{
+							name: "Bad Auto",
+							agent: agentA,
+							environment_id: envB,
+							initial_events: [{ type: "user.message", content: [{ type: "text", text: "Run." }] }],
+						},
+						headersB,
+					)).status,
+				).toBe(404)
+
+				const autoARes = yield* call(
+					"POST",
+					"/v1/automations",
+					{
+						name: "Alpha Auto",
+						agent: agentA,
+						environment_id: envA,
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Run alpha." }] },
+						],
+					},
+					headersA,
+				)
+				expect(autoARes.status).toBe(201)
+				const autoA = decodeId(autoARes.body).id
+
+				expect(
+					decodeListIds((yield* call("GET", "/v1/automations", undefined, headersA)).body).data.map(
+						(item) => item.id,
+					),
+				).toEqual([autoA])
+				expect(
+					decodeListIds((yield* call("GET", "/v1/automations", undefined, headersB)).body).data,
+				).toEqual([])
+				expect((yield* call("GET", `/v1/automations/${autoA}`, undefined, headersB)).status).toBe(
+					404,
+				)
+				expect(
+					(yield* call("POST", `/v1/automations/${autoA}/pause`, undefined, headersB)).status,
+				).toBe(404)
+				expect(
+					(yield* call("POST", `/v1/automations/${autoA}/run`, undefined, headersB)).status,
+				).toBe(404)
+				expect(
+					(yield* call("POST", `/v1/automations/${autoA}/archive`, undefined, headersB)).status,
+				).toBe(404)
+				expect(
+					(yield* call("GET", `/v1/automations/${autoA}/runs`, undefined, headersB)).status,
+				).toBe(404)
 			}),
 		)
 	}, 30_000)

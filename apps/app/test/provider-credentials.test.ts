@@ -16,7 +16,6 @@ afterEach(() => vi.unstubAllGlobals())
 const providers = [
 	{ provider: "openai", providerLabel: "OpenAI", model: "fixture-model" },
 	{ provider: "deepseek", providerLabel: "DeepSeek", model: "deepseek-flash" },
-	{ provider: "groq", providerLabel: "Groq", model: "groq/llama-probe" },
 ]
 
 const useSavedCredential = async ({

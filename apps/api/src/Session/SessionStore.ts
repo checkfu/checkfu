@@ -12,25 +12,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
-import { makeSessionInteractionStore } from "./SessionInteractionStore.ts"
-export type {
-	CreateSessionInteractionInput,
-	ResolveSessionInteractionInput,
-	ResolveSessionInteractionResult,
-	SessionInteractionKind,
-	SessionInteractionRecord,
-	SessionInteractionStatus,
-} from "./SessionInteractionStore.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
-import { makeSessionScheduleStore } from "./SessionScheduleStore.ts"
-export type {
-	CreateSessionScheduleInput,
-	RecordScheduleTickInput,
-	SessionScheduleMode,
-	SessionScheduleRecord,
-	SessionScheduleStatus,
-	UpdateSessionSchedulePatch,
-} from "./SessionScheduleStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	MAX_PARALLEL_CHILDREN,
@@ -790,14 +772,10 @@ export const makeSessionStore = (
 		})
 
 	const runtimeStore = makeSessionRuntimeStore(sql, now)
-	const scheduleStore = makeSessionScheduleStore(sql, now)
-	const interactionStore = makeSessionInteractionStore(sql, now)
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
-			scheduleStore.eraseSchedules()
-			interactionStore.eraseInteractions()
 			sql.exec("DELETE FROM events")
 			sql.exec("DELETE FROM runs")
 			sql.exec("DELETE FROM steps")
@@ -811,8 +789,6 @@ export const makeSessionStore = (
 
 	return {
 		...runtimeStore,
-		...scheduleStore,
-		...interactionStore,
 		migrationReport,
 		initSession,
 		getMeta,

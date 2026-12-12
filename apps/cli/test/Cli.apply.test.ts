@@ -1,8 +1,20 @@
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeProviderCredentialTestStore } from "../../api/test/helpers/ProviderCredentialTestStore.ts"
+import {
+	openApiEachPreviewGraph,
+	openApiPreviewGraph,
+} from "../../api/test/helpers/OpenApiPreviewGraph.ts"
+import { readFile } from "node:fs/promises"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import { OpenApiDocumentFetch } from "@checkfu/api/Http/OpenApiTools"
-import { agentProjectFiles, parseProjectDocument } from "@checkfu/authoring/document"
-import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
+import {
+	agentProjectFiles,
+	automationProjectFiles,
+	parseProjectDocument,
+} from "@checkfu/authoring/document"
+import { AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
+import type { JsonAgent, JsonAutomation, JsonEnvironment } from "@checkfu/sdk/client"
 import { ProjectLockfile, formatProjectLockfile } from "@checkfu/authoring/lockfile"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
@@ -10,6 +22,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { fingerprint } from "../src/Project/Resources.ts"
@@ -28,6 +41,1119 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("applies and previews a workflow that maps literal dotted fields", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const graph = {
+						start: "map",
+						nodes: {
+							map: {
+								type: "transform",
+								items: "{{trigger#/body/report.items}}",
+								operation: {
+									type: "map",
+									fields: { "Report.Title": "{{trigger#/item/report.title}}" },
+								},
+								then: { out: "report", error: null },
+							},
+							report: { type: "end", result: "{{nodes#/map/output/0/Report.Title}}" },
+						},
+					} as const
+					yield* fs.writeFileString(
+						path.join(root, "report.yaml"),
+						stringify({ type: "automation", name: "Format a report", ...graph }),
+					)
+					const [created] = plan(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+							{
+								fileSystem: NodeFileSystem.layer,
+							},
+						),
+					)
+					expect(created).toMatchObject({ file: "./report.yaml", action: "create" })
+					const saved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created?.id ?? "",
+					])
+					expect(saved.exitCode, saved.stderr).toBe(0)
+					const { start, nodes } = JSON.parse(saved.stdout) as JsonAutomation
+					expect({ start, nodes }).toMatchObject(graph)
+					const preview = yield* cli.run(["automations", "test"], {
+						stdin: JSON.stringify({
+							start,
+							nodes,
+							trigger: { body: { "report.items": [{ "report.title": "Quarterly review" }] } },
+						}),
+					})
+					expect(preview.exitCode, preview.stderr).toBe(0)
+					expect(JSON.parse(preview.stdout)).toMatchObject({
+						verdict: "completed",
+						result: "Quarterly review",
+					})
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it.for([
+		{
+			name: "workflow script",
+			guidePath: "../../docs/concepts/automations.mdx",
+			toolUrl: "https://status.example.com/mcp",
+		},
+		{
+			name: "five-minute CI watcher",
+			guidePath: "../../docs/guides/wake-agent-on-ci-change.mdx",
+			toolUrl: "https://mcp.example.com/mcp",
+		},
+	])("applies the documented $name with a declared Vault tool", async ({ guidePath, toolUrl }) => {
+		const guide = await readFile(new URL(guidePath, import.meta.url), "utf8")
+		const example = [...guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu)].find(([, text]) =>
+			text?.includes("credential_id: vcrd_example"),
+		)?.[1]
+		expect(example).toBeDefined()
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Status API"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								display_name: "Read status",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [toolUrl] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: "fixture-status-token",
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					let yaml = (example ?? "")
+						.replace("vlt_example", vaultId)
+						.replace("vcrd_example", credentialId)
+					if (yaml.includes("agent_example")) {
+						const agent = yield* cli.run([
+							"agents",
+							"create",
+							"--name",
+							"CI fixer",
+							"--model",
+							"fixture-model",
+						])
+						const environment = yield* cli.run([
+							"environments",
+							"create",
+							"--name",
+							"CI environment",
+						])
+						expect(agent.exitCode, agent.stderr).toBe(0)
+						expect(environment.exitCode, environment.stderr).toBe(0)
+						yaml = yaml
+							.replace("agent_example", (JSON.parse(agent.stdout) as JsonAgent).id)
+							.replace("env_example", (JSON.parse(environment.stdout) as JsonEnvironment).id)
+					}
+					const { type: _type, ...graph } = parseProjectDocument(yaml, "mapping").body
+					yield* fs.writeFileString(
+						path.join(root, "status.yaml"),
+						stringify({
+							type: "automation",
+							name: "Status summary",
+							...graph,
+						}),
+					)
+					const lock = path.join(root, "checkfu-lock.json")
+					const applied = plan(
+						yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+							fileSystem: NodeFileSystem.layer,
+						}),
+					)
+					expect(applied).toEqual([
+						expect.objectContaining({ action: "create", file: "./status.yaml" }),
+					])
+					const retrieved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						applied[0]?.id ?? "",
+					])
+					expect(retrieved.exitCode, retrieved.stderr).toBe(0)
+					expect(JSON.parse(retrieved.stdout)).toMatchObject(graph)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("applies every published Automation recipe and executes the model-free transforms, join, and Sync", async () => {
+		const guide = await readFile(
+			new URL("../../docs/guides/automation-workflow-recipes.mdx", import.meta.url),
+			"utf8",
+		)
+		const recipes = new Map(
+			Array.from(guide.matchAll(/^```yaml\n([\s\S]*?)^```$/gmu), ([, yaml], index) => [
+				`./recipe-${index + 1}.yaml`,
+				yaml ?? "",
+			]),
+		)
+		expect(recipes.size).toBe(9)
+
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const toolCalls: Array<Schema.JsonObject> = []
+					const cli = yield* makeTestServer(undefined, {
+						typesafeKey: "fixture-key",
+						workflowTool: {
+							call: ({ request }) =>
+								Effect.sync(() => {
+									toolCalls.push(request.arguments)
+									return { output: null }
+								}),
+						},
+					}).pipe(Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"))
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const options = { fileSystem: NodeFileSystem.layer }
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (flag: string) =>
+						cli.run(["apply", "--lock-file", lock, flag, root], options)
+					const agent = yield* cli.run([
+						"agents",
+						"create",
+						"--name",
+						"Reviewer",
+						"--model",
+						"fixture-model",
+					])
+					const environment = yield* cli.run(["environments", "create", "--name", "Cloud"])
+					expect(agent.exitCode, agent.stderr).toBe(0)
+					expect(environment.exitCode, environment.stderr).toBe(0)
+					const agentId = (JSON.parse(agent.stdout) as JsonAgent).id
+					const environmentId = (JSON.parse(environment.stdout) as JsonEnvironment).id
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Automation recipes"])
+					const memory = yield* cli.run(["memory-stores", "create", "--name", "Durable lessons"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					expect(memory.exitCode, memory.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const { id: memoryId } = JSON.parse(memory.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								display_name: "Recipe tools",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token: "fixture-recipe-token",
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const documents = new Map(
+						Array.from(
+							recipes,
+							([file, yaml]) =>
+								[
+									file,
+									parseProjectDocument(
+										yaml
+											.replaceAll("agent_sessions_recipe", agentId)
+											.replaceAll("agent_recipe", agentId)
+											.replaceAll("env_recipe", environmentId)
+											.replaceAll("vlt_recipe", vaultId)
+											.replaceAll("vcrd_recipe", credentialId)
+											.replaceAll("mst_recipe", memoryId),
+										"mapping",
+									).body,
+								] as const,
+						),
+					)
+					for (const [file, document] of documents) {
+						yield* fs.writeFileString(
+							path.join(root, file),
+							stringify({ type: "automation", ...document }),
+						)
+					}
+
+					const preview = plan(yield* apply("--dry-run"))
+					expect(preview).toHaveLength(recipes.size)
+					expect(preview.every(({ action }) => action === "create")).toBe(true)
+					const saved = plan(yield* apply("--yes"))
+					expect(saved).toHaveLength(recipes.size)
+					for (const { action, file, id } of saved) {
+						expect(action).toBe("create")
+						expect(id).toBeDefined()
+						const response = yield* cli.run([
+							"automations",
+							"retrieve",
+							"--automation-id",
+							id ?? "",
+						])
+						expect(response.exitCode, response.stderr).toBe(0)
+						const document = documents.get(file)
+						const { start, nodes } = JSON.parse(response.stdout) as JsonAutomation
+						expect({ start, nodes }).toEqual({ start: document?.start, nodes: document?.nodes })
+					}
+					const fireRecipe = (name: string, input: Schema.JsonObject, key: string) => {
+						const recipe = saved.find(({ file }) => documents.get(file)?.name === name)
+						expect(recipe?.id).toBeDefined()
+						return cli
+							.run([
+								"automations",
+								"run-with-input",
+								"--automation-id",
+								recipe?.id ?? "",
+								"--idempotency-key",
+								key,
+								"--input",
+								JSON.stringify(input),
+							])
+							.pipe(
+								Effect.map((result) => {
+									expect(result.exitCode, result.stderr).toBe(0)
+									return result.stdout
+								}),
+								Effect.flatMap(
+									Schema.decodeUnknownEffect(
+										Schema.fromJsonString(Schema.toCodecJson(AutomationRunQueued)),
+									),
+								),
+							)
+					}
+
+					const readRun = (id: string, branchId?: string) =>
+						cli
+							.run([
+								"automation-runs",
+								"retrieve",
+								"--automation-run-id",
+								id,
+								...(branchId === undefined ? [] : ["--branch-id", branchId]),
+							])
+							.pipe(
+								Effect.map((result) => {
+									expect(result.exitCode, result.stderr).toBe(0)
+									return result.stdout
+								}),
+								Effect.flatMap(
+									Schema.decodeUnknownEffect(
+										Schema.fromJsonString(Schema.toCodecJson(AutomationRunResource)),
+									),
+								),
+								Effect.repeat({
+									schedule: Schedule.spaced("20 millis"),
+									times: 150,
+									until: ({ status }) => status !== "queued" && status !== "running",
+								}),
+							)
+					const noModelCalls = (run: typeof AutomationRunResource.Type) => {
+						expect(run).toMatchObject({ status: "succeeded", session_id: null })
+						expect(run.steps?.every(({ input_tokens }) => input_tokens === undefined)).toBe(true)
+					}
+
+					const runSync = fireRecipe(
+						"Sync a changelog without AI",
+						{
+							items: [
+								{ title: "Add filters", summary: "The list supports filtering." },
+								{ title: "Fix uploads", summary: "File writes are faster." },
+							],
+						},
+						"sync-from-yaml",
+					)
+					const started = yield* runSync
+					expect((yield* runSync).id).toBe(started.id)
+					const run = yield* readRun(started.id)
+					noModelCalls(run)
+					expect(run).toMatchObject({
+						status: "succeeded",
+						session_id: null,
+						result: "Synced changelog entries.",
+						steps: [
+							{ node: "publish", exit: "out", tool_calls: 2 },
+							{ node: "done", type: "end" },
+						],
+					})
+					expect((yield* runSync).id).toBe(started.id)
+					expect(toolCalls).toHaveLength(2)
+					expect(toolCalls).toEqual(
+						expect.arrayContaining([
+							{ title: "Add filters", body: "The list supports filtering." },
+							{ title: "Fix uploads", body: "File writes are faster." },
+						]),
+					)
+
+					const selected = yield* fireRecipe(
+						"Select and map ready entries",
+						{
+							entries: [
+								{ id: 7, ready: true, labels: ["billing"], notes: "Discard this field" },
+								{ id: 3, ready: false, labels: ["draft"] },
+								{ id: 1, ready: true, labels: [] },
+							],
+						},
+						"transform-from-yaml",
+					)
+					const transformed = yield* readRun(selected.id)
+					noModelCalls(transformed)
+					const mapped = [
+						{ id: 7, labels: ["billing"] },
+						{ id: 1, labels: [] },
+					]
+					expect(transformed).toMatchObject({
+						result: JSON.stringify(mapped),
+						steps: [
+							{ node: "select", type: "transform", exit: "out" },
+							{ node: "map", type: "transform", exit: "out", output: mapped },
+							{ node: "done", type: "end" },
+						],
+					})
+
+					const runJoin = fireRecipe(
+						"Combine inventory and shipping checks",
+						{ stock_status: "In stock", shipping_status: "Ships today" },
+						"join-from-yaml",
+					)
+					const branched = yield* runJoin
+					const joined = yield* readRun(branched.id)
+					noModelCalls(joined)
+					expect(joined).toMatchObject({
+						result: "In stock and Ships today",
+						steps: [
+							{
+								node: "checks",
+								type: "parallel",
+								exit: "out",
+								branch_exits: { inventory: "out", shipping: "out" },
+								output: {
+									inventory: { status: "succeeded", result: "In stock" },
+									shipping: { status: "succeeded", result: "Ships today" },
+								},
+							},
+							{ node: "report", type: "end" },
+						],
+					})
+					const inventory = joined.steps?.[0]?.branch_runs?.["inventory"]
+					expect(inventory).toBeDefined()
+					const traced = yield* readRun(branched.id, inventory ?? "")
+					expect(traced.branch_steps).toMatchObject({
+						branch_id: inventory,
+						steps: [{ node: "check_inventory", type: "end", exit: null }],
+					})
+					expect(
+						traced.branch_steps?.steps.every(({ input_tokens }) => input_tokens === undefined),
+					).toBe(true)
+					expect((yield* runJoin).id).toBe(branched.id)
+					expect(toolCalls).toHaveLength(2)
+
+					const unchanged = plan(yield* apply("--dry-run"))
+					expect(unchanged).toHaveLength(recipes.size)
+					expect(unchanged.every(({ action }) => action === "unchanged")).toBe(true)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("resolves Memory and Sessions steps from local project files", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const workflow = path.join(root, "record.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"type: agent\nname: Reviewer\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(
+						path.join(root, "notes.yaml"),
+						"type: memory_store\nname: Notes\n",
+					)
+					yield* fs.writeFileString(
+						workflow,
+						stringify({
+							type: "automation",
+							name: "Record recent Sessions",
+							start: "recent",
+							nodes: {
+								recent: {
+									type: "sessions",
+									agent_id: "./agent.yaml",
+									limit: 2,
+									then: { out: "record", none: null, error: null },
+								},
+								record: {
+									type: "memory",
+									action: "write",
+									memory_store_id: "./notes.yaml",
+									path: "/recent.md",
+									content: "{{nodes.recent.output.sessions.0.transcript}}",
+									precondition: { type: "absent" },
+									then: { out: "done", conflict: null, error: null },
+								},
+								done: { type: "end" },
+							},
+						}),
+					)
+					const apply = (flag: string) =>
+						cli.run(["apply", "--lock-file", lock, flag, workflow], options)
+					const applied = plan(yield* apply("--yes"))
+					const created = new Map(applied.map((entry) => [entry.file, entry]))
+					expect(applied.at(-1)).toMatchObject({ action: "create", file: "./record.yaml" })
+					const record = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created.get("./record.yaml")?.id ?? "",
+					])
+					expect(record.exitCode, record.stderr).toBe(0)
+					expect(JSON.parse(record.stdout)).toMatchObject({
+						nodes: {
+							recent: { type: "sessions", agent_id: expect.stringMatching(/^agent_/u) },
+							record: {
+								type: "memory",
+								memory_store_id: expect.stringMatching(/^(?:ms|mst|mstore|memstore)_/u),
+							},
+						},
+					})
+					expect(JSON.parse(record.stdout)).toMatchObject({
+						nodes: {
+							recent: { agent_id: created.get("./agent.yaml")?.id },
+							record: { memory_store_id: created.get("./notes.yaml")?.id },
+						},
+					})
+					expect(
+						plan(yield* apply("--dry-run")).every(({ action }) => action === "unchanged"),
+					).toBe(true)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("replays the original workflow agent file pins and applies the new Agent head", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const workflow = path.join(root, "workflows", "triage.yaml")
+					const reviewer = path.join(root, "agents", "reviewer.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const apply = ["apply", "--lock-file", lock, workflow]
+					yield* fs.makeDirectory(path.dirname(workflow))
+					yield* fs.makeDirectory(path.dirname(reviewer))
+					yield* fs.writeFileString(reviewer, "name: Reviewer\nmodel: fixture-model\n")
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Default\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					yield* fs.writeFileString(
+						workflow,
+						stringify({
+							type: "automation",
+							name: "Triage",
+							agent: "../agent.yaml",
+							environment_id: "../environment.yaml",
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Review" }] },
+							],
+							start: "review",
+							nodes: {
+								review: {
+									type: "agent",
+									agent: "../agents/reviewer.yaml",
+									then: { done: "confirm", needs_action: null, error: null },
+								},
+								confirm: { type: "agent", agent: { path: "../agents/reviewer.yaml", version: 1 } },
+							},
+						}),
+					)
+					const preview = plan(yield* cli.run([...apply, "--dry-run"], options))
+					expect(preview.map(({ file, action }) => [file, action])).toContainEqual([
+						"./agents/reviewer.yaml",
+						"create",
+					])
+					expect(preview.at(-1)).toMatchObject({
+						file: "./workflows/triage.yaml",
+						action: "create",
+					})
+					const requests: Array<{ id: string; key: string | null; nodes: unknown }> = []
+					const execute = (loseResponse: boolean) =>
+						cli.run([...apply, "--yes"], {
+							...options,
+							interceptFetch: async (next, request) => {
+								if (
+									request.method !== "POST" ||
+									new URL(request.url).pathname !== "/v1/automations"
+								) {
+									return next(request)
+								}
+								const { nodes } = (await request.clone().json()) as { nodes: unknown }
+								const response = await next(request)
+								expect(response.status).toBe(201)
+								const { id } = (await response.clone().json()) as { id: string }
+								requests.push({ id, key: request.headers.get("idempotency-key"), nodes })
+								if (loseResponse) {
+									throw new Error("lost Automation create response")
+								}
+								return response
+							},
+						})
+					const lost = yield* execute(true)
+					expect(lost.exitCode, lost.stderr).toBe(RETRY_EXIT_CODE)
+					const pending = yield* Schema.decodeEffect(ProjectLockfile)(
+						yield* fs.readFileString(lock),
+					)
+					const reviewerId = pending.resources["./agents/reviewer.yaml"]?.id
+					expect(reviewerId).toBeDefined()
+					const pin = { type: "agent", id: reviewerId, version: 1 }
+					expect(requests[0]).toMatchObject({
+						key: expect.any(String),
+						nodes: { review: { agent: pin }, confirm: { agent: pin } },
+					})
+					expect(pending.pending_creates?.["./workflows/triage.yaml"]).toMatchObject({
+						dependencies: {
+							node_agents: { "./agents/reviewer.yaml": { id: reviewerId, version: 1 } },
+						},
+					})
+					yield* fs.writeFileString(
+						reviewer,
+						"name: Reviewer\nmodel: fixture-model\nsystem: Updated\n",
+					)
+					const replay = plan(yield* execute(false))
+					expect(requests).toHaveLength(2)
+					expect(requests[1]).toEqual(requests[0])
+					const saved = replay.at(-1)
+					expect(saved).toMatchObject({ file: "./workflows/triage.yaml", id: requests[0]?.id })
+					const readback = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						saved?.id ?? "",
+					])
+					expect(readback.exitCode, readback.stderr).toBe(0)
+					expect(JSON.parse(readback.stdout)).toMatchObject({
+						nodes: { review: { agent: { ...pin, version: 2 } }, confirm: { agent: pin } },
+					})
+					let reviewerReads = 0
+					const settled = yield* cli.run([...apply, "--yes"], {
+						...options,
+						interceptFetch: (next, request) => {
+							if (
+								request.method === "GET" &&
+								new URL(request.url).pathname === `/v1/agents/${reviewerId}`
+							) {
+								reviewerReads += 1
+							}
+							return next(request)
+						},
+					})
+					expect(plan(settled).every(({ action }) => action === "unchanged")).toBe(true)
+					// Apply reads the Agent when planning and rechecks it once before using it.
+					expect(reviewerReads).toBe(2)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it.for(["serial", "parallel"] as const)(
+		"preserves the child and its environment when a %s workflow refers to them",
+		async (kind) => {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer()
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const root = yield* fs.makeTempDirectoryScoped()
+						const lock = path.join(root, "checkfu-lock.json")
+						const options = { fileSystem: NodeFileSystem.layer }
+						const apply = (...flags: Array<string>) =>
+							cli.run(["apply", "--lock-file", lock, ...flags, root], options)
+						const resource = <T>(result: CliRunResult) => {
+							expect(result.exitCode, result.stderr).toBe(0)
+							return JSON.parse(result.stdout) as T
+						}
+						const agent = resource<JsonAgent>(
+							yield* cli.run(["agents", "create", "--name", "Agent", "--model", "fixture-model"]),
+						)
+						const environment = resource<JsonEnvironment>(
+							yield* cli.run(["environments", "create", "--name", "Default workspace"]),
+						)
+						const defaults = {
+							type: "automation",
+							agent: agent.id,
+							environment_id: environment.id,
+							initial_events: [{ type: "user.message", content: [{ type: "text", text: "Run" }] }],
+						}
+						const workspaceFile = path.join(root, "workspace.yaml")
+						const childFile = path.join(root, "child.yaml")
+						yield* fs.writeFileString(
+							workspaceFile,
+							stringify({ type: "environment", name: "Child workspace" }),
+						)
+						const workspace = plan(yield* apply("--yes"))[0]?.id
+						expect(workspace).toBeDefined()
+						yield* fs.writeFileString(
+							childFile,
+							stringify({
+								...defaults,
+								name: "Child",
+								start: "agent",
+								nodes: { agent: { type: "agent", environment_id: workspace } },
+							}),
+						)
+						const child = plan(yield* apply("--yes")).find(
+							({ file }) => file === "./child.yaml",
+						)?.id
+						expect(child).toBeDefined()
+						yield* fs.writeFileString(
+							path.join(root, "parent.yaml"),
+							stringify({
+								...defaults,
+								name: "Parent",
+								start: "child",
+								nodes: {
+									child:
+										kind === "parallel"
+											? {
+													type: "parallel",
+													branches: {
+														prepare: { automation_id: child },
+														confirm: { automation_id: child },
+													},
+													then: { out: "done", error: null },
+												}
+											: { type: "run", automation_id: child, then: { out: "done", error: null } },
+									done: { type: "end" },
+								},
+							}),
+						)
+						expect(plan(yield* apply("--yes"))).toContainEqual(
+							expect.objectContaining({ file: "./parent.yaml", action: "create" }),
+						)
+						yield* fs.remove(childFile)
+						yield* fs.remove(workspaceFile)
+						const removal = yield* apply("--yes", "--prune")
+						expect(removal.exitCode).not.toBe(0)
+						expect(removal.stderr).toContain("Automation dependencies in ./parent.yaml")
+						expect(removal.stderr).toContain("Automation dependencies in ./child.yaml")
+						const childRemote = resource<JsonAutomation>(
+							yield* cli.run(["automations", "retrieve", "--automation-id", child ?? ""]),
+						)
+						const workspaceRemote = resource<JsonEnvironment>(
+							yield* cli.run(["environments", "retrieve", "--environment-id", workspace ?? ""]),
+						)
+						expect(childRemote.archived_at).toBeNull()
+						expect(workspaceRemote.archived_at).toBeNull()
+					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+				),
+			)
+		},
+	)
+
+	it("runs the documented incoming gate commands with their published graph", async () => {
+		const guide = await readFile(
+			new URL("../../docs/guides/gate-incoming-automation.mdx", import.meta.url),
+			"utf8",
+		)
+		const yaml = guide.match(/^```yaml\n([\s\S]*?)^```$/mu)?.[1] ?? ""
+		const graph = parseProjectDocument(yaml, "mapping").body
+		const shell = guide.match(/^```sh\n([\s\S]*?)^```$/mu)?.[1] ?? ""
+		const commands = [
+			...shell
+				.replaceAll("\\\n", " ")
+				.trim()
+				.split(/\n\s*\n/u),
+			...Array.from(guide.matchAll(/`(checkfu [^`]+)`/gu), ([, command]) => command ?? ""),
+		]
+		expect(commands).toHaveLength(3)
+		const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+		const judged: Array<unknown> = []
+		const network: typeof fetch = async (input, init) => {
+			const { state } = (await new Request(input, init).json()) as { state: unknown }
+			judged.push(state)
+			return Response.json({
+				answers: { answer: { type: "noul", noul: 0.98 } },
+				usage: { input_tokens: 15 },
+			})
+		}
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer(undefined, {
+						typesafeKey: "workflow-documentation-fixture",
+						systemOneNetwork: network,
+					}).pipe(Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"))
+					const json = (result: CliRunResult) => {
+						expect(result.exitCode, result.stderr).toBe(0)
+						return decodeJson(result.stdout)
+					}
+					const agent = json(
+						yield* cli.run(["agents", "create", "--name", "Reviewer", "--model", "fixture-model"]),
+					) as JsonAgent
+					const environment = json(
+						yield* cli.run(["environments", "create", "--name", "Cloud"]),
+					) as JsonEnvironment
+					const variables = new Map([
+						["$AGENT_ID", agent.id],
+						["$ENVIRONMENT_ID", environment.id],
+					])
+					const runExample = (source: string) => {
+						const [binary, ...args] = Array.from(
+							source.matchAll(/"([^"]*)"|'([^']*)'|[^\s"']+/gu),
+							([token, double, single]) => double ?? single ?? token,
+						)
+						expect(binary).toBe("checkfu")
+						return cli.run(
+							args.map((arg) => variables.get(arg) ?? arg),
+							{ files: { "nodes.yaml": stringify(graph["nodes"]) } },
+						)
+					}
+
+					expect(json(yield* runExample(commands[0]!))).toMatchObject({
+						verdict: "agent",
+						text: "Review https://example.com/issues/42.",
+						steps: [
+							{ node: "opened", exit: "case_1" },
+							{ node: "worth", exit: "yes", probabilities: { yes: 0.98 } },
+							{ node: "agent" },
+						],
+					})
+					expect(judged).toEqual(["Cannot sign in"])
+					expect(json(yield* cli.run(["sessions", "list"]))).toMatchObject({ data: [] })
+					const created = json(yield* runExample(commands[1]!)) as JsonAutomation
+					expect(created).toMatchObject(graph)
+					variables.set("$AUTOMATION_ID", created.id)
+					expect(json(yield* runExample(commands[2]!))).toMatchObject({ data: [] })
+				}),
+			),
+		)
+	})
+
+	it("shows a selected HTTP iteration item from a YAML step Preview", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							start: "publish",
+							nodes: {
+								publish: {
+									type: "each",
+									items: "{{trigger.body.items}}",
+									do: {
+										type: "http",
+										method: "POST",
+										url: "https://example.com/reports/{{trigger.item.report.quarter}}",
+										body: "{{trigger.item.report}}",
+										headers: { "x-review": "{{trigger.item.reference}}" },
+									},
+									then: { out: null, error: null },
+								},
+							},
+							trigger: {
+								body: {
+									items: [
+										{ report: { quarter: 3 } },
+										{ report: { quarter: 4 }, reference: "private-cli-header" },
+									],
+								},
+							},
+							step: { node: "publish", item: 2 },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "waiting",
+						http_request: {
+							method: "POST",
+							url: "https://example.com/reports/4",
+							header_names: ["x-review"],
+							body: '{"quarter":4}',
+							item: { number: 2, count: 2 },
+						},
+					})
+					expect(result.stdout).not.toContain("private-cli-header")
+				}),
+			),
+		))
+
+	it("validates an OpenAPI mapping and shows a selected tool item from YAML", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const url = "https://tools.example.com"
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Issue tracker"])
+					expect(vault.exitCode, vault.stderr).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								auth: {
+									type: "static_secret",
+									token: "openapi-preview-fixture",
+									scope: { match: "prefix", targets: [url] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							...openApiPreviewGraph(url, vaultId, credentialId),
+							trigger: { body: { id: { number: 42 } } },
+							step: { node: "update" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "failed",
+						action: { node: "update", arguments: { path: { id: { number: 42 } } } },
+						error: { type: "tool_arguments_invalid" },
+					})
+					const selected = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							...openApiEachPreviewGraph(url, vaultId, credentialId),
+							trigger: { body: { items: [{ id: 41 }, { id: 42 }] } },
+							step: { node: "update", item: 2 },
+						}),
+					})
+					expect(selected.exitCode, selected.stderr).toBe(0)
+					expect(JSON.parse(selected.stdout)).toMatchObject({
+						verdict: "waiting",
+						action: { arguments: { path: { id: 42 } }, item: { number: 2, count: 2 } },
+						http_request: {
+							url: `${url}/issues/42`,
+							method: "POST",
+							item: { number: 2, count: 2 },
+						},
+					})
+				}),
+			),
+		)
+	})
+
+	it("shows the rendered Model prompt from a YAML step Preview", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const store = yield* Effect.acquireRelease(
+						Effect.sync(makeProviderCredentialTestStore),
+						(store) => Effect.sync(store.close),
+					)
+					const cli = yield* makeProjectTestServer().pipe(
+						Effect.provideService(ProviderCredentialRegistry, store.registry),
+					)
+					const credential = yield* cli.run(["provider-credentials", "create"], {
+						stdin: JSON.stringify({
+							provider: "openrouter",
+							display_name: "Review models",
+							key: "preview-model-fixture",
+						}),
+					})
+					expect(credential.exitCode, credential.stderr).toBe(0)
+					const { id } = JSON.parse(credential.stdout) as { id: string }
+					const result = yield* cli.run(["automations", "test"], {
+						stdin: stringify({
+							start: "summarize",
+							nodes: {
+								summarize: {
+									type: "model",
+									model: "openai/gpt-4o-mini",
+									provider_credential_id: id,
+									prompt: "Summarize {{trigger.body.title}}.",
+									then: { out: null, error: null },
+								},
+							},
+							trigger: { body: { title: "quarterly results" } },
+							step: { node: "summarize" },
+						}),
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						verdict: "waiting",
+						model_prompt: "Summarize quarterly results.",
+						steps: [{ type: "model", exit: null }],
+					})
+				}),
+			),
+		))
+
+	it("creates and previews a workflow from a node file and applies an atomic graph replacement", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const tmp = yield* fs.makeTempDirectoryScoped()
+					const nodesFile = path.join(tmp, "nodes.yaml")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const nodes = {
+						gate: {
+							type: "if",
+							cases: [
+								{
+									when: { all: [{ value: "{{trigger.body.action}}", op: "equals", to: "opened" }] },
+									then: "agent",
+								},
+							],
+							else: null,
+						},
+						agent: { type: "agent" },
+					}
+					yield* fs.writeFileString(nodesFile, stringify(nodes))
+					const preview = yield* cli.run(
+						[
+							"automations",
+							"test",
+							"--start",
+							"gate",
+							"--nodes",
+							`@${nodesFile}`,
+							"--trigger",
+							'{"body":{"action":"opened"}}',
+						],
+						options,
+					)
+					expect(preview.exitCode, preview.stderr).toBe(0)
+					expect(JSON.parse(preview.stdout)).toMatchObject({
+						verdict: "agent",
+						steps: [{ node: "gate", exit: "case_1" }, { type: "agent" }],
+					})
+					const agent = JSON.parse(
+						(yield* cli.run(["agents", "create", "--name", "Reviewer", "--model", "fixture-model"]))
+							.stdout,
+					) as { id: string }
+					const env = JSON.parse(
+						(yield* cli.run(["environments", "create", "--name", "Cloud"])).stdout,
+					) as { id: string }
+					const initial = {
+						type: "user.message",
+						content: [{ type: "text", text: "Review this event." }],
+					}
+					const create = yield* cli.run(
+						[
+							"automations",
+							"create",
+							"--name",
+							"Triage",
+							"--agent",
+							agent.id,
+							"--environment-id",
+							env.id,
+							"--start",
+							"gate",
+							"--nodes",
+							`@${nodesFile}`,
+							"--initial-event",
+							JSON.stringify(initial),
+						],
+						options,
+					)
+					expect(create.exitCode, create.stderr).toBe(0)
+					const id = (JSON.parse(create.stdout) as { id: string }).id
+					const saved = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(saved.stdout)).toMatchObject({ start: "gate", nodes })
+					const project = yield* Effect.promise(() =>
+						automationProjectFiles(
+							JSON.parse(saved.stdout) as JsonAutomation,
+							"http://localhost:1337",
+						),
+					)
+					for (const [file, source] of Object.entries(project.files)) {
+						const target = path.join(root, file)
+						yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+						yield* fs.writeFileString(target, source)
+					}
+					const apply = (flag: string) =>
+						cli.run(
+							["apply", "--lock-file", path.join(root, "checkfu-lock.json"), flag, root],
+							options,
+						)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const target = path.join(root, project.definitionFile)
+					const parsed = parseProjectDocument(yield* fs.readFileString(target), "mapping")
+					expect(parsed.body).toMatchObject({ start: "gate", nodes })
+					const platform_triggers = [
+						{ event: "memory_store.created", dedupe: "{{trigger.body.resource.id}}" },
+					]
+					const polling = {
+						url: "https://poll.example.com/feed",
+						every_seconds: 86_400,
+						cursor_parameter: "after",
+					}
+					yield* fs.writeFileString(
+						target,
+						stringify({
+							...parsed.body,
+							type: "automation",
+							platform_triggers,
+							polling,
+							nodes: {
+								...nodes,
+								gate: {
+									...nodes.gate,
+									cases: [{ ...nodes.gate.cases[0], then: null }],
+									else: "agent",
+								},
+							},
+						}),
+					)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ action: "update", id, fields: ["nodes", "platform_triggers", "polling"] },
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const updated = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(updated.stdout)).toMatchObject({ platform_triggers, polling })
+					const { start: _start, nodes: _nodes, ...simple } = parsed.body
+					yield* fs.writeFileString(target, stringify({ ...simple, type: "automation" }))
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", id }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged", id }])
+					const reset = yield* cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse(reset.stdout)).not.toHaveProperty("platform_triggers")
+					expect(JSON.parse(reset.stdout)).not.toHaveProperty("polling")
+				}).pipe(Effect.provide([NodeFileSystem.layer, Path.layer])),
+			),
+		)
+	})
+
 	it("reconciles authored memory stores and vaults with configuration guards", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
@@ -45,7 +1171,7 @@ describe("YAML projects", () => {
 					expect(help.stdout).toContain("Memory Store")
 					expect(help.stdout).toContain("Vault definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
-					expect(help.stdout).toContain("Archive tracked Agents and Environments")
+					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
 					const savedWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
@@ -156,8 +1282,76 @@ describe("YAML projects", () => {
 					expect(staleVault.exitCode).not.toBe(0)
 					expect(staleVault.stderr).toContain("configuration changed")
 
+					const automationFile = path.join(root, "automation.yaml")
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					yield* fs.writeFileString(
+						automationFile,
+						[
+							"name: Report",
+							"agent: ./agent.yaml",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: 'Draft a report.'}]}]",
+							"schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}",
+							"vault_ids: [./vault.yaml]",
+							"resources: [{type: memory_store, memory_store_id: ./memory_store.yaml}]",
+							"start: read",
+							"nodes:",
+							"  read:",
+							"    type: each",
+							"    items: '{{trigger.body.entries}}'",
+							"    do: {type: memory, action: read, memory_store_id: ./memory_store.yaml, path: '{{trigger.item.path}}'}",
+							"    then: {out: done, error: null}",
+							"  done: {type: end}",
+						].join("\n"),
+					)
+					const committed: Array<string> = []
+					const lost = yield* cli.run(["apply", "--yes", "--lock-file", lockFile, root], {
+						fileSystem,
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (
+								request.method === "POST" &&
+								new URL(request.url).pathname === "/v1/automations"
+							) {
+								expect(response.status).toBe(201)
+								const { id } = (await response.json()) as { id: string }
+								committed.push(id)
+								throw new Error("lost automation create response")
+							}
+							return response
+						},
+					})
+					expect(lost.exitCode, lost.stderr).toBe(RETRY_EXIT_CODE)
+					const pending = yield* Schema.decodeEffect(ProjectLockfile)(
+						yield* fs.readFileString(lockFile),
+					)
+					expect(pending.pending_creates?.["./automation.yaml"]).toMatchObject({
+						dependencies: {
+							attachments: { "./memory_store.yaml": store.id, "./vault.yaml": vault.id },
+						},
+					})
+					const created = plan(yield* apply("--yes"))
+					const automation = created.find((row) => row.file === "./automation.yaml")
+					expect(automation?.action).toBe("create")
+					expect(committed).toEqual([automation?.id])
+					const deployment = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						automation!.id!,
+					])
+					expect(JSON.parse(deployment.stdout)).toMatchObject({
+						vault_ids: [vault.id],
+						resources: [{ type: "memory_store", memory_store_id: store.id }],
+						nodes: { read: { type: "each", do: { type: "memory", memory_store_id: store.id } } },
+					})
 					yield* fs.remove(vaultFile)
 					yield* fs.remove(storeFile)
+					yield* fs.remove(automationFile)
 					const blocked = yield* apply("--prune", "--force", "--yes")
 					expect(blocked.exitCode).not.toBe(0)
 					expect(blocked.stderr).toContain("Archive the resource explicitly")
@@ -529,6 +1723,153 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("round-trips an exported automation without moving its historical pin", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const agent = yield* cli.run([
+						"agents",
+						"create",
+						"--name",
+						"Reporter",
+						"--model",
+						"fixture-model",
+					])
+					expect(agent.exitCode).toBe(0)
+					const { id: agentId } = JSON.parse(agent.stdout) as { id: string }
+					const environment = yield* cli.run(["environments", "create", "--name", "Cloud"])
+					expect(environment.exitCode).toBe(0)
+					const { id: environmentId } = JSON.parse(environment.stdout) as { id: string }
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Reports"])
+					expect(vault.exitCode).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const token = "fixture-report-machine-token"
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								auth: {
+									type: "static_secret",
+									scope: { match: "prefix", targets: ["https://reports.example.com/api/"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token,
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
+					const text = '  Report: "Open, please."\nKeep both lines.  \n'
+					const created = yield* cli.run(["automations", "create"], {
+						stdin: JSON.stringify({
+							name: "Morning report",
+							agent: agentId,
+							environment_id: environmentId,
+							vault_ids: [vaultId],
+							machine_credentials: [{ credential_id: credentialId, env: "REPORT_TOKEN" }],
+							initial_events: [{ type: "user.message", content: [{ type: "text", text }] }],
+							schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+						}),
+					})
+					expect(created.exitCode).toBe(0)
+					const snapshot = JSON.parse(created.stdout) as JsonAutomation
+					const changed = yield* cli.run([
+						"agents",
+						"update",
+						"--agent-id",
+						agentId,
+						"--current-version",
+						"1",
+						"--name",
+						"Current reporter",
+					])
+					expect(changed.exitCode).toBe(0)
+					expect(JSON.parse(changed.stdout)).toMatchObject({ version: 2 })
+					const baseUrl = "http://localhost:1337"
+					const other = yield* Effect.promise(() =>
+						automationProjectFiles({ ...snapshot, id: "auto_fixture_second" }, baseUrl),
+					)
+					const project = yield* Effect.promise(() =>
+						automationProjectFiles(snapshot, baseUrl + "/"),
+					)
+					expect(other.definitionFile).not.toBe(project.definitionFile)
+					const definition = project.files[project.definitionFile] ?? ""
+					expect(definition).toContain("version: 1")
+					expect(definition).toContain(`id: ${agentId}`)
+					expect(definition).toContain(`credential_id: ${credentialId}`)
+					expect(definition).toContain("env: REPORT_TOKEN")
+					expect(definition).not.toContain(token)
+					yield* fs.makeDirectory(path.join(root, "automations"))
+					for (const [file, content] of Object.entries(project.files)) {
+						yield* fs.writeFileString(path.join(root, file), content)
+					}
+					const requests: Array<string> = []
+					const options = {
+						fileSystem: NodeFileSystem.layer,
+						interceptFetch: (next: (request: Request) => Promise<Response>, request: Request) => {
+							requests.push(`${request.method} ${new URL(request.url).pathname}`)
+							return next(request)
+						},
+					}
+					const apply = ["apply", "--lock-file", path.join(root, "checkfu-lock.json")]
+					expect(plan(yield* cli.run([...apply, "--dry-run", root], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "unchanged" },
+					])
+					expect(requests).toEqual([`GET /v1/automations/${snapshot.id}`])
+
+					const file = path.join(root, project.definitionFile)
+					yield* fs.writeFileString(
+						file,
+						definition
+							.replace("Morning report", "Updated report")
+							.replace("REPORT_TOKEN", "REPORT_API_TOKEN"),
+					)
+					expect(plan(yield* cli.run([...apply, "--yes", file], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "update" },
+					])
+					const retrieved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						snapshot.id,
+					])
+					expect(retrieved.exitCode).toBe(0)
+					expect(JSON.parse(retrieved.stdout)).toMatchObject({
+						name: "Updated report",
+						agent: { id: agentId, version: 1 },
+						initial_events: snapshot.initial_events,
+						vault_ids: [vaultId],
+						machine_credentials: [{ credential_id: credentialId, env: "REPORT_API_TOKEN" }],
+					})
+
+					const updated = parseProjectDocument(yield* fs.readFileString(file), "mapping")
+					yield* fs.writeFileString(
+						file,
+						stringify({ type: "automation", ...updated.body, machine_credentials: [] }),
+					)
+					expect(plan(yield* cli.run([...apply, "--yes", file], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "update" },
+					])
+					const cleared = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						snapshot.id,
+					])
+					expect(cleared.exitCode).toBe(0)
+					expect(JSON.parse(cleared.stdout)).toMatchObject({ machine_credentials: [] })
+					expect(plan(yield* cli.run([...apply, "--dry-run", file], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "unchanged" },
+					])
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("preserves Environment networking when a project leaves it unspecified", () =>
 		Effect.runPromise(
 			Effect.scoped(
@@ -726,7 +2067,7 @@ describe("YAML projects", () => {
 			),
 		))
 
-	it("validates locally, creates resources, and reconciles the same resource IDs", async () => {
+	it("confirms explicit automation session defaults and applies intentional resets", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -737,13 +2078,155 @@ describe("YAML projects", () => {
 					const lockFile = path.join(root, "checkfu-lock.json")
 					const agentFile = path.join(root, "agents", "support.md")
 					const envFile = path.join(root, "environments", "cloud.yaml")
-					for (const file of [agentFile, envFile]) {
+					const automationFile = path.join(root, "automations", "report.md")
+					for (const file of [agentFile, envFile, automationFile]) {
+						yield* fs.makeDirectory(path.dirname(file))
+					}
+					yield* fs.writeFileString(
+						agentFile,
+						"---\nname: Support\nmodel: fixture-model\n---\n\nAnswer directly.\n",
+					)
+					yield* fs.writeFileString(envFile, "name: Cloud\n")
+					const header = [
+						"---",
+						"name: Report",
+						"agent: {path: ../agents/support.md}",
+						"environment_id: ../environments/cloud.yaml",
+						"schedule: {type: cron, expression: '0 9 * * 1-5', timezone: UTC}",
+					]
+					const write = (...extra: Array<string>) =>
+						fs.writeFileString(
+							automationFile,
+							[...header, ...extra, "---", "", "Write the report.", ""].join("\n"),
+						)
+					const fileSystem = NodeFileSystem.layer
+					const apply = (...args: Array<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...args], { fileSystem })
+					const retrieve = (id: string) =>
+						Effect.map(
+							cli.run(["automations", "retrieve", "--automation-id", id]),
+							(result) => JSON.parse(result.stdout) as JsonAutomation,
+						)
+
+					const explicitDefaults = [
+						"resources: []",
+						"vault_ids: []",
+						"mcp_server_credentials: []",
+						"custom_tools: refuse",
+						"approvals: refuse",
+					]
+					yield* write(...explicitDefaults)
+					const created = plan(yield* apply("--yes", root))
+					const automationId = created.at(-1)?.id ?? ""
+					expect(created.at(-1)).toMatchObject({ action: "create", id: automationId })
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						approvals: "refuse",
+						resources: [],
+						vault_ids: [],
+						mcp_server_credentials: [],
+					})
+					const stable = { action: "unchanged", id: automationId }
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write()
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write("custom_tools: wait")
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						fields: ["custom_tools"],
+						id: automationId,
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "wait",
+						resources: [],
+						vault_ids: [],
+					})
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "unchanged",
+					})
+
+					yield* write(...explicitDefaults)
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						changes: { custom_tools: { from: "wait", to: "refuse" } },
+					})
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						fields: ["custom_tools"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({ custom_tools: "refuse" })
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "unchanged",
+					})
+
+					yield* write(...explicitDefaults.slice(0, -1), "approvals: wait")
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						changes: { approvals: { from: "refuse", to: "wait" } },
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						approvals: "refuse",
+					})
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						id: automationId,
+						fields: ["approvals"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						approvals: "wait",
+					})
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write(...explicitDefaults)
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						id: automationId,
+						fields: ["approvals"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({ approvals: "refuse" })
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("validates locally, creates dependencies first, and reconciles the same resource IDs", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const agentFile = path.join(root, "agents", "support.md")
+					const envFile = path.join(root, "environments", "cloud.yaml")
+					const automationFile = path.join(root, "automations", "report.md")
+					for (const file of [agentFile, envFile, automationFile]) {
 						yield* fs.makeDirectory(path.dirname(file))
 					}
 					const agent = (prompt: string) =>
 						`---\nname: Support\nmodel: fixture-model\n---\n\n${prompt}\n`
 					yield* fs.writeFileString(agentFile, agent("Answer directly."))
 					yield* fs.writeFileString(envFile, "name: Cloud\n")
+					const automationHeader = [
+						"---",
+						"name: Report",
+						"agent: {path: ../agents/support.md}",
+						"environment_id: ../environments/cloud.yaml",
+						"schedule: {type: cron, expression: '0 9 * * 1-5', timezone: UTC}",
+					].join("\n")
+					yield* fs.writeFileString(
+						automationFile,
+						[
+							automationHeader,
+							"initial_events:",
+							"  - type: user.message",
+							"    content:",
+							"      - {type: text, text: Write the report.}",
+							"      - {type: text, text: Cite the source.}",
+							"---",
+						].join("\n"),
+					)
 					const fileSystem = NodeFileSystem.layer
 					const apply = (...args: Array<string>) =>
 						cli.run(["apply", "--lock-file", lockFile, ...args], { fileSystem })
@@ -760,7 +2243,7 @@ describe("YAML projects", () => {
 						agentFile,
 						"---\nname: Invalid harness\nmodel: fixture-model\nharness: unknown\n---\n",
 					)
-					const invalid = yield* apply("--yes", root)
+					const invalid = yield* apply("--yes", automationFile)
 					expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(invalid.stderr).toContain("./agents/support.md")
 					expect(invalid.stderr).toContain("harness")
@@ -771,21 +2254,26 @@ describe("YAML projects", () => {
 					expect(preview).toMatchObject([
 						{ file: "./agents/support.md", action: "create" },
 						{ file: "./environments/cloud.yaml", action: "create" },
+						{ file: "./automations/report.md", action: "create" },
 					])
 					expect(yield* fs.exists(lockFile)).toBe(false)
-					const needsConfirmation = yield* apply(root)
+					const needsConfirmation = yield* apply(automationFile)
 					expect(needsConfirmation.stderr).toContain("--yes")
 					expect(yield* fs.exists(lockFile)).toBe(false)
 
 					expect(
-						plan(yield* apply("--yes", root)).map(({ file, action }) => ({
+						plan(yield* apply("--yes", automationFile)).map(({ file, action }) => ({
 							file,
 							action,
 						})),
 					).toMatchObject(preview.map(({ file, action }) => ({ file, action })))
 					yield* fs.writeFileString(envFile, "name: Cloud\nconfig: {type: cloud}\n")
 					const unchanged = plan(yield* apply())
-					expect(unchanged.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
+					expect(unchanged.map(({ action }) => action)).toEqual([
+						"unchanged",
+						"unchanged",
+						"unchanged",
+					])
 					const agentId = unchanged[0]?.id ?? ""
 					const environmentId = unchanged[1]?.id ?? ""
 					yield* fs.writeFileString(
@@ -807,18 +2295,82 @@ describe("YAML projects", () => {
 						id: environmentId,
 					})
 					expect(JSON.parse((yield* getEnvironment()).stdout).metadata).toEqual({})
+					const automationId = unchanged[2]?.id ?? ""
+					const priorLock = yield* fs.readFileString(lockFile)
+					const priorSource = yield* fs.readFileString(automationFile)
+					yield* fs.writeFileString(
+						automationFile,
+						priorSource.replace(/^---\n/u, "---\ntype: automation\n"),
+					)
+					expect(plan(yield* apply("--yes", automationFile))).toEqual(unchanged)
+					expect(yield* fs.readFileString(lockFile)).toBe(priorLock)
+					const automation = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						automationId,
+					])
+					expect(JSON.parse(automation.stdout)).toMatchObject({
+						id: automationId,
+						type: "automation",
+						agent: { id: agentId, version: 1 },
+						environment_id: environmentId,
+						initial_events: [{ content: [{ text: "Write the report.\nCite the source." }] }],
+					})
+
+					yield* fs.writeFileString(
+						automationFile,
+						`${automationHeader}\n---\n\nWrite the report.\nCite the source.\n`,
+					)
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "unchanged",
+					})
 
 					yield* fs.writeFileString(agentFile, agent("Explain your answer."))
-					const updatePreview = plan(yield* apply("--dry-run", agentFile))
+					const updatePreview = plan(yield* apply("--dry-run", automationFile))
 					expect(updatePreview[0]).toMatchObject({
 						changes: { system: { from: "Answer directly.", to: "Explain your answer." } },
 					})
-					expect(plan(yield* apply("--yes", agentFile))[0]).toEqual({
+					expect(updatePreview.at(-1)).toMatchObject({
+						changes: { agent: { to: { type: "agent", id: agentId, version: 2 } } },
+					})
+					let automationUpdate: unknown
+					const updatedTogether = plan(
+						yield* cli.run(["apply", "--lock-file", lockFile, "--yes", automationFile], {
+							fileSystem,
+							interceptFetch: async (next, request) => {
+								if (
+									request.method === "POST" &&
+									new URL(request.url).pathname === `/v1/automations/${automationId}`
+								) {
+									automationUpdate = await request.clone().json()
+								}
+								return next(request)
+							},
+						}),
+					)
+					expect(updatedTogether[0]).toEqual({
 						file: "./agents/support.md",
 						action: "update",
 						id: agentId,
 						fields: ["system"],
 					})
+					expect(updatedTogether.at(-1)).toMatchObject({
+						file: "./automations/report.md",
+						action: "update",
+						fields: ["agent"],
+					})
+					expect(automationUpdate).toEqual({
+						agent: { type: "agent", id: agentId, version: 2 },
+						revision: 1,
+					})
+					const repinned = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						automationId,
+					])
+					expect(JSON.parse(repinned.stdout)).toMatchObject({ agent: { id: agentId, version: 2 } })
 
 					const outOfBand = yield* cli.run([
 						"agents",
@@ -841,14 +2393,19 @@ describe("YAML projects", () => {
 						id: agentId,
 					})
 
-					yield* fs.remove(agentFile)
+					yield* fs.remove(automationFile)
 					expect(plan(yield* apply("--yes", "--prune")).at(-1)).toEqual({
-						file: "./agents/support.md",
+						file: "./automations/report.md",
 						action: "archive",
-						id: agentId,
+						id: automationId,
 					})
-					const archived = yield* cli.run(["agents", "retrieve", "--agent-id", agentId])
-					expect(JSON.parse(archived.stdout).archived_at).not.toBeNull()
+					const archived = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						automationId,
+					])
+					expect(JSON.parse(archived.stdout)).toMatchObject({ status: "archived" })
 					expect(
 						yield* fs.readDirectory(path.join(path.dirname(lockFile), ".checkfu-apply-locks")),
 					).toEqual([])
@@ -938,6 +2495,76 @@ describe("YAML projects", () => {
 						tools,
 					})
 					expect(agentV2.metadata).not.toHaveProperty("queue")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("applies an on-demand deployment and edits its schedule under the same lock", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const automation = path.join(root, "automation.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const apply = (...flags: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...flags, root], { fileSystem })
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					const descriptor =
+						[
+							"type: automation",
+							"name: Report",
+							"agent: ./agent.yaml",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: Draft a report.}]}]",
+						].join("\n") + "\n"
+					yield* fs.writeFileString(automation, descriptor)
+					const created = plan(yield* apply("--yes")).find(
+						({ file }) => file === "./automation.yaml",
+					)
+					expect(created?.action).toBe("create")
+					const id = created!.id!
+					const firstLock = yield* fs.readFileString(lockFile)
+					const read = () => cli.run(["automations", "retrieve", "--automation-id", id])
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 1,
+					})
+					yield* fs.writeFileString(automation, descriptor + "schedule: null\n")
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("unchanged")
+					expect(yield* fs.readFileString(lockFile)).toBe(firstLock)
+					yield* fs.writeFileString(
+						automation,
+						descriptor + "schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}\n",
+					)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: { type: "cron", timezone: "UTC" },
+						revision: 2,
+					})
+					yield* fs.writeFileString(automation, descriptor)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 3,
+					})
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

@@ -12,7 +12,13 @@ import type {
 } from "@checkfu/domain/Session"
 import { Unattended } from "@checkfu/pi/session-protocol"
 import type { PublishedTurn } from "@checkfu/pi/session-protocol"
-import { SessionId as SdkSessionId, VaultId, WorkspaceId, truncateText } from "@checkfu/sdk/Schemas"
+import {
+	AutomationId,
+	SessionId as SdkSessionId,
+	VaultId,
+	WorkspaceId,
+	truncateText,
+} from "@checkfu/sdk/Schemas"
 import type { ModelUsage } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
@@ -288,6 +294,17 @@ export const buildSessionViewSnapshot = (
 					Object.entries(ext.resources_added_at).map(([k, ms]) => [k, DateTime.makeUnsafe(ms)]),
 				)
 
+	const automationRun =
+		ext.automation_run === undefined
+			? undefined
+			: {
+					automation_id: AutomationId.make(ext.automation_run.automation_id),
+					run_id: ext.automation_run.run_id,
+					...(ext.automation_run.branch_id === undefined
+						? {}
+						: { branch_id: ext.automation_run.branch_id }),
+					node: ext.automation_run.node,
+				}
 	return {
 		id: SdkSessionId.make(meta.sessionId),
 		type: "session",
@@ -297,6 +314,7 @@ export const buildSessionViewSnapshot = (
 		agent_id: meta.agentId,
 		agent_version: meta.agentVersion,
 		environment_id: meta.environmentId,
+		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(details.overrides_json !== "" && details.overrides_json !== "{}"
 			? { overrides: details.overrides_json }
 			: {}),

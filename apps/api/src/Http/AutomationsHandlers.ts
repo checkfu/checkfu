@@ -1,0 +1,2612 @@
+import {
+	AutomationId,
+	DEFAULT_DECIDE_MODEL,
+	DEFAULT_GRAPH,
+	Judgment,
+	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	NO_SESSION_INPUTS,
+	PAUSED_MANUALLY,
+	WorkflowOutputs,
+	automationRunId,
+	automationRunPosition,
+	automationWaitDeadline,
+	calibrateDecision,
+	criteriaArtifactRead,
+	decodeAutomationPolling,
+	encodeAutomationPolling,
+	encodePlatformAutomationConfig,
+	hasAutomationSessionInputs,
+	hasWorkflowTemplateReference,
+	isUsableAutomationSchedule,
+	isWorkflowResource,
+	overrideAutomationSessionInputs,
+	questionExits,
+	renderTemplate,
+	runProbabilities,
+	scheduleFromPublic,
+	sessionIdOfNextRun,
+	triggerContext,
+	upcomingOccurrences,
+} from "@checkfu/domain/Automation"
+import type {
+	AutomationDelivery,
+	AutomationGraph,
+	AutomationSessionInputs,
+} from "@checkfu/domain/Automation"
+import { AgentId } from "@checkfu/domain/Agent"
+import { EnvironmentId } from "@checkfu/domain/Environment"
+import {
+	ARCHIVED,
+	LISTED,
+	containsListingTime,
+	listingCursor,
+	parseListingCursor,
+} from "@checkfu/domain/Listing"
+import { EMPTY_RESOURCE_METADATA, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
+import { SessionId } from "@checkfu/domain/Session"
+import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { WorkspaceId, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
+import type * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Iterable from "effect/Iterable"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import {
+	encodeAutomationScheduleJson,
+	makeAutomationListingRow,
+	parseAutomationScheduleJson,
+	parseRunOutcome,
+	parseRunPosition,
+	parseRunProgress,
+	parseRunRecovery,
+	parseRunTrigger,
+	patchAutomationStats,
+	readAutomationStats,
+	readAutomationUserState,
+	resetAutomationUserState,
+	toDomainTrigger,
+} from "../Workflow/AutomationRunExecutor.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	makeWorkflowResourceAccess,
+	workflowResourceId,
+} from "../Workflow/WorkflowResourceAccess.ts"
+import { CheckfuApi } from "./Api.ts"
+import type {
+	AutomationRun,
+	AutomationRunFirstTurn,
+	CreateAutomationBody,
+	HandlerError,
+	RestoreAutomationDraftBody,
+	SaveAutomationDraftBody,
+	UpdateAutomationBody,
+} from "./Api.ts"
+import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
+import {
+	AutomationDraftDefinition,
+	draftDefinitionOfVersion,
+	emptyDraft,
+	parseStoredDraftEnvelope,
+	savedDraft,
+} from "./AutomationDrafts.ts"
+import type { StoredDraftEnvelope } from "./AutomationDrafts.ts"
+import {
+	graphOf,
+	graphOfSnapshot,
+	requireJudgment,
+	storedGraph,
+	validateCatalogPoll,
+	validateGraph,
+	workflowCredentialValidation,
+} from "./AutomationGraphValidation.ts"
+import {
+	RUN_HISTORY_BATCH_SIZE,
+	RUN_HISTORY_MAX_BATCHES,
+	automationVersionResource,
+	present,
+	presentAutomationRun,
+	presentWithIncoming,
+	queuedRun,
+	retainedRunDelivery,
+	runNumbers,
+} from "./AutomationResources.ts"
+import type { AutomationRecordData } from "./AutomationResources.ts"
+import {
+	agentOf,
+	environmentOf,
+	givesSessionInputs,
+	isDefaultSessionInputs,
+	sameSessionInputs,
+	sessionInputsOf,
+	sessionInputsOfSnapshot,
+	storedSessionInputs,
+	textOf,
+} from "./AutomationSessionInputs.ts"
+import { testAutomation, testAutomationTools } from "./AutomationTesting.ts"
+import type { WorkflowResourceCheck } from "./AutomationTesting.ts"
+import { handled, idempotentCommandId, rateLimited, reject, reusedKey } from "./HttpHelpers.ts"
+import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
+import { makeSessionInputs } from "./SessionInputs.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
+	"@checkfu/api/AutomationReadWaitTimeout",
+	{ defaultValue: () => "5 seconds" },
+)
+
+const MAX_LIVE_AUTOMATIONS = 100
+const MAX_DECISION_LABELS = 500
+const CREATE_CMD_KEY = "$internal:create_cmd"
+const RUN_IDEM_KEY = "$internal:run_idem"
+
+const AUTOMATION_LIMIT_MESSAGE =
+	"The limit of automations is reached. Archive one to create another."
+const AUTOMATION_SCHEDULE_MESSAGE =
+	"Use a cron expression with at most one firing per minute, a date that exists and an IANA time zone name such as America/New_York. An Automation that starts with an Agent step fires at most once per clock hour. Start with another step to schedule it more often. A one-time schedule must use a UTC timestamp on a date that exists."
+
+const recoveryInProgress = () =>
+	reject(409, "Wait for the recovery run to finish before deleting its source delivery.")
+
+const rejectUnavailableReference = (status: 404 | 409, description: string) =>
+	reject(status, description, {
+		code: ERROR_CODES.automationReferenceUnavailable,
+	})
+
+const rejectUnusableSchedule = () =>
+	reject(400, AUTOMATION_SCHEDULE_MESSAGE, {
+		code: ERROR_CODES.automationScheduleUnusable,
+	})
+
+interface StoredSamplePin {
+	readonly revision: number
+	readonly status: "empty" | "pinned"
+	readonly run: number | null
+}
+
+const StoredSamplePinJson = Schema.fromJsonString(
+	Schema.Struct({
+		revision: Schema.optionalKey(Schema.Finite),
+		status: Schema.optionalKey(Schema.Union([Schema.Literal("empty"), Schema.Literal("pinned")])),
+		run: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+	}),
+)
+const decodeSamplePin = Schema.decodeUnknownOption(StoredSamplePinJson)
+
+const parseSamplePin = (raw: string | null): StoredSamplePin => {
+	if (raw === null || raw === "") {
+		return { revision: 0, status: "empty", run: null }
+	}
+	const parsed = decodeSamplePin(raw)
+	if (Option.isNone(parsed)) {
+		return { revision: 0, status: "empty", run: null }
+	}
+	const value = parsed.value
+	const run = value.run ?? null
+	return {
+		revision: value.revision ?? 0,
+		status: value.status === "pinned" && run !== null ? "pinned" : "empty",
+		run,
+	}
+}
+
+const DecisionLabelSchema = Schema.Struct({
+	run: Schema.Finite,
+	expected_exit: Schema.String,
+})
+type DecisionLabel = typeof DecisionLabelSchema.Type
+
+const decodeDecisionLabelsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Array(DecisionLabelSchema)),
+)
+
+const parseDecisionLabels = (raw: string | null): ReadonlyArray<DecisionLabel> => {
+	if (raw === null || raw === "") {
+		return []
+	}
+	return Option.getOrElse(decodeDecisionLabelsJson(raw), () => [])
+}
+
+const RunIdempotencyRecordSchema = Schema.Struct({
+	run: Schema.Finite,
+	session_id: Schema.String,
+	fingerprint: Schema.String,
+})
+type RunIdempotencyRecord = typeof RunIdempotencyRecordSchema.Type
+
+const decodeRunIdempotencyMapJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, RunIdempotencyRecordSchema)),
+)
+
+const parseRunIdempotencyMap = (
+	raw: string | null,
+): Readonly<Record<string, RunIdempotencyRecord>> => {
+	if (raw === null || raw === "") {
+		return {}
+	}
+	return Option.getOrElse(decodeRunIdempotencyMapJson(raw), () => ({}))
+}
+
+const IdleTurnPayload = Schema.fromJsonString(
+	Schema.Struct({
+		stop_reason: Schema.Struct({ type: Schema.String }),
+		interrupted_by_user: Schema.optionalKey(Schema.Boolean),
+	}),
+)
+const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
+
+const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
+
+const collectAutomationResourceRefs = (
+	agentId: string | null,
+	environmentId: string | null,
+	graph: AutomationGraph,
+) => {
+	const agentIds = new Set<string>()
+	const environmentIds = new Set<string>()
+	if (agentId !== null && agentId !== "") {
+		agentIds.add(agentId)
+	}
+	if (environmentId !== null && environmentId !== "") {
+		environmentIds.add(environmentId)
+	}
+	for (const step of Object.values(graph.nodes)) {
+		const node = step.type === "each" ? step.do : step
+		if (node.type === "agent") {
+			if (node.agent?.id !== undefined && node.agent.id !== "") {
+				agentIds.add(node.agent.id)
+			}
+			if (node.environment_id !== undefined && node.environment_id !== "") {
+				environmentIds.add(node.environment_id)
+			}
+		} else if (node.type === "sessions" && node.agent_id !== undefined && node.agent_id !== "") {
+			agentIds.add(node.agent_id)
+		}
+	}
+	return {
+		agent_ids: Array.from(agentIds),
+		environment_ids: Array.from(environmentIds),
+	}
+}
+
+export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (handlers) =>
+	Effect.gen(function* () {
+		const automations = yield* AutomationClient
+		const executor = yield* AutomationRunExecutor
+		const tenants = yield* TenantClient
+		const sessions = yield* SessionClient
+		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
+		const digest = yield* Digest.Digest
+		const random = yield* SecureRandom.SecureRandom
+		const sessionInputs = yield* makeSessionInputs
+		const canUseWorkflowResource = yield* makeWorkflowResourceAccess
+		const checkWorkflowCredentials = workflowCredentialValidation(
+			yield* makeWorkspaceCredentialCheck,
+		)
+
+		const checkWorkflowResources: WorkflowResourceCheck = Effect.fnUntraced(function* (
+			graph: AutomationGraph,
+			workspace: WorkspaceId,
+		) {
+			for (const [id, node] of Object.entries(graph.nodes)) {
+				const candidate = node.type === "each" ? node.do : node
+				const source = node.type === "agent" ? node.criteria?.source : undefined
+				const action = source === undefined ? candidate : criteriaArtifactRead(source)
+				const branches =
+					node.type === "parallel"
+						? Object.entries(node.branches).flatMap(([name, branch]) =>
+								"start" in branch ? [] : [[`${id}.${name}`, branch.automation_id] as const],
+							)
+						: node.type === "each" && action.type === "run"
+							? [[id, action.automation_id] as const]
+							: []
+				for (const [step, childId] of branches) {
+					const child = yield* automations.forAutomation(childId).getConfig()
+					if (child === null || child.tenantId !== workspace || child.status === "archived") {
+						return yield* reject(
+							400,
+							`${step}: choose an available child Automation in this workspace.`,
+							{
+								code: ERROR_CODES.automationGraphUnusable,
+							},
+						)
+					}
+				}
+				if (!isWorkflowResource(action)) {
+					continue
+				}
+				const resource = workflowResourceId(action)
+				if (
+					resource !== null &&
+					!hasWorkflowTemplateReference(resource) &&
+					!(yield* canUseWorkflowResource(workspace, action))
+				) {
+					return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
+						code: ERROR_CODES.automationGraphUnusable,
+					})
+				}
+			}
+		})
+
+		const loadAutomation = (
+			id: AutomationId,
+			workspaceId?: WorkspaceId,
+		): Effect.Effect<AutomationRecordData, HandlerError> =>
+			Effect.gen(function* () {
+				const ws = workspaceId ?? (yield* CurrentWorkspace)
+				const stub = automations.forAutomation(id)
+				const config = yield* stub.getConfig()
+				if (config === null || config.tenantId !== ws) {
+					return yield* reject(404, `Automation ${id} not found.`)
+				}
+				const awaitingReceipt = yield* stub.getPollingCursor("$internal:awaiting_receipt")
+				if (awaitingReceipt === "1") {
+					return yield* reject(404, `Automation ${id} not found.`)
+				}
+				const [details, stats] = yield* Effect.all([stub.getDetails(), readAutomationStats(stub)])
+				return { config, details, stats }
+			})
+
+		const claimAutomationResources = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			automationId: AutomationId,
+			agentId: string | null,
+			environmentId: string | null,
+			graph: AutomationGraph,
+			allowArchived: boolean = false,
+		) {
+			const refs = collectAutomationResourceRefs(agentId, environmentId, graph)
+			const claimed = yield* tenants.forTenant(workspaceId).claimAutomationResourceRefs({
+				automation_id: automationId,
+				workspace_id: workspaceId,
+				agent_ids: refs.agent_ids,
+				environment_ids: refs.environment_ids,
+				allow_archived: allowArchived,
+			})
+			switch (claimed.status) {
+				case "ok":
+					return
+				case "agent_not_found":
+					return yield* rejectUnavailableReference(404, `Agent ${claimed.id} not found.`)
+				case "agent_archived":
+					return yield* rejectUnavailableReference(409, `Agent ${claimed.id} is archived.`)
+				case "environment_not_found":
+					return yield* rejectUnavailableReference(404, "Environment does not exist.")
+				case "environment_archived":
+					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+			}
+		})
+
+		const validateAgentAndEnvironment = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			agentId: string | null,
+			agentVersion: number | null,
+			environmentId: string | null,
+			allowArchived = false,
+		) {
+			const tenant = tenants.forTenant(workspaceId)
+			let resolvedAgentVersion = agentVersion
+			if (agentId !== null && agentId !== "") {
+				const agent = yield* tenant.getAgentV2(agentId)
+				if (agent === null || agent.workspace_id !== workspaceId) {
+					return yield* rejectUnavailableReference(404, `Agent ${agentId} not found.`)
+				}
+				if (!allowArchived && agent.status === "archived") {
+					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
+				}
+				const pinned = agentVersion ?? agent.version
+				if (pinned < 1 || pinned > agent.version) {
+					return yield* rejectUnavailableReference(404, "Agent version not found.")
+				}
+				resolvedAgentVersion = pinned
+			}
+			if (environmentId !== null && environmentId !== "") {
+				const env = yield* tenant.getEnvironmentV2(environmentId)
+				if (env === null || env.workspace_id !== workspaceId || env.status === "deleted") {
+					return yield* rejectUnavailableReference(404, "Environment does not exist.")
+				}
+				if (!allowArchived && env.status === "archived") {
+					return yield* rejectUnavailableReference(409, `Environment ${environmentId} is archived.`)
+				}
+			}
+			return { resolvedAgentVersion }
+		})
+
+		const checkSessionInputs = (
+			id: AutomationId,
+			agent_id: AgentId | null,
+			agent_version: number | null,
+			environment_id: EnvironmentId | null,
+			inputs: AutomationSessionInputs,
+			workspaceId: WorkspaceId,
+			purpose?: "automation-create",
+		) =>
+			isDefaultSessionInputs(inputs) || agent_id === null || environment_id === null
+				? Effect.void
+				: sessionInputs
+						.resolve(id, agent_id, agent_version, environment_id, inputs, purpose, workspaceId)
+						.pipe(Effect.asVoid)
+
+		const checkWorkflowAgents = Effect.fnUntraced(function* (
+			graph: AutomationGraph,
+			id: AutomationId,
+			defaults: {
+				readonly agent_id: AgentId | null
+				readonly agent_version: number | null
+				readonly environment_id: EnvironmentId | null
+			},
+			inputs: AutomationSessionInputs,
+			workspaceId: WorkspaceId,
+			purpose?: "automation-create",
+		) {
+			const nodes = Object.entries(graph.nodes)
+			if (
+				!isDefaultSessionInputs(inputs) &&
+				(defaults.agent_id === null || defaults.environment_id === null) &&
+				!nodes.some(([, node]) => node.type === "agent")
+			) {
+				return yield* reject(
+					400,
+					"Session inputs need an Agent node or a default Agent and Environment.",
+				)
+			}
+			yield* checkSessionInputs(
+				id,
+				defaults.agent_id,
+				defaults.agent_version,
+				defaults.environment_id,
+				inputs,
+				workspaceId,
+				purpose,
+			)
+			for (const [nodeId, node] of nodes) {
+				if (
+					node.type !== "agent" ||
+					(node.agent === undefined &&
+						node.environment_id === undefined &&
+						!hasAutomationSessionInputs(node))
+				) {
+					continue
+				}
+				const selected = node.agent === undefined ? defaults : yield* agentOf(node.agent)
+				const environment =
+					node.environment_id === undefined
+						? defaults.environment_id
+						: yield* environmentOf(node.environment_id)
+				if (selected.agent_id === null || environment === null) {
+					return yield* reject(400, `${nodeId}: choose an Agent and an Environment.`, {
+						code: ERROR_CODES.automationGraphUnusable,
+					})
+				}
+				yield* sessionInputs.resolve(
+					id,
+					selected.agent_id,
+					selected.agent_version,
+					environment,
+					overrideAutomationSessionInputs(inputs, node),
+					purpose,
+					workspaceId,
+				)
+			}
+		})
+
+		const armScheduleIfActive = Effect.fnUntraced(function* (
+			id: AutomationId,
+			status: "active" | "paused" | "archived",
+			scheduleJson: string | null,
+		) {
+			if (status !== "active") {
+				return
+			}
+			const schedule = parseAutomationScheduleJson(scheduleJson)
+			if (schedule === null) {
+				return
+			}
+			const nowMs = yield* Clock.currentTimeMillis
+			const nextDue =
+				schedule.type === "cron"
+					? upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
+					: schedule.at > nowMs
+						? schedule.at
+						: undefined
+			if (nextDue !== undefined) {
+				yield* automations.forAutomation(id).armNextSchedule(nextDue).pipe(Effect.ignore)
+			}
+		})
+
+		const firstTurn = Effect.fnUntraced(function* (
+			id: SessionId,
+		): Effect.fn.Return<AutomationRunFirstTurn | undefined> {
+			const page = yield* sessions
+				.forSession(id)
+				.listEvents({
+					order: "desc",
+					limit: 32,
+					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
+				})
+				.pipe(
+					Effect.catchDefect(() =>
+						Effect.succeed({ data: [], nextAfterSeq: null, hasMore: false }),
+					),
+				)
+			const latest = page.data.find((ev) => ev.turn === 1)
+			if (latest === undefined) {
+				return undefined
+			}
+			const source = {
+				event_seq: latest.seq,
+				updated_at: DateTime.makeUnsafe(latest.createdAt),
+			}
+			switch (latest.type) {
+				case "session.status_running":
+					return { ...source, status: "running", stop_reason: null }
+				case "session.status_terminated":
+					return { ...source, status: "terminated", stop_reason: null }
+				case "session.status_idle": {
+					const payload = Option.getOrUndefined(decodeIdleTurnPayload(latest.payloadJson))
+					if (payload === undefined) {
+						return undefined
+					}
+					const rawReason =
+						payload.interrupted_by_user === true ? "interrupted" : payload.stop_reason.type
+					const stopReason: AutomationRunFirstTurn["stop_reason"] =
+						rawReason === "budget_reached" ||
+						rawReason === "budget_unavailable" ||
+						rawReason === "end_turn" ||
+						rawReason === "interrupted" ||
+						rawReason === "refusal" ||
+						rawReason === "requires_action" ||
+						rawReason === "retries_exhausted"
+							? rawReason
+							: null
+					const status: AutomationRunFirstTurn["status"] =
+						stopReason === "end_turn"
+							? "completed"
+							: stopReason === "interrupted" || stopReason === "requires_action"
+								? stopReason
+								: "failed"
+					return { ...source, status, stop_reason: stopReason }
+				}
+				default:
+					return undefined
+			}
+		})
+
+		const loadBranchWaits = Effect.fnUntraced(function* (
+			branchIds: ReadonlyArray<string> | undefined,
+		): Effect.fn.Return<NonNullable<AutomationRun["branch_waits"]>> {
+			if (branchIds === undefined || branchIds.length === 0) {
+				return []
+			}
+			const waits: Array<NonNullable<AutomationRun["branch_waits"]>[number]> = []
+			const pending = [...branchIds]
+			const seen = new Set<string>()
+			while (pending.length > 0) {
+				const branchId = pending.pop()
+				if (branchId === undefined || seen.has(branchId)) {
+					continue
+				}
+				seen.add(branchId)
+				const stub = automations.forRun(branchId)
+				const meta = yield* stub.getRun()
+				if (
+					meta === null ||
+					meta.status === "completed" ||
+					meta.status === "failed" ||
+					meta.status === "cancelled"
+				) {
+					continue
+				}
+				const details = yield* stub.getDetails()
+				if (details.cancel_requested) {
+					continue
+				}
+				const pos = parseRunPosition(details.position_json)
+				if (pos.active_wait !== undefined && pos.active_wait !== null) {
+					waits.push({
+						branch_id: branchId,
+						node: pos.active_wait.node,
+						kind: pos.active_wait.kind,
+						message: pos.active_wait.message,
+						...(pos.active_wait.visit === undefined ? {} : { visit: pos.active_wait.visit }),
+						expires_at: DateTime.makeUnsafe(
+							automationWaitDeadline(pos.active_wait.deadline_at, pos.execution_deadline),
+						),
+					})
+				}
+				for (const nested of pos.branch_ids ?? []) {
+					pending.push(nested)
+				}
+			}
+			return waits
+		})
+
+		const loadRunRecord = Effect.fnUntraced(function* (raw: string, workspaceId?: WorkspaceId) {
+			const ws = workspaceId ?? (yield* CurrentWorkspace)
+			const position = automationRunPosition(raw)
+			if (position === undefined) {
+				return yield* reject(404, `Automation run ${raw} not found.`)
+			}
+			const stub = automations.forRun(raw)
+			const meta = yield* stub.getRun()
+			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
+				return yield* reject(404, `Automation run ${raw} not found.`)
+			}
+			const details = yield* stub.getDetails()
+			return { position, meta, details }
+		})
+
+		const findRunById = Effect.fnUntraced(function* (raw: string, workspaceId?: WorkspaceId) {
+			const { meta, details } = yield* loadRunRecord(raw, workspaceId)
+			const pos = parseRunPosition(details.position_json)
+			const branchWaits =
+				meta.status === "running" || meta.status === "waiting"
+					? yield* loadBranchWaits(pos.branch_ids)
+					: []
+			const base = presentAutomationRun(meta, details, { branchWaits })
+			if (base.status === "started" && base.session_id !== null) {
+				const turn = yield* firstTurn(SessionId.make(base.session_id))
+				return turn === undefined ? base : { ...base, first_turn: turn }
+			}
+			return base
+		})
+
+		const withOutputPreviews = Effect.fnUntraced(function* (run: AutomationRun) {
+			if (outputs === undefined || !run.steps.some((step) => step.stored_output !== undefined)) {
+				return run
+			}
+			const workspace_id = yield* CurrentWorkspace
+			const owner = {
+				workspace_id,
+				automation_id: AutomationId.make(run.automation_id),
+				run_id: run.id,
+			}
+			const steps = yield* Effect.forEach(
+				run.steps,
+				Effect.fnUntraced(function* (step) {
+					const reference = step.stored_output
+					if (reference === undefined) {
+						return step
+					}
+					const { preview } = yield* outputs
+						.preview({ ...owner, reference })
+						.pipe(Effect.orElseSucceed(() => ({ preview: undefined })))
+					return preview === undefined
+						? step
+						: { ...step, stored_output: { ...reference, preview } }
+				}),
+				{ concurrency: 4 },
+			)
+			return { ...run, steps }
+		})
+
+		const readBranchSteps = Effect.fnUntraced(function* (
+			runId: string,
+			branchId: string,
+		): Effect.fn.Return<ReadonlyArray<AutomationRun["steps"][number]>, HandlerError> {
+			const rootDetails = yield* automations.forRun(runId).getDetails()
+			const progress = parseRunProgress(rootDetails.progress_json)
+			const embedded = progress.branch_steps?.[branchId]
+			if (embedded !== undefined) {
+				return embedded
+			}
+			const branchStub = automations.forRun(branchId)
+			const branchMeta = yield* branchStub.getRun()
+			if (branchMeta === null) {
+				return yield* reject(404, "This run has no branch with that ID.")
+			}
+			const branchDetails = yield* branchStub.getDetails()
+			return parseRunProgress(branchDetails.progress_json).steps
+		})
+
+		const withRecoveryCandidate = Effect.fnUntraced(function* (
+			run: AutomationRun,
+			meta: NonNullable<
+				Effect.Success<ReturnType<ReturnType<typeof automations.forRun>["getRun"]>>
+			>,
+			details: Effect.Success<ReturnType<ReturnType<typeof automations.forRun>["getDetails"]>>,
+		) {
+			if (
+				run.status !== "failed" ||
+				run.recovered_from !== undefined ||
+				details.delivery_erased ||
+				details.delivery_sealed
+			) {
+				return run
+			}
+			const recoveryMeta = parseRunRecovery(details.recovery_json)
+			if (recoveryMeta.recovery_run_id !== undefined) {
+				return run
+			}
+			const autoConfig = yield* automations.forAutomation(meta.automationId).getConfig()
+			if (autoConfig === null || autoConfig.status === "archived") {
+				return run
+			}
+			const point = yield* executor.findRecoverableStep({ run_id: meta.runId })
+			if (point === undefined) {
+				return run
+			}
+			return {
+				...run,
+				recoverable_step: {
+					node: point.node,
+					position: point.position,
+					...(point.branch === undefined ? {} : { branch: point.branch }),
+				},
+			}
+		})
+
+		const retrieveRunTrace = Effect.fnUntraced(function* (
+			raw: string,
+			branch_id: string | undefined,
+		) {
+			const { meta, details } = yield* loadRunRecord(raw)
+			const base = yield* findRunById(raw)
+			const withRec = yield* withRecoveryCandidate(base, meta, details)
+			const run = yield* withOutputPreviews(withRec)
+			if (branch_id === undefined) {
+				const outcome = parseRunOutcome(meta.outputsJson)
+				const hasStored =
+					outputs !== undefined &&
+					(run.steps.some((s) => s.stored_output?.preview !== undefined) ||
+						(outcome?.stored_outputs === true && !details.delivery_erased))
+				return hasStored ? { ...run, stored_outputs_available: !details.delivery_erased } : run
+			}
+			const steps = yield* readBranchSteps(raw, branch_id)
+			const detail = yield* withOutputPreviews({ ...run, steps })
+			return { ...run, branch_steps: { branch_id, steps: detail.steps } }
+		})
+
+		const getStepOutput = Effect.fnUntraced(function* (
+			raw: string,
+			position: number,
+			branch: string | undefined,
+		) {
+			const run = yield* findRunById(raw)
+			const steps = branch === undefined ? run.steps : yield* readBranchSteps(raw, branch)
+			const step = steps[position - 1]
+			if (step?.output !== undefined) {
+				return { output: step.output }
+			}
+			const reference = step?.stored_output
+			if (reference === undefined || outputs === undefined) {
+				return yield* reject(404, "This step has no available output.")
+			}
+			const workspace_id = yield* CurrentWorkspace
+			const { stored } = yield* outputs
+				.get({
+					workspace_id,
+					automation_id: AutomationId.make(run.automation_id),
+					run_id: raw,
+					reference,
+				})
+				.pipe(
+					Effect.catchTag("WorkflowOutputRefused", () =>
+						reject(503, "The stored workflow output is temporarily unavailable."),
+					),
+				)
+			return stored ?? (yield* reject(404, "This step has no available output."))
+		})
+
+		const getDelivery = Effect.fnUntraced(function* (raw: string) {
+			const { meta, details } = yield* loadRunRecord(raw)
+			return (
+				retainedRunDelivery(meta, details) ??
+				(yield* reject(404, `No incoming delivery was recorded for run ${raw}.`))
+			)
+		})
+
+		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
+			const { position, meta, details } = yield* loadRunRecord(raw)
+			const run = yield* findRunById(raw)
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const outcome = parseRunOutcome(meta.outputsJson)
+			const progress = parseRunProgress(details.progress_json)
+			const hasStoredBranchOutput = Object.values(progress.branch_steps ?? {}).some((steps) =>
+				steps.some((step) => step.stored_output !== undefined),
+			)
+			if (
+				trigger?.delivery === undefined &&
+				!details.delivery_erased &&
+				!run.steps.some((step) => step.stored_output !== undefined) &&
+				!hasStoredBranchOutput
+			) {
+				return yield* reject(
+					404,
+					`No incoming delivery or stored output was recorded for run ${raw}.`,
+				)
+			}
+			if (run.status === "queued" || run.status === "running" || run.status === "waiting") {
+				return yield* reject(
+					409,
+					"Wait for the automation run to finish before deleting its delivery.",
+				)
+			}
+			const recoveryMeta = parseRunRecovery(details.recovery_json)
+			if (recoveryMeta.recovery_run_id !== undefined) {
+				const recMeta = yield* automations.forRun(recoveryMeta.recovery_run_id).getRun()
+				if (recMeta !== null && (recMeta.status === "running" || recMeta.status === "waiting")) {
+					return yield* recoveryInProgress()
+				}
+			}
+			if (outcome?.stored_outputs === true && outputs !== undefined) {
+				yield* outputs
+					.eraseRun({
+						workspace_id: WorkspaceId.make(meta.tenantId),
+						automation_id: position.id,
+						run_id: raw,
+					})
+					.pipe(
+						Effect.catchTag("WorkflowOutputRefused", () =>
+							reject(503, "The stored workflow outputs could not be erased. Retry the request."),
+						),
+					)
+			}
+			yield* automations.forRun(raw).patchDetails({
+				delivery_body: null,
+				delivery_sealed: true,
+				delivery_erased: true,
+			})
+			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
+				...cur,
+				delivery_erasure_revision: cur.delivery_erasure_revision + 1,
+			}))
+			return { deleted: true as const }
+		})
+
+		const retrieveSample = Effect.fnUntraced(function* (id: AutomationId) {
+			yield* loadAutomation(id)
+			const raw = yield* automations.forAutomation(id).getSamplePin()
+			const pin = parseSamplePin(raw)
+			if (pin.status !== "pinned" || pin.run === null) {
+				return { automation_id: id, revision: pin.revision, sample: null }
+			}
+			const runId = automationRunId(id, pin.run)
+			const runStub = automations.forRun(runId)
+			const meta = yield* runStub.getRun()
+			if (meta === null) {
+				return { automation_id: id, revision: pin.revision, sample: null }
+			}
+			const details = yield* runStub.getDetails()
+			const delivery = retainedRunDelivery(meta, details)
+			return {
+				automation_id: id,
+				revision: pin.revision,
+				sample: delivery === undefined ? null : { run_id: runId, run: pin.run, delivery },
+			}
+		})
+
+		const updateSample = Effect.fnUntraced(function* (
+			id: AutomationId,
+			revision: number,
+			runId: string | null,
+		) {
+			const { details: autoDetails } = yield* loadAutomation(id)
+			const stub = automations.forAutomation(id)
+			const currentPin = parseSamplePin(yield* stub.getSamplePin())
+			if (currentPin.revision !== revision) {
+				return yield* reject(409, "The sample changed. Reload the workflow sample.")
+			}
+			let run: number | null = null
+			if (runId !== null) {
+				const position = automationRunPosition(runId)
+				if (position?.id !== id || position.run > autoDetails.runs_count) {
+					return yield* reject(404, "The sample run was not found in this Automation.")
+				}
+				const runStub = automations.forRun(runId)
+				const meta = yield* runStub.getRun()
+				if (meta === null) {
+					return yield* reject(404, "The sample run was not found in this Automation.")
+				}
+				const runDetails = yield* runStub.getDetails()
+				if (retainedRunDelivery(meta, runDetails) === undefined) {
+					return yield* reject(409, "The sample run has no retained delivery.")
+				}
+				run = position.run
+			}
+			const nextPin: StoredSamplePin = {
+				revision: revision + 1,
+				status: run === null ? "empty" : "pinned",
+				run,
+			}
+			yield* stub.setSamplePin(JSON.stringify(nextPin))
+			return yield* retrieveSample(id)
+		})
+
+		const decisionObservation = Effect.fnUntraced(function* (raw: string, node: string) {
+			const { position, meta, details } = yield* loadRunRecord(raw)
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const graph = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson)
+			const decision = graph.nodes[node]
+			const run = yield* findRunById(raw)
+			const index = run.steps.findLastIndex((step) => step.node === node && step.type === "decide")
+			const step = run.steps[index]
+			if (
+				decision?.type !== "decide" ||
+				step === undefined ||
+				!("probabilities" in step) ||
+				step.probabilities === undefined
+			) {
+				return yield* reject(404, "This run has no recorded decision at the named node.")
+			}
+			return {
+				id: position.id,
+				run: position.run,
+				trigger,
+				deliveryErased: details.delivery_erased,
+				decision,
+				steps: run.steps.slice(0, index),
+				probabilities: step.probabilities,
+			}
+		})
+
+		const labelDecision = Effect.fnUntraced(function* (
+			run_id: string,
+			node: string,
+			expected_exit: string,
+		) {
+			const observed = yield* decisionObservation(run_id, node)
+			if (observed.deliveryErased) {
+				return yield* reject(409, "The run’s delivery was deleted and can no longer be labelled.")
+			}
+			const exits = questionExits(observed.decision.question).filter((exit) => exit !== "unsure")
+			if (!exits.includes(expected_exit)) {
+				return yield* reject(400, `Choose a labelled answer from ${exits.join(", ")}.`)
+			}
+			const stub = automations.forAutomation(observed.id)
+			const key = decisionFeedbackKey(observed.id, node)
+			const current = parseDecisionLabels(yield* stub.getDecisionFeedback(key))
+			const filtered = current.filter((item) => item.run !== observed.run)
+			const next = [...filtered, { run: observed.run, expected_exit }].slice(-MAX_DECISION_LABELS)
+			yield* stub.setDecisionFeedback(key, JSON.stringify(next))
+			return { run_id, node, expected_exit }
+		})
+
+		const calibration = Effect.fnUntraced(function* (id: AutomationId, node: string) {
+			const { config } = yield* loadAutomation(id)
+			const decision = graphOfSnapshot(config.graphJson === "" ? undefined : config.graphJson)
+				.nodes[node]
+			if (decision?.type !== "decide") {
+				return yield* reject(404, "The automation has no typed decision at the named node.")
+			}
+			const stub = automations.forAutomation(id)
+			const labels = parseDecisionLabels(
+				yield* stub.getDecisionFeedback(decisionFeedbackKey(id, node)),
+			)
+			const exits = new Set(questionExits(decision.question))
+			const judge = yield* Judgment
+			const identity = (item: typeof decision) => {
+				const { sure_at: _threshold, ...question } = item.question
+				return canonicalJson({
+					question,
+					model: item.model ?? DEFAULT_DECIDE_MODEL,
+					credential: item.provider_credential_id ?? null,
+				})
+			}
+			const currentIdentity = identity(decision)
+			const observations = yield* Effect.forEach(
+				labels,
+				Effect.fnUntraced(function* ({ run, expected_exit }) {
+					if (!exits.has(expected_exit)) {
+						return null
+					}
+					const sample = yield* decisionObservation(automationRunId(id, run), node)
+					if (sample.deliveryErased || sample.trigger === null) {
+						return null
+					}
+					const recorded =
+						currentIdentity === identity(sample.decision)
+							? runProbabilities(decision.question, sample.probabilities)
+							: null
+					if (recorded !== null) {
+						return { expected_exit, probabilities: recorded }
+					}
+					const result = yield* judge
+						.ask({
+							automation_id: id,
+							run,
+							node,
+							model: decision.model ?? DEFAULT_DECIDE_MODEL,
+							state: renderTemplate(
+								sample.decision.input,
+								triggerContext({
+									trigger: toDomainTrigger(sample.trigger.trigger_type),
+									scheduled_at: sample.trigger.scheduled_at,
+									...(sample.trigger.delivery === undefined
+										? {}
+										: { delivery: sample.trigger.delivery }),
+								}),
+								sample.steps,
+							),
+							question: decision.question,
+							...(decision.provider_credential_id === undefined
+								? {}
+								: { provider_credential_id: decision.provider_credential_id }),
+						})
+						.pipe(
+							Effect.catch(() =>
+								reject(503, "The decision provider could not replay a labelled example."),
+							),
+						)
+					return { expected_exit, probabilities: result.probabilities }
+				}),
+				{ concurrency: 4 },
+			)
+			const examples = observations.filter((item) => item !== null)
+			return {
+				...calibrateDecision(decision.question, examples),
+				ignored: labels.length - examples.length,
+			}
+		})
+
+		const clearDecisionLabels = Effect.fnUntraced(function* (id: AutomationId, node: string) {
+			yield* loadAutomation(id)
+			yield* automations.forAutomation(id).setDecisionFeedback(decisionFeedbackKey(id, node), "[]")
+			return { cleared: true as const }
+		})
+
+		const validateDraftReferences = Effect.fnUntraced(function* (
+			id: AutomationId,
+			definition: AutomationDraftDefinition,
+			workspaceId: WorkspaceId,
+		) {
+			const graph = graphOfSnapshot(definition.graph === "" ? undefined : definition.graph)
+			const { agent_id, agent_version, environment_id } = definition
+			yield* validateAgentAndEnvironment(
+				workspaceId,
+				agent_id === "" ? null : agent_id,
+				agent_version === 0 ? null : agent_version,
+				environment_id === "" ? null : environment_id,
+				true,
+			)
+			yield* checkWorkflowResources(graph, workspaceId)
+			yield* checkWorkflowCredentials(
+				graph,
+				workspaceId,
+				decodeAutomationPolling(definition.polling || undefined)?.credential,
+			)
+			yield* checkWorkflowAgents(
+				graph,
+				id,
+				{
+					agent_id: agent_id === "" ? null : AgentId.make(agent_id),
+					agent_version: agent_version === 0 ? null : agent_version,
+					environment_id: environment_id === "" ? null : EnvironmentId.make(environment_id),
+				},
+				sessionInputsOfSnapshot(definition.session_inputs || undefined),
+				workspaceId,
+			)
+			return graph
+		})
+
+		const retrieveDraft = Effect.fnUntraced(function* (id: AutomationId) {
+			const { config } = yield* loadAutomation(id)
+			if (config.status === "archived") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			const record = yield* automations.forAutomation(id).getDraft()
+			const draft = parseStoredDraftEnvelope(record?.definition_json, record?.base_version)
+			return draft.status === "empty"
+				? emptyDraft(id, draft.revision)
+				: savedDraft(
+						id,
+						draft.revision,
+						draft.base_revision,
+						draft.definition,
+						draft.source_revision,
+					)
+		})
+
+		const saveDraft = Effect.fnUntraced(function* (
+			id: AutomationId,
+			payload: SaveAutomationDraftBody,
+		) {
+			const workspace_id = yield* CurrentWorkspace
+			const { config, details } = yield* loadAutomation(id, workspace_id)
+			if (config.status === "archived") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			const stub = automations.forAutomation(id)
+			const existingRecord = yield* stub.getDraft()
+			const existing = parseStoredDraftEnvelope(
+				existingRecord?.definition_json,
+				existingRecord?.base_version,
+			)
+			if (existing.revision !== payload.revision) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
+			if (payload.base_revision !== details.revision) {
+				return yield* reject(
+					409,
+					"The published workflow changed. Start a draft from its current revision.",
+				)
+			}
+			const document = payload.definition
+			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
+			const agentHead =
+				selected === null
+					? null
+					: yield* tenants.forTenant(workspace_id).getAgentV2(selected.agent_id)
+			const agent_version =
+				selected === null ? 0 : (selected.agent_version ?? agentHead?.version ?? 0)
+			const environment_id =
+				document.environment_id === undefined ? "" : yield* environmentOf(document.environment_id)
+			const graph = yield* graphOf(document, DEFAULT_GRAPH)
+			const inputs = yield* sessionInputsOf(document, NO_SESSION_INPUTS)
+			const definition = yield* Schema.decodeEffect(AutomationDraftDefinition)({
+				name: document.name,
+				description: document.description ?? null,
+				agent_id: selected?.agent_id ?? "",
+				agent_version,
+				environment_id,
+				text: document.initial_events === undefined ? null : yield* textOf(document.initial_events),
+				schedule: scheduleFromPublic(document.schedule ?? null),
+				...(yield* storedGraph(graph)),
+				...(yield* storedSessionInputs(inputs)),
+				platform_triggers: encodePlatformAutomationConfig(document.platform_triggers ?? []) ?? "",
+				...(document.polling === undefined || document.polling === null
+					? {}
+					: { polling: encodeAutomationPolling(document.polling) }),
+			}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+			const validated = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* requireJudgment(validated, workspace_id)
+			const nextRevision = payload.revision + 1
+			const sourceRevision = existing.status === "saved" ? existing.source_revision : undefined
+			const envelope: StoredDraftEnvelope = {
+				status: "saved",
+				revision: nextRevision,
+				base_revision: payload.base_revision,
+				...(sourceRevision === undefined ? {} : { source_revision: sourceRevision }),
+				definition,
+			}
+			yield* stub.saveDraft(payload.base_revision, JSON.stringify(envelope))
+			return savedDraft(id, nextRevision, payload.base_revision, definition, sourceRevision)
+		})
+
+		const restoreDraft = Effect.fnUntraced(function* (
+			id: AutomationId,
+			payload: RestoreAutomationDraftBody,
+		) {
+			const workspace_id = yield* CurrentWorkspace
+			const { config, details } = yield* loadAutomation(id, workspace_id)
+			if (config.status === "archived") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			const stub = automations.forAutomation(id)
+			const existingRecord = yield* stub.getDraft()
+			const existing = parseStoredDraftEnvelope(
+				existingRecord?.definition_json,
+				existingRecord?.base_version,
+			)
+			if (existing.revision !== payload.revision) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
+			if (existing.status === "saved") {
+				return yield* rejectUnavailableReference(
+					409,
+					"Discard the existing draft before restoring a version.",
+				)
+			}
+			if (payload.base_revision !== details.revision) {
+				return yield* reject(
+					409,
+					"The published workflow changed. Start a draft from its current revision.",
+				)
+			}
+			if (payload.source_revision >= payload.base_revision) {
+				return yield* rejectUnavailableReference(
+					409,
+					"Choose an earlier published Automation revision.",
+				)
+			}
+			const version = yield* stub.getVersion(payload.source_revision)
+			if (version === null) {
+				return yield* reject(404, `Automation ${id} version ${payload.source_revision} not found.`)
+			}
+			const definition = draftDefinitionOfVersion(version)
+			const graph = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* requireJudgment(graph, workspace_id)
+			const nextRevision = payload.revision + 1
+			const envelope: StoredDraftEnvelope = {
+				status: "saved",
+				revision: nextRevision,
+				base_revision: payload.base_revision,
+				source_revision: version.version,
+				definition,
+			}
+			yield* stub.saveDraft(payload.base_revision, JSON.stringify(envelope))
+			return savedDraft(id, nextRevision, payload.base_revision, definition, version.version)
+		})
+
+		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const { config } = yield* loadAutomation(id)
+			if (config.status === "archived") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			const stub = automations.forAutomation(id)
+			const existingRecord = yield* stub.getDraft()
+			const existing = parseStoredDraftEnvelope(
+				existingRecord?.definition_json,
+				existingRecord?.base_version,
+			)
+			if (existing.revision !== revision) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
+			const nextRevision = existing.status === "saved" ? revision + 1 : revision
+			const envelope: StoredDraftEnvelope = { status: "empty", revision: nextRevision }
+			yield* stub.saveDraft(0, JSON.stringify(envelope))
+			return emptyDraft(id, nextRevision)
+		})
+
+		const publishDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {
+			const workspace_id = yield* CurrentWorkspace
+			const { config, details } = yield* loadAutomation(id, workspace_id)
+			if (config.status === "archived") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			const stub = automations.forAutomation(id)
+			const existingRecord = yield* stub.getDraft()
+			const draft = parseStoredDraftEnvelope(
+				existingRecord?.definition_json,
+				existingRecord?.base_version,
+			)
+			if (draft.revision !== revision) {
+				return yield* reject(409, "The draft changed. Reload it before trying again.")
+			}
+			if (draft.status !== "saved") {
+				return yield* reject(409, "This Automation draft is unavailable.")
+			}
+			if (draft.base_revision !== details.revision) {
+				return yield* reject(
+					409,
+					"The published workflow changed. Start a draft from its current revision.",
+				)
+			}
+			const { definition } = draft
+			const graph = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* validateGraph(graph, definition.text, {
+				agent_id: definition.agent_id || null,
+				environment_id: definition.environment_id || null,
+			})
+			if (!isUsableAutomationSchedule(definition.schedule, definition.graph || undefined)) {
+				return yield* rejectUnusableSchedule()
+			}
+			yield* validateCatalogPoll(decodeAutomationPolling(definition.polling || undefined))
+			yield* requireJudgment(graph, workspace_id)
+			yield* validateAgentAndEnvironment(
+				workspace_id,
+				definition.agent_id || null,
+				definition.agent_version || null,
+				definition.environment_id || null,
+				false,
+			).pipe(
+				Effect.catch(() =>
+					rejectUnavailableReference(409, "A default Agent or Environment is no longer available."),
+				),
+			)
+
+			yield* claimAutomationResources(
+				workspace_id,
+				id,
+				definition.agent_id || null,
+				definition.environment_id || null,
+				graph,
+				false,
+			)
+
+			const nextRevision = details.revision + 1
+			const nextDraftRevision = draft.revision + 1
+			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
+			const graphJson = definition.graph
+			const pollingJson = definition.polling === "" ? null : definition.polling
+			const platformJson = definition.platform_triggers === "" ? null : definition.platform_triggers
+			const sessionInputsJson = definition.session_inputs === "" ? "{}" : definition.session_inputs
+			yield* stub.upsertConfig({
+				automationId: id,
+				tenantId: workspace_id,
+				name: definition.name,
+				status: config.status,
+				graphJson,
+				maxConcurrency: config.maxConcurrency,
+				reuseKey: config.reuseKey,
+				scheduleCron: definition.schedule?.type === "cron" ? definition.schedule.expression : null,
+			})
+			yield* stub.patchDetails({
+				description: definition.description,
+				agent_id: definition.agent_id,
+				agent_version: definition.agent_version,
+				environment_id: definition.environment_id,
+				text: definition.text ?? "",
+				schedule_json: scheduleJson,
+				polling_json: pollingJson,
+				platform_config_json: platformJson,
+				session_inputs_json: sessionInputsJson,
+				revision: nextRevision,
+			})
+			yield* stub.recordVersion({
+				version: nextRevision,
+				name: definition.name,
+				description: definition.description,
+				agent_id: definition.agent_id,
+				agent_version: definition.agent_version,
+				environment_id: definition.environment_id,
+				text: definition.text ?? "",
+				schedule_json: scheduleJson,
+				graph_json: graphJson,
+				polling_json: pollingJson,
+				platform_config_json: platformJson,
+				session_inputs_json: sessionInputsJson,
+			})
+			yield* stub.saveDraft(
+				0,
+				JSON.stringify({
+					status: "empty",
+					revision: nextDraftRevision,
+				} satisfies StoredDraftEnvelope),
+			)
+			yield* tenants
+				.forTenant(workspace_id)
+				.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id,
+							workspace_id,
+							created_at: config.createdAt,
+							name: definition.name,
+							revision: nextRevision,
+							agent_id: definition.agent_id === "" ? null : definition.agent_id,
+							status: LISTED,
+							parent_session_id: details.parent_session_id,
+						}),
+					],
+					[],
+				)
+				.pipe(Effect.ignore)
+			yield* armScheduleIfActive(id, config.status, scheduleJson)
+			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
+		})
+
+		const create = Effect.fnUntraced(function* (
+			payload: CreateAutomationBody,
+			idempotencyKey: string | undefined,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const agent = payload.agent === undefined ? null : yield* agentOf(payload.agent)
+			const agent_id = agent?.agent_id ?? null
+			const agent_version = agent?.agent_version ?? null
+			const environment_id =
+				payload.environment_id === undefined ? null : yield* environmentOf(payload.environment_id)
+			const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
+			const graph = yield* graphOf(payload, DEFAULT_GRAPH)
+			const text =
+				payload.initial_events === undefined ? null : yield* textOf(payload.initial_events)
+			yield* validateGraph(graph, text, { agent_id, environment_id })
+			const platform_triggers = encodePlatformAutomationConfig(payload.platform_triggers ?? [])
+			const polling =
+				payload.polling === undefined || payload.polling === null
+					? undefined
+					: encodeAutomationPolling(payload.polling)
+			const schedule = scheduleFromPublic(payload.schedule ?? null)
+			const storedGraphFields = yield* storedGraph(graph)
+			const storedInputsFields = yield* storedSessionInputs(inputs)
+			const stored = {
+				...storedInputsFields,
+				...storedGraphFields,
+				...(platform_triggers === undefined ? {} : { platform_triggers }),
+				...(polling === undefined ? {} : { polling }),
+			}
+			const commandBody = {
+				name: payload.name,
+				description: payload.description ?? null,
+				agent_id,
+				agent_version,
+				environment_id,
+				text,
+				schedule,
+				...stored,
+				...(payload.metadata === undefined
+					? {}
+					: { metadata: encodeResourceMetadata(payload.metadata) }),
+			}
+			const identity = yield* createIdentity(digest, random, {
+				resource: "automation",
+				key: idempotencyKey,
+				scope: workspaceCreationScope(workspaceId),
+				body: commandBody,
+			})
+			const id = AutomationId.make(identity.id)
+			const commandId = identity.options?.commandId
+			const autoStub = automations.forAutomation(id)
+			const existingConfig = yield* autoStub.getConfig()
+			if (existingConfig !== null) {
+				if (existingConfig.tenantId !== workspaceId) {
+					return yield* reusedKey
+				}
+				const storedCmd = yield* autoStub.getPollingCursor(CREATE_CMD_KEY)
+				if (commandId === undefined || (storedCmd !== null && storedCmd !== commandId)) {
+					return yield* isUsableAutomationSchedule(schedule, storedGraphFields.graph)
+						? reusedKey
+						: rejectUnusableSchedule()
+				}
+				return yield* present(yield* loadAutomation(id, workspaceId))
+			}
+
+			if (!isUsableAutomationSchedule(schedule, storedGraphFields.graph)) {
+				return yield* rejectUnusableSchedule()
+			}
+			yield* validateCatalogPoll(payload.polling)
+			yield* checkWorkflowResources(graph, workspaceId)
+			yield* checkWorkflowCredentials(graph, workspaceId, payload.polling?.credential)
+			yield* requireJudgment(graph, workspaceId)
+			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
+				workspaceId,
+				agent_id,
+				agent_version,
+				environment_id,
+				false,
+			)
+			yield* checkWorkflowAgents(
+				graph,
+				id,
+				{ agent_id, agent_version: resolvedAgentVersion, environment_id },
+				inputs,
+				workspaceId,
+				"automation-create",
+			)
+
+			const capacityScope = yield* AutomationCapacityScope
+			const tenant = tenants.forTenant(workspaceId)
+			const liveCount =
+				capacityScope.archiveInventory !== undefined
+					? ((yield* capacityScope.archiveInventory)?.length ?? 0)
+					: (yield* tenant.pageListingRows(
+							{
+								kind: "automation",
+								workspace_id: workspaceId,
+								include_archived: false,
+								agent_id: null,
+								order: "asc",
+							},
+							undefined,
+							MAX_LIVE_AUTOMATIONS + 1,
+						)).length
+			if (liveCount >= MAX_LIVE_AUTOMATIONS) {
+				return yield* reject(429, AUTOMATION_LIMIT_MESSAGE, {
+					code: ERROR_CODES.automationCapacityReached,
+				})
+			}
+
+			const scheduleJson = encodeAutomationScheduleJson(schedule)
+			const graphJson = storedGraphFields.graph ?? ""
+			const sessionInputsJson = storedInputsFields.session_inputs ?? "{}"
+			const metadataJson =
+				payload.metadata === undefined
+					? EMPTY_RESOURCE_METADATA
+					: encodeResourceMetadata(payload.metadata)
+			yield* claimAutomationResources(workspaceId, id, agent_id, environment_id, graph, false)
+			const createdConfig = yield* autoStub.upsertConfig({
+				automationId: id,
+				tenantId: workspaceId,
+				name: payload.name,
+				status: "active",
+				graphJson,
+				scheduleCron: schedule?.type === "cron" ? schedule.expression : null,
+			})
+			const createdDetails = yield* autoStub.patchDetails({
+				description: payload.description ?? null,
+				agent_id: agent_id ?? "",
+				agent_version: resolvedAgentVersion ?? 0,
+				environment_id: environment_id ?? "",
+				text: text ?? "",
+				schedule_json: scheduleJson,
+				polling_json: polling ?? null,
+				platform_config_json: platform_triggers ?? null,
+				session_inputs_json: sessionInputsJson,
+				metadata_json: metadataJson,
+				parent_session_id: null,
+				runs_count: 0,
+				revision: 1,
+				pause_reason: null,
+				archived_at: null,
+			})
+			yield* autoStub.recordVersion({
+				version: 1,
+				name: payload.name,
+				description: payload.description ?? null,
+				agent_id: agent_id ?? "",
+				agent_version: resolvedAgentVersion ?? 0,
+				environment_id: environment_id ?? "",
+				text: text ?? "",
+				schedule_json: scheduleJson,
+				graph_json: graphJson,
+				polling_json: polling ?? null,
+				platform_config_json: platform_triggers ?? null,
+				session_inputs_json: sessionInputsJson,
+			})
+			if (commandId !== undefined) {
+				yield* autoStub.setPollingCursor(CREATE_CMD_KEY, commandId)
+			}
+			yield* tenants.directory.registerAutomationDirectory(id, workspaceId)
+			yield* tenant
+				.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id,
+							workspace_id: workspaceId,
+							created_at: createdConfig.createdAt,
+							name: payload.name,
+							revision: 1,
+							agent_id,
+							status: LISTED,
+							parent_session_id: null,
+						}),
+					],
+					[],
+				)
+				.pipe(Effect.ignore)
+			yield* armScheduleIfActive(id, "active", scheduleJson)
+			const stats = yield* readAutomationStats(autoStub)
+			return yield* present({ config: createdConfig, details: createdDetails, stats })
+		})
+
+		const update = Effect.fnUntraced(function* (id: AutomationId, payload: UpdateAutomationBody) {
+			const workspaceId = yield* CurrentWorkspace
+			const current = yield* loadAutomation(id, workspaceId)
+			const agent =
+				payload.agent === undefined || payload.agent === null
+					? payload.agent
+					: yield* agentOf(payload.agent)
+			const environment_id =
+				payload.environment_id === undefined || payload.environment_id === null
+					? payload.environment_id
+					: yield* environmentOf(payload.environment_id)
+			const text =
+				payload.initial_events === undefined || payload.initial_events === null
+					? payload.initial_events
+					: yield* textOf(payload.initial_events)
+
+			const currentSchedule = parseAutomationScheduleJson(current.details.schedule_json)
+			const currentCron = currentSchedule?.type === "cron" ? currentSchedule : undefined
+			const requestedSchedule = payload.schedule
+			const schedule =
+				requestedSchedule === undefined
+					? currentSchedule
+					: requestedSchedule === null
+						? null
+						: requestedSchedule.type === "once"
+							? scheduleFromPublic(requestedSchedule)
+							: {
+									type: "cron" as const,
+									expression: requestedSchedule.expression ?? currentCron?.expression ?? "",
+									timezone: requestedSchedule.timezone ?? currentCron?.timezone ?? "",
+								}
+
+			const currentInputsText =
+				current.details.session_inputs_json === "" || current.details.session_inputs_json === "{}"
+					? undefined
+					: current.details.session_inputs_json
+			const currentInputs = sessionInputsOfSnapshot(currentInputsText)
+			const inputs = yield* sessionInputsOf(payload, currentInputs)
+			const currentGraph = graphOfSnapshot(
+				current.config.graphJson === "" ? undefined : current.config.graphJson,
+			)
+			const graph = yield* graphOf(payload, currentGraph)
+			const graphChanged = canonicalJson(graph) !== canonicalJson(currentGraph)
+			const platform_triggers =
+				payload.platform_triggers === undefined
+					? (current.details.platform_config_json ?? undefined)
+					: encodePlatformAutomationConfig(payload.platform_triggers)
+			const polling =
+				payload.polling === undefined
+					? (current.details.polling_json ?? undefined)
+					: payload.polling === null
+						? undefined
+						: encodeAutomationPolling(payload.polling)
+
+			yield* validateCatalogPoll(payload.polling)
+			yield* checkWorkflowResources(graph, workspaceId)
+			yield* checkWorkflowCredentials(
+				graph,
+				workspaceId,
+				decodeAutomationPolling(polling)?.credential,
+			)
+			if (graphChanged) {
+				yield* requireJudgment(graph, workspaceId)
+			}
+
+			const nextAgentId =
+				agent === undefined
+					? current.details.agent_id === ""
+						? null
+						: AgentId.make(current.details.agent_id)
+					: (agent?.agent_id ?? null)
+			const nextAgentVersionInput =
+				agent === undefined
+					? current.details.agent_version === 0
+						? null
+						: current.details.agent_version
+					: (agent?.agent_version ?? null)
+			const nextEnvId =
+				environment_id === undefined
+					? current.details.environment_id === ""
+						? null
+						: EnvironmentId.make(current.details.environment_id)
+					: environment_id
+			const nextText =
+				text === undefined ? (current.details.text === "" ? null : current.details.text) : text
+			const nextName = payload.name ?? current.config.name
+			const nextDescription =
+				payload.description === undefined ? current.details.description : payload.description
+
+			yield* validateGraph(graph, nextText, {
+				agent_id: nextAgentId,
+				environment_id: nextEnvId,
+			})
+			const graphFields = yield* storedGraph(graph)
+			if (!isUsableAutomationSchedule(schedule, graphFields.graph)) {
+				return yield* rejectUnusableSchedule()
+			}
+			const metadata =
+				payload.metadata === undefined
+					? current.details.metadata_json
+					: yield* applyMetadataPatch(current.details.metadata_json, payload.metadata)
+
+			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
+				workspaceId,
+				nextAgentId,
+				nextAgentVersionInput,
+				nextEnvId,
+				agent === undefined && environment_id === undefined,
+			)
+
+			if (
+				graphChanged ||
+				givesSessionInputs(payload) ||
+				agent !== undefined ||
+				environment_id !== undefined
+			) {
+				yield* checkWorkflowAgents(
+					graph,
+					id,
+					{
+						agent_id: nextAgentId,
+						agent_version: resolvedAgentVersion,
+						environment_id: nextEnvId,
+					},
+					inputs,
+					workspaceId,
+				)
+			}
+
+			const storedInputs = yield* storedSessionInputs(inputs)
+			if (current.config.status === "archived") {
+				return yield* reject(409, `Automation ${id} is archived.`)
+			}
+			if (payload.revision !== undefined && payload.revision !== current.details.revision) {
+				return yield* reject(
+					409,
+					`The automation changed (revision conflict: expected ${payload.revision}, current is ${current.details.revision}).`,
+				)
+			}
+			const scheduleJson = encodeAutomationScheduleJson(schedule)
+			const graphJson = graphFields.graph ?? ""
+			const sessionInputsJson = storedInputs.session_inputs ?? "{}"
+			const nextRevision = current.details.revision + 1
+			const changed =
+				metadata !== current.details.metadata_json ||
+				nextName !== current.config.name ||
+				nextDescription !== current.details.description ||
+				(nextText ?? "") !== current.details.text ||
+				!sameSessionInputs(inputs, currentInputs) ||
+				graphChanged ||
+				(platform_triggers ?? null) !== current.details.platform_config_json ||
+				(polling ?? null) !== current.details.polling_json ||
+				scheduleJson !== current.details.schedule_json ||
+				(nextAgentId ?? "") !== current.details.agent_id ||
+				(resolvedAgentVersion ?? 0) !== current.details.agent_version ||
+				(nextEnvId ?? "") !== current.details.environment_id
+
+			if (!changed) {
+				return yield* present(current)
+			}
+
+			yield* claimAutomationResources(
+				workspaceId,
+				id,
+				nextAgentId,
+				nextEnvId,
+				graph,
+				agent === undefined && environment_id === undefined && !graphChanged,
+			)
+
+			const stub = automations.forAutomation(id)
+			const updatedConfig = yield* stub.upsertConfig({
+				automationId: id,
+				tenantId: workspaceId,
+				name: nextName,
+				status: current.config.status,
+				graphJson,
+				maxConcurrency: current.config.maxConcurrency,
+				reuseKey: current.config.reuseKey,
+				scheduleCron: schedule?.type === "cron" ? schedule.expression : null,
+			})
+			const updatedDetails = yield* stub.patchDetails({
+				description: nextDescription,
+				agent_id: nextAgentId ?? "",
+				agent_version: resolvedAgentVersion ?? 0,
+				environment_id: nextEnvId ?? "",
+				text: nextText ?? "",
+				schedule_json: scheduleJson,
+				polling_json: polling ?? null,
+				platform_config_json: platform_triggers ?? null,
+				session_inputs_json: sessionInputsJson,
+				metadata_json: metadata,
+				revision: nextRevision,
+			})
+			yield* stub.recordVersion({
+				version: nextRevision,
+				name: nextName,
+				description: nextDescription,
+				agent_id: nextAgentId ?? "",
+				agent_version: resolvedAgentVersion ?? 0,
+				environment_id: nextEnvId ?? "",
+				text: nextText ?? "",
+				schedule_json: scheduleJson,
+				graph_json: graphJson,
+				polling_json: polling ?? null,
+				platform_config_json: platform_triggers ?? null,
+				session_inputs_json: sessionInputsJson,
+			})
+			yield* tenants
+				.forTenant(workspaceId)
+				.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id,
+							workspace_id: workspaceId,
+							created_at: updatedConfig.createdAt,
+							name: nextName,
+							revision: nextRevision,
+							agent_id: nextAgentId,
+							status: LISTED,
+							parent_session_id: updatedDetails.parent_session_id,
+						}),
+					],
+					[],
+				)
+				.pipe(Effect.ignore)
+			yield* armScheduleIfActive(id, updatedConfig.status, scheduleJson)
+			return yield* present({
+				config: updatedConfig,
+				details: updatedDetails,
+				stats: current.stats,
+			})
+		})
+
+		const pause = Effect.fnUntraced(function* (id: AutomationId) {
+			const workspaceId = yield* CurrentWorkspace
+			const current = yield* loadAutomation(id, workspaceId)
+			if (current.config.status === "archived") {
+				return yield* reject(409, `Automation ${id} is archived.`)
+			}
+			const stub = automations.forAutomation(id)
+			const updatedConfig = yield* stub.upsertConfig({
+				automationId: id,
+				tenantId: workspaceId,
+				name: current.config.name,
+				status: "paused",
+				graphJson: current.config.graphJson,
+				maxConcurrency: current.config.maxConcurrency,
+				reuseKey: current.config.reuseKey,
+				scheduleCron: current.config.scheduleCron,
+			})
+			const updatedDetails = yield* stub.patchDetails({ pause_reason: PAUSED_MANUALLY })
+			yield* tenants
+				.forTenant(workspaceId)
+				.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id,
+							workspace_id: workspaceId,
+							created_at: updatedConfig.createdAt,
+							name: updatedConfig.name,
+							revision: updatedDetails.revision,
+							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
+							status: LISTED,
+							parent_session_id: updatedDetails.parent_session_id,
+						}),
+					],
+					[],
+				)
+				.pipe(Effect.ignore)
+			return yield* present({
+				config: updatedConfig,
+				details: updatedDetails,
+				stats: current.stats,
+			})
+		})
+
+		const unpause = Effect.fnUntraced(function* (id: AutomationId) {
+			const workspaceId = yield* CurrentWorkspace
+			const current = yield* loadAutomation(id, workspaceId)
+			if (current.config.status === "archived") {
+				return yield* reject(409, `Automation ${id} is archived.`)
+			}
+			const stub = automations.forAutomation(id)
+			const updatedConfig = yield* stub.upsertConfig({
+				automationId: id,
+				tenantId: workspaceId,
+				name: current.config.name,
+				status: "active",
+				graphJson: current.config.graphJson,
+				maxConcurrency: current.config.maxConcurrency,
+				reuseKey: current.config.reuseKey,
+				scheduleCron: current.config.scheduleCron,
+			})
+			const updatedDetails = yield* stub.patchDetails({ pause_reason: null })
+			yield* tenants
+				.forTenant(workspaceId)
+				.recordListingRows(
+					[
+						makeAutomationListingRow({
+							id,
+							workspace_id: workspaceId,
+							created_at: updatedConfig.createdAt,
+							name: updatedConfig.name,
+							revision: updatedDetails.revision,
+							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
+							status: LISTED,
+							parent_session_id: updatedDetails.parent_session_id,
+						}),
+					],
+					[],
+				)
+				.pipe(Effect.ignore)
+			yield* armScheduleIfActive(id, "active", updatedDetails.schedule_json)
+			return yield* present({
+				config: updatedConfig,
+				details: updatedDetails,
+				stats: current.stats,
+			})
+		})
+
+		const archive = (id: AutomationId, revision?: number) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const current = yield* loadAutomation(id, workspaceId)
+				if (revision !== undefined && revision !== current.details.revision) {
+					return yield* reject(
+						409,
+						`The automation changed (revision conflict: expected ${revision}, current is ${current.details.revision}).`,
+					)
+				}
+				if (current.config.status === "archived") {
+					return yield* present(current)
+				}
+				const nowMs = yield* Clock.currentTimeMillis
+				const stub = automations.forAutomation(id)
+				const updatedConfig = yield* stub.upsertConfig({
+					automationId: id,
+					tenantId: workspaceId,
+					name: current.config.name,
+					status: "archived",
+					graphJson: current.config.graphJson,
+					maxConcurrency: current.config.maxConcurrency,
+					reuseKey: current.config.reuseKey,
+					scheduleCron: current.config.scheduleCron,
+				})
+				const updatedDetails = yield* stub.patchDetails({ archived_at: nowMs })
+				yield* tenants.forTenant(workspaceId).clearAutomationResourceRefs(id).pipe(Effect.ignore)
+				yield* tenants
+					.forTenant(workspaceId)
+					.recordListingRows(
+						[
+							makeAutomationListingRow({
+								id,
+								workspace_id: workspaceId,
+								created_at: updatedConfig.createdAt,
+								name: updatedConfig.name,
+								revision: updatedDetails.revision,
+								agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
+								status: ARCHIVED,
+								parent_session_id: updatedDetails.parent_session_id,
+							}),
+						],
+						[],
+					)
+					.pipe(Effect.ignore)
+				return yield* present({
+					config: updatedConfig,
+					details: updatedDetails,
+					stats: current.stats,
+				})
+			}).pipe(handled)
+
+		const queueRunWithIdempotency = Effect.fnUntraced(function* (params: {
+			readonly id: AutomationId
+			readonly workspaceId: WorkspaceId
+			readonly idempotencyKey: string | undefined
+			readonly scopePrefix: string
+			readonly fingerprint: string
+			readonly start: () => ReturnType<typeof executor.startRun>
+		}) {
+			const stub = automations.forAutomation(params.id)
+			const commandId =
+				params.idempotencyKey === undefined
+					? undefined
+					: yield* idempotentCommandId(digest, params.scopePrefix, [
+							params.id,
+							params.idempotencyKey,
+						])
+			if (commandId !== undefined) {
+				const map = parseRunIdempotencyMap(yield* stub.getPollingCursor(RUN_IDEM_KEY))
+				const prev = map[commandId]
+				if (prev !== undefined) {
+					if (prev.fingerprint !== params.fingerprint) {
+						return yield* reusedKey
+					}
+					return queuedRun(params.id, prev.run, prev.session_id)
+				}
+			}
+			const result = yield* params.start()
+			if (result.status === "not_found") {
+				return yield* reject(404, `Automation ${params.id} not found.`)
+			}
+			if (result.status === "archived") {
+				return yield* reject(409, `Automation ${params.id} is archived.`)
+			}
+			if (result.status === "paused") {
+				return yield* reject(409, `Automation ${params.id} is paused.`)
+			}
+			if (result.status === "at_capacity") {
+				return yield* rateLimited(
+					"This automation has too many unfinished runs.",
+					result.retry_at_ms,
+				)
+			}
+			if (result.status === "duplicate") {
+				const pos = automationRunPosition(result.run_id)
+				const runNum = pos?.run ?? 1
+				return queuedRun(params.id, runNum, sessionIdOfNextRun(params.id, runNum - 1))
+			}
+			const sessionId = sessionIdOfNextRun(params.id, result.run_number - 1)
+			if (commandId !== undefined) {
+				const map = parseRunIdempotencyMap(yield* stub.getPollingCursor(RUN_IDEM_KEY))
+				const entries = Object.entries(map).slice(-63)
+				entries.push([
+					commandId,
+					{ run: result.run_number, session_id: sessionId, fingerprint: params.fingerprint },
+				])
+				yield* stub.setPollingCursor(RUN_IDEM_KEY, JSON.stringify(Object.fromEntries(entries)))
+			}
+			return queuedRun(params.id, result.run_number, sessionId)
+		})
+
+		const run = Effect.fnUntraced(function* (id: AutomationId, key: string | undefined) {
+			const workspaceId = yield* CurrentWorkspace
+			yield* loadAutomation(id, workspaceId)
+			return yield* queueRunWithIdempotency({
+				id,
+				workspaceId,
+				idempotencyKey: key,
+				scopePrefix: "run-automation",
+				fingerprint: "manual",
+				start: () =>
+					executor.startRun({
+						automation_id: id,
+						workspace_id: workspaceId,
+						trigger_type: "manual",
+					}),
+			})
+		})
+
+		const runWithInput = Effect.fnUntraced(function* (
+			id: AutomationId,
+			key: string | undefined,
+			input: Schema.Json,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			yield* loadAutomation(id, workspaceId)
+			const body = canonicalJson(input)
+			if (new TextEncoder().encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
+				return yield* reject(400, "The automation input exceeds 64 KiB.")
+			}
+			const delivery: AutomationDelivery = { source: "manual", body }
+			return yield* queueRunWithIdempotency({
+				id,
+				workspaceId,
+				idempotencyKey: key,
+				scopePrefix: "run-automation-with-input",
+				fingerprint: body,
+				start: () =>
+					executor.startRun({
+						automation_id: id,
+						workspace_id: workspaceId,
+						trigger_type: "manual",
+						delivery,
+					}),
+			})
+		})
+
+		const rerun = Effect.fnUntraced(function* (
+			original: string,
+			requested: string | undefined,
+			key: string | undefined,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const { position, meta, details } = yield* loadRunRecord(original, workspaceId)
+			if (details.delivery_erased) {
+				return yield* reject(409, "The run’s delivery was deleted and can no longer be replayed.")
+			}
+			const current = yield* loadAutomation(position.id, workspaceId)
+			const graph = graphOfSnapshot(
+				current.config.graphJson === "" ? undefined : current.config.graphJson,
+			)
+			const start =
+				requested ??
+				defaultAutomationReplayNode(graph.nodes) ??
+				(Object.values(graph.nodes).some(({ type }) => type === "agent") ? undefined : graph.start)
+			if (key !== undefined) {
+				const commandId = yield* idempotentCommandId(digest, "rerun-automation", [position.id, key])
+				const map = parseRunIdempotencyMap(
+					yield* automations.forAutomation(position.id).getPollingCursor(RUN_IDEM_KEY),
+				)
+				const prev = map[commandId]
+				if (prev !== undefined) {
+					const expectedFingerprint = JSON.stringify([original, requested ?? start ?? ""])
+					if (
+						prev.fingerprint !== expectedFingerprint &&
+						prev.fingerprint !== JSON.stringify([original, start])
+					) {
+						return yield* reusedKey
+					}
+					return queuedRun(position.id, prev.run, prev.session_id)
+				}
+			}
+			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
+				return yield* reject(400, "Choose an existing node where the rerun should start.", {
+					code: ERROR_CODES.automationGraphUnusable,
+				})
+			}
+			const origTrigger = parseRunTrigger(meta.triggerJson)
+			return yield* queueRunWithIdempotency({
+				id: position.id,
+				workspaceId,
+				idempotencyKey: key,
+				scopePrefix: "rerun-automation",
+				fingerprint: JSON.stringify([original, requested ?? start]),
+				start: () =>
+					executor.startRun({
+						automation_id: position.id,
+						workspace_id: workspaceId,
+						trigger_type: "replay",
+						resume_from_run_id: original,
+						start_node: start,
+						...(origTrigger?.delivery === undefined ? {} : { delivery: origTrigger.delivery }),
+					}),
+			})
+		})
+
+		const recoverFailedRun = Effect.fnUntraced(function* (source: string, key: string | undefined) {
+			const workspaceId = yield* CurrentWorkspace
+			const { position, details } = yield* loadRunRecord(source, workspaceId)
+			if (key !== undefined) {
+				const commandId = yield* idempotentCommandId(digest, "recover-automation-run", [
+					position.id,
+					key,
+				])
+				const map = parseRunIdempotencyMap(
+					yield* automations.forAutomation(position.id).getPollingCursor(RUN_IDEM_KEY),
+				)
+				const prev = map[commandId]
+				if (prev !== undefined) {
+					if (prev.fingerprint !== source) {
+						return yield* reusedKey
+					}
+					return queuedRun(position.id, prev.run, prev.session_id)
+				}
+			}
+			if (details.delivery_erased || details.delivery_sealed) {
+				return yield* reject(409, "The original run’s delivery was deleted.")
+			}
+			const existingRecovery = parseRunRecovery(details.recovery_json)
+			if (existingRecovery.recovery_run_id !== undefined) {
+				return yield* reject(409, "A recovery was already queued for this run.")
+			}
+			const runRecord = yield* findRunById(source, workspaceId)
+			const point =
+				runRecord.status === "failed"
+					? yield* executor.findRecoverableStep({ run_id: source })
+					: undefined
+			if (point === undefined) {
+				return yield* reject(409, "This run has no recoverable failed step.")
+			}
+			return yield* queueRunWithIdempotency({
+				id: position.id,
+				workspaceId,
+				idempotencyKey: key,
+				scopePrefix: "recover-automation-run",
+				fingerprint: source,
+				start: () =>
+					executor.recoverRun({
+						automation_id: position.id,
+						workspace_id: workspaceId,
+						run_id: source,
+						...(point.branch === undefined ? {} : { branch_id: point.branch.branch_id }),
+					}),
+			})
+		})
+
+		const waitingTarget = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
+			const { meta, details } = yield* loadRunRecord(raw)
+			if (branch === undefined) {
+				return { targetRunId: raw, meta, details }
+			}
+			const branchWaits = yield* loadBranchWaits(parseRunPosition(details.position_json).branch_ids)
+			if (!branchWaits.some((w) => w.branch_id === branch)) {
+				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			}
+			const branchStub = automations.forRun(branch)
+			const branchMeta = yield* branchStub.getRun()
+			if (branchMeta === null) {
+				return yield* reject(409, "This run no longer owns an active wait for the branch.")
+			}
+			const branchDetails = yield* branchStub.getDetails()
+			return { targetRunId: branch, meta: branchMeta, details: branchDetails }
+		})
+
+		const signalToken = Effect.fnUntraced(function* (raw: string, branch: string | undefined) {
+			const { meta, details } = yield* waitingTarget(raw, branch)
+			const pos = parseRunPosition(details.position_json)
+			const wait = pos.active_wait
+			const now = yield* Clock.currentTimeMillis
+			if (
+				meta.status !== "waiting" ||
+				wait === undefined ||
+				wait === null ||
+				wait.kind !== "signal" ||
+				wait.token === undefined ||
+				details.cancel_requested ||
+				now >= automationWaitDeadline(wait.deadline_at, pos.execution_deadline)
+			) {
+				return yield* reject(409, "This run has no active signal token.")
+			}
+			return {
+				node: wait.node,
+				token: wait.token,
+				...(wait.visit === undefined ? {} : { visit: wait.visit }),
+			}
+		})
+
+		const resolveWaitEndpoint = Effect.fnUntraced(function* <
+			Resolution extends "approved" | "declined" | "cancelled" | "received",
+		>(
+			raw: string,
+			node: string,
+			resolution: Resolution,
+			visit?: number,
+			token?: string,
+			branch?: string,
+		) {
+			const { targetRunId, meta, details } = yield* waitingTarget(raw, branch)
+			const pos = parseRunPosition(details.position_json)
+			const wait = pos.active_wait
+			const expectedKind = resolution === "received" ? "signal" : "approval"
+			if (
+				meta.status !== "waiting" ||
+				wait === undefined ||
+				wait === null ||
+				wait.node !== node ||
+				(wait.visit ?? 1) !== (visit ?? 1) ||
+				(resolution !== "cancelled" && wait.kind !== expectedKind)
+			) {
+				return yield* reject(409, "This run is no longer waiting at the named step.")
+			}
+			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
+				return yield* reject(409, "The wait already ended with another outcome.")
+			}
+			const res = yield* executor.resolveWait({
+				run_id: targetRunId,
+				wait_id: wait.wait_id,
+				payload: { resolution, ...(token === undefined ? {} : { token }) },
+			})
+			if (!res.resolved) {
+				return yield* reject(409, "The wait already ended with another outcome.")
+			}
+			return { run_id: raw, resolution }
+		})
+
+		const cancelRun = Effect.fnUntraced(function* (
+			raw: string,
+			node: string | undefined,
+			visit: number | undefined,
+			branch: string | undefined,
+		) {
+			if (node !== undefined) {
+				return yield* resolveWaitEndpoint(raw, node, "cancelled", visit, undefined, branch)
+			}
+			if (visit !== undefined || branch !== undefined) {
+				return yield* reject(400, "A branch or step visit requires a node.")
+			}
+			const { meta } = yield* loadRunRecord(raw)
+			if (meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled") {
+				return yield* reject(409, "This workflow is no longer running.")
+			}
+			const res = yield* executor.requestCancel(raw)
+			if (!res.cancelled) {
+				return yield* reject(409, "This workflow is no longer running.")
+			}
+			return { run_id: raw, resolution: "cancelled" as const }
+		})
+
+		const listAutomationRunsPage = Effect.fnUntraced(function* (
+			id: AutomationId,
+			workspaceId: WorkspaceId,
+			after: number | undefined,
+			order: "asc" | "desc",
+			limit: number,
+			status: AutomationRun["status"] | undefined,
+			outcome: AutomationRunOutcome | undefined,
+		) {
+			const { details } = yield* loadAutomation(id, workspaceId)
+			const budget = RUN_HISTORY_BATCH_SIZE * RUN_HISTORY_MAX_BATCHES
+			const candidates = Array.from(
+				Iterable.take(runNumbers(details.runs_count, after, order), budget + 1),
+			)
+			const more = candidates.length > budget
+			if (more) {
+				candidates.pop()
+			}
+			const results: Array<AutomationRun> = []
+			for (let offset = 0; offset < candidates.length; offset += RUN_HISTORY_BATCH_SIZE) {
+				const batch = candidates.slice(offset, offset + RUN_HISTORY_BATCH_SIZE)
+				const loaded = yield* Effect.forEach(
+					batch,
+					(runNum) =>
+						findRunById(automationRunId(id, runNum), workspaceId).pipe(
+							Effect.orElseSucceed(() => null),
+						),
+					{ concurrency: 8 },
+				)
+				for (const item of loaded) {
+					if (item === null) {
+						continue
+					}
+					if (status !== undefined && item.status !== status) {
+						continue
+					}
+					if (outcome !== undefined && automationRunOutcome(item) !== outcome) {
+						continue
+					}
+					if (results.length === limit) {
+						return listPage(results, String(results.at(-1)?.run))
+					}
+					results.push(item)
+				}
+			}
+			return listPage(results, more ? String(candidates.at(-1)) : null)
+		})
+
+		return handlers
+			.handle("testAutomation", ({ payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					if (payload.automation_id === undefined) {
+						return yield* testAutomation(
+							payload,
+							workspaceId,
+							checkWorkflowCredentials,
+							checkWorkflowResources,
+							digest,
+							canUseWorkflowResource,
+						)
+					}
+					const id = AutomationId.make(payload.automation_id)
+					yield* loadAutomation(id, workspaceId)
+					const state = yield* readAutomationUserState(automations.forAutomation(id))
+					return yield* testAutomation(
+						payload,
+						workspaceId,
+						checkWorkflowCredentials,
+						checkWorkflowResources,
+						digest,
+						canUseWorkflowResource,
+						{
+							id: `preview/${yield* random.uuidV4()}`,
+							values: state.values,
+						},
+					)
+				}).pipe(Effect.provide(SystemOneJudgmentLive), handled),
+			)
+			.handle("retrieveSample", ({ params }) => retrieveSample(params.automation_id).pipe(handled))
+			.handle("updateSample", ({ params, payload }) =>
+				updateSample(params.automation_id, payload.revision, payload.run_id).pipe(handled),
+			)
+			.handle("retrieveDraft", ({ params }) => handled(retrieveDraft(params.automation_id)))
+			.handle("saveDraft", ({ params, payload }) =>
+				handled(saveDraft(params.automation_id, payload)),
+			)
+			.handle("restoreDraft", ({ params, payload }) =>
+				handled(restoreDraft(params.automation_id, payload)),
+			)
+			.handle("discardDraft", ({ params, payload }) =>
+				handled(discardDraft(params.automation_id, payload.revision)),
+			)
+			.handle("publishDraft", ({ params, payload }) =>
+				handled(publishDraft(params.automation_id, payload.revision)),
+			)
+			.handle("retrieveState", ({ params }) =>
+				loadAutomation(params.automation_id).pipe(
+					Effect.andThen(readAutomationUserState(automations.forAutomation(params.automation_id))),
+					handled,
+				),
+			)
+			.handle("resetState", ({ params }) =>
+				loadAutomation(params.automation_id).pipe(
+					Effect.andThen(resetAutomationUserState(automations.forAutomation(params.automation_id))),
+					Effect.as({ cleared: true as const }),
+					handled,
+				),
+			)
+			.handle("testTools", ({ payload }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					testAutomationTools(
+						payload,
+						random,
+						workspaceId,
+						checkWorkflowCredentials,
+						checkWorkflowResources,
+					),
+				).pipe(handled),
+			)
+			.handle("create", ({ payload, headers }) =>
+				create(payload, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("update", ({ params, payload }) =>
+				update(params.automation_id, payload).pipe(handled),
+			)
+			.handle("list", ({ query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const normalized = byResourceName(query)
+					const limit = normalized.limit ?? 50
+					const afterEntry =
+						normalized.page === undefined ? undefined : parseListingCursor(normalized.page)
+					const rows = yield* tenants.forTenant(workspaceId).pageListingRows(
+						{
+							kind: "automation",
+							workspace_id: workspaceId,
+							include_archived: normalized.include_archived ?? false,
+							agent_id: normalized.agent_id ?? null,
+							...(normalized.name_contains === undefined
+								? {}
+								: { name_contains: normalized.name_contains }),
+							order: normalized.order ?? "desc",
+						},
+						afterEntry,
+						limit + 1,
+					)
+					const hasMore = rows.length > limit
+					const slice = hasMore ? rows.slice(0, limit) : rows
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(slice, (entry) =>
+						loadAutomation(AutomationId.make(entry.id), workspaceId).pipe(
+							Effect.flatMap(present),
+							Effect.orElseSucceed(() => null),
+						),
+					)
+					const lastEntry = slice.at(-1)
+					const cursor =
+						firstOmitted !== undefined && lastHandled !== undefined
+							? listingCursor(lastHandled)
+							: hasMore && lastEntry !== undefined
+								? listingCursor(lastEntry)
+								: null
+					return listPage(data, cursor)
+				}).pipe(handled),
+			)
+			.handle("get", ({ params }) =>
+				Effect.flatMap(loadAutomation(params.automation_id), presentWithIncoming).pipe(handled),
+			)
+			.handle("getVersion", ({ params }) =>
+				Effect.gen(function* () {
+					yield* loadAutomation(params.automation_id)
+					const version = yield* automations
+						.forAutomation(params.automation_id)
+						.getVersion(params.revision)
+					if (version === null) {
+						return yield* reject(
+							404,
+							`Automation ${params.automation_id} version ${params.revision} not found.`,
+						)
+					}
+					return automationVersionResource(params.automation_id, version)
+				}).pipe(handled),
+			)
+			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
+			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
+			.handle("archive", ({ params, query }) => archive(params.automation_id, query.revision))
+			.handle("run", ({ params, headers }) =>
+				run(params.automation_id, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("runWithInput", ({ params, headers, payload }) =>
+				runWithInput(params.automation_id, headers["idempotency-key"], payload.input).pipe(handled),
+			)
+			.handle("listRuns", ({ params, query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.automation_id
+					const after = query.page === undefined ? undefined : Number(query.page)
+					const order = query.order ?? "desc"
+					const limit = query.limit ?? 50
+					const outcome = query.outcome
+					const status =
+						query.status ??
+						(outcome === "queued" || outcome === "skipped" || outcome === "cancelled"
+							? outcome
+							: undefined)
+					return yield* listAutomationRunsPage(
+						id,
+						workspaceId,
+						after,
+						order,
+						limit,
+						status,
+						outcome,
+					)
+				}).pipe(handled),
+			)
+			.handle("getRun", ({ params }) =>
+				retrieveRunTrace(automationRunId(params.automation_id, params.run), undefined).pipe(
+					handled,
+				),
+			)
+			.handle("getRunById", ({ params, query }) =>
+				retrieveRunTrace(params.automation_run_id, query.branch_id).pipe(handled),
+			)
+			.handle("getStepOutput", ({ params, query }) =>
+				getStepOutput(params.automation_run_id, params.position, query.branch_id).pipe(handled),
+			)
+			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
+			.handle("deleteRunDelivery", ({ params }) =>
+				eraseDelivery(params.automation_run_id).pipe(handled),
+			)
+			.handle("rerun", ({ params, query, headers }) =>
+				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("recoverFailedRun", ({ params, headers }) =>
+				recoverFailedRun(params.automation_run_id, headers["idempotency-key"]).pipe(handled),
+			)
+			.handle("labelDecision", ({ params, payload }) =>
+				labelDecision(params.automation_run_id, params.node, payload.expected_exit).pipe(handled),
+			)
+			.handle("calibrateDecision", ({ params }) =>
+				calibration(params.automation_id, params.node).pipe(
+					Effect.provide(SystemOneJudgmentLive),
+					handled,
+				),
+			)
+			.handle("clearDecisionLabels", ({ params }) =>
+				clearDecisionLabels(params.automation_id, params.node).pipe(handled),
+			)
+			.handle("resolveApproval", ({ params, payload }) =>
+				resolveWaitEndpoint(
+					params.automation_run_id,
+					payload.node,
+					payload.resolution,
+					payload.visit,
+					undefined,
+					payload.branch_id,
+				).pipe(handled),
+			)
+			.handle("cancelRun", ({ params, query }) =>
+				cancelRun(params.automation_run_id, query.node, query.visit, query.branch_id).pipe(handled),
+			)
+			.handleRaw("getSignalToken", ({ params, query }) =>
+				signalToken(params.automation_run_id, query.branch_id).pipe(
+					Effect.map((value) =>
+						HttpServerResponse.jsonUnsafe(value, { headers: { "cache-control": "no-store" } }),
+					),
+					handled,
+				),
+			)
+			.handle("resumeRun", ({ params, payload }) =>
+				resolveWaitEndpoint(
+					params.automation_run_id,
+					payload.node,
+					"received",
+					payload.visit,
+					Redacted.value(payload.token),
+					payload.branch_id,
+				).pipe(handled),
+			)
+			.handle("listAutomationRuns", ({ query }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const range = creationTimeRange(query)
+					let afterEntry: ReturnType<typeof parseListingCursor> | undefined
+					if (query.page !== undefined) {
+						const position = parseListingCursor(query.page)
+						const runPos = automationRunPosition(position.id)
+						if (
+							runPos === undefined ||
+							(query.automation_id !== undefined && query.automation_id !== runPos.id) ||
+							!containsListingTime(position.created_at, range)
+						) {
+							return yield* reject(
+								400,
+								"The page cursor is outside the requested automation run history.",
+							)
+						}
+						afterEntry = position
+					}
+					const { automation_id, status, wait_kind, trigger_type, has_error } = query
+					const runStatus = status ?? (wait_kind === undefined ? undefined : "waiting")
+					const limit = query.limit ?? 20
+					const rows = yield* tenants.forTenant(workspaceId).pageListingRows(
+						{
+							kind: "deployment_run",
+							workspace_id: workspaceId,
+							include_archived: true,
+							agent_id: null,
+							...(runStatus === "waiting"
+								? { run_statuses: ["queued", "running", "waiting"] }
+								: runStatus === undefined
+									? {}
+									: { run_status: runStatus }),
+							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
+							...(trigger_type === undefined ? {} : { trigger_type }),
+							...(has_error === undefined ? {} : { has_error }),
+							...range,
+							order: "desc",
+						},
+						afterEntry,
+						limit + 1,
+					)
+					const hasMore = rows.length > limit
+					const slice = hasMore ? rows.slice(0, limit) : rows
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(slice, (entry) =>
+						findRunById(entry.id, workspaceId).pipe(
+							Effect.orElseSucceed(() => null),
+							Effect.map((resource) => {
+								if (resource === null) {
+									return null
+								}
+								const matches =
+									(runStatus === undefined || resource.status === runStatus) &&
+									(wait_kind === undefined ||
+										resource.wait?.kind === wait_kind ||
+										resource.branch_waits?.some(({ kind }) => kind === wait_kind) === true) &&
+									(has_error === undefined || (resource.error !== null) === has_error)
+								return matches ? resource : null
+							}),
+						),
+					)
+					const lastEntry = slice.at(-1)
+					const cursor =
+						firstOmitted !== undefined && lastHandled !== undefined
+							? listingCursor(lastHandled)
+							: hasMore && lastEntry !== undefined
+								? listingCursor(lastEntry)
+								: null
+					return listPage(data, cursor)
+				}).pipe(handled),
+			)
+	}),
+)

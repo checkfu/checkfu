@@ -1,4 +1,7 @@
+import { AutomationId } from "@checkfu/domain/Automation"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { commitAutomationUserState } from "../src/Workflow/AutomationRunExecutor.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -43,7 +46,7 @@ const callApi =
 		})
 
 describe("Phase 3B + 4A-4E OSS capabilities", () => {
-	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and delivers custom webhooks", async () => {
+	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and isolates workspace automations", async () => {
 		const deliveredCustomEvents: Array<{ readonly url: string; readonly body: string }> = []
 		const harness = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
@@ -422,6 +425,80 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(
 						deliveredCustomEvents.some((e) => e.body.includes("budget.threshold_reached")),
 					).toBe(true)
+
+					// 6. Workspace isolation for automation state, samples, and drafts
+					const graph = { start: "done", nodes: { done: { type: "end" } } }
+					const savedWorkflow = yield* call(
+						"POST",
+						"/v1/automations",
+						{
+							name: "Workspace workflow state",
+							...graph,
+						},
+						wsAHeaders,
+					)
+					expect(savedWorkflow.status).toBe(201)
+					const automation_id = AutomationId.make(
+						(savedWorkflow.body as { readonly id: string }).id,
+					)
+					const statePath = `/v1/automations/${automation_id}/state`
+					const automations = yield* AutomationClient
+					const autoStub = automations.forAutomation(automation_id)
+					const committed = yield* commitAutomationUserState(autoStub, 0, { n: 42 })
+					expect(committed).toEqual({ ok: true, revision: 1 })
+					expect(yield* call("GET", statePath, undefined, wsAHeaders)).toMatchObject({
+						status: 200,
+						body: { values: { n: 42 } },
+					})
+					const otherWorkspace = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const samplePath = `/v1/automations/${automation_id}/sample`
+					const sampleRun = yield* call(
+						"POST",
+						`/v1/automations/${automation_id}/run_with_input`,
+						{ input: { sample: "Erase this delivery" } },
+						wsAHeaders,
+					)
+					expect(sampleRun.status).toBe(201)
+					const pin = { revision: 0, run_id: (sampleRun.body as { readonly id: string }).id }
+					expect(yield* call("PUT", samplePath, pin, wsAHeaders)).toMatchObject({
+						status: 200,
+						body: { sample: { run_id: pin.run_id } },
+					})
+					expect((yield* call("GET", samplePath, undefined, otherWorkspace)).status).toBe(404)
+					expect((yield* call("PUT", samplePath, pin, otherWorkspace)).status).toBe(404)
+					for (const method of ["GET", "DELETE"]) {
+						expect((yield* call(method, statePath, undefined, otherWorkspace)).status).toBe(404)
+					}
+					expect(
+						(yield* call(
+							"POST",
+							"/v1/automations/test",
+							{
+								...graph,
+								automation_id,
+								trigger: { body: {} },
+							},
+							otherWorkspace,
+						)).status,
+					).toBe(404)
+
+					const draftPath = `/v1/automations/${automation_id}/draft`
+					const privateDraft = {
+						name: "Unpublished workspace workflow",
+						start: "done",
+						nodes: { done: { type: "end", result: "Unpublished workspace data" } },
+					}
+					expect(
+						yield* call(
+							"PUT",
+							draftPath,
+							{ revision: 0, base_revision: 1, definition: privateDraft },
+							wsAHeaders,
+						),
+					).toMatchObject({
+						status: 200,
+						body: { revision: 1, draft: { status: "saved", definition: privateDraft } },
+					})
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {

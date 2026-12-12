@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"finds older workspace resources while starting and reusing a Session",
+	"finds older workspace resources while starting a Session and keeps its Agent pin when scheduling",
 	{ timeout: 120_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -179,7 +179,7 @@ it.skipIf(!required && !chrome)(
 								expect(v2.version).toBe(2)
 
 								await send("Page.navigate", {
-									url: origin + `/sessions/new?from_session=${session.id}`,
+									url: origin + `/automations/new?from_session=${session.id}`,
 								})
 								await visibleSelection("agent", agent.id, "Reading list guide v1")
 								await visibleSelection("environment", environment.id, environment.name)
@@ -192,34 +192,23 @@ it.skipIf(!required && !chrome)(
 								await click(alternate.name)
 								await visibleSelection("environment", alternate.id, alternate.name)
 								await visibleSelection("agent", agent.id, "Reading list guide v1")
-								await click("Use first message")
-								await until(
-									async () =>
-										(await evaluate<string>("document.querySelector('#session-task')?.value")) ===
-										task,
-									"the source task filled into the Session draft",
-								)
+								expect(
+									await evaluate<string>("document.querySelector('#automation-message').value"),
+								).toBe(task)
 								expect(
 									await evaluate<number>("document.documentElement.scrollWidth"),
 								).toBeLessThanOrEqual(390)
-								await click("Start session")
-								const reused = await until(
-									async () =>
-										(await owner.sessions.list()).data.find(({ id }) => id !== session.id),
-									"the reused Session",
+								await click("Create automation")
+								const automation = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the committed Automation",
 								)
-								expect(await owner.sessions.retrieve(reused.id)).toMatchObject({
+								expect(await owner.automations.retrieve(automation.id)).toMatchObject({
 									agent: { id: agent.id, version: 1 },
 									environment_id: alternate.id,
-								})
-								const reusedMessage = await until(async () => {
-									const { data } = await owner.sessions.events.list(reused.id, {
-										types: ["user.message"],
-									})
-									return data.find(({ type }) => type === "user.message")
-								}, "the reused Session initial message")
-								expect(reusedMessage).toMatchObject({
-									content: [{ type: "text", text: task }],
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
 								})
 							}),
 						)

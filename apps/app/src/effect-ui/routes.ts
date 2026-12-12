@@ -8,13 +8,19 @@ const artifactSetupSearch = {
 	artifact_version: optionalTextKey,
 	artifact_use: optionalTextKey,
 }
-const workspaceMountSearch = {
+export type ArtifactSetupSearch = Schema.Struct<typeof artifactSetupSearch>["Type"]
+export const automationMountSearch = {
 	file: optionalTextKey,
 	...artifactSetupSearch,
 	memory_store: optionalTextKey,
 }
 const page = optionalText
 const catalogSearch = { page, include_archived: optionalTextKey, name: optionalTextKey }
+export const WorkspaceRunHistorySearch = Schema.Struct({
+	status: Schema.optionalKey(Schema.Literals(["failed", "waiting", "succeeded"])),
+	automation_id: optionalTextKey,
+})
+const runHistorySearch = { runs: optionalTextKey, page: optionalTextKey, from: optionalTextKey }
 export const SessionHistorySearch = Schema.Struct({
 	page,
 	status: optionalText,
@@ -24,7 +30,7 @@ export const SessionHistorySearch = Schema.Struct({
 export const NewSessionSearch = Schema.Struct({
 	from_session: optionalTextKey,
 	mcp_accounts: optionalTextKey,
-	...workspaceMountSearch,
+	...automationMountSearch,
 	agent: optionalTextKey,
 	agent_version: optionalTextKey,
 	environment: optionalTextKey,
@@ -79,6 +85,35 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	Environments: Route.make("/environments", { search: catalogSearch }),
+	Automations: Route.make("/automations", { search: catalogSearch }),
+	WorkflowApprovals: Route.make("/automations/approvals"),
+	WorkspaceWorkflowRuns: Route.make("/automations/runs", {
+		search: WorkspaceRunHistorySearch.fields,
+	}),
+	NewAutomation: Route.make("/automations/new", {
+		search: {
+			from_session: optionalTextKey,
+			source: optionalTextKey,
+			poll_source: optionalTextKey,
+			environment: optionalTextKey,
+			mode: Schema.optionalKey(Schema.Literal("recipes")),
+			...automationMountSearch,
+		},
+	}),
+	Automation: Route.make("/automations/:id", {
+		params: idParams,
+		search: {
+			version: optionalTextKey,
+			run: optionalTextKey,
+			draft: Schema.optionalKey(Schema.Literal("1")),
+			poll_source: optionalTextKey,
+			...runHistorySearch,
+		},
+	}),
+	AutomationRun: Route.make("/automations/:id/runs/:run", {
+		params: { id: Schema.String, run: Schema.String },
+		search: runHistorySearch,
+	}),
 	Files: Route.make("/files", {
 		search: {
 			filename: optionalTextKey,
@@ -135,7 +170,10 @@ export const DashboardRoute = Route.union({
 		search: {
 			view: optionalTextKey,
 			credential: optionalTextKey,
+			channel: optionalTextKey,
+			channel_id: optionalTextKey,
 			source: optionalTextKey,
+			automation: optionalTextKey,
 			...IntegrationCatalogFilters.fields,
 		},
 	}),

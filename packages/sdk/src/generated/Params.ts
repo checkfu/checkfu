@@ -44,18 +44,66 @@ export type ArtifactVersionsListParams = RelaxOptionalProps<
 export type AuditExportParams = RelaxOptionalProps<EndpointQuery<"audit", "export">>
 /** Parameters for `audit.list`. */
 export type AuditListParams = RelaxOptionalProps<EndpointQuery<"audit", "list">>
+/** Parameters for `automationRuns.cancel`. */
+export type AutomationRunCancelParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "cancelRun">
+>
+/** Parameters for `automationRuns.labelDecision`. */
+export type AutomationRunLabelDecisionParams = RequestBody<"automations", "labelDecision">
+/** Parameters for `automationRuns.list`. */
+export type AutomationRunListParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "listAutomationRuns">
+>
+/** Parameters for `automationRuns.rerun`. */
+export type AutomationRunRerunParams = RelaxOptionalProps<EndpointQuery<"automations", "rerun">>
+/** Parameters for `automationRuns.resolveApproval`. */
+export type AutomationRunResolveApprovalParams = RequestBody<"automations", "resolveApproval">
+/** Parameters for `automationRuns.resume`. */
+export type AutomationRunResumeParams = RequestBody<"automations", "resumeRun">
+/** Parameters for `automationRuns.retrieve`. */
+export type AutomationRunRetrieveParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getRunById">
+>
+/** Parameters for `automationRuns.signalToken`. */
+export type AutomationRunSignalTokenParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getSignalToken">
+>
+/** Parameters for `automationRuns.stepOutput`. */
+export type AutomationRunStepOutputParams = RelaxOptionalProps<
+	EndpointQuery<"automations", "getStepOutput">
+>
+/** Parameters for `automations.archive`. */
+export type AutomationArchiveParams = RelaxOptionalProps<EndpointQuery<"automations", "archive">>
+/** Parameters for `automations.create`. */
+export type AutomationCreateParams = RequestBody<"automations", "create">
+/** Parameters for `automations.discardDraft`. */
+export type AutomationDiscardDraftParams = RequestBody<"automations", "discardDraft">
+/** Parameters for `automations.list`. */
+export type AutomationListParams = RelaxOptionalProps<EndpointQuery<"automations", "list">>
+/** Parameters for `automations.publishDraft`. */
+export type AutomationPublishDraftParams = RequestBody<"automations", "publishDraft">
+/** Parameters for `automations.restoreDraft`. */
+export type AutomationRestoreDraftParams = RequestBody<"automations", "restoreDraft">
+/** Parameters for `automations.runWithInput`. */
+export type AutomationRunWithInputParams = RequestBody<"automations", "runWithInput">
+/** Parameters for `automations.saveDraft`. */
+export type AutomationSaveDraftParams = RequestBody<"automations", "saveDraft">
+/** Parameters for `automations.test`. */
+export type AutomationTestParams = RequestBody<"automations", "testAutomation">
+/** Parameters for `automations.testTools`. */
+export type AutomationTestToolsParams = RequestBody<"automations", "testTools">
+/** Parameters for `automations.update`. */
+export type AutomationUpdateParams = RequestBody<"automations", "update">
+/** Parameters for `automations.updateSample`. */
+export type AutomationUpdateSampleParams = RequestBody<"automations", "updateSample">
+/** Parameters for `automations.runs.list`. */
+export type AutomationRunsListParams = RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>
 /** Parameters for `budgets.create`. */
 export type BudgetCreateParams = RequestBody<"budgets", "create">
 /** Parameters for `budgets.list`. */
 export type BudgetListParams = RelaxOptionalProps<EndpointQuery<"budgets", "list">>
 /** Parameters for `budgets.update`. */
 export type BudgetUpdateParams = RequestBody<"budgets", "update">
-/** Parameters for `channels.create`. */
-export type ChannelCreateParams = RequestBody<"channels", "create">
-/** Parameters for `channels.list`. */
-export type ChannelListParams = RelaxOptionalProps<EndpointQuery<"channels", "list">>
-/** Parameters for `channels.update`. */
-export type ChannelUpdateParams = RequestBody<"channels", "update">
 /** Parameters for `environments.archive`. */
 export type EnvironmentArchiveParams = RelaxOptionalProps<EndpointQuery<"environments", "archive">>
 /** Parameters for `environments.create`. */
@@ -66,8 +114,40 @@ export type EnvironmentListParams = RelaxOptionalProps<EndpointQuery<"environmen
 export type EnvironmentUpdateParams = RequestBody<"environments", "update">
 /** Parameters for `files.list`. */
 export type FileListParams = RelaxOptionalProps<EndpointQuery<"files", "list">>
-/** Parameters for `interactions.list`. */
-export type InteractionListParams = RelaxOptionalProps<EndpointQuery<"interactions", "list">>
+/** Parameters for `inboundBindings.confirm`. */
+export type InboundBindingConfirmParams = RequestBody<"inbound_bindings", "confirm">
+/** Parameters for `inboundBindings.create`. */
+export type InboundBindingCreateParams = RequestBody<"inbound_bindings", "create">
+/** Parameters for `inboundBindings.createMcpEventSubscription`. */
+export type InboundBindingCreateMcpEventSubscriptionParams = RequestBody<
+	"inbound_bindings",
+	"create_mcp_event_subscription"
+>
+/** Parameters for `inboundBindings.discoverMcpEvents`. */
+export type InboundBindingDiscoverMcpEventsParams = RequestBody<
+	"inbound_bindings",
+	"discover_mcp_events"
+>
+/** Parameters for `inboundBindings.list`. */
+export type InboundBindingListParams = RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>
+/** Parameters for `inboundBindings.listMcpEventSubscriptions`. */
+export type InboundBindingListMcpEventSubscriptionsParams = RelaxOptionalProps<
+	EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">
+>
+/** Parameters for `inboundBindings.registerSubscription`. */
+export type InboundBindingRegisterSubscriptionParams = RequestBody<
+	"inbound_bindings",
+	"register_subscription"
+>
+/** Parameters for `inboundBindings.setSigningSecret`. */
+export type InboundBindingSetSigningSecretParams = RequestBody<
+	"inbound_bindings",
+	"set_signing_secret"
+>
+/** Parameters for `inboundBindings.update`. */
+export type InboundBindingUpdateParams = RequestBody<"inbound_bindings", "update">
+/** Parameters for `inboundChannels.create`. */
+export type InboundChannelCreateParams = RequestBody<"inbound_channels", "create">
 /** Parameters for `memoryStores.archive`. */
 export type MemoryStoreArchiveParams = RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>
 /** Parameters for `memoryStores.create`. */
@@ -118,22 +198,12 @@ export type SessionListParams = RelaxOptionalProps<EndpointQuery<"sessions", "li
 export type SessionSelectRuntimeParams = RequestBody<"sessions", "selectRuntime">
 /** Parameters for `sessions.update`. */
 export type SessionUpdateParams = RequestBody<"sessions", "update">
-/** Parameters for `sessions.upsertByKey`. */
-export type SessionUpsertByKeyParams = RequestBody<"sessions", "upsertByKey">
 /** Parameters for `sessions.events.list`. */
 export type SessionEventsListParams = RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>
 /** Parameters for `sessions.events.send`. */
 export type SessionEventsSendParams = RequestBody<"sessions", "sendEvents">
 /** Parameters for `sessions.events.stream`. */
 export type SessionEventsStreamParams = StreamSessionEventsParams
-/** Parameters for `sessions.interactions.create`. */
-export type SessionInteractionsCreateParams = RequestBody<"session_interactions", "create">
-/** Parameters for `sessions.interactions.list`. */
-export type SessionInteractionsListParams = RelaxOptionalProps<
-	EndpointQuery<"session_interactions", "list">
->
-/** Parameters for `sessions.interactions.resolve`. */
-export type SessionInteractionsResolveParams = RequestBody<"session_interactions", "resolve">
 /** Parameters for `sessions.outputs.history`. */
 export type SessionOutputsHistoryParams = RelaxOptionalProps<
 	EndpointQuery<"sessions", "listOutputHistory">
@@ -156,14 +226,6 @@ export type SessionResourcesRetrieveParams = {
 export type SessionResourcesUpdateParams = {
 	readonly session_id: PathParam<"sessions", "updateResource", "session_id">
 } & RequestBody<"sessions", "updateResource">
-/** Parameters for `sessions.schedules.create`. */
-export type SessionSchedulesCreateParams = RequestBody<"session_schedules", "create">
-/** Parameters for `sessions.schedules.list`. */
-export type SessionSchedulesListParams = RelaxOptionalProps<
-	EndpointQuery<"session_schedules", "list">
->
-/** Parameters for `sessions.schedules.update`. */
-export type SessionSchedulesUpdateParams = RequestBody<"session_schedules", "update">
 /** Parameters for `sessions.usage.requests.list`. */
 export type SessionUsageRequestsListParams = RelaxOptionalProps<
 	EndpointQuery<"sessions", "listUsageRequests">
@@ -237,18 +299,46 @@ export interface ParamsByOperation {
 	readonly "artifacts.versions.list": ArtifactVersionsListParams
 	readonly "audit.export": AuditExportParams
 	readonly "audit.list": AuditListParams
+	readonly "automationRuns.cancel": AutomationRunCancelParams
+	readonly "automationRuns.labelDecision": AutomationRunLabelDecisionParams
+	readonly "automationRuns.list": AutomationRunListParams
+	readonly "automationRuns.rerun": AutomationRunRerunParams
+	readonly "automationRuns.resolveApproval": AutomationRunResolveApprovalParams
+	readonly "automationRuns.resume": AutomationRunResumeParams
+	readonly "automationRuns.retrieve": AutomationRunRetrieveParams
+	readonly "automationRuns.signalToken": AutomationRunSignalTokenParams
+	readonly "automationRuns.stepOutput": AutomationRunStepOutputParams
+	readonly "automations.archive": AutomationArchiveParams
+	readonly "automations.create": AutomationCreateParams
+	readonly "automations.discardDraft": AutomationDiscardDraftParams
+	readonly "automations.list": AutomationListParams
+	readonly "automations.publishDraft": AutomationPublishDraftParams
+	readonly "automations.restoreDraft": AutomationRestoreDraftParams
+	readonly "automations.runWithInput": AutomationRunWithInputParams
+	readonly "automations.saveDraft": AutomationSaveDraftParams
+	readonly "automations.test": AutomationTestParams
+	readonly "automations.testTools": AutomationTestToolsParams
+	readonly "automations.update": AutomationUpdateParams
+	readonly "automations.updateSample": AutomationUpdateSampleParams
+	readonly "automations.runs.list": AutomationRunsListParams
 	readonly "budgets.create": BudgetCreateParams
 	readonly "budgets.list": BudgetListParams
 	readonly "budgets.update": BudgetUpdateParams
-	readonly "channels.create": ChannelCreateParams
-	readonly "channels.list": ChannelListParams
-	readonly "channels.update": ChannelUpdateParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
 	readonly "files.list": FileListParams
-	readonly "interactions.list": InteractionListParams
+	readonly "inboundBindings.confirm": InboundBindingConfirmParams
+	readonly "inboundBindings.create": InboundBindingCreateParams
+	readonly "inboundBindings.createMcpEventSubscription": InboundBindingCreateMcpEventSubscriptionParams
+	readonly "inboundBindings.discoverMcpEvents": InboundBindingDiscoverMcpEventsParams
+	readonly "inboundBindings.list": InboundBindingListParams
+	readonly "inboundBindings.listMcpEventSubscriptions": InboundBindingListMcpEventSubscriptionsParams
+	readonly "inboundBindings.registerSubscription": InboundBindingRegisterSubscriptionParams
+	readonly "inboundBindings.setSigningSecret": InboundBindingSetSigningSecretParams
+	readonly "inboundBindings.update": InboundBindingUpdateParams
+	readonly "inboundChannels.create": InboundChannelCreateParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams
 	readonly "memoryStores.create": MemoryStoreCreateParams
 	readonly "memoryStores.list": MemoryStoreListParams
@@ -268,20 +358,13 @@ export interface ParamsByOperation {
 	readonly "sessions.list": SessionListParams
 	readonly "sessions.selectRuntime": SessionSelectRuntimeParams
 	readonly "sessions.update": SessionUpdateParams
-	readonly "sessions.upsertByKey": SessionUpsertByKeyParams
 	readonly "sessions.events.list": SessionEventsListParams
 	readonly "sessions.events.send": SessionEventsSendParams
 	readonly "sessions.events.stream": SessionEventsStreamParams
-	readonly "sessions.interactions.create": SessionInteractionsCreateParams
-	readonly "sessions.interactions.list": SessionInteractionsListParams
-	readonly "sessions.interactions.resolve": SessionInteractionsResolveParams
 	readonly "sessions.outputs.history": SessionOutputsHistoryParams
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams
 	readonly "sessions.resources.update": SessionResourcesUpdateParams
-	readonly "sessions.schedules.create": SessionSchedulesCreateParams
-	readonly "sessions.schedules.list": SessionSchedulesListParams
-	readonly "sessions.schedules.update": SessionSchedulesUpdateParams
 	readonly "sessions.usage.requests.list": SessionUsageRequestsListParams
 	readonly "usage.list": UsageListParams
 	readonly "usage.series": UsageSeriesParams

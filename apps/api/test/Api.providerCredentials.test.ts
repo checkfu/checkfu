@@ -101,27 +101,6 @@ describe("Provider credentials", () => {
 					expect(first.updated_at).toBe(first.created_at)
 					expect(yield* call("GET", `${path}/${first.id}`)).toEqual({ status: 200, body: first })
 
-					const groq = yield* call("POST", path, {
-						provider: "groq",
-						display_name: "Catalog provider",
-						key: KEY,
-					})
-					expect(groq).toMatchObject({ status: 201, body: { provider: "groq" } })
-					expect(
-						(yield* call("DELETE", `${path}/${(groq.body as CredentialBody).id}`)).status,
-					).toBe(200)
-					for (const provider of ["cloudflare-workers-ai", "unknown-provider"]) {
-						const refused = yield* call("POST", path, { provider, display_name: "No", key: KEY })
-						expect(refused.status).toBe(400)
-						const message = JSON.stringify(refused.body)
-						expect(message).toContain(`Provider \\"${provider}\\" cannot run with a saved key`)
-						expect(message).toContain("anthropic, deepseek, google-gemini, groq, mistral, openai")
-					}
-					expect(
-						(yield* call("POST", path, { provider: "Not An Id", display_name: "No", key: KEY }))
-							.status,
-					).toBe(400)
-
 					const keyed = { "idempotency-key": "create-router-key" }
 					const routerBody = { provider: "openrouter", display_name: "Router", key: KEY }
 					const second = yield* call("POST", path, routerBody, keyed)

@@ -30,7 +30,8 @@ env:
 # The summary jobs below skip in a cancelled run: a cancelled pull request run is replaced by a
 # newer one, which waits for this run to end, and a summary job waiting for a runner held it there
 # for 4 minutes on median and 12 at p90.
-# The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard.
+# The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
+# the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, package tests, and the pre-merge workerd reference leg
 # (Pi + BundleBudget against local fake model servers). The full workerd matrix, SQLite DO
 # invariants, journeys, and CLI platform matrix run on pushes to main.
@@ -162,19 +163,30 @@ jobs:
       # median and 95th percentile on main. A step limit is about 1.5x the 95th percentile and the
       # job limit 15 minutes more. The leg-durations workflow opens an issue weekly when a leg's
       # 95th percentile passes two thirds of its step limit. A leg whose 95th percentile passes 20
-      # minutes is split.
+      # minutes is split. Last set 2026-12-11: pi-session ran 25 minutes, of which WorkflowTools took
+      # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
       matrix:
         leg:
           - name: self-hosted
             group: self-hosted
             timeout: 20
             jobTimeout: 40
+          - name: automation-workflows
+            group: workflow-workerd
+            timeout: 16
+          - name: automation-workflow-restarts
+            group: workflow-restarts
           - name: provider-turns
             group: provider-turns
             mode: --full
             timeout: 16
           - name: pi-session
             group: project
+            mode: --full
+            timeout: 20
+            jobTimeout: 35
+          - name: workflow-tools
+            group: workflow-tools
             mode: --full
             timeout: 20
             jobTimeout: 35
@@ -186,6 +198,15 @@ jobs:
             timeout: 16
           - name: coding-cli-yaml
             group: coding-cli-yaml
+          - name: harness-automations
+            group: harness-automations
+            mode: --full
+            timeout: 20
+            jobTimeout: 35
+          - name: harness-recipes
+            group: harness-recipes
+            mode: --full
+            timeout: 14
           - name: harness-connections
             group: harness-connections
             mode: --full
@@ -209,10 +230,22 @@ jobs:
         with:
           machine-images: "true"
       - shell: bash
-        run: bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
+        run: |
+          if [[ "${{ matrix.leg.name }}" == harness-automations ]]; then
+            export CHECKFU_JOURNEY_REPORT_DIR="$RUNNER_TEMP/verification"
+          fi
+          bun run verify "${{ matrix.leg.group }}" ${{ matrix.leg.mode }}
         timeout-minutes: ${{ matrix.leg.timeout || 12 }}
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
+      - if: ${{ !cancelled() && matrix.leg.name == 'harness-automations' }}
+        name: Preserve Automation harness results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stock-automation-harness-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verification/harness-automations.json
+          if-no-files-found: error
+          retention-days: 7
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

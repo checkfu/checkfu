@@ -16,13 +16,12 @@ import type {
 	Artifact,
 	ArtifactSummary,
 	ArtifactVersion,
-	Channel,
+	Automation,
 	Environment,
 	ListSessionEventsResponse,
 	Session,
 	SessionEvent,
 	SessionEventPreview,
-	SessionSchedule,
 	SessionStreamEvent,
 	Vault,
 	VaultCredential,
@@ -94,8 +93,7 @@ export type JsonEnvironment = IsoDateTimes<Environment>
 export type JsonSession = IsoDateTimes<Session>
 export type JsonSessionUsage = IsoDateTimes<SessionUsage>
 export type JsonModelRequestUsage = IsoDateTimes<ModelRequestUsage>
-export type JsonSessionSchedule = IsoDateTimes<SessionSchedule>
-export type JsonChannel = IsoDateTimes<Channel>
+export type JsonAutomation = IsoDateTimes<Automation>
 export type JsonArtifact = IsoDateTimes<Artifact>
 export type JsonArtifactSummary = IsoDateTimes<ArtifactSummary>
 export type JsonArtifactVersion = IsoDateTimes<ArtifactVersion>

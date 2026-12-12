@@ -26,6 +26,7 @@ import {
 } from "../effect-ui/SavedFileDownload.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { previewKind } from "../file-preview-kind.ts"
+import { automationRunOrigin } from "../automation-run-origin.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { WorkspaceFileUpload } from "./WorkspaceFiles.ts"
@@ -241,6 +242,7 @@ const libraryHref = (search: Search, file?: string) => {
 		filename: filename || undefined,
 		file,
 		session_id,
+		from: session_id === undefined ? undefined : automationRunOrigin(search.from)?.href,
 	})
 }
 const fileIsInSession = (file: typeof FileEntry.Type, session: string | undefined) =>
@@ -437,6 +439,7 @@ export const FileLibrary = Html.component({
 		},
 		view: (h, { draft, uploadOpen, uploadBlocked, download, deletion, deleted }) => {
 			const { filename, session_id: session } = searchArgs(h.props)
+			const origin = automationRunOrigin(h.props.from)
 			const id = h.props.file || undefined
 			const currentDownload = download?.id === id ? download : null
 			const listError = errorOf(h.queries.files)
@@ -466,6 +469,7 @@ export const FileLibrary = Html.component({
 						}
 					: undefined
 			const openSession = hrefWith("/sessions/new", { file: id, from: libraryHref(h.props, id) })
+			const openAutomation = hrefWith("/automations/new", { file: id })
 			const createArtifact = hrefWith("/artifacts/new", { file: id })
 			const preview = valueOf(h.queries.preview)
 			const previewError = errorOf(h.queries.preview)
@@ -630,6 +634,12 @@ export const FileLibrary = Html.component({
 															).children("Use in new session"),
 															actionLink(
 																h,
+																openAutomation,
+																Message.Go({ href: openAutomation }),
+																"outline",
+															).children("Use in new automation"),
+															actionLink(
+																h,
 																createArtifact,
 																Message.Go({ href: createArtifact }),
 																"outline",
@@ -723,7 +733,7 @@ export const FileLibrary = Html.component({
 						})
 					: PageHeader(h, {
 							title: "Session files",
-							breadcrumb: [link("/files", "Files")],
+							breadcrumb: [link(origin?.href ?? "/files", origin?.label ?? "Files")],
 							actions: [link(sessionPath(session, {}), "Open session")],
 						}),
 				session === undefined

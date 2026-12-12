@@ -201,7 +201,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"reuses only connections matching the pinned Agent when creating a Session",
+	"reuses only connections matching the pinned Agent when creating a Session or Automation",
 	{ tags: ["acceptance"], timeout: 90_000 },
 	async () => {
 		assert.ok(chrome)
@@ -267,7 +267,7 @@ it.skipIf(!required && !chrome)(
 							(origin) =>
 								withChrome(chrome, async (browser) => {
 									const { send, evaluate } = browser
-									const { click } = connectionControls(browser)
+									const { click, text } = connectionControls(browser)
 									const url = origin + "/sessions/" + source.id
 									await send("Page.navigate", { url })
 									await enterDashboardKey(browser, MCP_TEST_API_KEY)
@@ -285,6 +285,23 @@ it.skipIf(!required && !chrome)(
 									expect(await owner.sessions.retrieve(reused)).toMatchObject({
 										agent: { id: agent.id, version: 1 },
 										mcp_server_credentials: [{ ...shared, vault_id: vault.id }],
+									})
+
+									await send("Page.navigate", { url })
+									await click("Schedule this session", "a")
+									await text("The saved Agent’s tools and connections apply to this draft.")
+									await click("Create automation")
+									const scheduled = await until(
+										() =>
+											evaluate<string | null>(
+												'location.pathname.startsWith("/automations/auto_") ? location.pathname.split("/").at(-1) : null',
+											),
+										"the Automation saved from the source Session",
+									)
+									expect(await owner.automations.retrieve(scheduled)).toMatchObject({
+										agent: { id: agent.id, version: 1 },
+										mcp_server_credentials: [shared],
+										initial_events: [{ content: [{ text: prompt }] }],
 									})
 									expect((await owner.sessions.retrieve(source.id)).mcp_server_credentials).toEqual(
 										source.mcp_server_credentials,

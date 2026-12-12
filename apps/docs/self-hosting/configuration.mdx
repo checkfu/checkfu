@@ -4,7 +4,7 @@ sidebarTitle: "Configuration"
 description: "The settings a Checkfu deployment reads, and how to change them."
 ---
 
-Export settings in your shell, then deploy. You can also add a key for OpenAI, Anthropic, OpenRouter, or another [saved-key provider](/concepts/models-and-providers#providers-that-run-with-a-saved-key) directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
+Export settings in your shell, then deploy. You can also add OpenAI, Anthropic, and OpenRouter keys directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -16,6 +16,7 @@ checkfu deploy
 | :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
 | `CHECKFU_API_KEY`                                            | The deployment's root API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key). |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                     |
+| `TYPESAFE_API_KEY`                                           | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.     |
 | `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway.                                                                                                                |
 | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                      |
 | `CHECKFU_PROVIDERS`                                          | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                      |

@@ -26,7 +26,6 @@
 		"@checkfu/authoring": "workspace:*",
 		"@checkfu/domain": "workspace:*",
 		"@checkfu/integrations": "catalog:",
-		"@checkfu/pi": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*",
 		"@stylexjs/stylex": "0.19.2",

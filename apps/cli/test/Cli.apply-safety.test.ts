@@ -15,6 +15,9 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import { formatProjectLockfile, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { ERROR_CODES } from "@checkfu/sdk"
+import type { Automation } from "@checkfu/sdk/Api"
+import { hashOf } from "../src/Project/Plan.ts"
 import { ProjectFilesystem } from "../src/Project/Filesystem.ts"
 import { withProjectLock } from "../src/Project/Lockfile.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
@@ -23,8 +26,22 @@ import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 const model = "fixture-model"
 const cloud = "environments/cloud.yaml"
 const reporter = "agents/reporter.yaml"
+const report = "automations/report.yaml"
 
 const agentSource = (name: string) => `name: ${name}\nmodel: ${model}\n`
+const reportSource = (
+	name: string,
+	agent = "../agents/reporter.yaml",
+	environment = "../environments/cloud.yaml",
+) =>
+	[
+		"name: " + name,
+		"agent: " + agent,
+		"environment_id: " + environment,
+		"initial_events: [{type: user.message, content: [{type: text, text: Write the report.}]}]",
+		"schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}",
+		"",
+	].join("\n")
 
 interface Row {
 	readonly file: string
@@ -100,7 +117,90 @@ const standardProject = ({ write }: Fixture) =>
 	Effect.gen(function* () {
 		yield* write(cloud, "name: Cloud\n")
 		yield* write(reporter, agentSource("Reporter"))
+		yield* write(report, reportSource("Morning report"))
 	})
+
+it(
+	"shows each deferred attachment by its project path before applying the Automation update",
+	() =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, run, write } = project
+					yield* standardProject(project)
+					const originalStore = "memory_stores/existing.yaml"
+					const originalVault = "vaults/existing.yaml"
+					yield* write(originalStore, "name: Existing store\n")
+					yield* write(originalVault, "display_name: Existing vault\n")
+					const initial = rows(yield* apply([report, originalStore, originalVault]))
+					const id = idOf(initial, report)
+					const store = idOf(initial, originalStore)
+					const vault = idOf(initial, originalVault)
+
+					const stores = ["memory_stores/a.yaml", "memory_stores/b.yaml"] as const
+					const vaults = ["vaults/first.yaml", "vaults/second.yaml"] as const
+					for (const path of stores) {
+						yield* write(path, "name: " + path + "\n")
+					}
+					for (const path of vaults) {
+						yield* write(path, "display_name: " + path + "\n")
+					}
+					const proposed =
+						reportSource("Morning report") +
+						`vault_ids: [../${vaults[0]}, ${vault}, ../${vaults[1]}]\n` +
+						`resources:\n` +
+						`  - {type: memory_store, memory_store_id: ../${stores[0]}, instructions: Read first}\n` +
+						`  - {type: memory_store, memory_store_id: ../${originalStore}}\n` +
+						`  - {type: memory_store, memory_store_id: ../${stores[1]}, instructions: Read second}\n`
+					yield* write(report, proposed)
+
+					const writes: Array<string> = []
+					const preview = yield* apply([report], ["--dry-run"], {
+						interceptFetch: (next, request) => {
+							if (request.method !== "GET") {
+								writes.push(request.method)
+							}
+							return next(request)
+						},
+					})
+					const row = rows(preview).find(({ file }) => file === `./${report}`)
+					expect(row).toMatchObject({
+						action: "update",
+						id,
+						changes: {
+							vault_ids: { from: [], to: [`./${vaults[0]}`, vault, `./${vaults[1]}`] },
+							resources: {
+								from: [],
+								to: [
+									{ memory_store_id: `./${stores[0]}`, instructions: "Read first" },
+									{ memory_store_id: store },
+									{ memory_store_id: `./${stores[1]}`, instructions: "Read second" },
+								],
+							},
+						},
+					})
+					expect(writes).toEqual([])
+					const applied = rows(yield* apply([report]))
+					const result = yield* run(["automations", "retrieve", "--automation-id", id])
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						vault_ids: [idOf(applied, vaults[0]), vault, idOf(applied, vaults[1])],
+						resources: [
+							{ memory_store_id: idOf(applied, stores[0]), instructions: "Read first" },
+							{ memory_store_id: store },
+							{ memory_store_id: idOf(applied, stores[1]), instructions: "Read second" },
+						],
+					})
+					expect(
+						rows(yield* apply([report], ["--dry-run"])).every(
+							({ action }) => action === "unchanged",
+						),
+					).toBe(true)
+				}),
+			),
+		),
+	30_000,
+)
 
 it("checks tool-shaped Agent metadata and nested schema values for independent drift", () =>
 	Effect.runPromise(
@@ -222,46 +322,67 @@ it("prunes only tracked files under the selected directory or explicitly named",
 				yield* write(spare, agentSource("Spare"))
 				const created = rows(yield* apply(["."]))
 				yield* fs.remove(file(spare))
-				yield* fs.remove(file("environments"), { recursive: true })
+				yield* fs.remove(file(cloud))
+				yield* fs.remove(file("automations"), { recursive: true })
 
 				expect(rows(yield* apply(["agents"], ["--yes", "--prune"]))).toEqual([
 					{ file: `./${reporter}`, action: "unchanged", id: idOf(created, reporter) },
 					{ file: `./${spare}`, action: "archive", id: idOf(created, spare) },
 				])
 				const untouched = yield* run([
-					"environments",
+					"automations",
 					"retrieve",
-					"--environment-id",
-					idOf(created, cloud),
+					"--automation-id",
+					idOf(created, report),
 				])
-				expect(JSON.parse(untouched.stdout)).toMatchObject({ archived_at: null })
+				expect(JSON.parse(untouched.stdout)).toMatchObject({ status: "active" })
 				expect(yield* readLock).toMatchObject({
 					resources: {
 						[`./${cloud}`]: { id: idOf(created, cloud) },
+						[`./${report}`]: { id: idOf(created, report) },
 					},
 				})
-				expect(rows(yield* apply(["environments"], ["--yes", "--prune"]))).toEqual([
-					{ file: `./${cloud}`, action: "archive", id: idOf(created, cloud) },
+				expect(rows(yield* apply(["automations"], ["--yes", "--prune"]))).toEqual([
+					{ file: `./${report}`, action: "archive", id: idOf(created, report) },
 				])
+				expect(rows(yield* apply([], ["--dry-run", "--prune"]))).toContainEqual({
+					file: `./${cloud}`,
+					action: "archive",
+					id: idOf(created, cloud),
+				})
 			}),
 		),
 	))
 
-it("uses tracked kinds on pathless and directory applies", () =>
+it("uses tracked kinds on pathless and directory applies and validates authored references", () =>
 	Effect.runPromise(
 		testProject(({ apply, write }) =>
 			Effect.gen(function* () {
-				yield* write("a.yaml", `type: agent\n${agentSource("Reporter")}`)
+				yield* write("a.yaml", agentSource("Reporter"))
 				yield* write(cloud, "name: Cloud\n")
-				const created = rows(yield* apply(["a.yaml", cloud]))
-				expect(created.map(({ file }) => file)).toContain("./a.yaml")
-				expect(rows(yield* apply([])).map((row) => row.action)).toEqual(["unchanged", "unchanged"])
+				yield* write(report, reportSource("Report", "../a.yaml"))
+				const fromAgent = rows(yield* apply(["a.yaml", report], ["--dry-run"]))
+				const fromAutomation = rows(yield* apply([report, "a.yaml"], ["--dry-run"]))
+				expect(fromAgent).toEqual(fromAutomation)
+				expect(fromAgent.map(({ file }) => file)).toContain("./a.yaml")
+				const created = rows(yield* apply([report]))
+				expect(rows(yield* apply([])).map((row) => row.action)).toEqual([
+					"unchanged",
+					"unchanged",
+					"unchanged",
+				])
 				expect(rows(yield* apply(["."], ["--dry-run"]))).toContainEqual({
 					file: "./a.yaml",
 					action: "unchanged",
 					id: idOf(created, "a.yaml"),
 				})
 
+				yield* write(report, reportSource("Report", "{path: ../a.yaml, id: agent_other}"))
+				const ambiguous = yield* apply([report], ["--dry-run"])
+				expect(ambiguous.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(ambiguous.stderr).toContain("agent")
+
+				yield* write(report, reportSource("Report", "../a.yaml"))
 				yield* write("a.yaml", "name: [broken")
 				const malformed = yield* apply(["."], ["--dry-run"])
 				expect(malformed.exitCode).toBe(USAGE_EXIT_CODE)
@@ -376,6 +497,42 @@ it("rejects the reserved apply lock directory name without creating it", () =>
 		),
 	))
 
+it("accepts nested Automation project paths beyond the remote ID length", () =>
+	Effect.runPromise(
+		testProject(({ write, apply }) =>
+			Effect.gen(function* () {
+				const folder = ["a".repeat(85), "b".repeat(85), "c".repeat(85)].join("/")
+				const agent = `${folder}/agent.yaml`
+				const environment = `${folder}/environment.yaml`
+				yield* write(agent, agentSource("Nested agent"))
+				yield* write(environment, "name: Nested environment\n")
+				for (const [index, reference] of [agent, { path: agent, version: 1 }].entries()) {
+					const definition = `automation-${index}.yaml`
+					yield* write(
+						definition,
+						reportSource(
+							`Nested report ${index}`,
+							JSON.stringify(reference),
+							JSON.stringify(environment),
+						),
+					)
+					const result = yield* apply([definition])
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(rows(result)).toContainEqual(
+						expect.objectContaining({ file: `./${definition}`, action: "create" }),
+					)
+				}
+				yield* write(
+					"bad.yaml",
+					"type: automation\n" + reportSource("Bad reference", "a".repeat(257), "env_example"),
+				)
+				const invalid = yield* apply(["bad.yaml"], ["--dry-run"])
+				expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(invalid.stderr).toContain("agent")
+			}),
+		),
+	))
+
 it("accepts a project-root alias while preserving the physical project's lock and resource identities", () =>
 	Effect.runPromise(
 		testProject(({ fs, file, write, run }) =>
@@ -429,6 +586,22 @@ it.each([
 		entries: {
 			pending_creates: {
 				".//agents/reporter.yaml": { kind: "agent", key: "cli_original", hash: lockHash },
+			},
+		},
+	},
+	{
+		path: "./environments//cloud.yaml",
+		entries: {
+			pending_creates: {
+				[`./${report}`]: {
+					kind: "automation",
+					key: "cli_original",
+					hash: lockHash,
+					dependencies: {
+						agent: { id: "agent_reporter", version: 1, path: `./${reporter}` },
+						environment_id: { id: "env_cloud", path: "./environments//cloud.yaml" },
+					},
+				},
 			},
 		},
 	},
@@ -512,6 +685,7 @@ it("rejects repeated JSON members before planning or pruning project ownership",
 					yield* tryFlags(properties, ["--yes"])
 				}
 				yield* fs.remove(file(reporter))
+				yield* fs.remove(file(report))
 				for (const properties of fields) {
 					yield* tryFlags(properties, ["--yes", "--prune"])
 				}
@@ -524,7 +698,7 @@ it("rejects malformed lock bytes before apply can prune a Unicode source", () =>
 		testProject(({ apply, file, fs, write }) =>
 			Effect.gen(function* () {
 				const unicode = "agents/café.yaml"
-				const replacement = "agents/replacement-\uFFFD.yaml"
+				const replacement = "agents/replacement-�.yaml"
 				yield* write(unicode, agentSource("Café"))
 				yield* write(replacement, agentSource("Literal replacement character"))
 				const created = rows(yield* apply(["."]))
@@ -601,8 +775,8 @@ it("validates all settled lock owner kinds before planning, including prune and 
 			Effect.gen(function* () {
 				const { apply, file, fs, write } = project
 				yield* standardProject(project)
-				const kinds = ["agent", "environment", "memory_store", "vault"] as const
-				const ids = ["agent_good-1", "env_good-1", "memstore_good-1", "vlt_good-1"] as const
+				const kinds = ["agent", "environment", "automation"] as const
+				const ids = ["agent_good-1", "env_good-1", "auto_good-1"] as const
 				const key = `./${reporter}`
 				const lockfile = "checkfu-lock.json"
 				for (const [expected, kind] of kinds.entries()) {
@@ -648,9 +822,9 @@ it("validates all settled lock owner kinds before planning, including prune and 
 it.each([
 	["case", "Notes.yaml", "notes.yaml"],
 	["Unicode", "Café.yaml", "Cafe\u0301.yaml"],
-])("uses the on-disk spelling for %s aliases in paths", (_, name, alternate) =>
+])("uses the on-disk spelling for %s aliases in paths and references", (_, name, alternate) =>
 	Effect.runPromise(
-		testProject(({ fs, file, write, apply, readLock }) =>
+		testProject(({ fs, file, write, apply, readLock, run }) =>
 			Effect.gen(function* () {
 				const original = `agents/${name}`
 				const alias = `agents/${alternate}`
@@ -682,6 +856,19 @@ it.each([
 					expect.objectContaining({ file: `./${selected}`, action: "unchanged", id }),
 				])
 
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(report, reportSource("Report", `../${alias}`))
+				const applied = rows(yield* apply([alias, report]))
+				expect(applied.filter(({ file: path }) => path.startsWith("./agents/"))).toEqual([
+					expect.objectContaining({ file: `./${selected}`, action: "unchanged", id }),
+				])
+				const deployed = yield* run([
+					"automations",
+					"retrieve",
+					"--automation-id",
+					idOf(applied, report),
+				])
+				expect(JSON.parse(deployed.stdout)).toMatchObject({ agent: { id } })
 				expect(
 					Object.keys((yield* readLock).resources)
 						.filter((path) => path.startsWith("./agents/"))
@@ -701,10 +888,12 @@ it.each([
 					const lockFile = file("checkfu-lock.json")
 					yield* fs.writeFileString(lockFile, oldSpelling)
 					yield* fs.link(file(stored), file("agents/Second.yaml"))
-					const rejected = yield* apply([stored])
-					expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
-					expect(rejected.stderr).toContain(`the file is spelled ./${stored} on disk`)
-					expect(yield* fs.readFileString(lockFile)).toBe(oldSpelling)
+					for (const selection of [[stored], [report]]) {
+						const rejected = yield* apply(selection)
+						expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(rejected.stderr).toContain(`the file is spelled ./${stored} on disk`)
+						expect(yield* fs.readFileString(lockFile)).toBe(oldSpelling)
+					}
 					if (yield* fs.exists(file("Agents"))) {
 						const missing = formatProjectLockfile({
 							...locked,
@@ -722,9 +911,9 @@ it.each([
 	),
 )
 
-it("rejects explicit inputs beneath a symlinked directory", () =>
+it("rejects explicit inputs and references beneath a symlinked directory", () =>
 	Effect.runPromise(
-		testProject(({ fs, file, apply }) =>
+		testProject(({ fs, file, write, apply }) =>
 			Effect.gen(function* () {
 				const outside = yield* fs.makeTempDirectoryScoped()
 				const path = yield* Path.Path
@@ -733,10 +922,138 @@ it("rejects explicit inputs beneath a symlinked directory", () =>
 				const explicit = yield* apply(["linked/agent.yaml"], ["--dry-run"])
 				expect(explicit.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(explicit.stderr).toContain("symbolic link")
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(report, reportSource("Report", "../linked/agent.yaml"))
+				const reference = yield* apply([report], ["--dry-run"])
+				expect(reference.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(reference.stderr).toContain("symbolic link")
 				expect(yield* fs.exists(file("checkfu-lock.json"))).toBe(false)
 			}),
 		),
 	))
+
+it("clears a definitive create rejection so an archived reference can be corrected", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, run, readLock } = project
+				yield* standardProject(project)
+				const created = rows(yield* apply([reporter, cloud]))
+				const archivedId = idOf(created, reporter)
+				expect((yield* run(["agents", "archive", "--agent-id", archivedId])).exitCode).toBe(0)
+				yield* write(report, reportSource("Report", archivedId, idOf(created, cloud)))
+				const refused = yield* apply([report])
+				expect(refused.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(refused.stderr).toContain("archived")
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+
+				const spare = "agents/spare.yaml"
+				yield* write(spare, agentSource("Replacement"))
+				const fixed = rows(yield* apply([spare]))
+				yield* write(report, reportSource("Report", idOf(fixed, spare), idOf(created, cloud)))
+				expect(rows(yield* apply([report]))[0]?.action).toBe("create")
+			}),
+		),
+	))
+
+it.each(["fresh", "lost success", "unconfirmed"] as const)(
+	"handles an Automation create with an archived Memory Store (%s)",
+	(outcome) =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, write, run, readLock } = project
+					yield* standardProject(project)
+					const dependencies = rows(yield* apply([reporter, cloud]))
+					const definition = reportSource(
+						"Report",
+						idOf(dependencies, reporter),
+						idOf(dependencies, cloud),
+					)
+					const created = yield* run(["memory-stores", "create", "--name", "Team notes"])
+					expect(created.exitCode).toBe(0)
+					const memoryStore = yield* Schema.decodeEffect(
+						Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+					)(created.stdout)
+					const archiveStore = run([
+						"memory-stores",
+						"archive",
+						"--memory-store-id",
+						memoryStore.id,
+					])
+					if (outcome !== "lost success") {
+						expect((yield* archiveStore).exitCode).toBe(0)
+					}
+					yield* write(
+						report,
+						definition +
+							"resources: [{type: memory_store, memory_store_id: " +
+							memoryStore.id +
+							"}]\n",
+					)
+					const sent: Array<string | null> = []
+					const applyReport = (interrupt: boolean) =>
+						apply([report], ["--yes"], {
+							interceptFetch: async (next, request) => {
+								if (
+									request.method !== "POST" ||
+									new URL(request.url).pathname !== "/v1/automations"
+								) {
+									return next(request)
+								}
+								sent.push(request.headers.get("idempotency-key"))
+								if (interrupt && outcome === "unconfirmed") {
+									throw new Error("The create was not observed.")
+								}
+								const response = await next(request)
+								if (interrupt && outcome === "lost success") {
+									expect(response.ok).toBe(true)
+									throw new Error("The committed receipt was lost.")
+								}
+								if (response.status === 409) {
+									expect(await response.clone().json()).toMatchObject({
+										error: { code: ERROR_CODES.automationMemoryStoreArchived },
+									})
+								}
+								return response
+							},
+						})
+
+					const first = yield* applyReport(outcome !== "fresh")
+					if (outcome === "fresh") {
+						expect(first.exitCode).toBe(CONFLICT_EXIT_CODE)
+						expect(first.stderr).toContain("is archived")
+						expect(yield* readLock).not.toHaveProperty("pending_creates")
+						yield* write(report, definition)
+						expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
+						expect(sent).toHaveLength(2)
+						expect(sent[0]).not.toBe(sent[1])
+					} else {
+						expect(first.exitCode).toBe(RETRY_EXIT_CODE)
+						const before = (yield* readLock).pending_creates
+						expect(Object.values(before ?? {})).toEqual([expect.objectContaining({ key: sent[0] })])
+						if (outcome === "lost success") {
+							expect((yield* archiveStore).exitCode).toBe(0)
+							expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
+							expect(yield* readLock).not.toHaveProperty("pending_creates")
+						} else {
+							expect((yield* applyReport(false)).exitCode).toBe(CONFLICT_EXIT_CODE)
+							expect((yield* readLock).pending_creates).toEqual(before)
+							yield* write(report, definition)
+							expect((yield* applyReport(false)).exitCode).toBe(USAGE_EXIT_CODE)
+						}
+						expect(sent).toEqual([sent[0], sent[0]])
+					}
+					const listing = yield* run(["automations", "list"])
+					expect(listing.exitCode).toBe(0)
+					expect(JSON.parse(listing.stdout)).toMatchObject({
+						data: outcome === "unconfirmed" ? [] : [expect.objectContaining({ name: "Report" })],
+					})
+				}),
+			),
+		),
+	30_000,
+)
 
 it(
 	"recovers a pending Agent only with the same normalized harness",
@@ -794,6 +1111,337 @@ it(
 	30_000,
 )
 
+it("clears a pending Automation create when admission rejects an archived Agent", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, run, readLock } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				const agent = idOf(dependencies, reporter)
+				const environment = idOf(dependencies, cloud)
+				yield* write(report, reportSource("Report", agent, environment))
+				const interrupted = yield* apply([report], ["--yes"], {
+					interceptFetch: (next, request) =>
+						request.method === "POST" && new URL(request.url).pathname === "/v1/automations"
+							? Promise.reject(new Error("Connection lost before send."))
+							: next(request),
+				})
+				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(yield* readLock).toHaveProperty("pending_creates")
+				expect((yield* run(["agents", "archive", "--agent-id", agent])).exitCode).toBe(0)
+				const refused = yield* apply([report])
+				expect(refused.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(refused.stderr).toContain("archived")
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+				const replacement = "agents/replacement.yaml"
+				yield* write(replacement, agentSource("Replacement"))
+				const fixed = rows(yield* apply([replacement]))
+				yield* write(report, reportSource("Report", idOf(fixed, replacement), environment))
+				expect(rows(yield* apply([report]))[0]?.action).toBe("create")
+			}),
+		),
+	))
+
+it("sends an automation patch with a revision and preserves a concurrent schedule edit", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, run, write } = project
+				yield* standardProject(project)
+				const id = idOf(rows(yield* apply([report])), report)
+				yield* write(report, reportSource("New name"))
+				let sent: unknown
+				const attempted = yield* apply([report], ["--yes"], {
+					interceptFetch: async (next, request) => {
+						if (
+							request.method === "POST" &&
+							new URL(request.url).pathname === `/v1/automations/${id}`
+						) {
+							sent = await request.clone().json()
+							const headers = new Headers(request.headers)
+							headers.delete("content-length")
+							headers.set("content-type", "application/json")
+							const result = await next(
+								new Request(request.url, {
+									method: "POST",
+									headers,
+									body: JSON.stringify({ schedule: { expression: "0 10 * * *" } }),
+								}),
+							)
+							expect(result.status).toBe(200)
+						}
+						return next(request)
+					},
+				})
+				expect(sent).toEqual({ name: "New name", revision: 1 })
+				expect(attempted.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(attempted.stderr).toContain("automation changed")
+				const current = yield* run(["automations", "retrieve", "--automation-id", id])
+				expect(JSON.parse(current.stdout)).toMatchObject({
+					name: "Morning report",
+					schedule: { expression: "0 10 * * *" },
+				})
+			}),
+		),
+	))
+
+it("uses the literal agent version reviewed during each apply", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, readLock, run, write } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				const agentId = idOf(dependencies, reporter)
+				const environmentId = idOf(dependencies, cloud)
+				yield* write(report, reportSource("Report", agentId, environmentId))
+				const id = idOf(rows(yield* apply([report])), report)
+				const before = yield* readLock
+				const expectedAgent = (version: number) => ({ id: agentId, version })
+				const remote = () =>
+					run(["automations", "retrieve", "--automation-id", id]).pipe(
+						Effect.map((result) => JSON.parse(result.stdout) as Automation),
+					)
+				const writes: Array<unknown> = []
+				let agentReads = 0
+				const moveHead = (version: number): CliRunOptions => ({
+					interceptFetch: async (next, request) => {
+						if (request.method === "POST") {
+							writes.push(await request.clone().json())
+						}
+						const response = await next(request)
+						if (
+							request.method === "GET" &&
+							new URL(request.url).pathname === `/v1/agents/${agentId}`
+						) {
+							agentReads += 1
+							if (agentReads === 1) {
+								const headers = new Headers(request.headers)
+								headers.set("content-type", "application/json")
+								const updated = await next(
+									new Request(request.url, {
+										method: "POST",
+										headers,
+										body: JSON.stringify({ version, name: `Agent head ${version + 1}` }),
+									}),
+								)
+								expect(updated.status).toBe(200)
+							}
+						}
+						return response
+					},
+				})
+
+				const unchanged = yield* apply([report], [], moveHead(1))
+				expect(writes).toEqual([])
+				expect(agentReads).toBe(1)
+				expect(rows(unchanged)).toEqual([{ action: "unchanged", file: `./${report}`, id }])
+				expect(yield* readLock).toEqual(before)
+				expect((yield* remote()).agent).toEqual(expectedAgent(1))
+
+				const approval = yield* apply([report], [])
+				expect(approval.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(approval.stderr).toContain("--yes")
+				expect(JSON.parse(approval.stdout)).toMatchObject([{ action: "update", fields: ["agent"] }])
+				yield* write(report, reportSource("Updated report", agentId, environmentId))
+				agentReads = 0
+				const update = yield* apply([report], ["--yes"], moveHead(2))
+				expect(rows(update)).toMatchObject([{ action: "update", fields: ["name", "agent"] }])
+				expect(writes).toEqual([
+					{ name: "Updated report", agent: { type: "agent", ...expectedAgent(2) }, revision: 1 },
+				])
+				expect(agentReads).toBe(1)
+				const confirmed = yield* remote()
+				expect(confirmed.agent).toEqual(expectedAgent(2))
+				expect((yield* readLock).resources[`./${report}`]?.hash).toBe(hashOf(confirmed))
+
+				expect(rows(yield* apply([report]))).toMatchObject([
+					{ action: "update", fields: ["agent"] },
+				])
+				expect((yield* remote()).agent).toEqual(expectedAgent(3))
+				yield* write(
+					report,
+					reportSource(
+						"Updated report",
+						`{type: agent, id: ${agentId}, version: 1}`,
+						environmentId,
+					),
+				)
+				expect(rows(yield* apply([report])).at(0)?.action).toBe("update")
+				expect((yield* remote()).agent).toEqual(expectedAgent(1))
+			}),
+		),
+	))
+
+it("resolves each shared agent once per preview or apply", () =>
+	Effect.runPromise(
+		testProject(({ apply, file, fs, run, write }) =>
+			Effect.gen(function* () {
+				const backup = "agents/backup.yaml"
+				yield* write(reporter, agentSource("Reporter"))
+				yield* write(backup, agentSource("Backup"))
+				yield* write(cloud, "name: Cloud\n")
+				const dependencies = rows(yield* apply([reporter, backup, cloud]))
+				const a = idOf(dependencies, reporter)
+				const b = idOf(dependencies, backup)
+				const environment = idOf(dependencies, cloud)
+				const bump = (version: number) =>
+					run(["agents", "update", "--agent-id", a], {
+						stdin: JSON.stringify({ version, name: "Reporter v" + (version + 1) }),
+					}).pipe(Effect.map((result) => expect(result.exitCode, result.stderr).toBe(0)))
+				for (const version of [1, 2, 3, 4]) {
+					yield* bump(version)
+				}
+
+				const pin = (id: string, version: number) => ({ type: "agent", id, version })
+				const definitions = [
+					{ file: "automations/01-first.yaml", name: "First report", agent: a },
+					{ file: "automations/02-backup.yaml", name: "Backup report", agent: b },
+					{ file: "automations/03-later.yaml", name: "Later report", agent: a },
+					{
+						file: "automations/04-pinned.yaml",
+						name: "Pinned report",
+						agent: JSON.stringify(pin(a, 4)),
+					},
+				]
+				for (const definition of definitions) {
+					yield* write(
+						definition.file,
+						reportSource(definition.name, definition.agent, environment),
+					)
+				}
+				const files = definitions.map((definition) => definition.file)
+				const before = yield* fs.readFileString(file("checkfu-lock.json"))
+				const observe = (missing?: string) => {
+					const reads = new Map<string, number>()
+					const writes: Array<unknown> = []
+					const options: CliRunOptions = {
+						interceptFetch: async (next, request) => {
+							const pathname = new URL(request.url).pathname
+							if (request.method === "POST") {
+								writes.push(await request.clone().json())
+							}
+							if (request.method !== "GET" || !pathname.startsWith("/v1/agents/")) {
+								return next(request)
+							}
+							const id = pathname.slice("/v1/agents/".length)
+							const count = (reads.get(id) ?? 0) + 1
+							reads.set(id, count)
+							if (id === missing) {
+								return Response.json(
+									{ error: { type: "not_found_error", message: "Agent unavailable." } },
+									{ status: 404 },
+								)
+							}
+							const response = await next(request)
+							if (id !== a || count === 1) {
+								return response
+							}
+							const agent = (await response.json()) as { readonly version: number }
+							return Response.json({ ...agent, version: agent.version + 1 })
+						},
+					}
+					return { reads, writes, options }
+				}
+				const expected = (version: number) => {
+					const agents = [pin(a, version), pin(b, 1), pin(a, version), pin(a, 4)]
+					return definitions.map((definition, index) => ({
+						file: "./" + definition.file,
+						configuration: { name: definition.name, agent: agents[index] },
+					}))
+				}
+				const onceEach = new Map([
+					[a, 1],
+					[b, 1],
+				])
+				const preview = (version: number) =>
+					Effect.gen(function* () {
+						const observed = observe()
+						const planned = rows(yield* apply(files, ["--dry-run"], observed.options))
+						expect(planned).toMatchObject(expected(version))
+						expect(observed.reads).toEqual(onceEach)
+						expect(observed.writes).toEqual([])
+						expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(before)
+					})
+
+				yield* preview(5)
+				yield* bump(5)
+				yield* preview(6)
+				const failed = observe(b)
+				const refused = yield* apply(files, ["--yes"], failed.options)
+				expect(refused.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(failed.writes).toEqual([])
+				expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(before)
+
+				const applied = observe()
+				expect(
+					rows(yield* apply(files, ["--yes"], applied.options)).map(({ action }) => action),
+				).toEqual(["create", "create", "create", "create"])
+				expect(applied.reads).toEqual(onceEach)
+				expect(applied.writes).toMatchObject(expected(6).map(({ configuration }) => configuration))
+
+				yield* bump(6)
+				const later = observe()
+				expect(
+					rows(yield* apply(files, ["--yes"], later.options)).map(({ action }) => action),
+				).toEqual(["update", "unchanged", "update", "unchanged"])
+				expect(later.reads).toEqual(onceEach)
+				expect(later.writes).toMatchObject([{ agent: pin(a, 7) }, { agent: pin(a, 7) }])
+			}),
+		),
+	))
+
+it("pins a literal agent before applying an environment referenced by path", () =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				yield* write(reporter, agentSource("Reporter"))
+				const agentId = idOf(rows(yield* apply([reporter])), reporter)
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(report, reportSource("Report", agentId))
+				expect(rows(yield* apply([report], ["--dry-run"])).at(-1)).toMatchObject({
+					action: "create",
+					configuration: {
+						agent: { type: "agent", id: agentId, version: 1 },
+						environment_id: "../environments/cloud.yaml",
+					},
+				})
+				let sent: unknown
+				const applied = rows(
+					yield* apply([report], ["--yes"], {
+						interceptFetch: async (next, request) => {
+							const path = new URL(request.url).pathname
+							if (request.method === "POST" && path === "/v1/environments") {
+								const headers = new Headers(request.headers)
+								headers.delete("content-length")
+								headers.delete("idempotency-key")
+								headers.set("content-type", "application/json")
+								const advanced = await next(
+									new Request(new URL(`/v1/agents/${agentId}`, request.url), {
+										method: "POST",
+										headers,
+										body: JSON.stringify({ version: 1, name: "Changed during apply" }),
+									}),
+								)
+								expect(advanced.status).toBe(200)
+							}
+							if (request.method === "POST" && path === "/v1/automations") {
+								sent = await request.clone().json()
+							}
+							return next(request)
+						},
+					}),
+				)
+				expect(applied.map(({ action }) => action)).toEqual(["create", "create"])
+				expect(sent).toMatchObject({
+					agent: { type: "agent", id: agentId, version: 1 },
+					environment_id: idOf(applied, cloud),
+				})
+			}),
+		),
+	))
+
 it("keeps omitted networking and reviews explicit networking changes and Agent name patches", () =>
 	Effect.runPromise(
 		testProject((project) =>
@@ -844,6 +1492,118 @@ it("keeps omitted networking and reviews explicit networking changes and Agent n
 		),
 	))
 
+const atAutomationCapacity = () =>
+	Response.json(
+		{
+			type: "error",
+			error: {
+				type: "rate_limit_error",
+				code: "automation_capacity_reached",
+				message: "At capacity.",
+			},
+			request_id: "req_test",
+		},
+		{ status: 429 },
+	)
+
+it("releases capacity from an approved archive and retries creation with the same key", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, fs, file } = project
+				yield* standardProject(project)
+				const oldId = idOf(rows(yield* apply([report])), report)
+				yield* fs.remove(file(report))
+				const replacement = "automations/replacement.yaml"
+				yield* write(replacement, reportSource("Replacement"))
+				const writes: Array<string> = []
+				const keys: Array<string | null> = []
+				const applied = yield* apply(["automations"], ["--yes", "--prune"], {
+					interceptFetch: async (next, request) => {
+						const endpoint = new URL(request.url).pathname
+						if (request.method === "POST") {
+							writes.push(endpoint)
+							if (endpoint === "/v1/automations") {
+								keys.push(request.headers.get("Idempotency-Key"))
+								if (keys.length < 3) {
+									return atAutomationCapacity()
+								}
+							}
+						}
+						return next(request)
+					},
+				})
+				expect(rows(applied).slice(-2)).toEqual([
+					expect.objectContaining({ file: `./${replacement}`, action: "create" }),
+					{ file: `./${report}`, action: "archive", id: oldId },
+				])
+				expect(writes).toEqual([
+					"/v1/automations",
+					`/v1/automations/${oldId}/archive`,
+					"/v1/automations",
+					"/v1/automations",
+				])
+				expect(keys).toHaveLength(3)
+				expect(new Set(keys).size).toBe(1)
+			}),
+		),
+	))
+
+it("keeps an automation active when capacity is full and another create receipt is pending", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, fs, file, readLock, run } = project
+				const copied = "automations/z-copy.yaml"
+				yield* standardProject(project)
+				rows(yield* apply([reporter, cloud]))
+				const lost = yield* apply([report], ["--yes"], {
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method === "POST" && new URL(request.url).pathname === "/v1/automations") {
+							expect(response.status).toBe(201)
+							throw new Error("Lost create response")
+						}
+						return response
+					},
+				})
+				expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+				const pending = (yield* readLock).pending_creates?.[`./${report}`]
+				if (pending?.kind !== "automation") {
+					throw new Error("The lock did not retain the pending automation create")
+				}
+				const id = idOf(rows(yield* apply([report])), report)
+				const settled = yield* readLock
+				yield* fs.rename(file(report), file(copied))
+				yield* write("automations/a-new.yaml", reportSource("New report"))
+				const lock = formatProjectLockfile({
+					...settled,
+					pending_creates: { [`./${copied}`]: pending },
+				})
+				yield* fs.writeFileString(file("checkfu-lock.json"), lock)
+				const posts: Array<string> = []
+				const applied = yield* apply(["automations"], ["--yes", "--prune"], {
+					interceptFetch: (next, request) => {
+						if (request.method !== "POST") {
+							return next(request)
+						}
+						const endpoint = new URL(request.url).pathname
+						posts.push(endpoint)
+						return endpoint === "/v1/automations"
+							? Promise.resolve(atAutomationCapacity())
+							: next(request)
+					},
+				})
+				expect(applied.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(applied.stderr).toContain(`Confirm the pending create for ./${copied}`)
+				expect(posts).toEqual(["/v1/automations"])
+				expect(yield* fs.readFileString(file("checkfu-lock.json"))).toBe(lock)
+				const live = yield* run(["automations", "retrieve", "--automation-id", id])
+				expect(JSON.parse(live.stdout)).toMatchObject({ id, archived_at: null })
+			}),
+		),
+	))
+
 it("keeps the active owner when its path also has a pending create", () =>
 	Effect.runPromise(
 		testProject((project) =>
@@ -852,6 +1612,11 @@ it("keeps the active owner when its path also has a pending create", () =>
 				const source = "vaults/shared.yaml"
 				const key = `./${source}`
 				const lockPath = file("checkfu-lock.json")
+				yield* standardProject(project)
+				yield* write(
+					report,
+					reportSource("Morning report") + "vault_ids: [../vaults/shared.yaml]\n",
+				)
 				yield* write(source, "display_name: Shared vault\n")
 				const id = idOf(rows(yield* apply([source])), source)
 				const settled = yield* readLock
@@ -889,9 +1654,9 @@ it("keeps the active owner when its path also has a pending create", () =>
 				}
 				for (const force of [[], ["--force"]]) {
 					expect(
-						rows(yield* apply([source], ["--dry-run", ...force], { interceptFetch })),
+						rows(yield* apply([report], ["--dry-run", ...force], { interceptFetch })),
 					).toContainEqual(expect.objectContaining({ file: key, action: "blocked", id }))
-					const result = yield* apply([source], ["--yes", ...force], { interceptFetch })
+					const result = yield* apply([report], ["--yes", ...force], { interceptFetch })
 					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 					expect(result.stderr).toContain(`${key}: The active resource ${id}`)
 					expect(result.stderr).toContain("Inspect the lock file history")
@@ -994,6 +1759,7 @@ it("keeps idempotency conflicts pending and records a successful create receipt 
 it.each([
 	{ source: reporter, group: "agents", guard: { version: 1 }, patch: { version: 1 } },
 	{ source: cloud, group: "environments", guard: { version: 1 }, patch: { version: 1 } },
+	{ source: report, group: "automations", guard: { revision: 1 }, patch: { revision: 1 } },
 ])(
 	"rejects an archive when $group change after the final read",
 	({ source, group, guard, patch }) =>
@@ -1042,6 +1808,47 @@ it.each([
 			),
 		),
 )
+
+it("blocks pruning IDs used by retained automations, including outside a selected scope", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, fs, file } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				yield* write(
+					report,
+					reportSource(
+						"By ID",
+						`{type: agent, id: ${idOf(dependencies, reporter)}, version: 1}`,
+						idOf(dependencies, cloud),
+					),
+				)
+				const automation = rows(yield* apply([report]))
+				yield* fs.remove(file(reporter))
+				yield* fs.remove(file(cloud))
+				const full = rows(yield* apply([], ["--dry-run", "--prune"]))
+				expect(full.filter(({ action }) => action === "blocked").map(({ file }) => file)).toEqual([
+					`./${reporter}`,
+					`./${cloud}`,
+				])
+				const scoped = yield* apply(["agents"], ["--yes", "--force", "--prune"], {
+					interceptFetch: (next, request) => {
+						expect(request.method).toBe("GET")
+						return next(request)
+					},
+				})
+				expect(scoped.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(scoped.stderr).toContain(`./${reporter}: Automation dependencies in ./${report}`)
+				yield* fs.remove(file(report))
+				expect(rows(yield* apply([], ["--yes", "--prune"]))[0]).toEqual({
+					file: `./${report}`,
+					action: "archive",
+					id: idOf(automation, report),
+				})
+			}),
+		),
+	))
 
 it.each([
 	{
@@ -1107,6 +1914,175 @@ it.each([
 		),
 )
 
+it.each(["project path", "literal ID"])(
+	"replays the saved automation references for a $0",
+	(reference) =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, write, readLock, run, fs, file } = project
+					yield* standardProject(project)
+					const dependencies = rows(yield* apply([reporter, cloud]))
+					const agent = idOf(dependencies, reporter)
+					const environment = idOf(dependencies, cloud)
+					const relative = reference === "project path"
+					const agentReference = relative ? "../agents/reporter.yaml" : agent
+					const environmentReference = relative ? "../environments/cloud.yaml" : environment
+					const source = reportSource("Morning report", agentReference, environmentReference)
+					yield* write(report, source)
+					const byVersion = (version: number) => ({ agent: { id: agent, version } })
+					const fresh = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(fresh).toMatchObject({
+						action: "create",
+						configuration: { agent: { type: "agent", id: agent, version: 1 } },
+					})
+					expect(fresh).not.toHaveProperty("recovery")
+
+					let id: string | undefined
+					let originalKey: string | null = null
+					let originalBody: unknown
+					const interrupted = yield* apply([report], ["--yes"], {
+						interceptFetch: async (next, request) => {
+							if (request.method !== "POST") {
+								return next(request)
+							}
+							originalKey = request.headers.get("idempotency-key")
+							originalBody = await request.clone().json()
+							const created = await next(request)
+							expect(created.status).toBe(201)
+							id = ((await created.json()) as { id: string }).id
+							throw new Error("Connection lost after commit.")
+						},
+					})
+					expect(id).toBeDefined()
+					expect(originalKey).toBeTypeOf("string")
+					expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+					const locked = yield* readLock
+					const lockPath = "checkfu-lock.json"
+					const readLockBytes = fs.readFileString(file(lockPath))
+					const originalLock = yield* readLockBytes
+					expect(locked).toMatchObject({
+						pending_creates: {
+							[`./${report}`]: {
+								dependencies: {
+									agent: { id: agent, version: 1, ...(relative ? { path: `./${reporter}` } : {}) },
+									environment_id: { id: environment, ...(relative ? { path: `./${cloud}` } : {}) },
+								},
+							},
+						},
+					})
+					const unchanged = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(unchanged).toMatchObject({
+						file: `./${report}`,
+						action: "create",
+						configuration: { agent: agentReference },
+						recovery: { replay: byVersion(1) },
+					})
+					expect(unchanged).not.toHaveProperty("recovery.reconcile_if_needed")
+					expect(yield* readLockBytes).toBe(originalLock)
+
+					if (relative) {
+						const resources = Object.fromEntries(
+							Object.entries(locked.resources).filter(([key]) => key !== `./${reporter}`),
+						)
+						const deferredLock = formatProjectLockfile({ ...locked, resources })
+						yield* write(lockPath, deferredLock)
+						expect(rows(yield* apply([report], ["--dry-run"])).at(-1)).toMatchObject({
+							action: "create",
+							recovery: {
+								replay: byVersion(1),
+								reconcile_if_needed: { agent: { reference: agentReference, deferred: true } },
+							},
+						})
+						expect(yield* readLockBytes).toBe(deferredLock)
+						yield* write(lockPath, originalLock)
+					}
+
+					yield* write(
+						report,
+						reportSource("Changed definition", agentReference, environmentReference),
+					)
+					const blocked = rows(yield* apply([report], ["--dry-run"])).at(-1)
+					expect(blocked).toMatchObject({ action: "blocked" })
+					expect(blocked).not.toHaveProperty("recovery")
+					expect(yield* readLockBytes).toBe(originalLock)
+					yield* write(report, source)
+
+					yield* write(reporter, agentSource("New agent version"))
+					expect(rows(yield* apply([reporter]))[0]?.action).toBe("update")
+					const beforePreview = yield* readLockBytes
+					const trace: Array<string> = []
+					const observe: CliRunOptions["interceptFetch"] = (next, request) => {
+						trace.push(`${request.method} ${new URL(request.url).pathname}`)
+						return next(request)
+					}
+					const preview = yield* apply([report], ["--dry-run"], { interceptFetch: observe })
+					const planned = rows(preview)
+					expect(planned.at(-1)).toMatchObject({
+						action: "create",
+						configuration: { agent: agentReference },
+						recovery: { replay: byVersion(1), reconcile_if_needed: byVersion(2) },
+					})
+					expect(preview.stdout).not.toContain(originalKey ?? "")
+					expect(yield* readLockBytes).toBe(beforePreview)
+					const dryRunReads = trace.splice(0)
+					expect(dryRunReads.every((call) => call.startsWith("GET "))).toBe(true)
+					expect(dryRunReads.filter((call) => call === `GET /v1/agents/${agent}`)).toHaveLength(1)
+					expect(dryRunReads).not.toContain(`GET /v1/automations/${id}`)
+
+					let details = ""
+					const interactive = yield* apply([report], [], {
+						stdinIsTerminal: true,
+						stdoutIsTerminal: true,
+						terminalInputs: ["down", "return", "return"].map((name) => ({
+							input: Option.none(),
+							key: { name, ctrl: false, meta: false, shift: false },
+						})),
+						onStdoutChunk: (chunk) =>
+							Effect.sync(() => {
+								details += chunk
+							}),
+						interceptFetch: observe,
+					})
+					expect(interactive.exitCode).toBe(0)
+					expect(interactive.stderr).toContain("Cancelled. Nothing was applied.")
+					expect(JSON.parse(details)).toEqual(planned)
+					expect(trace).toEqual(dryRunReads)
+					expect(yield* readLockBytes).toBe(beforePreview)
+
+					const writes: Array<string> = []
+					expect(
+						idOf(
+							rows(
+								yield* apply([report], ["--yes"], {
+									interceptFetch: async (next, request) => {
+										if (request.method === "POST") {
+											const pathname = new URL(request.url).pathname
+											writes.push(pathname)
+											if (pathname === "/v1/automations") {
+												expect(request.headers.get("idempotency-key")).toBe(originalKey)
+												expect(await request.clone().json()).toEqual(originalBody)
+											} else if (pathname === `/v1/automations/${id}`) {
+												expect(await request.clone().json()).toMatchObject(byVersion(2))
+											}
+										}
+										return next(request)
+									},
+								}),
+							),
+							report,
+						),
+					).toBe(id)
+					expect(writes).toEqual(["/v1/automations", `/v1/automations/${id}`])
+					const current = yield* run(["automations", "retrieve", "--automation-id", id ?? ""])
+					expect(JSON.parse(current.stdout)).toMatchObject({ agent: { id: agent, version: 2 } })
+					expect(yield* readLock).not.toHaveProperty("pending_creates")
+					expect(rows(yield* apply([])).every(({ action }) => action === "unchanged")).toBe(true)
+				}),
+			),
+		),
+)
+
 it("clears a replayed create rejected before any agent was created", () =>
 	Effect.runPromise(
 		testProject(({ apply, write, readLock }) =>
@@ -1160,6 +2136,208 @@ it("keeps nested project definitions out of the parent discovery scope", () =>
 		),
 	))
 
+it("blocks pruning a dependency used by an on-demand automation outside the project", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, file, run, fs } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				const agent = idOf(dependencies, reporter)
+				const environment = idOf(dependencies, cloud)
+				const created = yield* run([
+					"automations",
+					"create",
+					"--idempotency-key",
+					"external-on-demand",
+					"--name",
+					"Separate",
+					"--agent",
+					agent,
+					"--environment-id",
+					environment,
+					"--initial-event",
+					JSON.stringify({
+						type: "user.message",
+						content: [{ type: "text", text: "Write the report." }],
+					}),
+				])
+				expect(created.stderr).toBe("")
+				expect(created.exitCode).toBe(0)
+				const { id: external } = yield* Schema.decodeEffect(
+					Schema.fromJsonString(Schema.Struct({ id: Schema.String, schedule: Schema.Null })),
+				)(created.stdout)
+				yield* fs.remove(file(reporter))
+				yield* fs.remove(file(cloud))
+				const cursors: Array<string | null> = []
+				const rejected = yield* apply([reporter, cloud], ["--yes", "--prune"], {
+					interceptFetch: (next, request) => {
+						expect(request.method).toBe("GET")
+						const url = new URL(request.url)
+						if (url.pathname !== "/v1/automations") {
+							return next(request)
+						}
+						const cursor = url.searchParams.get("page")
+						cursors.push(cursor)
+						if (cursor === null) {
+							return Promise.resolve(Response.json({ data: [], next_page: "1:fixture" }))
+						}
+						url.searchParams.delete("page")
+						return next(new Request(url, { headers: request.headers }))
+					},
+				})
+				expect(cursors).toEqual([null, "1:fixture"])
+				expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(rejected.stderr).toContain(`./${reporter}: Automation dependencies in ${external}`)
+				expect(rejected.stderr).toContain(`./${cloud}: Automation dependencies in ${external}`)
+
+				let listings = 0
+				const late = yield* apply([reporter], ["--yes", "--prune"], {
+					interceptFetch: async (next, request) => {
+						if (new URL(request.url).pathname === "/v1/automations") {
+							listings++
+							return Response.json({ data: [], next_page: null })
+						}
+						const response = await next(request)
+						if (request.method === "POST") {
+							expect(request.url).toContain("/archive")
+							expect(response.status).toBe(409)
+						}
+						return response
+					},
+				})
+				expect(listings).toBe(1)
+				expect(late.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(late.stderr).toContain(`Automation ${external} still references this resource`)
+			}),
+		),
+	))
+
+it("clears a pending create only when a not-found response identifies admission rejection", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, readLock } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				const agent = idOf(dependencies, reporter)
+				yield* write(report, reportSource("Report", agent, "missing-environment"))
+				const interrupted = yield* apply([report], ["--yes"], {
+					interceptFetch: (next, request) =>
+						request.method === "POST"
+							? Promise.reject(new Error("Connection lost before send."))
+							: next(request),
+				})
+				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(yield* readLock).toHaveProperty("pending_creates")
+
+				const ambiguous = yield* apply([report], ["--yes"], {
+					interceptFetch: (next, request) =>
+						request.method !== "POST"
+							? next(request)
+							: Promise.resolve(
+									Response.json(
+										{
+											type: "error",
+											error: { type: "not_found_error", message: "Endpoint not found." },
+											request_id: "req_fixture",
+										},
+										{ status: 404 },
+									),
+								),
+				})
+				expect(ambiguous.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(yield* readLock).toHaveProperty("pending_creates")
+
+				const rejected = yield* apply([report])
+				expect(rejected.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(rejected.stderr).toContain("Environment does not exist")
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+
+				yield* write(report, reportSource("Report", agent, idOf(dependencies, cloud)))
+				expect(rows(yield* apply([report]))[0]?.action).toBe("create")
+			}),
+		),
+	))
+
+it.each([true, false])(
+	"blocks scoped pruning of literal IDs in a pending create (environment path: %s)",
+	(usePath) =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, write, fs, file, readLock } = project
+					yield* standardProject(project)
+					const dependencies = rows(yield* apply([reporter, cloud]))
+					const agent = idOf(dependencies, reporter)
+					const environment = idOf(dependencies, cloud)
+					yield* write(
+						report,
+						reportSource("Report", agent, usePath ? "../environments/cloud.yaml" : environment),
+					)
+					const interrupted = yield* apply([report], ["--yes"], {
+						interceptFetch: (next, request) =>
+							request.method === "POST"
+								? Promise.reject(new Error("Connection lost before send."))
+								: next(request),
+					})
+					expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(yield* readLock).toMatchObject({
+						pending_creates: {
+							[`./${report}`]: {
+								dependencies: {
+									agent: { id: agent },
+									environment_id: { id: environment },
+								},
+							},
+						},
+					})
+					yield* fs.remove(file(reporter))
+					const refused = yield* apply([reporter], ["--yes", "--prune"])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(`Automation dependencies in ./${report}`)
+					yield* write(reporter, agentSource("Reporter"))
+					expect(rows(yield* apply([report])).at(-1)?.action).toBe("create")
+				}),
+			),
+		),
+)
+
+it("rechecks an unchanged dependency immediately before using it", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, readLock } = project
+				yield* standardProject(project)
+				const environment = idOf(rows(yield* apply([reporter, cloud])), cloud)
+				const endpoint = `/v1/environments/${environment}`
+				let reads = 0
+				const result = yield* apply([report], ["--yes"], {
+					interceptFetch: async (next, request) => {
+						expect(request.method).toBe("GET")
+						if (new URL(request.url).pathname === endpoint && ++reads === 2) {
+							const headers = new Headers(request.headers)
+							headers.set("content-type", "application/json")
+							const updated = await next(
+								new Request(new URL(endpoint, request.url), {
+									method: "POST",
+									headers,
+									body: JSON.stringify({ version: 1, name: "Changed during approval" }),
+								}),
+							)
+							expect(updated.status).toBe(200)
+						}
+						return next(request)
+					},
+				})
+				expect(reads).toBe(2)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+				expect(result.stderr).toContain(`./${cloud}: the resource changed after planning`)
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+			}),
+		),
+	))
+
 it("skips JSON Schemas during directory discovery and rejects selecting them explicitly", () =>
 	Effect.runPromise(
 		testProject(({ apply, write }) =>
@@ -1180,6 +2358,35 @@ it("skips JSON Schemas during directory discovery and rejects selecting them exp
 				const explicit = yield* apply([schema], ["--dry-run"])
 				expect(explicit.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(explicit.stderr).toContain("found a JSON Schema")
+			}),
+		),
+	))
+
+it("clears a pending create after replay definitively rejects its schedule", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, readLock } = project
+				yield* standardProject(project)
+				expect(rows(yield* apply([reporter, cloud]))).toHaveLength(2)
+				yield* write(report, reportSource("Report").replace("0 9 * * *", "* * * * *"))
+				const lost = yield* apply([report], ["--yes"], {
+					interceptFetch: async (next, request) => {
+						if (request.method !== "POST") {
+							return next(request)
+						}
+						expect((await next(request)).status).toBe(400)
+						throw new Error("Connection lost before reading the rejection.")
+					},
+				})
+				expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(yield* readLock).toHaveProperty("pending_creates")
+				const rejected = yield* apply([report])
+				expect(rejected.exitCode).toBe(1)
+				expect(rejected.stderr).toContain("at most once per clock hour")
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+				yield* write(report, reportSource("Report"))
+				expect(rows(yield* apply([report])).at(-1)?.action).toBe("create")
 			}),
 		),
 	))

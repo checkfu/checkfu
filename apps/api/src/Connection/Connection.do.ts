@@ -1,10 +1,11 @@
 import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
+import { readBoundedBodyResult } from "@checkfu/sdk/Security"
 import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
 import * as Redacted from "effect/Redacted"
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import {
 	MODEL_PROVIDER_HEADER,
 	PROVIDER_CREDENTIAL_REGISTRY,
@@ -22,6 +23,11 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { gitHubAddress, githubBaseUrl } from "../Workspace/Repositories.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
+import type { McpEventRpcRequest } from "./McpEventRpc.ts"
+import { makeVaultChannelFile } from "./VaultChannelFile.ts"
+import type { ChannelImageRequest, ChannelImageSource } from "./VaultChannelFile.ts"
+import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
+import type { VaultCatalogPollInput } from "./VaultCatalogPoll.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import { makeOAuthCredentials } from "./OAuthCredentials.ts"
@@ -32,6 +38,7 @@ import { CustodyCipher, sumRewrapResults } from "./CustodyCipher.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "./CustodyCipher.ts"
 
 const isProviderCredentialId = Schema.is(ProviderCredentialId)
+const isProviderCredentialProvider = Schema.is(ProviderCredentialProvider)
 
 export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/ConnectionNetwork", {
 	defaultValue: () => fetch,
@@ -39,12 +46,7 @@ export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/C
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
-import type {
-	CredentialAuth,
-	ProviderCredentialProvider,
-	ResourceMetadata,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import type { CredentialAuth, ResourceMetadata, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 import { isMcpProxyPath, makeConnectionMcpProxy } from "./ConnectionMcpProxy.ts"
 import type {
@@ -236,6 +238,12 @@ const makeConnection = connectionInit.pipe(
 			))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
+		let channelFileMade: ReturnType<typeof makeVaultChannelFile> | undefined
+		const channelFile = () =>
+			(channelFileMade ??= makeVaultChannelFile(custody(), network, credentials().resolve))
+		let pollMade: ReturnType<typeof makeVaultCatalogPoll> | undefined
+		const poll = () =>
+			(pollMade ??= makeVaultCatalogPoll(custody(), network, credentials().resolve))
 		let providerStore: ReturnType<typeof makeProviderCredentials> | undefined
 		const providers = () => {
 			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
@@ -277,6 +285,45 @@ const makeConnection = connectionInit.pipe(
 			) => Effect.sync(() => providers().update(id, change, workspaceId)),
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
+			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
+				Effect.promise(async () => {
+					const { response, outcome_unconfirmed } = await providers().dispatchWorkflowModel(
+						workspaceId,
+						id,
+						body,
+					)
+					if (!response.ok) {
+						await response.body?.cancel().catch(() => undefined)
+						return {
+							status: response.status,
+							text: "",
+							...(outcome_unconfirmed === true ? { outcome_unconfirmed } : {}),
+						}
+					}
+					const read = await readBoundedBodyResult({
+						body: response.body,
+						contentLength: response.headers.get("content-length"),
+						maximumBytes: 512 * 1024,
+					})
+					return read.ok
+						? { status: 200, text: read.body }
+						: {
+								status: 502,
+								text: "",
+								...(read.reason === "read_failed" || read.reason === "aborted"
+									? { outcome_unconfirmed: true as const }
+									: {}),
+							}
+				}),
+			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
+				Effect.promise(async () => {
+					const response = await providers().dispatchJudgment(id, body)
+					if (response.status !== 200) {
+						await response.body?.cancel().catch(() => undefined)
+						return { status: response.status, text: "" }
+					}
+					return { status: response.status, text: await response.text() }
+				}),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
@@ -321,7 +368,9 @@ const makeConnection = connectionInit.pipe(
 						providerDispatch: async (incoming) => {
 							const id = incoming.headers.get(CREDENTIAL_HEADER)
 							const provider = incoming.headers.get(MODEL_PROVIDER_HEADER)
-							return !isProviderCredentialId(id) || provider === null
+							return !isProviderCredentialId(id) ||
+								!isProviderCredentialProvider(provider) ||
+								provider === "typesafe"
 								? new Response("This request cannot use a provider credential.", { status: 403 })
 								: providers().dispatch(id, provider, incoming)
 						},
@@ -384,6 +433,16 @@ const makeConnection = connectionInit.pipe(
 				Effect.promise(() =>
 					mcp().call(credentialId, sessionKey, url, tool, args, callId, expectedAuthorization),
 				),
+			mcpEventRpc: (
+				credentialId: string,
+				url: string,
+				request: McpEventRpcRequest,
+				callId: string,
+				expectedAuthorization: string,
+			) =>
+				Effect.promise(() =>
+					mcp().eventRpc(credentialId, url, request, callId, expectedAuthorization),
+				),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
 			registerMcpProxyUpstreams: (
 				input: RegisterMcpProxyUpstreamsInput,
@@ -421,6 +480,29 @@ const makeConnection = connectionInit.pipe(
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) =>
 						api()(credentialId, request, signal, undefined, responseLimit, fixedHeaders),
+					),
+				),
+			catalogPoll: (
+				credentialId: string,
+				input: VaultCatalogPollInput,
+				callId: string,
+				expectedAuthorization?: string,
+			) =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) =>
+						poll()(credentialId, input, signal, expectedAuthorization),
+					),
+				),
+			downloadChannelFile: (
+				callId: string,
+				credentialId: string,
+				authorization: string,
+				source: ChannelImageSource,
+				file: ChannelImageRequest,
+			) =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) =>
+						channelFile()(credentialId, authorization, source, file, signal),
 					),
 				),
 		})

@@ -13,7 +13,7 @@ const at = "2026-11-28T12:00:00Z"
 const webhook = {
 	id: "wh_fixture",
 	type: "webhook",
-	description: "Session events",
+	description: "Workflows",
 	status: "paused",
 	url: "https://hooks.example.test/private-path?key=private-query",
 	event_types: ["*"],

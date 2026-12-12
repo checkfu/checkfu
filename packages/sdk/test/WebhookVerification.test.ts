@@ -84,7 +84,7 @@ describe("SDK WebhookVerification", () => {
 		).rejects.toBeInstanceOf(WebhookVerificationError)
 	})
 
-	it("verifies and unwraps valid Standard Webhooks payloads including vault_id and session_id", async () => {
+	it("verifies and unwraps valid Standard Webhooks payloads including vault_id and automation_id", async () => {
 		const now = 1_770_000_000
 		const body = JSON.stringify({
 			type: "event",
@@ -127,18 +127,18 @@ describe("SDK WebhookVerification", () => {
 		const now = 1_770_000_000
 		const body = JSON.stringify({
 			type: "event",
-			id: "evt_session_schedule_sched_1_4",
+			id: "evt_automation_auto_1_4",
 			created_at: "2026-02-02T00:00:00.000Z",
 			data: {
-				type: "session.schedule_fired",
-				id: "sched_1",
-				session_id: "sess_1",
+				type: "automation_run.started",
+				id: "arun_1",
+				automation_id: "auto_1",
 			},
 		})
-		const sigA = await sign(SECRET_A, "evt_session_schedule_sched_1_4", now, body)
-		const sigB = await sign(SECRET_B, "evt_session_schedule_sched_1_4", now, body)
+		const sigA = await sign(SECRET_A, "evt_automation_auto_1_4", now, body)
+		const sigB = await sign(SECRET_B, "evt_automation_auto_1_4", now, body)
 		const headers = {
-			"webhook-id": "evt_session_schedule_sched_1_4",
+			"webhook-id": "evt_automation_auto_1_4",
 			"webhook-timestamp": String(now),
 			"webhook-signature": `${sigB} ${sigA}`,
 		}
@@ -150,8 +150,8 @@ describe("SDK WebhookVerification", () => {
 			secret: SECRET_B,
 			nowSeconds: now,
 		})
-		expect(unwrapped.data.type).toBe("session.schedule_fired")
-		expect(unwrapped.data.session_id).toBe("sess_1")
+		expect(unwrapped.data.type).toBe("automation_run.started")
+		expect(unwrapped.data.automation_id).toBe("auto_1")
 	})
 
 	it("rejects tampered payloads, mismatched secrets, and expired timestamps", async () => {

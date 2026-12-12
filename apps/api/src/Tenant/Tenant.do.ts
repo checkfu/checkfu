@@ -31,11 +31,8 @@ import type {
 	TenantAuditChainAppendResult,
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
+	TenantAutomationResourceClaimResult,
 	TenantBudgetMutationResult,
-	TenantChannelMode,
-	TenantChannelRecord,
-	TenantChannelStatus,
-	TenantChannelType,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
 	TenantCredentialPage,
@@ -53,9 +50,6 @@ import type {
 	TenantFilePage,
 	TenantFileRecord,
 	TenantFileReserveResult,
-	TenantInteractionRecord,
-	TenantInteractionStatus,
-	UpsertTenantInteractionInput,
 	TenantListingEntry,
 	TenantListingFilter,
 	TenantListingMemoryMount,
@@ -682,6 +676,12 @@ export type TenantObjectShape = {
 		readonly environment_id: string
 	} | null>
 	readonly deleteSessionDirectory: (sessionId: string) => Effect.Effect<void>
+	readonly registerAutomationDirectory: (
+		automationId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupAutomationWorkspace: (automationId: string) => Effect.Effect<string | null>
+	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
 	// ─── Files ───────────────────────────────────────────────────────────────
 	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
 	readonly reserveFile: (input: {
@@ -960,73 +960,14 @@ export type TenantObjectShape = {
 		readonly after_path?: string
 		readonly limit?: number
 	}) => Effect.Effect<TenantMemoryPage>
-	readonly registerChannelDirectory: (channelId: string, workspaceId: string) => Effect.Effect<void>
-	readonly lookupChannelWorkspace: (channelId: string) => Effect.Effect<string | null>
-	readonly deleteChannelDirectory: (channelId: string) => Effect.Effect<void>
-	readonly createChannel: (input: {
-		readonly id: string
+	readonly claimAutomationResourceRefs: (input: {
+		readonly automation_id: string
 		readonly workspace_id: string
-		readonly channel_type: TenantChannelType
-		readonly name: string
-		readonly agent_id: string
-		readonly session_key_template: string
-		readonly mode: TenantChannelMode
-		readonly signing_secret: string | null
-		readonly allowed_senders_json: string
-		readonly prompt_prefix: string | null
-		readonly metadata_json: string
-	}) => Effect.Effect<TenantChannelRecord>
-	readonly getChannel: (
-		id: string,
-		workspaceId?: string,
-	) => Effect.Effect<TenantChannelRecord | null>
-	readonly listChannels: (options: {
-		readonly workspace_id: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly after?: { readonly created_at: number; readonly id: string } | null
-	}) => Effect.Effect<{
-		readonly data: ReadonlyArray<TenantChannelRecord>
-		readonly has_more: boolean
-	}>
-	readonly updateChannel: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly name?: string
-		readonly agent_id?: string
-		readonly session_key_template?: string
-		readonly mode?: TenantChannelMode
-		readonly signing_secret?: string | null
-		readonly allowed_senders_json?: string
-		readonly prompt_prefix?: string | null
-		readonly status?: TenantChannelStatus
-		readonly metadata_json?: string
-	}) => Effect.Effect<TenantChannelRecord | null>
-	readonly deleteChannel: (id: string, workspaceId: string) => Effect.Effect<boolean>
-	readonly claimChannelDelivery: (input: {
-		readonly channel_id: string
-		readonly delivery_id: string
-		readonly ttl_ms: number
-	}) => Effect.Effect<{ readonly duplicate: boolean }>
-	readonly getChannelSession: (
-		workspaceId: string,
-		sessionKey: string,
-	) => Effect.Effect<string | null>
-	readonly bindChannelSession: (input: {
-		readonly workspace_id: string
-		readonly session_key: string
-		readonly session_id: string
-	}) => Effect.Effect<void>
-	readonly upsertWorkspaceInteraction: (input: UpsertTenantInteractionInput) => Effect.Effect<void>
-	readonly listWorkspaceInteractions: (options: {
-		readonly workspace_id: string
-		readonly status?: TenantInteractionStatus
-		readonly session_id?: string
-		readonly limit?: number
-	}) => Effect.Effect<ReadonlyArray<TenantInteractionRecord>>
-	readonly listSessionIdsWithPendingInteractions: (
-		workspaceId: string,
-	) => Effect.Effect<ReadonlyArray<string>>
+		readonly agent_ids: ReadonlyArray<string>
+		readonly environment_ids: ReadonlyArray<string>
+		readonly allow_archived?: boolean
+	}) => Effect.Effect<TenantAutomationResourceClaimResult>
+	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -1466,6 +1407,12 @@ export const TenantDOLive = TenantDO.make(
 				Effect.sync(() => store().lookupSessionDirectory(sessionId)),
 			deleteSessionDirectory: (sessionId) =>
 				Effect.sync(() => store().deleteSessionDirectory(sessionId)),
+			registerAutomationDirectory: (automationId, workspaceId) =>
+				Effect.sync(() => store().registerAutomationDirectory(automationId, workspaceId)),
+			lookupAutomationWorkspace: (automationId) =>
+				Effect.sync(() => store().lookupAutomationWorkspace(automationId)),
+			deleteAutomationDirectory: (automationId) =>
+				Effect.sync(() => store().deleteAutomationDirectory(automationId)),
 			getFile: (id) => Effect.sync(() => store().getFile(id)),
 			reserveFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1579,43 +1526,10 @@ export const TenantDOLive = TenantDO.make(
 					store().deleteMemoryV2({ ...input, now_ms: nowMs }),
 				),
 			listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
-			registerChannelDirectory: (channelId, workspaceId) =>
-				Effect.sync(() => store().registerChannelDirectory(channelId, workspaceId)),
-			lookupChannelWorkspace: (channelId) =>
-				Effect.sync(() => store().lookupChannelWorkspace(channelId)),
-			deleteChannelDirectory: (channelId) =>
-				Effect.sync(() => store().deleteChannelDirectory(channelId)),
-			createChannel: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().createChannel({ ...input, now_ms: nowMs }),
-				),
-			getChannel: (id, workspaceId) => Effect.sync(() => store().getChannel(id, workspaceId)),
-			listChannels: (options) => Effect.sync(() => store().listChannels(options)),
-			updateChannel: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().updateChannel({ ...input, now_ms: nowMs }),
-				),
-			deleteChannel: (id, workspaceId) => Effect.sync(() => store().deleteChannel(id, workspaceId)),
-			claimChannelDelivery: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().claimChannelDelivery({ ...input, now_ms: nowMs }),
-				),
-			getChannelSession: (workspaceId, sessionKey) =>
-				Effect.sync(() => store().getChannelSession(workspaceId, sessionKey)),
-			bindChannelSession: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().bindChannelSession({ ...input, now_ms: nowMs }),
-				),
-			upsertWorkspaceInteraction: (input) =>
-				Effect.sync(() => store().upsertWorkspaceInteraction(input)),
-			listWorkspaceInteractions: (options) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().listWorkspaceInteractions({ ...options, now_ms: nowMs }),
-				),
-			listSessionIdsWithPendingInteractions: (workspaceId) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					store().listSessionIdsWithPendingInteractions(workspaceId, nowMs),
-				),
+			claimAutomationResourceRefs: (input) =>
+				Effect.sync(() => store().claimAutomationResourceRefs(input)),
+			clearAutomationResourceRefs: (automationId) =>
+				Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
 		})
 	}),
 )

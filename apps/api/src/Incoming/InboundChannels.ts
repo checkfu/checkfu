@@ -1,0 +1,2137 @@
+import { AgentId } from "@checkfu/domain/Agent"
+import { EnvironmentId } from "@checkfu/domain/Environment"
+import { FileId } from "@checkfu/domain/File"
+import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
+import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
+import type { MessageImage } from "@checkfu/domain/Session"
+import {
+	channelResourceLifecycle,
+	channelResourceRequests,
+	channelResourceSubscriptionDestinations,
+	channelResourceSubscriptionLifetime,
+	channelResourceValidation,
+	createChannelResourceSubscription,
+	formMessageTransport,
+	prepareFormMessageLookup,
+	receiveChannelDeliveries,
+} from "@checkfu/integrations/channel-messages"
+import type {
+	CatalogChannelSource,
+	ChannelResourceSubscriptionInput,
+	ChannelDelivery,
+	ChannelMessage,
+} from "@checkfu/integrations/channel-messages"
+import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import { statusOf } from "@checkfu/sdk/Api"
+import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
+import {
+	MAX_MESSAGE_IMAGES,
+	MachineCredentials,
+	McpServerCredentials,
+	truncateText,
+} from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Callback from "alchemy/Callback"
+import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
+import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Base64 from "effect/encoding/Base64"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Semaphore from "effect/Semaphore"
+import { idempotentCommandId, idempotentId } from "../Http/HttpHelpers.ts"
+import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
+import { makeSessionInputs } from "../Http/SessionInputs.ts"
+import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
+import { callPlacedObject } from "../Placement.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
+import {
+	catalogChannel,
+	channelRequiresVerificationToken,
+	customChannel,
+	signedDirectChannel,
+	sharedChannelDelivery,
+} from "./CatalogChannels.ts"
+import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
+import { InboundChannelVault } from "./InboundChannelVault.ts"
+import { InboundSecrets } from "./InboundSecrets.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
+import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
+import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
+
+type ChannelInput = Omit<
+	CreateInboundChannel,
+	"signing_secret" | "verification_token" | "reply_signing_secret"
+>
+type CreateChannelResult =
+	| InboundChannel
+	| "invalid_credential"
+	| "invalid_coordinates"
+	| "invalid_form_coordinates"
+	| "invalid_resource_coordinates"
+	| "invalid_custom_options"
+	| "invalid_verification_token"
+	| "invalid_reply_signing_secret"
+	| "unsupported_channel"
+	| null
+export type ChannelReply =
+	| {
+			readonly status: number
+			readonly body: { readonly status: "accepted" | "ignored" } | { readonly error: string }
+	  }
+	| {
+			readonly status: number
+			readonly text: string
+			readonly headers: Readonly<Record<string, string>>
+	  }
+
+interface Service {
+	readonly create: (
+		id: string,
+		input: ChannelInput,
+		secret: string,
+		workspace: WorkspaceId,
+		verificationToken?: string,
+		resourceNonce?: string,
+		replySigningSecret?: string,
+	) => Effect.Effect<CreateChannelResult>
+	readonly receiveResource: (
+		id: string,
+		url: string,
+		bytes: Uint8Array,
+	) => Effect.Effect<ChannelReply>
+	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
+	readonly customVerificationHeaders: (id: string) => Effect.Effect<ReadonlyArray<string>>
+	readonly receive: (
+		id: string,
+		headers: Readonly<Record<string, string>>,
+		bytes: Uint8Array,
+	) => Effect.Effect<ChannelReply>
+}
+
+export const InboundChannels = Context.Reference<Service | null>(
+	"@checkfu/api/Incoming/InboundChannels",
+	{
+		defaultValue: () => null,
+	},
+)
+
+interface ResourceSubscriptionReceipt {
+	readonly id: string
+	readonly expiresAt: string
+}
+
+interface ResourceRenewal {
+	readonly nowMs: number
+	readonly expiresAt: string
+}
+
+interface ManagedResourceRegistration extends ResourceRegistrationAttempt {
+	readonly callbacks: Pick<ChannelResourceSubscriptionInput, "callback" | "lifecycleCallback">
+	readonly config: NonNullable<ChannelInput["resource_subscription"]>
+	readonly receipt?: ResourceSubscriptionReceipt
+	readonly renewal?: ResourceRenewal
+	readonly renewedAt?: number
+}
+
+interface ResourceScope {
+	readonly binding: Pick<Binding, "workspaceId" | "credential" | "authorization" | "sealed">
+	readonly channel: Pick<InboundChannel, "id" | "type" | "bot_user_id">
+	readonly registration: ManagedResourceRegistration
+}
+
+interface ResourceCleanup extends ResourceScope {
+	readonly receipt: ResourceSubscriptionReceipt
+}
+
+interface ResourceCreation extends ResourceScope {
+	readonly plan: ResourceRenewal
+}
+
+interface Binding {
+	readonly channel: InboundChannel
+	readonly workspaceId: WorkspaceId
+	readonly credential: ChannelInput["credential"]
+	readonly authorization: string
+	readonly sealed: string
+	readonly resource?: ManagedResourceRegistration
+	readonly sealedVerificationToken?: string
+	readonly sealedReplySigningSecret?: string
+	readonly customOptions?: NonNullable<ChannelInput["options"]>
+	readonly sessionInputs: AutomationSessionInputs
+}
+
+interface DeliveryJob {
+	readonly deliveryId: string
+	readonly position: number
+	readonly thread: string
+	readonly text: string
+	readonly receivedAt: number
+	readonly file?: ChannelImageRequest
+	readonly image?: MessageImage | null
+}
+
+interface ResourceDeliveryJob {
+	readonly resourceId: string
+	readonly subscriptionId: string
+	readonly receivedAt: number
+}
+
+interface ReplyJob {
+	readonly session: SessionId
+	readonly thread: string
+	readonly turn: number
+	readonly receivedAt: number
+	readonly state: "pending" | "sending" | "sent" | "uncertain"
+}
+
+const BINDING = "binding"
+const REVOKED = "revoked"
+const PENDING = "pending"
+const RESOURCE_PENDING = "resource-pending"
+const RESOURCE_RENEWAL = "resource-renewal"
+const RESOURCE_RENEWAL_DEDUP_MS = 60_000
+const RESOURCE_RECOVERY_INTERVAL_MS = 15_000
+const resourceCreationKey = (nonce: string) => `resource-creation:${nonce}`
+const resourceCleanupKey = (subscriptionId: string) => `resource-cleanup:${subscriptionId}`
+const MAX_PENDING = 32
+const MAX_THREAD_PENDING = 8
+interface ThreadQueue {
+	readonly head: number
+	readonly tail: number
+}
+const queueKey = (thread: string) => `queue:${thread}`
+const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
+const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
+const REPLY_MS = 10 * 60 * 1000
+const jobKey = (id: string) => `delivery:${id}`
+const seenKey = (deliveryId: string) => `received:${deliveryId}`
+const verificationTokenScope = (id: string) => `channel-verification:${id}`
+const resourceKey = (id: string) => `resource-delivery:${id}`
+const replySigningScope = (id: string) => `channel-reply-signing:${id}`
+
+function canonicalStandardKey(secret: string): string | null {
+	if (!secret.startsWith(WEBHOOK_SECRET_PREFIX)) {
+		return null
+	}
+	const decoded = Base64.decode(secret.slice(WEBHOOK_SECRET_PREFIX.length))
+	return Result.isSuccess(decoded) &&
+		decoded.success.byteLength >= 24 &&
+		decoded.success.byteLength <= 64
+		? Base64.encode(decoded.success)
+		: null
+}
+
+const replyKey = (session: SessionId, turn: number) => `reply:${session}:${turn}`
+const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
+const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
+const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
+const resourceAccepted: ChannelReply = { status: 202, body: { status: "accepted" } }
+const resourceUnavailable: ChannelReply = {
+	status: 503,
+	body: { error: "Resource delivery is temporarily unavailable." },
+}
+const ignored: ChannelReply = { status: 200, body: { status: "ignored" } }
+
+function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
+	return channel.identity_id === undefined || channel.recipient === undefined
+		? null
+		: { account: channel.identity_id, recipient: channel.recipient }
+}
+
+const resourceExpiry = (
+	lifetime: { readonly minSeconds: number; readonly maxSeconds: number },
+	now: number,
+) => {
+	const seconds = Math.max(lifetime.minSeconds, Math.min(86_400, lifetime.maxSeconds))
+	return DateTime.formatIso(DateTime.makeUnsafe(now + seconds * 1000))
+}
+
+const channelSessionInputs = (input: ChannelInput): AutomationSessionInputs => ({
+	resources: [],
+	custom_tools: "refuse",
+	approvals: "refuse",
+	vault_ids: input.vault_ids ?? [],
+	mcp_server_credentials: input.mcp_server_credentials ?? [],
+	machine_credentials: [],
+})
+
+const channelSource = (binding: Binding) =>
+	binding.customOptions === undefined
+		? binding.channel.type
+		: customChannel(binding.customOptions)?.source
+
+function deliveryRoute(
+	channel: InboundChannel,
+	source: CatalogChannelSource,
+	event: ChannelDelivery,
+	message: ChannelMessage,
+): { readonly deliveryId: string; readonly thread: string; readonly retrySeconds?: number } | null {
+	const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
+	if (surface?.shared_conversation !== undefined && channel.identity_id !== undefined) {
+		return sharedChannelDelivery(channel, event, message)
+	}
+	if (channel.identity_id !== undefined) {
+		const signed = surface?.signed_conversation
+		const resource = signed?.request !== undefined
+		const proof =
+			typeof source === "string" && signed === undefined
+				? (surface?.private_conversation_check?.proof ?? "shared_token")
+				: "signature"
+		if (
+			event.proof !== proof ||
+			(proof === "signature" &&
+				(resource ? message.space : event.account) !== channel.identity_id) ||
+			message.kind !== "direct" ||
+			message.space !== channel.space ||
+			message.thread !== null ||
+			(signed === undefined
+				? !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
+				: (!resource && message.sender !== channel.space) || message.id.length > 512)
+		) {
+			return null
+		}
+		return {
+			deliveryId: message.id,
+			thread: channel.space,
+			...(signed === undefined ? {} : { retrySeconds: signed.retry_seconds }),
+		}
+	}
+	const { admission } = event
+	return admission === undefined ||
+		admission.appId !== channel.application_id ||
+		admission.installation.team !== channel.team_id ||
+		admission.installation.botUser !== channel.bot_user_id ||
+		admission.reply.space !== channel.space
+		? null
+		: { deliveryId: admission.deliveryId, thread: admission.reply.thread }
+}
+
+const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
+	Effect.gen(function* () {
+		const status = yield* callback.getStatus(id)
+		yield* callback.schedule(id, {
+			after: "2 seconds",
+			payload,
+			progress: (status?.progress ?? 0) + 1,
+		})
+	})
+
+const decodeMcpServerCredentialsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(McpServerCredentials),
+)
+const decodeMachineCredentialsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(MachineCredentials),
+)
+const UserMessagePayloadSchema = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+	images: Schema.optionalKey(Schema.Array(Schema.Struct({ file_id: Schema.String }))),
+})
+const decodeUserMessagePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(UserMessagePayloadSchema),
+)
+const AgentMessagePayloadSchema = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+})
+const decodeAgentMessagePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AgentMessagePayloadSchema),
+)
+const SessionStatusIdlePayloadSchema = Schema.Struct({
+	stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+})
+const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
+)
+
+const channelObject = Effect.gen(function* () {
+	const tenants = yield* TenantClient
+	const sessionRunner = yield* SessionRunner
+	const sessionClient = yield* SessionClient
+	const inputs = yield* makeSessionInputs
+	const vault = yield* InboundChannelVault
+	const images = yield* makeInboundChannelImages
+	const digest = yield* Digest.Digest
+	const secrets = yield* InboundSecrets
+	const random = yield* SecureRandom.SecureRandom
+
+	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
+		const tenant = tenants.forTenant(workspace)
+		const agent = yield* tenant.getAgentV2(input.agent_id)
+		if (agent === null || agent.workspace_id !== workspace || agent.status !== "active") {
+			return null
+		}
+		const environment = yield* tenant.getEnvironmentV2(input.environment_id)
+		if (
+			environment === null ||
+			environment.workspace_id !== workspace ||
+			environment.status !== "active"
+		) {
+			return null
+		}
+		return agent.version
+	})
+
+	const readPublishedTurnReply = (sessionId: SessionId, targetTurn: number) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			let afterSeq = 0
+			let pendingReply: string | undefined
+			for (;;) {
+				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				for (const event of page.data) {
+					if (event.turn === targetTurn && event.type === "agent.message") {
+						const decoded = decodeAgentMessagePayload(event.payloadJson)
+						if (Option.isSome(decoded)) {
+							pendingReply = truncateText(
+								decoded.value.content.map(({ text }) => text).join(""),
+								MAX_MESSAGE_TEXT_LENGTH,
+							)
+						}
+					} else if (event.turn === targetTurn && event.type === "session.status_idle") {
+						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
+						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
+						if (
+							stopType !== "requires_action" &&
+							stopType !== "refusal" &&
+							pendingReply !== undefined
+						) {
+							return pendingReply
+						}
+						pendingReply = undefined
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					return undefined
+				}
+				afterSeq = page.nextAfterSeq
+			}
+		})
+
+	const readSessionMessageState = (sessionId: SessionId, currentTurn: number, commandId: string) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			let afterSeq = 0
+			let alreadySent = false
+			const unsentTexts: Array<string> = []
+			const unsentImages: Array<{ readonly file_id: string }> = []
+			for (;;) {
+				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				for (const event of page.data) {
+					if (event.eventId === commandId) {
+						alreadySent = true
+					}
+					if (event.type === "user.message" && event.turn > currentTurn) {
+						const decoded = decodeUserMessagePayload(event.payloadJson)
+						if (Option.isSome(decoded)) {
+							unsentTexts.push(decoded.value.content.map(({ text }) => text).join("\n"))
+							if (decoded.value.images !== undefined) {
+								unsentImages.push(...decoded.value.images)
+							}
+						}
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					break
+				}
+				afterSeq = page.nextAfterSeq
+			}
+			return { alreadySent, unsentTexts, unsentImages }
+		})
+
+	return {
+		tenants,
+		sessionRunner,
+		readPublishedTurnReply,
+		readSessionMessageState,
+		inputs,
+		vault,
+		images,
+		digest,
+		secrets,
+		random,
+		target,
+	}
+}).pipe(
+	Effect.map((services) =>
+		Effect.gen(function* () {
+			const {
+				tenants,
+				sessionRunner,
+				readPublishedTurnReply,
+				readSessionMessageState,
+				inputs,
+				vault,
+				images,
+				digest,
+				secrets,
+				random,
+				target,
+			} = services
+			const { storage } = yield* ObjectState
+			const hold = Semaphore.makeUnsafe(1)
+			const binding = storage.get<Binding>(BINDING)
+			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
+				const session = SessionId.make(
+					yield* idempotentId(digest, "sess", [
+						"channel",
+						owned.workspaceId,
+						owned.channel.id,
+						owned.channel.application_id,
+						owned.channel.team_id,
+						owned.channel.bot_user_id,
+						owned.channel.space,
+						job.thread,
+					]),
+				)
+				const current = yield* sessionRunner.getSession(session)
+				if (current !== null) {
+					if (current.workspace_id !== owned.workspaceId || current.status === "terminated") {
+						return null
+					}
+					return current.agent_id === owned.channel.agent_id &&
+						current.environment_id === owned.channel.environment_id
+						? session
+						: null
+				}
+				const version = yield* target(
+					{ ...owned.channel, credential: owned.credential },
+					owned.workspaceId,
+				)
+				if (version === null) {
+					return null
+				}
+				const prepared = yield* inputs
+					.resolve(
+						session,
+						AgentId.make(owned.channel.agent_id),
+						version,
+						EnvironmentId.make(owned.channel.environment_id),
+						owned.sessionInputs,
+						undefined,
+						owned.workspaceId,
+					)
+					.pipe(Effect.result)
+				if (Result.isFailure(prepared)) {
+					const error = prepared.failure
+					return "type" in error && error.type === "error" && statusOf(error) >= 500
+						? ("retry" as const)
+						: null
+				}
+				const tenant = tenants.forTenant(owned.workspaceId)
+				const agentHead = yield* tenant.getAgentV2(owned.channel.agent_id)
+				if (
+					agentHead === null ||
+					agentHead.workspace_id !== owned.workspaceId ||
+					agentHead.status !== "active"
+				) {
+					return null
+				}
+				const agentVersion = yield* tenant.getAgentVersionV2(owned.channel.agent_id, version)
+				const mcpServerCredentials = Option.getOrElse(
+					decodeMcpServerCredentialsJson(
+						prepared.success.mcp_server_credentials || NO_MCP_SERVER_CREDENTIALS,
+					),
+					() => [],
+				)
+				const machineCredentials =
+					"machine_credentials" in prepared.success &&
+					prepared.success.machine_credentials !== undefined
+						? Option.getOrElse(
+								decodeMachineCredentialsJson(prepared.success.machine_credentials),
+								() => [],
+							)
+						: []
+				const opened = yield* sessionRunner
+					.openSession({
+						session_id: session,
+						workspace_id: owned.workspaceId,
+						agent_id: owned.channel.agent_id,
+						agent_version: version,
+						environment_id: owned.channel.environment_id,
+						harness: agentVersion?.harness ?? agentHead.harness,
+						model: agentVersion?.model_id ?? agentHead.model_id,
+						title: null,
+						metadata_json: "{}",
+						resources: prepared.success.resources,
+						mcp_server_credentials: mcpServerCredentials,
+						machine_credentials: machineCredentials,
+						vault_ids: [...owned.sessionInputs.vault_ids],
+					})
+					.pipe(Effect.option)
+				return Option.isSome(opened) ? session : ("retry" as const)
+			})
+
+			const runReply = Effect.fnUntraced(function* (key: string) {
+				const job = yield* storage.get<ReplyJob>(key)
+				if (job === undefined || job.state !== "pending") {
+					return
+				}
+				const owned = yield* binding
+				const now = yield* Clock.currentTimeMillis
+				const resource = owned?.resource
+				if (
+					owned === undefined ||
+					now - job.receivedAt >= REPLY_MS ||
+					(resource !== undefined &&
+						(resource.phase !== "registered" ||
+							resource.receipt === undefined ||
+							Date.parse(resource.receipt.expiresAt) <= now))
+				) {
+					yield* storage.delete(key)
+					return
+				}
+				const source = channelSource(owned)
+				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
+				const shared =
+					owned.channel.identity_id !== undefined &&
+					catalog?.surface.shared_conversation !== undefined
+				const form = formAddress(owned.channel)
+				const transport =
+					form === null || source === undefined ? null : formMessageTransport(source)
+				const maxReplyCharacters =
+					transport?.maxReplyCharacters ??
+					(owned.resource === undefined ? undefined : 16_384) ??
+					(typeof source === "string"
+						? catalog?.channel.maxReplyCharacters
+						: source?.surfaces?.channel?.maxReplyCharacters)
+				if (source === undefined || maxReplyCharacters === undefined) {
+					yield* storage.delete(key)
+					return
+				}
+				const access = yield* vault.active(owned)
+				if (access === "ended") {
+					yield* storage.delete(key)
+					return
+				}
+				if (access === "unavailable") {
+					yield* reschedule(reply, key, key)
+					return
+				}
+				const text = yield* readPublishedTurnReply(job.session, job.turn)
+				if (text === undefined) {
+					yield* reschedule(reply, key, key)
+					return
+				}
+				// Keep this durable fence before an external POST whose receipt can be lost.
+				yield* storage.put(key, { ...job, state: "sending" })
+				const keyed =
+					(typeof source === "string" ? catalog?.surface : source.reference.surfaces.channel)?.reply
+						.idempotency_key === true
+				const replyId =
+					keyed || owned.sealedReplySigningSecret !== undefined
+						? yield* idempotentId(digest, "reply", [owned.channel.id, job.session, job.turn])
+						: undefined
+				const replySignature =
+					owned.sealedReplySigningSecret === undefined || replyId === undefined
+						? undefined
+						: {
+								secret: yield* secrets.open(
+									replySigningScope(owned.channel.id),
+									owned.sealedReplySigningSecret,
+								),
+								id: replyId,
+								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+							}
+				const sent = yield* resource !== undefined
+					? vault.resource.reply(
+							owned,
+							source,
+							job.thread,
+							{
+								inputs: resource.config.inputs,
+								tenant: resource.config.tenant,
+								sender: owned.channel.bot_user_id,
+							},
+							truncateText(text, maxReplyCharacters),
+							key,
+						)
+					: form !== null
+						? vault.replyForm(
+								owned,
+								source,
+								form,
+								owned.channel.space,
+								truncateText(text, maxReplyCharacters),
+								key,
+							)
+						: vault.reply(
+								owned,
+								source,
+								{
+									space: owned.channel.space,
+									thread: owned.channel.identity_id === undefined ? job.thread : null,
+									...(owned.channel.identity_id === undefined ||
+									(!shared && catalog?.surface.signed_conversation === undefined)
+										? {}
+										: { route: owned.channel.identity_id }),
+								},
+								truncateText(text, maxReplyCharacters),
+								key,
+								shared ? owned.channel.bot_user_id : undefined,
+								replySignature,
+								replyId,
+							)
+				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
+			})
+			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
+				"replyToChannelTurn",
+				(key: string) => Effect.orDie(hold.withPermits(1)(runReply(key))),
+			)
+
+			const forget: Callback.Callback<string> = yield* Callback.makeCallback(
+				"expireChannelDelivery",
+				(key: string) => Effect.orDie(storage.delete(key)),
+			)
+
+			const admitMessage = Effect.fnUntraced(function* (
+				job: DeliveryJob,
+			): Effect.fn.Return<ReplyJob | "retry" | null> {
+				const owned = yield* binding
+				if (owned === undefined || (yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+					return null
+				}
+				const access = yield* vault.active(owned)
+				if (access !== "active") {
+					return access === "unavailable" ? "retry" : null
+				}
+				const session = yield* sessionFor(owned, job)
+				if (session === "retry") {
+					return "retry"
+				}
+				if (session === null) {
+					return null
+				}
+				const commandId = yield* idempotentCommandId(digest, "channel-message", [
+					owned.channel.id,
+					job.deliveryId,
+				])
+				let image = job.image ?? null
+				if (job.file !== undefined && job.image === undefined) {
+					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+					if (view === null) {
+						return "retry"
+					}
+					const prepared = yield* images.prepare(
+						owned,
+						owned.channel.type,
+						job.file,
+						view,
+						job.deliveryId,
+					)
+					if (prepared === "retry") {
+						return "retry"
+					}
+					image = prepared
+					// Fence the message content before a command whose receipt could be lost.
+					yield* storage.put(jobKey(job.deliveryId), { ...job, image })
+				}
+				if (job.text === "" && image === null) {
+					return null
+				}
+				// Published turns require nonempty user text, including a turn carrying only an image.
+				const text = job.text === "" ? "Image attachment" : job.text
+				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
+				if (snapshot === null || snapshot.status === "terminated") {
+					return null
+				}
+				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
+				if (messageState.alreadySent) {
+					return null
+				}
+				if (image !== null && snapshot.status === "running") {
+					const next = [...messageState.unsentImages, image]
+					const tenant = tenants.forTenant(owned.workspaceId)
+					const sizes = yield* Effect.forEach(next, ({ file_id }) =>
+						Effect.map(tenant.getFile(FileId.make(file_id)), (file) => file?.size ?? 0),
+					)
+					if (
+						next.length > MAX_MESSAGE_IMAGES ||
+						queuedImagesTooLarge([...messageState.unsentTexts, text], sizes) !== undefined
+					) {
+						return "retry"
+					}
+				}
+				const current = yield* vault.active(owned)
+				if (current !== "active") {
+					return current === "unavailable" ? "retry" : null
+				}
+				const sent = yield* sessionRunner.sendUserMessage({
+					session_id: session,
+					workspace_id: owned.workspaceId,
+					text,
+					...(image === null ? {} : { images: [image] }),
+					event_id: commandId,
+				})
+				if (sent.status === "not_found" || sent.status === "terminated") {
+					return null
+				}
+				if (sent.status === "queue_full") {
+					return "retry"
+				}
+				return {
+					session,
+					thread: job.thread,
+					turn: sent.turn,
+					receivedAt: job.receivedAt,
+					state: "pending",
+				}
+			})
+			const work = Effect.fnUntraced(function* (id: string) {
+				const job = yield* storage.get<DeliveryJob>(jobKey(id))
+				if (job === undefined) {
+					return
+				}
+				const key = queueKey(job.thread)
+				const queue = yield* storage.get<ThreadQueue>(key)
+				if (queue === undefined || job.position < queue.head) {
+					return
+				}
+				if (job.position > queue.head) {
+					yield* reschedule(deliver, id, id)
+					return
+				}
+				const replyJob = yield* admitMessage(job).pipe(
+					Effect.catchDefect(() => Effect.succeed("retry" as const)),
+				)
+				if (replyJob === "retry") {
+					yield* reschedule(deliver, id, id)
+					return
+				}
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						if (replyJob !== null) {
+							const replyId = replyKey(replyJob.session, replyJob.turn)
+							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
+								yield* storage.put(replyId, replyJob)
+								yield* reply.schedule(replyId, { after: "1 second", payload: replyId })
+								yield* forget.schedule(replyId, { after: "1 day", payload: replyId })
+							}
+						}
+						const head = yield* storage.get<ThreadQueue>(key)
+						if (head === undefined || head.head !== job.position) {
+							return
+						}
+						yield* storage.delete(jobKey(id))
+						if (head.head === head.tail) {
+							yield* storage.delete(key)
+						} else {
+							yield* storage.put(key, { ...head, head: head.head + 1 })
+						}
+						const count = (yield* storage.get<number>(PENDING)) ?? 1
+						yield* storage.put(PENDING, count - 1)
+					}),
+				)
+			})
+			const deliver: Callback.Callback<string> = yield* Callback.makeCallback(
+				"deliverChannelMessage",
+				(id: string) => Effect.orDie(hold.withPermits(1)(work(id))),
+			)
+
+			const insert = (owned: Binding) =>
+				storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) !== undefined || (yield* storage.get(REVOKED)) !== undefined) {
+							return false
+						}
+						yield* storage.put(BINDING, owned)
+						return true
+					}),
+				)
+
+			const resourcePlan = Effect.fnUntraced(function* (
+				owned: ResourceCleanup["binding"],
+				channel: ResourceCleanup["channel"],
+				registration: ManagedResourceRegistration,
+				nowMs: number,
+				expiresAt: string,
+			): Effect.fn.Return<ChannelResourceSubscriptionInput> {
+				return {
+					...registration.callbacks,
+					nowMs,
+					expiresAt,
+					inputs: registration.config.inputs,
+					nonce: registration.nonce,
+					sender: channel.bot_user_id,
+					token: yield* secrets.open(channel.id, owned.sealed),
+				}
+			})
+
+			const scheduleResourceRenewal = Effect.fnUntraced(function* (
+				receipt: ResourceSubscriptionReceipt,
+				now: number,
+				at?: number,
+				onlyEarlier = false,
+			) {
+				const expiry = Date.parse(receipt.expiresAt)
+				if (expiry <= now) {
+					return
+				}
+				const status = yield* renewResource.getStatus(RESOURCE_RENEWAL)
+				// Keep an earlier queued renewal when another notice asks for the same receipt.
+				const due = at ?? expiry - Math.min(60 * 60 * 1000, Math.floor((expiry - now) / 4))
+				if (onlyEarlier && status !== undefined && status.scheduledAt <= due) {
+					return
+				}
+				yield* renewResource.schedule(RESOURCE_RENEWAL, {
+					at: due,
+					payload: receipt,
+					progress: (status?.progress ?? 0) + 1,
+				})
+			})
+
+			const maintainResource = Effect.fnUntraced(function* (receipt: ResourceSubscriptionReceipt) {
+				const owned = yield* binding
+				const registration = owned?.resource
+				const now = yield* Clock.currentTimeMillis
+				if (
+					owned === undefined ||
+					registration?.phase !== "registered" ||
+					registration.receipt?.id !== receipt.id ||
+					registration.receipt.expiresAt !== receipt.expiresAt
+				) {
+					return
+				}
+				if (Date.parse(receipt.expiresAt) <= now) {
+					yield* scheduleResourceRecreation(receipt, 0)
+					return
+				}
+				const lifetime = channelResourceSubscriptionLifetime(owned.channel.type)
+				if (lifetime === null) {
+					return
+				}
+				const started = registration.renewal
+				const renewal = started ?? { nowMs: now, expiresAt: resourceExpiry(lifetime, now) }
+				if (started === undefined) {
+					yield* storage.put(BINDING, {
+						...owned,
+						resource: { ...registration, renewal },
+					} satisfies Binding)
+				}
+				const plan = yield* resourcePlan(
+					owned,
+					owned.channel,
+					registration,
+					renewal.nowMs,
+					renewal.expiresAt,
+				)
+				const action = started === undefined ? "renew" : "confirm"
+				const outcome = yield* vault.resource.subscription(
+					owned,
+					owned.channel.type,
+					plan,
+					{ action, id: receipt.id },
+					`channel:${owned.channel.id}:resource:${action}:${receipt.expiresAt}`,
+				)
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						const latest = yield* binding
+						if (
+							latest?.resource?.receipt?.id !== receipt.id ||
+							latest.resource.receipt.expiresAt !== receipt.expiresAt
+						) {
+							return
+						}
+						const finished = yield* Clock.currentTimeMillis
+						if (
+							outcome.status === "registered" &&
+							Date.parse(outcome.receipt.expiresAt) > Date.parse(receipt.expiresAt)
+						) {
+							const { renewal: _renewal, ...previous } = latest.resource
+							yield* storage.put(BINDING, {
+								...latest,
+								resource: { ...previous, receipt: outcome.receipt, renewedAt: finished },
+							} satisfies Binding)
+							yield* scheduleResourceRenewal(outcome.receipt, finished)
+						} else if (outcome.status === "absent") {
+							yield* scheduleResourceRecreation(receipt, 0)
+						} else if (outcome.status !== "ended") {
+							yield* scheduleResourceRenewal(receipt, finished, finished + 15_000)
+						}
+					}),
+				)
+			})
+
+			const renewResource: Callback.Callback<ResourceSubscriptionReceipt> =
+				yield* Callback.makeCallback(
+					"renewResourceChannel",
+					(receipt: ResourceSubscriptionReceipt) =>
+						Effect.orDie(hold.withPermits(1)(maintainResource(receipt))),
+				)
+
+			const cleanResource = Effect.fnUntraced(function* (key: string) {
+				const job = yield* storage.get<ResourceCleanup>(key)
+				if (job === undefined) {
+					return
+				}
+				const now = yield* Clock.currentTimeMillis
+				const lifetime = channelResourceSubscriptionLifetime(job.channel.type)
+				if (lifetime === null || Date.parse(job.receipt.expiresAt) <= now) {
+					yield* storage.delete(key)
+					return
+				}
+				const plan = yield* resourcePlan(
+					job.binding,
+					job.channel,
+					job.registration,
+					now,
+					resourceExpiry(lifetime, now),
+				)
+				const outcome = yield* vault.resource.subscription(
+					job.binding,
+					job.channel.type,
+					plan,
+					{ action: "remove", id: job.receipt.id },
+					`channel:${job.channel.id}:remove-resource:${job.receipt.id}`,
+				)
+				if (outcome.status === "unavailable") {
+					const status = yield* removeResource.getStatus(key)
+					yield* removeResource.schedule(key, {
+						after: "1 minute",
+						payload: key,
+						progress: (status?.progress ?? 0) + 1,
+					})
+					return
+				}
+				yield* storage.delete(key)
+			})
+
+			const removeResource: Callback.Callback<string> = yield* Callback.makeCallback(
+				"removeResourceChannel",
+				(key: string) => Effect.orDie(hold.withPermits(1)(cleanResource(key))),
+			)
+
+			const queueResourceCleanup = Effect.fnUntraced(function* (
+				owned: ResourceCleanup["binding"],
+				channel: ResourceCleanup["channel"],
+				registration: ManagedResourceRegistration,
+				receipt: ResourceSubscriptionReceipt,
+			) {
+				const key = resourceCleanupKey(receipt.id)
+				const { workspaceId, credential, authorization, sealed } = owned
+				const { id, type, bot_user_id } = channel
+				yield* storage.put(key, {
+					binding: { workspaceId, credential, authorization, sealed },
+					channel: { id, type, bot_user_id },
+					registration,
+					receipt,
+				} satisfies ResourceCleanup)
+				yield* removeResource.schedule(key, { after: "1 second", payload: key })
+			})
+
+			const storeResourceCreation = Effect.fnUntraced(function* (
+				owned: Binding,
+				registration: ManagedResourceRegistration,
+				plan: ResourceRenewal,
+			) {
+				const { workspaceId, credential, authorization, sealed } = owned
+				const { id, type, bot_user_id } = owned.channel
+				const key = resourceCreationKey(registration.nonce)
+				yield* storage.put(BINDING, owned)
+				yield* storage.put(key, {
+					binding: { workspaceId, credential, authorization, sealed },
+					channel: { id, type, bot_user_id },
+					registration,
+					plan,
+				} satisfies ResourceCreation)
+				yield* recoverResourceCreation.schedule(key, {
+					at: Math.min(registration.deadline, plan.nowMs + RESOURCE_RECOVERY_INTERVAL_MS),
+					payload: key,
+				})
+			})
+
+			const finishResourceCreation = Effect.fnUntraced(function* (
+				attempt: ResourceScope,
+				receipt: ResourceSubscriptionReceipt | undefined,
+				viaRecovery: boolean,
+			) {
+				const { nonce } = attempt.registration
+				const key = resourceCreationKey(nonce)
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if (viaRecovery && (yield* storage.get(key)) === undefined) {
+							return null
+						}
+						yield* storage.delete(key)
+						yield* recoverResourceCreation.cancel(key)
+						const owned = yield* binding
+						const current = owned?.resource
+						if (receipt !== undefined && current?.receipt?.id === receipt.id) {
+							// Recovery committed this receipt while the original POST was in flight.
+							return current.nonce === nonce ? (owned?.channel ?? null) : null
+						}
+
+						const now = yield* Clock.currentTimeMillis
+						const approved =
+							receipt !== undefined &&
+							Date.parse(receipt.expiresAt) > now &&
+							canActivateResourceRegistration(current, nonce, now)
+						if (receipt !== undefined && !approved) {
+							yield* queueResourceCleanup(
+								attempt.binding,
+								attempt.channel,
+								attempt.registration,
+								receipt,
+							)
+						}
+						if (owned === undefined || current?.phase !== "pending" || current.nonce !== nonce) {
+							return null
+						}
+						const phase = approved ? "registered" : "uncertain"
+						const channel = { ...owned.channel, resource_state: phase } satisfies InboundChannel
+						yield* storage.put(BINDING, {
+							...owned,
+							channel,
+							resource: { ...current, phase, ...(approved ? { receipt } : {}) },
+						} satisfies Binding)
+						if (approved) {
+							yield* scheduleResourceRenewal(receipt, now)
+						}
+						return channel
+					}),
+				)
+			})
+
+			const lookupResourceCreation = Effect.fnUntraced(function* (key: string) {
+				const attempt = yield* storage.get<ResourceCreation>(key)
+				if (attempt === undefined) {
+					return
+				}
+				const { binding: scope, channel, registration, plan } = attempt
+				const request = yield* resourcePlan(
+					scope,
+					channel,
+					registration,
+					plan.nowMs,
+					plan.expiresAt,
+				)
+				const outcome = yield* vault.resource.discover(
+					scope,
+					channel.type,
+					request,
+					`channel:${channel.id}:find-resource:${registration.nonce}`,
+				)
+				const now = yield* Clock.currentTimeMillis
+				if (
+					outcome.status === "registered" ||
+					outcome.status === "ended" ||
+					now >= registration.deadline
+				) {
+					yield* finishResourceCreation(
+						attempt,
+						outcome.status === "registered" ? outcome.receipt : undefined,
+						true,
+					)
+					return
+				}
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* storage.get(key)) === undefined) {
+							return
+						}
+						const status = yield* recoverResourceCreation.getStatus(key)
+						yield* recoverResourceCreation.schedule(key, {
+							at: Math.min(registration.deadline, now + RESOURCE_RECOVERY_INTERVAL_MS),
+							payload: key,
+							progress: (status?.progress ?? 0) + 1,
+						})
+					}),
+				)
+			})
+
+			const recoverResourceCreation: Callback.Callback<string> = yield* Callback.makeCallback(
+				"recoverResourceChannelCreation",
+				(key: string) => Effect.orDie(lookupResourceCreation(key)),
+			)
+
+			const sendResourceCreation = Effect.fnUntraced(function* (
+				owned: Binding,
+				registration: ManagedResourceRegistration,
+				plan: ChannelResourceSubscriptionInput,
+			) {
+				const { channel } = owned
+				const outcome = yield* vault.resource.subscription(
+					owned,
+					channel.type,
+					plan,
+					{ action: "create" },
+					`channel:${channel.id}:register-resource:${registration.nonce}`,
+				)
+				if (outcome.status === "registered" || outcome.status === "ended") {
+					return yield* finishResourceCreation(
+						{ binding: owned, channel, registration },
+						outcome.status === "registered" ? outcome.receipt : undefined,
+						false,
+					)
+				}
+				const latest = yield* binding
+				return latest?.resource?.nonce === registration.nonce ? latest.channel : null
+			})
+
+			interface ResourceRecreation {
+				readonly receipt: ResourceSubscriptionReceipt
+				readonly retries: number
+			}
+			const scheduleResourceRecreation = Effect.fnUntraced(function* (
+				receipt: ResourceSubscriptionReceipt,
+				retries: number,
+			) {
+				if (retries < 8) {
+					yield* recreateResource.schedule(receipt.id, {
+						after: retries === 0 ? "1 second" : "15 seconds",
+						payload: { receipt, retries },
+						progress: retries + 1,
+					})
+				}
+			})
+
+			const prepareResourceRecreation = Effect.fnUntraced(function* ({
+				receipt,
+				retries,
+			}: ResourceRecreation) {
+				const owned = yield* binding
+				const old = owned?.resource
+				if (
+					owned === undefined ||
+					old?.receipt?.id !== receipt.id ||
+					old.receipt.expiresAt !== receipt.expiresAt
+				) {
+					return
+				}
+				const { channel } = owned
+				const limits = channelResourceSubscriptionLifetime(channel.type)
+				if (limits === null) {
+					return
+				}
+				const now = yield* Clock.currentTimeMillis
+				const previous = yield* resourcePlan(owned, channel, old, now, resourceExpiry(limits, now))
+				const checked = yield* vault.resource.subscription(
+					owned,
+					channel.type,
+					previous,
+					{ action: "confirm", id: receipt.id },
+					`channel:${channel.id}:verify-removed-resource:${receipt.id}`,
+				)
+				if (checked.status !== "absent") {
+					if (checked.status !== "ended") {
+						yield* scheduleResourceRecreation(receipt, retries + 1)
+					}
+					return
+				}
+
+				const actor = yield* vault.resource.identity(
+					owned,
+					channel.type,
+					`channel:${channel.id}:recreate-resource-identity`,
+					owned.authorization,
+				)
+				if (actor?.identity !== channel.bot_user_id) {
+					return
+				}
+				const nextNow = yield* Clock.currentTimeMillis
+				const expiresAt = resourceExpiry(limits, nextNow)
+				const nonce = yield* newWebhookSecretSalt(random)
+				const token = yield* newWebhookSecretSalt(random)
+				const callbacks = {
+					callback: new URL(`${channel.path}/delivery/${nonce}`, old.callbacks.callback).href,
+					lifecycleCallback: new URL(
+						`${channel.path}/lifecycle/${nonce}`,
+						old.callbacks.lifecycleCallback,
+					).href,
+				}
+				const registration: ManagedResourceRegistration = {
+					callbacks,
+					nonce,
+					phase: "pending",
+					deadline: nextNow + RESOURCE_SETUP_WINDOW_MS,
+					config: old.config,
+				}
+				const plan = {
+					...callbacks,
+					inputs: old.config.inputs,
+					nonce,
+					nowMs: nextNow,
+					expiresAt,
+					sender: actor.identity,
+					token,
+				}
+				if (createChannelResourceSubscription(channel.type, plan) === null) {
+					return
+				}
+				const replacement: Binding = {
+					...owned,
+					channel: { ...channel, resource_state: "pending" },
+					sealed: yield* secrets.seal(channel.id, token),
+					resource: registration,
+				}
+				const claimed = yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = (yield* binding)?.resource
+						if (
+							current?.nonce !== old.nonce ||
+							current.receipt?.id !== receipt.id ||
+							current.receipt.expiresAt !== receipt.expiresAt
+						) {
+							return false
+						}
+						yield* storeResourceCreation(replacement, registration, { nowMs: nextNow, expiresAt })
+						return true
+					}),
+				)
+				return claimed ? { replacement, registration, plan } : undefined
+			})
+
+			const recreateResource: Callback.Callback<ResourceRecreation> = yield* Callback.makeCallback(
+				"recreateResourceChannel",
+				(job: ResourceRecreation) =>
+					Effect.orDie(
+						Effect.gen(function* () {
+							const attempt = yield* hold.withPermits(1)(prepareResourceRecreation(job))
+							if (
+								attempt !== undefined &&
+								(yield* binding)?.resource?.nonce === attempt.registration.nonce
+							) {
+								yield* sendResourceCreation(attempt.replacement, attempt.registration, attempt.plan)
+							}
+						}),
+					),
+			)
+
+			const createResource = Effect.fnUntraced(function* (
+				id: string,
+				input: ChannelInput,
+				secret: string,
+				workspaceId: WorkspaceId,
+				verificationToken: string | undefined,
+				origin: string | undefined,
+				nonce: string | undefined,
+			) {
+				const config = input.resource_subscription
+				const registration = channelResourceSubscriptionLifetime(input.type)
+				const targets =
+					config === undefined
+						? null
+						: channelResourceSubscriptionDestinations(input.type, config.inputs)
+				if (
+					config === undefined ||
+					registration === null ||
+					targets === null ||
+					origin === undefined ||
+					nonce === undefined ||
+					input.options !== undefined ||
+					verificationToken !== undefined ||
+					input.application_id !== undefined ||
+					input.team_id !== undefined ||
+					input.identity_id !== undefined ||
+					input.recipient !== undefined
+				) {
+					return "invalid_resource_coordinates" as const
+				}
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const scope = { workspaceId, credential: input.credential }
+				const identity = yield* vault.resource.setup(
+					scope,
+					input.type,
+					targets,
+					`channel:${id}:resource-identity`,
+				)
+				if (identity === null) {
+					return "invalid_credential" as const
+				}
+
+				const path = `/v1/incoming/${id}`
+				const callbacks = {
+					callback: new URL(`${path}/delivery/${nonce}`, origin).href,
+					lifecycleCallback: new URL(`${path}/lifecycle/${nonce}`, origin).href,
+				}
+				const nowMs = yield* Clock.currentTimeMillis
+				const expiresAt = resourceExpiry(registration, nowMs)
+				const plan = {
+					...callbacks,
+					inputs: config.inputs,
+					nonce,
+					nowMs,
+					expiresAt,
+					sender: identity.identity,
+					token: secret,
+				}
+				if (createChannelResourceSubscription(input.type, plan) === null) {
+					return "invalid_resource_coordinates" as const
+				}
+				const resource = {
+					phase: "pending",
+					nonce,
+					deadline: nowMs + RESOURCE_SETUP_WINDOW_MS,
+					callbacks,
+					config,
+				} as const
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					space: input.space,
+					bot_user_id: identity.identity,
+					path,
+					resource_state: "pending",
+				}
+				const authorization = { ...scope, authorization: identity.authorization }
+				const pendingBinding = {
+					...authorization,
+					channel,
+					resource,
+					sealed: yield* secrets.seal(id, secret),
+					sessionInputs: channelSessionInputs(input),
+				} satisfies Binding
+				const started = yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) !== undefined || (yield* storage.get(REVOKED)) !== undefined) {
+							return false
+						}
+						yield* storeResourceCreation(pendingBinding, resource, { nowMs, expiresAt })
+						return true
+					}),
+				)
+				if (!started) {
+					return null
+				}
+				return yield* sendResourceCreation(pendingBinding, resource, plan)
+			})
+
+			const create = Effect.fnUntraced(function* (
+				id: string,
+				input: ChannelInput,
+				secret: string,
+				workspaceId: WorkspaceId,
+				verificationToken: string | undefined,
+				formOrigin: string | undefined,
+				resourceNonce: string | undefined,
+				replySigningSecret: string | undefined,
+			) {
+				if (input.resource_subscription !== undefined) {
+					if (replySigningSecret !== undefined) {
+						return "invalid_reply_signing_secret" as const
+					}
+					return yield* createResource(
+						id,
+						input,
+						secret,
+						workspaceId,
+						verificationToken,
+						formOrigin,
+						resourceNonce,
+					)
+				}
+				const { application_id, team_id, identity_id } = input
+				const coordinates =
+					identity_id === undefined && application_id !== undefined && team_id !== undefined
+						? { application_id, team_id }
+						: identity_id !== undefined && application_id === undefined && team_id === undefined
+							? { identity_id }
+							: null
+				if (coordinates === null) {
+					return "invalid_coordinates" as const
+				}
+				const { options } = input
+				const custom = options === undefined ? undefined : customChannel(options)
+				const surface = catalogChannel(input.type)?.surface
+				const shared = surface?.shared_conversation !== undefined
+				const form = formAddress(input)
+				const formTransport = formMessageTransport(input.type)
+				if (
+					(input.recipient !== undefined ||
+						formTransport !== null ||
+						input.space.startsWith("+")) &&
+					(form === null || formTransport === null || formOrigin === undefined)
+				) {
+					return "invalid_form_coordinates" as const
+				}
+				if (input.type === "custom") {
+					if (custom === undefined) {
+						return "invalid_custom_options" as const
+					}
+					if (identity_id === undefined) {
+						return "invalid_coordinates" as const
+					}
+				} else {
+					if (options !== undefined) {
+						return "invalid_custom_options" as const
+					}
+					const supported =
+						formTransport !== null ||
+						(identity_id === undefined
+							? signedDirectChannel(input.type)
+							: shared ||
+								surface?.private_conversation_check !== undefined ||
+								surface?.signed_conversation !== undefined)
+					if (!supported) {
+						return "unsupported_channel" as const
+					}
+				}
+				if (
+					channelRequiresVerificationToken(input.type) !== (verificationToken !== undefined) ||
+					verificationToken === secret
+				) {
+					return "invalid_verification_token" as const
+				}
+				if (replySigningSecret !== undefined) {
+					const outgoing = canonicalStandardKey(replySigningSecret)
+					const incoming = canonicalStandardKey(secret)
+					if (
+						custom === undefined ||
+						options?.["verifier"] !== "standard_webhooks" ||
+						outgoing === null ||
+						incoming === null ||
+						outgoing === incoming
+					) {
+						return "invalid_reply_signing_secret" as const
+					}
+				}
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const scope = { workspaceId, credential: input.credential }
+				const checkId = `channel:${id}:check`
+				const checkConversation = shared ? vault.checkShared : vault.checkPrivate
+				const proof = yield* form !== null
+					? vault.checkForm(scope, input.type, form, input.space, checkId)
+					: identity_id === undefined
+						? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
+								receipt !== null && receipt.installation.team === team_id
+									? {
+											identity: receipt.installation.botUser,
+											authorization: receipt.authorization,
+										}
+									: null,
+							)
+						: custom !== undefined
+							? vault.checkCustom(
+									scope,
+									identity_id,
+									custom.replyUrl,
+									custom.source.reference.surfaces.channel?.reply.idempotency_key === true,
+								)
+							: checkConversation(
+									scope,
+									input.type,
+									{ identity: identity_id, space: input.space },
+									checkId,
+								)
+				if (proof === null) {
+					return "invalid_credential" as const
+				}
+				const sealed = yield* secrets.seal(id, secret)
+				const sealedVerificationToken =
+					verificationToken === undefined
+						? undefined
+						: yield* secrets.seal(verificationTokenScope(id), verificationToken)
+				const sealedReplySigningSecret =
+					replySigningSecret === undefined
+						? undefined
+						: yield* secrets.seal(replySigningScope(id), replySigningSecret)
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					...coordinates,
+					space: input.space,
+					...(form === null
+						? {}
+						: {
+								recipient: form.recipient,
+								receiver_url: new URL(`/v1/incoming/${id}`, formOrigin).href,
+							}),
+					bot_user_id: proof.identity,
+					path: `/v1/incoming/${id}`,
+				}
+				return (yield* insert({
+					channel,
+					workspaceId,
+					credential: input.credential,
+					authorization: proof.authorization,
+					sealed,
+					...(options === undefined ? {} : { customOptions: options }),
+					...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
+					...(sealedReplySigningSecret === undefined ? {} : { sealedReplySigningSecret }),
+					sessionInputs: channelSessionInputs(input),
+				}))
+					? channel
+					: null
+			})
+			const enqueue = Effect.fnUntraced(function* (
+				incoming: Omit<DeliveryJob, "position">,
+				retrySeconds?: number,
+			) {
+				const { deliveryId, thread } = incoming
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) === undefined) {
+							return missing
+						}
+						const key = seenKey(deliveryId)
+						if ((yield* storage.get(key)) !== undefined) {
+							return accepted
+						}
+						const threadKey = queueKey(thread)
+						const queue = (yield* storage.get<ThreadQueue>(threadKey)) ?? { head: 1, tail: 0 }
+						const pending = (yield* storage.get<number>(PENDING)) ?? 0
+						const position = queue.tail + 1
+						if (pending >= MAX_PENDING || position - queue.head >= MAX_THREAD_PENDING) {
+							return {
+								status: 429,
+								body: { error: "The channel has too many pending messages." },
+							} satisfies ChannelReply
+						}
+						yield* storage.put(PENDING, pending + 1)
+						yield* storage.put(threadKey, { ...queue, tail: position })
+						yield* storage.put(key, true)
+						yield* storage.put(jobKey(deliveryId), {
+							...incoming,
+							position,
+						} satisfies DeliveryJob)
+						yield* deliver.schedule(deliveryId, {
+							after: "1 second",
+							payload: deliveryId,
+						})
+
+						yield* forget.schedule(key, {
+							after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
+							payload: key,
+						})
+						return accepted
+					}),
+				)
+			})
+			const releaseResource = (key: string) =>
+				storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* storage.get(key)) === undefined) {
+							return
+						}
+						const pending = (yield* storage.get<number>(RESOURCE_PENDING)) ?? 1
+						yield* storage.put(RESOURCE_PENDING, pending - 1)
+						yield* storage.delete(key)
+					}),
+				)
+
+			const loadResource = Effect.fnUntraced(function* (deliveryId: string) {
+				const key = resourceKey(deliveryId)
+				const job = yield* storage.get<ResourceDeliveryJob>(key)
+				if (job === undefined) {
+					return
+				}
+				const owned = yield* binding
+				const now = yield* Clock.currentTimeMillis
+				const registration = owned?.resource
+				if (
+					owned === undefined ||
+					registration?.phase !== "registered" ||
+					registration.receipt?.id !== job.subscriptionId ||
+					Date.parse(registration.receipt.expiresAt) <= now ||
+					now - job.receivedAt >= RESOURCE_MESSAGE_MAX_AGE_MS ||
+					(yield* storage.get(seenKey(deliveryId))) !== undefined
+				) {
+					yield* releaseResource(key)
+					return
+				}
+				const result = yield* vault.resource.read(
+					owned,
+					owned.channel.type,
+					job.resourceId,
+					{
+						inputs: registration.config.inputs,
+						sender: owned.channel.bot_user_id,
+						nowMs: now,
+						maxAgeMs: RESOURCE_MESSAGE_MAX_AGE_MS,
+					},
+					`channel:${owned.channel.id}:resource:${deliveryId}`,
+				)
+				if (result.status === "unavailable") {
+					yield* reschedule(fetchResource, deliveryId, deliveryId)
+					return
+				}
+				if (
+					result.status === "ok" &&
+					result.message !== null &&
+					result.message.content.length <= MAX_MESSAGE_TEXT_LENGTH
+				) {
+					const admitted = yield* enqueue({
+						deliveryId,
+						thread: job.resourceId,
+						text: result.message.content,
+						receivedAt: job.receivedAt,
+					})
+					if (admitted.status === 429) {
+						yield* reschedule(fetchResource, deliveryId, deliveryId)
+						return
+					}
+				}
+				yield* releaseResource(key)
+			})
+			const fetchResource: Callback.Callback<string> = yield* Callback.makeCallback(
+				"fetchChannelResource",
+				(id: string) => Effect.orDie(hold.withPermits(1)(loadResource(id))),
+			)
+
+			const queueResource = Effect.fnUntraced(function* (
+				owned: Binding,
+				resourceId: string,
+				subscriptionId: string,
+				receivedAt: number,
+			) {
+				const deliveryId = yield* idempotentId(digest, "event", [owned.channel.id, resourceId])
+				const key = resourceKey(deliveryId)
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						const live = (yield* binding)?.resource
+						if (live?.phase !== "registered" || live.receipt?.id !== subscriptionId) {
+							return missing
+						}
+						if (
+							(yield* storage.get(seenKey(deliveryId))) !== undefined ||
+							(yield* storage.get(key)) !== undefined
+						) {
+							return resourceAccepted
+						}
+						const pending = (yield* storage.get<number>(RESOURCE_PENDING)) ?? 0
+						if (pending >= MAX_PENDING) {
+							return resourceUnavailable
+						}
+						yield* storage.put(RESOURCE_PENDING, pending + 1)
+						yield* storage.put(key, {
+							resourceId,
+							subscriptionId,
+							receivedAt,
+						} satisfies ResourceDeliveryJob)
+						yield* fetchResource.schedule(deliveryId, { after: "1 second", payload: deliveryId })
+						return resourceAccepted
+					}),
+				)
+			})
+
+			const receiveResource = Effect.fnUntraced(function* (url: string, encoded: string) {
+				const owned = yield* binding
+				const resource = owned?.resource
+				if (owned === undefined || resource === undefined) {
+					return missing
+				}
+				const decoded = Base64.decode(encoded)
+				if (Result.isFailure(decoded) || decoded.success.byteLength > MAX_INBOUND_BYTES) {
+					return { status: 413, body: { error: "Body is too large." } } satisfies ChannelReply
+				}
+				const now = yield* Clock.currentTimeMillis
+				if (canActivateResourceRegistration(resource, resource.nonce, now)) {
+					if (
+						decoded.success.byteLength !== 0 &&
+						(url === resource.callbacks.callback || url === resource.callbacks.lifecycleCallback)
+					) {
+						return resourceUnavailable
+					}
+					const challenge = channelResourceValidation(
+						owned.channel.type,
+						{ method: "POST", url, body: decoded.success },
+						{ ...resource.callbacks, nonce: resource.nonce },
+					)
+					return challenge === null
+						? missing
+						: ({
+								status: challenge.status,
+								text: challenge.body,
+								headers: challenge.headers,
+							} satisfies ChannelReply)
+				}
+				if (
+					resource.phase !== "registered" ||
+					resource.receipt === undefined ||
+					Date.parse(resource.receipt.expiresAt) <= now
+				) {
+					return missing
+				}
+				const lifecycle = url === resource.callbacks.lifecycleCallback
+				if (
+					(!lifecycle && url !== resource.callbacks.callback) ||
+					decoded.success.byteLength === 0
+				) {
+					return missing
+				}
+				const receipt = resource.receipt
+				const subscription = receipt.id
+				const token = yield* secrets.open(owned.channel.id, owned.sealed)
+				if (lifecycle) {
+					const intents = yield* Effect.promise(() =>
+						channelResourceLifecycle(owned.channel.type, decoded.success, {
+							inputs: resource.config.inputs,
+							tenant: resource.config.tenant,
+							subscription,
+							secret: token,
+						}),
+					)
+					if (intents.length === 0) {
+						return unauthorized
+					}
+					yield* storage.transaction(
+						Effect.gen(function* () {
+							const latest = (yield* binding)?.resource
+							if (
+								latest?.receipt?.id !== subscription ||
+								latest.receipt.expiresAt !== receipt.expiresAt
+							) {
+								return
+							}
+							if (intents.includes("recreate")) {
+								if ((yield* recreateResource.getStatus(receipt.id)) === undefined) {
+									yield* scheduleResourceRecreation(receipt, 0)
+								}
+							} else if (
+								intents.includes("renew") &&
+								latest.renewal === undefined &&
+								now - (latest.renewedAt ?? 0) >= RESOURCE_RENEWAL_DEDUP_MS
+							) {
+								yield* scheduleResourceRenewal(receipt, now, now + 1000, true)
+							}
+						}),
+					)
+					return intents.includes("resync") ? resourceUnavailable : resourceAccepted
+				}
+				const reads = yield* Effect.promise(() =>
+					channelResourceRequests(owned.channel.type, decoded.success, {
+						inputs: resource.config.inputs,
+						tenant: resource.config.tenant,
+						subscription,
+						secret: token,
+					}),
+				)
+				if (reads === null || reads.length === 0) {
+					return unauthorized
+				}
+				for (const read of reads) {
+					const queued = yield* queueResource(owned, read.id, subscription, now)
+					if (queued.status !== 202) {
+						return queued
+					}
+				}
+				return resourceAccepted
+			})
+
+			const challenge = Effect.fnUntraced(function* (query: string) {
+				const owned = yield* binding
+				if (owned?.sealedVerificationToken === undefined) {
+					return missing
+				}
+				const token = yield* secrets.open(
+					verificationTokenScope(owned.channel.id),
+					owned.sealedVerificationToken,
+				)
+				const result = yield* Effect.promise(() =>
+					webhookHandshake(
+						owned.channel.type,
+						{
+							method: "GET",
+							query: new URLSearchParams(query),
+							headers: new Headers(),
+							body: new Uint8Array(),
+						},
+						[],
+						{ challengeToken: token },
+					),
+				)
+				if (result === null || !("respond" in result) || (yield* binding) === undefined) {
+					return missing
+				}
+				return {
+					status: result.respond.status,
+					text: result.respond.body,
+					headers: result.respond.headers,
+				} satisfies ChannelReply
+			})
+
+			const customVerificationHeaders = Effect.map(binding, (owned) => {
+				if (owned !== undefined && formAddress(owned.channel) !== null) {
+					return webhookHeaders(owned.channel.type)
+				}
+				if (owned?.customOptions === undefined) {
+					return []
+				}
+				const source = customChannel(owned.customOptions)
+				return source === undefined ? [] : webhookHeaders(source.source)
+			})
+
+			const receive = Effect.fnUntraced(function* (
+				headers: Readonly<Record<string, string>>,
+				encoded: string,
+			) {
+				const owned = yield* binding
+				if (owned === undefined || owned.resource !== undefined) {
+					return missing
+				}
+				const source = channelSource(owned)
+				if (source === undefined) {
+					return missing
+				}
+				const decoded = Base64.decode(encoded)
+				if (Result.isFailure(decoded) || decoded.success.byteLength > MAX_INBOUND_BYTES) {
+					return { status: 413, body: { error: "Body is too large." } } satisfies ChannelReply
+				}
+				const now = yield* Clock.currentTimeMillis
+				const request = { body: decoded.success, headers: new Headers(headers) }
+				const secret = yield* secrets.open(owned.channel.id, owned.sealed)
+				const address = formAddress(owned.channel)
+				if (address !== null && owned.channel.receiver_url !== undefined) {
+					const transport = formMessageTransport(source)
+					if (transport === null) {
+						return missing
+					}
+					const receiverUrl = owned.channel.receiver_url
+					const prepared = yield* Effect.promise(() =>
+						prepareFormMessageLookup(source, request, secret, { ...address, receiverUrl }),
+					)
+					if (prepared === null) {
+						return unauthorized
+					}
+					const deliveryId = yield* idempotentId(digest, "event", [
+						owned.channel.id,
+						prepared.resourceId,
+					])
+					if ((yield* storage.get(seenKey(deliveryId))) !== undefined) {
+						return transport.acknowledgement
+					}
+					const result = yield* vault.readForm(
+						owned,
+						source,
+						prepared,
+						{ ...address, nowMs: now, maxAgeMs: RESOURCE_MESSAGE_MAX_AGE_MS },
+						`channel:${owned.channel.id}:message:${deliveryId}`,
+					)
+					if (result.status === "ended" || (yield* binding) === undefined) {
+						return missing
+					}
+					if (result.status !== "ok") {
+						return {
+							status: 503,
+							body: { error: "Message lookup is temporarily unavailable." },
+						} satisfies ChannelReply
+					}
+					const { message } = result
+					if (
+						message === null ||
+						message.sender !== owned.channel.space ||
+						message.text.length > MAX_MESSAGE_TEXT_LENGTH
+					) {
+						return transport.acknowledgement
+					}
+					const admitted = yield* enqueue({
+						deliveryId,
+						thread: message.sender,
+						text: message.text,
+						receivedAt: now,
+					})
+					return admitted.status === 200 ? transport.acknowledgement : admitted
+				}
+				const challenge = yield* Effect.promise(() =>
+					webhookHandshake(source, { ...request, method: "POST" }, secret, {
+						nowMs: now,
+					}),
+				)
+				if (challenge !== null && "respond" in challenge) {
+					if ((yield* binding) === undefined) {
+						return missing
+					}
+					return {
+						status: challenge.respond.status,
+						text: challenge.respond.body,
+						headers: challenge.respond.headers,
+					} satisfies ChannelReply
+				}
+				const deliveries = yield* Effect.promise(() =>
+					receiveChannelDeliveries(source, request, secret, { nowMs: now }),
+				)
+				if (deliveries === null) {
+					return unauthorized
+				}
+				let queued = false
+				for (const event of deliveries) {
+					for (const message of event.messages) {
+						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+							continue
+						}
+						const route = deliveryRoute(owned.channel, source, event, message)
+						if (route === null) {
+							continue
+						}
+						const file = channelImage(owned.channel.type, message.files ?? [])
+						if (file === undefined && message.text === "") {
+							continue
+						}
+						const text =
+							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
+						const deliveryId =
+							route.retrySeconds === undefined
+								? route.deliveryId
+								: yield* idempotentId(digest, "event", [owned.channel.id, route.deliveryId])
+						const result = yield* enqueue(
+							{
+								deliveryId,
+								thread: route.thread,
+								text,
+								receivedAt: now,
+								...(file === undefined ? {} : { file }),
+							},
+							route.retrySeconds,
+						)
+						if (result.status !== 200) {
+							return result
+						}
+						queued = true
+					}
+				}
+				return queued ? accepted : ignored
+			})
+			return {
+				create: (
+					id: string,
+					input: ChannelInput,
+					secret: string,
+					workspace: WorkspaceId,
+					verificationToken: string | undefined,
+					formOrigin: string | undefined,
+					resourceNonce: string | undefined,
+					replySigningSecret: string | undefined,
+				) =>
+					reportDefects(
+						Effect.orDie(
+							create(
+								id,
+								input,
+								secret,
+								workspace,
+								verificationToken,
+								formOrigin,
+								resourceNonce,
+								replySigningSecret,
+							),
+						),
+					),
+				receiveResource: (url: string, bytes: string) =>
+					reportDefects(Effect.orDie(receiveResource(url, bytes))),
+				get: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.gen(function* () {
+								const owned = yield* binding
+								if (owned?.workspaceId !== workspace) {
+									return null
+								}
+								const resource = owned.resource
+								const now = yield* Clock.currentTimeMillis
+								if (
+									resource !== undefined &&
+									((resource.phase === "pending" && now >= resource.deadline) ||
+										(resource.receipt !== undefined &&
+											now >= Date.parse(resource.receipt.expiresAt)))
+								) {
+									return { ...owned.channel, resource_state: "uncertain" as const }
+								}
+								return owned.channel
+							}),
+						),
+					),
+				revoke: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							hold.withPermits(1)(
+								storage.transaction(
+									Effect.gen(function* () {
+										const owned = yield* binding
+										if (owned === undefined) {
+											return (yield* storage.get(REVOKED)) === workspace
+										}
+										if (owned.workspaceId !== workspace) {
+											return false
+										}
+										yield* storage.put(REVOKED, workspace)
+										yield* storage.delete(BINDING)
+										if (owned.resource?.receipt !== undefined) {
+											yield* queueResourceCleanup(
+												owned,
+												owned.channel,
+												owned.resource,
+												owned.resource.receipt,
+											)
+										}
+										return true
+									}),
+								),
+							),
+						),
+					),
+				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
+				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
+				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
+					reportDefects(Effect.orDie(receive(headers, bytes))),
+			}
+		}),
+	),
+)
+
+export const InboundChannelsLive = Layer.effect(
+	InboundChannels,
+	Effect.gen(function* () {
+		const host = yield* ObjectHost
+		const configured = Option.getOrUndefined(
+			yield* Config.option(Config.String(INBOUND_REGISTRATION_ORIGIN_ENV)),
+		)
+		const formOrigin =
+			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
+		const objects = yield* host.declare("InboundChannels", yield* channelObject)
+		return {
+			create: (
+				id,
+				input,
+				secret,
+				workspace,
+				verificationToken,
+				resourceNonce,
+				replySigningSecret,
+			) =>
+				callPlacedObject<CreateChannelResult>(
+					objects,
+					id,
+					"create",
+					id,
+					input,
+					secret,
+					workspace,
+					verificationToken,
+					formOrigin,
+					resourceNonce,
+					replySigningSecret,
+				),
+			receiveResource: (id, url, bytes) =>
+				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
+			get: (id, workspace) =>
+				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
+			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
+			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
+			customVerificationHeaders: (id) =>
+				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),
+			receive: (id, headers, bytes) =>
+				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
+		}
+	}),
+)

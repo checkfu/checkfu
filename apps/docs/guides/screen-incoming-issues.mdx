@@ -1,0 +1,10 @@
+---
+title: "Screen incoming issues before waking an Agent"
+description: "Run one judgment on an issue and open a Session only for reports worth reviewing."
+---
+
+Use the **Screen incoming issues** [recipe](/guides/automation-workflow-recipes). Choose an Agent and Environment, then select a workspace [decision credential](/concepts/automations#conditions-and-decisions) or use the deployment default.
+
+Try the workflow with a manual delivery containing `title` and `description`. Preview can show how the decision interprets the delivery. A confident `yes` opens a Session. `no` and `unsure` end the run on their named exits.
+
+After saving, select **Connect endpoint** on the Automation. Choose **Signed webhook** when your sender supplies `title` and `description` at the top level, or select its connector using the [incoming integrations guide](/guides/incoming-integrations). If the event nests these fields, edit the decision input and Agent prompt to match the delivery.

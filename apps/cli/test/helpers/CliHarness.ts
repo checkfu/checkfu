@@ -15,7 +15,9 @@ import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
 import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
+import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
+import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
 import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
@@ -28,6 +30,10 @@ import { SkillReader } from "@checkfu/api/Skills/SkillReader"
 import { makeTenantClientMemory } from "@checkfu/api/Tenant/TenantClientMemory"
 import { TenantListingStore } from "@checkfu/api/Tenant/TenantDataStores"
 import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
+import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
+import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
+import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { WorkflowTool } from "@checkfu/domain/Automation"
 import {
 	OutputsUnsaved,
 	boundedHarness,
@@ -200,8 +206,11 @@ let temporaryDirectorySequence = 0
 
 export const makeTestServer = (
 	handler?: ModelHandler,
-	_options?: {
+	options?: {
 		readonly pendingProjectWrites?: boolean
+		readonly typesafeKey?: string
+		readonly systemOneNetwork?: typeof fetch
+		readonly workflowTool?: WorkflowTool["Service"]
 	},
 ) =>
 	Effect.gen(function* () {
@@ -214,6 +223,7 @@ export const makeTestServer = (
 		const tenantClient = makeTenantClientMemory()
 		const repoClient = makeRepoClientMemory()
 		const sessionClient = makeSessionClientMemory()
+		const automationClient = makeAutomationClientMemory()
 		const usageStore = makeUsageStoreMemory()
 		const auditStore = makeAuditStoreMemory()
 		const artifactStore = makeArtifactStoreMemory()
@@ -315,6 +325,42 @@ export const makeTestServer = (
 				HarnessLive,
 			]),
 		)
+		const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+			Layer.provide([
+				tenantClient.layer,
+				sessionClient.layer,
+				skillReaderLayer,
+				fileStore.layer,
+				artifactStore.layer,
+			]),
+		)
+		const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+			Layer.provide([
+				tenantClient.layer,
+				sessionClient.layer,
+				SessionRunnerRuntimeLive,
+				fileStore.layer,
+				artifactStore.layer,
+				listingStore,
+			]),
+		)
+		const WorkflowToolLayer =
+			options?.workflowTool === undefined
+				? Layer.empty
+				: Layer.succeed(WorkflowTool, options.workflowTool)
+		const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+			Layer.provide([
+				automationClient.layer,
+				tenantClient.layer,
+				sessionClient.layer,
+				SessionRunnerRuntimeLive,
+				SessionInputsRuntimeLive,
+				SystemOneJudgmentLive,
+				AutomationResourcesRuntimeLive,
+				WorkflowToolLayer,
+				SecureRandom.layerWebCrypto,
+			]),
+		)
 		const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer))
 		const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 		const connectionLayer = makeConnectionExecutorLayer({
@@ -333,11 +379,17 @@ export const makeTestServer = (
 			listingStore,
 			repoClient.layer,
 			SessionEventBusLive,
+			automationClient.layer,
+			AutomationRunExecutorRuntimeLive,
 			usageStore.layer,
 			auditStore.layer,
 			webhooksTest.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,
+			SessionInputsRuntimeLive,
+			SystemOneJudgmentLive,
+			AutomationResourcesRuntimeLive,
+			WorkflowToolLayer,
 			ArtifactBytesRuntimeLive,
 			FileBytesRuntimeLive,
 			VaultsLive,
@@ -361,6 +413,7 @@ export const makeTestServer = (
 						Effect.sync(() => {
 							tenantClient.close()
 							sessionClient.close()
+							automationClient.close()
 							repoClient.close()
 						}),
 					),
@@ -369,9 +422,17 @@ export const makeTestServer = (
 			Layer.provideMerge(Digest.layerWebCrypto),
 			Layer.provideMerge(SecureRandom.layerWebCrypto),
 			Layer.provideMerge(
+				options?.systemOneNetwork === undefined
+					? Layer.empty
+					: Layer.succeed(SystemOneNetwork, options.systemOneNetwork),
+			),
+			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						CHECKFU_API_KEY: TEST_API_KEY,
+						...(options?.typesafeKey === undefined
+							? {}
+							: { TYPESAFE_API_KEY: options.typesafeKey }),
 					}),
 				),
 			),

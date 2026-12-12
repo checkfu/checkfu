@@ -121,7 +121,11 @@ it.each([
 	expect(returned).toBe(count)
 })
 
-const returnPaths = ["/sessions", "/agents/agent_1?version=1&view=sessions&title=reading"]
+const returnPaths = [
+	"/sessions",
+	"/automations/auto_report/runs/4",
+	"/agents/agent_1?version=1&view=sessions&title=reading",
+]
 
 it.each(returnPaths)("keeps the Session return path %s through reauthentication", async (from) => {
 	const sources: Array<FixtureSource> = []

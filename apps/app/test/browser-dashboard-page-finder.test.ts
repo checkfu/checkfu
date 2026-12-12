@@ -82,6 +82,7 @@ it.skipIf(!required && !chrome)(
 								"/sessions/new",
 								"/agents/new",
 								"/environments/new",
+								"/automations/new",
 								"/artifacts/new",
 								"/artifacts/new-skill",
 								"/memory-stores/new",

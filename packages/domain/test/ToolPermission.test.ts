@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { configuredToolPermission, resolveReviewedPermission } from "../src/Mcp/ToolPermission.ts"
+import { configuredToolPermission } from "../src/Mcp/ToolPermission.ts"
 
 const readOnly = { default_config: { permission_policy: { type: "allow_read_only" } } } as const
 
@@ -14,7 +14,7 @@ describe("configured tool permission", () => {
 		expect(configuredToolPermission(readOnly, "op", method)).toBe(shown)
 	})
 
-	it("keeps the existing policies, disabled tools, and fail-closed review policy", () => {
+	it("keeps the two existing policies and disabled tools", () => {
 		expect(
 			configuredToolPermission(
 				{ default_config: { permission_policy: { type: "always_allow" } } },
@@ -30,15 +30,5 @@ describe("configured tool permission", () => {
 				"get",
 			),
 		).toBeNull()
-		const review = configuredToolPermission(
-			{ default_config: { permission_policy: { type: "review" } } },
-			"op",
-			"post",
-		)
-		expect(review).toBe("review")
-		expect(resolveReviewedPermission(review)).toBe("ask")
-		expect(resolveReviewedPermission(review, "escalate")).toBe("ask")
-		expect(resolveReviewedPermission(review, "approve")).toBe("allow")
-		expect(resolveReviewedPermission(review, "deny")).toBe("deny")
 	})
 })

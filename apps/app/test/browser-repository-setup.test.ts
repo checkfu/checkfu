@@ -36,7 +36,7 @@ it.skipIf(!required && !chrome)(
 							checkout: { type: "branch", name: "release/next" },
 							mount_path: "/workspace/review",
 						}
-						const writes = (resource: "sessions") =>
+						const writes = (resource: "sessions" | "automations") =>
 							apiRequests.filter(
 								(request) =>
 									request.method === "POST" && new URL(request.url).pathname === `/v1/${resource}`,
@@ -102,7 +102,7 @@ it.skipIf(!required && !chrome)(
 										`the correction on ${label}`,
 									)
 								const checkRepository = async (
-									resource: "sessions",
+									resource: "sessions" | "automations",
 									submit: string,
 									pastedUrl: string,
 								) => {
@@ -207,6 +207,24 @@ it.skipIf(!required && !chrome)(
 									false,
 								)
 								await openSavedSession(pinnedSession.id)
+								await click("Automations", "#dashboard-navigation a")
+								await click("New automation", "main a")
+								await fill("Name", "Review project")
+								await fill("Message", "Summarize pending changes.")
+								await click("On demand")
+								await click("Resources and credentials")
+								await checkRepository("automations", "Create automation", expected.url + "/")
+								const automation = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the saved Automation",
+								)
+								expect((await owner.automations.retrieve(automation.id)).resources).toEqual([
+									expect.objectContaining(expected),
+								])
+								expect(writes("automations")).toHaveLength(1)
+								expect(await writes("automations")[0]?.json()).toMatchObject({
+									resources: [expected],
+								})
 							}),
 						)
 					} finally {

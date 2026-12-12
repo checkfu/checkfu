@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs"
-import { providers } from "@checkfu/integrations/providers"
-import { CATALOG_PROVIDERS, catalogInferenceRoutes } from "@checkfu/pi/catalog-providers"
 import { createProviderModels } from "@checkfu/pi/provider-runtime"
-import { HOST_CREDENTIAL_PROVIDER, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
 import {
@@ -96,62 +93,6 @@ it(
 		}
 	},
 )
-
-it("forwards a catalog provider's inference address and refuses every other address and method", async () => {
-	const db = makeCustodyDatabase()
-	const network = vi.fn<typeof fetch>(async () => new Response("ok"))
-	const store = makeProviderCredentials(db.sql, network, () => 0)
-	const chat = `${providers.groq.routes["openai-completions"].base_url}/chat/completions`
-	try {
-		expect(catalogInferenceRoutes("groq").map(({ url }) => url)).toEqual([chat])
-		store.create(first, "groq", "Team key", {}, Redacted.make(tokenA), null)
-		store.create(second, HOST_CREDENTIAL_PROVIDER, "Host key", {}, Redacted.make(tokenB), null)
-		for (const refused of [
-			request(`${chat}?stream=true`),
-			request(chat.replace("/chat/completions", "/responses")),
-			request(chat.replace("/chat/completions", "/models")),
-			request(dest),
-			new Request(chat, { method: "GET" }),
-			new Request(chat, { method: "PUT", body: "{}" }),
-		]) {
-			expect((await store.dispatch(first, "groq", refused)).status).toBe(403)
-		}
-		for (const provider of [HOST_CREDENTIAL_PROVIDER, "cloudflare-workers-ai", "unknown"]) {
-			expect((await store.dispatch(second, provider, request(chat))).status).toBe(403)
-			expect((await store.dispatch(second, provider, request(dest))).status).toBe(403)
-		}
-		expect(network).not.toHaveBeenCalled()
-
-		expect((await store.dispatch(first, "groq", request(chat))).status).toBe(200)
-		expect(network).toHaveBeenCalledTimes(1)
-		const sent = new Request(network.mock.calls[0]?.[0] ?? dest)
-		expect(sent.url).toBe(chat)
-		expect(sent.headers.get("authorization")).toBe(`Bearer ${tokenA}`)
-	} finally {
-		db.close()
-	}
-})
-
-it("keeps provider lists out of the files that used to carry one", () => {
-	const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8")
-	const literals = (source: string, ids: ReadonlyArray<string>) =>
-		ids.filter((id) => ['"', "'", "`"].some((quote) => source.includes(quote + id + quote)))
-	const catalogIds = Object.keys(providers)
-	expect(catalogIds.length).toBeGreaterThanOrEqual(12)
-	expect(literals(read("apps/api/src/Connection/ProviderCredentials.ts"), catalogIds)).toEqual([])
-	expect(literals(read("apps/app/src/model-provider-names.ts"), catalogIds)).toEqual([])
-	// The decision helper is kept for hosts and names one routed provider.
-	expect(literals(read("packages/sdk/src/Schemas.ts"), catalogIds)).toEqual(["openrouter"])
-	// Five providers keep a hand-written specification. Every other one is derived.
-	expect(literals(read("packages/pi/src/Providers/Providers.ts"), catalogIds)).toEqual([
-		"anthropic",
-		"cloudflare-ai-gateway",
-		"cloudflare-workers-ai",
-		"openai",
-		"openrouter",
-	])
-	expect(CATALOG_PROVIDERS.size).toBeGreaterThanOrEqual(10)
-})
 
 it("lists active credential metadata in index order after many revocations", () => {
 	const db = makeCustodyDatabase()
@@ -341,20 +282,6 @@ it.each([
 		header: "authorization",
 		value: `Bearer ${tokenA}`,
 	},
-	{
-		provider: "groq",
-		format: "openai-completions",
-		url: "https://api.groq.com/openai/v1/chat/completions",
-		header: "authorization",
-		value: `Bearer ${tokenA}`,
-	},
-	{
-		provider: "xai",
-		format: "openai-responses",
-		url: "https://api.x.ai/v1/responses",
-		header: "authorization",
-		value: `Bearer ${tokenA}`,
-	},
 ] as const)(
 	"dispatches $provider $format SDK requests through custody",
 	async ({ provider, format, url, header, value }) => {
@@ -372,10 +299,8 @@ it.each([
 						? (input, init) => store.dispatch(first, id, new Request(input, init))
 						: undefined,
 			})
-			const model =
-				models.getModels(provider).find((candidate) => candidate.api === format) ??
-				models.getModel(provider, "probe-model")
-			if (model?.api !== format) {
+			const model = models.getModels(provider).find((candidate) => candidate.api === format)
+			if (model === undefined) {
 				throw new Error("The model fixture is missing from the catalog.")
 			}
 			const reply = await models.completeSimple(model, {

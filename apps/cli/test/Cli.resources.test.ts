@@ -6,9 +6,13 @@ import {
 	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
+import { readFile } from "node:fs/promises"
+import { WorkflowToolRefused } from "@checkfu/domain/Automation"
+import { AutomationResource, AutomationRunQueued, AutomationRunResource } from "@checkfu/sdk/Api"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { MAX_ARTIFACT_BODY_BYTES, MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { MAX_INPUT_BYTES } from "../src/Input.ts"
@@ -513,86 +517,299 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 
-	it("manages thin inbound channels via create, retrieve, list, update, and delete", async () => {
-		await Effect.runPromise(
+	it.live("runs the documented model-free Automation with a report delivery", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const guide = yield* Effect.promise(() =>
+					readFile(new URL("../../docs/concepts/automations.mdx", import.meta.url), "utf8"),
+				)
+				const [, name, stdin] = /--name "([^"]+)" <<'JSON'\n([\s\S]+?)\nJSON/u.exec(guide) ?? []
+				if (name === undefined || stdin === undefined) {
+					throw new Error("The first Automation CLI example is missing.")
+				}
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run(
+					["automations", "create", "--name", name, "--idempotency-key", "read-report-title"],
+					{ stdin },
+				)
+				expect(created.exitCode, created.stderr).toBe(0)
+				const automation = JSON.parse(created.stdout) as { readonly id: string }
+				expect(automation).toMatchObject({ agent: null, environment_id: null })
+				type ReportDelivery = { readonly title?: string }
+				const run = (input: ReportDelivery) =>
+					Effect.gen(function* () {
+						const queued = yield* cli.run([
+							"automations",
+							"run-with-input",
+							"--automation-id",
+							automation.id,
+							"--input",
+							JSON.stringify(input),
+						])
+						expect(queued.exitCode, queued.stderr).toBe(0)
+						const { id } = JSON.parse(queued.stdout) as { readonly id: string }
+						return yield* cli.run(["automation-runs", "retrieve", "--automation-run-id", id]).pipe(
+							Effect.map((result) => JSON.parse(result.stdout) as { readonly status?: string }),
+							Effect.repeat({
+								schedule: Schedule.spaced("5 millis"),
+								times: 200,
+								until: ({ status }) => status === "succeeded" || status === "skipped",
+							}),
+						)
+					})
+				expect(yield* run({ title: "Weekly inventory" })).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result: "Weekly inventory",
+				})
+				expect(yield* run({})).toMatchObject({ status: "skipped", session_id: null })
+			}),
+		),
+	)
+
+	it.live(
+		"recovers a failed Automation read through the CLI on its original published version",
+		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const cli = yield* makeTestServer()
-					const agent = JSON.parse(
-						(yield* cli.run([
-							"agents",
-							"create",
-							"--name",
-							"Inbound Agent",
-							"--model",
-							"gpt-4o-mini",
-						])).stdout,
-					) as { id: string }
-
-					const created = yield* cli.run(
-						[
-							"channels",
-							"create",
-							"--channel-type",
-							"http",
-							"--name",
-							"Support webhook",
-							"--agent-id",
-							agent.id,
-							"--session-key-template",
-							"support:{thread_id}",
-						],
-						{ stdin: JSON.stringify({ signing_secret: "fixture-channel-secret-1234" }) },
+					const calls: Array<{ name: string; arguments: Schema.JsonObject }> = []
+					let reads = 0
+					const cli = yield* makeTestServer(undefined, {
+						workflowTool: {
+							call: ({ request }) =>
+								Effect.gen(function* () {
+									if (request.target.type !== "mcp") {
+										throw new Error("The Automation fixture expects an MCP tool.")
+									}
+									const { name } = request.target
+									calls.push({ name, arguments: request.arguments })
+									if (name === "publish_article") {
+										return { output: { article_id: "article-42" } }
+									}
+									reads++
+									if (reads === 1) {
+										return yield* Effect.fail(
+											WorkflowToolRefused.make({
+												error_type: "tool_unavailable",
+												message: "The article status is temporarily unavailable.",
+												unrecoverable: false,
+											}),
+										)
+									}
+									return { output: { status: "Published" } }
+								}),
+						},
+					})
+					const command = (args: ReadonlyArray<string>, body?: Schema.JsonObject) =>
+						cli.run(args, body === undefined ? {} : { stdin: JSON.stringify(body) }).pipe(
+							Effect.flatMap((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(result.stdout)
+							}),
+						)
+					const readId = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))
+					const vault = yield* readId(
+						yield* command(["vaults", "create", "--display-name", "Publishing"]),
 					)
-					expect(created.exitCode, created.stderr).toBe(0)
-					const channel = JSON.parse(created.stdout) as {
-						id: string
-						channel_type: string
-						name: string
-						status: string
-					}
-					expect(channel.id).toMatch(/^chn_/)
-					expect(channel.channel_type).toBe("http")
-					expect(channel.name).toBe("Support webhook")
-					expect(channel.status).toBe("active")
+					const credential = yield* readId(
+						yield* command(["vaults:credentials", "create", "--vault-id", vault.id], {
+							display_name: "Publishing tool",
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: "fixture-publishing-token",
+							},
+						}),
+					)
+					const tool = (name: string) => ({
+						type: "tool",
+						target: { type: "mcp", url: "https://tools.example.com/mcp", name },
+						vault_id: vault.id,
+						credential_id: credential.id,
+					})
+					const name = "Publish and verify an article"
+					const original = yield* Schema.decodeEffect(Schema.toCodecJson(AutomationResource))(
+						yield* command(["automations", "create", "--name", name], {
+							start: "publish",
+							nodes: {
+								publish: {
+									...tool("publish_article"),
+									arguments: { title: "Original article" },
+									then: { out: "verify", error: null },
+								},
+								verify: {
+									...tool("read_article"),
+									idempotent: true,
+									arguments: { article_id: "{{nodes.publish.output.article_id}}" },
+									then: { out: "done", error: null },
+								},
+								done: {
+									type: "end",
+									result: "{{nodes.verify.output.status}} by the original workflow",
+								},
+							},
+						}),
+					)
+					expect(original.revision).toBe(1)
+					const automationId = ["--automation-id", original.id]
+					const readRun = (id: string) =>
+						command(["automation-runs", "retrieve", "--automation-run-id", id]).pipe(
+							Effect.flatMap(Schema.decodeEffect(Schema.toCodecJson(AutomationRunResource))),
+							Effect.repeat({
+								schedule: Schedule.spaced("20 millis"),
+								times: 150,
+								until: ({ status }) => status !== "queued" && status !== "running",
+							}),
+						)
+					const run = yield* Schema.decodeEffect(Schema.toCodecJson(AutomationRunQueued))(
+						yield* command(["automations", "run", ...automationId]),
+					)
+					const failed = yield* readRun(run.id)
+					expect(failed).toMatchObject({
+						automation_revision: original.revision,
+						status: "failed",
+						recoverable_step: { node: "verify", position: 2 },
+						steps: [
+							{ node: "publish", exit: "out" },
+							{ node: "verify", exit: "error" },
+						],
+					})
 
-					const retrieved = yield* cli.run(["channels", "retrieve", "--channel-id", channel.id])
-					expect(retrieved.exitCode, retrieved.stderr).toBe(0)
-					expect(JSON.parse(retrieved.stdout).id).toBe(channel.id)
-
-					const listed = yield* cli.run(["channels", "list", "--limit", "10"])
-					expect(listed.exitCode, listed.stderr).toBe(0)
-					expect(listedIds(listed)).toContain(channel.id)
-
-					const paused = yield* cli.run([
-						"channels",
-						"update",
-						"--channel-id",
-						channel.id,
-						"--name",
-						"Support webhook v2",
-						"--status",
-						"paused",
+					const draft = yield* Schema.decodeUnknownEffect(Schema.Struct({ revision: Schema.Int }))(
+						yield* command(["automations", "save-draft", ...automationId], {
+							revision: 0,
+							base_revision: 1,
+							definition: {
+								name,
+								start: "replacement",
+								nodes: { replacement: { type: "end", result: "New published workflow" } },
+							},
+						}),
+					)
+					yield* command([
+						"automations",
+						"publish-draft",
+						...automationId,
+						"--revision",
+						String(draft.revision),
 					])
-					expect(paused.exitCode, paused.stderr).toBe(0)
-					expect(JSON.parse(paused.stdout)).toMatchObject({
-						id: channel.id,
-						name: "Support webhook v2",
-						status: "paused",
+					expect(yield* command(["automations", "retrieve", ...automationId])).toMatchObject({
+						revision: 2,
+						start: "replacement",
 					})
 
-					const deleted = yield* cli.run(["channels", "delete", "--channel-id", channel.id])
-					expect(deleted.exitCode, deleted.stderr).toBe(0)
-					expect(JSON.parse(deleted.stdout)).toMatchObject({
-						id: channel.id,
-						type: "channel_deleted",
+					const recover = command([
+						"automation-runs",
+						"recover",
+						"--automation-run-id",
+						run.id,
+						"--idempotency-key",
+						"recover-article-status",
+					]).pipe(Effect.flatMap(Schema.decodeEffect(Schema.toCodecJson(AutomationRunQueued))))
+					const receipt = yield* recover
+					expect(yield* readRun(receipt.id)).toMatchObject({
+						automation_revision: original.revision,
+						recovered_from: { run_id: run.id, node: "verify", position: 2 },
+						status: "succeeded",
+						session_id: null,
+						result: "Published by the original workflow",
+						steps: [{ node: "verify", exit: "out" }, { node: "done" }],
 					})
+					expect((yield* recover).id).toBe(receipt.id)
+					expect(calls).toEqual([
+						{ name: "publish_article", arguments: { title: "Original article" } },
+						{ name: "read_article", arguments: { article_id: "article-42" } },
+						{ name: "read_article", arguments: { article_id: "article-42" } },
+					])
 				}),
 			),
-		)
-	})
+	)
 
-	it("manages session-attached schedules via create, list, retrieve, update, trigger, and delete", async () => {
+	it.live("waits for the accepted Automation run by number within a bounded retry", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Reader",
+					"--model",
+					"gpt-4o-mini",
+				])
+				const agent = JSON.parse(created.stdout) as { readonly id: string }
+				const environment = yield* cli.run(["environments", "create", "--name", "Reading room"])
+				const workspace = JSON.parse(environment.stdout) as { readonly id: string }
+				const automation = yield* cli.run([
+					"automations",
+					"create",
+					"--name",
+					"Review reading notes",
+					"--agent",
+					agent.id,
+					"--environment-id",
+					workspace.id,
+					"--initial-event",
+					'{"type":"user.message","content":[{"type":"text","text":"Summarize the reading notes."}]}',
+				])
+				const { id } = JSON.parse(automation.stdout) as { readonly id: string }
+				const queued = yield* cli.run(["automations", "run", "--automation-id", id])
+				expect(queued.exitCode).toBe(0)
+				const receipt = JSON.parse(queued.stdout) as {
+					readonly run: number
+					readonly session_id: string
+				}
+				const command = ["automations:runs", "retrieve", "--automation-id", id, "--run"]
+				const pending = () =>
+					Response.json(
+						{
+							type: "error",
+							error: { type: "service_unavailable", message: "The run is still starting." },
+							request_id: "req_run_starting",
+						},
+						{ status: 503 },
+					)
+				const reads: Array<string> = []
+				const recovered = yield* cli.run([...command, String(receipt.run)], {
+					interceptFetch: (dispatch, request) => {
+						reads.push(`${request.method} ${new URL(request.url).pathname}`)
+						return reads.length < 3 ? Promise.resolve(pending()) : dispatch(request)
+					},
+				})
+				expect(recovered).toMatchObject({ exitCode: 0, stderr: "" })
+				expect(JSON.parse(recovered.stdout)).toMatchObject({
+					run: receipt.run,
+					automation_name: "Review reading notes",
+					session_id: receipt.session_id,
+					status: "started",
+				})
+				expect(reads).toEqual(Array(3).fill(`GET /v1/automations/${id}/runs/${receipt.run}`))
+
+				let missingReads = 0
+				const missing = yield* cli.run([...command, String(receipt.run + 1)], {
+					interceptFetch: (dispatch, request) => {
+						missingReads += 1
+						return dispatch(request)
+					},
+				})
+				expect(missing.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(missingReads).toBe(1)
+
+				let stalledReads = 0
+				const stalled = yield* cli.run([...command, String(receipt.run)], {
+					interceptFetch: () => {
+						stalledReads += 1
+						return Promise.resolve(pending())
+					},
+				})
+				expect(stalled.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(stalledReads).toBe(3)
+			}),
+		),
+	)
+
+	it("manages an automation with the documented flags: create, pause, run, list runs, archive", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -601,105 +818,115 @@ describe("CLI help, errors, and resource commands", () => {
 						(yield* cli.run(["agents", "create", "--name", "Reporter", "--model", "gpt-4o-mini"]))
 							.stdout,
 					) as { id: string }
-					const session = JSON.parse(
-						(yield* cli.run(["sessions", "create", "--agent", agent.id])).stdout,
+					const env = JSON.parse(
+						(yield* cli.run(["environments", "create", "--name", "Cloud"])).stdout,
 					) as { id: string }
 
 					const created = yield* cli.run([
-						"sessions:schedules",
+						"automations",
 						"create",
-						"--session-id",
-						session.id,
 						"--name",
-						"Morning check",
-						"--prompt",
-						"Summarize open tasks.",
+						"Morning report",
+						"--agent",
+						agent.id,
+						"--environment-id",
+						env.id,
+						"--initial-event",
+						'{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}',
 						"--schedule",
-						'{"type":"cron","expression":"0 9 * * 1-5","timezone":"UTC"}',
+						'{"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}',
 					])
-					expect(created.exitCode, created.stderr).toBe(0)
-					const schedule = JSON.parse(created.stdout) as {
+					expect(created.stderr).toMatch(/^Idempotency-Key: \S+\n$/u)
+					expect(created.exitCode).toBe(0)
+					const automation = JSON.parse(created.stdout) as {
 						id: string
-						session_id: string
-						name: string
 						status: string
+						initial_events: ReadonlyArray<{ content: ReadonlyArray<{ text: string }> }>
+						upcoming_runs_at: ReadonlyArray<string>
 					}
-					expect(schedule.id).toMatch(/^sched_/)
-					expect(schedule.session_id).toBe(session.id)
-					expect(schedule.name).toBe("Morning check")
-					expect(schedule.status).toBe("active")
+					expect(automation.id).toMatch(/^auto_/)
+					expect(automation.status).toBe("active")
+					expect(automation.initial_events[0]?.content[0]?.text).toBe("Write the morning report.")
+					expect(automation.upcoming_runs_at).toHaveLength(5)
 
-					const listed = yield* cli.run([
-						"sessions:schedules",
-						"list",
-						"--session-id",
-						session.id,
-						"--limit",
-						"10",
-					])
-					expect(listed.exitCode, listed.stderr).toBe(0)
-					expect(listedIds(listed)).toContain(schedule.id)
-
-					const retrieved = yield* cli.run([
-						"sessions:schedules",
-						"retrieve",
-						"--session-id",
-						session.id,
-						"--schedule-id",
-						schedule.id,
-					])
-					expect(retrieved.exitCode, retrieved.stderr).toBe(0)
-					expect(JSON.parse(retrieved.stdout).id).toBe(schedule.id)
-
-					const updated = yield* cli.run([
-						"sessions:schedules",
-						"update",
-						"--session-id",
-						session.id,
-						"--schedule-id",
-						schedule.id,
+					const twoEvents = yield* cli.run([
+						"automations",
+						"create",
 						"--name",
-						"Morning check paused",
-						"--status",
-						"paused",
+						"Two",
+						"--agent",
+						agent.id,
+						"--environment-id",
+						env.id,
+						"--initial-event",
+						'{"type":"user.message","content":[{"type":"text","text":"a"}]}',
+						"--initial-event",
+						'{"type":"user.message","content":[{"type":"text","text":"b"}]}',
+						"--schedule",
+						'{"type":"cron","expression":"0 9 * * *","timezone":"UTC"}',
 					])
-					expect(updated.exitCode, updated.stderr).toBe(0)
-					expect(JSON.parse(updated.stdout)).toMatchObject({
-						id: schedule.id,
-						name: "Morning check paused",
-						status: "paused",
+					expect(twoEvents.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(twoEvents.stdout).toBe("")
+
+					const id = ["--automation-id", automation.id]
+					const paused = yield* cli.run(["automations", "pause", ...id])
+					expect(paused.exitCode).toBe(0)
+					expect(JSON.parse(paused.stdout).status).toBe("paused")
+
+					const ran = yield* cli.run(["automations", "run", ...id])
+					expect(ran.exitCode).toBe(0)
+					expect(JSON.parse(ran.stdout)).toMatchObject({
+						run: 1,
+						status: "queued",
+						trigger: { type: "manual" },
 					})
 
-					const triggered = yield* cli.run([
-						"sessions:schedules",
-						"trigger",
-						"--session-id",
-						session.id,
-						"--schedule-id",
-						schedule.id,
-						"--idempotency-key",
-						"trigger-morning-check",
-					])
-					expect(triggered.exitCode, triggered.stderr).toBe(0)
-					expect(JSON.parse(triggered.stdout)).toMatchObject({
-						id: schedule.id,
-						session_id: session.id,
-						status: "fired",
-					})
+					const runs = yield* cli.run(["automations:runs", "list", ...id, "--limit", "5"])
+					expect(runs.exitCode).toBe(0)
+					expect(JSON.parse(runs.stdout)).toHaveProperty("data")
 
-					const deleted = yield* cli.run([
-						"sessions:schedules",
-						"delete",
-						"--session-id",
-						session.id,
-						"--schedule-id",
-						schedule.id,
-					])
-					expect(deleted.exitCode, deleted.stderr).toBe(0)
-					expect(JSON.parse(deleted.stdout)).toMatchObject({
-						id: schedule.id,
-						type: "session_schedule_deleted",
+					const listed = yield* cli.run(["automations", "list", "--limit", "5"])
+					expect(listed.exitCode).toBe(0)
+					expect(
+						(JSON.parse(listed.stdout) as { data: ReadonlyArray<{ id: string }> }).data.map(
+							(entry) => entry.id,
+						),
+					).toContain(automation.id)
+
+					const unpaused = yield* cli.run(["automations", "unpause", ...id])
+					expect(JSON.parse(unpaused.stdout).status).toBe("active")
+					const renamed = yield* cli.run(["automations", "update", ...id, "--name", "Renamed"], {
+						stdin: "{}",
 					})
+					expect([renamed.exitCode, renamed.stderr]).toEqual([0, ""])
+					expect(JSON.parse(renamed.stdout)).toMatchObject({
+						name: "Renamed",
+						initial_events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "Write the morning report." }],
+							},
+						],
+					})
+					const retrieved = yield* cli.run(["automations", "retrieve", ...id])
+					expect(JSON.parse(retrieved.stdout).run_count).toBe(1)
+					const original = yield* cli.run([
+						"automations",
+						"retrieve-version",
+						...id,
+						"--revision",
+						"1",
+					])
+					expect(original.exitCode).toBe(0)
+					expect(JSON.parse(original.stdout)).toMatchObject({
+						type: "automation_version",
+						automation_id: automation.id,
+						revision: 1,
+						name: "Morning report",
+					})
+					const archived = yield* cli.run(["automations", "archive", ...id])
+					expect(archived.exitCode).toBe(0)
+					expect(JSON.parse(archived.stdout).status).toBe("archived")
 				}),
 			),
 		)

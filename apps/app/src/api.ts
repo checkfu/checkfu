@@ -3,6 +3,7 @@ import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
 	JsonAgent,
 	JsonArtifact,
+	JsonAutomation,
 	JsonEnvironment,
 	JsonMemoryStore,
 	JsonSession,
@@ -13,6 +14,8 @@ export { CheckfuFetchError as ApiError }
 const request = createFetchClient()
 export { request as apiRequest }
 
+type RunPage = FetchResult<"automations.runs.list">
+export type JsonAutomationRun = RunPage["data"][number]
 export type EventPage = FetchResult<"sessions.events.list">
 export type { JsonSessionOutputs } from "./session-details-api.ts"
 export type { JsonWebhook, JsonWebhookDelivery } from "./webhooks-api.ts"
@@ -54,6 +57,11 @@ const retrieveEnvironment = (
 ): Promise<JsonEnvironment> =>
 	request("environments.retrieve", {
 		path: { environment_id },
+		...withSignal(signal),
+	})
+const retrieveAutomation = (automation_id: string, signal?: AbortSignal): Promise<JsonAutomation> =>
+	request("automations.retrieve", {
+		path: { automation_id },
 		...withSignal(signal),
 	})
 const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<JsonSession> =>
@@ -114,6 +122,14 @@ export const checkfu = {
 				...withSignal(signal),
 			}),
 		retrieve: retrieveEnvironment,
+	},
+	automations: {
+		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
+			request("automations.list", {
+				query: catalogPage(page, includeArchived, name),
+				...withSignal(signal),
+			}),
+		retrieve: retrieveAutomation,
 	},
 	vaults,
 	sessions: {

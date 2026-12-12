@@ -6,15 +6,13 @@ import { CollectionError, collectionError } from "./Collection.ts"
 const PermissionConfig = {
 	enabled: Schema.optionalKey(Schema.Boolean),
 	permission_policy: Schema.optionalKey(
-		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "review"]) }),
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask"]) }),
 	),
 }
 const ConnectorPermissionConfig = {
 	...PermissionConfig,
 	permission_policy: Schema.optionalKey(
-		Schema.Struct({
-			type: Schema.Literals(["always_allow", "always_ask", "allow_read_only", "review"]),
-		}),
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
 	),
 }
 const ToolConfigs = Schema.optionalKey(
@@ -38,9 +36,6 @@ export const WorkspaceToolName = Schema.Literals([
 	"copy_file",
 	"save_artifact",
 	"codemode",
-	"web_search",
-	"web_fetch",
-	"remember",
 ])
 export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
 export const AgentToolset = Schema.Struct({

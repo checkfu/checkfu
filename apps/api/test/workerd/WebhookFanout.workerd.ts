@@ -48,13 +48,13 @@ it("retries one failed enqueue after the durable fan-out scan completes", async 
 			pending.deliveries.some(({ webhookId }) => webhookId === pending.retrySubscriberId),
 		).toBe(false)
 		expect(
-			pending.deliveries.every((delivery) => delivery.eventType === "session.schedule_fired"),
+			pending.deliveries.every((delivery) => delivery.eventType === "automation_run.succeeded"),
 		).toBe(true)
 		const legacy = decodeEnvelope(pending.deliveries[0]?.payload)
 		expect(legacy.data).toEqual({
-			type: "session.schedule_fired",
-			id: "sched_fanout_retry_fixture_1",
-			session_id: "sess_fanout_retry_fixture",
+			type: "automation_run.succeeded",
+			id: "arun_auto_fanout_retry_fixture_1",
+			automation_id: "auto_fanout_retry_fixture",
 		})
 		await send("/release")
 		await expect.poll(status, { timeout: 15_000 }).toMatchObject({ jobs: [] })
@@ -64,13 +64,13 @@ it("retries one failed enqueue after the durable fan-out scan completes", async 
 		)
 		expect(retried).toHaveLength(2)
 		expect(retried[1]).toEqual(retried[0])
-		expect(retried[0]?.eventType).toBe("session.schedule_fired")
+		expect(retried[0]?.eventType).toBe("automation_run.succeeded")
 		const canonical = decodeEnvelope(retried[0]?.payload)
 		expect(canonical.id).toBe(legacy.id)
 		expect(canonical.data).toEqual({
-			type: "session.schedule_fired",
-			id: "sched_fanout_retry_fixture_1",
-			session_id: "sess_fanout_retry_fixture",
+			type: "automation_run.succeeded",
+			id: "arun_auto_fanout_retry_fixture_1",
+			automation_id: "auto_fanout_retry_fixture",
 		})
 		expect(
 			settled.attempts.filter(({ webhookId }) => webhookId !== settled.retrySubscriberId),

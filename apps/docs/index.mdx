@@ -3,7 +3,7 @@ title: "Introduction"
 description: "Open-source managed agent and autonomous bot core. Built on Cloudflare Workers, SQLite Durable Objects, and Pi Durable."
 ---
 
-Checkfu is the open-source backend for autonomous bots and managed agents. Each Session gets a durable Pi conversation, a persistent repo-backed workspace and on-demand Linux shell, versioned cross-session memory, isolated Vault credentials, session-attached routines, thin inbound channels, shareable artifacts, and hard spend caps—all running in your own Cloudflare account.
+Checkfu is the open-source backend for autonomous bots and managed agents. Each Session gets a durable Pi conversation, a persistent repo-backed workspace and on-demand Linux shell, versioned cross-session memory, isolated Vault credentials, scheduled automations, shareable artifacts, and hard spend caps—all running in your own Cloudflare account.
 
 ```sh
 npm install -g checkfu
@@ -12,18 +12,17 @@ checkfu deploy
 
 ## Resources
 
-| Resource                                 | Endpoint                      | What it is                                                                                           |
-| :--------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------- |
-| [Agent](/concepts/agents)                | `/v1/agents`                  | Model, system prompt, skills, subagents, and tools. Every edit saves a new version.                  |
-| [Environment](/concepts/environments)    | `/v1/environments`            | Where Sessions run, and what network they can reach.                                                 |
-| [Session](/concepts/sessions)            | `/v1/sessions`                | One durable conversation with its own files, on-demand Linux shell, instant forks, and spend cap.    |
-| [Memory store](/concepts/memory-stores)  | `/v1/memory_stores`           | Versioned text files that outlive a Session.                                                         |
-| [File](/concepts/files)                  | `/v1/files`                   | Immutable bytes you upload or a Session saves.                                                       |
-| [Artifact](/concepts/artifacts)          | `/v1/artifacts`               | Versioned file sets with structured document collections you can mount, share, or publish as a site. |
-| [Vault](/concepts/vaults)                | `/v1/vaults`                  | Isolated credentials and OAuth grants for MCP servers, OpenAPI toolsets, and workspace requests.     |
-| [Routines](/concepts/automations)        | `/v1/sessions/{id}/schedules` | Recurring cron or one-shot schedules attached directly to a Session, with optional shell gating.     |
-| [Channel](/guides/incoming-integrations) | `/v1/channels`                | Signed HTTP, email, Slack, and Telegram ingress routing into keyed Sessions.                         |
-| [Webhook](/concepts/webhooks)            | `/v1/webhooks`                | Signed event notifications to your endpoint.                                                         |
+| Resource                                | Endpoint            | What it is                                                                                              |
+| :-------------------------------------- | :------------------ | :------------------------------------------------------------------------------------------------------ |
+| [Agent](/concepts/agents)               | `/v1/agents`        | Model, system prompt, skills, subagents, and tools. Every edit saves a new version.                     |
+| [Environment](/concepts/environments)   | `/v1/environments`  | Where Sessions run, and what network they can reach.                                                    |
+| [Session](/concepts/sessions)           | `/v1/sessions`      | One durable conversation with its own files, on-demand Linux shell, instant forks, and spend cap.       |
+| [Memory store](/concepts/memory-stores) | `/v1/memory_stores` | Versioned text files that outlive a Session.                                                            |
+| [File](/concepts/files)                 | `/v1/files`         | Immutable bytes you upload or a Session saves.                                                          |
+| [Artifact](/concepts/artifacts)         | `/v1/artifacts`     | Versioned file sets with structured document collections you can mount, share, or publish as a site.    |
+| [Vault](/concepts/vaults)               | `/v1/vaults`        | Isolated credentials and OAuth grants for MCP servers, OpenAPI toolsets, and workspace requests.        |
+| [Automation](/concepts/automations)     | `/v1/automations`   | Runs routines on a schedule, on demand, or from [incoming integrations](/guides/incoming-integrations). |
+| [Webhook](/concepts/webhooks)           | `/v1/webhooks`      | Signed event notifications to your endpoint.                                                            |
 
 ## Interfaces
 
@@ -36,7 +35,7 @@ All of them call the same OpenAPI 3.1 HTTP API.
 | [HTTP API](/reference/http-api)             | Use REST and server-sent events under `/v1/*`.                                                       |
 | [MCP server](/reference/mcp)                | Give an MCP client 3-tool Code Mode and resource operations over Streamable HTTP.                    |
 | [Dashboard](/dashboard)                     | Edit resources, approve tool calls, and watch Sessions live in the browser.                          |
-| [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Memory Stores, and Vaults as files and `checkfu apply` them.              |
+| [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Automations, Memory Stores, and Vaults as files and `checkfu apply` them. |
 
 <CardGroup cols={3}>
 	<Card title="Quickstart" icon="rocket" href="/quickstart">

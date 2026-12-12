@@ -3,6 +3,10 @@ import type { AgentHarness, AgentModelWithCredential } from "./Schemas.ts"
 
 export const AGENT_HARNESSES = ["pi"] as const
 export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
+export const SESSION_AUTOMATION_MCP_SERVER = {
+	name: "checkfu_followups",
+	url: "https://session-automations.checkfu.invalid/mcp",
+} as const
 
 export const isAgentHarness = (value: string): value is AgentHarness =>
 	AGENT_HARNESSES.some((harness) => harness === value)

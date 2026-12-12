@@ -12,7 +12,6 @@ import { sha256Hex } from "./TenantStore.ts"
 import type {
 	TenantAgentRecord,
 	TenantArtifactRecord,
-	TenantChannelRecord,
 	TenantCredentialRecord,
 	TenantEnvironmentRecord,
 	TenantFileRecord,
@@ -72,8 +71,7 @@ export interface TenantClientService {
 	readonly resolveMemoryStoreWorkspace: (storeId: string) => Effect.Effect<string>
 	readonly getMemoryStoreById: (storeId: string) => Effect.Effect<TenantMemoryStoreRecord | null>
 	readonly resolveSessionWorkspace: (sessionId: string) => Effect.Effect<string>
-	readonly resolveChannelWorkspace: (channelId: string) => Effect.Effect<string | null>
-	readonly getChannelById: (channelId: string) => Effect.Effect<TenantChannelRecord | null>
+	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
 }
 
 export class TenantClient extends Context.Service<TenantClient, TenantClientService>()(
@@ -108,8 +106,11 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 		Effect.map(directory.lookupSessionDirectory(sessionId), (row) =>
 			row === null ? DEFAULT_WORKSPACE_ID : row.workspace_id,
 		)
-	const resolveChannelWorkspace = (channelId: string): Effect.Effect<string | null> =>
-		directory.lookupChannelWorkspace(channelId)
+	const resolveAutomationWorkspace = (automationId: string): Effect.Effect<string> =>
+		Effect.map(
+			directory.lookupAutomationWorkspace(automationId),
+			(ws) => ws ?? DEFAULT_WORKSPACE_ID,
+		)
 	return {
 		forTenant,
 		directory,
@@ -165,13 +166,7 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 				forTenant(workspaceId).getMemoryStoreV2(storeId),
 			),
 		resolveSessionWorkspace,
-		resolveChannelWorkspace,
-		getChannelById: (channelId) =>
-			Effect.flatMap(resolveChannelWorkspace(channelId), (workspaceId) =>
-				workspaceId === null
-					? Effect.succeed(null)
-					: forTenant(workspaceId).getChannel(channelId, workspaceId),
-			),
+		resolveAutomationWorkspace,
 	}
 }
 
@@ -360,6 +355,12 @@ const makeTenantClientLayer = <E, R>(
 					registerSessionDirectory: (input) => call((s) => s.registerSessionDirectory(input)),
 					lookupSessionDirectory: (sessionId) => call((s) => s.lookupSessionDirectory(sessionId)),
 					deleteSessionDirectory: (sessionId) => call((s) => s.deleteSessionDirectory(sessionId)),
+					registerAutomationDirectory: (automationId, wsId) =>
+						call((s) => s.registerAutomationDirectory(automationId, wsId)),
+					lookupAutomationWorkspace: (automationId) =>
+						call((s) => s.lookupAutomationWorkspace(automationId)),
+					deleteAutomationDirectory: (automationId) =>
+						call((s) => s.deleteAutomationDirectory(automationId)),
 					getFile: (id) => call((s) => s.getFile(id)),
 					reserveFile: (input) => call((s) => s.reserveFile(input)),
 					expireFileReservation: (id, reservation) =>
@@ -407,22 +408,9 @@ const makeTenantClientLayer = <E, R>(
 					writeMemoryV2: (input) => call((s) => s.writeMemoryV2(input)),
 					deleteMemoryV2: (input) => call((s) => s.deleteMemoryV2(input)),
 					listMemoriesV2: (options) => call((s) => s.listMemoriesV2(options)),
-					registerChannelDirectory: (channelId, wsId) =>
-						call((s) => s.registerChannelDirectory(channelId, wsId)),
-					lookupChannelWorkspace: (channelId) => call((s) => s.lookupChannelWorkspace(channelId)),
-					deleteChannelDirectory: (channelId) => call((s) => s.deleteChannelDirectory(channelId)),
-					createChannel: (input) => call((s) => s.createChannel(input)),
-					getChannel: (id, wsId) => call((s) => s.getChannel(id, wsId)),
-					listChannels: (options) => call((s) => s.listChannels(options)),
-					updateChannel: (input) => call((s) => s.updateChannel(input)),
-					deleteChannel: (id, wsId) => call((s) => s.deleteChannel(id, wsId)),
-					claimChannelDelivery: (input) => call((s) => s.claimChannelDelivery(input)),
-					getChannelSession: (wsId, key) => call((s) => s.getChannelSession(wsId, key)),
-					bindChannelSession: (input) => call((s) => s.bindChannelSession(input)),
-					upsertWorkspaceInteraction: (input) => call((s) => s.upsertWorkspaceInteraction(input)),
-					listWorkspaceInteractions: (options) => call((s) => s.listWorkspaceInteractions(options)),
-					listSessionIdsWithPendingInteractions: (wsId) =>
-						call((s) => s.listSessionIdsWithPendingInteractions(wsId)),
+					claimAutomationResourceRefs: (input) => call((s) => s.claimAutomationResourceRefs(input)),
+					clearAutomationResourceRefs: (automationId) =>
+						call((s) => s.clearAutomationResourceRefs(automationId)),
 				}
 			}
 
@@ -769,6 +757,12 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().lookupSessionDirectory(sessionId)),
 			deleteSessionDirectory: (sessionId) =>
 				Effect.sync(() => s().deleteSessionDirectory(sessionId)),
+			registerAutomationDirectory: (automationId, wsId) =>
+				Effect.sync(() => s().registerAutomationDirectory(automationId, wsId)),
+			lookupAutomationWorkspace: (automationId) =>
+				Effect.sync(() => s().lookupAutomationWorkspace(automationId)),
+			deleteAutomationDirectory: (automationId) =>
+				Effect.sync(() => s().deleteAutomationDirectory(automationId)),
 			getFile: (id) => Effect.sync(() => s().getFile(id)),
 			reserveFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -877,41 +871,9 @@ export const makeTenantClientFromStores = (
 					s().deleteMemoryV2({ ...input, now_ms: nowMs }),
 				),
 			listMemoriesV2: (options) => Effect.sync(() => s().listMemoriesV2(options)),
-			registerChannelDirectory: (channelId, wsId) =>
-				Effect.sync(() => s().registerChannelDirectory(channelId, wsId)),
-			lookupChannelWorkspace: (channelId) =>
-				Effect.sync(() => s().lookupChannelWorkspace(channelId)),
-			deleteChannelDirectory: (channelId) =>
-				Effect.sync(() => s().deleteChannelDirectory(channelId)),
-			createChannel: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().createChannel({ ...input, now_ms: nowMs }),
-				),
-			getChannel: (id, wsId) => Effect.sync(() => s().getChannel(id, wsId)),
-			listChannels: (options) => Effect.sync(() => s().listChannels(options)),
-			updateChannel: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().updateChannel({ ...input, now_ms: nowMs }),
-				),
-			deleteChannel: (id, wsId) => Effect.sync(() => s().deleteChannel(id, wsId)),
-			claimChannelDelivery: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().claimChannelDelivery({ ...input, now_ms: nowMs }),
-				),
-			getChannelSession: (wsId, key) => Effect.sync(() => s().getChannelSession(wsId, key)),
-			bindChannelSession: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().bindChannelSession({ ...input, now_ms: nowMs }),
-				),
-			upsertWorkspaceInteraction: (input) =>
-				Effect.sync(() => s().upsertWorkspaceInteraction(input)),
-			listWorkspaceInteractions: (options) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().listWorkspaceInteractions({ ...options, now_ms: nowMs }),
-				),
-			listSessionIdsWithPendingInteractions: (wsId) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().listSessionIdsWithPendingInteractions(wsId, nowMs),
-				),
+			claimAutomationResourceRefs: (input) =>
+				Effect.sync(() => s().claimAutomationResourceRefs(input)),
+			clearAutomationResourceRefs: (automationId) =>
+				Effect.sync(() => s().clearAutomationResourceRefs(automationId)),
 		}
 	})
