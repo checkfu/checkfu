@@ -35,6 +35,46 @@ export const MAX_EVENT_PAGE_LIMIT = 200
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 export const MAX_OUTBOX_FLUSH_BATCH = 100
 
+/** Strict zero-default payload schema for `status_sync` rows in `SessionDO.tenant_outbox`. */
+export const SessionStatusSyncOutboxPayload = Schema.Struct({
+	idempotencyKey: Schema.String,
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	status: Schema.String,
+	turn: Schema.Int,
+	syncedAt: Schema.Int,
+})
+
+/** Decoded `status_sync` outbox payload type. */
+export type SessionStatusSyncOutboxPayload = typeof SessionStatusSyncOutboxPayload.Type
+
+/** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
+export const SessionUsageSettlementOutboxPayload = Schema.Struct({
+	requestId: Schema.String,
+	workspaceId: Schema.String,
+	sessionId: Schema.String,
+	agentId: Schema.String,
+	model: Schema.String,
+	inputTokens: Schema.Int,
+	outputTokens: Schema.Int,
+	totalTokens: Schema.Int,
+	costMicroUsd: Schema.NullOr(Schema.Int),
+	settledAt: Schema.Int,
+})
+
+/** Decoded `usage_settlement` outbox payload type. */
+export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
+
+/** Strict JSON decoder for `status_sync` rows drained from `tenant_outbox`. */
+export const decodeSessionStatusSyncOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionStatusSyncOutboxPayload),
+)
+
+/** Strict JSON decoder for `usage_settlement` rows drained from `tenant_outbox`. */
+export const decodeSessionUsageSettlementOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionUsageSettlementOutboxPayload),
+)
+
 const SpilloverMetaFieldsSchema = Schema.Struct({
 	tool_use_id: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	is_error: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
@@ -337,11 +377,13 @@ export const makeSessionStore = (
 			)
 			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
 				enqueueOutbox("status_sync", {
+					idempotencyKey: `${meta.sessionId}:${transition.state.turn}:${transition.state.status}`,
+					workspaceId: meta.tenantId,
 					sessionId: meta.sessionId,
 					status: transition.state.status,
 					turn: transition.state.turn,
 					syncedAt: ts,
-				})
+				} satisfies SessionStatusSyncOutboxPayload)
 			}
 		})
 		return transition
@@ -707,14 +749,21 @@ export const makeSessionStore = (
 		const meta = getMeta()
 		enqueueOutbox("usage_settlement", {
 			requestId: input.requestId,
+			workspaceId: meta.tenantId,
 			sessionId: meta.sessionId,
 			agentId: meta.agentId,
 			model: input.model,
 			inputTokens: input.inputTokens,
 			outputTokens: input.outputTokens,
+			totalTokens: input.inputTokens + input.outputTokens,
 			costMicroUsd: input.costMicroUsd,
 			settledAt: input.settledAt,
-		})
+		} satisfies SessionUsageSettlementOutboxPayload)
+	}
+
+	const countPendingOutbox = (): number => {
+		const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
+		return remRow === undefined ? 0 : rowNumber(remRow, "count")
 	}
 
 	const flushTenantOutbox = (
@@ -773,6 +822,37 @@ export const makeSessionStore = (
 
 	const runtimeStore = makeSessionRuntimeStore(sql, now)
 
+	const settleModelRequest: typeof runtimeStore.settleModelRequest = (input) =>
+		sql.transaction(() => {
+			const previous = runtimeStore.getModelRequest(input.request_id)
+			const settled = runtimeStore.settleModelRequest(input)
+			if (
+				settled !== null &&
+				input.status === "settled" &&
+				(previous === null || previous.status !== "settled")
+			) {
+				const metaRow = sqlOne(
+					sql,
+					"SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1",
+				)
+				if (metaRow !== undefined) {
+					enqueueOutbox("usage_settlement", {
+						requestId: settled.request_id,
+						workspaceId: rowString(metaRow, "tenant_id"),
+						sessionId: rowString(metaRow, "session_id"),
+						agentId: rowString(metaRow, "agent_id"),
+						model: settled.model,
+						inputTokens: settled.input_tokens,
+						outputTokens: settled.output_tokens,
+						totalTokens: settled.total_tokens,
+						costMicroUsd: settled.priced ? settled.cost_micro_usd : null,
+						settledAt: settled.settled_at ?? now(),
+					} satisfies SessionUsageSettlementOutboxPayload)
+				}
+			}
+			return settled
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
@@ -789,6 +869,7 @@ export const makeSessionStore = (
 
 	return {
 		...runtimeStore,
+		settleModelRequest,
 		migrationReport,
 		initSession,
 		getMeta,
@@ -806,6 +887,7 @@ export const makeSessionStore = (
 		settleChild,
 		listChildren,
 		enqueueUsageSettlement,
+		countPendingOutbox,
 		flushTenantOutbox,
 		eraseAll,
 	}

@@ -91,6 +91,8 @@ const makeSessionClientLayer = <E, R>(
 						call("listModelRequests", (s) => s.listModelRequests(options)),
 					getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
 					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
+					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
+					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
 					erase: () => call("erase", (s) => s.erase()),
 				}
 			}
@@ -142,6 +144,16 @@ export const makeSessionClientFromStores = (
 			listModelRequests: (options) => Effect.sync(() => s().listModelRequests(options)),
 			getUsageSummary: () => Effect.sync(() => s().getUsageSummary()),
 			claimIdempotency: (input) => Effect.sync(() => s().claimIdempotency(input)),
+			flushTenantOutbox: () =>
+				Effect.sync(() => ({
+					attempted: 0,
+					flushed: 0,
+					failed: 0,
+					stuck: 0,
+					remaining: s().countPendingOutbox(),
+					maxLagMs: 0,
+				})),
+			pendingOutboxCount: () => Effect.sync(() => s().countPendingOutbox()),
 			erase: () => Effect.sync(() => s().eraseAll()),
 		}
 	},
