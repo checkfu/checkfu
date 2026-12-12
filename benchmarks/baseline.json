@@ -59,7 +59,7 @@
 		"min_cached_token_share": 0.78,
 		"min_cross_session_prefix_cached_tokens": 500,
 		"long_history_turns": 8,
-		"compactions": 0
+		"compactions": 1
 	},
 	"live_stage": null
 }

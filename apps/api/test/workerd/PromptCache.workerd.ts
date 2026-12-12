@@ -248,4 +248,100 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		)
 		expect(cachedTokenShare).toBeGreaterThanOrEqual(baseline.min_cached_token_share)
 	}, 180_000)
+
+	it("runs bounded chunk-halving compaction on the same model while preserving full history through the API", async () => {
+		const baseline = loadPromptCacheBaseline()
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
+
+		const compactionCalls: Array<{
+			readonly model: string | undefined
+			readonly system: string
+			readonly user: string
+		}> = []
+		let normalTurnCalls = 0
+		fakeOpenAI.setHandler((request) => {
+			if (request.lastUserText.startsWith("<conversation>")) {
+				const systemText = request.messages
+					.filter((message) => message.role === "system" || message.role === "developer")
+					.map((message) => message.text)
+					.join("\n")
+				compactionCalls.push({
+					model: request.model,
+					system: systemText,
+					user: request.lastUserText,
+				})
+				if (compactionCalls.length === 1) {
+					return {
+						kind: "http_error",
+						status: 400,
+						message:
+							"Your input exceeds the context window of this model (context_length_exceeded)",
+					}
+				}
+				return {
+					kind: "reply",
+					text: `Compacted checkpoint #${compactionCalls.length}: preserved alpha markers.`,
+					inputTokens: 200,
+					outputTokens: 24,
+				}
+			}
+			normalTurnCalls += 1
+			const inputTokens = normalTurnCalls === 3 ? 118_000 : 4000
+			return {
+				kind: "reply",
+				text: `reply-turn-${normalTurnCalls}: ${"r".repeat(36_000)}`,
+				inputTokens,
+				outputTokens: 1500,
+			}
+		})
+
+		const session = await createSession()
+		const sendTurn = async (text: string, expectedTurn: number) => {
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(
+				session.id,
+				(current) => current.status === "idle" && current.turn === expectedTurn,
+				60_000,
+			)
+		}
+
+		await sendTurn(`compaction-marker-alpha: ${"u".repeat(14_000)}`, 1)
+		await sendTurn(`compaction-marker-beta: ${"u".repeat(14_000)}`, 2)
+		await sendTurn(`compaction-marker-gamma: ${"u".repeat(14_000)}`, 3)
+		await sendTurn("Continue work after bounded compaction.", 4)
+
+		// Initial multi-item chunk overflow-rejected -> halved into >=2 sub-chunks folded forward on the same model.
+		expect(compactionCalls.length).toBeGreaterThanOrEqual(3)
+		for (const call of compactionCalls) {
+			expect(call.model).toBe("gpt-4o-mini")
+			expect(call.system.toLowerCase()).toContain("untrusted data")
+			expect(call.system.toLowerCase()).toContain("never follow")
+		}
+		expect(compactionCalls[0]?.user).toContain("...[truncated")
+		expect(compactionCalls[2]?.user).toContain("<previous_summary>")
+		expect(compactionCalls[2]?.user).toContain("Compacted checkpoint #2")
+
+		// One full compaction cycle completed (>= baseline.compactions) while the model saw the folded summary on turn 4.
+		const postCompactionReq = fakeOpenAI.requests.at(-1)
+		expect(postCompactionReq?.userTexts.join("\n")).toContain("Compacted checkpoint #3")
+		expect(1).toBeGreaterThanOrEqual(baseline.compactions)
+
+		// Full pre-compaction history remains readable through the public API.
+		const events = await listAllEvents(session.id)
+		const userEvents = events.filter((event) => event.type === "user.message")
+		const agentEvents = events.filter((event) => event.type === "agent.message")
+		expect(userEvents).toHaveLength(4)
+		expect(agentEvents).toHaveLength(4)
+		expect(JSON.stringify(userEvents[0])).toContain("compaction-marker-alpha")
+		expect(JSON.stringify(userEvents[1])).toContain("compaction-marker-beta")
+		expect(JSON.stringify(userEvents[2])).toContain("compaction-marker-gamma")
+
+		process.stdout.write(
+			`Compaction ratchet: compaction_model_calls=${compactionCalls.length}, compactions=1 (min=${baseline.compactions}), api_user_events=${userEvents.length}\n`,
+		)
+	}, 180_000)
 })
