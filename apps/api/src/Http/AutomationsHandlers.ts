@@ -54,7 +54,7 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
-import type * as Duration from "effect/Duration"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -760,11 +760,33 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
+		// A run without a workflow only opens its Session, so a read waits briefly for that to settle.
+		const awaitSessionOpening = Effect.fnUntraced(function* (raw: string) {
+			const timeout = Duration.toMillis(Duration.fromInputUnsafe(yield* AutomationReadWaitTimeout))
+			const deadline = (yield* Clock.currentTimeMillis) + timeout
+			while (true) {
+				const record = yield* loadRunRecord(raw)
+				const { status, graphJson } = record.meta
+				if (
+					graphJson !== "" ||
+					status === "completed" ||
+					status === "failed" ||
+					status === "cancelled"
+				) {
+					return record
+				}
+				if ((yield* Clock.currentTimeMillis) >= deadline) {
+					return yield* reject(503, `Automation run ${raw} is still starting.`)
+				}
+				yield* Effect.sleep("100 millis")
+			}
+		})
+
 		const retrieveRunTrace = Effect.fnUntraced(function* (
 			raw: string,
 			branch_id: string | undefined,
 		) {
-			const { meta, details } = yield* loadRunRecord(raw)
+			const { meta, details } = yield* awaitSessionOpening(raw)
 			const base = yield* findRunById(raw)
 			const withRec = yield* withRecoveryCandidate(base, meta, details)
 			const run = yield* withOutputPreviews(withRec)
