@@ -1,13 +1,15 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import type { durableSessionMcp } from "@checkfu/pi/mcp"
-import type { PiDurableBackend, PiHarnessSession, SqliteTurnFence } from "@checkfu/pi/pi"
+import type { HarnessSession } from "@checkfu/pi"
+import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
 import type {
 	CloudflareAiBindingLike,
 	ProviderCredentialCheck,
 	ProviderSpec,
 } from "@checkfu/pi/providers"
+import type { SessionBrowserLiveView } from "@checkfu/pi/session-protocol"
 import { makeModelUsageRecorder } from "@checkfu/pi/usage"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
@@ -44,7 +46,8 @@ export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
 export { runPiSessionTurn } from "@checkfu/pi/pi"
 
-type ErasableHarnessSession = PiHarnessSession & {
+type ErasableHarnessSession = HarnessSession & {
+	readonly browserLiveView: () => Effect.Effect<SessionBrowserLiveView>
 	readonly eraseConversation: () => Effect.Effect<void>
 }
 
