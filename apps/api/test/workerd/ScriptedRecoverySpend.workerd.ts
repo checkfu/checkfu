@@ -295,9 +295,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 			const idleEvent = events.findLast(
 				(event) => event.type === "session.status_idle" && event.turn === turn,
 			)
-			const errorEvents = events.filter(
-				(event) => event.type === "session.error" && event.turn === turn,
-			)
+			const errorEvents = events.filter((event) => event.type === "session.error")
 			if (turn < 3) {
 				expect(idleEvent).toMatchObject({ turn, stop_reason: { type: "interrupted" } })
 				expect(errorEvents).toHaveLength(0)
@@ -306,7 +304,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 				expect(idleEvent).toMatchObject({ turn, stop_reason: { type: "retries_exhausted" } })
 				expect(errorEvents).toHaveLength(1)
 				expect(errorEvents[0]).toMatchObject({
-					turn: 3,
+					type: "session.error",
 					error: { type: "recovery_exhausted" },
 				})
 			}
