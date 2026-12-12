@@ -58,6 +58,42 @@ it(
 				calls: 4,
 				clearedErasedTokens: true,
 			})
+			expect(await run("/hardening")).toEqual({
+				canSealDecryptOnly: false,
+				canSealLazyUnconfigured: false,
+				canSealLazyActive: true,
+				decryptOnlyRewrap: {
+					vault: { updated: 0, skipped: 0, locked: 0 },
+					provider: { updated: 0, skipped: 0, locked: 0 },
+				},
+				unconfiguredRewrap: {
+					vault: { updated: 0, skipped: 0, locked: 0 },
+					provider: { updated: 0, skipped: 0, locked: 0 },
+				},
+				unconfiguredReadMatched: true,
+				unconfiguredListedProvider: true,
+				activeRewrap: {
+					vault: { updated: 1, skipped: 0, locked: 0 },
+					provider: { updated: 1, skipped: 0, locked: 0 },
+				},
+				vaultSealed: true,
+				providerSealed: true,
+				protoStatuses: [403, 409, 403, 409, 403, 409],
+				upstreamCallsAfterProto: 0,
+				allowedStatus: 200,
+				emptyDeleteStatus: 200,
+				redirects: ["manual", "manual"],
+				declaredTooLargeStatus: 413,
+				streamedTooLargeStatus: 413,
+				oversizedForwarded: 0,
+				flushedBeforeClose: true,
+				sseBytesOver2MiB: true,
+				sseLeakedSecret: false,
+				redactionCount: 2,
+				boundedJudgmentReason: "too_large",
+				judgmentCanceled: true,
+				judgmentChunksBounded: true,
+			})
 		} finally {
 			await worker.stop()
 			expect(worker.logs.join("")).not.toMatch(/fixture-(access|refresh)-/)

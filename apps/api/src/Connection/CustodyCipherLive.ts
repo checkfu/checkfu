@@ -8,9 +8,11 @@ import { optionalSecret } from "../Secrets.ts"
 import {
 	CustodyCipher,
 	VAULT_ENCRYPTION_KEYS_ENV,
+	canSealCustody,
 	makeAesGcmCustodyCipher,
 	parseVaultEncryptionKeys,
 	unconfiguredCustodyCipher,
+	withCustodySealCapability,
 } from "./CustodyCipher.ts"
 import type { CustodyCipherService } from "./CustodyCipher.ts"
 
@@ -46,11 +48,14 @@ export const CustodyCipherLive = Layer.effect(
 			resolved = keys.length === 0 ? unconfiguredCustodyCipher : makeAesGcmCustodyCipher({ keys })
 			return resolved
 		}
-		return {
-			seal: (plaintext, aad) => current().seal(plaintext, aad),
-			open: (stored, aad) => current().open(stored, aad),
-			isSealed: (stored) => current().isSealed(stored),
-		}
+		return withCustodySealCapability(
+			{
+				seal: (plaintext, aad) => current().seal(plaintext, aad),
+				open: (stored, aad) => current().open(stored, aad),
+				isSealed: (stored) => current().isSealed(stored),
+			},
+			() => canSealCustody(current()),
+		)
 	}),
 )
 

@@ -66,6 +66,8 @@ import type {
 	RegisterMcpProxyUpstreamsInput,
 } from "./ConnectionMcpProxy.ts"
 
+const MAX_UPSTREAM_DISPATCH_BODY_BYTES = 512 * 1024
+
 export const dispatchConnectionFetch = (
 	request: Request,
 	handlers: {
@@ -387,7 +389,7 @@ const makeConnection = connectionInit.pipe(
 					const read = await readBoundedBodyResult({
 						body: response.body,
 						contentLength: response.headers.get("content-length"),
-						maximumBytes: 512 * 1024,
+						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
 					})
 					return read.ok
 						? { status: 200, text: read.body }
@@ -406,7 +408,12 @@ const makeConnection = connectionInit.pipe(
 						await response.body?.cancel().catch(() => undefined)
 						return { status: response.status, text: "" }
 					}
-					return { status: response.status, text: await response.text() }
+					const read = await readBoundedBodyResult({
+						body: response.body,
+						contentLength: response.headers.get("content-length"),
+						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
+					})
+					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
 				}),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),

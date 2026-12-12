@@ -1,14 +1,28 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { getWorkerExport } from "alchemy/Workers/Worker"
+import { initializeAlarmCallbacks } from "alchemy/Workers/Workerd/AlarmCallback"
+import type * as Context from "effect/Context"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
+import { ApiWorker } from "../src/Api.ts"
 import {
+	Connection,
+	ConnectionLive,
+	ConnectionNetwork,
 	rewrapPlaintextProviderCredentials,
 	rewrapPlaintextVaultCustody,
 	runAttemptExpiryAlarm,
 } from "../src/Connection/Connection.do.ts"
+import { PROVIDER_CREDENTIAL_REGISTRY } from "../src/Connection/ProviderCredentialRegistry.ts"
 import {
 	CREDENTIAL_LOCKED_MESSAGE,
 	CustodyCipher,
@@ -25,6 +39,7 @@ import {
 } from "../src/Connection/CustodyCipher.ts"
 import type { CustodyCipherService } from "../src/Connection/CustodyCipher.ts"
 import {
+	CustodyCipherLive,
 	CustodyCipherTest,
 	VaultEncryptionSecret,
 	vaultEncryptionEnv,
@@ -953,5 +968,196 @@ describe("CustodyCipher seam", () => {
 		expect(VAULT_ENCRYPTION_KEYS_ENV in configuredEnv).toBe(true)
 		const value = configuredEnv[VAULT_ENCRYPTION_KEYS_ENV]
 		expect(value !== undefined && Redacted.value(value)).toBe("key-2,key-1")
+	})
+
+	it("reports canSealCustody accurately for decrypt_only and CustodyCipherLive, and keeps legacy Connection DO reads/erases + bounded judgment safe", async () => {
+		const decryptOnly = makeAesGcmCustodyCipher({ keys: ["key-v1"], mode: "decrypt_only" })
+		expect(canSealCustody(decryptOnly)).toBe(false)
+
+		let capturedCipher: CustodyCipherService | undefined
+		let networkImpl: typeof fetch = async () => new Response("ok")
+		const dummyNs = {
+			getByName: () => ({ fetch: () => Promise.resolve(new Response("ok")) }),
+			newUniqueId: () => ({ toString: () => "id" }),
+			idFromName: (name: string) => ({ name, toString: () => name }),
+			idFromString: (id: string) => ({ toString: () => id }),
+			get: () => ({ fetch: () => Promise.resolve(new Response("ok")) }),
+			jurisdiction: () => dummyNs,
+		}
+		const bootConnection = async (
+			name: string,
+			env: Readonly<Record<string, string>>,
+			db: ReturnType<typeof makeCustodyDatabase>,
+		) => {
+			capturedCipher = undefined
+			const worker = Cloudflare.Worker(
+				`CustodyLiveTest_${name}`,
+				{ main: import.meta.url },
+				Effect.gen(function* () {
+					capturedCipher = yield* CustodyCipher
+					yield* Connection
+					return { fetch: Effect.succeed(HttpServerResponse.empty()) }
+				}).pipe(
+					Effect.provide([
+						ConnectionLive.pipe(
+							Layer.provide(CustodyCipherLive),
+							Layer.provide(
+								Layer.succeed(ConnectionNetwork, (input, init) => networkImpl(input, init)),
+							),
+						),
+						CustodyCipherLive,
+					]),
+				),
+			)
+			interface DoExport {
+				readonly constructor: Effect.Effect<
+					Effect.Effect<
+						{
+							readonly eraseSecret: (id: string) => Effect.Effect<void>
+							readonly seal: () => Effect.Effect<void>
+							readonly listProviderCredentials: (
+								cursor: string | null,
+								limit: number,
+							) => Effect.Effect<{ readonly data: ReadonlyArray<{ readonly id: string }> }>
+							readonly getProviderCredential: (
+								id: ProviderCredentialId,
+							) => Effect.Effect<{ readonly id: string } | null>
+							readonly deleteProviderCredential: (
+								id: ProviderCredentialId,
+							) => Effect.Effect<boolean>
+							readonly dispatchJudgment: (
+								id: ProviderCredentialId,
+								body: string,
+							) => Effect.Effect<{ readonly status: number; readonly text: string }>
+						},
+						never,
+						Cloudflare.DurableObjectState | RuntimeContext
+					>,
+					never,
+					Cloudflare.DurableObjectState
+				>
+				readonly services: Context.Context<never>
+			}
+			const built = await getWorkerExport<DoExport>(
+				{ entrypoint: worker, stack: { name: "test", stage: "test" }, exportName: "Connection" },
+				{
+					platform: Layer.mergeAll(SecureRandom.layerWebCrypto, Logger.layer([])),
+					env: Effect.succeed({ Connection: dummyNs, [ApiWorker.LogicalId]: {}, ...env }),
+				},
+			).build(() => undefined)
+			const rawState = {
+				id: { name, toString: () => name },
+				storage: {
+					sql: {
+						exec: (q: string, ...b: ReadonlyArray<string | number | null>) => db.sql.exec(q, ...b),
+					},
+					transactionSync: <A>(fn: () => A) => db.sql.transaction(fn),
+					getAlarm: async () => null,
+					setAlarm: async () => undefined,
+				},
+				waitUntil: () => undefined,
+				blockConcurrencyWhile: <A>(fn: () => Promise<A>) => fn(),
+				exports: {},
+			} as unknown as Parameters<typeof initializeAlarmCallbacks>[0]
+			const close = initializeAlarmCallbacks(rawState)
+			try {
+				const doState = Cloudflare.fromDurableObjectState(rawState)
+				const run = <A>(
+					effect: Effect.Effect<A, never, Cloudflare.DurableObjectState | RuntimeContext>,
+				) =>
+					Effect.runPromise(
+						effect.pipe(
+							Effect.provideService(Cloudflare.DurableObjectState, doState),
+							Effect.provideService(RuntimeContext, built.runtimeContext),
+							Effect.provideContext(built.export.services),
+							Effect.provideContext(built.context),
+						),
+					)
+				return { actor: await run(await run(built.export.constructor)), cipher: capturedCipher! }
+			} finally {
+				close()
+			}
+		}
+
+		// 1) Zero-key CustodyCipherLive must report canSealCustody === false and allow legacy plaintext read/list/erase.
+		const vaultDb = makeCustodyDatabase()
+		const provDb = makeCustodyDatabase()
+		const provId = ProviderCredentialId.make(`pcrd_${"33".repeat(16)}`)
+		try {
+			makeSecretCustody(vaultDb.sql, undefined, {
+				cipher: plaintextCustodyCipher,
+				scope: "vlt_zero",
+			}).put("cred_legacy", exactToken("plain-tok", TARGET), "create")
+			const vaultZero = await bootConnection("vlt_zero", {}, vaultDb)
+			expect(canSealCustody(vaultZero.cipher)).toBe(false)
+			await expect(
+				Effect.runPromise(vaultZero.actor.eraseSecret("cred_legacy")),
+			).resolves.toBeUndefined()
+
+			makeProviderCredentials(provDb.sql, fetch, () => 1000, {
+				cipher: plaintextCustodyCipher,
+				scope: PROVIDER_CREDENTIAL_REGISTRY,
+			}).create(provId, "typesafe", "Legacy Decision", {}, Redacted.make("ts-plain"), null)
+			const provZero = await bootConnection(PROVIDER_CREDENTIAL_REGISTRY, {}, provDb)
+			expect(canSealCustody(provZero.cipher)).toBe(false)
+			expect(
+				(await Effect.runPromise(provZero.actor.listProviderCredentials(null, 10))).data.map(
+					(r) => r.id,
+				),
+			).toEqual([provId])
+			expect((await Effect.runPromise(provZero.actor.getProviderCredential(provId)))?.id).toBe(
+				provId,
+			)
+
+			// 2) Configured CustodyCipherLive reports canSealCustody === true and dispatchJudgment enforces 512 KiB bound.
+			const provLive = await bootConnection(
+				PROVIDER_CREDENTIAL_REGISTRY,
+				{ [VAULT_ENCRYPTION_KEYS_ENV]: "live-key-1" },
+				provDb,
+			)
+			expect(canSealCustody(provLive.cipher)).toBe(true)
+
+			let chunksPushed = 0
+			let canceled = false
+			networkImpl = async () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							chunksPushed += 1
+							if (chunksPushed > 100) {
+								controller.close()
+								return
+							}
+							controller.enqueue(new Uint8Array(64 * 1024).fill(0x61))
+						},
+						cancel() {
+							canceled = true
+						},
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				)
+			const oversized = await Effect.runPromise(
+				provLive.actor.dispatchJudgment(
+					provId,
+					JSON.stringify({ model: "jev", state: "hi", questions: {} }),
+				),
+			)
+			expect(oversized).toEqual({ status: 502, text: "" })
+			expect(canceled).toBe(true)
+			expect(chunksPushed).toBeLessThan(20)
+
+			networkImpl = async () =>
+				new Response('{"answers":{},"usage":{"input_tokens":1}}', { status: 200 })
+			const ok = await Effect.runPromise(
+				provLive.actor.dispatchJudgment(
+					provId,
+					JSON.stringify({ model: "jev", state: "hi", questions: {} }),
+				),
+			)
+			expect(ok).toEqual({ status: 200, text: '{"answers":{},"usage":{"input_tokens":1}}' })
+		} finally {
+			vaultDb.close()
+			provDb.close()
+		}
 	})
 })
