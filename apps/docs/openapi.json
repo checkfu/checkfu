@@ -138908,7 +138908,9 @@
 					"mcp_server_credential_invalid",
 					"mcp_server_credentials_ambiguous",
 					"machine_credential_invalid",
-					"workspace_paused"
+					"workspace_paused",
+					"workspace_rate_limited",
+					"workspace_concurrency_limited"
 				]
 			},
 			"VaultCredential": {
