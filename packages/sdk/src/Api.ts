@@ -2003,8 +2003,7 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 
 const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
 
-const CatalogCredentialAuthInput = Schema.Struct({
-	type: Schema.Literal("catalog"),
+const catalogCredentialFields = {
 	service: CatalogReference.annotate({ description: "Catalog entry ID" }),
 	credential: CatalogReference.annotate({
 		description: "ID of one of the entry's checkable API credentials",
@@ -2017,6 +2016,11 @@ const CatalogCredentialAuthInput = Schema.Struct({
 	token: CredentialSecret.annotate({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
+}
+
+const CatalogCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("catalog"),
+	...catalogCredentialFields,
 }).annotate({
 	description:
 		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
@@ -2042,6 +2046,22 @@ export const CreateCredentialBody = Schema.Struct({
 })
 /** Decoded request body type for creating a vault credential. */
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
+
+/** Request body schema for checking a catalog service's token and storing it in a vault. */
+export const CreateCatalogCredentialBody = Schema.Struct({
+	...catalogCredentialFields,
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({
+			description:
+				"Human-readable credential name. Defaults to the service's name, with the checked account in parentheses when the service reports one.",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+	),
+})
+/** Decoded request body type for creating a credential from a catalog service's token. */
+export type CreateCatalogCredentialBody = typeof CreateCatalogCredentialBody.Type
 
 /** Request body schema for creating a vault connect session. */
 export const CreateVaultConnectSessionBody = Schema.Struct({
@@ -7036,6 +7056,26 @@ const Vaults = HttpApiGroup.make("vaults")
 				"x-forge-group-name": "vaults.credentials",
 				"x-forge-method-name": "create",
 				"x-checkfu-endpoint": { group: "vaults", endpoint: "createCredential" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createCatalogCredential", "/v1/vaults/:vault_id/catalog_credentials", {
+			params: vaultParams,
+			headers: IdempotencyHeaders,
+			payload: CreateCatalogCredentialBody,
+			success: CredentialResponse.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a credential from a catalog service")
+			.annotate(
+				OpenApi.Description,
+				"Check a token with a catalog service, then store it in the vault as a static_secret credential with the service's address as a prefix scope and the service's send rule. A token the service refuses is not stored.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.catalogCredentials",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "createCatalogCredential" },
 				"x-checkfu-mcp": false,
 			}),
 	)

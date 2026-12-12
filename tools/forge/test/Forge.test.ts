@@ -781,6 +781,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/vaults/by-end-user/{end_user}",
 			},
 			{
+				group: "vaults:catalog-credentials",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/vaults/{vault_id}/catalog_credentials",
+			},
+			{
 				group: "vaults:connect-sessions",
 				name: "create",
 				httpMethod: "POST",
@@ -1030,6 +1036,9 @@ describe("Cloudflare Forge pipeline", () => {
 					},
 				},
 			},
+		})
+		expect(schemaOf("/v1/vaults/{vault_id}/catalog_credentials")).toMatchObject({
+			content: { "application/json": { schema: { properties: { token } } } },
 		})
 		expect(schemaOf("/v1/vaults/{vault_id}/credentials/{credential_id}")).toMatchObject({
 			content: {
