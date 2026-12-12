@@ -220,6 +220,7 @@ export const SessionDOLive = SessionDO.make(
 							jobId: RECOVERY_JOB_ID,
 							kind: RECOVERY_JOB_KIND,
 							dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+							policy: "retry",
 						})
 					} else {
 						await alarms().cancel(RECOVERY_JOB_ID)

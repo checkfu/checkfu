@@ -994,6 +994,7 @@ export const TenantDOLive = TenantDO.make(
 					jobId: AUDIT_PRUNE_JOB_ID,
 					kind: AUDIT_PRUNE_JOB_KIND,
 					dueAt: nowMs + AUDIT_PRUNE_INTERVAL_MS,
+					policy: "best_effort",
 				})
 			}
 		}
@@ -1010,6 +1011,7 @@ export const TenantDOLive = TenantDO.make(
 								jobId: AUDIT_PRUNE_JOB_ID,
 								kind: AUDIT_PRUNE_JOB_KIND,
 								dueAt: nowMs + AUDIT_PRUNE_INTERVAL_MS,
+								policy: "best_effort",
 							})
 						},
 						[WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
@@ -1232,6 +1234,7 @@ export const TenantDOLive = TenantDO.make(
 							jobId: webhookExpireSecretJobId(input.id),
 							kind: WEBHOOK_EXPIRE_SECRET_JOB_KIND,
 							dueAt: result.rotated_previous_expires_at,
+							policy: "retry",
 							payload: {
 								webhookId: input.id,
 								forRevision: result.rotated_revision,

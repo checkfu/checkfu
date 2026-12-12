@@ -98,6 +98,7 @@ const AlarmCounterDOLive = AlarmCounterDO.make(
 						jobId: "alarm",
 						kind: "fire_counter",
 						dueAt: at,
+						policy: "retry",
 					})
 					return { rejected: false }
 				}),

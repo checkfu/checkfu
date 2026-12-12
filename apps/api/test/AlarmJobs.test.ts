@@ -161,13 +161,19 @@ describe("AlarmJobs retry policies", () => {
 		}
 	})
 
-	it("defaults omitted policy to best_effort with 5 maxAttempts for backwards compatibility", async () => {
+	it("requires an explicit policy on ScheduleAlarmJobInput with no default", async () => {
 		const { jobs, close } = initAlarmJobs()
 		try {
+			// Compile-time check: ScheduleAlarmJobInput["policy"] must be required (never undefined).
+			type PolicyField = Parameters<typeof jobs.schedule>[0]["policy"]
+			const isPolicyRequired: undefined extends PolicyField ? never : true = true
+			expect(isPolicyRequired).toBe(true)
+
 			await jobs.schedule({
-				jobId: "legacy-job",
-				kind: "legacy",
+				jobId: "explicit-best-effort",
+				kind: "cleanup",
 				dueAt: 1000,
+				policy: "best_effort",
 			})
 			const [record] = jobs.list()
 			expect(record?.policy).toBe("best_effort")

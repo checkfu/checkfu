@@ -8,14 +8,17 @@ import {
 } from "./SqlStorage.ts"
 import type { DoSql, SqlRow } from "./SqlStorage.ts"
 
+/** SQLite DDL statements for the per-DO `alarm_jobs` multiplexer table and indexes. */
 export const ALARM_JOBS_STATEMENTS: ReadonlyArray<string> = [
 	"CREATE TABLE IF NOT EXISTS alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
 	"CREATE INDEX IF NOT EXISTS alarm_jobs_due_idx ON alarm_jobs (due_at, job_id)",
 	"CREATE INDEX IF NOT EXISTS alarm_jobs_kind_idx ON alarm_jobs (kind)",
 ]
 
+/** Failure handling policy required for every scheduled alarm job (`retry` for state/money, `best_effort` for cleanup). */
 export type AlarmJobPolicy = "retry" | "best_effort"
 
+/** Persisted row returned by `makeAlarmJobs(...).list()` and passed to due job handlers. */
 export interface AlarmJobRecord {
 	readonly jobId: string
 	readonly kind: string
@@ -28,21 +31,24 @@ export interface AlarmJobRecord {
 	readonly lastError: string | null
 }
 
+/** Input for scheduling a job in the per-DO alarm multiplexer; `policy` is required with no default. */
 export interface ScheduleAlarmJobInput {
 	readonly jobId: string
 	readonly kind: string
 	readonly dueAt: number
 	readonly payload?: unknown
-	readonly policy?: AlarmJobPolicy
+	readonly policy: AlarmJobPolicy
 	readonly maxAttempts?: number
 	readonly backoffMs?: number
 }
 
+/** Durable Object platform alarm port used by `makeAlarmJobs`. */
 export interface AlarmPlatformPort {
 	readonly setAlarm: (atMs: number) => Promise<void> | void
 	readonly deleteAlarm?: () => Promise<void> | void
 }
 
+/** Execution summary returned by `makeAlarmJobs(...).runDue()`. */
 export interface AlarmRunReport {
 	readonly executed: number
 	readonly succeeded: number
@@ -71,6 +77,7 @@ const decodeJob = (row: SqlRow): AlarmJobRecord => {
 	}
 }
 
+/** Multiplex multiple scheduled jobs through a single SQLite-backed Durable Object alarm. */
 export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	const nextDueAt = (): number | null => {
 		const row = sqlOne(sql, "SELECT MIN(due_at) AS next_due FROM alarm_jobs")
@@ -91,7 +98,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 
 	const schedule = async (input: ScheduleAlarmJobInput): Promise<number | null> => {
 		const payloadJson = JSON.stringify(input.payload ?? null)
-		const policy: AlarmJobPolicy = input.policy ?? "best_effort"
+		const policy = input.policy
 		const maxAttempts =
 			policy === "retry" ? 0 : Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
 		const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)

@@ -80,11 +80,18 @@ describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 				},
 			})
 
-			await jobs.schedule({ jobId: "later", kind: "prune", dueAt: 50_000, payload: { k: 1 } })
+			await jobs.schedule({
+				jobId: "later",
+				kind: "prune",
+				dueAt: 50_000,
+				policy: "best_effort",
+				payload: { k: 1 },
+			})
 			await jobs.schedule({
 				jobId: "sooner",
 				kind: "flaky",
 				dueAt: 10_000,
+				policy: "best_effort",
 				maxAttempts: 2,
 				backoffMs: 1000,
 			})

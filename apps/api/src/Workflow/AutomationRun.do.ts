@@ -94,6 +94,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					jobId: RUN_RECOVERY_JOB_ID,
 					kind: RUN_RECOVERY_JOB_KIND,
 					dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
+					policy: "retry",
 				})
 			} else {
 				await alarms().cancel(RUN_RECOVERY_JOB_ID)
@@ -145,6 +146,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 							jobId: `wait:${input.waitId}`,
 							kind: WAIT_TIMEOUT_JOB_KIND,
 							dueAt: input.deadlineAt,
+							policy: "retry",
 							payload: { waitId: input.waitId },
 						})
 					}
