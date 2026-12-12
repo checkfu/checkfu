@@ -6,7 +6,7 @@ import { ownProperty } from "../Providers/Types.ts"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
-import type { Extension } from "@earendil-works/pi-durable"
+import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
@@ -31,6 +31,13 @@ import type {
 	McpTurn,
 } from "../Harness/TurnContract.ts"
 import {
+	BROWSER_NETWORKING_BLOCKED,
+	BrowserNetworkingPolicy,
+	browserNetworkingPolicyOf,
+	browserPolicyKey,
+} from "../Protocol/BrowserNetworking.ts"
+import {
+	NO_BROWSER_LIVE_VIEW,
 	browserToolOf,
 	browserToolsetOf,
 	enabledBrowserTools,
@@ -130,12 +137,15 @@ const ADMITTED_EXECUTION = "workspace-execution"
 const STORED_PROVIDERS = "stored-providers"
 const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
 const AGENT_TOOLS = "agent-tools"
+const BROWSER_NETWORKING = "browser-networking"
+const BROWSER_STORAGE_KEY = "browser-session:browser:session:default"
 const UNATTENDED = "unattended"
 const MODEL_RECEIPT = "pi-pending-model-receipt"
 const MODEL_RECEIPT_PREFIX = `${MODEL_RECEIPT}:`
 const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
 	pending?.usage_known === false && pending.cost.type === "unknown"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
+const decodeBrowserNetworking = Schema.decodeUnknownOption(BrowserNetworkingPolicy)
 
 /** Adapts a `PiHarness`, turn fence, workspace entry, and credential checker into a `PiDurableBackend`. */
 export const makePiHarnessBackend = (
@@ -265,24 +275,108 @@ export const makePiSession = (
 			]),
 		)
 
-		// One browser for the session, on the same Lifecycle as the harness. Nothing starts until
-		// the model first uses it.
+		// Construct the session's browser lazily once a turn or cold reopen supplies its networking
+		// guardrails so limited environments never launch an unrestricted browser.
 		const browserBindings = options.browser
-		const sessionBrowser =
-			browserBindings === undefined
-				? undefined
-				: yield* Effect.promise(async () => {
-						const [{ Browser, browserRun }, { browserTool }] = await Promise.all([
-							import("agents/browser"),
-							import("agents/browser/pi"),
-						])
-						const browser = new Browser({ provider: browserRun(browserBindings.browser) })
-						return {
-							browser,
-							tool: browserTool({ browser, loader: browserBindings.loader }),
-						}
-					})
-		const sessionBrowserTool = sessionBrowser?.tool
+		let browserNetworkingLoaded = false
+		let cachedBrowserNetworking: BrowserNetworkingPolicy | undefined
+		const readBrowserNetworking = (): BrowserNetworkingPolicy | undefined => {
+			if (!browserNetworkingLoaded) {
+				cachedBrowserNetworking = Option.getOrUndefined(
+					decodeBrowserNetworking(rawCtx.storage.kv.get(BROWSER_NETWORKING)),
+				)
+				browserNetworkingLoaded = true
+			}
+			return cachedBrowserNetworking
+		}
+		const writeBrowserNetworking = (policy: BrowserNetworkingPolicy): boolean => {
+			const previous = readBrowserNetworking()
+			if (previous !== undefined && browserPolicyKey(previous) === browserPolicyKey(policy)) {
+				return false
+			}
+			rawCtx.storage.kv.put(BROWSER_NETWORKING, policy)
+			cachedBrowserNetworking = policy
+			browserNetworkingLoaded = true
+			return true
+		}
+
+		interface SessionBrowserHandle {
+			readonly policyKey: string
+			readonly browser: {
+				readonly close: () => Promise<boolean>
+				readonly liveView: (options?: {
+					readonly mode?: "tab" | "devtools"
+				}) => Promise<Parameters<typeof liveViewOf>[0]>
+			}
+			readonly tool: ToolRegistration
+		}
+		let sessionBrowser: SessionBrowserHandle | undefined
+
+		const openStoredBrowser = async (policy?: BrowserNetworkingPolicy) => {
+			if (browserBindings === undefined) {
+				return undefined
+			}
+			const { Browser, DurableBrowserSessionStore, browserRun } = await import("agents/browser")
+			const provider =
+				policy?.type === "limited"
+					? browserRun(browserBindings.browser, {
+							guardrails: { allowedDomains: [...policy.allowed_domains] },
+						})
+					: browserRun(browserBindings.browser)
+			return new Browser({
+				provider,
+				store: new DurableBrowserSessionStore(rawCtx.storage),
+			})
+		}
+
+		const closeSessionBrowser = async (): Promise<void> => {
+			const current = sessionBrowser
+			sessionBrowser = undefined
+			if (current !== undefined) {
+				await current.browser.close()
+				return
+			}
+			if (browserBindings === undefined) {
+				return
+			}
+			const stored = await rawCtx.storage.get(BROWSER_STORAGE_KEY)
+			if (stored === undefined) {
+				return
+			}
+			const browser = await openStoredBrowser(readBrowserNetworking())
+			await browser?.close()
+		}
+
+		const ensureSessionBrowser = async (
+			policy: BrowserNetworkingPolicy,
+		): Promise<SessionBrowserHandle | undefined> => {
+			if (browserBindings === undefined || policy.type === "blocked") {
+				if (sessionBrowser !== undefined) {
+					await closeSessionBrowser().catch(() => undefined)
+				}
+				return undefined
+			}
+			const key = browserPolicyKey(policy)
+			if (sessionBrowser !== undefined && sessionBrowser.policyKey === key) {
+				return sessionBrowser
+			}
+			if (sessionBrowser !== undefined) {
+				await closeSessionBrowser().catch(() => undefined)
+			}
+			const [browser, { browserTool }] = await Promise.all([
+				openStoredBrowser(policy),
+				import("agents/browser/pi"),
+			])
+			if (browser === undefined) {
+				return undefined
+			}
+			sessionBrowser = {
+				policyKey: key,
+				browser,
+				tool: browserTool({ browser, loader: browserBindings.loader }),
+			}
+			return sessionBrowser
+		}
 
 		const workspace = options.workspace(sessionId)
 		const workspaceDeclarations = yield* Effect.promise(() => workspace.declarations())
@@ -423,6 +517,8 @@ export const makePiSession = (
 			cachedAdmittedExecution = undefined
 			unattendedLoaded = false
 			cachedUnattended = undefined
+			browserNetworkingLoaded = false
+			cachedBrowserNetworking = undefined
 			cachedAgentTools = undefined
 			cachedStoredAddresses = undefined
 			catalog = undefined
@@ -470,7 +566,21 @@ export const makePiSession = (
 			return found !== null
 		}
 		let registry = createCheckfuRegistry()
-		const installTools = () => {
+		const installTools = async (): Promise<void> => {
+			const tools = agentTools()
+			const browserToolset = browserToolsetOf(tools)
+			let browserExtensions: ReadonlyArray<Extension> = []
+			if (browserToolset !== undefined) {
+				const policy = readBrowserNetworking() ?? { type: "blocked" as const }
+				const handle = await ensureSessionBrowser(policy)
+				const unavailableReason =
+					browserBindings !== undefined && policy.type === "blocked"
+						? BROWSER_NETWORKING_BLOCKED
+						: undefined
+				browserExtensions = [
+					browserExtension(enabledBrowserTools(browserToolset), handle?.tool, unavailableReason),
+				]
+			}
 			for (const extension of withToolSurface(sandbox, [
 				workspaceTools,
 				...(mcp?.extensions({
@@ -480,17 +590,8 @@ export const makePiSession = (
 					saveFiles: (files, turn, taskId, signal) =>
 						workspace.saveToolResultFiles(turn, files, taskId, signal),
 				}) ?? []),
-				customToolsExtension(
-					agentTools().filter((tool): tool is CustomTool => tool.type === "custom"),
-				),
-				...(browserToolsetOf(agentTools()) === undefined
-					? []
-					: [
-							browserExtension(
-								enabledBrowserTools(browserToolsetOf(agentTools())),
-								sessionBrowserTool,
-							),
-						]),
+				customToolsExtension(tools.filter((tool): tool is CustomTool => tool.type === "custom")),
+				...browserExtensions,
 			])) {
 				registry.install(extension)
 			}
@@ -579,7 +680,7 @@ export const makePiSession = (
 					storedProviders: storedProviders(),
 				})
 				registry = createCheckfuRegistry()
-				installTools()
+				await installTools()
 				const models = withCompactionShortCircuit(
 					previewModelRequests(
 						retryTransientModelFailures(
@@ -631,9 +732,6 @@ export const makePiSession = (
 		const lifecycle = new LifecycleClass(new PiLifecycleHost(rawCtx))
 			.use(harness)
 			.use(receiptRecovery)
-		if (sessionBrowser !== undefined) {
-			lifecycle.use(sessionBrowser.browser)
-		}
 		const harnessBackend = makePiHarnessBackend(
 			harness,
 			fence,
@@ -695,14 +793,28 @@ export const makePiSession = (
 					session !== undefined &&
 					request.mcp !== undefined &&
 					session.publish(request.turn, request.mcp)
-				if (request.tools !== undefined && keepAgentTools(request.tools)) {
-					installTools()
+				const toolsChanged = request.tools !== undefined && keepAgentTools(request.tools)
+				let browserPolicyChanged = false
+				if (browserToolsetOf(agentTools()) !== undefined) {
+					const incomingNetworking =
+						request.networking !== undefined ? request.networking : request.mcp?.networking
+					const nextPolicy =
+						incomingNetworking !== undefined
+							? browserNetworkingPolicyOf(incomingNetworking)
+							: (readBrowserNetworking() ?? { type: "blocked" as const })
+					browserPolicyChanged = writeBrowserNetworking(nextPolicy)
+					if (browserPolicyChanged) {
+						await closeSessionBrowser().catch(() => undefined)
+					}
+				}
+				if (toolsChanged || browserPolicyChanged) {
+					await installTools()
 				}
 				return published && session !== undefined && session.undiscovered()
 			},
 			discoverMcp: async (request, signal) => {
 				await mcp?.discover(request.turn, signal)
-				installTools()
+				await installTools()
 			},
 			mcpToolOf: gatedToolOf,
 			mcpErrors: (turn) => mcp?.mcpErrors(turn) ?? [],
@@ -734,23 +846,58 @@ export const makePiSession = (
 				pausePiDurableTurn(backend, operationId, pause, segment),
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 			browserLiveView: () =>
-				Effect.promise(async () =>
-					liveViewOf(await sessionBrowser?.browser.liveView({ mode: "tab" })),
-				),
+				Effect.promise(async () => {
+					if (sessionBrowser !== undefined) {
+						return liveViewOf(await sessionBrowser.browser.liveView({ mode: "tab" }))
+					}
+					if (browserBindings === undefined) {
+						return NO_BROWSER_LIVE_VIEW
+					}
+					const stored = await rawCtx.storage.get(BROWSER_STORAGE_KEY)
+					if (stored === undefined) {
+						return NO_BROWSER_LIVE_VIEW
+					}
+					const policy = readBrowserNetworking()
+					if (policy?.type === "blocked") {
+						return NO_BROWSER_LIVE_VIEW
+					}
+					if (policy !== undefined) {
+						const handle = await ensureSessionBrowser(policy)
+						return liveViewOf(await handle?.browser.liveView({ mode: "tab" }))
+					}
+					const browser = await openStoredBrowser()
+					return liveViewOf(await browser?.liveView({ mode: "tab" }))
+				}),
 			eraseConversation: () =>
 				Effect.promise(async () => {
 					try {
-						await sessionBrowser?.browser.close().catch(() => undefined)
-						await harness.dispose()
-						await rawCtx.storage.deleteAlarm()
-						await rawCtx.storage.deleteAll()
+						try {
+							await closeSessionBrowser()
+						} catch {
+							// Best-effort browser close; never skip harness disposal or storage wipe.
+						}
+						try {
+							await harness.dispose()
+						} catch {
+							// Best-effort harness disposal; never skip storage wipe.
+						}
+						try {
+							await rawCtx.storage.deleteAlarm()
+						} finally {
+							await rawCtx.storage.deleteAll()
+						}
 					} finally {
-						await mcp?.dispose?.().catch(() => undefined)
+						try {
+							await mcp?.dispose?.()
+						} catch {
+							// Best-effort MCP cleanup; always reset in-memory state.
+						}
 						invalidateKvCaches()
 						harnessOpened = false
 						harnessModels = undefined
 						mcp = undefined
 						subagentRequests.clear()
+						sessionBrowser = undefined
 					}
 				}),
 		}

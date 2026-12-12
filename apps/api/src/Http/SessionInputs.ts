@@ -41,6 +41,7 @@ import {
 } from "@checkfu/domain/Automation"
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { EnvironmentId } from "@checkfu/domain/Environment"
+import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
 	decodeMcpServerCredentials,
@@ -184,14 +185,17 @@ export const makeSessionInputs = Effect.gen(function* () {
 				.getEnvironmentV2(request.environment_id)
 			const environmentConfig = parseTenantEnvironmentConfig(envRecord)
 			const networking = environmentConfig?.networking
-			if (
-				request.tools.some((tool) => tool.type === "browser_toolset") &&
-				environmentConfig?.browser === undefined
-			) {
-				return yield* reject(
-					400,
-					'The agent has a browser_toolset, but the session\'s environment has no browser. Set config.browser to { "type": "cloud" } on the environment, or remove the browser_toolset.',
-				)
+			if (request.tools.some((tool) => tool.type === "browser_toolset")) {
+				if (environmentConfig?.browser === undefined) {
+					return yield* reject(
+						400,
+						'The agent has a browser_toolset, but the session\'s environment has no browser. Set config.browser to { "type": "cloud" } on the environment, or remove the browser_toolset.',
+					)
+				}
+				const browserProblem = browserNetworkingProblem(environmentConfig.browser, networking)
+				if (browserProblem !== undefined) {
+					return yield* reject(400, browserProblem)
+				}
 			}
 			const apis = openApiServers(request.tools)
 			for (const server of [...servers, ...apis]) {
