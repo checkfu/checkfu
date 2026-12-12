@@ -135,6 +135,32 @@ Use `mcp_server_credentials` to select a Credential by ID for a named MCP server
 
 To authenticate an [OpenAPI toolset](/concepts/tools#openapi-toolsets), use its name as `mcp_server_name` in `mcp_server_credentials` and select an enabled, prefix-scoped Credential from a Session Vault. The prefix must cover the toolset's `base_url`.
 
+## One vault per end user
+
+When your application serves many end users of its own, give each Vault an `end_user`: your own identifier for the person or account its Credentials belong to. It is 1 to 255 characters, one path segment, and is set when the Vault is created. At most one Vault that is not archived has a given `end_user` in a workspace; creating a second one returns `409`.
+
+```ts
+const { vault, created } = await client.vaults.upsertByEndUser("user_8231", {
+	display_name: "Ada Lovelace",
+})
+```
+
+`PUT /v1/vaults/by-end-user/{end_user}` returns the end user's Vault and creates it when there is none, so your application does not have to store Vault IDs. `display_name` and `metadata` apply only when the request creates the Vault, and `display_name` defaults to the `end_user` value. Sending the request again is safe. `GET /v1/vaults?end_user=user_8231` lists the Vaults with exactly that value.
+
+A Session can name the end user instead of the Vault:
+
+```ts
+const session = await client.sessions.create({
+	agent: agentId,
+	environment_id: environmentId,
+	end_user: "user_8231",
+})
+```
+
+The end user's Vault is used as if its ID were first in `vault_ids`, and is created when there is none. The Session reports `end_user` and the resolved `vault_ids`. `end_user` and `vault_ids` together can name at most 20 Vaults.
+
+Archiving or deleting the Vault frees its `end_user` for a new Vault.
+
 ## Use Credentials with workspace commands
 
 Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session or Automation clone and push a mounted repository that has no `authorization_token`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).

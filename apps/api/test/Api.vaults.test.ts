@@ -453,6 +453,7 @@ describe("Vaults", () => {
 					"created_at",
 					"custody",
 					"display_name",
+					"end_user",
 					"id",
 					"metadata",
 					"type",

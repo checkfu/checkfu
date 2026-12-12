@@ -1237,6 +1237,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"vaults", "update">,
 		EndpointJsonBody<"vaults", "update">
 	>
+	readonly "vaults.upsertByEndUser": OperationShape<
+		EndpointParams<"vaults", "upsertByEndUser">,
+		EndpointQuery<"vaults", "upsertByEndUser">,
+		RequestBody<"vaults", "upsertByEndUser">,
+		EndpointSuccess<"vaults", "upsertByEndUser">,
+		EndpointJsonSuccess<"vaults", "upsertByEndUser">,
+		EndpointJsonBody<"vaults", "upsertByEndUser">
+	>
 	readonly "vaults.credentials.archive": OperationShape<
 		EndpointParams<"vaults", "archiveCredential">,
 		EndpointQuery<"vaults", "archiveCredential">,
@@ -8800,6 +8808,7 @@ export class EffectVaultsResource {
 							...(params?.["include_archived"] === undefined
 								? {}
 								: { include_archived: params["include_archived"] }),
+							...(params?.["end_user"] === undefined ? {} : { end_user: params["end_user"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -8908,6 +8917,51 @@ export class EffectVaultsResource {
 						decodeResponse(CheckfuApi, { group: "vaults", endpoint: "update" }),
 					),
 				),
+			),
+			options,
+		)
+	}
+
+	/** Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe. */
+	upsertByEndUser(
+		endUser: PathParam<"vaults", "upsertByEndUser", "end_user">,
+		params: RequestBody<"vaults", "upsertByEndUser">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "upsertByEndUser">>, CheckfuSdkError>
+	upsertByEndUser(
+		endUser: PathParam<"vaults", "upsertByEndUser", "end_user">,
+		params: RequestBody<"vaults", "upsertByEndUser">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "upsertByEndUser">, CheckfuSdkError>
+	upsertByEndUser(
+		endUser: PathParam<"vaults", "upsertByEndUser", "end_user">,
+		params: RequestBody<"vaults", "upsertByEndUser">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"vaults", "upsertByEndUser">
+		| WithResponse<EndpointSuccess<"vaults", "upsertByEndUser">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("vaults", "upsertByEndUser", { end_user: endUser }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.upsertByEndUser", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.upsertByEndUser",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.vaults.upsertByEndUser({
+									params: pathParams,
+									payload: requestPayload("vaults", "upsertByEndUser", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "upsertByEndUser" }),
+						),
+					),
 			),
 			options,
 		)
@@ -12419,6 +12473,20 @@ export class VaultsResource {
 	): APIPromise<EndpointJsonResult<"vaults", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).update(vaultId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe. */
+	upsertByEndUser(
+		endUser: PathParam<"vaults", "upsertByEndUser", "end_user">,
+		params: RequestBody<"vaults", "upsertByEndUser">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"vaults", "upsertByEndUser">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectVaultsResource(effectRuntime).upsertByEndUser(endUser, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

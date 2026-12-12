@@ -244,6 +244,8 @@ export type VaultCreateParams = RequestBody<"vaults", "create">
 export type VaultListParams = RelaxOptionalProps<EndpointQuery<"vaults", "list">>
 /** Parameters for `vaults.update`. */
 export type VaultUpdateParams = RequestBody<"vaults", "update">
+/** Parameters for `vaults.upsertByEndUser`. */
+export type VaultUpsertByEndUserParams = RequestBody<"vaults", "upsertByEndUser">
 /** Parameters for `vaults.credentials.archive`. */
 export type VaultCredentialsArchiveParams = {
 	readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id">
@@ -375,6 +377,7 @@ export interface ParamsByOperation {
 	readonly "vaults.create": VaultCreateParams
 	readonly "vaults.list": VaultListParams
 	readonly "vaults.update": VaultUpdateParams
+	readonly "vaults.upsertByEndUser": VaultUpsertByEndUserParams
 	readonly "vaults.credentials.create": VaultCredentialsCreateParams
 	readonly "vaults.credentials.list": VaultCredentialsListParams
 	readonly "vaults.credentials.update": VaultCredentialsUpdateParams

@@ -142,4 +142,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS automation_resource_refs_lookup_idx ON automation_resource_refs (resource_kind, resource_id, automation_id)",
 		],
 	},
+	{
+		version: 7,
+		name: "tenant_vault_end_user",
+		statements: [
+			"ALTER TABLE vaults ADD COLUMN end_user TEXT",
+			"CREATE UNIQUE INDEX IF NOT EXISTS vaults_active_end_user_idx ON vaults (workspace_id, end_user) WHERE status = 'active' AND end_user IS NOT NULL",
+		],
+	},
 ]

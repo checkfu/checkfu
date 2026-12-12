@@ -24,6 +24,7 @@ const erasedVaultCustody = { storing: 0, held: 0, erasing: 0 }
 const TOKEN = "sk-live-do-not-show-9f3a"
 
 const vault: JsonVault = {
+	end_user: null,
 	id: "vlt_1",
 	type: "vault",
 	metadata: {},

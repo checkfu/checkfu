@@ -121,6 +121,7 @@ describe("MCP tool projection", () => {
 			"vaults_archiveVault",
 			"vaults_deleteCredential",
 			"vaults_deleteVault",
+			"vaults_upsertByEndUser",
 			"webhooks_deleteWebhook",
 			"webhooks_pauseWebhook",
 			"webhooks_resumeWebhook",
@@ -155,6 +156,7 @@ describe("MCP tool projection", () => {
 			"sessions_createToken",
 			"sessions_forkSession",
 			"vaults_createVault",
+			"vaults_upsertByEndUser",
 			"webhooks_createWebhook",
 			"workspaces_createWorkspace",
 		])

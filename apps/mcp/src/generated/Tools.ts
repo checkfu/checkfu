@@ -1248,6 +1248,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "vaults_upsertByEndUser",
+		title: "Upsert a vault by end user",
+		description:
+			"Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe.",
+		method: "PUT",
+		path: "/v1/vaults/by-end-user/{end_user}",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "webhooks_createWebhook",
 		title: "Create a webhook",
 		description:
