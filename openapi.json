@@ -49708,6 +49708,18 @@
 						"required": false
 					},
 					{
+						"name": "end_user",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 255,
+							"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
+							"description": "Only sessions created with exactly this end user."
+						},
+						"required": false
+					},
+					{
 						"name": "statuses",
 						"in": "query",
 						"schema": {

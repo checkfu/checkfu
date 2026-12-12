@@ -642,6 +642,77 @@ describe("list cursors", () => {
 })
 
 describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
+	it("filters sessions by end user and keeps the end user a session was created with", () => {
+		const testSql = makeTestDoSql()
+		try {
+			const store = makeTenantStore(testSql.sql)
+			const session = (id: string, created_at: number, session_end_user?: string) => ({
+				kind: "session",
+				id,
+				workspace_id: "ws_1",
+				created_at,
+				agent_id: "agent_1",
+				status: 0,
+				resource_created_at: null,
+				resource_name_search: null,
+				resource_name_version: null,
+				session_agent_version: 1,
+				session_title_search: null,
+				file_name_search: null,
+				file_session_id: null,
+				deployment_id: null,
+				run_trigger: null,
+				run_has_error: null,
+				run_status: null,
+				session_status: "idle",
+				session_status_seq: created_at,
+				session_requires_action: 0,
+				...(session_end_user === undefined ? {} : { session_end_user }),
+			})
+			store.recordListingRows(
+				[
+					session("sesn_a1", 1000, "user_alice"),
+					session("sesn_b1", 2000, "user_bob"),
+					session("sesn_a2", 3000, "user_alice"),
+					session("sesn_none", 4000),
+				],
+				[],
+			)
+			const page = (end_user?: string) =>
+				store
+					.pageListingRows(
+						{
+							kind: "session",
+							workspace_id: "ws_1",
+							include_archived: false,
+							agent_id: null,
+							order: "desc",
+							...(end_user === undefined ? {} : { end_user }),
+						},
+						undefined,
+						10,
+					)
+					.map((entry) => entry.id)
+			expect(page("user_alice")).toEqual(["sesn_a2", "sesn_a1"])
+			expect(page("user_bob")).toEqual(["sesn_b1"])
+			expect(page("user_carol")).toEqual([])
+			expect(page()).toEqual(["sesn_none", "sesn_a2", "sesn_b1", "sesn_a1"])
+
+			// A later status update carries no end user, and one that names another is ignored.
+			store.recordListingRows(
+				[
+					{ ...session("sesn_a1", 1000), session_status: "running", session_status_seq: 5000 },
+					{ ...session("sesn_b1", 2000, "user_alice"), session_status_seq: 6000 },
+				],
+				[],
+			)
+			expect(page("user_alice")).toEqual(["sesn_a2", "sesn_a1"])
+			expect(page("user_bob")).toEqual(["sesn_b1"])
+		} finally {
+			testSql.close()
+		}
+	})
+
 	it("persists and pages listings, audit chains, and usage ledgers directly in TenantDO SQLite", () => {
 		const testSql = makeTestDoSql()
 		try {

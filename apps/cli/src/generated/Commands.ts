@@ -7490,6 +7490,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "endUser",
+			flagName: "end-user",
+			wireName: "end_user",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "statuses",
 			flagName: "status",
 			wireName: "statuses",
@@ -7589,6 +7597,10 @@ const sessionsListCommand = CommandMake(
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Only sessions that mount this memory store."),
+			FlagOptional,
+		),
+		endUser: FlagString("end-user").pipe(
+			FlagWithDescription("Only sessions created with exactly this end user."),
 			FlagOptional,
 		),
 		statuses: FlagString("status").pipe(

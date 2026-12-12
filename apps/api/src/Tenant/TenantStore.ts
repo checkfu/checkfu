@@ -79,6 +79,7 @@ export interface TenantListingUpsertRow {
 	readonly session_status: string | null
 	readonly session_status_seq: number | null
 	readonly session_requires_action: number | null
+	readonly session_end_user?: string | null
 }
 
 /** Association linking a session to a mounted memory store for listing filters. */
@@ -98,6 +99,7 @@ export interface TenantListingFilter {
 	readonly title_contains?: string
 	readonly filename_contains?: string
 	readonly deployment_id?: string
+	readonly end_user?: string
 	readonly session_id?: string
 	readonly trigger_type?: string
 	readonly has_error?: boolean
@@ -388,8 +390,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						resource_created_at, resource_name_search, resource_name_version,
 						session_agent_version, session_title_search, file_name_search,
 						file_session_id, deployment_id, run_trigger, run_has_error,
-						run_status, session_status, session_status_seq, session_requires_action
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+						run_status, session_status, session_status_seq, session_requires_action,
+						session_end_user
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT (kind, id) DO UPDATE SET
 						workspace_id = CASE
 							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
@@ -424,6 +427,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						file_name_search = COALESCE(excluded.file_name_search, listing.file_name_search),
 						file_session_id = COALESCE(excluded.file_session_id, listing.file_session_id),
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
+						session_end_user = COALESCE(listing.session_end_user, excluded.session_end_user),
 						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
 						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
 						run_status = CASE
@@ -460,6 +464,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 					row.session_status,
 					row.session_status_seq,
 					row.session_requires_action,
+					row.session_end_user ?? null,
 				)
 			}
 		})
@@ -500,6 +505,10 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		if (filter.deployment_id !== undefined) {
 			clauses.push("deployment_id = ?")
 			bindings.push(filter.deployment_id)
+		}
+		if (filter.end_user !== undefined) {
+			clauses.push("session_end_user = ?")
+			bindings.push(filter.end_user)
 		}
 		if (filter.session_id !== undefined) {
 			clauses.push("file_session_id = ?")

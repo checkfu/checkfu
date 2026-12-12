@@ -1963,6 +1963,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
 						...(title === "" ? {} : { title_contains: title }),
 						...(query.automation_id === undefined ? {} : { deployment_id: query.automation_id }),
+						...(query.end_user === undefined ? {} : { end_user: query.end_user }),
 						...(query.memory_store_id === undefined
 							? {}
 							: { memory_store_id: query.memory_store_id }),

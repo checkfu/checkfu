@@ -154,6 +154,7 @@ export const TenantListingStore = Layer.effect(
 							file_name_search: row.file_name_search ?? null,
 							file_session_id: row.file_session_id ?? null,
 							deployment_id: row.deployment_id ?? null,
+							session_end_user: row.session_end_user ?? null,
 							run_trigger: row.run_trigger ?? null,
 							run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
 							run_status: row.run_status ?? null,
