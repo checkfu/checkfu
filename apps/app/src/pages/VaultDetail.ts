@@ -120,6 +120,9 @@ const sendRule = ({ auth: { send } }: Credential) => {
 	if (send.type === "query") {
 		return `Query parameter ${send.name}`
 	}
+	if (send.type === "jwt_bearer") {
+		return "Signed token request (jwt_bearer)"
+	}
 	return `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
 }
 

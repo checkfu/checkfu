@@ -245,3 +245,37 @@ describe("a token sent as a Basic username", () => {
 		).toBeUndefined()
 	})
 })
+
+describe("a service account key sent as jwt_bearer", () => {
+	const send = { type: "jwt_bearer" as const }
+	const privateKey =
+		"-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n"
+	const file = (fields: Record<string, string>) => btoa(JSON.stringify(fields, null, 2))
+	const key = file({ client_email: "app@project.iam.gserviceaccount.com", private_key: privateKey })
+
+	it("is a base64 key file with a client email and a PKCS #8 private key", () => {
+		expect(tokenProblem(send, key)).toBeUndefined()
+		for (const unusable of [
+			JSON.stringify({ client_email: "app@project.example", private_key: privateKey }),
+			file({ client_email: "app@project.example" }),
+			file({ client_email: "not an email", private_key: privateKey }),
+			file({
+				client_email: "app@project.example",
+				private_key: privateKey.replaceAll("PRIVATE KEY", "RSA PRIVATE KEY"),
+			}),
+			"bm90IGpzb24=",
+		]) {
+			expect(tokenProblem(send, unusable)).toContain("service account key file")
+		}
+	})
+
+	it("is never sent as a header or in the address, and every form of it is scrubbed", () => {
+		expect(sendHeaders(send, key)).toEqual([])
+		expect(sendAddress(send, key, "https://oauth2.googleapis.com/token")).toBe(
+			"https://oauth2.googleapis.com/token",
+		)
+		expect(sentSecrets(send, key)).toEqual(
+			expect.arrayContaining([key, atob(key), privateKey, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"]),
+		)
+	})
+})
