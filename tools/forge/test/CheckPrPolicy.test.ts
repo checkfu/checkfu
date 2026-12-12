@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-	DEFAULT_PR_SIZE_BUDGET_LINES,
-	SIZE_BUDGET_OVERRIDE_LABEL,
 	evaluatePrPolicy,
 	isGeneratedPath,
 	isKernelPath,
@@ -47,7 +45,6 @@ describe("CheckPrPolicy", () => {
 				{ path: "apps/cli/src/Commands/Deploy.ts", added: 10, deleted: 2 },
 			],
 			generatedPatterns,
-			labels: [],
 		})
 		expect(violations).toHaveLength(1)
 		expect(violations[0]?.rule).toBe("kernel-separation")
@@ -62,39 +59,8 @@ describe("CheckPrPolicy", () => {
 				{ path: "apps/cli/src/generated/Commands.ts", added: 500, deleted: 400 },
 			],
 			generatedPatterns,
-			labels: [],
 		})
 		expect(violations).toEqual([])
-	})
-
-	it("enforces the hand-written PR size budget while excluding generated files and honoring the override label", () => {
-		const oversized = evaluatePrPolicy({
-			files: [
-				{
-					path: "apps/api/src/Http/Router.ts",
-					added: DEFAULT_PR_SIZE_BUDGET_LINES + 1,
-					deleted: 0,
-				},
-				{ path: "openapi.json", added: 50_000, deleted: 50_000 },
-			],
-			generatedPatterns,
-			labels: [],
-		})
-		expect(oversized).toHaveLength(1)
-		expect(oversized[0]?.rule).toBe("size-budget")
-
-		const overridden = evaluatePrPolicy({
-			files: [
-				{
-					path: "apps/api/src/Http/Router.ts",
-					added: DEFAULT_PR_SIZE_BUDGET_LINES + 500,
-					deleted: 0,
-				},
-			],
-			generatedPatterns,
-			labels: [SIZE_BUDGET_OVERRIDE_LABEL],
-		})
-		expect(overridden).toEqual([])
 	})
 
 	it("parses git diff --numstat including binary files and renames", () => {
