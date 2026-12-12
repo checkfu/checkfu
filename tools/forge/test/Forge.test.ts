@@ -1397,20 +1397,13 @@ describe("Cloudflare Forge pipeline", () => {
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
 			const readme = join(repoRoot, "README.md")
-			const guides = join(repoRoot, "apps/docs/guides")
-			mkdirSync(guides, { recursive: true })
-			const guide = join(guides, "incoming-integrations.mdx")
 			writeFileSync(readme, "Handwritten README\n")
-			writeFileSync(
-				guide,
-				"Start of guide\n{/* catalog-coverage:start */}\n{/* catalog-coverage:end */}\nEnd of guide\n",
-			)
 			symlinkSync(join(REPO_ROOT, "node_modules"), join(repoRoot, "node_modules"), "junction")
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
-			const generatedGuide = readFileSync(guide, "utf8")
-			expect(generatedGuide).toMatch(/^Start of guide\n[\s\S]*\|\s+Ranked definitions\s+\|/)
-			expect(generatedGuide).toMatch(/\{\/\* catalog-coverage:end \*\/\}\n+End of guide\n$/)
-			writeFileSync(guide, generatedGuide.replace("Ranked definitions", "Old coverage"))
+			const coverage = join(repoRoot, "apps/docs/snippets/generated/catalog-coverage.mdx")
+			const generatedCoverage = readFileSync(coverage, "utf8")
+			expect(generatedCoverage).toMatch(/^\|\s+Surface\s+\|[\s\S]*\|\s+Ranked definitions\s+\|/)
+			writeFileSync(coverage, generatedCoverage.replace("Ranked definitions", "Old coverage"))
 			const nested = join(repoRoot, "apps/cli/src/generated/old")
 			mkdirSync(nested)
 			writeFileSync(join(nested, "Stale.ts"), "unused\n")
@@ -1424,12 +1417,12 @@ describe("Cloudflare Forge pipeline", () => {
 					join("apps/cli/src/generated/old", "Linked.ts"),
 					join("apps/cli/src/generated/old", "LinkedDirectory"),
 					join("apps/cli/src/generated/old", "Stale.ts"),
-					"apps/docs/guides/incoming-integrations.mdx",
+					"apps/docs/snippets/generated/catalog-coverage.mdx",
 				],
 			})
 			expect(existsSync(join(nested, "Stale.ts"))).toBe(true)
 			expect(runGenerate({ repoRoot })).toEqual({ ok: true, drifted: [] })
-			expect(readFileSync(guide, "utf8")).toBe(generatedGuide)
+			expect(readFileSync(coverage, "utf8")).toBe(generatedCoverage)
 			expect(readFileSync(readme, "utf8")).toBe("Handwritten README\n")
 			expect(readdirSync(nested)).toEqual([])
 			expect(readFileSync(handwritten, "utf8")).toBe("handwritten\n")
