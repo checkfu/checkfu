@@ -54,8 +54,10 @@ const decodeCheckpointCompressed = (metadataJson: string): boolean => {
 	}
 }
 
-const makeNoopR2 = (): RepoR2Port => ({
-	put: async () => undefined,
+// Without a durable store every upload fails, so the outbox never marks a blob synced and the
+// blob cache never evicts what is the only copy.
+const makeLocalOnlyR2 = (): RepoR2Port => ({
+	put: () => Promise.reject(new Error("No durable blob store is configured")),
 	get: async () => null,
 	deleteMany: async () => undefined,
 })
@@ -80,7 +82,7 @@ export const makeRepoWorkspaceDisk = (
 	} = {},
 ): RepoWorkspaceDisk => {
 	const refName = options.refName ?? DEFAULT_CHECKPOINT_REF
-	const repo = makeRepoStore(sql, options.r2 ?? makeNoopR2())
+	const repo = makeRepoStore(sql, options.r2 ?? makeLocalOnlyR2())
 	repo.ensureLineage(options.tenantId ?? "local", options.lineageId ?? "workspace")
 
 	const headCommitId = (): string | null => {
