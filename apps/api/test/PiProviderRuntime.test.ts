@@ -1,15 +1,14 @@
 import { ConnectionLive } from "../src/Connection/Connection.do.ts"
-import { AlternateHarnessWorker } from "../src/Harness/AlternateHarness.ts"
 import * as Stream from "effect/Stream"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { SessionWorkspace } from "../src/Workspace/SessionWorkspace.do.ts"
 import { join } from "node:path"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { runPiSessionTurn } from "@checkfu/harnesses/pi"
-import type { ProviderCredentialCheck } from "@checkfu/harnesses/providers"
-import { createProviderModels } from "@checkfu/harnesses/provider-runtime"
-import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+import { runPiSessionTurn } from "@checkfu/pi/pi"
+import type { ProviderCredentialCheck } from "@checkfu/pi/providers"
+import { createProviderModels } from "@checkfu/pi/provider-runtime"
+import type { HarnessTurnRequest } from "@checkfu/pi/session-protocol"
 import { describe, expect, it, vi } from "@effect/vitest"
 import * as Alchemy from "alchemy"
 import * as Alchemist from "alchemy/Alchemist"
@@ -47,10 +46,6 @@ const PlannedWorkspace = SessionWorkspace.make(
 			interrupt: planOnly,
 			checkpoint: planOnly,
 			runTool: planOnly,
-			nativeWorkspace: planOnly,
-			runColocatedNativeStep: planOnly,
-			reattachColocatedNativeStep: planOnly,
-			abortColocatedNativeStep: planOnly,
 			stopTask: planOnly,
 			listOutputs: planOnly,
 			readOutputs: planOnly,
@@ -227,10 +222,6 @@ describe("PiProviderRuntime", () => {
 								watchPreviews: () => Stream.empty,
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
-								runNativeWorkspaceOperation: () => Effect.succeed(null),
-								runColocatedNativeStep: () => Effect.succeed(null),
-								reattachColocatedNativeStep: () => Effect.succeed(null),
-								abortColocatedNativeStep: () => Effect.void,
 								stopHarnessWorkspaceTask: () => Effect.void,
 								saveToolResultFiles: planOnly,
 								recoverTurn: () => Effect.succeed(null),
@@ -290,7 +281,6 @@ describe("PiProviderRuntime", () => {
 						},
 						Effect.gen(function* () {
 							yield* Cloudflare.Worker(ApiWorker.LogicalId, { main: import.meta.url })
-							yield* Cloudflare.Worker(AlternateHarnessWorker.LogicalId, { main: import.meta.url })
 							yield* SessionHostWorker
 						}).pipe(Effect.provide(worker)),
 					)

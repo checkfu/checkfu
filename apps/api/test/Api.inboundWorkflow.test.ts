@@ -1,5 +1,4 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
-import * as InMemory from "@alchemy.run/domain/InMemory"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
 import {
 	channelBridgeOptions,
@@ -91,15 +90,11 @@ it(
 	async () => {
 		const inputs: Array<string> = []
 		const replies: Array<{ readonly space: string; readonly thread: string | null }> = []
-		const platform = InMemory.make({ now: () => Date.now() })
-		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
-				const text = extractLastUserText(context)
-				inputs.push(text)
-				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
-			},
-			{ platform: platform.layer },
-		)
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			inputs.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -217,10 +212,7 @@ it(
 					}
 					expect((yield* post()).status).toBe(200)
 					expect((yield* post()).status).toBe(200)
-					const advance = Effect.gen(function* () {
-						yield* host.fire
-						yield* platform.control.drain
-					})
+					const advance = host.fire
 					yield* advance.pipe(
 						Effect.repeat({
 							times: 45,
@@ -248,10 +240,8 @@ it(
 	{ timeout: 90_000 },
 	async () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
-		const platform = InMemory.make({ now: () => now })
-		const { layer, closeAll } = makePiDurableTestLayer(
-			() => Promise.reject(new Error("The approval workflow should not start a model.")),
-			{ platform: platform.layer },
+		const { layer, closeAll } = makePiDurableTestLayer(() =>
+			Promise.reject(new Error("The approval workflow should not start a model.")),
 		)
 		const messages: Array<{ readonly path: string; readonly content: string }> = []
 		const discord: typeof fetch = async (input, init) => {
@@ -390,7 +380,6 @@ it(
 			const advance = Effect.gen(function* () {
 				now += 3001
 				yield* host.fire
-				yield* platform.control.drain
 			})
 			const advanceToReplies = (count: number) =>
 				advance.pipe(
@@ -1660,16 +1649,12 @@ it(
 	{ timeout: 90_000 },
 	async () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
-		const platform = InMemory.make({ now: () => now })
 		const modelInputs: Array<string> = []
-		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
-				const input = extractLastUserText(context)
-				modelInputs.push(input)
-				return makeAssistantReply(model, null, `Reply to ${input}`, 1, 1)
-			},
-			{ platform: platform.layer },
-		)
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const input = extractLastUserText(context)
+			modelInputs.push(input)
+			return makeAssistantReply(model, null, `Reply to ${input}`, 1, 1)
+		})
 		const replies: Array<{ thread: string | null; text: string }> = []
 		let access: "active" | "ended" | "unavailable" = "active"
 		let credentialChecks = 0
@@ -1811,7 +1796,6 @@ it(
 			const advance = Effect.gen(function* () {
 				now += 3001
 				yield* host.fire
-				yield* platform.control.drain
 			})
 			access = "unavailable"
 			const queued = yield* Effect.all([signed(first), signed(first), signed(second)], {
@@ -2069,16 +2053,12 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 		const revoked = outcome === "revoked" || outcome === "lost-revoked"
 		const lost = outcome === "lost" || outcome === "lost-revoked"
 		let now = Date.parse("2026-12-09T12:00:00Z")
-		const platform = InMemory.make({ now: () => now })
 		const turns: Array<string> = []
-		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
-				const message = extractLastUserText(context)
-				turns.push(message)
-				return makeAssistantReply(model, null, `Reply to ${message}`, 1, 1)
-			},
-			{ platform: platform.layer },
-		)
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const message = extractLastUserText(context)
+			turns.push(message)
+			return makeAssistantReply(model, null, `Reply to ${message}`, 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -2350,7 +2330,6 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 					const advance = Effect.gen(function* () {
 						now += 3001
 						yield* host.fire
-						yield* platform.control.drain
 					})
 					if (revoked) {
 						yield* advance
@@ -2500,20 +2479,16 @@ it(
 	"signs exact bridge replies with a separate bound key before the Vault sends them",
 	{ timeout: 90_000 },
 	async () => {
-		const platform = InMemory.make({ now: () => Date.now() })
 		const incoming = "whsec_" + Buffer.alloc(32, 7).toString("base64")
 		const outgoing = "whsec_" + Buffer.alloc(32, 8).toString("base64")
 		const origin = "https://bridge.example.test/messages"
 		const replies: Array<{ url: string; method: string; body?: string; headers: Headers }> = []
 		const messages: Array<string> = []
-		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
-				const text = extractLastUserText(context)
-				messages.push(text)
-				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
-			},
-			{ platform: platform.layer },
-		)
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			messages.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -2625,10 +2600,7 @@ it(
 					expect((yield* post(outgoing)).status).toBe(401)
 					expect((yield* post(incoming)).status).toBe(200)
 					expect((yield* post(incoming)).status).toBe(200)
-					const advance = Effect.gen(function* () {
-						yield* host.fire
-						yield* platform.control.drain
-					})
+					const advance = host.fire
 					yield* advance.pipe(
 						Effect.repeat({
 							times: 45,

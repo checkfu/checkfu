@@ -1,5 +1,5 @@
 import { readChannelFile } from "@checkfu/integrations/channel-messages"
-import { API_CALL_TIMEOUT_MS } from "@checkfu/harnesses/openapi"
+import { API_CALL_TIMEOUT_MS } from "@checkfu/pi/openapi"
 import type { CreateInboundChannel } from "@checkfu/sdk/Api"
 import { IMAGE_MEDIA_TYPES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType } from "@checkfu/sdk/Schemas"

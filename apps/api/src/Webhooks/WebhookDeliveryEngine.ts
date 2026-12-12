@@ -1,4 +1,3 @@
-import { sameJson } from "@alchemy.run/domain/Platform"
 import {
 	WEBHOOK_MAX_ATTEMPTS,
 	queueDelivery,
@@ -46,6 +45,32 @@ import {
 	deriveWebhookSigningSecret,
 	signStandardWebhook,
 } from "./WebhookSigning.ts"
+
+const sameJson = (left: unknown, right: unknown): boolean => {
+	if (Object.is(left, right)) {
+		return true
+	}
+	if (typeof left !== typeof right || left === null || right === null) {
+		return false
+	}
+	if (Array.isArray(left) || Array.isArray(right)) {
+		return (
+			Array.isArray(left) &&
+			Array.isArray(right) &&
+			left.length === right.length &&
+			left.every((item, index) => sameJson(item, right[index]))
+		)
+	}
+	if (typeof left === "object" && typeof right === "object") {
+		const aEntries = Object.entries(left)
+		const bMap = new Map<string, unknown>(Object.entries(right))
+		return (
+			aEntries.length === bMap.size &&
+			aEntries.every(([key, value]) => bMap.has(key) && sameJson(value, bMap.get(key)))
+		)
+	}
+	return false
+}
 
 export { WEBHOOK_MAX_ATTEMPTS }
 export const WEBHOOK_RETRY_DELAYS_MS = [30_000, 120_000, 600_000, 3_600_000, 14_400_000] as const

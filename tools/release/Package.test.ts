@@ -19,14 +19,7 @@ import {
 } from "../../apps/api/src/Workflow/AutomationHttp.ts"
 import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
 import {
-	alternateRuntime,
-	incompatibleRuntime,
-	remainingRuntimes,
-	runtimeSelectionJourney,
-} from "../../apps/api/test/helpers/RuntimeSelectionJourney.ts"
-import {
 	JudgmentNetworkInTest,
-	makeRuntimeSelectionTestServer,
 	makeTestServer,
 	TEST_API_KEY,
 	WorkflowHttpInTest,
@@ -1178,8 +1171,51 @@ it(
 	},
 )
 
-const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) =>
-	withTestApi(use, undefined, makeRuntimeSelectionTestServer)
+const withRuntimeSelectionApi = (use: (url: string) => Promise<void>) => withTestApi(use)
+
+const originalRuntime = { harness: "pi", model: "gpt-4o-mini" } as const
+const alternateRuntime = { harness: "pi", model: "claude-sonnet-4-6" } as const
+const incompatibleRuntime = { harness: "pi", model: "unknown-unsupported-model-v0" } as const
+
+const startRuntimeSelectionJourney = async (owner: Checkfu) => {
+	const agent = await owner.agents.create({
+		name: "Reading assistant",
+		harness: originalRuntime.harness,
+		model: originalRuntime.model,
+	})
+	const environment = await owner.environments.create({ name: "Reading room" })
+	const session = await owner.sessions.create({
+		agent: agent.id,
+		environment_id: environment.id,
+		initial_events: [
+			{ type: "user.message", content: [{ type: "text", text: "Summarize the reading list." }] },
+		],
+	})
+	for (let attempt = 0; attempt < 200; attempt += 1) {
+		const current = await owner.sessions.retrieve(session.id)
+		if (current.status === "idle" && current.turn === 1) {
+			break
+		}
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 10)
+		})
+	}
+	const switched = (
+		runtime: { readonly harness: string; readonly model: string },
+		generation: number,
+	) => ({
+		id: session.id,
+		agent: { id: agent.id, harness: originalRuntime.harness, model: { id: originalRuntime.model } },
+		runtime: { harness: runtime.harness, model: { id: runtime.model }, generation },
+	})
+	const persisted = async (
+		runtime: { readonly harness: string; readonly model: string },
+		generation: number,
+	) => {
+		expect(await owner.sessions.retrieve(session.id)).toMatchObject(switched(runtime, generation))
+	}
+	return { id: session.id, switched, persisted }
+}
 
 it(
 	"starts the installed runner with the packaged default image from an empty project",
@@ -1242,10 +1278,7 @@ for (const surface of ["cli", "yaml"] as const) {
 			withRuntimeSelectionApi(async (url) => {
 				const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 				try {
-					const journey = await runtimeSelectionJourney(owner, {
-						baseURL: url,
-						apiKey: TEST_API_KEY,
-					})
+					const journey = await startRuntimeSelectionJourney(owner)
 					const select = async ({ harness, model }: { harness: string; model: string }) => {
 						const args = [
 							cli,
@@ -1278,13 +1311,9 @@ for (const surface of ["cli", "yaml"] as const) {
 						journey.switched(alternateRuntime, 1),
 					)
 					await expect(select(incompatibleRuntime)).rejects.toMatchObject({
-						stderr: expect.stringContaining("does not support"),
+						stderr: expect.stringContaining(incompatibleRuntime.model),
 					})
 					await journey.persisted(alternateRuntime, 1)
-					for (const [index, runtime] of remainingRuntimes.entries()) {
-						expect(await select(runtime)).toMatchObject(journey.switched(runtime, index + 2))
-						await journey.persisted(runtime, index + 2)
-					}
 				} finally {
 					await owner.close()
 				}
@@ -1299,10 +1328,7 @@ it(
 		withRuntimeSelectionApi(async (url) => {
 			const owner = new Checkfu({ baseURL: url, apiKey: TEST_API_KEY })
 			try {
-				const journey = await runtimeSelectionJourney(owner, {
-					baseURL: url,
-					apiKey: TEST_API_KEY,
-				})
+				const journey = await startRuntimeSelectionJourney(owner)
 				const select = async (runtime: { harness: string; model: string }) => {
 					const { stdout } = await execute(
 						consumerNode,
@@ -1340,12 +1366,6 @@ it(
 				})
 				expect(await select(incompatibleRuntime)).toEqual({ status: 400 })
 				await journey.persisted(alternateRuntime, 1)
-				for (const [index, runtime] of remainingRuntimes.entries()) {
-					expect(await select(runtime)).toMatchObject({
-						selected: journey.switched(runtime, index + 2),
-					})
-					await journey.persisted(runtime, index + 2)
-				}
 			} finally {
 				await owner.close()
 			}

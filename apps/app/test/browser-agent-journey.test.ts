@@ -1666,20 +1666,9 @@ it.skipIf(!required && !chrome)(
 										})()`),
 									`a selectable ${harness} harness`,
 								)
-							await selectHarness("deepseek")
-							await fill("agent-model", "")
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
-										const model = document.getElementById("agent-model")
-										const status = [...document.querySelectorAll('main [role="status"]')]
-										return model.value === "" && !model.disabled &&
-											status.some((element) => element.textContent.includes("No model suggestions are available for this harness."))
-									})()`),
-								"guidance after choosing a harness with no configured provider",
-							)
-							selectedHarness = "opencode"
+							selectedHarness = "pi"
 							await selectHarness(selectedHarness)
+							await fill("agent-model", "")
 							selectedModel = await until(
 								() =>
 									evaluate<string | undefined>(

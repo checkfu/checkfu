@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import type * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
+import { forkBackground } from "../CloudflareWaitUntil.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { ConnectionExecutor } from "./CredentialCustody.ts"
 
@@ -107,7 +108,7 @@ export const makeVaultCustodySettler = (options?: {
 						}),
 					),
 				)
-				const fiber = yield* Effect.forkIn(loop, scope)
+				const fiber = yield* forkBackground(loop, scope)
 				active.set(key, fiber)
 			})
 

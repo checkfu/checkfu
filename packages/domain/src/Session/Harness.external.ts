@@ -1,35 +1,31 @@
-import {
-	ModelStopReason,
-	TurnFailed,
-	TurnInterrupted,
-	PublishedTurn,
-	truncateText,
-} from "@checkfu/harnesses/session-protocol"
-export { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/harnesses/session-protocol"
-import * as Domain from "@alchemy.run/domain"
+import { PublishedTurn, truncateText } from "@checkfu/pi/session-protocol"
+import type { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
+export { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
 import * as Cause from "effect/Cause"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
-import { MessageImage, MessageLineText } from "./SendUserMessage.command.ts"
 import { SessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
-import { RepositoryToken, SessionResourceId, SessionResources } from "./SessionResource.ts"
+import { SessionResources } from "./SessionResource.ts"
+import type { RepositoryToken, SessionResourceId } from "./SessionResource.ts"
 import {
 	MAX_ERROR_MESSAGE_LENGTH,
 	MAX_ERROR_TYPE_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_THINKING_TEXT_LENGTH,
-	MessageText,
-	ModelReplyBlockLengths,
+	MessageImage,
+	MessageLineText,
 	ModelUsage,
 	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
-	ThinkingText,
 	Unattended,
 } from "./SessionTypes.ts"
+import type { ModelReplyBlockLengths } from "./SessionTypes.ts"
 
 export const DEFAULT_TURN_TIMEOUT_MS = 600_000
 
@@ -64,64 +60,47 @@ export const HarnessTurnInput = Schema.Struct({
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 
-export class Harness extends Domain.ExternalSystem("Harness", {
-	runTurn: {
-		args: HarnessTurnInput.fields,
-		success: {
-			response_started_at: Schema.optionalKey(NonNegativeInt),
-			thinking: Schema.NullOr(ThinkingText),
-			text: MessageText,
-			text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
-			truncated: Schema.optional(Schema.Literal(true)),
-			...ModelUsage.fields,
-			stop_reason: ModelStopReason,
-		},
-		error: [TurnFailed, TurnInterrupted, TurnPaused, HarnessUnavailable],
-	},
-	interrupt: {
-		args: {
-			session_id: SessionId,
-			turn: PositiveInt,
-			runtime: Schema.optionalKey(SessionRuntime),
-		},
-		error: HarnessUnavailable,
-	},
-	storeRepositoryToken: {
-		args: {
-			session_id: SessionId,
-			resource_id: SessionResourceId,
-			authorization_token: RepositoryToken,
-			replace: Schema.Boolean,
-		},
-		error: HarnessUnavailable,
-	},
-	discardWorkspace: {
-		args: {
-			session_id: SessionId,
-		},
-	},
-	eraseSession: {
-		args: {
-			session_id: SessionId,
-			generation: NonNegativeInt,
-		},
-		error: HarnessUnavailable,
-	},
-}) {}
+export interface HarnessReply extends ModelUsage {
+	readonly response_started_at?: number
+	readonly thinking: string | null
+	readonly text: string
+	readonly text_block_lengths?: typeof ModelReplyBlockLengths.Type
+	readonly stop_reason: ModelStopReason
+	readonly truncated?: true
+}
+
+export interface HarnessService {
+	readonly runTurn: (
+		args: HarnessTurnInput,
+	) => Effect.Effect<HarnessReply, TurnFailed | TurnInterrupted | TurnPaused | HarnessUnavailable>
+	readonly interrupt: (args: {
+		readonly session_id: SessionId
+		readonly turn: number
+		readonly runtime?: SessionRuntime
+	}) => Effect.Effect<void, HarnessUnavailable>
+	readonly storeRepositoryToken: (args: {
+		readonly session_id: SessionId
+		readonly resource_id: SessionResourceId
+		readonly authorization_token: RepositoryToken
+		readonly replace: boolean
+	}) => Effect.Effect<void, HarnessUnavailable>
+	readonly discardWorkspace: (args: { readonly session_id: SessionId }) => Effect.Effect<void>
+	readonly eraseSession: (args: {
+		readonly session_id: SessionId
+		readonly generation: number
+	}) => Effect.Effect<void, HarnessUnavailable>
+}
+
+export class Harness extends Context.Service<Harness, HarnessService>()("@checkfu/domain/Harness") {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<HarnessService, E, R>) =>
+		Layer.effect(Harness, impl)
+}
 
 const clampText = (value: string, maxLength: number, fallback: string): string => {
 	if (value.length === 0) {
 		return fallback
 	}
 	return truncateText(value, maxLength)
-}
-
-export interface HarnessReply extends ModelUsage {
-	readonly response_started_at?: number
-	readonly thinking: string | null
-	readonly text: string
-	readonly stop_reason: ModelStopReason
-	readonly truncated?: true
 }
 
 export const usageOf = (reply: ModelUsage): ModelUsage =>

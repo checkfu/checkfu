@@ -1,4 +1,4 @@
-import type { PublishedTurn } from "@checkfu/harnesses/session-protocol"
+import type { PublishedTurn } from "@checkfu/pi/session-protocol"
 import { truncateText } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "./SessionTypes.ts"
 

@@ -1,9 +1,13 @@
-import { CreateFile, File, ReserveFile } from "@checkfu/domain/File"
-import type { FileState, FileId } from "@checkfu/domain/File"
+import type { FileId } from "@checkfu/domain/File"
+import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import type * as Stream from "effect/Stream"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
@@ -26,7 +30,7 @@ export interface NewFile {
 }
 
 export type StoreFileOutcome =
-	| { readonly _tag: "Stored"; readonly state: FileState }
+	| { readonly _tag: "Stored"; readonly state: TenantFileRecord }
 	| { readonly _tag: "Taken" }
 	| { readonly _tag: "Busy" }
 	| { readonly _tag: "SizeMismatch"; readonly declared: number; readonly received: number }
@@ -34,9 +38,33 @@ export type StoreFileOutcome =
 const busy: StoreFileOutcome = { _tag: "Busy" }
 const taken: StoreFileOutcome = { _tag: "Taken" }
 
+const fileCreatedListingRow = (record: TenantFileRecord): TenantListingUpsertRow => ({
+	kind: "file",
+	id: record.id,
+	workspace_id: record.workspace_id,
+	created_at: record.created_at,
+	agent_id: null,
+	status: LISTED,
+	resource_created_at: record.created_at,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: listingSearchKey(record.filename),
+	file_session_id: record.origin_session_id === "" ? null : record.origin_session_id,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
+
 export const makeStoreFile = Effect.gen(function* () {
-	const files = yield* File
+	const tenants = yield* TenantClient
 	const store = yield* FileStore
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 	return Effect.fn("Files.store")(function* <E = never>(
 		file: NewFile,
@@ -47,24 +75,18 @@ export const makeStoreFile = Effect.gen(function* () {
 		},
 	) {
 		const { id, origin } = file
-		const existing = yield* files.get(id)
-		if (existing.status === "deleted") {
+		const workspaceId = file.workspace_id ?? DEFAULT_WORKSPACE_ID
+		const tenant = tenants.forTenant(workspaceId)
+		const existing = yield* tenant.getFile(id)
+		if (existing !== null && existing.status === "deleted") {
 			return taken
 		}
-		const reserve = files
-			.send(
-				new ReserveFile({ file_id: id }),
-				options?.contentAddressed === true
-					? { commandId: `reserve-content-file:${existing.reservations}` }
-					: undefined,
-			)
-			.pipe(
-				Effect.catchTag("CommandIdReused", Effect.die),
-				Effect.map((reserved): number | null => reserved.reply.reservation),
-				Effect.catchTag("FileAlreadyExists", () => Effect.succeed(null)),
-			)
-		const open = options?.contentAddressed === true ? existing.open_reservation : 0
-		const reservation = existing.status === "ready" ? null : open || (yield* reserve)
+		const reserve = Effect.map(tenant.reserveFile({ id, workspace_id: workspaceId }), (result) =>
+			result.status === "reserved" ? result.reservation : null,
+		)
+		const open = options?.contentAddressed === true ? (existing?.open_reservation ?? 0) : 0
+		const reservation =
+			existing !== null && existing.status === "ready" ? null : open || (yield* reserve)
 		const written = yield* (
 			reservation === null
 				? store.measure(file.body)
@@ -104,43 +126,50 @@ export const makeStoreFile = Effect.gen(function* () {
 		}
 		if (reservation !== null) {
 			yield* options?.beforeCommit ?? Effect.void
-			const workspaceId = file.workspace_id ?? DEFAULT_WORKSPACE_ID
-			const created = yield* files
-				.send(
-					new CreateFile({
-						file_id: id,
-						workspace_id: workspaceId,
-						filename: file.filename,
-						content_type: file.content_type,
-						size: bytes.size,
-						sha256: bytes.sha256,
-						origin_session_id: origin?.session_id ?? "",
-						origin_turn: origin?.turn ?? 0,
-						origin_path: origin?.path ?? "",
-						expires_in_seconds: file.expires_in_seconds ?? 0,
-						internal: file.internal ?? false,
-						reservation,
-					}),
-					{ commandId: `create-file:${id}:${reservation}` },
-				)
-				.pipe(
-					Effect.as(null),
-					Effect.catchTags({
-						FileReservationLapsed: () => Effect.succeed(busy),
-						FileAlreadyExists: () => Effect.succeed(null),
-						CommandIdReused: () => Effect.succeed(null),
-						FileOriginIncomplete: (refused) => Effect.die(refused),
-					}),
-				)
-			if (created !== null) {
-				return created
+			const created = yield* tenant.createFile({
+				id,
+				workspace_id: workspaceId,
+				reservation,
+				filename: file.filename,
+				content_type: file.content_type,
+				size: bytes.size,
+				sha256: bytes.sha256,
+				origin_session_id: origin?.session_id ?? "",
+				origin_turn: origin?.turn ?? 0,
+				origin_path: origin?.path ?? "",
+				expires_in_seconds: file.expires_in_seconds ?? 0,
+				internal: file.internal ?? false,
+			})
+			if (created.status === "reservation_lapsed") {
+				return busy
+			}
+			if (created.status === "origin_incomplete") {
+				return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
+			}
+			if (created.status === "created") {
+				yield* tenants.directory.registerFileDirectory(id, workspaceId)
+				if (!created.file.internal) {
+					yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
+					if (webhookEvents !== undefined) {
+						yield* webhookEvents
+							.publish({
+								event_id: `evt_file_${id}_${created.file.created_at}`,
+								event_type: "file.created",
+								resource_type: "file",
+								resource_id: id,
+								workspace_id: workspaceId,
+								occurred_at: created.file.created_at,
+							})
+							.pipe(Effect.ignore)
+					}
+				}
 			}
 		}
-		const state = yield* files.get(id)
-		const expectedWorkspaceId = file.workspace_id ?? DEFAULT_WORKSPACE_ID
+		const state = yield* tenant.getFile(id)
 		if (
+			state === null ||
 			state.status !== "ready" ||
-			state.workspace_id !== expectedWorkspaceId ||
+			state.workspace_id !== workspaceId ||
 			state.sha256 !== bytes.sha256 ||
 			state.filename !== file.filename ||
 			state.content_type !== file.content_type ||

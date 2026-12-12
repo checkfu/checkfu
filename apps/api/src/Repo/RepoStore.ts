@@ -110,6 +110,20 @@ export interface GcReport {
 	readonly deletedCommits: number
 }
 
+export interface ApplyFileChangesInput {
+	readonly refName: string
+	readonly author: string
+	readonly message: string
+	readonly writes?: ReadonlyArray<{
+		readonly path: string
+		readonly bytes: Uint8Array
+		readonly mode?: number
+	}>
+	readonly deletes?: ReadonlyArray<string>
+	readonly metadata?: unknown
+	readonly leaseEpoch?: number
+}
+
 export interface OutboxFlushReport {
 	readonly attempted: number
 	readonly flushed: number
@@ -677,19 +691,7 @@ export const makeRepoStore = (
 		return blob === null ? null : { entry, bytes: blob.bytes }
 	}
 
-	const applyFileChanges = async (input: {
-		readonly refName: string
-		readonly author: string
-		readonly message: string
-		readonly writes?: ReadonlyArray<{
-			readonly path: string
-			readonly bytes: Uint8Array
-			readonly mode?: number
-		}>
-		readonly deletes?: ReadonlyArray<string>
-		readonly leaseEpoch?: number
-		readonly metadata?: unknown
-	}) => {
+	const applyFileChanges = async (input: ApplyFileChangesInput) => {
 		const map = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
 		for (const rawPath of input.deletes ?? []) {
 			map.delete(normalizeTreePath(rawPath))
@@ -876,7 +878,6 @@ export const makeRepoStore = (
 
 	// --- Exact Single-DO Reachability Garbage Collection ---
 	const collectGarbage = async (): Promise<GcReport> => {
-		const lineage = getLineage()
 		const refs = listRefs()
 		const liveCommits = new Set<string>()
 		const liveTrees = new Set<string>()
@@ -910,15 +911,18 @@ export const makeRepoStore = (
 			.filter((id) => !liveCommits.has(id))
 
 		// Delete unreachable R2 blobs in bounded chunks (<=6 concurrent requests).
-		const chunks: Array<ReadonlyArray<string>> = []
-		for (let i = 0; i < deadBlobs.length; i += 100) {
-			chunks.push(
-				deadBlobs
-					.slice(i, i + 100)
-					.map((sha) => lineageBlobKey(lineage.tenantId, lineage.lineageId, sha)),
-			)
+		if (deadBlobs.length > 0) {
+			const lineage = getLineage()
+			const chunks: Array<ReadonlyArray<string>> = []
+			for (let i = 0; i < deadBlobs.length; i += 100) {
+				chunks.push(
+					deadBlobs
+						.slice(i, i + 100)
+						.map((sha) => lineageBlobKey(lineage.tenantId, lineage.lineageId, sha)),
+				)
+			}
+			await runBoundedConcurrency(chunks, MAX_R2_CONCURRENCY, (keys) => r2.deleteMany(keys))
 		}
-		await runBoundedConcurrency(chunks, MAX_R2_CONCURRENCY, (keys) => r2.deleteMany(keys))
 
 		sql.transaction(() => {
 			for (const sha of deadBlobs) {
@@ -941,6 +945,17 @@ export const makeRepoStore = (
 			deletedTrees: deadTrees.length,
 			deletedCommits: deadCommits.length,
 		}
+	}
+
+	const deleteRefsAndGc = async (refs: ReadonlyArray<string>): Promise<GcReport> => {
+		if (refs.length > 0) {
+			sql.transaction(() => {
+				for (const refName of refs) {
+					deleteRef(refName)
+				}
+			})
+		}
+		return collectGarbage()
 	}
 
 	return {
@@ -970,6 +985,7 @@ export const makeRepoStore = (
 		restoreCommit,
 		grepRef,
 		collectGarbage,
+		deleteRefsAndGc,
 	}
 }
 

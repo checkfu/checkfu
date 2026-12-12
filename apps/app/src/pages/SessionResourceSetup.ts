@@ -392,9 +392,7 @@ export const SessionResourceSetup = Html.component({
 			const emptyModels =
 				!starter && modelSearch !== ""
 					? "No matching models."
-					: harness === "custom"
-						? "No managed models to suggest. Enter a model ID from your harness."
-						: "No models to suggest. Add a provider key or choose another harness."
+					: "No models to suggest. Add a provider key in Settings to configure a model provider."
 			const retryModels = Button(h, { variant: "outline", size: "sm" })
 				.on("click", Message.RetryModels())
 				.children("Retry model suggestions")
@@ -491,10 +489,7 @@ export const SessionResourceSetup = Html.component({
 										{
 											id: "session-setup-model",
 											label: "Model",
-											description:
-												harness === "custom"
-													? "Enter a model ID from your harness or browse Checkfu-managed models."
-													: "Enter a model ID or browse the models for this harness.",
+											description: "Enter a model ID or browse configured models.",
 										},
 										(attrs) => [
 											Input(h, { style: ui.code })

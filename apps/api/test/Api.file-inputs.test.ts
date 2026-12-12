@@ -1,4 +1,3 @@
-import { File } from "@checkfu/domain/File"
 import { MAX_SESSION_FILES } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -7,6 +6,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionArtifactAccess } from "../src/SessionArtifactAccess.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	TEST_RUNTIME,
@@ -338,15 +338,15 @@ describe("Files in a session", () => {
 				const other = { type: "file", file_id: independent.id, mount_path: "other.txt" }
 				const resources = [...copies.slice(0, 1), other, ...copies.slice(1)]
 				const session = yield* json<SessionBody>(yield* createSession(resources))
-				const owners = yield* File
+				const tenants = yield* TenantClient
 				const checked: Array<string> = []
 				const access = yield* SessionArtifactAccess.pipe(
-					Effect.provideService(File, {
-						...owners,
-						get: (target) =>
+					Effect.provideService(TenantClient, {
+						...tenants,
+						getFileById: (id) =>
 							Effect.suspend(() => {
-								checked.push(typeof target === "string" ? target : target.id)
-								return owners.get(target)
+								checked.push(id)
+								return tenants.getFileById(id)
 							}),
 					}),
 				)
@@ -390,17 +390,16 @@ describe("Files in a session", () => {
 						{ type: "file", file_id: unrelated.id },
 					]),
 				)
-				const owners = yield* File
+				const tenants = yield* TenantClient
 				const checked: Array<string> = []
 				const access = yield* SessionArtifactAccess.pipe(
-					Effect.provideService(File, {
-						...owners,
-						get: (target) => {
-							const id = typeof target === "string" ? target : target.id
+					Effect.provideService(TenantClient, {
+						...tenants,
+						getFileById: (id) => {
 							checked.push(id)
 							return id === unrelated.id
 								? Effect.die(new Error("Unrelated File unavailable"))
-								: owners.get(target)
+								: tenants.getFileById(id)
 						},
 					}),
 				)

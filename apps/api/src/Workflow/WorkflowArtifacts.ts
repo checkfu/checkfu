@@ -1,14 +1,20 @@
-import { AddArtifactVersion, Artifact, ArtifactId } from "@checkfu/domain/Artifact"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	ARTIFACT_DECLARATION_FILE,
+	ArtifactPath,
+	MAX_ARTIFACT_DECLARATION_BYTES,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
+import { buildArtifactVersion, readDeclaration } from "../Artifacts/ArtifactFiles.ts"
+import type { BuiltArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
-import { artifactWrites } from "../Http/ArtifactsHandlers.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
@@ -38,16 +44,32 @@ const buildWorkflowArtifact = (
 	files: Extract<ArtifactStep, { readonly action: "save" }>["files"],
 ) => buildArtifactVersion(digest, files).pipe(Effect.mapError(() => invalid))
 
+const capabilitiesOfBuilt = (built: BuiltArtifactVersion) => {
+	const declared = built.manifest.files.find((file) => file.path === ARTIFACT_DECLARATION_FILE)
+	if (declared === undefined) {
+		return Effect.succeed("")
+	}
+	if (declared.size > MAX_ARTIFACT_DECLARATION_BYTES) {
+		return Effect.fail(invalid)
+	}
+	const bytes =
+		built.blobs.find((blob) => blob.sha256 === declared.sha256)?.bytes ??
+		(declared.size === 0 ? new Uint8Array() : undefined)
+	if (bytes === undefined) {
+		return Effect.fail(invalid)
+	}
+	const parsed = readDeclaration(bytes)
+	return Result.isFailure(parsed) ? Effect.fail(invalid) : Effect.succeed(parsed.success)
+}
+
 export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: ArtifactStep) =>
 	node.action === "read"
 		? checkPath(node.path)
 		: buildWorkflowArtifact(digest, node.files).pipe(Effect.asVoid)
 
 export const makeWorkflowArtifacts = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
-	const manifestAt = yield* ArtifactManifestAt
-	const { capabilitiesOf, stage } = yield* artifactWrites
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
@@ -56,15 +78,22 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 		node: ArtifactStep,
 	): Effect.fn.Return<WorkflowResourceResult, typeof unavailable, never> {
 		const id = ArtifactId.make(node.artifact_id)
-		const artifact = yield* artifacts.get(id)
-		if (artifact.workspace_id !== workspace || artifact.status !== "active") {
+		const tenant = tenants.forTenant(workspace)
+		const artifact = yield* tenant.getArtifactV2(id)
+		if (artifact === null || artifact.workspace_id !== workspace || artifact.status !== "active") {
 			return yield* Effect.fail(unavailable)
 		}
 		if (node.action === "read") {
 			yield* checkPath(node.path)
 			const version = node.version ?? artifact.version
-			const hash = yield* manifestAt(id, artifact, version).pipe(Effect.mapError(() => unavailable))
-			if (hash === null) {
+			if (version < 1 || version > artifact.version) {
+				return missing
+			}
+			const hash =
+				version === artifact.version
+					? artifact.manifest
+					: ((yield* tenant.getArtifactVersionV2(id, version))?.manifest ?? null)
+			if (hash === null || hash === "") {
 				return missing
 			}
 			const manifest = yield* store.getManifest(id, hash).pipe(Effect.mapError(() => unavailable))
@@ -102,30 +131,27 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 				: conflict
 		}
 		const built = yield* buildWorkflowArtifact(digest, node.files)
-		const capabilities = yield* capabilitiesOf(id, built, new Map()).pipe(
-			Effect.mapError(() => invalid),
-		)
-		yield* stage(id, built, null).pipe(Effect.mapError(() => unavailable))
-		return yield* artifacts
-			.send(
-				new AddArtifactVersion({
-					artifact_id: id,
-					expected_version: node.expected_version,
-					manifest: built.manifest_hash,
-					file_count: built.file_count,
-					total_bytes: built.total_bytes,
-					capabilities,
-					made_from: "",
-					request,
-				}),
-			)
-			.pipe(
-				Effect.map(({ reply: { version } }): WorkflowResourceResult => ({
-					exit: "out",
-					output: { version },
-				})),
-				Effect.catchTag("ArtifactVersionConflict", () => Effect.succeed(conflict)),
-				Effect.mapError(() => unavailable),
-			)
+		const capabilities = yield* capabilitiesOfBuilt(built)
+		yield* store.stage(id, built, null).pipe(Effect.mapError(() => unavailable))
+		const added = yield* tenant.addArtifactVersionV2({
+			id,
+			expected_version: node.expected_version,
+			manifest: built.manifest_hash,
+			capabilities,
+			made_from: "",
+			version_request: request,
+			file_count: built.file_count,
+			total_bytes: built.total_bytes,
+		})
+		if (added.status === "version_conflict") {
+			return conflict
+		}
+		if (added.status !== "ok") {
+			return yield* Effect.fail(unavailable)
+		}
+		return {
+			exit: "out",
+			output: { version: added.artifact.version },
+		}
 	})
 })

@@ -1,6 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { McpEventRegistration } from "@checkfu/domain/Automation"
-import type { McpEventSubscriptionConfiguration } from "@checkfu/domain/Automation"
+import type {
+	McpEventRegistrationService,
+	McpEventSubscriptionConfiguration,
+} from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -14,7 +17,7 @@ import { McpEventSigning } from "./McpEventSigning.ts"
 type ReadSigningSecret = (subscriptionId: string) => Effect.Effect<Redacted.Redacted<string> | null>
 
 const decodeArguments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
-const targetOf = (configuration: typeof McpEventSubscriptionConfiguration.Type) =>
+const targetOf = (configuration: McpEventSubscriptionConfiguration) =>
 	Option.map(decodeArguments(configuration.arguments_json), (args) => ({
 		workspaceId: configuration.workspace_id,
 		vaultId: configuration.vault_id,
@@ -29,7 +32,7 @@ const targetOf = (configuration: typeof McpEventSubscriptionConfiguration.Type) 
 export const makeMcpEventRegistration = (
 	control: Pick<ReturnType<typeof makeMcpEventControl>, "subscribe" | "remove">,
 	readSigningSecret: ReadSigningSecret,
-) =>
+): McpEventRegistrationService =>
 	McpEventRegistration.of({
 		lease: Effect.fnUntraced(function* ({
 			subscription_id,

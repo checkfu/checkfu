@@ -1,4 +1,4 @@
-import { createProviderModels } from "@checkfu/harnesses/provider-runtime"
+import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"

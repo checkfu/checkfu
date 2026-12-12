@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMcpEventConfiguration } from "../Tenant/TenantStore.ts"
 
@@ -16,9 +17,7 @@ const RECONCILIATION_DELAY_MS = 30_000
 const MAX_RENEWAL_LEAD_MS = 60 * 60 * 1000
 const MAX_MCP_EVENT_RECONCILIATIONS = 3
 
-const toDomainConfig = (
-	cfg: TenantMcpEventConfiguration,
-): typeof McpEventSubscriptionConfiguration.Type => ({
+const toDomainConfig = (cfg: TenantMcpEventConfiguration): McpEventSubscriptionConfiguration => ({
 	workspace_id: WorkspaceId.make(cfg.workspace_id),
 	automation_id: AutomationId.make(cfg.automation_id),
 	vault_id: VaultId.make(cfg.vault_id),
@@ -121,7 +120,7 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 					}),
 				),
 			)
-			const fiber = yield* Effect.forkIn(work, scope)
+			const fiber = yield* forkBackground(work, scope)
 			holder.fiber = fiber
 			trackFiber(subscriptionId, fiber)
 		})

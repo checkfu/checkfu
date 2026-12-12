@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
-import * as HarnessLimits from "@checkfu/harnesses/session-protocol"
+import * as HarnessLimits from "@checkfu/pi/session-protocol"
 import { channels } from "@checkfu/integrations/channels"
 import { webhooks } from "@checkfu/integrations/webhooks"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"

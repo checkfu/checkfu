@@ -1,0 +1,334 @@
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import { NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
+import type { CliRunResult } from "./helpers/CliHarness.ts"
+
+interface RunOutput {
+	readonly type: string
+	readonly session_id: string
+	readonly status: string
+	readonly text: string | null
+	readonly stop_reason: string | null
+	readonly event_id: string
+}
+
+const listedAgents = (
+	result: CliRunResult,
+): ReadonlyArray<{ readonly id: string; readonly name: string }> =>
+	result.exitCode === 0
+		? (
+				JSON.parse(result.stdout) as {
+					readonly data: ReadonlyArray<{ readonly id: string; readonly name: string }>
+				}
+			).data
+		: []
+
+const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name: string) =>
+	run.pipe(
+		Effect.repeat({
+			schedule: Schedule.spaced("5 millis"),
+			times: 200,
+			until: (result) => listedAgents(result).some((agent) => agent.name === name),
+		}),
+		Effect.map(listedAgents),
+	)
+
+describe("checkfu run", () => {
+	it.live("creates a default agent and session, runs the prompt, and prints the reply", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const first = yield* cli.run(["run", "hello"], { env })
+				expect(first.exitCode, first.stderr).toBe(0)
+				expect(first.stderr).toBe("")
+				const output = JSON.parse(first.stdout) as RunOutput
+				expect(output.type).toBe("session_run")
+				expect(output.session_id).toMatch(/^sess_/)
+				expect(output.status).toBe("idle")
+				expect(output.text).toBe("Echo: hello")
+				expect(output.stop_reason).toBe("end_turn")
+				expect(output.event_id).toBeTruthy()
+
+				// Wait for listing projection before checking default agent reuse.
+				const agentsAfterFirst = yield* waitUntilAgentListed(
+					cli.run(["agents", "list"], { env }),
+					"default",
+				)
+				expect(agentsAfterFirst).toHaveLength(1)
+
+				// A second invocation reuses the existing default agent and supports --raw-output.
+				const second = yield* cli.run(["run", "--raw-output", "hello again"], { env })
+				expect(second.exitCode, second.stderr).toBe(0)
+				expect(second.stderr).toBe("")
+				expect(second.stdout).toBe("Echo: hello again\n")
+
+				const agentsAfterSecond = listedAgents(yield* cli.run(["agents", "list"], { env }))
+				expect(agentsAfterSecond).toHaveLength(1)
+				expect(agentsAfterSecond[0]?.id).toBe(agentsAfterFirst[0]?.id)
+			}),
+		),
+	)
+
+	it.live("reuses an existing session when --session is provided", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const turns: Array<{
+					readonly session_id: string
+					readonly turn: number
+					readonly input: ReadonlyArray<string>
+				}> = []
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.sync(() => {
+							turns.push({
+								session_id: args.session_id,
+								turn: args.turn,
+								input: args.input,
+							})
+							return {
+								thinking: null,
+								text: `Turn ${args.turn}: ${args.input.join(" | ")}`,
+								input_tokens: 10,
+								output_tokens: 5,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const initial = yield* cli.run(["run", "first message"], { env })
+				expect(initial.exitCode, initial.stderr).toBe(0)
+				const firstOutput = JSON.parse(initial.stdout) as RunOutput
+				expect(firstOutput.text).toBe("Turn 1: first message")
+
+				const followUp = yield* cli.run(["run", "--session", firstOutput.session_id, "follow-up"], {
+					env,
+				})
+				expect(followUp.exitCode, followUp.stderr).toBe(0)
+				expect(followUp.stderr).toBe("")
+				const secondOutput = JSON.parse(followUp.stdout) as RunOutput
+				expect(secondOutput.session_id).toBe(firstOutput.session_id)
+				expect(secondOutput.status).toBe("idle")
+				expect(secondOutput.text).toBe("Turn 2: follow-up")
+				expect(turns).toEqual([
+					{ session_id: firstOutput.session_id, turn: 1, input: ["first message"] },
+					{ session_id: firstOutput.session_id, turn: 2, input: ["follow-up"] },
+				])
+			}),
+		),
+	)
+
+	it.live("targets a specific agent by ID with --agent", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const seenAgents: Array<string> = []
+				const cli = yield* makeTestServer({
+					generate: (args) =>
+						Effect.sync(() => {
+							seenAgents.push(args.agent_id)
+							return {
+								thinking: null,
+								text: `Reply from ${args.agent_id}: ${args.input.join(" ")}`,
+								input_tokens: 10,
+								output_tokens: 5,
+								stop_reason: { type: "end_turn" as const },
+							}
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const createdAgent = yield* cli.run(
+					["agents", "create", "--name", "Targeted", "--model", "gpt-6.2-sol"],
+					{ env },
+				)
+				expect(createdAgent.exitCode, createdAgent.stderr).toBe(0)
+				const { id: agentId } = JSON.parse(createdAgent.stdout) as { readonly id: string }
+				expect(agentId).toMatch(/^agent_/)
+
+				const result = yield* cli.run(["run", "--agent", agentId, "hello"], { env })
+				expect(result.exitCode, result.stderr).toBe(0)
+				expect(result.stderr).toBe("")
+				const output = JSON.parse(result.stdout) as RunOutput
+				expect(output.status).toBe("idle")
+				expect(output.text).toBe(`Reply from ${agentId}: hello`)
+				expect(seenAgents).toEqual([agentId])
+
+				const session = yield* cli.run(
+					["sessions", "retrieve", "--session-id", output.session_id],
+					{
+						env,
+					},
+				)
+				expect(session.exitCode, session.stderr).toBe(0)
+				const sessionBody = JSON.parse(session.stdout) as {
+					readonly agent: { readonly id: string; readonly model: { readonly id: string } }
+				}
+				expect(sessionBody.agent.id).toBe(agentId)
+				expect(sessionBody.agent.model.id).toBe("gpt-6.2-sol")
+			}),
+		),
+	)
+
+	it.live(
+		"supports --agent by name, --environment, --harness, --model, and terminal raw output",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const seenEnvironments: Array<string> = []
+					const cli = yield* makeTestServer({
+						generate: (args) =>
+							Effect.sync(() => {
+								seenEnvironments.push(args.environment_id)
+								return {
+									thinking: null,
+									text: `Handled: ${args.input.join(" ")}`,
+									input_tokens: 10,
+									output_tokens: 5,
+									stop_reason: { type: "end_turn" as const },
+								}
+							}),
+					})
+					const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+					const createdEnv = yield* cli.run(["environments", "create", "--name", "Custom Env"], {
+						env,
+					})
+					expect(createdEnv.exitCode, createdEnv.stderr).toBe(0)
+					const { id: envId } = JSON.parse(createdEnv.stdout) as { readonly id: string }
+
+					const runResult = yield* cli.run(
+						[
+							"run",
+							"--agent",
+							"Reviewer",
+							"--environment",
+							envId,
+							"--harness",
+							"pi",
+							"--model",
+							"gpt-6.2-sol",
+							"--timeout",
+							"15",
+							"check this",
+						],
+						{ env, stdoutIsTerminal: true },
+					)
+					expect(runResult.exitCode, runResult.stderr).toBe(0)
+					expect(runResult.stderr).toBe("")
+					expect(runResult.stdout).toBe("Handled: check this\n")
+					expect(seenEnvironments).toEqual([envId])
+
+					const listed = yield* waitUntilAgentListed(
+						cli.run(["agents", "list", "--name", "Reviewer"], { env }),
+						"Reviewer",
+					)
+					expect(listed.some((agent) => agent.name === "Reviewer")).toBe(true)
+				}),
+			),
+	)
+
+	it.live(
+		"polls until settled when createRun returns running and supports --format / --transform",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+					// Force the initial /runs response to report status="running" so the CLI exercises its polling + event extraction fallback.
+					let interceptedRun = false
+					const polled = yield* cli.run(["run", "--timeout", "10", "hello via poll"], {
+						env,
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (
+								!interceptedRun &&
+								request.method === "POST" &&
+								new URL(request.url).pathname.endsWith("/runs")
+							) {
+								interceptedRun = true
+								const body = (await response.json()) as RunOutput
+								return Response.json(
+									{
+										...body,
+										status: "running",
+										text: null,
+										stop_reason: null,
+									},
+									{ status: response.status },
+								)
+							}
+							return response
+						},
+					})
+					expect(interceptedRun).toBe(true)
+					expect(polled.exitCode, polled.stderr).toBe(0)
+					const polledOutput = JSON.parse(polled.stdout) as RunOutput
+					expect(polledOutput.status).toBe("idle")
+					expect(polledOutput.text).toBe("Echo: hello via poll")
+					expect(polledOutput.stop_reason).toBe("end_turn")
+
+					// Verify --format json in a terminal, --format raw, and --transform text -r.
+					const jsonInTty = yield* cli.run(
+						["--format", "json", "run", "--session", polledOutput.session_id, "json check"],
+						{ env, stdoutIsTerminal: true },
+					)
+					expect(jsonInTty.exitCode, jsonInTty.stderr).toBe(0)
+					expect((JSON.parse(jsonInTty.stdout) as RunOutput).text).toBe("Echo: json check")
+
+					const rawFormat = yield* cli.run(
+						["--format", "raw", "run", "--session", polledOutput.session_id, "raw check"],
+						{ env },
+					)
+					expect(rawFormat.exitCode, rawFormat.stderr).toBe(0)
+					expect(rawFormat.stdout).toBe("Echo: raw check\n")
+
+					const transformed = yield* cli.run(
+						[
+							"--transform",
+							"text",
+							"-r",
+							"run",
+							"--session",
+							polledOutput.session_id,
+							"transform check",
+						],
+						{ env },
+					)
+					expect(transformed.exitCode, transformed.stderr).toBe(0)
+					expect(transformed.stdout).toBe("Echo: transform check\n")
+				}),
+			),
+	)
+
+	it.live("validates flag combinations and missing targets", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const conflict = yield* cli.run(
+					["run", "--session", "sess_123", "--agent", "agent_123", "hello"],
+					{ env },
+				)
+				expect(conflict.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(conflict.errorMessage).toContain("--session")
+
+				const badTimeout = yield* cli.run(["run", "--timeout", "0", "hello"], { env })
+				expect(badTimeout.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(badTimeout.errorMessage).toContain("--timeout")
+
+				const emptyPrompt = yield* cli.run(["run", "   "], { env })
+				expect(emptyPrompt.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(emptyPrompt.errorMessage).toContain("Prompt")
+
+				const missingAgent = yield* cli.run(["run", "--agent", "agent_missing", "hello"], { env })
+				expect(missingAgent.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+			}),
+		),
+	)
+})

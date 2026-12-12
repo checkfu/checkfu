@@ -1,14 +1,12 @@
 import { spawnSync } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
+import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { installCodingClients } from "./CodingClients.ts"
 import { buildImage } from "./DockerSandboxPlatform.ts"
-import { codexToolOutputs } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
-import { adaptOpenAIToolCall } from "./HarnessProductMessages.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { sleep, userMessage, waitForDocker } from "./WorkerdStack.ts"
 
@@ -224,70 +222,6 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(await exited(stopping)).toBe(0)
 			expect(containers()).toEqual([])
 			expect(runnerLogs.join("")).not.toContain(key)
-		},
-	)
-
-	it(
-		"runs a container harness (codex) on a self_hosted environment through checkfu runner",
-		{
-			timeout: 300_000,
-			tags: ["acceptance"],
-		},
-		async () => {
-			const activeRunner = startRunner()
-			try {
-				const codexAgent = await helpers.createResource<{ readonly id: string }>("/v1/agents", {
-					name: "Self-hosted Codex",
-					harness: "codex",
-					model: "gpt-5.4",
-				})
-				const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
-					agent: codexAgent.id,
-					environment_id: environmentId,
-				})
-				const prompt = "Run a shell command through the self-hosted runner."
-				fakeOpenAI.setHandler((request) => {
-					const outputs = codexToolOutputs(request)
-					if (outputs.length === 0) {
-						const adapted = adaptOpenAIToolCall(
-							request,
-							"bash",
-							{
-								command:
-									"echo self-hosted-codex > /workspace/codex.txt && cat /workspace/codex.txt && uname -s",
-							},
-							true,
-							true,
-						)
-						if (adapted === undefined) {
-							return { kind: "reply", text: "Missing native shell tool on codex." }
-						}
-						return {
-							kind: "tool_call",
-							name: adapted.tool,
-							arguments: adapted.input,
-							callId: "call_self_hosted_codex_1",
-						}
-					}
-					return {
-						kind: "reply",
-						text: `Codex self-hosted verified: ${outputs.join(" | ")}`,
-					}
-				})
-				const reply = await helpers.replyAfterTurn(session.id, prompt, 1)
-				expect(reply).toContain("self-hosted-codex")
-				expect(reply).toContain("Linux")
-				const toolUses = (await helpers.listAllEvents(session.id)).filter(
-					(event) => event.type === "agent.tool_use",
-				)
-				expect(toolUses.some((event) => event.tool_kind === "execute")).toBe(true)
-			} finally {
-				activeRunner.kill("SIGINT")
-				activeRunner.kill("SIGINT")
-				await exited(activeRunner)
-				expect(containers()).toEqual([])
-				expect(runnerLogs.join("")).not.toContain(key)
-			}
 		},
 	)
 })

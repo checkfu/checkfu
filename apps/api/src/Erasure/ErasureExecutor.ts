@@ -1,43 +1,50 @@
-import { Agent, AgentId, ArchiveAgent } from "@checkfu/domain/Agent"
-import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
-import {
-	ArchiveAutomation,
-	Automation,
-	AutomationId,
-	EraseMcpEventFiring,
-	McpEventFiring,
-	RedactMcpEventFiring,
-	makeCloseAndArchiveSessionAutomations,
-} from "@checkfu/domain/Automation"
-import { DeleteEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { DeleteFile, File, FileId } from "@checkfu/domain/File"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
+import { AutomationId, automationRunId } from "@checkfu/domain/Automation"
 import { DELETED, ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange, ListingKind } from "@checkfu/domain/Listing"
-import { DeleteMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import {
-	ArchiveSession,
-	DeleteSession,
-	Harness,
-	Session,
-	SessionId,
-	SessionView,
-} from "@checkfu/domain/Session"
+import { Harness, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { SessionId as SdkSessionId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { McpEventRunner } from "../Incoming/McpEventRunner.ts"
+import { RepoClient } from "../Repo/RepoClient.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { decodeSessionRuntimeJson } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { UsageStore } from "../Usage/UsageStore.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { makeAutomationStorageErasure } from "./AutomationStorage.ts"
+import { runDurableErasure } from "./DurableErasure.ts"
+import type { DurableErasurePorts, DurableErasureTargets } from "./DurableErasure.ts"
+
+export interface ErasureObjectStorageService {
+	readonly deleteKeys: (keys: ReadonlyArray<string>) => Effect.Effect<void>
+	readonly deletePrefix: (prefix: string) => Effect.Effect<number>
+}
+
+export const ErasureObjectStorage = Context.Reference<ErasureObjectStorageService>(
+	"@checkfu/api/Erasure/ErasureObjectStorage",
+	{
+		defaultValue: () => ({
+			deleteKeys: () => Effect.void,
+			deletePrefix: () => Effect.succeed(0),
+		}),
+	},
+)
 
 const listAllIds = (
 	listing: ListingStore["Service"],
@@ -71,113 +78,231 @@ const listAllIds = (
 		return ids
 	})
 
-class SessionRuntimeUnavailable extends Data.TaggedError("SessionRuntimeUnavailable")<{
-	readonly message: string
+const collectCursorPages = <T>(
+	fetchPage: (cursor?: string) => Effect.Effect<{
+		readonly data: ReadonlyArray<T>
+		readonly next_cursor: string | null
+	}>,
+) =>
+	Effect.gen(function* () {
+		const items: Array<T> = []
+		let cursor: string | undefined
+		for (let page = 0; page < 50; page += 1) {
+			const res = yield* fetchPage(cursor)
+			items.push(...res.data)
+			if (res.next_cursor === null) {
+				break
+			}
+			cursor = res.next_cursor
+		}
+		return items
+	})
+
+const collectVaultPages = (tenant: TenantStub, workspaceId: WorkspaceId) =>
+	Effect.gen(function* () {
+		const items: Array<{ readonly id: string }> = []
+		let pageToken: string | undefined
+		for (let page = 0; page < 50; page += 1) {
+			const res = yield* tenant.listVaults({
+				workspace_id: workspaceId,
+				include_archived: true,
+				order: "asc",
+				limit: 200,
+				...(pageToken === undefined ? {} : { page: pageToken }),
+			})
+			for (const vault of res.data) {
+				items.push({ id: vault.id })
+			}
+			if (res.next_page === null) {
+				break
+			}
+			pageToken = res.next_page
+		}
+		return items
+	})
+
+const collectSessionIndexIds = (tenant: TenantStub) =>
+	Effect.gen(function* () {
+		const ids: Array<string> = []
+		let cursor: string | undefined
+		for (let page = 0; page < 50; page += 1) {
+			const res = yield* tenant.listSessionsIndex({
+				includeArchived: true,
+				limit: 200,
+				...(cursor === undefined ? {} : { cursor }),
+			})
+			for (const row of res.data) {
+				ids.push(row.id)
+			}
+			if (res.nextCursor === null) {
+				break
+			}
+			cursor = res.nextCursor
+		}
+		return ids
+	})
+
+const unionIds = (...lists: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => {
+	const seen = new Set<string>()
+	for (const list of lists) {
+		for (const id of list) {
+			seen.add(id)
+		}
+	}
+	return [...seen]
+}
+
+interface FencedSession {
+	readonly sessionId: SessionId
+	readonly generation: number
+	readonly lineageId: string
+	readonly refName: string
+	readonly harnessHomeRef: string
+}
+
+class DurableErasureFailed extends Data.TaggedError("DurableErasureFailed")<{
+	readonly cause: unknown
 }> {}
 
 const truncateReason = (error: unknown): string => {
+	const unwrapped =
+		Predicate.isTagged(error, "DurableErasureFailed") && Predicate.hasProperty(error, "cause")
+			? error.cause
+			: error
 	const raw =
-		error instanceof Error
-			? error.message
-			: typeof error === "string"
-				? error
-				: JSON.stringify(error)
+		unwrapped instanceof Error
+			? unwrapped.message
+			: typeof unwrapped === "string"
+				? unwrapped
+				: JSON.stringify(unwrapped)
 	const trimmed = raw.trim()
 	return trimmed.length === 0 ? "Erasure sink failed." : trimmed.slice(0, 500)
 }
 
 export const makeErasureExecutor = Effect.gen(function* () {
 	const tenants = yield* TenantClient
-	const sessions = yield* Session
-	const sessionViews = yield* SessionView
-	const harness = yield* Harness
-	const closeAndArchiveSessionAutomations = yield* makeCloseAndArchiveSessionAutomations
-	const agents = yield* Agent
-	const environments = yield* Environment
-	const automations = yield* Automation
-	const mcpEventFirings = yield* McpEventFiring
+	const sessionRunner = yield* SessionRunner
+	const sessionClient = yield* SessionClient
+	const automationClient = yield* AutomationClient
+	const automationExecutor = Option.getOrUndefined(
+		yield* Effect.serviceOption(AutomationRunExecutor),
+	)
+	const repoClient = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
+	const harness = Option.getOrUndefined(yield* Effect.serviceOption(Harness))
 	const mcpEventRunner = yield* McpEventRunner
 	const vaultSettler = Option.getOrUndefined(yield* Effect.serviceOption(VaultCustodySettler))
 	const eraseAutomationStorage = yield* makeAutomationStorageErasure
-	const artifacts = yield* Artifact
-	const files = yield* File
-	const memoryStores = yield* MemoryStore
+	const objectStorage = yield* ErasureObjectStorage
 	const listing = yield* ListingStore
 	const artifactStore = yield* ArtifactStore
 	const fileStore = yield* FileStore
 	const usageStore = yield* UsageStore
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-	const fenceSession = (sessionId: SessionId) =>
+	const fenceSession = (sessionId: SessionId, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
-			const before = yield* sessions.get(sessionId)
-			if (before._tag === "Uninitialized" || before._tag === "AdmissionFenced") {
+			const stub = sessionClient.forSession(sessionId)
+			const meta = yield* stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			if (meta === null || meta.tenantId !== workspaceId) {
 				return null
 			}
-			let generation =
-				before._tag === "Idle" || before._tag === "Running" ? (before.runtime?.generation ?? 0) : 0
-			if (before._tag !== "Deleted") {
-				const archived = yield* sessions.send(new ArchiveSession({ session_id: sessionId })).pipe(
-					Effect.asSome,
-					Effect.catchTag("SessionNotFound", () => Effect.succeedNone),
+			const beforeDetails = yield* stub.getDetails()
+			let generation = decodeSessionRuntimeJson(beforeDetails.runtime_json)?.generation ?? 0
+			if (!beforeDetails.deleted) {
+				yield* sessionRunner.archiveSession(sessionId, workspaceId)
+				const afterDetails = yield* stub.getDetails()
+				generation = Math.max(
+					generation,
+					decodeSessionRuntimeJson(afterDetails.runtime_json)?.generation ?? 0,
 				)
-				if (Option.isSome(archived)) {
-					const view = Option.getOrNull(
-						yield* sessionViews
-							.get(Session.ref(sessionId), { atLeast: archived.value })
-							.pipe(Effect.orElseSucceed(Option.none)),
-					)
-					if (view === null) {
-						return yield* new SessionRuntimeUnavailable({
-							message: `Session ${sessionId} runtime could not be read for erasure.`,
-						})
-					}
-					generation = Math.max(generation, view.runtime?.generation ?? 0)
-					const {
-						entries: [termination],
-					} = yield* sessionViews.list(Session.ref(sessionId), {
-						take: 1,
-						order: "desc",
-						where: { _tag: "session.status_terminated" },
-					})
-					const stopped = termination?.event
-					if (stopped?._tag === "session.status_terminated" && stopped.running_turn !== null) {
-						yield* harness.interrupt({
-							session_id: sessionId,
-							turn: stopped.running_turn,
-							...(stopped.runtime === undefined ? {} : { runtime: stopped.runtime }),
-						})
-					}
-				}
 			}
-			return { sessionId, generation } as const
+			return {
+				sessionId,
+				generation,
+				lineageId: meta.lineageId,
+				refName: meta.refName,
+				harnessHomeRef: meta.harnessHomeRef,
+			} satisfies FencedSession
 		})
 
-	const purgeSessionRuntime = (
-		target: { readonly sessionId: SessionId; readonly generation: number },
-		rewriteId: string,
-	) =>
-		Effect.gen(function* () {
-			yield* harness.eraseSession({
-				session_id: target.sessionId,
-				generation: target.generation,
-			})
-			yield* closeAndArchiveSessionAutomations(target.sessionId)
-			const current = yield* sessions.get(target.sessionId)
-			if (
-				current._tag !== "Uninitialized" &&
-				current._tag !== "AdmissionFenced" &&
-				current._tag !== "Deleted"
-			) {
-				const receipt = yield* sessions.rewrite(target.sessionId, new DeleteSession(), {
-					rewriteId,
-				})
-				yield* sessions.rewritten(receipt)
-			}
-		})
+	const makeDurablePorts = (
+		workspaceId: WorkspaceId,
+		runPromise: <A>(effect: Effect.Effect<A, never, RuntimeContext>) => Promise<A>,
+	): DurableErasurePorts => ({
+		deleteRepoRefsAndGc: (lineageId, refs) =>
+			repoClient === undefined
+				? Promise.resolve({ deletedBlobs: 0 })
+				: runPromise(
+						Effect.map(repoClient.forLineage(lineageId).deleteRefsAndGc(refs), (gc) => ({
+							deletedBlobs: gc.deletedBlobs,
+						})),
+					),
+		deleteR2Keys: (keys) => runPromise(objectStorage.deleteKeys(keys)),
+		deleteR2Prefix: (prefix) => runPromise(objectStorage.deletePrefix(prefix)),
+		eraseSessionDO: (sessionId) =>
+			runPromise(
+				Effect.gen(function* () {
+					const stub = sessionClient.forSession(sessionId)
+					const meta = yield* stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+					if (meta !== null && meta.tenantId !== workspaceId) {
+						return
+					}
+					yield* sessionRunner
+						.deleteSession(SessionId.make(sessionId), workspaceId)
+						.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+					yield* stub.erase()
+				}),
+			),
+		deleteSessionIndex: (sessionId) =>
+			runPromise(
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					yield* tenants.directory.deleteSessionDirectory(sessionId).pipe(Effect.ignore)
+					yield* listing.record([
+						{
+							kind: "session",
+							id: sessionId,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						},
+					])
+				}),
+			),
+		eraseAutomationRunDO: (runId) =>
+			runPromise(
+				Effect.gen(function* () {
+					const runStub = automationClient.forRun(runId)
+					const meta = yield* runStub.getRun()
+					if (meta !== null && meta.tenantId !== workspaceId) {
+						return
+					}
+					yield* runStub.patchDetails({
+						delivery_body: null,
+						delivery_sealed: true,
+						delivery_erased: true,
+					})
+					yield* runStub.erase()
+				}),
+			),
+		eraseAutomationDO: (automationId) =>
+			runPromise(
+				Effect.gen(function* () {
+					const autoStub = automationClient.forAutomation(automationId)
+					const config = yield* autoStub.getConfig()
+					if (config !== null && config.tenantId !== workspaceId) {
+						return
+					}
+					yield* autoStub.erase()
+					yield* tenants.directory.deleteAutomationDirectory(automationId).pipe(Effect.ignore)
+				}),
+			),
+	})
 
 	return (workspaceId: WorkspaceId, erasureJobId: string) =>
 		Effect.gen(function* () {
+			const runPromise = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
 			const tenant = tenants.forTenant(workspaceId)
 			const initial = yield* tenant.getErasureJob(erasureJobId)
 			if (initial === null || initial.status === "completed") {
@@ -198,7 +323,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 
 				if (initial.scope_kind === "session") {
 					const sessionId = SessionId.make(initial.target_session_id)
-					const fencedSession = yield* fenceSession(sessionId)
+					const fencedSession = yield* fenceSession(sessionId, workspaceId)
 					objectsPurged += 1
 
 					yield* tenant.advanceErasureJobStage({
@@ -209,11 +334,33 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						index_purged: indexPurged,
 					})
 
-					const sessionFileIds = yield* listAllIds(listing, "file", workspaceId, {
+					const listedSessionFileIds = yield* listAllIds(listing, "file", workspaceId, {
 						sessionId: initial.target_session_id,
 					})
+					const tenantSessionFiles = yield* collectCursorPages((cursor) =>
+						tenant.listFiles({
+							workspace_id: workspaceId,
+							include_internal: true,
+							session_id: initial.target_session_id,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const sessionFileIds = unionIds(
+						listedSessionFileIds,
+						tenantSessionFiles.map((file) => file.id),
+					)
+					const verifiedSessionFileIds: Array<string> = []
 					for (const id of sessionFileIds) {
-						yield* files.send(new DeleteFile({ file_id: FileId.make(id) })).pipe(Effect.ignore)
+						const file = yield* tenant.getFile(id)
+						if (file === null || file.workspace_id === workspaceId) {
+							if (file !== null) {
+								yield* tenant.deleteFile(id).pipe(Effect.ignore)
+								yield* tenants.directory.deleteFileDirectory(id).pipe(Effect.ignore)
+							}
+							verifiedSessionFileIds.push(id)
+						}
 						objectsPurged += 1
 					}
 
@@ -226,10 +373,38 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					})
 
 					if (fencedSession !== null) {
-						yield* purgeSessionRuntime(fencedSession, `session-erasure/${erasureJobId}`)
+						if (harness !== undefined) {
+							yield* harness.eraseSession({
+								session_id: fencedSession.sessionId,
+								generation: fencedSession.generation,
+							})
+						}
+						if (automationExecutor !== undefined) {
+							yield* automationExecutor.closeAndArchiveSessionAutomations(
+								fencedSession.sessionId,
+								workspaceId,
+							)
+						}
+						const targets: DurableErasureTargets = {
+							tenantId: workspaceId,
+							sessions: [
+								{
+									sessionId: fencedSession.sessionId,
+									lineageId: fencedSession.lineageId,
+									refName: fencedSession.refName,
+									harnessHomeRef: fencedSession.harnessHomeRef,
+								},
+							],
+							automationIds: [],
+							automationRunIds: [],
+						}
+						yield* Effect.tryPromise({
+							try: () => runDurableErasure(targets, makeDurablePorts(workspaceId, runPromise)),
+							catch: (cause) => new DurableErasureFailed({ cause }),
+						})
 						storagePurged += 1
 					}
-					for (const id of sessionFileIds) {
+					for (const id of verifiedSessionFileIds) {
 						yield* fileStore.purge(id)
 						storagePurged += 1
 					}
@@ -248,7 +423,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					)
 					indexPurged += deletedUsage
 					const now = yield* Clock.currentTimeMillis
-					yield* listing.record([
+					const sessionListingPurges: Array<ListingChange> = [
 						{
 							kind: "session",
 							id: initial.target_session_id,
@@ -257,8 +432,17 @@ export const makeErasureExecutor = Effect.gen(function* () {
 							agent_id: null,
 							status: DELETED,
 						},
-					])
-					indexPurged += 1
+						...verifiedSessionFileIds.map((id): ListingChange => ({
+							kind: "file",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+					]
+					yield* listing.record(sessionListingPurges)
+					indexPurged += sessionListingPurges.length
 				} else {
 					const wsState = yield* tenants.directory.getWorkspace(workspaceId)
 					if (wsState !== null && wsState.status !== "erasing" && wsState.status !== "erased") {
@@ -273,56 +457,133 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						index_purged: indexPurged,
 					})
 
-					const sessionIds = yield* listAllIds(listing, "session", workspaceId)
-					const agentIds = yield* listAllIds(listing, "agent", workspaceId)
-					const envIds = yield* listAllIds(listing, "environment", workspaceId)
-					const automationIds = yield* listAllIds(listing, "automation", workspaceId)
-					const mcpEventSubscriptionIds = (yield* tenant.listMcpEventSubscriptions({
+					const listedSessionIds = yield* listAllIds(listing, "session", workspaceId)
+					const indexedSessionIds = yield* collectSessionIndexIds(tenant)
+					const sessionIds = unionIds(listedSessionIds, indexedSessionIds)
+
+					const listedAgentIds = yield* listAllIds(listing, "agent", workspaceId)
+					const tenantAgents = yield* collectCursorPages((cursor) =>
+						tenant.listAgentsV2({
+							workspace_id: workspaceId,
+							include_archived: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const agentIds = unionIds(
+						listedAgentIds,
+						tenantAgents.map((agent) => agent.id),
+					)
+
+					const listedEnvIds = yield* listAllIds(listing, "environment", workspaceId)
+					const tenantEnvs = yield* collectCursorPages((cursor) =>
+						tenant.listEnvironmentsV2({
+							workspace_id: workspaceId,
+							include_archived: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const envIds = unionIds(
+						listedEnvIds,
+						tenantEnvs.map((env) => env.id),
+					)
+
+					const mcpEventSubscriptions = yield* tenant.listMcpEventSubscriptions({
 						workspace_id: workspaceId,
-					})).map((sub) => sub.id)
+					})
+					const mcpEventSubscriptionIds = mcpEventSubscriptions.map((sub) => sub.id)
+					const subAutomationIds = mcpEventSubscriptions.flatMap((sub) =>
+						sub.configuration !== null && sub.configuration.workspace_id === workspaceId
+							? [sub.configuration.automation_id]
+							: [],
+					)
+					const listedAutomationIds = yield* listAllIds(listing, "automation", workspaceId)
+					const automationIds = unionIds(listedAutomationIds, subAutomationIds)
+					const listedRunIds = yield* listAllIds(listing, "deployment_run", workspaceId)
 					const mcpEventFiringIds = yield* listAllIds(listing, "mcp_event_firing", workspaceId)
-					const artifactIds = yield* listAllIds(listing, "artifact", workspaceId)
-					const fileIds = yield* listAllIds(listing, "file", workspaceId)
-					const memoryStoreIds = yield* listAllIds(listing, "memory_store", workspaceId)
-					const vaultIds = (yield* tenant.listVaults({
-						workspace_id: workspaceId,
-						include_archived: true,
-						order: "asc",
-						limit: 200,
-					})).data.map((vault) => vault.id)
 
-					const webhookPage = yield* tenant.listWebhookEndpoints({
-						workspace_id: workspaceId,
-						order: "asc",
-						limit: 200,
-					})
-					const budgetPage = yield* tenant.listWorkspaceBudgets({
-						workspace_id: workspaceId,
-						include_archived: true,
-						order: "asc",
-						limit: 200,
-					})
-					const apiKeyPage = yield* tenants.directory.listNamedApiKeys({
-						workspace_id: workspaceId,
-						include_archived: true,
-						order: "asc",
-						limit: 200,
-					})
+					const listedArtifactIds = yield* listAllIds(listing, "artifact", workspaceId)
+					const tenantArtifacts = yield* collectCursorPages((cursor) =>
+						tenant.listArtifactsV2({
+							workspace_id: workspaceId,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const artifactIds = unionIds(
+						listedArtifactIds,
+						tenantArtifacts.map((artifact) => artifact.id),
+					)
 
-					const fencedSessions: Array<{
-						readonly sessionId: SessionId
-						readonly generation: number
-					}> = []
+					const listedFileIds = yield* listAllIds(listing, "file", workspaceId)
+					const tenantFiles = yield* collectCursorPages((cursor) =>
+						tenant.listFiles({
+							workspace_id: workspaceId,
+							include_internal: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const fileIds = unionIds(
+						listedFileIds,
+						tenantFiles.map((file) => file.id),
+					)
+
+					const listedMemoryStoreIds = yield* listAllIds(listing, "memory_store", workspaceId)
+					const tenantMemoryStores = yield* collectCursorPages((cursor) =>
+						tenant.listMemoryStoresV2({
+							workspace_id: workspaceId,
+							include_archived: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const memoryStoreIds = unionIds(
+						listedMemoryStoreIds,
+						tenantMemoryStores.map((store) => store.id),
+					)
+
+					const vaults = yield* collectVaultPages(tenant, workspaceId)
+					const webhooks = yield* collectCursorPages((cursor) =>
+						tenant.listWebhookEndpoints({
+							workspace_id: workspaceId,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const budgets = yield* collectCursorPages((cursor) =>
+						tenant.listWorkspaceBudgets({
+							workspace_id: workspaceId,
+							include_archived: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+					const apiKeys = yield* collectCursorPages((cursor) =>
+						tenants.directory.listNamedApiKeys({
+							workspace_id: workspaceId,
+							include_archived: true,
+							order: "asc",
+							limit: 200,
+							...(cursor === undefined ? {} : { cursor }),
+						}),
+					)
+
+					const fencedSessions: Array<FencedSession> = []
 					for (const id of sessionIds) {
-						const fenced = yield* fenceSession(SessionId.make(id))
+						const fenced = yield* fenceSession(SessionId.make(id), workspaceId)
 						if (fenced !== null) {
 							fencedSessions.push(fenced)
 						}
 						objectsPurged += 1
-					}
-					for (const fenced of fencedSessions) {
-						yield* purgeSessionRuntime(fenced, `workspace-erasure/${erasureJobId}`)
-						storagePurged += 1
 					}
 					for (const id of mcpEventSubscriptionIds) {
 						yield* mcpEventRunner.cancelSubscription(id).pipe(Effect.ignore)
@@ -330,60 +591,119 @@ export const makeErasureExecutor = Effect.gen(function* () {
 						yield* tenants.directory.deleteMcpEventSubscriptionDirectory(id).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const id of mcpEventFiringIds) {
-						yield* mcpEventFirings
-							.send(new EraseMcpEventFiring({ receipt_id: id }))
-							.pipe(Effect.ignore)
-						objectsPurged += 1
-					}
+
+					const verifiedAutomationIds: Array<AutomationId> = []
+					const automationRunIdsSet = new Set<string>(listedRunIds)
+					const erasedFiringIds = new Set<string>(mcpEventFiringIds)
 					for (const id of automationIds) {
-						yield* automations
-							.send(new ArchiveAutomation({ automation_id: AutomationId.make(id) }))
-							.pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of agentIds) {
-						yield* agents.send(new ArchiveAgent({ agent_id: AgentId.make(id) })).pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of envIds) {
-						yield* environments
-							.send(new DeleteEnvironment({ environment_id: EnvironmentId.make(id) }))
-							.pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of artifactIds) {
-						yield* artifacts
-							.send(new DeleteArtifact({ artifact_id: ArtifactId.make(id) }))
-							.pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of fileIds) {
-						yield* files.send(new DeleteFile({ file_id: FileId.make(id) })).pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of memoryStoreIds) {
-						yield* memoryStores
-							.send(new DeleteMemoryStore({ memory_store_id: MemoryStoreId.make(id) }))
-							.pipe(Effect.ignore)
-						objectsPurged += 1
-					}
-					for (const id of vaultIds) {
-						yield* tenant.deleteVault({ id, workspace_id: workspaceId }).pipe(Effect.ignore)
-						if (vaultSettler !== undefined) {
-							yield* vaultSettler.settleSeal(tenant, id).pipe(Effect.ignore)
+						const autoStub = automationClient.forAutomation(id)
+						const config = yield* autoStub.getConfig()
+						if (config !== null && config.tenantId !== workspaceId) {
+							continue
+						}
+						const autoId = AutomationId.make(id)
+						verifiedAutomationIds.push(autoId)
+						const details = yield* autoStub.getDetails()
+						for (let runNum = 1; runNum <= details.runs_count; runNum += 1) {
+							automationRunIdsSet.add(automationRunId(id, runNum))
+						}
+						const firings = yield* autoStub.listMcpEventFirings(undefined, 500)
+						for (const firing of firings) {
+							erasedFiringIds.add(firing.firing_id)
+							if (firing.run_id !== null) {
+								automationRunIdsSet.add(firing.run_id)
+							}
+							yield* autoStub.redactMcpEventFiring(firing.firing_id).pipe(Effect.ignore)
+							yield* autoStub.eraseMcpEventFiring(firing.firing_id).pipe(Effect.ignore)
+						}
+						if (config !== null && config.status !== "archived") {
+							yield* autoStub
+								.upsertConfig({
+									automationId: config.automationId,
+									tenantId: config.tenantId,
+									name: config.name,
+									status: "archived",
+									graphJson: config.graphJson,
+									maxConcurrency: config.maxConcurrency,
+									reuseKey: config.reuseKey,
+									scheduleCron: config.scheduleCron,
+								})
+								.pipe(Effect.ignore)
 						}
 						objectsPurged += 1
 					}
-					for (const wh of webhookPage.data) {
+					objectsPurged += erasedFiringIds.size
+
+					for (const id of agentIds) {
+						const agent = yield* tenant.getAgentV2(id)
+						if (agent !== null && agent.workspace_id === workspaceId) {
+							yield* tenant.archiveAgentV2({ id }).pipe(Effect.ignore)
+							yield* tenants.directory.deleteAgentDirectory(id).pipe(Effect.ignore)
+						}
+						objectsPurged += 1
+					}
+					for (const id of envIds) {
+						const env = yield* tenant.getEnvironmentV2(id)
+						if (env !== null && env.workspace_id === workspaceId) {
+							yield* tenant.deleteEnvironmentV2(id).pipe(Effect.ignore)
+							yield* tenants.directory.deleteEnvironmentDirectory(id).pipe(Effect.ignore)
+						}
+						objectsPurged += 1
+					}
+					const verifiedArtifactIds: Array<string> = []
+					for (const id of artifactIds) {
+						const artifact = yield* tenant.getArtifactV2(id)
+						if (artifact === null || artifact.workspace_id === workspaceId) {
+							if (artifact !== null) {
+								yield* tenant.deleteArtifactV2(id).pipe(Effect.ignore)
+								yield* tenants.directory.deleteArtifactDirectory(id).pipe(Effect.ignore)
+							}
+							verifiedArtifactIds.push(id)
+						}
+						objectsPurged += 1
+					}
+					const verifiedFileIds: Array<string> = []
+					for (const id of fileIds) {
+						const file = yield* tenant.getFile(id)
+						if (file === null || file.workspace_id === workspaceId) {
+							if (file !== null) {
+								yield* tenant.deleteFile(id).pipe(Effect.ignore)
+								yield* tenants.directory.deleteFileDirectory(id).pipe(Effect.ignore)
+							}
+							verifiedFileIds.push(id)
+						}
+						objectsPurged += 1
+					}
+					const memoryStoreLineages: Array<string> = []
+					for (const id of memoryStoreIds) {
+						const store = yield* tenant.getMemoryStoreV2(id)
+						if (store !== null && store.workspace_id === workspaceId) {
+							if (store.lineage_id !== "") {
+								memoryStoreLineages.push(store.lineage_id)
+							}
+							yield* tenant.deleteMemoryStoreV2(id).pipe(Effect.ignore)
+							yield* tenants.directory.deleteMemoryStoreDirectory(id).pipe(Effect.ignore)
+						}
+						objectsPurged += 1
+					}
+					for (const vault of vaults) {
+						yield* tenant
+							.deleteVault({ id: vault.id, workspace_id: workspaceId })
+							.pipe(Effect.ignore)
+						if (vaultSettler !== undefined) {
+							yield* vaultSettler.settleSeal(tenant, vault.id).pipe(Effect.ignore)
+						}
+						objectsPurged += 1
+					}
+					for (const wh of webhooks) {
 						yield* tenant.deleteWebhookEndpoint(wh.id, workspaceId).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const budget of budgetPage.data) {
+					for (const budget of budgets) {
 						yield* tenant.archiveWorkspaceBudget(budget.id, workspaceId).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
-					for (const key of apiKeyPage.data) {
+					for (const key of apiKeys) {
 						yield* tenants.directory.archiveNamedApiKey(key.id).pipe(Effect.ignore)
 						objectsPurged += 1
 					}
@@ -397,34 +717,61 @@ export const makeErasureExecutor = Effect.gen(function* () {
 					})
 
 					for (const fenced of fencedSessions) {
-						yield* purgeSessionRuntime(fenced, `workspace-erasure/${erasureJobId}`)
+						if (harness !== undefined) {
+							yield* harness.eraseSession({
+								session_id: fenced.sessionId,
+								generation: fenced.generation,
+							})
+						}
+						if (automationExecutor !== undefined) {
+							yield* automationExecutor.closeAndArchiveSessionAutomations(
+								fenced.sessionId,
+								workspaceId,
+							)
+						}
+					}
+					for (const autoId of verifiedAutomationIds) {
+						const discoveredRuns = yield* eraseAutomationStorage({
+							workspaceId,
+							automationId: autoId,
+						})
+						for (const runId of discoveredRuns) {
+							automationRunIdsSet.add(runId)
+						}
 						storagePurged += 1
 					}
+					const durableTargets: DurableErasureTargets = {
+						tenantId: workspaceId,
+						sessions: fencedSessions.map((fenced) => ({
+							sessionId: fenced.sessionId,
+							lineageId: fenced.lineageId,
+							refName: fenced.refName,
+							harnessHomeRef: fenced.harnessHomeRef,
+						})),
+						automationIds: verifiedAutomationIds,
+						automationRunIds: [...automationRunIdsSet],
+					}
+					yield* Effect.tryPromise({
+						try: () => runDurableErasure(durableTargets, makeDurablePorts(workspaceId, runPromise)),
+						catch: (cause) => new DurableErasureFailed({ cause }),
+					})
+					storagePurged += fencedSessions.length
 					for (const id of mcpEventSubscriptionIds) {
 						yield* mcpEventRunner.cancelSubscription(id).pipe(Effect.ignore)
 						yield* tenant.eraseMcpEventSubscription(id).pipe(Effect.ignore)
 						storagePurged += 1
 					}
-					for (const id of mcpEventFiringIds) {
-						const receipt = yield* mcpEventFirings.rewrite(id, new RedactMcpEventFiring(), {
-							rewriteId: `workspace-erasure/${erasureJobId}`,
-						})
-						yield* mcpEventFirings.rewritten(receipt)
-						storagePurged += 1
+					if (repoClient !== undefined) {
+						for (const lineageId of memoryStoreLineages) {
+							yield* repoClient.forLineage(lineageId).deleteRefsAndGc(["refs/heads/main"])
+							storagePurged += 1
+						}
 					}
-					for (const id of automationIds) {
-						yield* eraseAutomationStorage({
-							workspaceId,
-							automationId: AutomationId.make(id),
-							rewriteId: `workspace-erasure/${erasureJobId}`,
-						})
-						storagePurged += 1
-					}
-					for (const id of artifactIds) {
+					for (const id of verifiedArtifactIds) {
 						yield* artifactStore.purge(id)
 						storagePurged += 1
 					}
-					for (const id of fileIds) {
+					for (const id of verifiedFileIds) {
 						yield* fileStore.purge(id)
 						storagePurged += 1
 					}
@@ -465,8 +812,40 @@ export const makeErasureExecutor = Effect.gen(function* () {
 							agent_id: null,
 							status: DELETED,
 						})),
-						...automationIds.map((id): ListingChange => ({
+						...verifiedAutomationIds.map((id): ListingChange => ({
 							kind: "automation",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...[...automationRunIdsSet].map((id): ListingChange => ({
+							kind: "deployment_run",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...verifiedArtifactIds.map((id): ListingChange => ({
+							kind: "artifact",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...verifiedFileIds.map((id): ListingChange => ({
+							kind: "file",
+							id,
+							workspace_id: workspaceId,
+							created_at: now,
+							agent_id: null,
+							status: DELETED,
+						})),
+						...memoryStoreIds.map((id): ListingChange => ({
+							kind: "memory_store",
 							id,
 							workspace_id: workspaceId,
 							created_at: now,
@@ -481,7 +860,7 @@ export const makeErasureExecutor = Effect.gen(function* () {
 							agent_id: null,
 							status: DELETED,
 						})),
-						...mcpEventFiringIds.map((id): ListingChange => ({
+						...[...erasedFiringIds].map((id): ListingChange => ({
 							kind: "mcp_event_firing",
 							id,
 							workspace_id: workspaceId,

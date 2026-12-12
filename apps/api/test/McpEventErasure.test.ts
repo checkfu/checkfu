@@ -1,18 +1,11 @@
-import * as InMemory from "@alchemy.run/domain/InMemory"
-import * as Model from "@alchemy.run/domain/Model"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
 import {
-	Automation,
 	AutomationId,
-	CreateAutomation,
-	McpEventFiring,
 	McpEventRegistration,
 	SessionInputsUnresolved,
+	automationRunId,
 } from "@checkfu/domain/Automation"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { FileBytesKept } from "@checkfu/domain/File"
-import { makeListingStoreMemory } from "@checkfu/domain/Listing"
+import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import { Harness, OutputsUnsaved } from "@checkfu/domain/Session"
 import {
@@ -27,6 +20,7 @@ import { expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as DateTime from "effect/DateTime"
 import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64 from "effect/encoding/Base64"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -48,10 +42,18 @@ import {
 } from "../src/Incoming/McpEventProfile.ts"
 import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { TenantListingStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
+import { AutomationRunExecutorLive } from "../src/Workflow/AutomationRunExecutor.ts"
 
 const profileYaml = `
 format: 1
@@ -140,8 +142,6 @@ it.live(
 	"erases MCP subscriptions, authorization receipts, firing receipts, and payloads for one workspace without egress or cross-workspace impact",
 	() => {
 		let now = Date.now()
-		const storage = InMemory.make({ now: () => now })
-		const listing = makeListingStoreMemory()
 		const providerCalls: Array<{
 			readonly op: "lease" | "remove"
 			readonly subscriptionId: string
@@ -178,8 +178,6 @@ it.live(
 			seal: () => Effect.void,
 		})
 
-		let checkfuInternals: Model.Internals["Service"] | undefined
-
 		const harnessStub = Harness.toLayer(
 			Effect.succeed(
 				Harness.of({
@@ -192,34 +190,47 @@ it.live(
 			),
 		)
 
-		const checkfuModel = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide([
-					listing.layer,
-					ArtifactBytesKept,
-					FileBytesKept,
-					OutputsUnsaved,
-					WebhookEventsNoop,
-					harnessStub,
-					SessionInputsUnresolved,
-				]),
-			),
-		).pipe(Layer.provide(storage.layer))
-
 		const tenantClient = makeTenantClientMemory(() => now)
+		const automationClient = makeAutomationClientMemory(() => now)
+		const sessionClient = makeSessionClientMemory(() => now)
+		const repoClient = makeRepoClientMemory()
+		const usageStore = makeUsageStoreMemory()
+		const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
+
+		const sessionRunnerLayer = SessionRunnerLive.pipe(
+			Layer.provide([
+				sessionClient.layer,
+				tenantClient.layer,
+				repoClient.layer,
+				SessionEventBusLive,
+				usageStore.layer,
+				WebhookEventsNoop,
+				OutputsUnsaved,
+				harnessStub,
+			]),
+		)
+		const executorLayer = AutomationRunExecutorLive.pipe(
+			Layer.provide([
+				automationClient.layer,
+				tenantClient.layer,
+				sessionClient.layer,
+				sessionRunnerLayer,
+				SessionInputsUnresolved,
+				SecureRandom.layerWebCrypto,
+			]),
+		)
 		const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantClient.layer, registration]))
 
-		const captureInternals = Layer.effectDiscard(
-			Effect.map(Model.Internals, (found) => {
-				checkfuInternals = found
-			}),
-		).pipe(Layer.provide(checkfuModel))
-
 		const stores = Layer.mergeAll(
-			listing.layer,
+			listingStore,
 			makeArtifactStoreMemory().layer,
 			makeFileStoreMemory().layer,
-			makeUsageStoreMemory().layer,
+			usageStore.layer,
+			repoClient.layer,
+			sessionClient.layer,
+			sessionRunnerLayer,
+			automationClient.layer,
+			executorLayer,
 		)
 
 		const ingressLayer = Layer.effect(
@@ -228,7 +239,7 @@ it.live(
 				Effect.succeed(`rev-${vaultId}-${credentialId}`),
 			),
 		).pipe(
-			Layer.provide([tenantClient.layer, runnerLayer, checkfuModel, listing.layer]),
+			Layer.provide([tenantClient.layer, runnerLayer, stores]),
 			Layer.provide(
 				Layer.succeed(McpEventDiscovery, () =>
 					Effect.succeed({ status: "listed" as const, events: ["record.changed"] }),
@@ -248,8 +259,8 @@ it.live(
 
 		return Effect.gen(function* () {
 			const tenants = yield* TenantClient
-			const automations = yield* Automation
-			const firings = yield* McpEventFiring
+			const automations = yield* AutomationClient
+			const listing = yield* ListingStore
 			const ingress = yield* McpEventIngress
 			const runErasure = yield* makeErasureExecutor
 			if (ingress === null) {
@@ -301,20 +312,33 @@ it.live(
 						vault_id: vaultId,
 						credential_id: credentialId,
 					})
-					yield* automations.send(
-						new CreateAutomation({
-							automation_id: automationId,
+					const autoStub = automations.forAutomation(automationId)
+					yield* autoStub.upsertConfig({
+						automationId,
+						tenantId: workspaceId,
+						name: `Automation ${suffix}`,
+						status: "active",
+						graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+						maxConcurrency: 10,
+						reuseKey: null,
+						scheduleCron: null,
+					})
+					yield* autoStub.patchDetails({
+						agent_id: "agent_erasure",
+						agent_version: 1,
+						environment_id: "env_erasure",
+						text: "Record delivery",
+					})
+					yield* listing.record([
+						{
+							kind: "automation",
+							id: automationId,
 							workspace_id: workspaceId,
-							name: `Automation ${suffix}`,
-							description: null,
+							created_at: now,
 							agent_id: "agent_erasure",
-							agent_version: 1,
-							environment_id: "env_erasure",
-							text: "Record delivery",
-							schedule: null,
-							graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-						}),
-					)
+							status: LISTED,
+						},
+					])
 					const created = yield* ingress.create(workspaceId, subscriptionId, {
 						automation_id: automationId,
 						mcp_server_url: "https://mcp.example.com/mcp",
@@ -324,7 +348,6 @@ it.live(
 					})
 					expect(created).toMatchObject({ id: subscriptionId })
 					for (let attempt = 0; attempt < 50; attempt += 1) {
-						yield* storage.control.drain
 						if ((yield* tenantStub.getMcpEventSubscription(subscriptionId))?.status === "active") {
 							break
 						}
@@ -348,7 +371,6 @@ it.live(
 					)
 					const delivered = yield* ingress.receive(subscriptionId, callback.headers, callback.bytes)
 					expect(delivered).toMatchObject({ status: 200 })
-					yield* storage.control.drain
 					return { vaultId, credentialId, automationId, subscriptionId, eventId }
 				})
 
@@ -383,20 +405,23 @@ it.live(
 			})
 			const completed = yield* runErasure(wsA, jobId)
 			expect(completed?.status).toBe("completed")
-			yield* storage.control.drain
 
-			// 1. State is erased in both TenantDO and Checkfu
+			// 1. State is erased in both TenantDO and AutomationDO / AutomationRunDO
 			const erasedSubA = yield* tenants.forTenant(wsA).getMcpEventSubscription(a.subscriptionId)
 			expect(erasedSubA).toMatchObject({
 				status: "erased",
 				configuration: null,
 				lease: null,
 			})
-			expect(yield* firings.get(firingIdA)).toEqual({ erased: true, receipt: null })
+			expect(yield* automations.forAutomation(a.automationId).getConfig()).toBeNull()
+			expect(
+				yield* automations.forAutomation(a.automationId).listMcpEventFirings(undefined, 500),
+			).toEqual([])
+			expect(yield* automations.forRun(automationRunId(a.automationId, 1)).getRun()).toBeNull()
 			expect(yield* ingress.retrieve(wsA, a.subscriptionId)).toBeNull()
 			expect(yield* ingress.revoke(wsA, a.subscriptionId)).toBeNull()
 
-			// 2. Stored subscription record is physically scrubbed
+			// 2. Stored subscription and run records are physically scrubbed
 			const subJsonA = JSON.stringify(erasedSubA)
 			for (const forbidden of [
 				"https://mcp.example.com/mcp",
@@ -411,30 +436,14 @@ it.live(
 			]) {
 				expect(subJsonA).not.toContain(forbidden)
 			}
-
-			const readEvents = (
-				internals: Model.Internals["Service"] | undefined,
-				aggregate: string,
-				id: string,
-			) => {
-				const reader = internals?.aggregates.get(aggregate)?.events
-				if (reader === undefined) {
-					return Effect.die(new Error(`Missing aggregate internals for ${aggregate}`))
-				}
-				return reader(id)
-			}
-
-			const firingEventsA = yield* readEvents(checkfuInternals, "McpEventFiring", firingIdA)
-			const firingJsonA = JSON.stringify(firingEventsA)
-			expect(firingJsonA).not.toContain(a.automationId)
-			expect(firingJsonA).not.toContain(wsA)
-
-			const autoEventsA = yield* readEvents(checkfuInternals, "Automation", a.automationId)
-			expect(JSON.stringify(autoEventsA)).not.toContain("secret-customer-payload-wsA")
+			const erasedRunDetailsA = yield* automations
+				.forRun(automationRunId(a.automationId, 1))
+				.getDetails()
+			expect(JSON.stringify(erasedRunDetailsA)).not.toContain("secret-customer-payload-wsA")
 
 			// 3. Pending renewal/expiry timers produce ZERO provider egress for wsA
 			now += 120_000
-			yield* storage.control.drain
+			yield* Effect.sleep("50 millis")
 			expect(providerCalls.filter((call) => call.subscriptionId === a.subscriptionId)).toEqual([
 				{ op: "lease", subscriptionId: a.subscriptionId },
 			])
@@ -460,7 +469,7 @@ it.live(
 					postEraseCallback.bytes,
 				),
 			).toBeNull()
-			expect((yield* automations.get(a.automationId)).runs).toBe(1)
+			expect((yield* automations.forAutomation(a.automationId).getDetails()).runs_count).toBe(0)
 
 			// 5. Sibling workspace wsB is completely isolated and continues delivering
 			expect(yield* tenants.forTenant(wsB).getMcpEventSubscription(b.subscriptionId)).toMatchObject(
@@ -469,8 +478,10 @@ it.live(
 					configuration: { workspace_id: wsB, automation_id: b.automationId },
 				},
 			)
-			const autoEventsB = yield* readEvents(checkfuInternals, "Automation", b.automationId)
-			expect(JSON.stringify(autoEventsB)).toContain("secret-customer-payload-wsB")
+			const firingsB = yield* automations
+				.forAutomation(b.automationId)
+				.listMcpEventFirings(undefined, 500)
+			expect(JSON.stringify(firingsB)).toContain("secret-customer-payload-wsB")
 
 			const wsBSecond = yield* signedCallback(
 				signingSecretFor(b.subscriptionId),
@@ -488,15 +499,21 @@ it.live(
 			expect(
 				yield* ingress.receive(b.subscriptionId, wsBSecond.headers, wsBSecond.bytes),
 			).toMatchObject({ status: 200 })
-			expect((yield* automations.get(b.automationId)).runs).toBe(2)
+			expect((yield* automations.forAutomation(b.automationId).getDetails()).runs_count).toBe(2)
 		}).pipe(
-			Effect.ensuring(Effect.sync(() => tenantClient.close())),
+			Effect.scoped,
+			Effect.ensuring(
+				Effect.sync(() => {
+					tenantClient.close()
+					automationClient.close()
+					sessionClient.close()
+					repoClient.close()
+				}),
+			),
 			Effect.provide([
 				CredentialSecretsLive.pipe(Layer.provideMerge(connectionStub)),
-				checkfuModel,
 				tenantClient.layer,
 				runnerLayer,
-				captureInternals,
 				stores,
 				harnessStub,
 				ingressLayer,

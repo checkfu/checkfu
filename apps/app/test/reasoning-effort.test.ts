@@ -36,7 +36,7 @@ const agentWithHarness = (harness: AgentHarness): JsonAgent => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe("reasoning effort parity across harnesses", () => {
-	it.each(["antigravity", "claude-code", "codex"] as const)(
+	it.each(AGENT_HARNESSES)(
 		"lets AgentForm edit and save reasoning effort for %s",
 		async (harness) => {
 			const sent = stubApi(({ method, path }) => {

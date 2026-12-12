@@ -10,19 +10,22 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { AutomationResource, AutomationRunQueued, CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import { Data, Predicate, Redacted, Schema } from "effect"
+import { Data, Redacted, Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { stringify } from "yaml"
 import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
 import { GENERATED_TOOLS } from "../../../mcp/src/generated/Tools.ts"
 import { MCP_PATH } from "../../../mcp/src/Server.ts"
 import mcp from "../../../mcp/src/Worker.ts"
-import { recordExpectedAutomationHarnessFailure } from "./AutomationHarnessEvidence.ts"
 import { installCodingClients } from "./CodingClients.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { productModels, workflowChildPrompt, workflowChildReply } from "./HarnessProductJourney.ts"
-import { startProductProviders } from "./HarnessProductProviders.ts"
+import {
+	productModels,
+	startProductProviders,
+	workflowChildPrompt,
+	workflowChildReply,
+} from "./HarnessProductProviders.ts"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
 
 const originalDraft = "I will take a look."
@@ -317,10 +320,6 @@ beforeAll(async () => {
 	github = await startFakeGitHubServer([])
 	connection = await startConnectionFixture()
 	worker = await startAlchemyDev(providers.openAI.baseUrl, github.baseUrl, undefined, {
-		anthropicBaseUrl: providers.provider.baseUrl,
-		deepSeekBaseUrl: providers.provider.baseUrl,
-		openRouterBaseUrl: providers.provider.baseUrl,
-		customHarness: providers.custom.registration,
 		oauthProviderUrl: connection.url,
 		waitForApply: true,
 		startupTimeoutMs: 720_000,
@@ -345,8 +344,6 @@ afterAll(async () => {
 	} finally {
 		await Promise.all([
 			providers?.openAI.close(),
-			providers?.provider.close(),
-			providers?.custom.close(),
 			github?.close(),
 			connection?.close(),
 			installedCli?.close(),
@@ -474,7 +471,6 @@ const messages = async (sdk: Checkfu, id: string) =>
 class FirstReplyGap extends Data.TaggedError("FirstReplyGap")<{ readonly message: string }> {}
 const firstReplyGap = (recipe: string, reason: string) =>
 	new FirstReplyGap({ message: `${recipe}: ${reason}` })
-const isFirstReplyGap = Predicate.isTagged("FirstReplyGap")
 
 const replyStillRunning = (recipe: string, turn: number) =>
 	firstReplyGap(recipe, `turn ${turn} still running after ${replyDeadlineMs / 1000} seconds`)
@@ -887,22 +883,8 @@ for (const recipe of agentRecipes) {
 	it.for(AGENT_HARNESSES)(
 		`runs ${recipe} with %s`,
 		{ ...options, retry: { count: 1, condition: (error) => error.name === "FirstReplyGap" } },
-		async (harness, context) => {
-			try {
-				await recipeTest(harness, recipe)
-			} catch (error) {
-				if (
-					harness === "grok-build" &&
-					recipe === "Check CI" &&
-					isFirstReplyGap(error) &&
-					"message" in error &&
-					error.message === "Check CI: turn 1 exhausted its retries (native_harness_unavailable)" &&
-					(await recordExpectedAutomationHarnessFailure(context, error.message))
-				) {
-					return
-				}
-				throw error
-			}
+		async (harness) => {
+			await recipeTest(harness, recipe)
 		},
 	)
 }

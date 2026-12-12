@@ -72,7 +72,7 @@ const run = async <A>(
 	body: (
 		apiFetch: ApiFetch,
 		recordListing: ReturnType<typeof makePiDurableTestLayer>["recordListing"],
-	) => Effect.Effect<A>,
+	) => Effect.Effect<A, never, RuntimeContext>,
 ): Promise<A> => {
 	const { layer, closeAll, recordListing } = makePiDurableTestLayer(async (model, context) =>
 		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),

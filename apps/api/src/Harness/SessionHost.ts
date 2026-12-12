@@ -1,4 +1,4 @@
-import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import type { ApiRequest } from "@checkfu/pi/openapi"
 import type { McpEventRpcRequest, McpEventRpcResult } from "../Connection/McpEventRpc.ts"
 import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
 import type * as Schema from "effect/Schema"
@@ -13,20 +13,15 @@ import type {
 	VaultCatalogPollInput,
 } from "../Connection/VaultCatalogPoll.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
-import type {
-	NativeWorkspaceOperation,
-	NativeWorkspaceOutcome,
-} from "../Workspace/NativeWorkspace.ts"
-import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
-import type { PreviewPacket } from "@checkfu/harnesses/session-protocol"
+import type { PreviewPacket } from "@checkfu/pi/session-protocol"
 import type * as Effect from "effect/Effect"
 import type { SessionHostCalls } from "./SessionHostCalls.ts"
-import type { McpListOutcome, VaultMcpRemote } from "@checkfu/harnesses/mcp"
-import type { ToolResultFile } from "@checkfu/harnesses/workspace"
+import type { McpListOutcome, VaultMcpRemote } from "@checkfu/pi/mcp"
+import type { ToolResultFile } from "@checkfu/pi/workspace"
 
 export { TURN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 
@@ -86,31 +81,6 @@ export type SessionHostShape = {
 			token: TurnToken,
 			taskId: number,
 		) => Effect.Effect<WorkspaceToolResult>
-		readonly runNativeWorkspaceOperation: (
-			session: string,
-			op: NativeWorkspaceOperation,
-			token: TurnToken,
-			taskId: number,
-		) => Effect.Effect<NativeWorkspaceOutcome | null>
-		readonly runColocatedNativeStep: (
-			session: string,
-			step: NativeStepRequest,
-			token: TurnToken,
-			receiptToken?: string,
-			conversation?: string,
-			stepId?: string,
-		) => Effect.Effect<NativeStepResult | null>
-		readonly reattachColocatedNativeStep: (
-			session: string,
-			stepId: string,
-			token: TurnToken,
-			conversation?: string,
-		) => Effect.Effect<NativeStepResult | "missing" | null>
-		readonly abortColocatedNativeStep: (
-			session: string,
-			stepId: string,
-			token: TurnToken,
-		) => Effect.Effect<void>
 		readonly stopHarnessWorkspaceTask: (
 			session: string,
 			token: TurnToken,

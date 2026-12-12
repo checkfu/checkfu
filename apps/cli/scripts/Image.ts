@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 const unifiedSandboxImage = async () =>
-	(await import("@checkfu/harnesses/container-image")).sandboxContainerImage()
+	(await import("@checkfu/pi/container-image")).sandboxContainerImage()
 
 export const unifiedSandboxImageTag = async (context?: string) => {
 	const [

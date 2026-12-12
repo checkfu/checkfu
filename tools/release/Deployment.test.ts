@@ -106,21 +106,6 @@ it.skipIf(process.platform === "win32")(
 					maxBuffer: 4 * 1024 * 1024,
 				},
 			)
-			const check = () =>
-				execute(installed.runtime, ["--no-env-file", "apps/api/persisted/main.ts", "check"], {
-					cwd: installed.root,
-					env,
-					timeout: 30_000,
-					maxBuffer: 1024 * 1024,
-				})
-			phase(started, "checking the shipped baseline")
-			await check()
-			const baseline = join(installed.root, "apps/api/test/persisted/Persisted.lock.json")
-			await writeFile(baseline, `${await readFile(baseline, "utf8")}\n`)
-			await expect(check()).rejects.toMatchObject({
-				code: 1,
-				stderr: expect.stringContaining("uncommitted changes"),
-			})
 			phase(started, "selecting the stage")
 			// An update repairs the immutable source cache while retaining the user's deployment directory.
 			await mkdir(installed.dataRoot, { recursive: true, mode: 0o700 })

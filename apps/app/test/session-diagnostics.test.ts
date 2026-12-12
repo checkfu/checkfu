@@ -331,7 +331,7 @@ it("aborts a retried event read when the event filter changes", async () => {
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {
 		...session,
-		runtime: { harness: "codex", model: { id: "gpt-5.4" }, generation: 1 },
+		runtime: { harness: "pi", model: { id: "gpt-5.4" }, generation: 1 },
 	} as const
 	const sent = stubApi(({ path, method }) => ({
 		body: path.includes("/events")
@@ -346,7 +346,7 @@ it("selects a new runtime for future turns from Session details", async () => {
 		expect(view.queryByRole("link", { name: "start a new Session" })).toBeNull()
 		const submit = button(container, "Use for future turns")
 		expect(submit.disabled).toBe(true)
-		fireEvent.change(view.getByLabelText("Harness"), { target: { value: "codex" } })
+		fireEvent.change(view.getByLabelText("Harness"), { target: { value: "pi" } })
 		fireEvent.input(view.getByLabelText("Model"), { target: { value: "gpt-5.4" } })
 		await waitFor(() => expect(submit.disabled).toBe(false))
 		submit.click()
@@ -354,13 +354,13 @@ it("selects a new runtime for future turns from Session details", async () => {
 			expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
 				{
 					path: `/v1/sessions/${session.id}/runtime`,
-					body: { harness: "codex", model: "gpt-5.4" },
+					body: { harness: "pi", model: "gpt-5.4" },
 				},
 			]),
 		)
 	})
 	await withDiagnostics({ session: next, canChange: false }, async (container) => {
-		expect(container.querySelector("dd")?.textContent).toBe("Codex")
+		expect(container.querySelector("dd")?.textContent).toBe("Pi")
 		expect(container.querySelector("fieldset")?.disabled).toBe(true)
 	})
 })
@@ -372,7 +372,7 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 			...session.agent,
 			model: { id: "fixture", provider_credential_id: "credential-fixture" },
 		},
-		runtime: { harness: "custom", model: { id: "checkfu/provider-a/current" }, generation: 1 },
+		runtime: { harness: "pi", model: { id: "checkfu/provider-a/current" }, generation: 1 },
 	}
 	const compatible = "checkfu/provider-a/suggested"
 	const incompatible = "checkfu/provider-b/suggested"
@@ -417,7 +417,7 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 			.split(" ")
 			.map((id) => document.getElementById(id)?.textContent)
 		expect(hints).toEqual([
-			"Choose or enter a Checkfu-managed model ID.",
+			"Choose a suggestion or enter a model ID configured for this deployment.",
 			expect.stringContaining("Choose a model from the same provider"),
 		])
 		fireEvent.focusIn(field)
@@ -443,8 +443,8 @@ it("guides pinned Session model changes and keeps manual IDs and server validati
 		submit.click()
 		await waitFor(() =>
 			expect(calls.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
-				{ harness: "custom", model: incompatible },
-				{ harness: "custom", model: manual },
+				{ harness: "pi", model: incompatible },
+				{ harness: "pi", model: manual },
 			]),
 		)
 		await waitFor(() => expect(view.queryByText(rejection)).toBeNull())

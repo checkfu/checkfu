@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
-import { Artifact, ArtifactVersionView } from "@checkfu/domain/Artifact"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -34,6 +33,7 @@ import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -119,15 +119,15 @@ const withPublishing = <A>(
 	return Effect.runPromise(
 		Effect.gen(function* () {
 			const handler = yield* makeApiHandler
-			const artifacts = yield* Artifact
+			const tenants = yield* TenantClient
 			const served: Array<string> = []
-			const read: Array<unknown> = []
+			const read: Array<string> = []
 			const resolve = yield* PublicationResolver.pipe(
-				Effect.provideService(Artifact, {
-					...artifacts,
-					get: (target) => {
-						read.push(target)
-						return artifacts.get(target)
+				Effect.provideService(TenantClient, {
+					...tenants,
+					getArtifactById: (id) => {
+						read.push(id)
+						return tenants.getArtifactById(id)
 					},
 				}),
 			)
@@ -793,12 +793,20 @@ describe("Publishing an artifact", () => {
 				const stopped = new Error("the Worker stopped")
 				const stopping = yield* provided(
 					Effect.gen(function* () {
-						const artifacts = yield* Artifact
+						const tenants = yield* TenantClient
 						return yield* makeApiHandler.pipe(
-							Effect.provideService(Artifact, {
-								...artifacts,
-								send: (command, options) =>
-									Effect.andThen(artifacts.send(command, options), Effect.die(stopped)),
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspaceId) => {
+									const inner = tenants.forTenant(workspaceId)
+									return {
+										...inner,
+										publishArtifactV2: (input) =>
+											Effect.andThen(inner.publishArtifactV2(input), Effect.die(stopped)),
+										unpublishArtifactV2: (artifactId) =>
+											Effect.andThen(inner.unpublishArtifactV2(artifactId), Effect.die(stopped)),
+									}
+								},
 							}),
 						)
 					}),
@@ -826,21 +834,25 @@ describe("Publishing an artifact", () => {
 				let interleaved: Effect.Effect<void> = Effect.void
 				const viewless = yield* provided(
 					Effect.gen(function* () {
-						const artifacts = yield* Artifact
-						const versions = yield* ArtifactVersionView
-						const touched = () => Effect.die(new Error("a head read touched a view"))
-						const untouchable = { get: touched, snapshot: touched, waitFor: touched, list: touched }
+						const tenants = yield* TenantClient
+						const touched = () => Effect.die(new Error("a head read touched a version row"))
 						return yield* makeApiHandler.pipe(
-							Effect.provideService(Artifact, {
-								...artifacts,
-								get: (target) =>
-									Effect.tap(artifacts.get(target), () => {
-										const run = interleaved
-										interleaved = Effect.void
-										return run
-									}),
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspaceId) => {
+									const inner = tenants.forTenant(workspaceId)
+									return {
+										...inner,
+										getArtifactV2: (target) =>
+											Effect.tap(inner.getArtifactV2(target), () => {
+												const run = interleaved
+												interleaved = Effect.void
+												return run
+											}),
+										getArtifactVersionV2: touched,
+									}
+								},
 							}),
-							Effect.provideService(ArtifactVersionView, { ...versions, ...untouchable }),
 						)
 					}),
 				)

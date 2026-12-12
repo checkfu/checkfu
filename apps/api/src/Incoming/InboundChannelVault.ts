@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { decodeCredentialAuth } from "@checkfu/domain/Vault"
-import { ApiAnswer } from "@checkfu/harnesses/openapi"
-import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import { ApiAnswer } from "@checkfu/pi/openapi"
+import type { ApiRequest } from "@checkfu/pi/openapi"
 import {
 	CHANNEL_REPLY_IDEMPOTENCY_HEADER,
 	channelCredentialCheckRequest,

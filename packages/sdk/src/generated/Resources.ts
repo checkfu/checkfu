@@ -5548,7 +5548,7 @@ export class EffectErasureJobsResource {
 		this.#runtime = runtime
 	}
 
-	/** Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. */
+	/** Fence and physically erase a session or the current workspace across Durable Objects and R2 storage. */
 	create(
 		params: RequestBody<"erasure_jobs", "create">,
 		options: WithResponseRequestOptions<never>,
@@ -11881,7 +11881,7 @@ export class ErasureJobsResource {
 		this.#runtime = runtime
 	}
 
-	/** Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. */
+	/** Fence and physically erase a session or the current workspace across Durable Objects and R2 storage. */
 	create(
 		params: RequestBody<"erasure_jobs", "create">,
 		options?: PromiseRequestOptions<never>,

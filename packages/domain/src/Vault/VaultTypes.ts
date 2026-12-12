@@ -1,6 +1,30 @@
-import { CredentialAuth, MachineCredentialEnv, McpServerUrl } from "@checkfu/sdk/Schemas"
+import {
+	CredentialAuth,
+	MachineCredentialEnv,
+	McpServerUrl,
+	NonEmptyString,
+} from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Hex from "effect/encoding/Hex"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { hash } from "fast-sha256"
+
+export const CredentialUrlClaimId = NonEmptyString.pipe(Schema.brand("CredentialUrlClaimId"))
+export type CredentialUrlClaimId = typeof CredentialUrlClaimId.Type
+
+export const credentialUrlClaimIdSync = (vaultId: string, mcpServerUrl: string) =>
+	CredentialUrlClaimId.make(
+		`${vaultId}/${Hex.encode(hash(new TextEncoder().encode(mcpServerUrl)))}`,
+	)
+
+export const credentialUrlClaimId = (vaultId: string, mcpServerUrl: string) =>
+	Effect.sync(() => credentialUrlClaimIdSync(vaultId, mcpServerUrl))
+
+export const credentialClaimId = (vaultId: string, credentialId: string, auth: CredentialAuth) =>
+	auth.scope.match === "exact"
+		? credentialUrlClaimId(vaultId, auth.scope.targets[0])
+		: Effect.succeed(CredentialUrlClaimId.make(`${vaultId}/credential/${credentialId}`))
 
 export {
 	CredentialAuth,

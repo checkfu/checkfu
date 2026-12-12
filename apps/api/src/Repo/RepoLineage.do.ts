@@ -7,6 +7,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeRepoStore } from "./RepoStore.ts"
 import type {
+	ApplyFileChangesInput,
 	CommitRecord,
 	DiffEntry,
 	GcReport,
@@ -39,6 +40,7 @@ export type RepoLineageShape = {
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
 	readonly createTree: (entries: ReadonlyArray<TreeEntry>) => Effect.Effect<string>
 	readonly getTree: (treeId: string) => Effect.Effect<ReadonlyArray<TreeEntry> | null>
+	readonly getCommit: (commitId: string) => Effect.Effect<CommitRecord | null>
 	readonly getRef: (refName: string) => Effect.Effect<RefRecord | null>
 	readonly listRefs: () => Effect.Effect<ReadonlyArray<RefRecord>>
 	readonly acquireRefLease: (input: {
@@ -63,11 +65,18 @@ export type RepoLineageShape = {
 		readonly newRefName: string
 	}) => Effect.Effect<RefRecord>
 	readonly deleteRef: (refName: string) => Effect.Effect<boolean>
+	readonly listCommitHistory: (
+		refName: string,
+		limit?: number,
+	) => Effect.Effect<ReadonlyArray<CommitRecord>>
 	readonly entriesOfRef: (refName: string) => Effect.Effect<ReadonlyArray<TreeEntry>>
 	readonly readFileAtRef: (
 		refName: string,
 		path: string,
 	) => Effect.Effect<{ readonly entry: TreeEntry; readonly bytes: Uint8Array } | null>
+	readonly applyFileChanges: (
+		input: ApplyFileChangesInput,
+	) => Effect.Effect<{ readonly commit: CommitRecord; readonly durationMs: number }>
 	readonly diffCommits: (
 		fromCommitId: string | null,
 		toCommitId: string,
@@ -82,6 +91,7 @@ export type RepoLineageShape = {
 	}) => Effect.Effect<GrepResult>
 	readonly flushOutbox: () => Effect.Effect<OutboxFlushReport>
 	readonly collectGarbage: () => Effect.Effect<GcReport>
+	readonly deleteRefsAndGc: (refs: ReadonlyArray<string>) => Effect.Effect<GcReport>
 }
 
 export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoLineageShape>()(
@@ -185,20 +195,34 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 					hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
 					createTree: (entries) => Effect.promise(() => store().createTree(entries)),
 					getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
+					getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
 					getRef: (refName) => Effect.sync(() => store().getRef(refName)),
 					listRefs: () => Effect.sync(() => store().listRefs()),
 					acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
 					commitRef: (input) => Effect.promise(() => store().commitRef(input)),
 					forkRef: (input) => Effect.sync(() => store().forkRef(input)),
 					deleteRef: (refName) => Effect.sync(() => store().deleteRef(refName)),
+					listCommitHistory: (refName, limit) =>
+						Effect.sync(() => store().listCommitHistory(refName, limit)),
 					entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
 					readFileAtRef: (refName, path) =>
 						Effect.promise(() => store().readFileAtRef(refName, path)),
+					applyFileChanges: (input) =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const result = await store().applyFileChanges(input)
+								if ((input.writes?.length ?? 0) > 0) {
+									await scheduleOutboxFlush(nowMs)
+								}
+								return result
+							}),
+						),
 					diffCommits: (fromCommitId, toCommitId) =>
 						Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
 					grepRef: (input) => Effect.promise(() => store().grepRef(input)),
 					flushOutbox: () => Effect.promise(() => store().flushR2Outbox()),
 					collectGarbage: () => Effect.promise(() => store().collectGarbage()),
+					deleteRefsAndGc: (refs) => Effect.promise(() => store().deleteRefsAndGc(refs)),
 				} satisfies RepoLineageShape & Cloudflare.DurableObjectShape
 			}),
 	),

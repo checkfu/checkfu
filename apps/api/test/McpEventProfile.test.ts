@@ -1,20 +1,18 @@
-import * as Domain from "@alchemy.run/domain"
-import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
-	Automation,
 	AutomationId,
-	CreateAutomation,
-	FireAuthorizedMcpEventDecision,
-	McpEventFiring,
 	McpEventRegistration,
+	SessionInputsUnresolved,
 } from "@checkfu/domain/Automation"
+import { OutputsUnsaved } from "@checkfu/domain/Session"
 import { CredentialId, VaultId } from "@checkfu/domain/Vault"
+import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { defineService } from "@checkfu/integrations/validate"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
@@ -32,8 +30,16 @@ import {
 } from "../src/Incoming/McpEventProfile.ts"
 import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
+import { AutomationRunExecutorLive } from "../src/Workflow/AutomationRunExecutor.ts"
 
 const reconcilableYaml = `
 format: 1
@@ -333,16 +339,10 @@ reference:
 	).toThrow(/concrete/u)
 })
 
-class ProfileAutomationModel extends Domain.Model("McpProfileAutomation", {
-	aggregates: [Automation, McpEventFiring],
-	decisions: [FireAuthorizedMcpEventDecision],
-}) {}
-
 it.effect(
 	"denies unknown profiles before upstream subscribe, enforces argument constraints, and honors uncertain_only reconciliation",
 	() => {
 		let now = 1000
-		const storage = InMemory.make({ manual: true, now: () => now })
 		const discoverCalls: Array<string> = []
 		const subscribeCalls: Array<{ readonly subscription_id: string; readonly attempt: number }> = []
 		const profiles = makeMcpEventProfileLookup([
@@ -362,18 +362,44 @@ it.effect(
 			),
 		)
 		const tenantClient = makeTenantClientMemory(() => now)
+		const automationClient = makeAutomationClientMemory(() => now)
+		const sessionClient = makeSessionClientMemory(() => now)
+		const repoClient = makeRepoClientMemory()
+		const usageStore = makeUsageStoreMemory()
+		const sessionRunnerLayer = SessionRunnerLive.pipe(
+			Layer.provide([
+				sessionClient.layer,
+				tenantClient.layer,
+				repoClient.layer,
+				SessionEventBusLive,
+				usageStore.layer,
+				WebhookEventsNoop,
+				OutputsUnsaved,
+			]),
+		)
+		const executorLayer = AutomationRunExecutorLive.pipe(
+			Layer.provide([
+				automationClient.layer,
+				tenantClient.layer,
+				sessionClient.layer,
+				sessionRunnerLayer,
+				SessionInputsUnresolved,
+				SecureRandom.layerWebCrypto,
+			]),
+		)
 		const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantClient.layer, registration]))
-		const models = Layer.mergeAll(
+		const baseLayer = Layer.mergeAll(
 			tenantClient.layer,
+			automationClient.layer,
+			executorLayer,
 			runnerLayer,
-			ProfileAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
 		)
 
 		const ingressLayer = Layer.effect(
 			McpEventIngress,
 			makeMcpEventIngress(() => Effect.succeed("rev-1")),
 		).pipe(
-			Layer.provide(models),
+			Layer.provide(baseLayer),
 			Layer.provide(
 				Layer.succeed(McpEventDiscovery, (_ws, _cred, address) =>
 					Effect.sync(() => {
@@ -406,7 +432,7 @@ it.effect(
 		)
 
 		return Effect.gen(function* () {
-			const automations = yield* Automation
+			const automations = yield* AutomationClient
 			const tenants = yield* TenantClient
 			const ingress = yield* McpEventIngress
 			if (ingress === null) {
@@ -419,20 +445,23 @@ it.effect(
 				vault_id: VaultId.make("vlt_profile"),
 				credential_id: CredentialId.make("vcrd_profile"),
 			}
-			yield* automations.send(
-				new CreateAutomation({
-					automation_id: automationId,
-					workspace_id: workspace,
-					name: "Profile check",
-					description: null,
-					agent_id: "agent_profile",
-					agent_version: 1,
-					environment_id: "env_profile",
-					text: "Handle MCP event.",
-					schedule: null,
-					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-				}),
-			)
+			const autoStub = automations.forAutomation(automationId)
+			yield* autoStub.upsertConfig({
+				automationId,
+				tenantId: workspace,
+				name: "Profile check",
+				status: "active",
+				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+				maxConcurrency: 10,
+				reuseKey: null,
+				scheduleCron: null,
+			})
+			yield* autoStub.patchDetails({
+				agent_id: "agent_profile",
+				agent_version: 1,
+				environment_id: "env_profile",
+				text: "Handle MCP event.",
+			})
 
 			// 1. Unknown profile address is denied before discovery or subscribe
 			expect(
@@ -507,6 +536,16 @@ it.effect(
 			expect((yield* tenant.getMcpEventSubscription("inb_uncertain_only"))?.status).toBe(
 				"uncertain",
 			)
-		}).pipe(Effect.provide([models, ingressLayer, RuntimeContext.phantom]))
+		}).pipe(
+			Effect.ensuring(
+				Effect.sync(() => {
+					tenantClient.close()
+					automationClient.close()
+					sessionClient.close()
+					repoClient.close()
+				}),
+			),
+			Effect.provide([baseLayer, ingressLayer, RuntimeContext.phantom]),
+		)
 	},
 )

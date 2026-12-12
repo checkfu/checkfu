@@ -1,10 +1,11 @@
-export { ArchiveWorkspace } from "./Workspaces/ArchiveWorkspace.command.ts"
-export { BeginWorkspaceErasure } from "./Workspaces/BeginWorkspaceErasure.command.ts"
-export { CompleteWorkspaceErasure } from "./Workspaces/CompleteWorkspaceErasure.command.ts"
-export { CreateWorkspace } from "./Workspaces/CreateWorkspace.command.ts"
-export { ListWorkspaces } from "./Workspaces/ListWorkspaces.query.ts"
-export { RestoreWorkspace } from "./Workspaces/RestoreWorkspace.command.ts"
-export { UpdateWorkspace } from "./Workspaces/UpdateWorkspace.command.ts"
-export { Workspace } from "./Workspaces/Workspace.aggregate.ts"
-export type { WorkspaceState } from "./Workspaces/Workspace.aggregate.ts"
-export { DEFAULT_WORKSPACE_NAME } from "./Workspaces/WorkspaceTypes.ts"
+export { WorkspaceId } from "./Workspaces/Workspace.id.ts"
+export {
+	DEFAULT_WORKSPACE_ID,
+	DEFAULT_WORKSPACE_ID_VALUE,
+	DEFAULT_WORKSPACE_NAME,
+	MAX_WORKSPACE_DESCRIPTION_LENGTH,
+	MAX_WORKSPACE_NAME_LENGTH,
+	StoredWorkspaceId,
+	WorkspaceDescription,
+	WorkspaceName,
+} from "./Workspaces/WorkspaceTypes.ts"

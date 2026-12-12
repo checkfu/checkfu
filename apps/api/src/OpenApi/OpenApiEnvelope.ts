@@ -9,7 +9,7 @@ import {
 	TRANSPORT_HEADERS,
 	isJsonArray,
 	isJsonObject,
-} from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/openapi"
 
 const requiresObject = (schema: Schema.JsonObject, root: Schema.JsonObject): boolean => {
 	const active = new Set<Schema.JsonObject>()

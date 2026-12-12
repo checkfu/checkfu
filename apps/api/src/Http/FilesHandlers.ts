@@ -1,26 +1,32 @@
-import { DeleteFile, File, FileId } from "@checkfu/domain/File"
-import { listingSearchKey } from "@checkfu/domain/Listing"
+import { FileId } from "@checkfu/domain/File"
+import { DELETED } from "@checkfu/domain/Listing"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
-import * as Multipart from "effect/http/Multipart"
-import * as Mime from "effect/http/Mime"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Mime from "effect/http/Mime"
+import * as Multipart from "effect/http/Multipart"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { contentRange, matchesETag, requestedRange } from "../Content/ByteRange.ts"
+import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError } from "../Files/FileStore.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantStub } from "../Tenant/TenantClient.ts"
+import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
-import { makeLister } from "./Listing.ts"
 import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
+import { listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -47,6 +53,33 @@ const attachmentNamed = (filename: string) =>
 		.replaceAll("(", "%28")
 		.replaceAll(")", "%29")
 		.replaceAll("*", "%2A")}`
+
+const fileDeletedListingRow = (
+	id: string,
+	workspaceId: string,
+	deletedAt: number,
+): TenantListingUpsertRow => ({
+	kind: "file",
+	id,
+	workspace_id: workspaceId,
+	created_at: deletedAt,
+	agent_id: null,
+	status: DELETED,
+	resource_created_at: null,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
 
 const rawUpload = Effect.fnUntraced(function* (
 	request: HttpServerRequest.HttpServerRequest,
@@ -140,21 +173,73 @@ const multipartUpload = Effect.fnUntraced(function* (request: HttpServerRequest.
 
 export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 	Effect.gen(function* () {
-		const files = yield* File
+		const tenants = yield* TenantClient
 		const store = yield* FileStore
 		const storeFile = yield* makeStoreFile
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const list = yield* makeLister
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
-			files.get(id).pipe(
-				Effect.filterOrElse(
-					(state) =>
-						state.status === "ready" && !state.internal && state.workspace_id === workspaceId,
-					() => reject(404, `File ${id} not found.`),
+		const publishDeleted = (id: string, workspaceId: WorkspaceId, occurredAt: number) =>
+			Effect.gen(function* () {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const suffix = yield* random.uuidV4()
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_file_${id}_${suffix.slice(0, 8)}`,
+						event_type: "file.deleted",
+						resource_type: "file",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: occurredAt,
+					})
+					.pipe(Effect.ignore)
+			})
+
+		const purgeBestEffort = (id: string) =>
+			FileCleanup.purge(store, id).pipe(
+				Effect.catchTag("FileStoreError", (error) =>
+					Effect.logError("File bytes purge failed", { file_id: id, error }),
 				),
 			)
+
+		const expireFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const deleted = yield* tenant.deleteFile(record.id)
+				const deletedAt = deleted?.updated_at ?? record.updated_at
+				if (!record.internal) {
+					yield* tenant.recordListingRows(
+						[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
+						[],
+					)
+					yield* publishDeleted(record.id, workspaceId, deletedAt)
+				}
+				yield* purgeBestEffort(record.id)
+			})
+
+		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const state = yield* tenant.getFile(id)
+				if (
+					state === null ||
+					state.status !== "ready" ||
+					state.internal ||
+					state.workspace_id !== workspaceId
+				) {
+					return yield* reject(404, `File ${id} not found.`)
+				}
+				if (state.expires_at !== null) {
+					const now = yield* Clock.currentTimeMillis
+					if (state.expires_at <= now) {
+						yield* expireFile(tenant, state, workspaceId)
+						return yield* reject(404, `File ${id} not found.`)
+					}
+				}
+				return state
+			})
 
 		return handlers
 			.handleRaw("upload", ({ query, headers, request }) =>
@@ -203,18 +288,26 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const filename = listingSearchKey(query.filename ?? "")
-					return yield* list(
-						"file",
-						{
-							...query,
-							workspace_id: workspaceId,
-							...(filename === "" ? {} : { filename_contains: filename }),
-						},
-						(id) =>
-							Effect.map(requireReady(FileId.make(id), workspaceId), (state) =>
-								fileResource(FileId.make(id), state),
-							),
+					const tenant = tenants.forTenant(workspaceId)
+					const expired = yield* tenant.listExpiredFiles(100)
+					for (const item of expired) {
+						if (item.workspace_id === workspaceId) {
+							yield* expireFile(tenant, item, workspaceId)
+						}
+					}
+					const filename = query.filename?.trim() ?? ""
+					const page = yield* tenant.listFiles({
+						workspace_id: workspaceId,
+						include_internal: false,
+						...(query.session_id === undefined ? {} : { session_id: query.session_id }),
+						...(filename === "" ? {} : { filename_contains: filename }),
+						order: query.order ?? "desc",
+						...(query.page === undefined ? {} : { cursor: query.page }),
+						...(query.limit === undefined ? {} : { limit: query.limit }),
+					})
+					return listPage(
+						page.data.map((record) => fileResource(FileId.make(record.id), record)),
+						page.next_cursor,
 					)
 				}).pipe(handled),
 			)
@@ -285,22 +378,23 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.file_id
-					const state = yield* files.get(id)
-					if (state.status === "" || state.internal || state.workspace_id !== workspaceId) {
+					const tenant = tenants.forTenant(workspaceId)
+					const state = yield* tenant.getFile(id)
+					if (
+						state === null ||
+						state.status === "" ||
+						state.internal ||
+						state.workspace_id !== workspaceId
+					) {
 						return yield* reject(404, `File ${id} not found.`)
 					}
 					if (state.status !== "deleted") {
-						yield* files
-							.send(new DeleteFile({ file_id: id }))
-							.pipe(
-								Effect.catchTag("FileNotFound", (refused) =>
-									Effect.flatMap(files.get(id), (now) =>
-										now.status === "deleted" ? Effect.void : Effect.fail(refused),
-									),
-								),
-							)
+						const deleted = yield* tenant.deleteFile(id)
+						const deletedAt = deleted?.updated_at ?? state.updated_at
+						yield* tenant.recordListingRows([fileDeletedListingRow(id, workspaceId, deletedAt)], [])
+						yield* publishDeleted(id, workspaceId, deletedAt)
 					}
-					yield* stored(store.purge(id))
+					yield* purgeBestEffort(id)
 					return { id, type: "file_deleted" as const }
 				}).pipe(handled),
 			)

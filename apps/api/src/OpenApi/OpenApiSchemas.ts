@@ -8,10 +8,10 @@ import {
 	isJsonArray,
 	isJsonObject,
 	isSchemaObject,
-} from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/openapi"
 import { assertLocalReferences, resolvePointer, walkKeywordObjects } from "./OpenApiDocument.ts"
 import type { OpenApiDocument } from "./OpenApiDocument.ts"
-import type { OpenApiLimits } from "@checkfu/harnesses/openapi"
+import type { OpenApiLimits } from "@checkfu/pi/openapi"
 
 export interface ConvertedSchema {
 	readonly schema: JsonSchema.JsonSchema

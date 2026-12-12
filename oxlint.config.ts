@@ -5,9 +5,9 @@ import type { OxlintConfig } from "oxlint"
 
 const OWNED = [
 	{
-		owner: "checkfu/harnesses/src/Pi/PiDocRegistry.ts",
+		owner: "packages/pi/src/Pi/PiDocRegistry.ts",
 		message:
-			"Declare Pi documents and document families in the Harnesses PiDocRegistry so Persisted.lock.json covers them.",
+			"Declare Pi documents and document families in packages/pi/src/Pi/PiDocRegistry.ts so Persisted.lock.json covers them.",
 		imports: [
 			{ name: "@earendil-works/pi-durable", importNames: ["defineDoc", "defineDocFamily"] },
 		],
@@ -40,8 +40,8 @@ const automationActivities = "packages/domain/src/Automation/AutomationRunActivi
 
 const DOMAIN = "packages/domain/src/"
 const HARNESS_INTERNAL_IMPORT = {
-	group: ["@checkfu/harnesses/internal/**"],
-	message: "Use the Cloudflare harness package's host interfaces.",
+	group: ["@checkfu/pi/internal/**"],
+	message: "Use the Pi runtime package's public host interfaces.",
 }
 const APPS = ["@checkfu/api", "@checkfu/app", "@checkfu/cli", "@checkfu/mcp"]
 const LAYER_MESSAGE = "Packages do not import apps. Move the shared code into a package."
@@ -289,11 +289,22 @@ export default defineConfig({
 			},
 		},
 		{
-			files: ["packages/snapshots/src/VersionedSnapshot.ts"],
+			files: ["packages/pi/src/Log.ts"],
+			rules: {
+				"no-console": "off",
+			},
+		},
+		{
+			files: ["packages/pi/src/Pi/PiBrands.ts"],
 			rules: {
 				"quality/no-chained-type-assertions": "off",
-				"quality/no-unknown-returns": "off",
 				"typescript/no-unsafe-type-assertion": "off",
+			},
+		},
+		{
+			files: ["packages/pi/src/Protocol/Cloudflare.ts"],
+			rules: {
+				"typescript/no-empty-object-type": "off",
 			},
 		},
 		{
@@ -305,7 +316,6 @@ export default defineConfig({
 		},
 		{
 			files: [
-				"apps/api/src/D1Jurisdiction.ts",
 				"apps/api/src/WorkerHost.ts",
 				"apps/app/src/json-boundary.ts",
 				"apps/mcp/src/JsonSchemaCodec.ts",

@@ -1,6 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { ApiAnswer } from "@checkfu/harnesses/openapi"
-import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import { ApiAnswer } from "@checkfu/pi/openapi"
+import type { ApiRequest } from "@checkfu/pi/openapi"
 import { readCheck } from "@checkfu/integrations/api"
 import {
 	activateRequest,

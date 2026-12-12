@@ -12,9 +12,6 @@
 			"@alchemy.run/cloudflare": "2.0.0-beta.88",
 			"@scalar/openapi-upgrader": "0.5.7",
 			"@alchemy.run/docker": "2.0.0-beta.88",
-			"@alchemy.run/domain": "2.0.0-beta.88",
-			"@alchemy.run/sql": "2.0.0-beta.88",
-			"@checkfu/harnesses": "0.0.52",
 			"@checkfu/integrations": "0.0.9-main-ce88480d3",
 			"@cloudflare/computer": "0.11.4",
 			"@cloudflare/forge": "0.3.0",
@@ -27,7 +24,6 @@
 			"@platformatic/vfs": "0.4.1",
 			"@effect/platform-bun": "4.2.1",
 			"@effect/platform-node": "4.2.1",
-			"@effect/sql-pg": "4.2.1",
 			"@effect/vitest": "4.2.1",
 			"@emulators/core": "0.15.0",
 			"@emulators/github": "0.15.0",
@@ -56,7 +52,7 @@
 		"checkfu:build": "bun run --cwd apps/cli build",
 		"dev": "alchemy dev",
 		"deploy": "bun run checkfu deploy",
-		"deploy:production": "bun run persisted:check && bun run checkfu deploy --stage production",
+		"deploy:production": "bun run checkfu deploy --stage production",
 		"destroy": "bun run checkfu destroy",
 		"typecheck": "turbo run typecheck --output-logs=errors-only --continue && effect-tsgo tsc --noEmit -p tsconfig.stack.json",
 		"test": "turbo run test --output-logs=errors-only --continue",
@@ -70,8 +66,6 @@
 		"prepare": "bun .githooks/install.mjs",
 		"codemod": "bun tools/codemod/src/Run.ts",
 		"check": "bun run generate:check && bun run format:check && bun run lint --type-check",
-		"persisted:check": "bun apps/api/persisted/main.ts check",
-		"persisted:cut": "bun apps/api/persisted/main.ts cut",
 		"release:build": "bun tools/release/Build.ts",
 		"release:pack-workspace": "bun tools/release/PackWorkspace.ts",
 		"release:publish-workspace": "bun tools/release/PublishWorkspace.ts",
@@ -81,8 +75,6 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:",
-		"@alchemy.run/domain": "catalog:",
-		"@checkfu/api": "workspace:*",
 		"@distilled.cloud/cloudflare": "catalog:",
 		"@effect/platform-bun": "catalog:",
 		"alchemy": "catalog:",
@@ -101,10 +93,6 @@
 		"typescript": "catalog:"
 	},
 	"overrides": {
-		"@opencode/util": {
-			"glob": "14.0.6",
-			"minimatch": "11.0.9"
-		},
 		"effect": "catalog:"
 	},
 	"engines": {
@@ -113,9 +101,7 @@
 	},
 	"packageManager": "bun@1.4.2",
 	"patchedDependencies": {
-		"@alchemy.run/domain@2.0.0-beta.88": "patches/@alchemy.run%2Fdomain@2.0.0-beta.88.patch",
-		"@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch",
-		"@checkfu/harnesses@0.0.52": "patches/@checkfu%2Fharnesses@0.0.52.patch"
+		"@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"

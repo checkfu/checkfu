@@ -1,6 +1,6 @@
-import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { cacheArtifactManifests } from "./ArtifactManifestCache.ts"
 import { ArtifactStore } from "./ArtifactStore.ts"
 import type { ByteRange } from "../Content/ByteRange.ts"
@@ -17,11 +17,14 @@ const missing = (artifactId: string, what: string) =>
 	)
 
 export const PinnedArtifact = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const store = yield* cacheArtifactManifests(yield* ArtifactStore)
 
 	const active = (artifactId: string) =>
-		Effect.map(artifacts.get(ArtifactId.make(artifactId)), ({ status }) => status === "active")
+		Effect.map(
+			tenants.getArtifactById(artifactId),
+			(record) => record !== null && record.status === "active",
+		)
 
 	return {
 		manifest: Effect.fn(function* (artifactId: string, manifest: string) {

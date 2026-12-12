@@ -6,22 +6,14 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import {
-	CUSTOM_MANAGED_MODEL_PREFIX,
-	DEEPSEEK_HARNESS_MODELS,
-	resolveCustomManagedModel,
-	resolveHarnessModel,
-	supportsHarnessModel,
-} from "@checkfu/harnesses/providers"
+import { resolveHarnessModel } from "@checkfu/pi/providers"
 import {
 	ProviderCredentialRegistry,
 	listWorkspaceProviderCredentials,
 } from "../Connection/ProviderCredentialRegistry.ts"
-import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
-	resolveCatalogModel,
 	suggestedCatalogModelIds,
 } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -43,44 +35,11 @@ export const ModelCatalogHarnessPolicy = Context.Reference<(harness: AgentHarnes
 export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) =>
 	Effect.gen(function* () {
 		const providers = yield* configuredApiCustomProviders
-		const customHarness = yield* customHarnessEnabled
 		const allowsHarness = yield* ModelCatalogHarnessPolicy
 		const ids = suggestedCatalogModelIds(providers)
-		const modelsFor = (harness: AgentHarness) =>
-			ids.filter((id) =>
-				supportsHarnessModel(
-					harness,
-					resolveHarnessModel(harness, id, resolveCatalogModel(id, providers), providers),
-					providers,
-				),
-			)
-		const byHarness = {
-			pi: ids,
-			deepseek: [...new Set([...DEEPSEEK_HARNESS_MODELS, ...modelsFor("deepseek")])].sort(),
-			opencode: modelsFor("opencode"),
-			custom: customHarness
-				? Array.from(
-						new Set(
-							ids.flatMap((id) => {
-								const model = resolveCatalogModel(id, providers)
-								if (model === null) {
-									return []
-								}
-								const managed = `${CUSTOM_MANAGED_MODEL_PREFIX}${model.provider}/${model.modelId}`
-								return resolveCustomManagedModel(managed, providers) === null ? [] : [managed]
-							}),
-						),
-					).sort()
-				: [],
-			codex: modelsFor("codex"),
-			"claude-code": modelsFor("claude-code"),
-			antigravity: modelsFor("antigravity"),
-			"grok-build": modelsFor("grok-build"),
-		}
+		const byHarness: Record<AgentHarness, ReadonlyArray<string>> = { pi: ids }
 		const providerOf = (harness: AgentHarness, id: string) =>
-			harness === "custom"
-				? resolveCustomManagedModel(id, providers)?.provider
-				: resolveHarnessModel(harness, id, resolveCatalogModel(id, providers), providers)?.provider
+			resolveHarnessModel(harness, id, providers)?.provider
 		const configured = yield* configuredProviderIds
 		const available = Effect.gen(function* () {
 			const registry = yield* ProviderCredentialRegistry
@@ -93,13 +52,13 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 			}
 			return found
 		})
-		const runnable = (harness: AgentHarness, ids: ReadonlySet<string>) => {
+		const runnable = (harness: AgentHarness, providerIds: ReadonlySet<string>) => {
 			if (!allowsHarness(harness)) {
 				return []
 			}
 			return byHarness[harness].filter((id) => {
 				const provider = providerOf(harness, id)
-				return provider !== undefined && ids.has(provider)
+				return provider !== undefined && providerIds.has(provider)
 			})
 		}
 		return handlers

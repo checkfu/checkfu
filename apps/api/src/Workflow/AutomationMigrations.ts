@@ -17,6 +17,21 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			...ALARM_JOBS_STATEMENTS,
 		],
 	},
+	{
+		version: 2,
+		name: "automation_full_runtime_tables",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS automation_details (id INTEGER PRIMARY KEY CHECK (id = 1), description TEXT, agent_id TEXT NOT NULL DEFAULT '', agent_version INTEGER NOT NULL DEFAULT 0, environment_id TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', schedule_json TEXT, polling_json TEXT, platform_config_json TEXT, session_inputs_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', parent_session_id TEXT, runs_count INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1, pause_reason TEXT, archived_at INTEGER)",
+			"CREATE TABLE IF NOT EXISTS automation_versions (version INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, environment_id TEXT NOT NULL, text TEXT NOT NULL, schedule_json TEXT, graph_json TEXT NOT NULL, polling_json TEXT, platform_config_json TEXT, session_inputs_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automation_draft (id INTEGER PRIMARY KEY CHECK (id = 1), base_version INTEGER NOT NULL, definition_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automation_state_kv (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automation_sample_pin (id INTEGER PRIMARY KEY CHECK (id = 1), sample_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automation_decision_feedback (decision_key TEXT PRIMARY KEY, labels_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS automation_session_cursors (cursor_key TEXT PRIMARY KEY, cursor_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS mcp_event_firings (firing_id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, run_id TEXT, payload_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS mcp_event_firings_sub_idx ON mcp_event_firings (subscription_id, created_at DESC)",
+		],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
@@ -32,6 +47,13 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_branches (branch_id TEXT PRIMARY KEY, fork_node_id TEXT NOT NULL, status TEXT NOT NULL, output_json TEXT, created_at INTEGER NOT NULL, finished_at INTEGER)",
 			"CREATE TABLE IF NOT EXISTS run_traces (seq INTEGER PRIMARY KEY AUTOINCREMENT, node_id TEXT, kind TEXT NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
 			...ALARM_JOBS_STATEMENTS,
+		],
+	},
+	{
+		version: 2,
+		name: "automation_run_full_runtime_tables",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_details (id INTEGER PRIMARY KEY CHECK (id = 1), automation_version INTEGER NOT NULL DEFAULT 1, trigger_type TEXT NOT NULL DEFAULT 'manual', delivery_body TEXT, delivery_sealed INTEGER NOT NULL DEFAULT 0, delivery_erased INTEGER NOT NULL DEFAULT 0, cancel_requested INTEGER NOT NULL DEFAULT 0, position_json TEXT NOT NULL DEFAULT '{}', progress_json TEXT NOT NULL DEFAULT '{}', recovery_json TEXT)",
 		],
 	},
 ]

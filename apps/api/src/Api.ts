@@ -6,11 +6,7 @@ import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
-import {
-	beginModelUsageInput,
-	ModelUsageCalls,
-	settleModelUsageInput,
-} from "@checkfu/harnesses/usage"
+import { beginModelUsageInput, ModelUsageCalls, settleModelUsageInput } from "@checkfu/pi/usage"
 import { ArtifactPublicationVisibility, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"

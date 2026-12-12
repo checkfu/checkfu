@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
-import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
+import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import { placedStub, placement } from "../Placement.ts"
 import {
 	SANDBOX_TURN_TIMEOUT_MS,

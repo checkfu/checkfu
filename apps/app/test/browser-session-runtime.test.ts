@@ -1,16 +1,9 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
+import { FileId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { it } from "vitest"
-import {
-	alternateRuntime,
-	incompatibleRuntime,
-	originalRuntime,
-	remainingRuntimes,
-	runtimeSelectionJourney,
-	runtimeTask,
-} from "../../api/test/helpers/RuntimeSelectionJourney.ts"
-import { makeRuntimeSelectionTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { harnessLabel } from "../src/harness-labels.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
@@ -18,14 +11,19 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
+const runtimeTask = "Summarize the reading notes."
+const originalRuntime = { harness: "pi", model: "gpt-4o-mini" } as const
+const alternateRuntime = { harness: "pi", model: "claude-sonnet-4-6" } as const
+const incompatibleRuntime = { harness: "pi", model: "unknown-unsupported-model-v0" } as const
+
 it.skipIf(!required && !chrome)(
-	"changes a Session runtime in Chrome and keeps its original message and file",
+	"changes a Session runtime model in Chrome and keeps its original message and file",
 	{ timeout: 60_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the Session runtime journey.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeRuntimeSelectionTestServer
+				const { apiFetch } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const connection = {
 						dangerouslyAllowBrowser: true,
@@ -35,7 +33,44 @@ it.skipIf(!required && !chrome)(
 					}
 					const owner = new Checkfu(connection)
 					try {
-						const journey = await runtimeSelectionJourney(owner, connection)
+						const agent = await owner.agents.create({
+							name: "Reading assistant",
+							harness: originalRuntime.harness,
+							model: originalRuntime.model,
+						})
+						const environment = await owner.environments.create({ name: "Reading room" })
+						const uploaded = await owner.files.upload({
+							body: new TextEncoder().encode("Chapter 1 notes"),
+							filename: "reading.txt",
+							content_type: "text/plain",
+						})
+						const session = await owner.sessions.create({
+							agent: agent.id,
+							environment_id: environment.id,
+							resources: [
+								{ type: "file", file_id: FileId.make(uploaded.id), mount_path: "reading.txt" },
+							],
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: runtimeTask }] },
+							],
+						})
+						await until(async () => {
+							const current = await owner.sessions.retrieve(session.id)
+							return current.status === "idle" && current.turn === 1 ? current : undefined
+						}, "the initial Session turn to settle")
+
+						const persisted = async (
+							runtime: { readonly harness: string; readonly model: string },
+							generation: number,
+						) => {
+							const latest = await owner.sessions.retrieve(session.id)
+							assert.equal(latest.runtime?.harness, runtime.harness)
+							assert.equal(latest.runtime?.model.id, runtime.model)
+							assert.equal(latest.runtime?.generation, generation)
+							assert.equal(latest.agent.model.id, originalRuntime.model)
+							assert.equal(latest.resources.length, 1)
+						}
+
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { evaluate, send } = browser
@@ -112,13 +147,13 @@ it.skipIf(!required && !chrome)(
 									await send("Input.insertText", { text: model })
 									await click("Use for future turns", detail + " button")
 								}
-								const destination = `${origin}/sessions/${journey.id}`
+								const destination = `${origin}/sessions/${session.id}`
 								await send("Page.navigate", { url: destination })
 								await enterDashboardKey(browser, TEST_API_KEY)
 								await click("Sign in")
 								await contains(runtimeTask)
 								await summaryModel(originalRuntime.model)
-								const sourceSession = await owner.sessions.retrieve(journey.id)
+								const sourceSession = await owner.sessions.retrieve(session.id)
 								const pinnedAgent = sourceSession.agent
 								const review = "The source session uses"
 								await click("Schedule this session", "a")
@@ -134,14 +169,14 @@ it.skipIf(!required && !chrome)(
 								await click("Session details")
 								await currentRuntime(originalRuntime)
 								await select(incompatibleRuntime)
-								await contains('does not support model "gpt-4o-mini"')
+								await contains(incompatibleRuntime.model)
 								await currentRuntime(originalRuntime)
 								await select(alternateRuntime)
 								await currentRuntime(alternateRuntime)
 								await summaryModel(alternateRuntime.model)
-								await journey.persisted(alternateRuntime, 1)
+								await persisted(alternateRuntime, 1)
 								await click("Schedule this session", "a")
-								await contains(`${review} DeepSeek with ${alternateRuntime.model}.`)
+								await contains(`${review} Pi with ${alternateRuntime.model}.`)
 								await contains(
 									`Scheduled runs use agent v${pinnedAgent.version} with Pi and ${originalRuntime.model}.`,
 								)
@@ -154,7 +189,7 @@ it.skipIf(!required && !chrome)(
 									id: pinnedAgent.id,
 									version: pinnedAgent.version,
 								})
-								await journey.persisted(alternateRuntime, 1)
+								await persisted(alternateRuntime, 1)
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -165,12 +200,7 @@ it.skipIf(!required && !chrome)(
 								await send("Page.navigate", { url: destination })
 								await contains(runtimeTask)
 								await click("Session details")
-								for (const [index, runtime] of remainingRuntimes.entries()) {
-									await select(runtime)
-									await currentRuntime(runtime)
-									await journey.persisted(runtime, index + 2)
-								}
-								await contains(runtimeTask)
+								await currentRuntime(alternateRuntime)
 								await click("Resources (1)", "summary")
 								await contains("/mnt/session/uploads/reading.txt")
 							}),

@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Automation, AutomationId } from "@checkfu/domain/Automation"
+import { AutomationId } from "@checkfu/domain/Automation"
 import type { CreateMcpEventSubscriptionBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -15,6 +15,7 @@ import * as Redacted from "effect/Redacted"
 import { idempotentId } from "../Http/HttpHelpers.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Inbound.ts"
 import { makeMcpEventCallbacks } from "./McpEventCallbacks.ts"
 import { McpEventDiscovery } from "./McpEventDiscovery.ts"
@@ -50,7 +51,7 @@ export const makeMcpEventIngress = (
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const runner = yield* McpEventRunner
-		const automations = yield* Automation
+		const automations = yield* AutomationClient
 		const deriveSecret = yield* McpEventSigning
 		const discovery = yield* McpEventDiscovery
 		const profiles = yield* McpEventProfiles
@@ -145,13 +146,8 @@ export const makeMcpEventIngress = (
 			if (!validateMcpEventSubscriptionArgs(profile, payload.event, args)) {
 				return "unsupported" as const
 			}
-			const workflow = yield* automations.get(payload.automation_id)
-			if (
-				workflow.workspace_id !== workspace ||
-				workflow.status === "" ||
-				workflow.status === "archived" ||
-				workflow.awaiting_session_receipt === true
-			) {
+			const workflow = yield* automations.forAutomation(payload.automation_id).getConfig()
+			if (workflow === null || workflow.tenantId !== workspace || workflow.status === "archived") {
 				return "missing" as const
 			}
 			const listed = yield* discovery(workspace, payload.credential, profile.address, id)

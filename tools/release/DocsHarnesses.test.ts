@@ -6,18 +6,12 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 const section = (text: string, heading: string) =>
 	text.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? ""
 
-it("makes every supported Agent harness discoverable from the repository overview", () => {
-	const overview = section(read("README.md"), "Agent harnesses")
-	const reference = section(read("apps/docs/concepts/agents.mdx"), "Harnesses")
-	const listed = AGENT_HARNESSES.filter((harness) =>
-		overview.split("\n").some((line) => line.startsWith(`| \`${harness}\``)),
-	)
-	expect(listed).toHaveLength(AGENT_HARNESSES.length - 2)
-	expect(overview).toContain(
-		"Two choices in the [Agent harness reference](apps/docs/concepts/agents.mdx#harnesses)",
-	)
+it("documents the supported Pi Agent runtime in the repository overview and agent concept doc", () => {
+	const readme = read("README.md")
+	const runtime = section(read("apps/docs/concepts/agents.mdx"), "Runtime")
+	expect(AGENT_HARNESSES).toEqual(["pi"])
+	expect(readme).toContain("Pi Durable")
 	for (const harness of AGENT_HARNESSES) {
-		expect(reference).toContain(`\`${harness}\``)
+		expect(runtime).toContain(`"${harness}"`)
 	}
-	expect(overview).toContain("Session sandbox container")
 })

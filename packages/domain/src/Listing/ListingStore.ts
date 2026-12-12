@@ -1,4 +1,3 @@
-import type * as Query from "@alchemy.run/domain/Query"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type {
 	AutomationRunStatus,
@@ -11,6 +10,18 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+
+export const LIST_PAGE_MAX = 100
+
+export interface ListingPageRequest {
+	readonly after?: string | undefined
+	readonly take: number
+}
+
+export interface ListingPage<A> {
+	readonly entries: ReadonlyArray<A>
+	readonly cursor: string | null
+}
 
 export const ListingKind = Schema.Literals([
 	"workspace",
@@ -199,8 +210,8 @@ export const makeListingStoreMemory = () => {
 		})
 	const page = (
 		filter: ListingFilter,
-		{ after, take }: Query.PageRequest,
-	): Effect.Effect<Query.Page<ListingEntry>> =>
+		{ after, take }: ListingPageRequest,
+	): Effect.Effect<ListingPage<ListingEntry>> =>
 		Effect.sync(() => {
 			const cursor = after === undefined ? undefined : parseListingCursor(after)
 			const direction = filter.order === "asc" ? 1 : -1
@@ -275,8 +286,8 @@ export class ListingStore extends Context.Service<
 		) => Effect.Effect<void, never, RuntimeContext>
 		readonly page: (
 			filter: ListingFilter,
-			page: Query.PageRequest,
-		) => Effect.Effect<Query.Page<ListingEntry>, never, RuntimeContext>
+			page: ListingPageRequest,
+		) => Effect.Effect<ListingPage<ListingEntry>, never, RuntimeContext>
 		readonly get: (
 			kind: ListingKind,
 			id: string,

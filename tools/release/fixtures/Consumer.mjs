@@ -216,20 +216,20 @@ try {
 	const environment = await client.environments.create({ name: "Installed SDK environment" })
 	const session = await client.sessions.create({ agent: first.id, environment_id: environment.id })
 	const selectedRuntime = await client.sessions.selectRuntime(session.id, {
-		harness: "deepseek",
-		model: "deepseek-flash",
+		harness: "pi",
+		model: "claude-sonnet-4-6",
 	})
 	assert.deepEqual(selectedRuntime.runtime, {
-		harness: "deepseek",
-		model: { id: "deepseek-flash" },
+		harness: "pi",
+		model: { id: "claude-sonnet-4-6" },
 		generation: 1,
 	})
 	const repeatedSelection = await Effect.runPromise(
 		Effect.gen(function* () {
 			const sdk = yield* CheckfuClient
 			return yield* sdk.sessions.selectRuntime(session.id, {
-				harness: "deepseek",
-				model: "deepseek-flash",
+				harness: "pi",
+				model: "claude-sonnet-4-6",
 			})
 		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseURL: baseUrl }))),
 	)

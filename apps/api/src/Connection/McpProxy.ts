@@ -1,3 +1,6 @@
+import { scrubValue, secretForms } from "./Scrub.ts"
+import { scrubStream } from "./ScrubStream.ts"
+
 export type McpToolPolicy = "always_allow" | "always_ask" | "never"
 
 export interface McpProxyUpstream {
@@ -10,11 +13,26 @@ export interface McpProxyUpstream {
 export interface McpOAuthToken {
 	readonly accessToken: string
 	readonly expiresAtMs: number
+	readonly refreshable?: boolean
+	readonly headers?: ReadonlyArray<readonly [string, string]>
+	readonly secrets?: ReadonlyArray<string>
+}
+
+export class McpProxyAuthError extends Error {
+	readonly status: 401 | 403
+	constructor(message: string, status: 401 | 403 = 401) {
+		super(message)
+		this.name = "McpProxyAuthError"
+		this.status = status
+	}
 }
 
 export interface McpProxyPorts {
 	readonly getToken: (serverName: string) => Promise<McpOAuthToken | null>
-	readonly refreshToken: (serverName: string) => Promise<McpOAuthToken>
+	readonly refreshToken: (
+		serverName: string,
+		options?: { readonly rejectedAccessToken?: string },
+	) => Promise<McpOAuthToken>
 	readonly isToolApproved?: (
 		serverName: string,
 		toolName: string,
@@ -37,16 +55,132 @@ interface JsonRpcBody {
 	readonly params?: { readonly name?: string }
 }
 
-const parseJsonRpc = (text: string): JsonRpcBody | null => {
+const STRIPPED_REQUEST_HEADERS = [
+	"authorization",
+	"proxy-authorization",
+	"host",
+	"x-checkfu-caller",
+	"x-checkfu-credential",
+	"x-checkfu-mcp-session",
+	"forwarded",
+	"x-forwarded-host",
+	"x-forwarded-for",
+	"x-forwarded-proto",
+	"x-real-ip",
+] as const
+
+const isJsonRpcRecord = (value: unknown): value is JsonRpcBody =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+const parseJsonRpcMessages = (text: string): ReadonlyArray<JsonRpcBody> => {
 	try {
 		const parsed: unknown = JSON.parse(text)
-		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-			return null
+		if (Array.isArray(parsed)) {
+			return parsed.filter(isJsonRpcRecord)
 		}
-		return parsed
+		return isJsonRpcRecord(parsed) ? [parsed] : []
 	} catch {
-		return null
+		return []
 	}
+}
+
+const mergeUpstreamUrl = (upstreamUrl: string, requestUrl: string): string => {
+	const incoming = URL.parse(requestUrl)
+	if (incoming === null || incoming.search.length === 0) {
+		return upstreamUrl
+	}
+	const target = new URL(upstreamUrl)
+	for (const [key, value] of incoming.searchParams) {
+		target.searchParams.append(key, value)
+	}
+	return target.href
+}
+
+const scrubLineStream = (
+	secrets: ReadonlyArray<string>,
+): TransformStream<Uint8Array, Uint8Array> => {
+	const decoder = new TextDecoder()
+	const encoder = new TextEncoder()
+	const scrub = scrubValue(secrets)
+	const cleanText = (line: string): string => {
+		const scrubbed = scrub(line)
+		return typeof scrubbed === "string" ? scrubbed : ""
+	}
+	let buffer = ""
+	return new TransformStream({
+		transform(chunk, controller) {
+			buffer += decoder.decode(chunk, { stream: true })
+			const lastNewline = buffer.lastIndexOf("\n")
+			if (lastNewline === -1) {
+				return
+			}
+			const complete = buffer.slice(0, lastNewline + 1)
+			buffer = buffer.slice(lastNewline + 1)
+			controller.enqueue(encoder.encode(cleanText(complete)))
+		},
+		flush(controller) {
+			buffer += decoder.decode()
+			if (buffer.length > 0) {
+				controller.enqueue(encoder.encode(cleanText(buffer)))
+				buffer = ""
+			}
+		},
+	})
+}
+
+const scrubUpstreamResponse = (response: Response, token: McpOAuthToken | null): Response => {
+	if (token === null) {
+		return response
+	}
+	const secrets = (
+		token.secrets ?? (token.accessToken.length > 0 ? [token.accessToken] : [])
+	).filter((secret) => secret.length > 0)
+	if (secrets.length === 0) {
+		return response
+	}
+	const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
+	if (encoding !== "" && encoding !== "identity") {
+		void response.body?.cancel().catch(() => undefined)
+		return new Response(
+			JSON.stringify({
+				jsonrpc: "2.0",
+				id: null,
+				error: {
+					code: -32_000,
+					message:
+						"The upstream MCP server answered with a compressed body that cannot be scrubbed.",
+				},
+			}),
+			{ status: 502, headers: { "content-type": "application/json" } },
+		)
+	}
+	const scrub = scrubValue(secrets)
+	const forms = secrets.flatMap(secretForms)
+	const headerNameSecrets = forms.map((form) => form.toLowerCase())
+	const cleanHeader = (value: string): string => {
+		const scrubbed = scrub(value)
+		return typeof scrubbed === "string" ? scrubbed : ""
+	}
+	const headers = new Headers()
+	for (const [name, value] of response.headers) {
+		const lower = name.toLowerCase()
+		if (
+			lower !== "content-length" &&
+			lower !== "content-encoding" &&
+			!headerNameSecrets.some((form) => lower.includes(form))
+		) {
+			headers.append(name, cleanHeader(value))
+		}
+	}
+	if (response.body === null) {
+		return new Response(null, { status: response.status, headers })
+	}
+	const isSse =
+		(response.headers.get("content-type")?.toLowerCase().includes("text/event-stream") ?? false) &&
+		!forms.some((form) => form.includes("\n") || form.includes("\r"))
+	const scrubber = isSse ? scrubLineStream(secrets) : scrubStream(secrets)
+	const body = scrubber === null ? response.body : response.body.pipeThrough(scrubber)
+	return new Response(body, { status: response.status, headers })
 }
 
 /**
@@ -69,30 +203,40 @@ export const makeMcpProxy = (
 	const fetchImpl = ports.fetchUpstream ?? globalThis.fetch
 	const inFlightRefresh = new Map<string, Promise<McpOAuthToken>>()
 
-	const refreshSingleFlight = (serverName: string): Promise<McpOAuthToken> => {
+	const refreshSingleFlight = (
+		serverName: string,
+		options?: { readonly rejectedAccessToken?: string },
+	): Promise<McpOAuthToken> => {
 		const existing = inFlightRefresh.get(serverName)
 		if (existing !== undefined) {
 			return existing
 		}
-		const pending = ports.refreshToken(serverName).finally(() => {
+		const pending = ports.refreshToken(serverName, options).finally(() => {
 			inFlightRefresh.delete(serverName)
 		})
 		inFlightRefresh.set(serverName, pending)
 		return pending
 	}
 
-	const resolveToken = async (serverName: string, forceRefresh = false): Promise<string | null> => {
+	const resolveToken = async (
+		serverName: string,
+		forceRefresh = false,
+		rejectedAccessToken?: string,
+	): Promise<McpOAuthToken | null> => {
 		if (forceRefresh) {
-			return (await refreshSingleFlight(serverName)).accessToken
+			return refreshSingleFlight(
+				serverName,
+				rejectedAccessToken === undefined ? undefined : { rejectedAccessToken },
+			)
 		}
 		const current = await ports.getToken(serverName)
 		if (current === null) {
 			return null
 		}
-		if (current.expiresAtMs <= now() + leewayMs) {
-			return (await refreshSingleFlight(serverName)).accessToken
+		if (current.refreshable !== false && current.expiresAtMs <= now() + leewayMs) {
+			return refreshSingleFlight(serverName)
 		}
-		return current.accessToken
+		return current
 	}
 
 	const forward = async (serverName: string, request: Request): Promise<Response> => {
@@ -106,47 +250,62 @@ export const makeMcpProxy = (
 
 		const bodyText =
 			request.method === "GET" || request.method === "HEAD" ? "" : await request.text()
-		const rpc = bodyText.length > 0 ? parseJsonRpc(bodyText) : null
+		const messages = bodyText.length > 0 ? parseJsonRpcMessages(bodyText) : []
+		const firstId = messages[0]?.id ?? null
 
-		if (rpc?.method === "tools/call") {
-			const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : ""
-			const policy = upstream.policyByTool?.[toolName] ?? upstream.defaultPolicy
-			if (policy === "never") {
-				return new Response(
-					JSON.stringify({
-						jsonrpc: "2.0",
-						id: rpc.id ?? null,
-						error: { code: -32_003, message: `Tool "${toolName}" is disabled by policy.` },
-					}),
-					{ status: 403, headers: { "content-type": "application/json" } },
-				)
-			}
-			if (policy === "always_ask") {
-				const callKey = String(rpc.id ?? `${serverName}:${toolName}`)
-				const approved = (await ports.isToolApproved?.(serverName, toolName, callKey)) ?? false
-				if (!approved) {
+		for (const rpc of messages) {
+			if (rpc.method === "tools/call") {
+				const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : ""
+				const policy = upstream.policyByTool?.[toolName] ?? upstream.defaultPolicy
+				if (policy === "never") {
 					return new Response(
 						JSON.stringify({
 							jsonrpc: "2.0",
 							id: rpc.id ?? null,
-							error: {
-								code: -32_002,
-								message: `Tool "${toolName}" requires explicit approval before execution.`,
-							},
+							error: { code: -32_003, message: `Tool "${toolName}" is disabled by policy.` },
 						}),
-						{ status: 409, headers: { "content-type": "application/json" } },
+						{ status: 403, headers: { "content-type": "application/json" } },
 					)
+				}
+				if (policy === "always_ask") {
+					const callKey = String(rpc.id ?? `${serverName}:${toolName}`)
+					const approved = (await ports.isToolApproved?.(serverName, toolName, callKey)) ?? false
+					if (!approved) {
+						return new Response(
+							JSON.stringify({
+								jsonrpc: "2.0",
+								id: rpc.id ?? null,
+								error: {
+									code: -32_002,
+									message: `Tool "${toolName}" requires explicit approval before execution.`,
+								},
+							}),
+							{ status: 409, headers: { "content-type": "application/json" } },
+						)
+					}
 				}
 			}
 		}
 
-		const sendWithToken = async (token: string | null): Promise<Response> => {
+		const targetUrl = mergeUpstreamUrl(upstream.upstreamUrl, request.url)
+		const sendWithToken = async (token: McpOAuthToken | null): Promise<Response> => {
 			const headers = new Headers(request.headers)
-			// Strip any caller-supplied auth header; ConnectionDO owns upstream credentials.
-			headers.delete("authorization")
-			headers.delete("host")
+			// Strip any caller-supplied auth or proxy-identity header; ConnectionDO owns upstream credentials.
+			for (const name of STRIPPED_REQUEST_HEADERS) {
+				headers.delete(name)
+			}
 			if (token !== null) {
-				headers.set("authorization", `Bearer ${token}`)
+				if (token.headers !== undefined) {
+					for (const [name] of token.headers) {
+						headers.delete(name)
+					}
+					for (const [name, value] of token.headers) {
+						headers.set(name, value)
+					}
+				} else {
+					headers.set("authorization", `Bearer ${token.accessToken}`)
+				}
+				headers.set("accept-encoding", "identity")
 			}
 			if (ports.signCallerJwt !== undefined) {
 				const jwt = await ports.signCallerJwt({
@@ -157,37 +316,63 @@ export const makeMcpProxy = (
 				})
 				headers.set("x-checkfu-caller", jwt)
 			}
-			return fetchImpl(upstream.upstreamUrl, {
+			return fetchImpl(targetUrl, {
 				method: request.method,
 				headers,
 				...(bodyText.length === 0 ? {} : { body: bodyText }),
 			})
 		}
 
-		const token = await resolveToken(serverName, false)
-		const response = await sendWithToken(token)
-		if (response.status === 401 && token !== null) {
-			const refreshed = await resolveToken(serverName, true)
-			return sendWithToken(refreshed)
+		try {
+			const token = await resolveToken(serverName, false)
+			const response = await sendWithToken(token)
+			if (response.status === 401 && token !== null && token.refreshable !== false) {
+				void response.body?.cancel().catch(() => undefined)
+				const refreshed = await resolveToken(serverName, true, token.accessToken)
+				const retried = await sendWithToken(refreshed)
+				return scrubUpstreamResponse(retried, refreshed)
+			}
+			return scrubUpstreamResponse(response, token)
+		} catch (error) {
+			if (error instanceof McpProxyAuthError) {
+				return new Response(
+					JSON.stringify({
+						jsonrpc: "2.0",
+						id: firstId,
+						error: { code: -32_001, message: error.message },
+					}),
+					{ status: error.status, headers: { "content-type": "application/json" } },
+				)
+			}
+			return new Response(
+				JSON.stringify({
+					jsonrpc: "2.0",
+					id: firstId,
+					error: {
+						code: -32_000,
+						message: "The upstream MCP server request could not be completed.",
+					},
+				}),
+				{ status: 502, headers: { "content-type": "application/json" } },
+			)
 		}
-		return response
 	}
 
 	return { forward }
 }
 
-export interface NativeMcpProxyEndpoint {
+export interface McpProxyEndpoint {
 	readonly serverName: string
 	readonly proxyUrl: string
 	readonly proxyBearerToken: string
 }
 
 /**
- * Generates native MCP configuration payloads for vendor container harnesses pointing ONLY to
- * per-session ConnectionDO proxy URLs (zero upstream credentials ever written to container disk).
+ * Generates an HTTP MCP client configuration pointing ONLY to per-session ConnectionDO
+ * proxy URLs (zero upstream credentials ever written to sandbox disk).
  */
-export const buildNativeMcpConfigs = (endpoints: ReadonlyArray<NativeMcpProxyEndpoint>) => {
-	const claudeMcpServers: Record<
+export const buildMcpProxyConfig = (endpoints: ReadonlyArray<McpProxyEndpoint>) => {
+	const mcpServers: Record<
 		string,
 		{
 			readonly type: "http"
@@ -195,40 +380,16 @@ export const buildNativeMcpConfigs = (endpoints: ReadonlyArray<NativeMcpProxyEnd
 			readonly headers: { readonly Authorization: string }
 		}
 	> = {}
-	const opencodeMcp: Record<
-		string,
-		{
-			readonly type: "remote"
-			readonly url: string
-			readonly headers: { readonly Authorization: string }
-		}
-	> = {}
-	const codexTomlSections: Array<string> = []
 
 	for (const endpoint of endpoints) {
-		const auth = `Bearer ${endpoint.proxyBearerToken}`
-		claudeMcpServers[endpoint.serverName] = {
+		mcpServers[endpoint.serverName] = {
 			type: "http",
 			url: endpoint.proxyUrl,
-			headers: { Authorization: auth },
+			headers: { Authorization: `Bearer ${endpoint.proxyBearerToken}` },
 		}
-		opencodeMcp[endpoint.serverName] = {
-			type: "remote",
-			url: endpoint.proxyUrl,
-			headers: { Authorization: auth },
-		}
-		codexTomlSections.push(
-			[
-				`[mcp_servers.${JSON.stringify(endpoint.serverName)}]`,
-				`url = ${JSON.stringify(endpoint.proxyUrl)}`,
-				`http_headers = { Authorization = ${JSON.stringify(auth)} }`,
-			].join("\n"),
-		)
 	}
 
 	return {
-		claudeJson: JSON.stringify({ mcpServers: claudeMcpServers }, null, 2),
-		opencodeJson: JSON.stringify({ mcp: opencodeMcp }, null, 2),
-		codexToml: codexTomlSections.join("\n\n"),
+		mcpServersJson: JSON.stringify({ mcpServers }, null, 2),
 	}
 }

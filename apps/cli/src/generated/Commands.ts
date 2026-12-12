@@ -178,16 +178,10 @@ const agentsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", [
-			"pi",
-			"deepseek",
-			"opencode",
-			"custom",
-			"codex",
-			"claude-code",
-			"antigravity",
-			"grok-build",
-		]).pipe(FlagWithDescription("Agent harness. Defaults to pi."), FlagOptional),
+		harness: FlagLiterals("harness", ["pi"]).pipe(
+			FlagWithDescription("Agent harness. Defaults to pi."),
+			FlagOptional,
+		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -512,16 +506,10 @@ const agentsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		harness: FlagLiterals("harness", [
-			"pi",
-			"deepseek",
-			"opencode",
-			"custom",
-			"codex",
-			"claude-code",
-			"antigravity",
-			"grok-build",
-		]).pipe(FlagWithDescription("Agent harness for the new version"), FlagOptional),
+		harness: FlagLiterals("harness", ["pi"]).pipe(
+			FlagWithDescription("Agent harness for the new version"),
+			FlagOptional,
+		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -5371,7 +5359,7 @@ const erasureJobsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(erasureJobsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes. (accepts flags and/or JSON/YAML on stdin)",
+		"Fence and physically erase a session or the current workspace across Durable Objects and R2 storage. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7281,16 +7269,10 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 const modelsListCommand = CommandMake(
 	"list",
 	{
-		harness: FlagLiterals("harness", [
-			"pi",
-			"deepseek",
-			"opencode",
-			"custom",
-			"codex",
-			"claude-code",
-			"antigravity",
-			"grok-build",
-		]).pipe(FlagWithDescription("Query parameter harness"), FlagOptional),
+		harness: FlagLiterals("harness", ["pi"]).pipe(
+			FlagWithDescription("Query parameter harness"),
+			FlagOptional,
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
 				"Page token returned by a previous list request with the same harness, model search, and available providers.",
@@ -8311,16 +8293,10 @@ const sessionsSelectRuntimeCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Session ID"),
 		),
-		harness: FlagLiterals("harness", [
-			"pi",
-			"deepseek",
-			"opencode",
-			"custom",
-			"codex",
-			"claude-code",
-			"antigravity",
-			"grok-build",
-		]).pipe(FlagWithDescription("Body field harness"), FlagOptional),
+		harness: FlagLiterals("harness", ["pi"]).pipe(
+			FlagWithDescription("Body field harness"),
+			FlagOptional,
+		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field model (JSON, YAML, or @file)"),

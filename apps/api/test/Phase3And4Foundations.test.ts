@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildNativeMcpConfigs, makeMcpProxy } from "../src/Connection/McpProxy.ts"
+import { buildMcpProxyConfig, makeMcpProxy } from "../src/Connection/McpProxy.ts"
 import type { McpProxyUpstream } from "../src/Connection/McpProxy.ts"
 import {
 	makeVersionedMemoryStore,
@@ -131,18 +131,17 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 		)
 		expect(approved.status).toBe(200)
 
-		// Native config generator emits proxy URLs with zero upstream tokens.
-		const configs = buildNativeMcpConfigs([
+		// Proxy config generator emits proxy URLs with zero upstream tokens.
+		const config = buildMcpProxyConfig([
 			{
 				serverName: "github",
 				proxyUrl: "https://api.checkfu.com/mcp-proxy/sess_1/github",
 				proxyBearerToken: "proxy_ephemeral_1",
 			},
 		])
-		expect(configs.claudeJson).toContain("https://api.checkfu.com/mcp-proxy/sess_1/github")
-		expect(configs.claudeJson).not.toContain("fresh-tok-v2")
-		expect(configs.codexToml).toContain('[mcp_servers."github"]')
-		expect(configs.opencodeJson).toContain('"type": "remote"')
+		expect(config.mcpServersJson).toContain("https://api.checkfu.com/mcp-proxy/sess_1/github")
+		expect(config.mcpServersJson).toContain("Bearer proxy_ephemeral_1")
+		expect(config.mcpServersJson).not.toContain("fresh-tok-v2")
 	})
 
 	it("tracks versioned memory commits with redaction and resolves zero-copy reference outputs", async () => {

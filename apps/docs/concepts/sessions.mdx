@@ -38,7 +38,7 @@ Passing an Agent ID pins its latest version at creation time. Later edits to the
 
 ## Override the Agent for one Session
 
-To try another model, reasoning effort, system prompt, set of MCP servers or tools without making a new Agent version, pass `overrides` in the `agent` object. The model runs on the Agent version's harness and must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. `mcp_servers` and `tools` take the same lists an Agent takes and each replaces the Agent version's whole list; a list left out comes from the Agent version. They are checked as an Agent's are, so an `mcp_toolset` must name one of the servers the Session ends up with, and the Session's vaults and `mcp_server_credentials` bind credentials to its own servers as they would to the Agent's.
+To try another model, reasoning effort, system prompt, set of MCP servers, or tools without making a new Agent version, pass `overrides` in the `agent` object. The model must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. `mcp_servers` and `tools` take the same lists an Agent takes and each replaces the Agent version's whole list; a list left out comes from the Agent version. They are checked as an Agent's are, so an `mcp_toolset` must name one of the servers the Session ends up with, and the Session's vaults and `mcp_server_credentials` bind credentials to its own servers as they would to the Agent's.
 
 ```ts
 const trial = await client.sessions.create({
@@ -51,7 +51,7 @@ const trial = await client.sessions.create({
 })
 ```
 
-The Session returns them in `overrides`, and `agent` still shows the pinned Agent version as saved. A harness and model chosen later with [select-runtime](#change-harness-or-model) take the place of the overridden model; the effort and system prompt overrides stay.
+The Session returns them in `overrides`, and `agent` still shows the pinned Agent version as saved. A model chosen later with [select-runtime](#change-model) takes the place of the overridden model; the effort and system prompt overrides stay.
 
 ### Change MCP servers and tools
 
@@ -94,21 +94,19 @@ A `user.message` starts a turn. Each turn ends with either a `session.status_idl
 
 Send `user.interrupt` to stop a running turn. Every event carries a monotonic `seq` you can use to [resume a stream](/guides/resume-a-stream).
 
-## Change harness or model
+## Change model
 
-Select the next turn's harness and model on an idle Session. A Session that is waiting for approval or a custom tool result returns HTTP 409. The Session keeps its pinned Agent version, Environment, mounts, and published events. The newly selected runtime starts with the most recent published user and assistant exchanges.
-
-A Session whose pinned Agent uses subagents can change models within Pi. Selecting another harness returns HTTP 409.
+Select the next turn's model on an idle Session. A Session that is waiting for approval or a custom tool result returns HTTP 409. The Session keeps its pinned Agent version, Environment, mounts, and published events.
 
 ```ts
 await client.sessions.selectRuntime(session.id, {
-	harness: "codex",
+	harness: "pi",
 	model: "gpt-5.4",
 })
 ```
 
 ```sh
-checkfu sessions select-runtime --session-id "$SESSION_ID" --harness codex --model gpt-5.4
+checkfu sessions select-runtime --session-id "$SESSION_ID" --model gpt-5.4
 ```
 
 ## Filesystem
@@ -165,7 +163,7 @@ const outputs = await client.sessions.outputs.retrieve(session.id)
 
 ## Usage
 
-The Session's `usage` totals reflect token counts reported by its harness. Each `session.status_idle` event carries the turn's own `usage`, so a client reading the event stream sees token counts per turn as each one ends. `GET /v1/sessions/{session_id}/usage` summarizes the model requests Checkfu recorded, and `/v1/sessions/{session_id}/usage/requests` lists the individual receipts. Built-in harnesses and custom harnesses using Checkfu-managed models write these receipts. A custom harness can also report token usage for its own provider calls. Those calls have no Checkfu request receipt.
+The Session's `usage` totals reflect token counts recorded across model requests. Each `session.status_idle` event carries the turn's own `usage`, so a client reading the event stream sees token counts per turn as each one ends. `GET /v1/sessions/{session_id}/usage` summarizes the model requests Checkfu recorded, and `/v1/sessions/{session_id}/usage/requests` lists the individual receipts.
 
 `known_cost_micro_usd` is null until a settled request has a known cost.
 

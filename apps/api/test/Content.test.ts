@@ -10,13 +10,15 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
-import { WaitTimeout } from "@alchemy.run/domain"
-import { Artifact, ArtifactId, ArtifactVersionView, DeleteArtifact } from "@checkfu/domain/Artifact"
+import { ArtifactId } from "@checkfu/domain/Artifact"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { ArtifactVersionNotReady } from "../src/Api.ts"
 import { cacheArtifactManifests } from "../src/Artifacts/ArtifactManifestCache.ts"
 import { ArtifactStore } from "../src/Artifacts/ArtifactStore.ts"
 import { VisitorData } from "../src/ArtifactData/VisitorData.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { ArtifactLinkClaims } from "../src/Content/ArtifactLink.ts"
 import type { ByteRange } from "../src/Content/ByteRange.ts"
 import {
@@ -102,7 +104,7 @@ const withContent = <A>(
 		readonly sign: (claims: ArtifactLinkClaims) => Effect.Effect<string>
 		readonly setNow: (millis: number) => void
 		readonly store: ReturnType<typeof makePiDurableTestLayer>["artifactStore"]
-		readonly artifacts: Effect.Success<typeof Artifact>
+		readonly tenants: Effect.Success<typeof TenantClient>
 	}) => Effect.Effect<A>,
 ) => {
 	const { layer, closeAll, artifactStore } = makePiDurableTestLayer(async (model) =>
@@ -145,23 +147,41 @@ const withContent = <A>(
 			const resolveArtifactVersion = yield* ArtifactVersionResolver
 			const resolvePublication = yield* PublicationResolver
 			const artifactData = yield* VisitorData
-			const versionViews = yield* ArtifactVersionView
-			const laggingResolver = (lag: ViewLag) =>
-				ArtifactVersionResolver.pipe(
-					Effect.provideService(ArtifactVersionView, {
-						...versionViews,
-						get: (ref, options) =>
-							lag === "caught-up" ? versionViews.get(ref, options) : Effect.succeedNone,
-						waitFor: (ref, where, options) =>
-							lag === "never"
-								? Effect.fail(new WaitTimeout({ view: "ArtifactVersionView", key: String(ref) }))
-								: versionViews.waitFor(ref, where, options),
-					}),
-				)
+			const tenants = yield* TenantClient
+			const laggingResolver =
+				(lag: ViewLag) =>
+				(
+					artifactId: string,
+					version: number,
+				): Effect.Effect<string | null, ArtifactVersionNotReady> =>
+					Effect.gen(function* () {
+						if (lag === "caught-up") {
+							return yield* resolveArtifactVersion(artifactId, version)
+						}
+						const state = yield* tenants.getArtifactById(artifactId)
+						if (
+							state === null ||
+							state.status !== "active" ||
+							version < 1 ||
+							version > state.version
+						) {
+							return null
+						}
+						if (version === state.version) {
+							return state.manifest
+						}
+						if (lag === "never") {
+							return yield* new ArtifactVersionNotReady({
+								artifactId,
+								version,
+							})
+						}
+						return yield* resolveArtifactVersion(artifactId, version)
+					})
 			const lagging = {
-				"caught-up": yield* laggingResolver("caught-up"),
-				"catches-up": yield* laggingResolver("catches-up"),
-				never: yield* laggingResolver("never"),
+				"caught-up": laggingResolver("caught-up"),
+				"catches-up": laggingResolver("catches-up"),
+				never: laggingResolver("never"),
 			}
 			const serveWith = (
 				scope: string,
@@ -244,7 +264,7 @@ const withContent = <A>(
 					now = millis
 				},
 				store: artifactStore,
-				artifacts: yield* Artifact,
+				tenants,
 			})
 		}).pipe(
 			Effect.scoped,
@@ -534,14 +554,14 @@ describe("Artifact viewing links", () => {
 		))
 
 	it("stops serving the moment a delete commits, though its reply is lost and nothing else ran", () =>
-		withContent(({ api, open, artifacts }) =>
+		withContent(({ api, open, tenants }) =>
 			Effect.gen(function* () {
 				const { id } = yield* createArtifact(api, [{ path: "index.html", content: "one" }])
 				const link = yield* createLink(api, id)
 				const artifactId = ArtifactId.make(id)
 				expect((yield* open(link.url)).status).toBe(200)
 
-				yield* Effect.orDie(artifacts.send(new DeleteArtifact({ artifact_id: artifactId })))
+				yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).deleteArtifactV2(artifactId)
 				const gone = yield* open(link.url)
 				expect(gone.status).toBe(404)
 				expectSandboxed(gone, "committed delete")

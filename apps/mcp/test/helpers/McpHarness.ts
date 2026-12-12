@@ -1,35 +1,44 @@
-import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { FileBytesKept } from "@checkfu/domain/File"
-import { OutputsUnsaved, boundedHarness } from "@checkfu/domain/Session"
-import { SessionInputsUnresolved, WorkflowTool, WorkflowHttp } from "@checkfu/domain/Automation"
-import { RuntimeContext } from "alchemy/RuntimeContext"
-import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
-import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
-import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
-import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import { makeDataThrottleMemory } from "@checkfu/api/ArtifactData/DataThrottle"
+import { ArtifactBytesLive } from "@checkfu/api/Artifacts/ArtifactBytesLive"
+import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
+import { makeAuditStoreMemory } from "@checkfu/api/Audit/AuditStore"
 import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import {
 	VaultCustodySettler,
 	makeVaultCustodySettler,
 } from "@checkfu/api/Connection/VaultCustodySettler"
+import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
+import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
+import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
+import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
+import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
-import { customToolFaults } from "@checkfu/harnesses/openapi"
-import { SkillReader } from "@checkfu/api/Skills/SkillReader"
+import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
+import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
+import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
+import { SessionEventBusLive } from "@checkfu/api/Session/SessionEventBus"
+import { SessionRunnerLive } from "@checkfu/api/Session/SessionRunner"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
-import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
-import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTestLayer"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing"
-import { MemoryIndex } from "@checkfu/domain/Memory"
+import { SkillReader } from "@checkfu/api/Skills/SkillReader"
+import { makeTenantClientMemory } from "@checkfu/api/Tenant/TenantClientMemory"
+import { TenantListingStore } from "@checkfu/api/Tenant/TenantDataStores"
+import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
+import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
+import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
+import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { WorkflowHttp, WorkflowTool } from "@checkfu/domain/Automation"
+import { OutputsUnsaved, boundedHarness } from "@checkfu/domain/Session"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
+import { customToolFaults } from "@checkfu/pi/openapi"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as McpClient from "effect/ai/McpClient"
 import * as McpProtocol from "effect/ai/McpProtocol"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -41,6 +50,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { ApiBinding } from "../../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MCP_PATH, makeMcpWebHandler } from "../../src/Server.ts"
 
@@ -59,14 +69,6 @@ export const MCP_URL = `${MCP_ORIGIN}${MCP_PATH}`
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
-
-export const MemoryIndexInTest = Context.Reference<
-	(index: MemoryIndex["Service"]) => MemoryIndex["Service"]
->("MemoryIndexInTest", { defaultValue: () => (index) => index })
-
-const CustomHarnessEnabledInTest = Context.Reference<boolean>("CustomHarnessEnabledInTest", {
-	defaultValue: () => false,
-})
 
 export const JudgmentNetworkInTest = Context.Reference<typeof fetch | null>(
 	"JudgmentNetworkInTest",
@@ -87,8 +89,6 @@ export const WorkflowToolInTest = Context.Reference<WorkflowTool["Service"] | nu
 
 export const makeTestServer = Effect.gen(function* () {
 	const providerCredentials = yield* ProviderCredentialRegistry
-	const memoryIndexInTest = yield* MemoryIndexInTest
-	const customHarnessEnabled = yield* CustomHarnessEnabledInTest
 	const judgmentNetwork = yield* JudgmentNetworkInTest
 	const workflowHttp = yield* WorkflowHttpInTest
 	const workflowTool = yield* WorkflowToolInTest
@@ -108,9 +108,18 @@ export const makeTestServer = Effect.gen(function* () {
 			storeRepositoryToken: () => Effect.void,
 		}),
 	)
-	const listingStore = ListingStore.memory
-	const workspacesTest = makeWorkspacesTestSupport(listingStore)
-	const webhooksTest = makeWebhooksTestSupport(workspacesTest.tenantClient.layer)
+	const tenantClient = makeTenantClientMemory()
+	const repoClient = makeRepoClientMemory()
+	const sessionClient = makeSessionClientMemory()
+	const automationClient = makeAutomationClientMemory()
+	const usageStore = makeUsageStoreMemory()
+	const auditStore = makeAuditStoreMemory()
+	const artifactStore = makeArtifactStoreMemory()
+	const fileStore = makeFileStoreMemory()
+	const artifactDatabase = makeArtifactDatabaseMemory()
+	const dataThrottle = makeDataThrottleMemory()
+	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
+	const webhooksTest = makeWebhooksTestSupport(tenantClient.layer)
 	const connectionLayer = makeConnectionExecutorLayer({
 		put: () => Effect.succeed({ refused: null }),
 		putOAuth: () => Effect.succeed({ refused: null }),
@@ -122,41 +131,112 @@ export const makeTestServer = Effect.gen(function* () {
 		CredentialSecretsLive,
 		Layer.effect(VaultCustodySettler, makeVaultCustodySettler()),
 	).pipe(Layer.provideMerge(connectionLayer))
+	const skillReaderLayer = Layer.succeed(SkillReader, {
+		read: (markdown) => Effect.promise(() => readSkill(markdown)),
+	})
+	const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
+		Layer.provide([
+			sessionClient.layer,
+			tenantClient.layer,
+			repoClient.layer,
+			SessionEventBusLive,
+			usageStore.layer,
+			WebhookEventsNoop,
+			OutputsUnsaved,
+			HarnessLive,
+		]),
+	)
+	const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+		Layer.provide([
+			tenantClient.layer,
+			sessionClient.layer,
+			skillReaderLayer,
+			fileStore.layer,
+			artifactStore.layer,
+		]),
+	)
+	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+		Layer.provide([
+			tenantClient.layer,
+			sessionClient.layer,
+			SessionRunnerRuntimeLive,
+			fileStore.layer,
+			artifactStore.layer,
+			listingStore,
+			ArtifactLinksTest,
+		]),
+	)
+	const WorkflowHttpLayer =
+		workflowHttp === null ? Layer.empty : Layer.succeed(WorkflowHttp, workflowHttp)
+	const WorkflowToolLayer =
+		workflowTool === null ? Layer.empty : Layer.succeed(WorkflowTool, workflowTool)
+	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+		Layer.provide([
+			automationClient.layer,
+			tenantClient.layer,
+			sessionClient.layer,
+			SessionRunnerRuntimeLive,
+			SessionInputsRuntimeLive,
+			SystemOneJudgmentLive,
+			AutomationResourcesRuntimeLive,
+			WorkflowHttpLayer,
+			WorkflowToolLayer,
+			SecureRandom.layerWebCrypto,
+		]),
+	)
+	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
+		Layer.provide([artifactStore.layer, artifactDatabase.layer]),
+	)
+	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
+
 	const ApiLayer = Layer.mergeAll(
-		Layer.succeed(SkillReader, { read: (markdown) => Effect.promise(() => readSkill(markdown)) }),
+		listingStore,
+		repoClient.layer,
+		SessionEventBusLive,
+		automationClient.layer,
+		AutomationRunExecutorRuntimeLive,
+		usageStore.layer,
+		auditStore.layer,
+		webhooksTest.layer,
+		WebhookEventsNoop,
+		OutputsUnsaved,
+		SessionInputsRuntimeLive,
+		SystemOneJudgmentLive,
+		AutomationResourcesRuntimeLive,
+		WorkflowHttpLayer,
+		WorkflowToolLayer,
+		ArtifactBytesRuntimeLive,
+		FileBytesRuntimeLive,
+		VaultsLive,
+		HarnessLive,
 		Layer.succeed(CustomToolFaults, (tools, taken) =>
 			Effect.succeed(customToolFaults(tools, taken)),
 		),
+		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		Layer.succeed(OpenApiImporter, importOpenApi),
-		webhooksTest.layer.pipe(Layer.provide(Domain.InMemory)),
-		workspacesTest.layer.pipe(Layer.provide(Domain.InMemory)),
-		VaultsLive,
-		Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(listingStore),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(HarnessLive),
-				Layer.provide(SystemOneJudgmentLive),
-				Layer.provide(
-					workflowHttp === null ? Layer.empty : Layer.succeed(WorkflowHttp, workflowHttp),
-				),
-				Layer.provide(
-					workflowTool === null ? Layer.empty : Layer.succeed(WorkflowTool, workflowTool),
+		ArtifactLinksTest,
+	).pipe(
+		Layer.provideMerge(SessionRunnerRuntimeLive),
+		Layer.provideMerge(sessionClient.layer),
+		Layer.provideMerge(tenantClient.layer),
+		Layer.provideMerge(artifactStore.layer),
+		Layer.provideMerge(fileStore.layer),
+		Layer.provideMerge(artifactDatabase.layer),
+		Layer.provideMerge(dataThrottle.layer),
+		Layer.provideMerge(skillReaderLayer),
+		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
+		Layer.provide(
+			Layer.effectDiscard(
+				Effect.addFinalizer(() =>
+					Effect.sync(() => {
+						tenantClient.close()
+						sessionClient.close()
+						automationClient.close()
+						repoClient.close()
+					}),
 				),
 			),
-		).pipe(Layer.provide(Domain.InMemory)),
-		Layer.mergeAll(
-			makeArtifactStoreMemory().layer,
-			makeFileStoreMemory().layer,
-			makeArtifactDatabaseMemory().layer,
-			ArtifactLinksTest,
-		).pipe(Layer.provide(Domain.InMemory)),
-		HarnessLive,
-	).pipe(
+		),
 		Layer.provideMerge(Digest.layerWebCrypto),
 		Layer.provideMerge(SecureRandom.layerWebCrypto),
 		Layer.provideMerge(Layer.succeed(SystemOneNetwork, judgmentNetwork ?? globalThis.fetch)),
@@ -167,16 +247,13 @@ export const makeTestServer = Effect.gen(function* () {
 					OPENAI_API_KEY: "sk-fixture-openai",
 					ANTHROPIC_API_KEY: "sk-fixture-anthropic",
 					...(judgmentNetwork === null ? {} : { TYPESAFE_API_KEY: "fixture-key" }),
-					...(customHarnessEnabled ? { CHECKFU_CUSTOM_HARNESS_ENABLED: "1" } : {}),
 				}),
 			),
 		),
 		Layer.provideMerge(TestRuntimeContext),
 	)
 	const apiContext = yield* Layer.build(ApiLayer)
-	const index = yield* MemoryIndex.pipe(Effect.provide(apiContext))
 	const api = yield* makeApiHandler.pipe(
-		Effect.provideService(MemoryIndex, memoryIndexInTest(index)),
 		Effect.provideService(ProviderCredentialRegistry, providerCredentials),
 		Effect.provide(apiContext),
 	)
@@ -234,7 +311,3 @@ export const makeTestServer = Effect.gen(function* () {
 
 	return { fetch, fetchWeb, connect, apiRequests, apiFetch }
 })
-
-export const makeRuntimeSelectionTestServer = makeTestServer.pipe(
-	Effect.provideService(CustomHarnessEnabledInTest, true),
-)

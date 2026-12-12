@@ -15,6 +15,7 @@ import { deployCommand, destroyCommand } from "./Commands/Deploy.ts"
 import { doctorCommand } from "./Commands/Doctor.ts"
 import { filesCommands } from "./Commands/Files.ts"
 import { loginCommand, logoutCommand } from "./Commands/Login.ts"
+import { runCommand } from "./Commands/Run.ts"
 import { runnerCommand } from "./Commands/Runner.ts"
 import { sessionsConnectCommand } from "./Commands/SessionsConnect.ts"
 import { failure, usageError } from "./Errors.ts"
@@ -34,6 +35,7 @@ export const CheckfuCli = RootCommand.pipe(
 		loginCommand,
 		logoutCommand,
 		destroyCommand,
+		runCommand,
 		runnerCommand,
 		...buildGeneratedResourceCommands({
 			artifacts: [artifactsDownloadCommand],

@@ -1,14 +1,14 @@
-import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
-import type { ArtifactState } from "@checkfu/domain/Artifact"
-import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
-import { emptySessionPreview, SessionView, SessionViewSnapshot } from "@checkfu/domain/Session"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import { MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_FILES } from "@checkfu/sdk/Limits"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
-import * as Schema from "effect/Schema"
 import type { ArtifactManifest } from "../../src/Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../../src/Artifacts/ArtifactStore.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
+import { SessionClient } from "../../src/Session/SessionClient.ts"
+import type { SessionDetailsRecord } from "../../src/Session/SessionStore.ts"
+import { TenantClient } from "../../src/Tenant/TenantClient.ts"
+import type { TenantArtifactRecord } from "../../src/Tenant/TenantStore.ts"
 import { makeArtifactMount } from "../../src/Workspace/ArtifactMount.ts"
 import type { ArtifactReaderService } from "../../src/Artifacts/ArtifactStore.ts"
 
@@ -76,45 +76,64 @@ const newReadCounts = () => ({
 
 export const mountReadFixture = (size: number, manifestFiles: number, backing?: Reader) =>
 	Effect.gen(function* () {
-		const sessions = yield* SessionView
-		const artifacts = yield* Artifact
+		const sessions = yield* SessionClient
+		const tenants = yield* TenantClient
 		const store = yield* ArtifactStore
-		const session = yield* Schema.decodeEffect(Schema.toCodecJson(SessionViewSnapshot))({
-			id: "sess_mount_measurement",
-			type: "session",
-			status: "idle",
-			agent_id: "agent_mount_measurement",
-			agent_version: 1,
-			environment_id: "env_mount_measurement",
+		const sessionId = "sess_mount_measurement"
+		const grantedResourcesJson = JSON.stringify([
+			{
+				id: "sesrsc_mount_measurement",
+				type: "artifact",
+				artifact_id: mountFixtureArtifactId,
+				version: 1,
+				manifest: mountFixturePinHash,
+				name: "Fixture",
+				mount_path: mountPath,
+			},
+		])
+		const baseDetails: SessionDetailsRecord = {
 			title: null,
-			resources: [
-				{
-					id: "sesrsc_mount_measurement",
-					type: "artifact",
-					artifact_id: mountFixtureArtifactId,
-					version: 1,
-					manifest: mountFixturePinHash,
-					name: "Fixture",
-					mount_path: mountPath,
-				},
-			],
-			turn: 0,
-			usage: { input_tokens: 0, output_tokens: 0 },
-			turn_usage: { input_tokens: 0, output_tokens: 0 },
-			mcp_server_credentials: [],
-			machine_credentials: [],
-			vault_ids: [],
-			metadata: EMPTY_RESOURCE_METADATA,
-			preview: emptySessionPreview,
-			created_at: "2026-11-26T00:00:00.000Z",
-			updated_at: "2026-11-26T00:00:00.000Z",
+			metadata_json: "{}",
+			overrides_json: "{}",
+			resources_json: grantedResourcesJson,
+			system_context_json: "{}",
+			runtime_json: null,
+			archived: false,
 			archived_at: null,
-		})
-		const current: ArtifactState = {
-			...(yield* artifacts.get(mountFixtureArtifactId)),
+			deleted: false,
+			initial_messages_remaining: 0,
+			model_spend_limit_json: null,
+			open_model_request_id: null,
+			model_requests_started: 0,
+			awaiting_ids_json: "[]",
+			paused: false,
+			asked_calls: 0,
+			interrupted: false,
+			model_spend_stop: null,
+		}
+		const current: TenantArtifactRecord = {
+			id: mountFixtureArtifactId,
+			workspace_id: DEFAULT_WORKSPACE_ID,
 			status: "active",
 			version: 2,
+			name: "Fixture",
 			manifest: headHash,
+			capabilities: "",
+			made_from: "",
+			creation_request: "",
+			version_request: "",
+			file_count: manifestFiles,
+			total_bytes: size,
+			reservations: 1,
+			open_reservation: 0,
+			publication_token: "",
+			pinned_version: 0,
+			published_at: 0,
+			public_access: "view",
+			public_grant: "{}",
+			publication_visibility: "public",
+			created_at: 1_764_115_200_000,
+			updated_at: 1_764_115_200_000,
 		}
 		const manifest = mountFixtureManifest(size, manifestFiles)
 		let granted = true
@@ -123,17 +142,22 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 		let nextRange: ReturnType<typeof holdNextRange> | undefined
 		let pending: Promise<Uint8Array | null> | undefined
 		const access = yield* SessionArtifactAccess.pipe(
-			Effect.provideService(SessionView, {
-				...sessions,
-				get: () =>
-					Effect.sync(() => {
-						counts.pinReads++
-						return Option.some(granted ? session : { ...session, resources: [] })
-					}),
+			Effect.provideService(SessionClient, {
+				forSession: (id) => ({
+					...sessions.forSession(id),
+					getDetails: () =>
+						Effect.sync(() => {
+							counts.pinReads++
+							return {
+								...baseDetails,
+								resources_json: granted ? grantedResourcesJson : "[]",
+							}
+						}),
+				}),
 			}),
-			Effect.provideService(Artifact, {
-				...artifacts,
-				get: () =>
+			Effect.provideService(TenantClient, {
+				...tenants,
+				getArtifactById: () =>
 					Effect.sync(() => {
 						counts.artifactStateReads++
 						return current
@@ -177,16 +201,16 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			{
 				mounts: () => {
 					counts.mountLists++
-					return run(access.artifactMounts(session.id))
+					return run(access.artifactMounts(sessionId))
 				},
 				files: (root, subtree) => {
 					counts.fileLists++
-					return run(access.artifactFiles(session.id, root, subtree))
+					return run(access.artifactFiles(sessionId, root, subtree))
 				},
 				read: (root, path, offset, length) => {
 					requested.push([offset, length])
 					counts.requestedBytes += length
-					const result = run(access.artifactRead(session.id, root, path, offset, length))
+					const result = run(access.artifactRead(sessionId, root, path, offset, length))
 					pending = result.then((bytes) => {
 						counts.returnedBytes += bytes?.byteLength ?? 0
 						counts.peakBufferedBytes = Math.max(

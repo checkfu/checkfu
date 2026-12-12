@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { VAULT_MCP_IDLE_MS } from "../src/Connection/VaultMcp.ts"
-import { makeMcpCaller } from "@checkfu/harnesses/mcp-client"
-import type { McpPeer } from "@checkfu/harnesses/mcp-client"
-import { mcpCallScope } from "@checkfu/harnesses/mcp"
-import type { McpToolDescriptor } from "@checkfu/harnesses/mcp"
+import { makeMcpCaller } from "@checkfu/pi/mcp-client"
+import type { McpPeer } from "@checkfu/pi/mcp-client"
+import { mcpCallScope } from "@checkfu/pi/mcp"
+import type { McpToolDescriptor } from "@checkfu/pi/mcp"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 import type { ScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 

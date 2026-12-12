@@ -1,4 +1,4 @@
-import { customToolFaults } from "@checkfu/harnesses/openapi"
+import { customToolFaults } from "@checkfu/pi/openapi"
 import { apiSetup, openApi } from "@checkfu/integrations/api"
 import { catalog } from "@checkfu/integrations/catalog"
 import * as Effect from "effect/Effect"

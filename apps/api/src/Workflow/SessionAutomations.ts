@@ -1,53 +1,62 @@
 import {
-	Agent,
-	AgentId,
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-} from "@checkfu/domain/Agent"
-import {
-	AdmitSessionAutomation,
-	ArchiveAutomation,
 	AutomationId,
-	Automation,
-	AutomationView,
-	AUTOMATION_CAPACITY,
+	AutomationName,
+	SessionAutomationCustody,
 	decodeGraph,
 	encodeGraph,
 	graphProblems,
+	isUsableAutomationSchedule,
 	publicSchedule,
 	scheduleFromPublic,
-	AutomationName,
-	AdmitSessionAutomationDecision,
-	ConfirmSessionAutomation,
-	ConfirmSessionAutomationDecision,
 	sessionAutomationGraphProblems,
-	SessionAutomationCustody,
-	sessionAutomationIds,
-	SessionAutomationSlots,
+	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
-import type { AutomationAggregateState as AutomationState } from "@checkfu/domain/Automation"
+import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
 import {
-	Session,
-	SessionView,
 	decodeSessionOverrides,
 	sessionToolConfiguration,
+	submittedSessionEventId,
 } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
-import { AutomationGraph, AutomationSchedule, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import {
+	AutomationGraph,
+	AutomationSchedule,
+	SESSION_AUTOMATION_MCP_SERVER,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import * as Digest from "effect/crypto/Digest"
-import * as SecureRandom from "effect/crypto/SecureRandom"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { AutomationCapacityScope } from "../Http/AutomationCapacityScope.ts"
 import { createIdentity } from "../Http/ResourceCreation.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import {
+	tenantAgentHeadToVersionSnapshot,
+	tenantAgentVersionToSnapshot,
+} from "../Tenant/TenantResourceHelpers.ts"
+import { AutomationClient } from "./AutomationClient.ts"
+import {
+	encodeAutomationScheduleJson,
+	makeAutomationListingRow,
+	parseAutomationScheduleJson,
+} from "./AutomationRunExecutor.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
 import {
 	sessionAutomationScriptTool,
 	sessionAutomationToolProblems,
 } from "./SessionAutomationPermissions.ts"
+
+const MAX_SESSION_AUTOMATIONS = 3
+const MAX_LIVE_AUTOMATIONS = 100
+const CREATE_CMD_KEY = "$internal:create_cmd"
+const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const FollowUpId = Schema.Struct({ automation_id: AutomationId })
 const FollowUpKey = Schema.String.check(
@@ -106,42 +115,79 @@ const refused = (message: string) => new SessionAutomationToolRefused({ message 
 const invalid = () => refused("The follow-up arguments could not be read.")
 
 export const makeSessionAutomations = Effect.gen(function* () {
-	const agents = yield* Agent
-	const versions = yield* AgentVersionByNumberView
-	const sessions = yield* Session
-	const sessionViews = yield* SessionView
-	const automations = yield* Automation
-	const views = yield* AutomationView
-	const ownership = yield* SessionAutomationSlots
-	const admission = yield* AdmitSessionAutomationDecision
+	const tenants = yield* TenantClient
+	const sessions = yield* SessionClient
+	const automations = yield* AutomationClient
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
 	const credentialAvailable = yield* makeWorkspaceCredentialCheck
 	const custody = yield* SessionAutomationCustody
-	const receipts = yield* ConfirmSessionAutomationDecision
+
+	const recordReceiptEvents = (
+		sessionId: SessionId,
+		turn: number,
+		automationId: AutomationId,
+		name: string,
+	) =>
+		Effect.gen(function* () {
+			const stub = sessions.forSession(sessionId)
+			yield* stub.appendEvent({
+				eventId: submittedSessionEventId(sessionId, `followup-use:${automationId}`),
+				turn,
+				type: "agent.mcp_tool_use",
+				payload: {
+					type: "agent.mcp_tool_use",
+					id: automationId,
+					tool_use_id: automationId,
+					name: "create_follow_up",
+					mcp_server_name: SESSION_AUTOMATION_MCP_SERVER.name,
+					input: { name },
+					evaluated_permission: "allow",
+				},
+			})
+			yield* stub.appendEvent({
+				eventId: submittedSessionEventId(sessionId, `followup-res:${automationId}`),
+				turn,
+				type: "agent.mcp_tool_result",
+				payload: {
+					type: "agent.mcp_tool_result",
+					mcp_tool_use_id: automationId,
+					tool_use_id: automationId,
+					content: [{ type: "text", text: automationId }],
+					is_error: false,
+				},
+			})
+		})
 
 	const authorize = Effect.fn(function* (sessionId: SessionId, turn: number) {
-		const running = yield* sessions.get(sessionId)
-		if (running._tag !== "Running" || running.turn !== turn || running.interrupted) {
+		const stub = sessions.forSession(sessionId)
+		const meta = yield* stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		if (meta === null) {
 			return yield* refused("The Session turn is no longer running.")
 		}
-		const owner = Option.getOrNull(
-			yield* sessionViews
-				.get(Session.ref(sessionId))
-				.pipe(Effect.catchTag("ConsistencyTimeout", () => Effect.succeedNone)),
-		)
-		if (owner === null || owner.workspace_id !== running.workspace_id) {
-			return yield* refused("The Session configuration could not be read.")
+		const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+		if (
+			details.deleted ||
+			details.archived ||
+			state.status !== "running" ||
+			state.turn !== turn ||
+			details.interrupted
+		) {
+			return yield* refused("The Session turn is no longer running.")
 		}
-		const agent = yield* agents.get(AgentId.make(owner.agent_id))
-		if (agent.status !== "active" || agent.workspace_id !== running.workspace_id) {
+		const workspaceId = WorkspaceId.make(meta.tenantId)
+		const owner = buildSessionViewSnapshot(meta, state, details)
+		const tenant = tenants.forTenant(workspaceId)
+		const agent = yield* tenant.getAgentV2(meta.agentId)
+		if (agent === null || agent.status !== "active" || agent.workspace_id !== workspaceId) {
 			return yield* refused("The Session's Agent is unavailable.")
 		}
-		const pinned = Option.getOrNull(
-			yield* versions
-				.get(agentVersionLookupKey(owner.agent_id, owner.agent_version))
-				.pipe(Effect.catchTag("ConsistencyTimeout", () => Effect.succeedNone)),
-		)
+		const pinned =
+			meta.agentVersion === agent.version
+				? tenantAgentHeadToVersionSnapshot(agent)
+				: yield* Effect.map(tenant.getAgentVersionV2(meta.agentId, meta.agentVersion), (ver) =>
+						ver === null ? null : tenantAgentVersionToSnapshot(ver),
+					)
 		if (pinned === null || !pinned.mcp_servers.some(isSessionAutomationConnector)) {
 			return yield* refused("The Agent has not enabled scheduled Session follow-ups.")
 		}
@@ -149,55 +195,28 @@ export const makeSessionAutomations = Effect.gen(function* () {
 		if (!effective.mcp_servers.some(isSessionAutomationConnector)) {
 			return yield* refused("The Session has disabled scheduled follow-ups.")
 		}
-		return { owner, pinned, effective, workspaceId: running.workspace_id }
+		return { owner, pinned, effective, workspaceId }
 	})
 
-	const ownedState = Effect.fn(function* (
+	const ownedAutomation = Effect.fn(function* (
 		sessionId: SessionId,
-		workspaceId: string,
+		workspaceId: WorkspaceId,
 		id: AutomationId,
 	) {
-		const automation = yield* automations.get(id)
+		const stub = automations.forAutomation(id)
+		const [config, details, awaitingReceipt] = yield* Effect.all([
+			stub.getConfig(),
+			stub.getDetails(),
+			stub.getPollingCursor(AWAITING_RECEIPT_KEY),
+		])
 		if (
-			automation.creator_session_id !== sessionId ||
-			automation.workspace_id !== workspaceId ||
-			automation.status === ""
+			config === null ||
+			config.tenantId !== workspaceId ||
+			details.parent_session_id !== sessionId
 		) {
 			return yield* refused("This Session did not create that follow-up.")
 		}
-		return automation
-	})
-
-	const followUpView = Effect.fn(function* (
-		id: AutomationId,
-		workspaceId: string,
-		automation: AutomationState,
-	) {
-		if (automation.awaiting_session_receipt === true) {
-			return yield* refused(
-				"The follow-up is still being confirmed. Retry creation with the same idempotency key.",
-			)
-		}
-		const view = yield* views
-			.waitFor(
-				Automation.ref(id),
-				{ revision: { gte: automation.revision } },
-				{ timeout: "5 seconds" },
-			)
-			.pipe(Effect.catchTag("WaitTimeout", () => Effect.succeed(null)))
-		if (view === null) {
-			return yield* refused("The follow-up is still being recorded; read it again shortly.")
-		}
-		if (view.workspace_id !== workspaceId) {
-			return yield* refused("This Session did not create that follow-up.")
-		}
-		return {
-			id,
-			name: view.name,
-			status: automation.status,
-			schedule: publicSchedule(view.schedule),
-			graph: view.graph,
-		}
+		return { config, details, awaitingReceipt: awaitingReceipt === "1" }
 	})
 
 	const invoke = Effect.fn(function* (
@@ -207,38 +226,75 @@ export const makeSessionAutomations = Effect.gen(function* () {
 		input: unknown,
 	): Effect.fn.Return<Schema.JsonObject, SessionAutomationToolRefused> {
 		const { owner, pinned, effective, workspaceId } = yield* authorize(sessionId, turn)
+		const tenant = tenants.forTenant(workspaceId)
 		switch (name) {
 			case "list_follow_ups": {
 				yield* Schema.decodeUnknownEffect(ListFollowUps)(input).pipe(Effect.mapError(invalid))
-				const slots = yield* ownership.get(sessionId)
-				const rows = yield* Effect.forEach(sessionAutomationIds(slots), (id) =>
-					Effect.gen(function* () {
-						const state = yield* ownedState(sessionId, workspaceId, id)
-						if (state.status === "archived" || state.awaiting_session_receipt === true) {
-							return null
-						}
-						return yield* followUpView(id, workspaceId, state)
-					}),
+				const rows = yield* tenant.pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: workspaceId,
+						include_archived: false,
+						agent_id: null,
+						session_id: sessionId,
+						order: "asc",
+					},
+					undefined,
+					100,
 				)
+				const data: Array<Schema.JsonObject> = []
+				for (const row of rows) {
+					const id = AutomationId.make(row.id)
+					const stub = automations.forAutomation(id)
+					const [config, details, awaitingReceipt] = yield* Effect.all([
+						stub.getConfig(),
+						stub.getDetails(),
+						stub.getPollingCursor(AWAITING_RECEIPT_KEY),
+					])
+					if (
+						config === null ||
+						config.tenantId !== workspaceId ||
+						config.status === "archived" ||
+						details.parent_session_id !== sessionId ||
+						awaitingReceipt === "1"
+					) {
+						continue
+					}
+					const schedule = parseAutomationScheduleJson(details.schedule_json)
+					data.push({
+						id,
+						name: config.name,
+						status: config.status,
+						schedule: publicSchedule(schedule),
+					})
+				}
 				return {
 					session_id: sessionId,
-					data: rows
-						.filter((row) => row !== null)
-						.map(({ id, name, status, schedule }) => ({
-							id,
-							name,
-							status,
-							schedule,
-						})),
+					data,
 				}
 			}
 			case "get_follow_up": {
 				const { automation_id } = yield* Schema.decodeUnknownEffect(FollowUpId)(input).pipe(
 					Effect.mapError(invalid),
 				)
-				const state = yield* ownedState(sessionId, workspaceId, automation_id)
-				const { graph, ...result } = yield* followUpView(automation_id, workspaceId, state)
-				return { ...result, workflow: Option.getOrNull(decodeGraph(graph)) }
+				const { config, details, awaitingReceipt } = yield* ownedAutomation(
+					sessionId,
+					workspaceId,
+					automation_id,
+				)
+				if (awaitingReceipt) {
+					return yield* refused(
+						"The follow-up is still being confirmed. Retry creation with the same idempotency key.",
+					)
+				}
+				const schedule = parseAutomationScheduleJson(details.schedule_json)
+				return {
+					id: automation_id,
+					name: config.name,
+					status: config.status,
+					schedule: publicSchedule(schedule),
+					workflow: Option.getOrNull(decodeGraph(config.graphJson || undefined)),
+				}
 			}
 			case "resolve_follow_up_tool": {
 				const requested = yield* Schema.decodeUnknownEffect(ResolveFollowUpTool)(input).pipe(
@@ -262,10 +318,39 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				const { automation_id } = yield* Schema.decodeUnknownEffect(FollowUpId)(input).pipe(
 					Effect.mapError(invalid),
 				)
-				yield* ownedState(sessionId, workspaceId, automation_id)
-				yield* automations
-					.send(new ArchiveAutomation({ automation_id }))
-					.pipe(Effect.mapError(() => refused("The follow-up could not be archived.")))
+				const { config, details } = yield* ownedAutomation(sessionId, workspaceId, automation_id)
+				if (config.status !== "archived") {
+					const nowMs = yield* Clock.currentTimeMillis
+					const stub = automations.forAutomation(automation_id)
+					yield* stub.upsertConfig({
+						automationId: config.automationId,
+						tenantId: config.tenantId,
+						name: config.name,
+						status: "archived",
+						graphJson: config.graphJson,
+						maxConcurrency: config.maxConcurrency,
+						reuseKey: config.reuseKey,
+						scheduleCron: config.scheduleCron,
+					})
+					yield* stub.patchDetails({ archived_at: nowMs })
+					yield* tenant
+						.recordListingRows(
+							[
+								makeAutomationListingRow({
+									id: automation_id,
+									workspace_id: workspaceId,
+									created_at: config.createdAt,
+									name: config.name,
+									revision: details.revision,
+									agent_id: details.agent_id === "" ? null : details.agent_id,
+									status: ARCHIVED,
+									parent_session_id: sessionId,
+								}),
+							],
+							[],
+						)
+						.pipe(Effect.ignore)
+				}
 				return { id: automation_id, status: "archived" }
 			}
 			case "create_follow_up": {
@@ -291,6 +376,9 @@ export const makeSessionAutomations = Effect.gen(function* () {
 				if (graph === undefined || schedule === null) {
 					return yield* invalid()
 				}
+				if (!isUsableAutomationSchedule(schedule, graph)) {
+					return yield* refused("Use a valid cron or one-time schedule.")
+				}
 				for (const node of Object.values(workflow.nodes)) {
 					if (node.type !== "code") {
 						continue
@@ -308,101 +396,194 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					body: { name: requested.name, schedule, graph },
 				})
 				const automation_id = AutomationId.make(identity.id)
-				const { capacityId } = yield* AutomationCapacityScope
-				const existing = yield* automations.get(automation_id)
-				// Keep the original command shape when the host was enabled after this ID was created.
-				const deferReceipt =
-					existing.awaiting_session_receipt !== undefined ||
-					(existing.status === "" && custody !== null)
-				if (existing.awaiting_session_receipt === true && custody === null) {
+				const commandId = identity.options?.commandId ?? ""
+				const autoStub = automations.forAutomation(automation_id)
+				const [existingConfig, existingDetails, storedCmd, awaitingReceipt] = yield* Effect.all([
+					autoStub.getConfig(),
+					autoStub.getDetails(),
+					autoStub.getPollingCursor(CREATE_CMD_KEY),
+					autoStub.getPollingCursor(AWAITING_RECEIPT_KEY),
+				])
+				if (existingConfig !== null) {
+					if (
+						existingConfig.tenantId !== workspaceId ||
+						existingDetails.parent_session_id !== sessionId ||
+						(commandId !== "" && storedCmd !== null && storedCmd !== commandId)
+					) {
+						return yield* refused(
+							"This idempotency key already has a follow-up. Retry with the original arguments.",
+						)
+					}
+					if (awaitingReceipt === "1") {
+						if (custody === null) {
+							return yield* refused(
+								"The follow-up could not be confirmed. Retry using the same idempotency key.",
+							)
+						}
+						if (existingConfig.status === "archived") {
+							return yield* refused("The follow-up Session is no longer available.")
+						}
+						const confirmed = yield* custody.confirm({
+							automationId: automation_id,
+							sessionId,
+							workspaceId,
+							name: requested.name,
+						})
+						if (confirmed === "ended") {
+							return yield* refused("The follow-up workspace is no longer available.")
+						}
+						if (confirmed === "unavailable") {
+							return yield* refused(
+								"The follow-up could not be confirmed. Retry using the same idempotency key.",
+							)
+						}
+						yield* autoStub.setPollingCursor(AWAITING_RECEIPT_KEY, "0")
+						yield* recordReceiptEvents(sessionId, turn, automation_id, requested.name)
+					}
+					const refreshedConfig = yield* autoStub.getConfig()
+					return {
+						id: automation_id,
+						session_id: sessionId,
+						status: refreshedConfig?.status ?? existingConfig.status,
+					}
+				}
+
+				// Enforce per-session live follow-up limit
+				const ownedRows = yield* tenant.pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: workspaceId,
+						include_archived: false,
+						agent_id: null,
+						session_id: sessionId,
+						order: "asc",
+					},
+					undefined,
+					MAX_SESSION_AUTOMATIONS + 1,
+				)
+				if (ownedRows.length >= MAX_SESSION_AUTOMATIONS) {
 					return yield* refused(
-						"The follow-up could not be confirmed. Retry using the same idempotency key.",
+						`A Session can own up to ${MAX_SESSION_AUTOMATIONS} live follow-ups.`,
 					)
 				}
-				const command = new AdmitSessionAutomation({
-					automation_id,
-					session_id: sessionId,
-					turn,
-					capacity_id:
-						capacityId ??
-						(workspaceId === DEFAULT_WORKSPACE_ID ? AUTOMATION_CAPACITY : workspaceId),
+
+				// Enforce workspace automation capacity limit (honoring AutomationCapacityScope if set)
+				const capacityScope = yield* AutomationCapacityScope
+				const liveCount =
+					capacityScope.archiveInventory !== undefined
+						? ((yield* capacityScope.archiveInventory)?.length ?? 0)
+						: (yield* tenant.pageListingRows(
+								{
+									kind: "automation",
+									workspace_id: workspaceId,
+									include_archived: false,
+									agent_id: null,
+									order: "asc",
+								},
+								undefined,
+								MAX_LIVE_AUTOMATIONS + 1,
+							)).length
+				if (liveCount >= MAX_LIVE_AUTOMATIONS) {
+					return yield* refused("The workspace Automation limit is reached.")
+				}
+
+				const scheduleJson = encodeAutomationScheduleJson(schedule)
+				const created = yield* autoStub.upsertConfig({
+					automationId: automation_id,
+					tenantId: workspaceId,
 					name: requested.name,
-					schedule,
-					graph,
-					...(deferReceipt ? { defer_receipt: true } : {}),
+					status: "active",
+					graphJson: graph,
+					scheduleCron: schedule.type === "cron" ? schedule.expression : null,
 				})
-				const read = ownedState(sessionId, workspaceId, automation_id)
-				return yield* admission.send(command, identity.options).pipe(
-					Effect.andThen(read),
-					// A hosted retry with the original arguments uses the durable decision receipt.
-					Effect.catchTag("AutomationAlreadyExists", () =>
-						read.pipe(
-							Effect.filterOrFail(
-								(state) => state.awaiting_session_receipt === undefined,
-								() =>
-									refused(
-										"This idempotency key already has a follow-up. Retry with the original arguments.",
-									),
-							),
-						),
-					),
-					Effect.mapError((error) => {
-						if (error._tag === "SessionAutomationToolRefused") {
-							return error
-						}
-						switch (error._tag) {
-							case "SessionAutomationUnavailable":
-								return refused("The Session turn is no longer running.")
-							case "SessionAutomationLimitReached":
-								return refused(`A Session can own up to ${error.limit} live follow-ups.`)
-							case "AutomationLimitReached":
-								return refused("The workspace Automation limit is reached.")
-							case "AutomationScheduleUnusable":
-								return refused("Use a valid cron or one-time schedule.")
-							default:
-								return refused("The follow-up workflow could not be saved.")
-						}
-					}),
-					Effect.flatMap((state) =>
-						Effect.gen(function* () {
-							if (state.awaiting_session_receipt !== true || custody === null) {
-								return state
-							}
-							if (state.status === "archived") {
-								return yield* refused("The follow-up Session is no longer available.")
-							}
-							const owner = yield* custody.confirm({
-								automationId: automation_id,
-								sessionId,
-								workspaceId,
+				yield* autoStub.patchDetails({
+					description: null,
+					agent_id: "",
+					agent_version: 0,
+					environment_id: "",
+					text: "",
+					schedule_json: scheduleJson,
+					polling_json: null,
+					platform_config_json: null,
+					session_inputs_json: "{}",
+					metadata_json: "{}",
+					parent_session_id: sessionId,
+					runs_count: 0,
+					revision: 1,
+					pause_reason: null,
+					archived_at: null,
+				})
+				yield* autoStub.recordVersion({
+					version: 1,
+					name: requested.name,
+					description: null,
+					agent_id: "",
+					agent_version: 0,
+					environment_id: "",
+					text: "",
+					schedule_json: scheduleJson,
+					graph_json: graph,
+					polling_json: null,
+					platform_config_json: null,
+					session_inputs_json: "{}",
+				})
+				if (commandId !== "") {
+					yield* autoStub.setPollingCursor(CREATE_CMD_KEY, commandId)
+				}
+				if (custody !== null) {
+					yield* autoStub.setPollingCursor(AWAITING_RECEIPT_KEY, "1")
+				}
+				yield* tenants.directory.registerAutomationDirectory(automation_id, workspaceId)
+				yield* tenant
+					.recordListingRows(
+						[
+							makeAutomationListingRow({
+								id: automation_id,
+								workspace_id: workspaceId,
+								created_at: created.createdAt,
 								name: requested.name,
-							})
-							if (owner === "ended") {
-								return yield* refused("The follow-up workspace is no longer available.")
-							}
-							if (owner === "unavailable") {
-								return yield* refused(
-									"The follow-up could not be confirmed. Retry using the same idempotency key.",
-								)
-							}
-							yield* receipts
-								.send(
-									new ConfirmSessionAutomation({
-										automation_id,
-										session_id: sessionId,
-										name: requested.name,
-									}),
-								)
-								.pipe(
-									Effect.catchTag("SessionAutomationUnavailable", () =>
-										Effect.fail(refused("The follow-up Session is no longer available.")),
-									),
-								)
-							return yield* read
-						}),
-					),
-					Effect.map(({ status }) => ({ id: automation_id, session_id: sessionId, status })),
-				)
+								revision: 1,
+								agent_id: null,
+								status: LISTED,
+								parent_session_id: sessionId,
+							}),
+						],
+						[],
+					)
+					.pipe(Effect.ignore)
+
+				const nowMs = yield* Clock.currentTimeMillis
+				const nextDue =
+					schedule.type === "cron"
+						? upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
+						: schedule.at > nowMs
+							? schedule.at
+							: undefined
+				if (nextDue !== undefined) {
+					yield* autoStub.armNextSchedule(nextDue).pipe(Effect.ignore)
+				}
+
+				if (custody !== null) {
+					const confirmed = yield* custody.confirm({
+						automationId: automation_id,
+						sessionId,
+						workspaceId,
+						name: requested.name,
+					})
+					if (confirmed === "ended") {
+						return yield* refused("The follow-up workspace is no longer available.")
+					}
+					if (confirmed === "unavailable") {
+						return yield* refused(
+							"The follow-up could not be confirmed. Retry using the same idempotency key.",
+						)
+					}
+					yield* autoStub.setPollingCursor(AWAITING_RECEIPT_KEY, "0")
+				}
+				yield* recordReceiptEvents(sessionId, turn, automation_id, requested.name)
+
+				const finalConfig = yield* autoStub.getConfig()
+				return { id: automation_id, session_id: sessionId, status: finalConfig?.status ?? "active" }
 			}
 		}
 	})

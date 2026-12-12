@@ -33,14 +33,6 @@ jobs:
             group: tool-contract
             timeout: 30
             jobTimeout: 45
-          - name: tool-contract-native-a
-            group: tool-contract-native-a
-            timeout: 26
-            jobTimeout: 40
-          - name: tool-contract-native-b
-            group: tool-contract-native-b
-            timeout: 26
-            jobTimeout: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

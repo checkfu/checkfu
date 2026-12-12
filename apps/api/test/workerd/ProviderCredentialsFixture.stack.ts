@@ -1,19 +1,21 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
-import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
+import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
+import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
+import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
+import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
 import PiHarnessWithFixtureNetwork from "./OAuthPiHarnessWorker.ts"
 
-export const providerCredentialsFixture = (name: string, alternateHarness = checkfuApiWorkers[0]) =>
+export const providerCredentialsFixture = (name: string) =>
 	Alchemy.Stack(
 		name,
 		{
-			providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
+			providers: Cloudflare.providers(),
 			state: Alchemy.localState(),
 		},
 		Effect.gen(function* () {
@@ -27,11 +29,11 @@ export const providerCredentialsFixture = (name: string, alternateHarness = chec
 			return { url: api.url }
 		}).pipe(
 			Effect.provide([
-				alternateHarness,
 				PiHarnessWithFixtureNetwork,
-				checkfuApiWorkers[2],
-				checkfuApiWorkers[3],
-				checkfuApiWorkers[4],
+				ContentWorkerLive,
+				ApiWorkerLive,
+				TenantWorkerLive,
+				RepoWorkerLive,
 			]),
 			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),

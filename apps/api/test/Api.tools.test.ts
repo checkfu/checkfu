@@ -1,15 +1,11 @@
 import {
-	ArchiveSession,
-	Session,
 	toolUseIdFromEvent,
-	PublishMcpToolResultDecision,
-	toolCallCommandId,
 	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
 	MAX_TOOL_RESULT_TEXT_LENGTH,
-	ToolConfirmation,
+	submittedSessionEventId,
 	toolUseOf,
 } from "@checkfu/domain/Session"
-import type { RecordToolCall, SessionId, ToolEvent } from "@checkfu/domain/Session"
+import type { SessionId, ToolEvent } from "@checkfu/domain/Session"
 import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
 import { describe, expect, it } from "@effect/vitest"
@@ -17,10 +13,12 @@ import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import { LIST_PAGE_BYTES } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { conversationName } from "@checkfu/harnesses/session-protocol"
-import { blockAtGate, createPiTestRegistry } from "@checkfu/harnesses/testing/pi"
+import { conversationName } from "@checkfu/pi/session-protocol"
+import { blockAtGate, createPiTestRegistry } from "@checkfu/pi/testing/pi"
 import { recordSettledToolEvents } from "../src/Harness/SessionHarness.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -156,11 +154,11 @@ const callTools = (
 	stopReason: "toolUse",
 })
 
-const isToolCallRecord = (command: unknown): command is RecordToolCall =>
-	typeof command === "object" &&
-	command !== null &&
-	"_tag" in command &&
-	command._tag === "RecordToolCall"
+const isToolEventAppend = (type: string): boolean =>
+	type === "tool_use" ||
+	type === "tool_result" ||
+	type === "agent.tool_use" ||
+	type === "agent.tool_result"
 
 const toolResultCount = (context: TranscriptContext): number =>
 	context.messages.filter((message) => message.role === "toolResult").length
@@ -602,14 +600,20 @@ describe("Tool calls on the session log", () => {
 				),
 			{
 				registry: registryWithTools,
-				harnessSessions: (sessions) => ({
-					...sessions,
-					send: (command: unknown, options?: unknown) => {
-						if (isToolCallRecord(command) && deaths > 0) {
-							deaths -= 1
-							return Effect.die(new Error("storage hiccup"))
+				wrapSessionClient: (client) => ({
+					forSession: (sessionId) => {
+						const stub = client.forSession(sessionId)
+						return {
+							...stub,
+							appendEvent: (input) =>
+								Effect.suspend(() => {
+									if (isToolEventAppend(input.type) && deaths > 0) {
+										deaths -= 1
+										return Effect.die(new Error("storage hiccup"))
+									}
+									return stub.appendEvent(input)
+								}),
 						}
-						return sessions.send(command as never, options as never)
 					},
 				}),
 			},
@@ -639,6 +643,7 @@ describe("Tool calls on the session log", () => {
 	})
 
 	it("keeps the calls of a turn archived between recording them and its reply, and no reply", async () => {
+		let archivedOnce = false
 		const { layer, closeAll } = makePiDurableTestLayer(
 			(model, context) =>
 				Promise.resolve(
@@ -648,18 +653,33 @@ describe("Tool calls on the session log", () => {
 				),
 			{
 				registry: registryWithTools,
-				harnessSessions: (sessions) =>
-					({
-						...sessions,
-						send: (command: unknown, options?: unknown) => {
-							const sent = sessions.send(command as never, options as never)
-							return isToolCallRecord(command)
-								? Effect.tap(sent, () =>
-										sessions.send(new ArchiveSession({ session_id: command.session_id })),
-									)
-								: sent
-						},
-					}) as unknown as Session["Service"],
+				wrapSessionClient: (client) => ({
+					forSession: (sessionId) => {
+						const stub = client.forSession(sessionId)
+						return {
+							...stub,
+							appendEvent: (input) =>
+								Effect.gen(function* () {
+									const row = yield* stub.appendEvent(input)
+									if (
+										!archivedOnce &&
+										(input.type === "tool_result" || input.type === "agent.tool_result")
+									) {
+										archivedOnce = true
+										yield* stub.patchDetails({ archived: true, archived_at: 1_700_000_000_000 })
+										yield* stub.applyAction({ type: "archive" })
+										yield* stub.appendEvent({
+											eventId: submittedSessionEventId(sessionId, "archived-after-tool"),
+											turn: input.turn,
+											type: "session.status_terminated",
+											payload: { type: "session.status_terminated", turn: input.turn },
+										})
+									}
+									return row
+								}),
+						}
+					},
+				}),
 			},
 		)
 		try {
@@ -779,6 +799,7 @@ describe("Tool calls on the session log", () => {
 })
 
 describe("Recording a settled turn's tool calls", () => {
+	const sessionId = "sesn_retry" as SessionId
 	const events: ReadonlyArray<ToolEvent> = [1, 2].flatMap((task): Array<ToolEvent> => [
 		{ type: "tool_use", tool_use_id: `tu_1_${task}`, name: "lookup", input: {} },
 		{
@@ -788,30 +809,47 @@ describe("Recording a settled turn's tool calls", () => {
 			is_error: false,
 		},
 	])
+	const expectedIds = events.map((event, index) =>
+		submittedSessionEventId(sessionId, `tool:1:1:${index}:agent.${event.type}`),
+	)
 	const recording = (deaths: number, recordedEvents: ReadonlyArray<ToolEvent> = events) => {
 		const recorded: Array<string> = []
 		let left = deaths
-		const sessions = {
-			send: (_command: unknown, options?: { readonly commandId?: string }) => {
-				if (left > 0) {
-					left -= 1
-					return Effect.die(new Error("storage hiccup"))
-				}
-				recorded.push(options?.commandId ?? "")
-				return Effect.void
-			},
-		} as unknown as Session["Service"]
+		let seq = 0
+		const sessionClient: SessionClientService = {
+			forSession: () =>
+				({
+					appendEvent: (input: {
+						readonly eventId: string
+						readonly turn: number
+						readonly type: string
+						readonly payload: unknown
+					}) =>
+						Effect.suspend(() => {
+							if (left > 0) {
+								left -= 1
+								return Effect.die(new Error("storage hiccup"))
+							}
+							recorded.push(input.eventId)
+							seq += 1
+							return Effect.succeed({
+								seq,
+								eventId: input.eventId,
+								turn: input.turn,
+								type: input.type,
+								payloadJson: JSON.stringify(input.payload),
+								payloadR2Key: null,
+								commitId: null,
+								createdAt: 1_700_000_000_000,
+							})
+						}),
+				}) as unknown as ReturnType<SessionClientService["forSession"]>,
+		}
 		const run = recordSettledToolEvents(
-			{ segment: 1, session_id: "sesn_retry" as SessionId, turn: 1 },
+			{ segment: 1, session_id: sessionId, turn: 1 },
 			recordedEvents,
 		).pipe(
-			Effect.provideService(Session, sessions),
-			Effect.provideService(ToolConfirmation, {
-				get: () => Effect.die(new Error("Unexpected result without a tool use")),
-			} as unknown as ToolConfirmation["Service"]),
-			Effect.provideService(PublishMcpToolResultDecision, {
-				send: () => Effect.die(new Error("Unexpected result publication")),
-			}),
+			Effect.provideService(SessionClient, sessionClient),
 			Effect.provideService(HarnessLimits, {
 				attempts: 3,
 				baseDelay: "1 millis",
@@ -822,41 +860,15 @@ describe("Recording a settled turn's tool calls", () => {
 		return { recorded, run }
 	}
 
-	it("retries a write that dies, under command ids that make each call recorded once", async () => {
+	it("retries a write that dies, under event ids that make each call recorded once", async () => {
 		const { recorded, run } = recording(1)
 		await Effect.runPromise(run)
-		expect(recorded).toEqual([toolCallCommandId("tu_1_1"), toolCallCommandId("tu_1_2")])
+		expect(recorded).toEqual(expectedIds)
 	})
 
 	it("keeps retrying a write that dies past the old attempt limit, until the turn's deadline", async () => {
 		const { recorded, run } = recording(10)
 		await Effect.runPromise(run)
-		expect(recorded).toEqual([toolCallCommandId("tu_1_1"), toolCallCommandId("tu_1_2")])
-	})
-
-	it("fails the turn at once, without retrying, when a tool call can never be recorded", async () => {
-		const unnamedServer: ReadonlyArray<ToolEvent> = [
-			{
-				type: "tool_use",
-				tool_use_id: "tu_1_1",
-				name: "tool_search",
-				input: {},
-				mcp_server_name: "",
-			},
-			{
-				type: "tool_result",
-				tool_use_id: "tu_1_1",
-				content: [{ type: "text", text: "ok" }],
-				is_error: false,
-			},
-		]
-		const { recorded, run } = recording(0, unnamedServer)
-		expect(await Effect.runPromise(Effect.flip(run))).toEqual({
-			_tag: "TurnFailed",
-			error_type: "tool_events_not_recorded",
-			message: "Checkfu could not record this turn's tool calls.",
-			terminal: false,
-		})
-		expect(recorded).toEqual([])
+		expect(recorded).toEqual(expectedIds)
 	})
 })

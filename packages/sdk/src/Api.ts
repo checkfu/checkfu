@@ -8051,7 +8051,7 @@ const ErasureJobs = HttpApiGroup.make("erasure_jobs")
 			.annotate(OpenApi.Summary, "Start a physical erasure job")
 			.annotate(
 				OpenApi.Description,
-				"Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes.",
+				"Fence and physically erase a session or the current workspace across Durable Objects and R2 storage.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "erasureJobs",

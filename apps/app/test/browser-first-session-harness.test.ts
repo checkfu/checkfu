@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import { expect, it } from "vitest"
-import { startScriptedCustomHarnessServer } from "../../api/test/workerd/ScriptedCustomHarnessServer.ts"
+import { startScriptedMessagesServer } from "../../api/test/workerd/ScriptedMessagesServer.ts"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
@@ -11,26 +11,20 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"starts the first Session with an inline Agent on the chosen harness",
+	"starts the first Session with an inline Agent on Pi",
 	{ tags: ["acceptance"], timeout: 240_000 },
 	async ({ signal }) => {
 		assert.ok(chrome)
 		const task = "Confirm tomorrow’s reading room is ready."
 		const instructions = "Answer in a single sentence."
-		const model = "reading-room-runner"
+		const model = "claude-sonnet-4-6"
 		const reply = "The reading room is ready for tomorrow."
-		const harness = await startScriptedCustomHarnessServer((request) => ({
-			version: 1,
-			...(request.input === task && request.model === model
-				? { type: "reply", text: reply }
-				: { type: "error" }),
-		}))
+		const provider = await startScriptedMessagesServer(() => ({ text: reply }))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			const unused = "http://127.0.0.1:1"
-			worker = await startAlchemyDev(unused, unused, undefined, {
-				customHarness: harness.registration,
-				oauthProviderUrl: unused,
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				anthropicBaseUrl: provider.baseUrl,
+				oauthProviderUrl: `${provider.baseUrl}/v1/messages`,
 				signal,
 				fixture: {
 					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
@@ -58,14 +52,14 @@ it.skipIf(!required && !chrome)(
 				expect((await sdk.agents.list()).data).toEqual([])
 				expect((await sdk.environments.list()).data).toEqual([])
 				expect((await sdk.sessions.list()).data).toEqual([])
-				const [customSuggestion] = (await sdk.models.list({ harness: "custom", limit: 1 })).data
-				assert.ok(customSuggestion)
+				const [piSuggestion] = (await sdk.models.list({ harness: "pi", limit: 1 })).data
+				assert.ok(piSuggestion)
 				await withDashboard(
 					forward,
 					(origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
-							const { click, choose, fill, text } = connectionControls(browser)
+							const { click, fill, text } = connectionControls(browser)
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
 								height: 844,
@@ -80,34 +74,22 @@ it.skipIf(!required && !chrome)(
 							await fill("#session-task", task)
 							await fill("#session-setup-agent", "Reading room assistant")
 							await fill("#session-setup-instructions", instructions)
-							await fill("#session-setup-model", "gpt-4o-mini")
 							await until(
 								() =>
 									evaluate<boolean>(
 										`document.getElementById('session-setup-harness')?.value === 'pi'`,
 									),
-								"the harness choice in the first Agent setup",
+								"the Pi harness choice in the first Agent setup",
 								5000,
 							)
 							await click("Browse models")
-							await until(
-								() => searches.includes("pi"),
-								"the initial harness-specific model search",
-							)
-							await choose("session-setup-harness", "custom")
-							await until(
-								() => searches.includes("custom"),
-								"the new harness-specific model search",
-							)
-							expect(
-								await evaluate<string>("document.getElementById('session-setup-model')?.value"),
-							).toBe("")
+							await until(() => searches.includes("pi"), "the Pi model search")
 							await until(
 								() =>
 									evaluate<boolean>(
-										`document.querySelector('[aria-label="Model suggestions"] button')?.textContent.trim() === ${JSON.stringify(customSuggestion.id)}`,
+										`document.querySelector('[aria-label="Model suggestions"] button')?.textContent.trim() === ${JSON.stringify(piSuggestion.id)}`,
 									),
-								"the selected harness’s model suggestions",
+								"the Pi model suggestions",
 							)
 							await fill("#session-setup-model", model)
 							await click("Create agent")
@@ -118,7 +100,7 @@ it.skipIf(!required && !chrome)(
 							expect((await sdk.agents.list()).data.map(({ id }) => id)).toEqual([agent.id])
 							expect(await sdk.agents.retrieve(agent.id)).toMatchObject({
 								name: "Reading room assistant",
-								harness: "custom",
+								harness: "pi",
 								model: { id: model },
 								system: instructions,
 								version: 1,
@@ -175,9 +157,6 @@ it.skipIf(!required && !chrome)(
 									}),
 								]),
 							)
-							expect(harness.calls).toMatchObject([
-								{ session_id: session.id, model, input: task, system: instructions },
-							])
 						}),
 					TEST_API_KEY,
 				)
@@ -188,7 +167,7 @@ it.skipIf(!required && !chrome)(
 			try {
 				await worker?.stop()
 			} finally {
-				await harness.close()
+				await provider.close()
 			}
 		}
 	},

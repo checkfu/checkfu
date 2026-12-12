@@ -55,6 +55,7 @@ export type FakeOpenAIAction =
 			readonly callId?: string
 			readonly name: string
 			readonly arguments: Schema.JsonObject
+			readonly preamble?: { readonly text: string; readonly release: Promise<void> }
 	  }
 	| {
 			readonly kind: "tool_calls"
@@ -348,13 +349,14 @@ const writeTextReplyEvents = async (
 	res.end()
 }
 
-const writeToolCallEvents = (
+const writeToolCallEvents = async (
 	res: ServerResponse,
 	responseId: string,
 	callId: string,
 	name: string,
 	args: Schema.JsonObject,
-): void => {
+	preamble?: { readonly text: string; readonly release: Promise<void> },
+): Promise<void> => {
 	const item = {
 		id: `fc_${callId}`,
 		type: "function_call",
@@ -369,10 +371,78 @@ const writeToolCallEvents = (
 			response: { id: responseId, status: "in_progress" },
 		}),
 	)
+	const output: Array<JsonObject> = []
+	let outputIndex = 0
+	if (preamble !== undefined) {
+		const messageId = `msg_${responseId}_pre`
+		const messageItem: JsonObject = {
+			id: messageId,
+			type: "message",
+			role: "assistant",
+			status: "completed",
+			content: [{ type: "output_text", text: preamble.text, annotations: [] }],
+		}
+		res.write(
+			sseEvent("response.output_item.added", {
+				type: "response.output_item.added",
+				output_index: outputIndex,
+				item: { ...messageItem, status: "in_progress", content: [] },
+			}),
+		)
+		res.write(
+			sseEvent("response.content_part.added", {
+				type: "response.content_part.added",
+				item_id: messageId,
+				output_index: outputIndex,
+				content_index: 0,
+				part: { type: "output_text", text: "", annotations: [] },
+			}),
+		)
+		res.write(
+			sseEvent("response.output_text.delta", {
+				type: "response.output_text.delta",
+				item_id: messageId,
+				output_index: outputIndex,
+				content_index: 0,
+				delta: preamble.text,
+			}),
+		)
+		await preamble.release
+		if (res.writableEnded || res.destroyed) {
+			return
+		}
+		res.write(
+			sseEvent("response.output_text.done", {
+				type: "response.output_text.done",
+				item_id: messageId,
+				output_index: outputIndex,
+				content_index: 0,
+				text: preamble.text,
+			}),
+		)
+		res.write(
+			sseEvent("response.content_part.done", {
+				type: "response.content_part.done",
+				item_id: messageId,
+				output_index: outputIndex,
+				content_index: 0,
+				part: { type: "output_text", text: preamble.text, annotations: [] },
+			}),
+		)
+		res.write(
+			sseEvent("response.output_item.done", {
+				type: "response.output_item.done",
+				output_index: outputIndex,
+				item: messageItem,
+			}),
+		)
+		output.push(messageItem)
+		outputIndex += 1
+	}
 	res.write(
 		sseEvent("response.output_item.added", {
 			type: "response.output_item.added",
-			output_index: 0,
+			output_index: outputIndex,
 			item: { ...item, arguments: "", status: "in_progress" },
 		}),
 	)
@@ -380,7 +450,7 @@ const writeToolCallEvents = (
 		sseEvent("response.function_call_arguments.delta", {
 			type: "response.function_call_arguments.delta",
 			item_id: item.id,
-			output_index: 0,
+			output_index: outputIndex,
 			delta: item.arguments,
 		}),
 	)
@@ -388,24 +458,25 @@ const writeToolCallEvents = (
 		sseEvent("response.function_call_arguments.done", {
 			type: "response.function_call_arguments.done",
 			item_id: item.id,
-			output_index: 0,
+			output_index: outputIndex,
 			arguments: item.arguments,
 		}),
 	)
 	res.write(
 		sseEvent("response.output_item.done", {
 			type: "response.output_item.done",
-			output_index: 0,
+			output_index: outputIndex,
 			item,
 		}),
 	)
+	output.push(item)
 	res.write(
 		sseEvent("response.completed", {
 			type: "response.completed",
 			response: {
 				id: responseId,
 				status: "completed",
-				output: [item],
+				output,
 				usage: {
 					input_tokens: 12,
 					output_tokens: 6,
@@ -539,12 +610,13 @@ export const startFakeOpenAIResponsesServer = async (
 			}
 
 			if (action.kind === "tool_call") {
-				writeToolCallEvents(
+				await writeToolCallEvents(
 					res,
 					responseId,
 					action.callId ?? `call_fake_${id}`,
 					action.name,
 					action.arguments,
+					action.preamble,
 				)
 				return
 			}

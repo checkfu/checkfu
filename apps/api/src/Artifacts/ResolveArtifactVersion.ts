@@ -1,17 +1,18 @@
-import {
-	Artifact,
-	ArtifactId,
-	ArtifactVersionView,
-	artifactVersionLookupKey,
-} from "@checkfu/domain/Artifact"
-import type { ArtifactState } from "@checkfu/domain/Artifact"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
-import { ArtifactVersionNotReady } from "../Api.ts"
-import { ArtifactReadWaitTimeout } from "../Http/ArtifactReadSupport.ts"
+import type { ArtifactVersionNotReady } from "../Api.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
-const has = (state: ArtifactState, version: number) =>
-	state.status === "active" && version <= state.version
+export interface ArtifactVersionState {
+	readonly status: string
+	readonly workspace_id: string
+	readonly version: number
+	readonly manifest: string
+	readonly capabilities: string
+}
+
+const has = (state: ArtifactVersionState | null, version: number): state is ArtifactVersionState =>
+	state !== null && state.status === "active" && version >= 1 && version <= state.version
 
 export interface VersionAt {
 	readonly manifest: string
@@ -19,11 +20,10 @@ export interface VersionAt {
 }
 
 export const ArtifactVersionAt = Effect.gen(function* () {
-	const artifacts = yield* Artifact
-	const versionViews = yield* ArtifactVersionView
+	const tenants = yield* TenantClient
 	return (
 		id: ArtifactId,
-		state: ArtifactState,
+		state: ArtifactVersionState | null,
 		version: number,
 	): Effect.Effect<VersionAt | null, ArtifactVersionNotReady> =>
 		Effect.gen(function* () {
@@ -33,29 +33,24 @@ export const ArtifactVersionAt = Effect.gen(function* () {
 			if (version === state.version) {
 				return { manifest: state.manifest, capabilities: state.capabilities }
 			}
-			const key = artifactVersionLookupKey(id, version)
-			const row =
-				Option.getOrNull(yield* Effect.orDie(versionViews.get(key))) ??
-				(yield* versionViews
-					.waitFor(key, { version: { gte: 1 } }, { timeout: yield* ArtifactReadWaitTimeout })
-					.pipe(Effect.catchTag("WaitTimeout", () => Effect.succeed(null))))
+			const workspaceId =
+				state.workspace_id !== "" ? state.workspace_id : yield* tenants.resolveArtifactWorkspace(id)
+			const row = yield* tenants.forTenant(workspaceId).getArtifactVersionV2(id, version)
 			if (row !== null) {
 				return { manifest: row.manifest, capabilities: row.capabilities }
 			}
-			return has(yield* Effect.orDie(artifacts.get(id)), version)
-				? yield* new ArtifactVersionNotReady({ artifactId: id, version })
-				: null
+			return null
 		})
 })
 
 export const ArtifactManifestAt = Effect.map(
 	ArtifactVersionAt,
-	(versionAt) => (id: ArtifactId, state: ArtifactState, version: number) =>
+	(versionAt) => (id: ArtifactId, state: ArtifactVersionState | null, version: number) =>
 		Effect.map(versionAt(id, state, version), (found) => found?.manifest ?? null),
 )
 
 export const ArtifactVersionResolver = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const manifestAt = yield* ArtifactManifestAt
 	return (
 		artifactId: string,
@@ -66,6 +61,7 @@ export const ArtifactVersionResolver = Effect.gen(function* () {
 				return null
 			}
 			const id = ArtifactId.make(artifactId)
-			return yield* manifestAt(id, yield* Effect.orDie(artifacts.get(id)), version)
+			const state = yield* tenants.getArtifactById(id)
+			return yield* manifestAt(id, state, version)
 		})
 })

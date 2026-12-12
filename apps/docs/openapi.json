@@ -13982,7 +13982,7 @@
 						}
 					}
 				},
-				"description": "Fence and physically erase a session or the current workspace across Durable Objects, R2 storage, and D1 indexes.",
+				"description": "Fence and physically erase a session or the current workspace across Durable Objects and R2 storage.",
 				"summary": "Start a physical erasure job",
 				"requestBody": {
 					"content": {
@@ -16940,16 +16940,7 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": [
-											"pi",
-											"deepseek",
-											"opencode",
-											"custom",
-											"codex",
-											"claude-code",
-											"antigravity",
-											"grok-build"
-										],
+										"enum": ["pi"],
 										"description": "Agent harness. Defaults to pi."
 									},
 									"model": {
@@ -21637,16 +21628,7 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": [
-											"pi",
-											"deepseek",
-											"opencode",
-											"custom",
-											"codex",
-											"claude-code",
-											"antigravity",
-											"grok-build"
-										],
+										"enum": ["pi"],
 										"description": "Agent harness for the new version"
 									},
 									"model": {
@@ -25113,16 +25095,7 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": [
-								"pi",
-								"deepseek",
-								"opencode",
-								"custom",
-								"codex",
-								"claude-code",
-								"antigravity",
-								"grok-build"
-							]
+							"enum": ["pi"]
 						},
 						"required": false
 					},
@@ -45345,16 +45318,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",
@@ -49235,16 +49199,7 @@
 														"properties": {
 															"harness": {
 																"type": "string",
-																"enum": [
-																	"pi",
-																	"deepseek",
-																	"opencode",
-																	"custom",
-																	"codex",
-																	"claude-code",
-																	"antigravity",
-																	"grok-build"
-																]
+																"enum": ["pi"]
 															},
 															"model": {
 																"type": "object",
@@ -51561,16 +51516,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",
@@ -53838,16 +53784,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",
@@ -57585,16 +57522,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",
@@ -59902,16 +59830,7 @@
 								"properties": {
 									"harness": {
 										"type": "string",
-										"enum": [
-											"pi",
-											"deepseek",
-											"opencode",
-											"custom",
-											"codex",
-											"claude-code",
-											"antigravity",
-											"grok-build"
-										]
+										"enum": ["pi"]
 									},
 									"model": {
 										"anyOf": [
@@ -61216,16 +61135,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",
@@ -63623,16 +63533,7 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": [
-														"pi",
-														"deepseek",
-														"opencode",
-														"custom",
-														"codex",
-														"claude-code",
-														"antigravity",
-														"grok-build"
-													]
+													"enum": ["pi"]
 												},
 												"model": {
 													"type": "object",

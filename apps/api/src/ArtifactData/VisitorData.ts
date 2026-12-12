@@ -6,7 +6,6 @@ import {
 	grantedFor,
 	permits,
 	ArtifactId,
-	Artifact,
 	decodeCapabilities,
 } from "@checkfu/domain/Artifact"
 import type { CollectionAccess } from "@checkfu/domain/Artifact"
@@ -28,6 +27,7 @@ import type { ArtifactVersionNotReady, DataAddress, DataCall, DataReply } from "
 import { ArtifactVersionAt } from "../Artifacts/ResolveArtifactVersion.ts"
 import { PublishedAt } from "../Artifacts/ResolvePublication.ts"
 import { ArtifactLinks } from "../Content/ArtifactLinks.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { DataThrottle } from "./DataThrottle.ts"
 import { DocumentCalls, isDocumentRefused } from "./DocumentCalls.ts"
 
@@ -68,7 +68,7 @@ const wholeNumber = (text: string, maximum: number): number | undefined => {
 }
 
 export const VisitorData = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const versionAt = yield* ArtifactVersionAt
 	const publishedAt = yield* PublishedAt
 	const documents = yield* DocumentCalls
@@ -88,7 +88,7 @@ export const VisitorData = Effect.gen(function* () {
 					return null
 				}
 				const id = claims.artifactId
-				const found = yield* versionAt(id, yield* Effect.orDie(artifacts.get(id)), claims.version)
+				const found = yield* versionAt(id, yield* tenants.getArtifactById(id), claims.version)
 				if (found === null) {
 					return null
 				}

@@ -5,12 +5,12 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { BUILTIN_PROVIDERS } from "@checkfu/harnesses/providers"
+import { BUILTIN_PROVIDERS } from "@checkfu/pi/providers"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { ModelCatalogHarnessPolicy } from "../src/Http/ModelsHandlers.ts"
 import { CUSTOM_PROVIDERS_ENV, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
+import * as Schedule from "effect/Schedule"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -81,66 +81,37 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect(yield* Effect.promise(() => noAuth.text())).not.toContain(candidate)
 					const list = (path: string) =>
 						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const deepSeek = yield* list("/v1/models?harness=deepseek")
-					expect(deepSeek.status).toBe(200)
-					expect(modelPage(yield* Effect.promise(() => deepSeek.json())).data).toEqual([
-						{ type: "model", id: "deepseek-flash" },
-						{ type: "model", id: "deepseek-v4-pro" },
-						{ type: "model", id: "openrouter/deepseek/deepseek-v4.1-flash" },
-					])
-					const openCode = yield* list("/v1/models?harness=opencode&search=claude")
-					expect(openCode.status).toBe(200)
-					const openCodePage = modelPage(yield* Effect.promise(() => openCode.json()))
-					expect(openCodePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
-					const claudeCode = yield* list("/v1/models?harness=claude-code&search=claude")
-					expect(claudeCode.status).toBe(200)
-					const claudeCodePage = modelPage(yield* Effect.promise(() => claudeCode.json()))
-					expect(claudeCodePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
-					const claudeCodeGpt = yield* list("/v1/models?harness=claude-code&search=gpt")
-					expect(modelPage(yield* Effect.promise(() => claudeCodeGpt.json())).data).toEqual([])
+					const piClaude = yield* list("/v1/models?harness=pi&search=claude")
+					expect(piClaude.status).toBe(200)
+					const piClaudePage = modelPage(yield* Effect.promise(() => piClaude.json()))
+					expect(piClaudePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
+					const piGpt = yield* list("/v1/models?harness=pi&search=gpt")
+					expect(piGpt.status).toBe(200)
+					const piGptPage = modelPage(yield* Effect.promise(() => piGpt.json()))
+					expect(piGptPage.data).toContainEqual({ type: "model", id: "gpt-6.2-sol" })
+					const unsupportedHarness = yield* list("/v1/models?harness=unsupported")
+					expect(unsupportedHarness.status).toBe(400)
 					const fromSuggestion = yield* sendRequest(fetch, {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "OpenCode Agent", harness: "opencode", model: "claude-sonnet-5-5" },
+						body: { name: "Pi Agent", harness: "pi", model: "claude-sonnet-5-5" },
 					})
 					expect(fromSuggestion.status).toBe(201)
-					const deepSeekPath = "/v1/models?harness=deepseek&limit=1"
-					const head = yield* list(deepSeekPath)
+					const piPath = "/v1/models?harness=pi&search=shared-report&limit=1"
+					const head = yield* list(piPath)
 					const cursor = modelPage(yield* Effect.promise(() => head.json())).next_page
 					expect(cursor).toBeTypeOf("string")
-					const tail = yield* list(`${deepSeekPath}&page=${cursor}`)
-					const secondDeepSeekPage = modelPage(yield* Effect.promise(() => tail.json()))
-					expect(secondDeepSeekPage).toEqual({
-						data: [{ type: "model", id: "deepseek-v4-pro" }],
-						next_page: expect.any(String),
-					})
-					const lastDeepSeekPage = yield* list(
-						`${deepSeekPath}&page=${secondDeepSeekPage.next_page}`,
-					)
-					expect(modelPage(yield* Effect.promise(() => lastDeepSeekPage.json()))).toEqual({
-						data: [{ type: "model", id: "openrouter/deepseek/deepseek-v4.1-flash" }],
+					const tail = yield* list(`${piPath}&page=${cursor}`)
+					expect(modelPage(yield* Effect.promise(() => tail.json()))).toEqual({
+						data: [{ type: "model", id: `studio/${candidate}` }],
 						next_page: null,
 					})
-					for (const model of [
-						"deepseek/deepseek-v4.1-flash",
-						"openrouter/deepseek/deepseek-v4-pro",
-					]) {
-						const unsupported = yield* sendRequest(fetch, {
-							method: "POST",
-							path: "/v1/agents",
-							headers: AUTH_HEADERS,
-							body: { name: "DeepSeek route", harness: "deepseek", model },
-						})
-						expect(unsupported.status).toBe(400)
-					}
-					expect((yield* list(`/v1/models?harness=opencode&page=${cursor}`)).status).toBe(400)
-					const matchingLiteral = encodeURIComponent(JSON.stringify(["deepseek", ""]))
+					expect((yield* list(`/v1/models?search=shared-report&page=${cursor}`)).status).toBe(400)
+					const matchingLiteral = encodeURIComponent(JSON.stringify(["pi", "shared-report"]))
 					expect((yield* list(`/v1/models?search=${matchingLiteral}&page=${cursor}`)).status).toBe(
 						400,
 					)
-					const other = yield* list("/v1/models?harness=opencode&search=gpt")
-					expect(modelPage(yield* Effect.promise(() => other.json())).data).toEqual([])
 					const defaultLimit = yield* list("/v1/models?search=page-default-")
 					expect(defaultLimit.status).toBe(200)
 					const defaultPage = modelPage(yield* Effect.promise(() => defaultLimit.json()))
@@ -171,10 +142,11 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						type: "model",
 						id: `lab/${candidate}`,
 					})
-					const deepSeekModel = yield* list("/v1/models/deepseek-flash")
-					expect(yield* Effect.promise(() => deepSeekModel.json())).toEqual({
+					const knownModel = yield* list("/v1/models/claude-sonnet-5-5")
+					expect(knownModel.status).toBe(200)
+					expect(yield* Effect.promise(() => knownModel.json())).toEqual({
 						type: "model",
-						id: "deepseek-flash",
+						id: "claude-sonnet-5-5",
 					})
 					const unknown = yield* list(`/v1/models/${encodeURIComponent("lab/not-in-suggestions")}`)
 					expect(unknown.status).toBe(404)
@@ -184,7 +156,7 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						request_id: expect.any(String),
 					})
 					expect(
-						(yield* sendRequest(fetch, { method: "GET", path: "/v1/models/deepseek-flash" }))
+						(yield* sendRequest(fetch, { method: "GET", path: "/v1/models/claude-sonnet-5-5" }))
 							.status,
 					).toBe(401)
 					const unicodeSearch = "/v1/models?search=" + encodeURIComponent(unicode) + "&limit=1"
@@ -257,9 +229,8 @@ it("lists only models whose provider has a deployment key or a saved credential"
 					const ids = (path: string) =>
 						Effect.map(list(path), (page) => page.data.map(({ id }) => id))
 					expect(yield* ids("/v1/models")).toEqual(["gpt-6.2-sol"])
-					expect(yield* ids("/v1/models?harness=codex")).toEqual(["gpt-6.2-sol"])
-					expect(yield* ids("/v1/models?harness=claude-code")).toEqual([])
-					expect(yield* ids("/v1/models?harness=deepseek")).toEqual([])
+					expect(yield* ids("/v1/models?harness=pi")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?harness=pi&search=claude")).toEqual([])
 					const missing = yield* sendRequest(fetch, {
 						method: "GET",
 						path: "/v1/models/claude-sonnet-5-5",
@@ -281,8 +252,8 @@ it("lists only models whose provider has a deployment key or a saved credential"
 					})
 					expect(saved.status).toBe(201)
 					expect(yield* ids("/v1/models")).toEqual(["claude-sonnet-5-5", "gpt-6.2-sol"])
-					expect(yield* ids("/v1/models?harness=claude-code")).toEqual(["claude-sonnet-5-5"])
-					expect(yield* ids("/v1/models?harness=codex")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?harness=pi&search=claude")).toEqual(["claude-sonnet-5-5"])
+					expect(yield* ids("/v1/models?harness=pi&search=gpt")).toEqual(["gpt-6.2-sol"])
 					const found = yield* sendRequest(fetch, {
 						method: "GET",
 						path: "/v1/models/claude-sonnet-5-5",
@@ -355,7 +326,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Coder", harness: "claude-code", model: "claude-sonnet-5-5" },
+						body: { name: "Coder", harness: "pi", model: "claude-sonnet-5-5" },
 					})
 					expect(autoRes.status).toBe(201)
 					const autoAgent = (yield* Effect.promise(() => autoRes.json())) as {
@@ -375,7 +346,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						headers: AUTH_HEADERS,
 						body: {
 							name: "Explicit Default",
-							harness: "claude-code",
+							harness: "pi",
 							model: { id: "claude-sonnet-5-5", provider_credential_id: null },
 						},
 					})
@@ -390,7 +361,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "OpenAI Default", harness: "codex", model: "gpt-6.2-sol" },
+						body: { name: "OpenAI Default", harness: "pi", model: "gpt-6.2-sol" },
 					})
 					expect(envDefaultRes.status).toBe(201)
 					const envDefaultAgent = (yield* Effect.promise(() => envDefaultRes.json())) as {
@@ -434,7 +405,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
-						body: { name: "Ambiguous", harness: "claude-code", model: "claude-sonnet-5-5" },
+						body: { name: "Ambiguous", harness: "pi", model: "claude-sonnet-5-5" },
 					})
 					expect(ambiguousRes.status).toBe(400)
 					const ambiguousBody = (yield* Effect.promise(() => ambiguousRes.json())) as {
@@ -451,7 +422,7 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 						headers: AUTH_HEADERS,
 						body: {
 							name: "Explicit Backup",
-							harness: "claude-code",
+							harness: "pi",
 							model: { id: "claude-sonnet-5-5", provider_credential_id: anthropicTwo.id },
 						},
 					})
@@ -515,7 +486,7 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 					// Default workspace must NOT see Anthropic models from the other workspace.
 					const defaultModelsRes = yield* sendRequest(fetch, {
 						method: "GET",
-						path: "/v1/models?harness=claude-code",
+						path: "/v1/models?harness=pi&search=claude",
 						headers: AUTH_HEADERS,
 					})
 					expect(defaultModelsRes.status).toBe(200)
@@ -524,7 +495,7 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 					// Secondary workspace DOES see Anthropic models.
 					const wsModelsRes = yield* sendRequest(fetch, {
 						method: "GET",
-						path: "/v1/models?harness=claude-code",
+						path: "/v1/models?harness=pi&search=claude",
 						headers: wsHeaders,
 					})
 					expect(wsModelsRes.status).toBe(200)
@@ -565,12 +536,21 @@ it("scopes GET /v1/models saved credentials to the current workspace and enriche
 					})
 					expect(sessionRes.status).toBe(201)
 					const session = (yield* Effect.promise(() => sessionRes.json())) as { id: string }
-					const views = yield* SessionView
-					yield* views.waitFor(
-						Session.ref(SessionId.make(session.id)),
-						{ status: "idle" },
-						{ timeout: "5 seconds" },
+					const settled = yield* Effect.gen(function* () {
+						const res = yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}`,
+							headers: wsHeaders,
+						})
+						return (yield* Effect.promise(() => res.json())) as { readonly status: string }
+					}).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 400,
+							until: (current) => current.status === "idle",
+						}),
 					)
+					expect(settled.status).toBe("idle")
 					const eventsRes = yield* sendRequest(fetch, {
 						method: "GET",
 						path: `/v1/sessions/${session.id}/events`,
@@ -610,24 +590,32 @@ it("shows only models runnable by the host's supported harnesses", async () => {
 			Effect.scoped(
 				Effect.gen(function* () {
 					const { fetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(ModelCatalogHarnessPolicy, (harness) => harness === "codex"),
+						Effect.provideService(ModelCatalogHarnessPolicy, () => false),
 					)
 					const get = (path: string) =>
 						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const codex = yield* get("/v1/models?harness=codex")
-					expect(codex.status).toBe(200)
-					expect(modelPage(yield* Effect.promise(() => codex.json())).data).toContainEqual({
-						type: "model",
-						id: "gpt-6.2-sol",
-					})
-					const claude = yield* get("/v1/models?harness=claude-code")
-					expect(claude.status).toBe(200)
-					expect(modelPage(yield* Effect.promise(() => claude.json()))).toEqual({
+					const pi = yield* get("/v1/models?harness=pi")
+					expect(pi.status).toBe(200)
+					expect(modelPage(yield* Effect.promise(() => pi.json()))).toEqual({
 						data: [],
 						next_page: null,
 					})
-					expect((yield* get("/v1/models/gpt-6.2-sol")).status).toBe(200)
+					expect((yield* get("/v1/models/gpt-6.2-sol")).status).toBe(404)
 					expect((yield* get("/v1/models/claude-sonnet-5-5")).status).toBe(404)
+
+					const { fetch: allowedFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(ModelCatalogHarnessPolicy, (harness) => harness === "pi"),
+					)
+					const getAllowed = (path: string) =>
+						sendRequest(allowedFetch, { method: "GET", path, headers: AUTH_HEADERS })
+					const piAllowed = yield* getAllowed("/v1/models?harness=pi")
+					expect(piAllowed.status).toBe(200)
+					expect(modelPage(yield* Effect.promise(() => piAllowed.json())).data).toContainEqual({
+						type: "model",
+						id: "gpt-6.2-sol",
+					})
+					expect((yield* getAllowed("/v1/models/gpt-6.2-sol")).status).toBe(200)
+					expect((yield* getAllowed("/v1/models/claude-sonnet-5-5")).status).toBe(200)
 				}).pipe(Effect.provide(layer)),
 			),
 		)

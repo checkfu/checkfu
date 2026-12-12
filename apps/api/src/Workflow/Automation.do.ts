@@ -6,8 +6,12 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeAutomationStore } from "./AutomationStore.ts"
 import type {
 	AutomationConfigRecord,
+	AutomationDetailsRecord,
+	AutomationDraftRecord,
 	AutomationStore,
+	AutomationVersionRecord,
 	InboundBindingRecord,
+	McpEventFiringRecord,
 } from "./AutomationStore.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
@@ -42,6 +46,7 @@ export type AutomationObjectShape = {
 	readonly admitRun: (input: {
 		readonly runId: string
 		readonly slotId?: string | null
+		readonly allowPaused?: boolean
 	}) => Effect.Effect<
 		| { readonly admitted: true; readonly activeCount: number }
 		| {
@@ -65,6 +70,45 @@ export type AutomationObjectShape = {
 		reuseKey: string,
 		candidateSessionId: string,
 	) => Effect.Effect<{ readonly sessionId: string; readonly reused: boolean }>
+	readonly getDetails: () => Effect.Effect<AutomationDetailsRecord>
+	readonly patchDetails: (
+		patch: Partial<AutomationDetailsRecord>,
+	) => Effect.Effect<AutomationDetailsRecord>
+	readonly recordVersion: (
+		input: Omit<AutomationVersionRecord, "created_at">,
+	) => Effect.Effect<AutomationVersionRecord>
+	readonly getVersion: (version: number) => Effect.Effect<AutomationVersionRecord | null>
+	readonly listVersions: (limit?: number) => Effect.Effect<ReadonlyArray<AutomationVersionRecord>>
+	readonly getDraft: () => Effect.Effect<AutomationDraftRecord | null>
+	readonly saveDraft: (
+		baseVersion: number,
+		definitionJson: string,
+	) => Effect.Effect<AutomationDraftRecord>
+	readonly discardDraft: () => Effect.Effect<void>
+	readonly getStateValues: () => Effect.Effect<Readonly<Record<string, string>>>
+	readonly setStateValue: (key: string, valueJson: string) => Effect.Effect<void>
+	readonly resetStateValues: () => Effect.Effect<void>
+	readonly getSamplePin: () => Effect.Effect<string | null>
+	readonly setSamplePin: (sampleJson: string | null) => Effect.Effect<void>
+	readonly getDecisionFeedback: (decisionKey: string) => Effect.Effect<string | null>
+	readonly setDecisionFeedback: (decisionKey: string, labelsJson: string) => Effect.Effect<void>
+	readonly eraseDecisionFeedback: () => Effect.Effect<void>
+	readonly getSessionCursor: (cursorKey: string) => Effect.Effect<string | null>
+	readonly setSessionCursor: (cursorKey: string, cursorJson: string) => Effect.Effect<void>
+	readonly recordMcpEventFiring: (input: {
+		readonly firing_id: string
+		readonly subscription_id: string
+		readonly event_id: string
+		readonly run_id: string | null
+		readonly payload_json: string
+		readonly status: string
+	}) => Effect.Effect<McpEventFiringRecord>
+	readonly redactMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
+	readonly eraseMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
+	readonly listMcpEventFirings: (
+		subscriptionId?: string,
+		limit?: number,
+	) => Effect.Effect<ReadonlyArray<McpEventFiringRecord>>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -130,6 +174,33 @@ export const AutomationDOLive = AutomationDO.make(
 			listInboundBindings: () => Effect.sync(() => store().listInboundBindings()),
 			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
 				Effect.sync(() => store().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
+			getDetails: () => Effect.sync(() => store().getDetails()),
+			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+			recordVersion: (input) => Effect.sync(() => store().recordVersion(input)),
+			getVersion: (version) => Effect.sync(() => store().getVersion(version)),
+			listVersions: (limit) => Effect.sync(() => store().listVersions(limit)),
+			getDraft: () => Effect.sync(() => store().getDraft()),
+			saveDraft: (baseVersion, definitionJson) =>
+				Effect.sync(() => store().saveDraft(baseVersion, definitionJson)),
+			discardDraft: () => Effect.sync(() => store().discardDraft()),
+			getStateValues: () => Effect.sync(() => store().getStateValues()),
+			setStateValue: (key, valueJson) => Effect.sync(() => store().setStateValue(key, valueJson)),
+			resetStateValues: () => Effect.sync(() => store().resetStateValues()),
+			getSamplePin: () => Effect.sync(() => store().getSamplePin()),
+			setSamplePin: (sampleJson) => Effect.sync(() => store().setSamplePin(sampleJson)),
+			getDecisionFeedback: (decisionKey) =>
+				Effect.sync(() => store().getDecisionFeedback(decisionKey)),
+			setDecisionFeedback: (decisionKey, labelsJson) =>
+				Effect.sync(() => store().setDecisionFeedback(decisionKey, labelsJson)),
+			eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
+			getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
+			setSessionCursor: (cursorKey, cursorJson) =>
+				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
+			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
+			redactMcpEventFiring: (firingId) => Effect.sync(() => store().redactMcpEventFiring(firingId)),
+			eraseMcpEventFiring: (firingId) => Effect.sync(() => store().eraseMcpEventFiring(firingId)),
+			listMcpEventFirings: (subscriptionId, limit) =>
+				Effect.sync(() => store().listMcpEventFirings(subscriptionId, limit)),
 			erase: () =>
 				Effect.promise(async () => {
 					store().eraseAll()

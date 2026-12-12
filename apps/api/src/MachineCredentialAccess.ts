@@ -1,26 +1,18 @@
-import { Session, SessionView, SessionId } from "@checkfu/domain/Session"
 import { decodeCredentialAuth } from "@checkfu/domain/Vault"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { SessionClient } from "./Session/SessionClient.ts"
+import { decodeSessionExtendedContext } from "./Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 
-const SESSION_VIEW_WAIT = "10 seconds"
-
 export const MachineCredentialAccess = Effect.gen(function* () {
-	const sessions = yield* SessionView
+	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
-	return (sessionId: string): Effect.Effect<ReadonlyArray<MachineCredentialBinding>> => {
-		const id = SessionId.make(sessionId)
-		const ref = Session.ref(id)
-		return Effect.gen(function* () {
-			const shown = Option.getOrNull(yield* sessions.get(ref))
-			const session =
-				shown ?? (yield* sessions.waitFor(ref, { id }, { timeout: SESSION_VIEW_WAIT }))
-			if (session === null) {
-				return yield* Effect.die(new Error("The session's machine credentials could not be read."))
-			}
-			const bound = session.machine_credentials
+	return (sessionId: string): Effect.Effect<ReadonlyArray<MachineCredentialBinding>> =>
+		Effect.gen(function* () {
+			const details = yield* sessions.forSession(sessionId).getDetails()
+			const bound = decodeSessionExtendedContext(details.system_context_json).machine_credentials
 			return yield* Effect.forEach(
 				bound,
 				(binding) =>
@@ -53,5 +45,4 @@ export const MachineCredentialAccess = Effect.gen(function* () {
 				{ concurrency: 4 },
 			)
 		}).pipe(Effect.orDie)
-	}
 })

@@ -1,25 +1,22 @@
-import {
-	DeleteMemory,
-	MemoryStore,
-	MemoryStoreId,
-	MAX_MEMORY_CONTENT_BYTES,
-	MemoryPath,
-	DeleteMemoryDecision,
-	Memory,
-	MemoryId,
-} from "@checkfu/domain/Memory"
-import type { MemoryWritePrecondition } from "@checkfu/domain/Memory"
 import { MAX_SESSION_MEMORY_STORES, memoryStoresOf } from "@checkfu/domain/Session"
-import { ContentSha256 } from "@checkfu/sdk/Schemas"
-import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
 import type { MemoryStoreResource } from "@checkfu/domain/Session"
+import {
+	ContentSha256,
+	MAX_MEMORY_CONTENT_BYTES,
+	MemoryId,
+	MemoryPath,
+	MemoryStoreId,
+} from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { MemoryAccess } from "./MemoryAccess.ts"
+import type { MemoryWritePrecondition } from "./MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "./MemoryIdentity.ts"
 import { SessionResources } from "./SessionResources.ts"
+import { TenantClient } from "./Tenant/TenantClient.ts"
+import { MEMORY_BUSY_MESSAGE } from "./Workspace/SessionMemory.ts"
 import type {
 	MemoryByteRange,
 	MemoryErrorCode,
@@ -48,13 +45,15 @@ export const readableMemoryStores = (resources: ReadonlyArray<MemoryStoreResourc
 		if (resources.length === 0) {
 			return []
 		}
-		const stores = yield* MemoryStore
+		const tenants = yield* TenantClient
 		const resolved = yield* Effect.forEach(
 			resources,
 			(store) =>
-				stores.get(MemoryStoreId.make(store.memory_store_id)).pipe(
-					Effect.map(({ status }) =>
-						isLive(status) ? { ...store, access: accessOf(store, status) } : null,
+				tenants.getMemoryStoreById(store.memory_store_id).pipe(
+					Effect.map((record) =>
+						record !== null && isLive(record.status)
+							? { ...store, access: accessOf(store, record.status) }
+							: null,
 					),
 					Effect.catchDefect((cause) =>
 						Effect.as(
@@ -97,14 +96,12 @@ const rejection = (tag: string, path: string): MemoryOutcome => {
 
 export const SessionMemoryAccess = Effect.gen(function* () {
 	const access = yield* MemoryAccess
-	const stores = yield* MemoryStore
-	const memories = yield* Memory
+	const tenants = yield* TenantClient
 	const resourcesOf = yield* SessionResources
-	const deleteMemory = yield* DeleteMemoryDecision
 	const digest = yield* Digest.Digest
 
 	const statusOf = (store: MemoryStoreResource) =>
-		Effect.map(stores.get(MemoryStoreId.make(store.memory_store_id)), (state) => state.status)
+		Effect.map(tenants.getMemoryStoreById(store.memory_store_id), (record) => record?.status ?? "")
 
 	const attached = (sessionId: string) => Effect.map(resourcesOf(sessionId), memoryStoresOf)
 
@@ -288,18 +285,20 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					return storeId
 				}
 				const memoryId = MemoryId.make(yield* memoryIdOf(digest, storeId, path))
-				const removed = expected ?? (yield* memories.get(memoryId)).content_sha256
-				return yield* deleteMemory
-					.send(
-						new DeleteMemory({
-							memory_id: memoryId,
-							memory_store_id: storeId,
-							expected_content_sha256: expected,
-							session_id: sessionId,
-						}),
-					)
+				return yield* access
+					.remove({
+						storeId,
+						memoryId,
+						path,
+						expected_content_sha256: expected,
+						sessionId,
+					})
 					.pipe(
-						Effect.as<MemoryOutcome>({ ok: true, content_sha256: removed, receipt: null }),
+						Effect.map(({ content_sha256 }): MemoryOutcome => ({
+							ok: true,
+							content_sha256,
+							receipt: null,
+						})),
 						Effect.catch((error) => Effect.succeed(rejection(error._tag, path))),
 					)
 			}),

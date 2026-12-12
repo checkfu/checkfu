@@ -10,9 +10,14 @@ import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import { sha256Hex } from "./TenantStore.ts"
 import type {
+	TenantAgentRecord,
+	TenantArtifactRecord,
 	TenantCredentialRecord,
+	TenantEnvironmentRecord,
+	TenantFileRecord,
 	TenantMcpEventAuthorizeResult,
 	TenantMcpEventSubscriptionRecord,
+	TenantMemoryStoreRecord,
 	TenantStore,
 	TenantVaultRecord,
 	TenantWebhookEndpointRecord,
@@ -53,6 +58,20 @@ export interface TenantClientService {
 		readonly event_id: string
 		readonly delivery_digest: string
 	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
+	readonly resolveFileWorkspace: (fileId: string) => Effect.Effect<string>
+	readonly getFileById: (fileId: string) => Effect.Effect<TenantFileRecord | null>
+	readonly resolveEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string>
+	readonly getEnvironmentById: (
+		environmentId: string,
+	) => Effect.Effect<TenantEnvironmentRecord | null>
+	readonly resolveAgentWorkspace: (agentId: string) => Effect.Effect<string>
+	readonly getAgentById: (agentId: string) => Effect.Effect<TenantAgentRecord | null>
+	readonly resolveArtifactWorkspace: (artifactId: string) => Effect.Effect<string>
+	readonly getArtifactById: (artifactId: string) => Effect.Effect<TenantArtifactRecord | null>
+	readonly resolveMemoryStoreWorkspace: (storeId: string) => Effect.Effect<string>
+	readonly getMemoryStoreById: (storeId: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+	readonly resolveSessionWorkspace: (sessionId: string) => Effect.Effect<string>
+	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
 }
 
 export class TenantClient extends Context.Service<TenantClient, TenantClientService>()(
@@ -68,6 +87,28 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 	const resolveMcpEventSubscriptionWorkspace = (subscriptionId: string): Effect.Effect<string> =>
 		Effect.map(
 			directory.lookupMcpEventSubscriptionWorkspace(subscriptionId),
+			(ws) => ws ?? DEFAULT_WORKSPACE_ID,
+		)
+	const resolveFileWorkspace = (fileId: string): Effect.Effect<string> =>
+		Effect.map(directory.lookupFileWorkspace(fileId), (ws) => ws ?? DEFAULT_WORKSPACE_ID)
+	const resolveEnvironmentWorkspace = (environmentId: string): Effect.Effect<string> =>
+		Effect.map(
+			directory.lookupEnvironmentWorkspace(environmentId),
+			(ws) => ws ?? DEFAULT_WORKSPACE_ID,
+		)
+	const resolveAgentWorkspace = (agentId: string): Effect.Effect<string> =>
+		Effect.map(directory.lookupAgentWorkspace(agentId), (ws) => ws ?? DEFAULT_WORKSPACE_ID)
+	const resolveArtifactWorkspace = (artifactId: string): Effect.Effect<string> =>
+		Effect.map(directory.lookupArtifactWorkspace(artifactId), (ws) => ws ?? DEFAULT_WORKSPACE_ID)
+	const resolveMemoryStoreWorkspace = (storeId: string): Effect.Effect<string> =>
+		Effect.map(directory.lookupMemoryStoreWorkspace(storeId), (ws) => ws ?? DEFAULT_WORKSPACE_ID)
+	const resolveSessionWorkspace = (sessionId: string): Effect.Effect<string> =>
+		Effect.map(directory.lookupSessionDirectory(sessionId), (row) =>
+			row === null ? DEFAULT_WORKSPACE_ID : row.workspace_id,
+		)
+	const resolveAutomationWorkspace = (automationId: string): Effect.Effect<string> =>
+		Effect.map(
+			directory.lookupAutomationWorkspace(automationId),
 			(ws) => ws ?? DEFAULT_WORKSPACE_ID,
 		)
 	return {
@@ -99,6 +140,33 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 			Effect.flatMap(resolveMcpEventSubscriptionWorkspace(input.subscription_id), (workspaceId) =>
 				forTenant(workspaceId).authorizeMcpEventDelivery(input),
 			),
+		resolveFileWorkspace,
+		getFileById: (fileId) =>
+			Effect.flatMap(resolveFileWorkspace(fileId), (workspaceId) =>
+				forTenant(workspaceId).getFile(fileId),
+			),
+		resolveEnvironmentWorkspace,
+		getEnvironmentById: (environmentId) =>
+			Effect.flatMap(resolveEnvironmentWorkspace(environmentId), (workspaceId) =>
+				forTenant(workspaceId).getEnvironmentV2(environmentId),
+			),
+		resolveAgentWorkspace,
+		getAgentById: (agentId) =>
+			Effect.flatMap(resolveAgentWorkspace(agentId), (workspaceId) =>
+				forTenant(workspaceId).getAgentV2(agentId),
+			),
+		resolveArtifactWorkspace,
+		getArtifactById: (artifactId) =>
+			Effect.flatMap(resolveArtifactWorkspace(artifactId), (workspaceId) =>
+				forTenant(workspaceId).getArtifactV2(artifactId),
+			),
+		resolveMemoryStoreWorkspace,
+		getMemoryStoreById: (storeId) =>
+			Effect.flatMap(resolveMemoryStoreWorkspace(storeId), (workspaceId) =>
+				forTenant(workspaceId).getMemoryStoreV2(storeId),
+			),
+		resolveSessionWorkspace,
+		resolveAutomationWorkspace,
 	}
 }
 
@@ -260,6 +328,86 @@ const makeTenantClientLayer = <E, R>(
 					expireMcpEventCleanup: (input) => call((s) => s.expireMcpEventCleanup(input)),
 					authorizeMcpEventDelivery: (input) => call((s) => s.authorizeMcpEventDelivery(input)),
 					eraseMcpEventSubscription: (id) => call((s) => s.eraseMcpEventSubscription(id)),
+					registerFileDirectory: (fileId, wsId) =>
+						call((s) => s.registerFileDirectory(fileId, wsId)),
+					lookupFileWorkspace: (fileId) => call((s) => s.lookupFileWorkspace(fileId)),
+					deleteFileDirectory: (fileId) => call((s) => s.deleteFileDirectory(fileId)),
+					registerEnvironmentDirectory: (envId, wsId) =>
+						call((s) => s.registerEnvironmentDirectory(envId, wsId)),
+					lookupEnvironmentWorkspace: (envId) => call((s) => s.lookupEnvironmentWorkspace(envId)),
+					deleteEnvironmentDirectory: (envId) => call((s) => s.deleteEnvironmentDirectory(envId)),
+					registerAgentDirectory: (agentId, wsId) =>
+						call((s) => s.registerAgentDirectory(agentId, wsId)),
+					lookupAgentWorkspace: (agentId) => call((s) => s.lookupAgentWorkspace(agentId)),
+					deleteAgentDirectory: (agentId) => call((s) => s.deleteAgentDirectory(agentId)),
+					registerArtifactDirectory: (artifactId, wsId) =>
+						call((s) => s.registerArtifactDirectory(artifactId, wsId)),
+					lookupArtifactWorkspace: (artifactId) =>
+						call((s) => s.lookupArtifactWorkspace(artifactId)),
+					deleteArtifactDirectory: (artifactId) =>
+						call((s) => s.deleteArtifactDirectory(artifactId)),
+					registerMemoryStoreDirectory: (storeId, wsId) =>
+						call((s) => s.registerMemoryStoreDirectory(storeId, wsId)),
+					lookupMemoryStoreWorkspace: (storeId) =>
+						call((s) => s.lookupMemoryStoreWorkspace(storeId)),
+					deleteMemoryStoreDirectory: (storeId) =>
+						call((s) => s.deleteMemoryStoreDirectory(storeId)),
+					registerSessionDirectory: (input) => call((s) => s.registerSessionDirectory(input)),
+					lookupSessionDirectory: (sessionId) => call((s) => s.lookupSessionDirectory(sessionId)),
+					deleteSessionDirectory: (sessionId) => call((s) => s.deleteSessionDirectory(sessionId)),
+					registerAutomationDirectory: (automationId, wsId) =>
+						call((s) => s.registerAutomationDirectory(automationId, wsId)),
+					lookupAutomationWorkspace: (automationId) =>
+						call((s) => s.lookupAutomationWorkspace(automationId)),
+					deleteAutomationDirectory: (automationId) =>
+						call((s) => s.deleteAutomationDirectory(automationId)),
+					getFile: (id) => call((s) => s.getFile(id)),
+					reserveFile: (input) => call((s) => s.reserveFile(input)),
+					expireFileReservation: (id, reservation) =>
+						call((s) => s.expireFileReservation(id, reservation)),
+					createFile: (input) => call((s) => s.createFile(input)),
+					deleteFile: (id) => call((s) => s.deleteFile(id)),
+					listFiles: (options) => call((s) => s.listFiles(options)),
+					listExpiredFiles: (limit) => call((s) => s.listExpiredFiles(limit)),
+					getEnvironmentV2: (id) => call((s) => s.getEnvironmentV2(id)),
+					createEnvironmentV2: (input) => call((s) => s.createEnvironmentV2(input)),
+					updateEnvironmentV2: (input) => call((s) => s.updateEnvironmentV2(input)),
+					setEnvironmentRunnerKey: (input) => call((s) => s.setEnvironmentRunnerKey(input)),
+					archiveEnvironmentV2: (input) => call((s) => s.archiveEnvironmentV2(input)),
+					deleteEnvironmentV2: (id) => call((s) => s.deleteEnvironmentV2(id)),
+					listEnvironmentsV2: (options) => call((s) => s.listEnvironmentsV2(options)),
+					getAgentV2: (id) => call((s) => s.getAgentV2(id)),
+					getAgentVersionV2: (agentId, version) =>
+						call((s) => s.getAgentVersionV2(agentId, version)),
+					createAgentV2: (input) => call((s) => s.createAgentV2(input)),
+					updateAgentV2: (input) => call((s) => s.updateAgentV2(input)),
+					archiveAgentV2: (input) => call((s) => s.archiveAgentV2(input)),
+					listAgentsV2: (options) => call((s) => s.listAgentsV2(options)),
+					listAgentVersionsV2: (options) => call((s) => s.listAgentVersionsV2(options)),
+					getArtifactV2: (id) => call((s) => s.getArtifactV2(id)),
+					getArtifactVersionV2: (artifactId, version) =>
+						call((s) => s.getArtifactVersionV2(artifactId, version)),
+					reserveArtifactV2: (input) => call((s) => s.reserveArtifactV2(input)),
+					expireArtifactReservationV2: (id, reservation) =>
+						call((s) => s.expireArtifactReservationV2(id, reservation)),
+					createArtifactV2: (input) => call((s) => s.createArtifactV2(input)),
+					addArtifactVersionV2: (input) => call((s) => s.addArtifactVersionV2(input)),
+					publishArtifactV2: (input) => call((s) => s.publishArtifactV2(input)),
+					unpublishArtifactV2: (id) => call((s) => s.unpublishArtifactV2(id)),
+					deleteArtifactV2: (id) => call((s) => s.deleteArtifactV2(id)),
+					listArtifactsV2: (options) => call((s) => s.listArtifactsV2(options)),
+					listArtifactVersionsV2: (options) => call((s) => s.listArtifactVersionsV2(options)),
+					getMemoryStoreV2: (id) => call((s) => s.getMemoryStoreV2(id)),
+					createMemoryStoreV2: (input) => call((s) => s.createMemoryStoreV2(input)),
+					updateMemoryStoreV2: (input) => call((s) => s.updateMemoryStoreV2(input)),
+					archiveMemoryStoreV2: (input) => call((s) => s.archiveMemoryStoreV2(input)),
+					deleteMemoryStoreV2: (id) => call((s) => s.deleteMemoryStoreV2(id)),
+					listMemoryStoresV2: (options) => call((s) => s.listMemoryStoresV2(options)),
+					getMemoryV2: (storeId, memoryId) => call((s) => s.getMemoryV2(storeId, memoryId)),
+					getMemoryByPathV2: (storeId, path) => call((s) => s.getMemoryByPathV2(storeId, path)),
+					writeMemoryV2: (input) => call((s) => s.writeMemoryV2(input)),
+					deleteMemoryV2: (input) => call((s) => s.deleteMemoryV2(input)),
+					listMemoriesV2: (options) => call((s) => s.listMemoriesV2(options)),
 				}
 			}
 
@@ -575,5 +723,150 @@ export const makeTenantClientFromStores = (
 				),
 			eraseMcpEventSubscription: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().eraseMcpEventSubscription(id, nowMs)),
+			registerFileDirectory: (fileId, wsId) =>
+				Effect.sync(() => s().registerFileDirectory(fileId, wsId)),
+			lookupFileWorkspace: (fileId) => Effect.sync(() => s().lookupFileWorkspace(fileId)),
+			deleteFileDirectory: (fileId) => Effect.sync(() => s().deleteFileDirectory(fileId)),
+			registerEnvironmentDirectory: (envId, wsId) =>
+				Effect.sync(() => s().registerEnvironmentDirectory(envId, wsId)),
+			lookupEnvironmentWorkspace: (envId) =>
+				Effect.sync(() => s().lookupEnvironmentWorkspace(envId)),
+			deleteEnvironmentDirectory: (envId) =>
+				Effect.sync(() => s().deleteEnvironmentDirectory(envId)),
+			registerAgentDirectory: (agentId, wsId) =>
+				Effect.sync(() => s().registerAgentDirectory(agentId, wsId)),
+			lookupAgentWorkspace: (agentId) => Effect.sync(() => s().lookupAgentWorkspace(agentId)),
+			deleteAgentDirectory: (agentId) => Effect.sync(() => s().deleteAgentDirectory(agentId)),
+			registerArtifactDirectory: (artifactId, wsId) =>
+				Effect.sync(() => s().registerArtifactDirectory(artifactId, wsId)),
+			lookupArtifactWorkspace: (artifactId) =>
+				Effect.sync(() => s().lookupArtifactWorkspace(artifactId)),
+			deleteArtifactDirectory: (artifactId) =>
+				Effect.sync(() => s().deleteArtifactDirectory(artifactId)),
+			registerMemoryStoreDirectory: (storeId, wsId) =>
+				Effect.sync(() => s().registerMemoryStoreDirectory(storeId, wsId)),
+			lookupMemoryStoreWorkspace: (storeId) =>
+				Effect.sync(() => s().lookupMemoryStoreWorkspace(storeId)),
+			deleteMemoryStoreDirectory: (storeId) =>
+				Effect.sync(() => s().deleteMemoryStoreDirectory(storeId)),
+			registerSessionDirectory: (input) => Effect.sync(() => s().registerSessionDirectory(input)),
+			lookupSessionDirectory: (sessionId) =>
+				Effect.sync(() => s().lookupSessionDirectory(sessionId)),
+			deleteSessionDirectory: (sessionId) =>
+				Effect.sync(() => s().deleteSessionDirectory(sessionId)),
+			registerAutomationDirectory: (automationId, wsId) =>
+				Effect.sync(() => s().registerAutomationDirectory(automationId, wsId)),
+			lookupAutomationWorkspace: (automationId) =>
+				Effect.sync(() => s().lookupAutomationWorkspace(automationId)),
+			deleteAutomationDirectory: (automationId) =>
+				Effect.sync(() => s().deleteAutomationDirectory(automationId)),
+			getFile: (id) => Effect.sync(() => s().getFile(id)),
+			reserveFile: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().reserveFile({ ...input, now_ms: nowMs }),
+				),
+			expireFileReservation: (id, reservation) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().expireFileReservation(id, reservation, nowMs),
+				),
+			createFile: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+			deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
+			listFiles: (options) => Effect.sync(() => s().listFiles(options)),
+			listExpiredFiles: (limit) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().listExpiredFiles(nowMs, limit)),
+			getEnvironmentV2: (id) => Effect.sync(() => s().getEnvironmentV2(id)),
+			createEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().createEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			updateEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().updateEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			setEnvironmentRunnerKey: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().setEnvironmentRunnerKey({ ...input, now_ms: nowMs }),
+				),
+			archiveEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().archiveEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			deleteEnvironmentV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteEnvironmentV2(id, nowMs)),
+			listEnvironmentsV2: (options) => Effect.sync(() => s().listEnvironmentsV2(options)),
+			getAgentV2: (id) => Effect.sync(() => s().getAgentV2(id)),
+			getAgentVersionV2: (agentId, version) =>
+				Effect.sync(() => s().getAgentVersionV2(agentId, version)),
+			createAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().createAgentV2({ ...input, now_ms: nowMs }),
+				),
+			updateAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().updateAgentV2({ ...input, now_ms: nowMs }),
+				),
+			archiveAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().archiveAgentV2({ ...input, now_ms: nowMs }),
+				),
+			listAgentsV2: (options) => Effect.sync(() => s().listAgentsV2(options)),
+			listAgentVersionsV2: (options) => Effect.sync(() => s().listAgentVersionsV2(options)),
+			getArtifactV2: (id) => Effect.sync(() => s().getArtifactV2(id)),
+			getArtifactVersionV2: (artifactId, version) =>
+				Effect.sync(() => s().getArtifactVersionV2(artifactId, version)),
+			reserveArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().reserveArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			expireArtifactReservationV2: (id, reservation) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().expireArtifactReservationV2(id, reservation, nowMs),
+				),
+			createArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().createArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			addArtifactVersionV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().addArtifactVersionV2({ ...input, now_ms: nowMs }),
+				),
+			publishArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().publishArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			unpublishArtifactV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().unpublishArtifactV2(id, nowMs)),
+			deleteArtifactV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
+			listArtifactsV2: (options) => Effect.sync(() => s().listArtifactsV2(options)),
+			listArtifactVersionsV2: (options) => Effect.sync(() => s().listArtifactVersionsV2(options)),
+			getMemoryStoreV2: (id) => Effect.sync(() => s().getMemoryStoreV2(id)),
+			createMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			updateMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			archiveMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryStoreV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryStoreV2(id, nowMs)),
+			listMemoryStoresV2: (options) => Effect.sync(() => s().listMemoryStoresV2(options)),
+			getMemoryV2: (storeId, memoryId) => Effect.sync(() => s().getMemoryV2(storeId, memoryId)),
+			getMemoryByPathV2: (storeId, path) => Effect.sync(() => s().getMemoryByPathV2(storeId, path)),
+			writeMemoryV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().writeMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().deleteMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			listMemoriesV2: (options) => Effect.sync(() => s().listMemoriesV2(options)),
 		}
 	})

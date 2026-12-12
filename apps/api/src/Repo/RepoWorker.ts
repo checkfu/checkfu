@@ -5,16 +5,9 @@ import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { PlacedObjectHost } from "../PlacedDurableObjects.ts"
 import { RepoLineageDO, RepoLineageDOLive } from "./RepoLineage.do.ts"
+import { RepoWorker } from "./RepoWorkerDef.ts"
 
-/**
- * Lean standalone Worker hosting RepoLineageDO (<300 KiB bundle closure).
- * Imports zero harness, LLM SDK, or legacy domain modules.
- */
-export class RepoWorker extends Cloudflare.Worker<
-	RepoWorker,
-	Record<never, never>,
-	RepoLineageDO
->()("RepoWorker") {}
+export { RepoWorker }
 
 export const REPO_WORKER_PROPS = {
 	main: import.meta.url,

@@ -345,18 +345,18 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(`(() => {
 									const field = ${control("Harness")};
 									if (!field) return false;
-									field.value = "codex";
+									field.value = "pi";
 									field.dispatchEvent(new Event("change", { bubbles: true }));
 									return true;
 								})()`),
-							"Codex harness option",
+							"Pi harness option",
 						)
 						await until(
 							() =>
 								evaluate<boolean>(
 									`(${control("Model credential")})?.value === ${JSON.stringify(credential)}`,
 								),
-							"the same saved credential on Codex",
+							"the same saved credential on Pi",
 						)
 						const editorDocument = await evaluate<number>("performance.timeOrigin")
 						expect(
@@ -409,7 +409,7 @@ it.skipIf(!required && !chrome)(
 							editorDocument,
 							agentName,
 							"gpt-5.4",
-							"codex",
+							"pi",
 							agentInstructions,
 							editorCredential,
 						])
@@ -445,7 +445,7 @@ it.skipIf(!required && !chrome)(
 							body: {
 								version: 1,
 								name: agentName,
-								harness: "codex",
+								harness: "pi",
 								system: agentInstructions,
 								model: { id: "gpt-5.4", provider_credential_id: editorCredential },
 							},
@@ -461,7 +461,7 @@ it.skipIf(!required && !chrome)(
 								agent: {
 									id: testAgent,
 									version: 1,
-									harness: "codex",
+									harness: "pi",
 									model: { id: "gpt-5.4", provider_credential_id: editorCredential },
 								},
 							},

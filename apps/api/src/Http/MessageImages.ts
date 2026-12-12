@@ -1,20 +1,18 @@
-import type { File } from "@checkfu/domain/File"
 import { FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionId } from "@checkfu/domain/Session"
-import { deepSeekDirectAcceptsImages, resolveHarnessModel } from "@checkfu/harnesses/providers"
-import type { ProviderSpec } from "@checkfu/harnesses/providers"
-import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/harnesses/session-protocol"
+import { resolveHarnessModel } from "@checkfu/pi/providers"
+import type { ProviderSpec } from "@checkfu/pi/providers"
+import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@checkfu/sdk/Schemas"
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type * as Context from "effect/Context"
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
-import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { MessageImageAccess } from "./MessageImageAccess.ts"
 import { ModelImageSupport } from "./ModelImageSupport.ts"
@@ -59,7 +57,7 @@ export const queuedImagesTooLarge = (
 
 export interface ImageIntake {
 	readonly digest: Digest.Digest["Service"]
-	readonly files: Context.Service.Shape<typeof File>
+	readonly tenants: TenantClientService
 	readonly storeFile: Effect.Success<typeof makeStoreFile>
 }
 
@@ -104,8 +102,8 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 		if (!(yield* access.canRead(fileId))) {
 			return yield* reject(404, `File ${fileId} not found.`)
 		}
-		const state = yield* intake.files.get(fileId)
-		if (state.status !== "ready" || state.workspace_id !== workspaceId) {
+		const state = yield* intake.tenants.forTenant(workspaceId).getFile(fileId)
+		if (state === null || state.status !== "ready" || state.workspace_id !== workspaceId) {
 			return yield* reject(404, `File ${source.file_id} not found.`)
 		}
 		const mediaType = state.content_type.split(";", 1)[0]?.trim().toLowerCase() ?? ""
@@ -201,19 +199,9 @@ export const checkImageInputSupport = Effect.fn("MessageImages.checkSupport")(fu
 	if (!harnessAcceptsImages(harness, source) || !isAgentHarness(harness)) {
 		return { supported: false, reason: "harness" }
 	}
-	const resolved = resolveHarnessModel(
-		harness,
-		modelId,
-		resolveCatalogModel(modelId, customProviders),
-		customProviders,
-	)
+	const resolved = resolveHarnessModel(harness, modelId, customProviders)
 	if (resolved === null) {
 		return { supported: false, reason: "model" }
-	}
-	if (resolved.provider === "deepseek") {
-		return deepSeekDirectAcceptsImages(resolved.modelId)
-			? { supported: true }
-			: { supported: false, reason: "model" }
 	}
 	const checkModel = canReadImages ?? (yield* ModelImageSupport)
 	const supported = yield* checkModel(resolved.provider, resolved.modelId)

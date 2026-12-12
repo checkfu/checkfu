@@ -1,4 +1,4 @@
-import { managedModelToolConflict } from "@checkfu/harnesses/providers"
+import { managedModelToolConflict } from "@checkfu/pi/providers"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import {
@@ -111,8 +111,8 @@ export const validateManagedModelTool = (
 	tools: ReadonlyArray<AgentTool>,
 ) => {
 	const declared = harnessTools(tools)
-	const conflict = managedModelToolConflict(harness, model.id, declared)
-	return conflict === null ? Effect.void : reject(400, conflict)
+	const conflict = managedModelToolConflict(harness, model.id, declared.length > 0)
+	return conflict === undefined ? Effect.void : reject(400, conflict)
 }
 
 export const validateBuiltinToolset = (

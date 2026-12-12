@@ -1,6 +1,5 @@
-import { PublishedTurn } from "@checkfu/harnesses/session-protocol"
+import { PublishedTurn } from "@checkfu/pi/session-protocol"
 import { describe, expect, it } from "@effect/vitest"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {
 	decodeAgentTools,
@@ -10,28 +9,20 @@ import {
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import {
+	addToolUseId,
 	decodeToolResult,
 	encodeToolResult,
 	isToolResultJson,
+	removeToolUseId,
 	ToolResultContent,
 	toolResultImages,
 	toolResultText,
-} from "../src/Session/ReturnCustomToolResult.command.ts"
-import {
-	decodeSystemMessage,
-	encodeSystemMessage,
-} from "../src/Session/SendSystemMessage.command.ts"
-import { addToolUseId, removeToolUseId, SessionEventFields } from "../src/Session/SessionTypes.ts"
+} from "../src/Session/SessionTypes.ts"
 
-// The Session proof treats each of these functions as an unknown function. That holds only if the
-// function is total on the values a Session can hold and gives the same output for the same input.
 const deterministic = <A>(call: () => A) => {
 	expect(call()).toEqual(call())
 }
 
-const SystemContent = SessionEventFields["system.message"].content
-// The command accepts system message JSON only when it decodes, so that is the proof's domain.
-const acceptsSystemMessage = Schema.decodeUnknownOption(Schema.fromJsonString(SystemContent))
 const OptionalText = Schema.UndefinedOr(Schema.String)
 
 describe("functions the Session proof assumes total and deterministic", () => {
@@ -59,18 +50,6 @@ describe("functions the Session proof assumes total and deterministic", () => {
 			const added = addToolUseId(removeToolUseId(text, id), id)
 			expect(removeToolUseId(added, id)).toBe(removeToolUseId(text, id))
 			expect(addToolUseId(added, id)).toBe(added)
-		},
-	)
-
-	it.prop(
-		"system message content decodes wherever the command accepts it",
-		[SystemContent, Schema.String],
-		([content, text]) => {
-			for (const input of [encodeSystemMessage(content), text]) {
-				if (Option.isSome(acceptsSystemMessage(input))) {
-					deterministic(() => decodeSystemMessage(input))
-				}
-			}
 		},
 	)
 

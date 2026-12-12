@@ -1,16 +1,14 @@
-import type { File } from "@checkfu/domain/File"
-import { FileId } from "@checkfu/domain/File"
 import type { TurnFailed } from "@checkfu/domain/Session"
 import { MessageImage } from "@checkfu/domain/Session"
-import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/harnesses/session-protocol"
-import type { HarnessImage } from "@checkfu/harnesses/session-protocol"
-import type * as Context from "effect/Context"
+import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/pi/session-protocol"
+import type { HarnessImage } from "@checkfu/pi/session-protocol"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { imageInputBytes, tooLargeMessage } from "../Http/MessageImages.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 
 const readStoredImages = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(MessageImage)),
@@ -44,7 +42,7 @@ const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
 /** Reads the stored images of one input for the harness, refusing what it would refuse for size. */
 export const readTurnImages = (
 	store: FileStoreService,
-	files: Context.Service.Shape<typeof File>,
+	tenants: TenantClientService,
 	images: ReadonlyArray<MessageImage>,
 	text: string,
 	where: string,
@@ -54,8 +52,9 @@ export const readTurnImages = (
 			images,
 			({ file_id, media_type }) =>
 				Effect.gen(function* () {
-					const state = yield* files.get(FileId.make(file_id))
-					const body = state.status === "ready" ? yield* store.content(file_id) : null
+					const state = yield* tenants.getFileById(file_id)
+					const body =
+						state !== null && state.status === "ready" ? yield* store.content(file_id) : null
 					if (body === null) {
 						return yield* Effect.fail(unavailable(file_id))
 					}

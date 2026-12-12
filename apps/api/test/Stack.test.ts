@@ -1,4 +1,3 @@
-import { AgentView } from "@checkfu/domain/Agent"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -37,7 +36,7 @@ import {
 } from "../src/CustomDomain.ts"
 import { JURISDICTION_ENV } from "../src/Placement.ts"
 import { sandboxMachineProps } from "../src/Sandbox/CloudflareSandboxes.do.ts"
-import { keepDurableObjects } from "../src/Protection.ts"
+import { RETIRED_DURABLE_OBJECTS, keepDurableObjects } from "../src/Protection.ts"
 
 const RemovalPolicyName = Schema.Literals(["retain", "destroy", "protect"])
 
@@ -47,85 +46,82 @@ const bucketPropsFor = (env: Record<string, string>) =>
 	artifactBucketProps.parse(ConfigProvider.fromUnknown(env, { preserveEmptyStrings: true }))
 
 describe("Alchemy stack and worker entry", () => {
-	it.effect(
-		"loads ApiWorker and alchemy.run.ts without workerd, uses local state in dev, and bumps AgentView only with its shape",
-		() =>
-			Effect.gen(function* () {
-				expect(ApiWorker).toBeDefined()
-				expect(API_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
-				expect(ARTIFACT_BUCKET_PROPS).toEqual({ forceDestroy: true })
-				expect(API_WORKER_PROPS.compatibility.flags).toEqual(["global_fetch_strictly_public"])
-				expect(API_WORKER_PROPS.codeUpdateStrategy).toEqual({
-					mode: "deferred",
-					maxDelay: "24 hours",
-				})
-				expect(API_WORKER_PROPS.observability).toEqual({
-					enabled: true,
-					issues: { enabled: true },
-					logs: { enabled: true, invocationLogs: false },
-				})
-				expect(SESSION_HOST_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
-				expect(SESSION_HOST_WORKER_PROPS.compatibility.flags).toEqual([
-					"global_fetch_strictly_public",
-				])
-				expect(SESSION_HOST_WORKER_PROPS.codeUpdateStrategy).toEqual({
-					mode: "deferred",
-					maxDelay: "24 hours",
-				})
-				expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
-				expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
-					enabled: true,
-					logs: { enabled: true, invocationLogs: false },
-					issues: { enabled: true },
-				})
-				expect(CONTENT_WORKER_PROPS.compatibility.date).toBe(API_WORKER_PROPS.compatibility.date)
-				expect(CONTENT_WORKER_PROPS.observability).toEqual({
-					enabled: true,
-					logs: { enabled: true, invocationLogs: false },
-					issues: { enabled: true },
-				})
-				expect(CLOUDFLARE_STATE_OBSERVABILITY).toEqual({
-					enabled: true,
-					logs: { enabled: true, invocationLogs: false },
-				})
-				expect(stack).toBeDefined()
-				expect(AgentView.definition.version).toBe(19)
+	it.effect("loads ApiWorker and alchemy.run.ts without workerd and uses local state in dev", () =>
+		Effect.gen(function* () {
+			expect(ApiWorker).toBeDefined()
+			expect(API_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
+			expect(ARTIFACT_BUCKET_PROPS).toEqual({ forceDestroy: true })
+			expect(API_WORKER_PROPS.compatibility.flags).toEqual(["global_fetch_strictly_public"])
+			expect(API_WORKER_PROPS.codeUpdateStrategy).toEqual({
+				mode: "deferred",
+				maxDelay: "24 hours",
+			})
+			expect(API_WORKER_PROPS.observability).toEqual({
+				enabled: true,
+				issues: { enabled: true },
+				logs: { enabled: true, invocationLogs: false },
+			})
+			expect(SESSION_HOST_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
+			expect(SESSION_HOST_WORKER_PROPS.compatibility.flags).toEqual([
+				"global_fetch_strictly_public",
+			])
+			expect(SESSION_HOST_WORKER_PROPS.codeUpdateStrategy).toEqual({
+				mode: "deferred",
+				maxDelay: "24 hours",
+			})
+			expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
+			expect(SESSION_HOST_WORKER_PROPS.observability).toEqual({
+				enabled: true,
+				logs: { enabled: true, invocationLogs: false },
+				issues: { enabled: true },
+			})
+			expect(CONTENT_WORKER_PROPS.compatibility.date).toBe(API_WORKER_PROPS.compatibility.date)
+			expect(CONTENT_WORKER_PROPS.observability).toEqual({
+				enabled: true,
+				logs: { enabled: true, invocationLogs: false },
+				issues: { enabled: true },
+			})
+			expect(CLOUDFLARE_STATE_OBSERVABILITY).toEqual({
+				enabled: true,
+				logs: { enabled: true, invocationLogs: false },
+			})
+			expect(stack).toBeDefined()
 
-				const devStateLayer = stack.state.pipe(
-					Layer.provide(
-						Layer.mergeAll(
-							Layer.succeedContext(
-								Context.makeUnsafe<
-									Exclude<
-										Alchemy.StackServices,
-										Alchemy.AlchemyContext | Alchemy.Stage | FileSystem.FileSystem | Path.Path
-									>
-								>(new Map()),
-							),
-							Layer.succeed(Alchemy.AlchemyContext, {
-								dotAlchemy: "/nonexistent/.alchemy",
-								dev: true,
-								adopt: false,
-							}),
-							Layer.succeed(Alchemy.Stage, "dev"),
-							FileSystem.layerNoop({
-								makeDirectory: () => Effect.void,
-								exists: () => Effect.succeed(false),
-								readDirectory: () => Effect.succeed([]),
-								writeFile: () => Effect.void,
-								writeFileString: () => Effect.void,
-								rename: () => Effect.void,
-							}),
-							Path.layer,
+			const devStateLayer = stack.state.pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						Layer.succeedContext(
+							Context.makeUnsafe<
+								Exclude<
+									Alchemy.StackServices,
+									Alchemy.AlchemyContext | Alchemy.Stage | FileSystem.FileSystem | Path.Path
+								>
+							>(new Map()),
 						),
+						Layer.succeed(Alchemy.AlchemyContext, {
+							dotAlchemy: "/nonexistent/.alchemy",
+							dev: true,
+							adopt: false,
+						}),
+						Layer.succeed(Alchemy.Stage, "dev"),
+						FileSystem.layerNoop({
+							makeDirectory: () => Effect.void,
+							exists: () => Effect.succeed(false),
+							readDirectory: () => Effect.succeed([]),
+							writeFile: () => Effect.void,
+							writeFileString: () => Effect.void,
+							rename: () => Effect.void,
+						}),
+						Path.layer,
 					),
-				)
-				const devStateStore = yield* Effect.gen(function* () {
-					const state = yield* State
-					return yield* state
-				}).pipe(Effect.provide(devStateLayer))
-				expect(devStateStore.id).toBe("local")
-			}),
+				),
+			)
+			const devStateStore = yield* Effect.gen(function* () {
+				const state = yield* State
+				return yield* state
+			}).pipe(Effect.provide(devStateLayer))
+			expect(devStateStore.id).toBe("local")
+		}),
 	)
 
 	it.effect(
@@ -425,7 +421,7 @@ describe("Alchemy stack and worker entry", () => {
 	)
 
 	it.live(
-		"protects a retained API Worker while Domain migrates its old Durable Object classes",
+		"protects a retained API Worker while allowing explicitly retired Durable Object classes",
 		() =>
 			Effect.gen(function* () {
 				const scratch = yield* Effect.acquireRelease(
@@ -451,18 +447,18 @@ describe("Alchemy stack and worker entry", () => {
 					}),
 				)
 				const retained = [
+					"SessionDO",
+					"AutomationDO",
+					"AutomationRunDO",
 					"Checkfu.AgentAggregate",
 					"Checkfu.SessionAggregate",
-					"Checkfu.AutomationRunViewViewRun",
 				]
 				const omitted = [
 					"Checkfu.AgentVersionByNumberViewViewV12",
 					"Checkfu.AgentVersionByNumberViewViewV12Run",
-					"Checkfu.ListingProjectionV16",
-					"Checkfu.ListingProjectionV16Run",
 				]
 				const protect = (classes: ReadonlyArray<string>) =>
-					keepDurableObjects({}).pipe(
+					keepDurableObjects(RETIRED_DURABLE_OBJECTS).pipe(
 						Effect.provideService(Alchemy.Stack, Context.get(plan.context, Alchemy.Stack)),
 						Effect.provide(
 							Alchemy.inMemoryState({

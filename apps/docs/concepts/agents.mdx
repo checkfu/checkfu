@@ -1,9 +1,9 @@
 ---
 title: "Agents"
-description: "An Agent is a model, a system prompt, and tools. Every change saves a new version."
+description: "An Agent is a model, a system prompt, skills, subagents, and tools. Every change saves a new version."
 ---
 
-An Agent bundles a harness, a model, a system prompt, and the tools it can use.
+An Agent bundles a model, a system prompt, skills, subagents, and the tools it can use. All Agents run on **Pi Durable** inside Cloudflare Durable Objects, giving every Session durable turn execution, compaction, Code Mode scripting, and an on-demand Linux workspace.
 
 <CodeGroup>
 
@@ -38,37 +38,20 @@ checkfu agents create --name Support --model claude-sonnet-5-5 --system @system.
 
 Only `name` and `model` are required. See the [Create an agent](/api-reference/agents/create-an-agent) endpoint for optional fields.
 
-## Harnesses
+## Runtime
 
-The harness runs the Agent's turn loop. Choose a harness when you create or update an Agent.
+Checkfu runs every Agent on **Pi** (`harness: "pi"`, default). Pi runs the turn loop inside a dedicated `PiSession` Durable Object with:
 
-| Harness                     | Model example                             | Model credentials                                       |
-| --------------------------- | ----------------------------------------- | ------------------------------------------------------- |
-| Pi (`pi`, default)          | `gpt-5.4`                                 | Dashboard **Vaults** model credential or deployment env |
-| DeepSeek (`deepseek`)       | `deepseek-flash`                          | `DEEPSEEK_API_KEY`                                      |
-| OpenCode (`opencode`)       | `anthropic/claude-sonnet-5-5`             | `ANTHROPIC_API_KEY`                                     |
-| Codex (`codex`)             | `gpt-5.4`                                 | `OPENAI_API_KEY`                                        |
-| Claude Code (`claude-code`) | `anthropic/claude-sonnet-4-6`             | `ANTHROPIC_API_KEY`                                     |
-| Antigravity (`antigravity`) | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials                          |
-| Grok Build (`grok-build`)   | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials                          |
-| Custom (`custom`)           | Defined by the endpoint                   | Held by your harness                                    |
-
-Pi, DeepSeek, and OpenCode run in Durable Objects, expose their native workspace tools, and start the Session's sandbox container when they need shell or repository access. Codex, Claude Code, Antigravity, and Grok Build run their vendor runtimes inside that same unified Session sandbox container with persistent vendor session state across turns and native workspace tools, executing auto-approved Checkfu tools inline over the turn-scoped relay while routing every model request, approval pause, and custom tool call through Checkfu. A custom harness runs at an endpoint configured by the deployment operator. Every harness shares Checkfu's real-file mounts, Agent-declared MCP, OpenAPI, and custom tools, spend metering, and Session approvals and custom tool results. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
-
-The DeepSeek harness can also run DeepSeek V4.1 Flash through OpenRouter. Set `OPENROUTER_API_KEY` for the deployment and select `openrouter/deepseek/deepseek-v4.1-flash`. Checkfu records OpenRouter’s reported cost when the completed stream supplies it. [OpenRouter Messages API](https://openrouter.ai/docs/api/api-reference/anthropic-messages/create-messages?explorer=true)
-
-Antigravity runs Google's Python SDK in a container. Grok Build runs the unified 2.x release that uses Cursor's agent harness and communicates with Checkfu over ACP. Both use the deployment's Chat Completions provider. OpenRouter and Cloudflare AI Gateway are built in, and you can configure Vercel AI Gateway as a custom provider. [Models and providers](/concepts/models-and-providers)
+- Built-in file, search, and on-demand Linux shell tools (`SessionWorkspace` DO + `SandboxMachine` container)
+- QuickJS **Code Mode** scripting for chaining tool calls cleanly without bloating context
+- Real-file mounts for Memory Stores (`/mnt/memory`), Artifacts (`/mnt/artifacts`), uploads (`/mnt/session/uploads`), and Skills (`/mnt/skills`)
+- Isolated Vault credentials and OAuth refresh inside `Connection` Durable Objects
+- Zero-compute approval and custom-tool pauses (`requires_action`)
+- Exact per-request spend metering and hard budget guards across every supported model provider ([Models and providers](/concepts/models-and-providers))
 
 ## Reasoning effort
 
-Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to control how much reasoning a supported model does. Higher effort can take longer and cost more. Leave it unset to use the harness default. The Dashboard offers this setting for Pi. The API also accepts it for the other harnesses listed below.
-
-| Harness                          | How it uses effort                                                                                                                            |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pi, OpenCode, Codex, Claude Code | Passes the setting to the model or engine. Supported levels depend on the model.                                                              |
-| Antigravity, Grok Build          | Passes effort through OpenRouter, Vercel AI Gateway, Cloudflare AI Gateway, or Workers AI. Cloudflare routes map `xhigh` and `max` to `high`. |
-| Custom                           | Includes the setting in the request to your endpoint. Your endpoint decides how to use it.                                                    |
-| DeepSeek                         | Passes the setting to the model (`low`, `high`, or `max`; `medium` maps to `high` and `xhigh` maps to `max`).                                 |
+Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to control how much reasoning a supported model does. Higher effort can take longer and cost more. Leave it unset to use the model's default.
 
 ```ts
 await client.agents.create({ name: "Support", model: { id: "gpt-5.4", effort: "high" } })
@@ -82,7 +65,7 @@ An update that sends `model` without `effort` keeps the current effort, and `eff
 
 ## Subagents
 
-`subagents` lets a Pi Agent hand self-contained tasks to subagents. The model gets a `subagent` tool that takes a `task` and, optionally, the name of a listed agent. Each subagent shares the Session's workspace, works on its own context, and returns its final answer as the tool result. Calls in one response run in parallel, up to `max_concurrent` (1 to 8).
+`subagents` lets an Agent hand self-contained tasks to subagents. The model gets a `subagent` tool that takes a `task` and, optionally, the name of a listed agent. Each subagent shares the Session's workspace, works on its own context, and returns its final answer as the tool result. Calls in one response run in parallel, up to `max_concurrent` (1 to 8).
 
 ```ts
 await client.agents.update(agent.id, {
@@ -90,9 +73,9 @@ await client.agents.update(agent.id, {
 })
 ```
 
-Without `agents`, each subagent is a copy of the Agent with the same prompt, model, effort, and tools. `agents` lists up to 8 other Agents the model can delegate to by name; each runs with its own system prompt, model, effort, and built-in tool settings. A listed Agent must use the Pi harness, must not be `replies_only`, must have a name of at most 64 characters that no other listed Agent uses, and must not declare MCP servers, OpenAPI toolsets, or custom tools: listed Agents can use only built-in tools for now. Without `version`, the Agent version pins the listed Agent's current version when it is saved. All Agents of one provider must use the same provider credential, or none. A listed Agent's own `subagents` setting is ignored, so subagents cannot start subagents.
+Without `agents`, each subagent is a copy of the Agent with the same prompt, model, effort, and tools. `agents` lists up to 8 other Agents the model can delegate to by name; each runs with its own system prompt, model, effort, and built-in tool settings. A listed Agent must not be `replies_only`, must have a name of at most 64 characters that no other listed Agent uses, and must not declare MCP servers, OpenAPI toolsets, or custom tools: listed Agents can use only built-in tools. Without `version`, the Agent version pins the listed Agent's current version when it is saved. All Agents of one provider must use the same provider credential, or none. A listed Agent's own `subagents` setting is ignored, so subagents cannot start subagents.
 
-Subagent tool calls appear in the Session's events with `subagent_id` set, and calls that need a confirmation pause the turn as usual. Interrupting or archiving the Session stops its subagents. Their model requests are recorded and priced one by one, with each request's own model, and count toward the Session's spend limit. `null` turns subagents off. Only the Pi harness and Agents that are not `replies_only` can enable them.
+Subagent tool calls appear in the Session's events with `subagent_id` set, and calls that need a confirmation pause the turn as usual. Interrupting or archiving the Session stops its subagents. Their model requests are recorded and priced one by one, with each request's own model, and count toward the Session's spend limit. `null` turns subagents off.
 
 ## Versions
 

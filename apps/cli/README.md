@@ -12,6 +12,8 @@ Connect to your staging deployment. The key is entered privately when using a te
 
 ```sh
 checkfu --base-url https://your-api.workers.dev login
+checkfu run "Summarize the latest changes"
+checkfu run --session SESSION_ID "Follow up on the second item"
 checkfu agents list
 checkfu sessions connect SESSION_ID
 ```
@@ -51,6 +53,6 @@ checkfu deploy --stage live
 
 `destroy` prompts for confirmation unless `--yes` is passed, using the recorded source revision and sandbox image digests. If an upgrade was interrupted, run `checkfu deploy --stage <name>` from the same configuration directory to finish it before starting a newer update.
 
-Non-interactive runs require `--yes`. For unattended initial deployment, export `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and either a model provider key (such as `OPENAI_API_KEY`) or both `CHECKFU_CUSTOM_HARNESS_URL` and `CHECKFU_CUSTOM_HARNESS_TOKEN`, then run `checkfu deploy --yes`. Export `CHECKFU_API_KEY` if you want to supply your own API key rather than generating one. macOS and Linux (`arm64`/`x64`) are supported.
+Non-interactive runs require `--yes`. For unattended initial deployment, export `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and a model provider key (such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`), then run `checkfu deploy --yes`. Export `CHECKFU_API_KEY` if you want to supply your own API key rather than generating one. macOS and Linux (`arm64`/`x64`) are supported.
 
 See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.

@@ -1,0 +1,338 @@
+import type { McpServerCredential } from "@checkfu/domain/Mcp"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	SessionResources,
+	SessionRuntime as SessionRuntimeSchema,
+} from "@checkfu/domain/Session"
+import type {
+	MachineCredential,
+	SessionResource,
+	SessionRuntime,
+	SessionViewSnapshot,
+} from "@checkfu/domain/Session"
+import { Unattended } from "@checkfu/pi/session-protocol"
+import type { PublishedTurn } from "@checkfu/pi/session-protocol"
+import {
+	AutomationId,
+	SessionId as SdkSessionId,
+	VaultId,
+	WorkspaceId,
+	truncateText,
+} from "@checkfu/sdk/Schemas"
+import type { ModelUsage } from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import type { SessionCoreState } from "./SessionState.ts"
+import type { SessionDetailsRecord, SessionMeta } from "./SessionStore.ts"
+
+export interface SessionPreviewStateRecord {
+	readonly request_id: string | null
+	readonly stopped_request_id: string | null
+	readonly finished_message_id: string | null
+	readonly finished_thinking_id: string | null
+}
+
+export interface SessionExtendedContext {
+	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
+	readonly machine_credentials: ReadonlyArray<MachineCredential>
+	readonly vault_ids: ReadonlyArray<string>
+	readonly automation_run?: {
+		readonly automation_id: string
+		readonly run_id: string
+		readonly branch_id?: string
+		readonly node: string
+	}
+	readonly unattended?: Unattended
+	readonly usage: ModelUsage
+	readonly turn_usage: ModelUsage
+	readonly preview: SessionPreviewStateRecord
+	readonly resources_added_at?: Readonly<Record<string, number>>
+	readonly system_messages?: ReadonlyArray<string>
+	readonly system_context_length?: number
+	readonly model_spend_limit_micro_usd?: number
+	readonly last_reply_turn?: number
+	readonly last_context_turn?: number
+	readonly published?: ReadonlyArray<PublishedTurn>
+	readonly turn_completed_at?: Readonly<Record<string, number>>
+	readonly unstopped_turn?: number
+}
+
+export const EMPTY_MODEL_USAGE = {
+	input_tokens: 0,
+	output_tokens: 0,
+} satisfies ModelUsage
+
+export const EMPTY_PREVIEW_STATE = {
+	request_id: null,
+	stopped_request_id: null,
+	finished_message_id: null,
+	finished_thinking_id: null,
+} satisfies SessionPreviewStateRecord
+
+export const DEFAULT_EXTENDED_CONTEXT: SessionExtendedContext = {
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	vault_ids: [],
+	usage: EMPTY_MODEL_USAGE,
+	turn_usage: EMPTY_MODEL_USAGE,
+	preview: EMPTY_PREVIEW_STATE,
+}
+
+const StoredMcpServerCredentialSchema = Schema.Struct({
+	mcp_server_name: Schema.String,
+	credential_id: Schema.String,
+	vault_id: Schema.optionalKey(Schema.String),
+})
+
+const StoredMachineCredentialSchema = Schema.Struct({
+	credential_id: Schema.String,
+	vault_id: Schema.String,
+	env: Schema.NullOr(Schema.String),
+})
+
+const StoredModelUsageSchema = Schema.Struct({
+	input_tokens: Schema.Finite,
+	output_tokens: Schema.Finite,
+	cache_read_input_tokens: Schema.optionalKey(Schema.Finite),
+	cache_creation_input_tokens: Schema.optionalKey(Schema.Finite),
+	cache_creation: Schema.optionalKey(
+		Schema.Struct({
+			ephemeral_5m_input_tokens: Schema.Finite,
+			ephemeral_1h_input_tokens: Schema.Finite,
+		}),
+	),
+})
+
+const StoredPreviewStateSchema = Schema.Struct({
+	request_id: Schema.NullOr(Schema.String),
+	stopped_request_id: Schema.NullOr(Schema.String),
+	finished_message_id: Schema.NullOr(Schema.String),
+	finished_thinking_id: Schema.NullOr(Schema.String),
+})
+
+const StoredAutomationRunSchema = Schema.Struct({
+	automation_id: Schema.String,
+	run_id: Schema.String,
+	branch_id: Schema.optionalKey(Schema.String),
+	node: Schema.optionalKey(Schema.String),
+	node_id: Schema.optionalKey(Schema.String),
+})
+
+const StoredPublishedTurnSchema = Schema.Struct({
+	turn: Schema.Finite,
+	user: Schema.String,
+	assistant: Schema.String,
+})
+
+const StoredExtendedContextSchema = Schema.Struct({
+	mcp_server_credentials: Schema.optionalKey(Schema.Array(StoredMcpServerCredentialSchema)),
+	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
+	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
+	unattended: Schema.optionalKey(Unattended),
+	usage: Schema.optionalKey(StoredModelUsageSchema),
+	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
+	preview: Schema.optionalKey(StoredPreviewStateSchema),
+	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+	system_messages: Schema.optionalKey(Schema.Array(Schema.String)),
+	system_context_length: Schema.optionalKey(Schema.Finite),
+	model_spend_limit_micro_usd: Schema.optionalKey(Schema.Finite),
+	last_reply_turn: Schema.optionalKey(Schema.Finite),
+	last_context_turn: Schema.optionalKey(Schema.Finite),
+	published: Schema.optionalKey(Schema.Array(StoredPublishedTurnSchema)),
+	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+	unstopped_turn: Schema.optionalKey(Schema.Finite),
+})
+
+const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(SessionResources),
+)
+const decodeExtendedContextOpt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredExtendedContextSchema),
+)
+const decodeSessionRuntimeOpt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(SessionRuntimeSchema),
+)
+
+export const decodeSessionResourcesJson = (raw: string): ReadonlyArray<SessionResource> =>
+	raw === "" ? [] : Option.getOrElse(decodeSessionResourcesOpt(raw), () => [])
+
+export const decodeSessionExtendedContext = (raw: string): SessionExtendedContext => {
+	if (raw === "") {
+		return DEFAULT_EXTENDED_CONTEXT
+	}
+	const decoded = decodeExtendedContextOpt(raw)
+	if (Option.isNone(decoded)) {
+		return DEFAULT_EXTENDED_CONTEXT
+	}
+	const record = decoded.value
+	const automationRun =
+		record.automation_run === undefined
+			? undefined
+			: {
+					automation_id: record.automation_run.automation_id,
+					run_id: record.automation_run.run_id,
+					...(record.automation_run.branch_id === undefined
+						? {}
+						: { branch_id: record.automation_run.branch_id }),
+					node: record.automation_run.node ?? record.automation_run.node_id ?? "",
+				}
+	return {
+		mcp_server_credentials: record.mcp_server_credentials ?? [],
+		machine_credentials: record.machine_credentials ?? [],
+		vault_ids: record.vault_ids ?? [],
+		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
+		usage: record.usage ?? EMPTY_MODEL_USAGE,
+		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,
+		preview: record.preview ?? EMPTY_PREVIEW_STATE,
+		...(record.resources_added_at === undefined
+			? {}
+			: { resources_added_at: record.resources_added_at }),
+		...(record.system_messages === undefined ? {} : { system_messages: record.system_messages }),
+		...(record.system_context_length === undefined
+			? {}
+			: { system_context_length: record.system_context_length }),
+		...(record.model_spend_limit_micro_usd === undefined
+			? {}
+			: { model_spend_limit_micro_usd: record.model_spend_limit_micro_usd }),
+		...(record.last_reply_turn === undefined ? {} : { last_reply_turn: record.last_reply_turn }),
+		...(record.last_context_turn === undefined
+			? {}
+			: { last_context_turn: record.last_context_turn }),
+		...(record.published === undefined ? {} : { published: record.published }),
+		...(record.turn_completed_at === undefined
+			? {}
+			: { turn_completed_at: record.turn_completed_at }),
+		...(record.unstopped_turn === undefined ? {} : { unstopped_turn: record.unstopped_turn }),
+	}
+}
+
+const MAX_RETAINED_TURNS = 16
+const MAX_RETAINED_CHARACTERS = 32_768
+
+export const retainPublishedTurn = (
+	history: ReadonlyArray<PublishedTurn>,
+	turn: number,
+	input: ReadonlyArray<string>,
+	reply: string,
+): ReadonlyArray<PublishedTurn> => {
+	const newest: PublishedTurn = {
+		turn,
+		user: truncateText(input.join("\n"), MAX_MESSAGE_TEXT_LENGTH),
+		assistant: truncateText(reply, MAX_MESSAGE_TEXT_LENGTH),
+	}
+	const kept: Array<PublishedTurn> = [newest]
+	let characters = newest.user.length + newest.assistant.length
+	for (const exchange of history.slice(-(MAX_RETAINED_TURNS - 1)).toReversed()) {
+		characters += exchange.user.length + exchange.assistant.length
+		if (characters > MAX_RETAINED_CHARACTERS) {
+			break
+		}
+		kept.push(exchange)
+	}
+	return kept.toReversed()
+}
+
+export const decodeSessionRuntimeJson = (raw: string | null): SessionRuntime | undefined => {
+	if (raw === null || raw === "") {
+		return undefined
+	}
+	return Option.getOrUndefined(decodeSessionRuntimeOpt(raw))
+}
+
+const ModelSpendLimitWireSchema = Schema.Union([
+	Schema.Finite,
+	Schema.Struct({
+		micro_usd: Schema.Finite,
+	}),
+])
+const decodeModelSpendLimitOpt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(ModelSpendLimitWireSchema),
+)
+
+export const decodeModelSpendLimitMicroUsd = (
+	raw: string | null,
+	fallback?: number,
+): number | undefined => {
+	if (raw === null || raw === "") {
+		return fallback
+	}
+	const decoded = decodeModelSpendLimitOpt(raw)
+	if (Option.isSome(decoded)) {
+		return typeof decoded.value === "number" ? decoded.value : decoded.value.micro_usd
+	}
+	return fallback
+}
+
+export const buildSessionViewSnapshot = (
+	meta: SessionMeta,
+	state: SessionCoreState,
+	details: SessionDetailsRecord,
+): SessionViewSnapshot => {
+	const ext = decodeSessionExtendedContext(details.system_context_json)
+	const resources = decodeSessionResourcesJson(details.resources_json)
+	const runtime = decodeSessionRuntimeJson(details.runtime_json)
+	const spendLimit = decodeModelSpendLimitMicroUsd(
+		details.model_spend_limit_json,
+		state.spend.limitMicroUsd ?? ext.model_spend_limit_micro_usd,
+	)
+	const status: SessionViewSnapshot["status"] =
+		details.archived || state.status === "terminated"
+			? "terminated"
+			: state.status === "running"
+				? "running"
+				: "idle"
+	const requiresAction =
+		status !== "terminated" &&
+		(state.status === "paused" || state.pendingActionCallIds.length > 0 || details.paused)
+	const resourcesAddedAt =
+		ext.resources_added_at === undefined
+			? undefined
+			: Object.fromEntries(
+					Object.entries(ext.resources_added_at).map(([k, ms]) => [k, DateTime.makeUnsafe(ms)]),
+				)
+
+	const automationRun =
+		ext.automation_run === undefined
+			? undefined
+			: {
+					automation_id: AutomationId.make(ext.automation_run.automation_id),
+					run_id: ext.automation_run.run_id,
+					...(ext.automation_run.branch_id === undefined
+						? {}
+						: { branch_id: ext.automation_run.branch_id }),
+					node: ext.automation_run.node,
+				}
+	return {
+		id: SdkSessionId.make(meta.sessionId),
+		type: "session",
+		workspace_id: WorkspaceId.make(meta.tenantId),
+		status,
+		requires_action: requiresAction,
+		agent_id: meta.agentId,
+		agent_version: meta.agentVersion,
+		environment_id: meta.environmentId,
+		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(details.overrides_json !== "" && details.overrides_json !== "{}"
+			? { overrides: details.overrides_json }
+			: {}),
+		title: details.title,
+		...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
+		...(runtime === undefined ? {} : { runtime }),
+		resources,
+		turn: state.turn,
+		usage: ext.usage,
+		turn_usage: ext.turn_usage,
+		mcp_server_credentials: ext.mcp_server_credentials,
+		machine_credentials: ext.machine_credentials,
+		vault_ids: ext.vault_ids.map((id) => VaultId.make(id)),
+		metadata: details.metadata_json,
+		preview: ext.preview,
+		...(resourcesAddedAt === undefined ? {} : { resources_added_at: resourcesAddedAt }),
+		created_at: DateTime.makeUnsafe(meta.createdAt),
+		updated_at: DateTime.makeUnsafe(meta.updatedAt),
+		archived_at: details.archived_at === null ? null : DateTime.makeUnsafe(details.archived_at),
+	}
+}

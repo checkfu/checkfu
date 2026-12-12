@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pin: [harnesses, integrations]
+        pin: [integrations]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -35,7 +35,6 @@ jobs:
           PIN: ${{ matrix.pin }}
         run: |
           case "$PIN" in
-            harnesses) next="$(npm view @checkfu/harnesses version)" ;;
             # Every integrations main commit is published under next; a release only under latest.
             integrations)
               latest="$(npm view @checkfu/integrations@latest version)"

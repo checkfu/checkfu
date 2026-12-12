@@ -12,8 +12,8 @@ import {
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
-} from "@checkfu/harnesses/providers"
-import type { ProviderSpec } from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
+import type { ProviderSpec } from "@checkfu/pi/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
@@ -36,7 +36,7 @@ export {
 	serializeCustomProviderCatalog,
 	suggestedCatalogModelIds,
 	supportedProvidersDescription,
-} from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
 
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"

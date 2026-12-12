@@ -1,20 +1,27 @@
-import * as Model from "@alchemy.run/domain/Model"
-import { RunWait } from "@alchemy.run/domain/Platform"
-import {
-	Memory,
-	MemoryStore,
-	MemoryView,
-	MemoryIndex,
-	WriteMemory,
-	WriteMemoryDecision,
-} from "@checkfu/domain/Memory"
-import type { MemoryId, MemoryStoreId, MemoryWritePrecondition } from "@checkfu/domain/Memory"
+import { MAX_MEMORIES_PER_STORE, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
+import type {
+	MemoryIndexEntry,
+	MemorySnapshot,
+	WorkspaceId,
+	WritePrecondition,
+} from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import * as Stream from "effect/Stream"
-import { commitForStream } from "./Http/HttpHelpers.ts"
+import {
+	MemoryVersionNotFound,
+	makeVersionedMemoryStoreFromStub,
+} from "./Memory/VersionedMemoryStore.ts"
+import type { MemoryVersionSummary } from "./Memory/VersionedMemoryStore.ts"
+import { RepoClient } from "./Repo/RepoClient.ts"
+import { TenantClient } from "./Tenant/TenantClient.ts"
+import type { TenantStub } from "./Tenant/TenantClient.ts"
+import type {
+	TenantMemoryRecord,
+	TenantMemoryStoreRecord,
+	TenantMemoryWritePrecondition,
+} from "./Tenant/TenantStore.ts"
 
 export class MemoryPathConflict extends Schema.TaggedError<
 	MemoryPathConflict,
@@ -26,14 +33,43 @@ export class MemoryViewLagging extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("MemoryViewLagging", {}) {}
 
+class MemoryStoreNotFoundError extends Schema.TaggedError<
+	MemoryStoreNotFoundError,
+	{ readonly brand: unique symbol }
+>()("MemoryStoreNotFound", { memory_store_id: Schema.String }) {}
+
+class MemoryStoreArchivedError extends Schema.TaggedError<
+	MemoryStoreArchivedError,
+	{ readonly brand: unique symbol }
+>()("MemoryStoreArchived", { memory_store_id: Schema.String }) {}
+
+class MemoryStoreFullError extends Schema.TaggedError<
+	MemoryStoreFullError,
+	{ readonly brand: unique symbol }
+>()("MemoryStoreFull", { memory_store_id: Schema.String, memory_count: Schema.Finite }) {}
+
+class MemoryAlreadyExistsError extends Schema.TaggedError<
+	MemoryAlreadyExistsError,
+	{ readonly brand: unique symbol }
+>()("MemoryAlreadyExists", { memory_id: Schema.String }) {}
+
+class MemoryNotFoundError extends Schema.TaggedError<
+	MemoryNotFoundError,
+	{ readonly brand: unique symbol }
+>()("MemoryNotFound", { memory_id: Schema.String }) {}
+
+class MemoryPreconditionFailedError extends Schema.TaggedError<
+	MemoryPreconditionFailedError,
+	{ readonly brand: unique symbol }
+>()("MemoryPreconditionFailed", {
+	memory_id: Schema.String,
+	content_sha256: Schema.String,
+}) {}
+
 export const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 	a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 
-const VIEW_WAIT = "5 seconds"
-const RECEIPT_WAIT = "10 seconds"
-const decodeIndex = Schema.decodeUnknownEffect(Schema.toCodecJson(MemoryIndex.State))
-
-const LAYOUT_ATTEMPTS = 5
+export type MemoryWritePrecondition = WritePrecondition | { readonly type: "exclusive" }
 
 export interface MemoryWrite {
 	readonly storeId: MemoryStoreId
@@ -44,141 +80,452 @@ export interface MemoryWrite {
 	readonly content_size_bytes: number
 	readonly precondition: MemoryWritePrecondition
 	readonly sessionId: string | null
+	readonly workspaceId?: WorkspaceId
 }
 
-export const MemoryEntries = Effect.gen(function* () {
-	const stores = yield* MemoryStore
-	const memories = yield* Memory
-	const index = yield* MemoryIndex
-	const views = yield* MemoryView
-	const writeMemory = yield* WriteMemoryDecision
+export interface MemoryDelete {
+	readonly storeId: MemoryStoreId
+	readonly memoryId: MemoryId
+	readonly path?: string
+	readonly expected_content_sha256: string | null
+	readonly sessionId: string | null
+	readonly workspaceId?: WorkspaceId
+}
+
+export interface MemoryWriteOutcome {
+	readonly memory: MemorySnapshot
+	readonly version: number
+	readonly commitId: string | null
+	readonly commit: { readonly stream: string; readonly version: number } | undefined
+	readonly listed: boolean
+}
+
+const toMemorySnapshot = (record: TenantMemoryRecord): MemorySnapshot => ({
+	id: MemoryId.make(record.id),
+	type: "memory",
+	memory_store_id: MemoryStoreId.make(record.memory_store_id),
+	path: record.path,
+	content: record.content,
+	content_sha256: record.content_sha256,
+	content_size_bytes: record.content_size_bytes,
+	version: record.version,
+	created_at: DateTime.makeUnsafe(record.created_at),
+	updated_at: DateTime.makeUnsafe(record.updated_at),
+})
+
+const toMemoryIndexEntry = (record: TenantMemoryRecord): MemoryIndexEntry => ({
+	id: MemoryId.make(record.id),
+	path: record.path,
+	content_sha256: record.content_sha256,
+	content_size_bytes: record.content_size_bytes,
+	created_at: DateTime.makeUnsafe(record.created_at),
+	updated_at: DateTime.makeUnsafe(record.updated_at),
+})
+
+const writeOutcomeOf = (record: TenantMemoryRecord): MemoryWriteOutcome => ({
+	memory: toMemorySnapshot(record),
+	version: record.version,
+	commitId: record.commit_id,
+	commit: { stream: `Memory/${record.id}`, version: record.version },
+	listed: true,
+})
+
+const listAllLiveRecords = (
+	tenant: TenantStub,
+	storeId: MemoryStoreId,
+): Effect.Effect<ReadonlyArray<TenantMemoryRecord>> =>
+	Effect.gen(function* () {
+		const collected: Array<TenantMemoryRecord> = []
+		let afterPath: string | undefined
+		for (let pageIndex = 0; pageIndex < 16; pageIndex += 1) {
+			const page = yield* tenant.listMemoriesV2({
+				memory_store_id: storeId,
+				...(afterPath === undefined ? {} : { after_path: afterPath }),
+				limit: MAX_MEMORIES_PER_STORE,
+			})
+			collected.push(...page.data)
+			if (page.next_after_path === null) {
+				break
+			}
+			afterPath = page.next_after_path
+		}
+		return collected
+	})
+
+export const MemoryAccess = Effect.gen(function* () {
+	const tenants = yield* TenantClient
+	const repoClient = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
+
+	const resolveStore = (storeId: MemoryStoreId, workspaceId?: WorkspaceId) =>
+		workspaceId !== undefined
+			? tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
+			: tenants.getMemoryStoreById(storeId)
+
+	const versionedStoreFor = (store: TenantMemoryStoreRecord) =>
+		repoClient === undefined || store.lineage_id === ""
+			? null
+			: makeVersionedMemoryStoreFromStub(repoClient.forLineage(store.lineage_id), {
+					tenantId: store.workspace_id,
+					lineageId: store.lineage_id,
+				})
+
 	const currentIndex = (
 		storeId: MemoryStoreId,
-		covered: typeof MemoryIndex.State.Type | null = null,
-	) =>
+		_after?: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
+		workspaceId?: WorkspaceId,
+	): Effect.Effect<
+		{ readonly entries: ReadonlyArray<MemoryIndexEntry>; readonly layout_version: number },
+		MemoryViewLagging
+	> =>
 		Effect.gen(function* () {
-			const { layout_version } = yield* stores.get(storeId)
-			if (layout_version === 0) {
-				return { entries: [], layout_version }
+			const store = yield* resolveStore(storeId, workspaceId)
+			if (store === null || store.status === "deleted") {
+				return { entries: [], layout_version: 0 }
 			}
-			if (covered !== null && covered.layout_version >= layout_version) {
-				return covered
+			const records = yield* listAllLiveRecords(tenants.forTenant(store.workspace_id), storeId)
+			return {
+				entries: records.map(toMemoryIndexEntry),
+				layout_version: store.layout_version,
 			}
-			return yield* index
-				.waitFor(
-					MemoryStore.ref(storeId),
-					{ layout_version: { gte: layout_version } },
-					{ timeout: VIEW_WAIT },
-				)
-				.pipe(Effect.catchTag("WaitTimeout", () => Effect.fail(new MemoryViewLagging())))
 		})
 
-	const write = (request: MemoryWrite) =>
+	const read = (
+		storeId: MemoryStoreId,
+		memoryId: MemoryId,
+		workspaceId?: WorkspaceId,
+	): Effect.Effect<MemorySnapshot | null, MemoryViewLagging> =>
 		Effect.gen(function* () {
-			const current = yield* currentIndex(request.storeId)
-			const clash = current.entries.find((entry) => holdsOrIsHeldBy(entry.path, request.path))
-			if (clash !== undefined) {
-				return yield* new MemoryPathConflict({
-					path: request.path,
-					conflicts_with: clash.path,
-				})
+			const store = yield* resolveStore(storeId, workspaceId)
+			if (store === null || store.status === "deleted") {
+				return null
 			}
-			const receipt = yield* writeMemory.send(
-				new WriteMemory({
-					memory_id: request.memoryId,
+			const record = yield* tenants.forTenant(store.workspace_id).getMemoryV2(storeId, memoryId)
+			if (record === null || record.status !== "present" || record.memory_store_id !== storeId) {
+				return null
+			}
+			return toMemorySnapshot(record)
+		})
+
+	const write = (
+		request: MemoryWrite,
+	): Effect.Effect<
+		MemoryWriteOutcome,
+		| MemoryStoreNotFoundError
+		| MemoryStoreArchivedError
+		| MemoryStoreFullError
+		| MemoryAlreadyExistsError
+		| MemoryNotFoundError
+		| MemoryPreconditionFailedError
+		| MemoryPathConflict
+		| MemoryViewLagging
+	> =>
+		Effect.gen(function* () {
+			const store = yield* resolveStore(request.storeId, request.workspaceId)
+			if (store === null || store.status === "deleted") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
+			}
+			if (store.status !== "active") {
+				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
+			}
+			const tenant = tenants.forTenant(store.workspace_id)
+			const existing = yield* tenant.getMemoryByPathV2(request.storeId, request.path)
+			const isPresent = existing !== null && existing.status === "present"
+			const { precondition } = request
+
+			if (precondition.type === "exclusive" && isPresent) {
+				return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
+			}
+			if (precondition.type === "absent" && isPresent) {
+				if (existing.content_sha256 === request.content_sha256) {
+					return writeOutcomeOf(existing)
+				}
+				return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
+			}
+			if (precondition.type === "present" && !isPresent) {
+				return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+			}
+			if (precondition.type === "content_sha256") {
+				if (!isPresent) {
+					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+				}
+				if (existing.content_sha256 === request.content_sha256) {
+					return writeOutcomeOf(existing)
+				}
+				if (existing.content_sha256 !== precondition.content_sha256) {
+					return yield* new MemoryPreconditionFailedError({
+						memory_id: request.memoryId,
+						content_sha256: precondition.content_sha256,
+					})
+				}
+			}
+			if (isPresent && existing.content_sha256 === request.content_sha256) {
+				return writeOutcomeOf(existing)
+			}
+			if (!isPresent) {
+				if (store.memory_count >= MAX_MEMORIES_PER_STORE) {
+					return yield* new MemoryStoreFullError({
+						memory_store_id: request.storeId,
+						memory_count: store.memory_count,
+					})
+				}
+				const live = yield* listAllLiveRecords(tenant, request.storeId)
+				const clash = live.find((entry) => holdsOrIsHeldBy(entry.path, request.path))
+				if (clash !== undefined) {
+					return yield* new MemoryPathConflict({
+						path: request.path,
+						conflicts_with: clash.path,
+					})
+				}
+			}
+
+			const versioned = versionedStoreFor(store)
+			let commitId: string | null = null
+			if (versioned !== null) {
+				const author = request.sessionId !== null ? `session:${request.sessionId}` : "api"
+				const commit = yield* versioned.writeMemory({
+					path: request.path,
+					content: request.content,
+					author,
+					message: isPresent ? `update ${request.path}` : `create ${request.path}`,
+				})
+				commitId = commit.commitId
+			}
+
+			const sqlPrecondition: TenantMemoryWritePrecondition =
+				precondition.type === "exclusive" || precondition.type === "absent"
+					? { type: "if_not_exists" }
+					: precondition.type === "content_sha256"
+						? { type: "content_sha256", content_sha256: precondition.content_sha256 }
+						: precondition.type === "present" && isPresent
+							? { type: "content_sha256", content_sha256: existing.content_sha256 }
+							: { type: "none" }
+
+			const doWrite = (writePrecondition: TenantMemoryWritePrecondition) =>
+				tenant.writeMemoryV2({
+					id: request.memoryId,
+					workspace_id: store.workspace_id,
 					memory_store_id: request.storeId,
 					path: request.path,
 					content: request.content,
 					content_sha256: request.content_sha256,
 					content_size_bytes: request.content_size_bytes,
-					precondition: request.precondition,
-					layout_version: current.layout_version,
+					precondition: writePrecondition,
+					max_memories: MAX_MEMORIES_PER_STORE,
+					commit_id: commitId,
 					session_id: request.sessionId,
-				}),
-			)
-			const commit = commitForStream(receipt.commits, `Memory/${request.memoryId}`)
-			const listed = yield* index
-				.get(MemoryStore.ref(request.storeId), commit === undefined ? {} : { atLeast: commit })
-				.pipe(
-					Effect.as(true),
-					Effect.catchIf(Predicate.isTagged("ConsistencyTimeout"), () => Effect.succeed(false)),
-					Effect.catchDefect((defect) =>
-						Effect.as(Effect.logError("Read after commit failed", defect), false),
-					),
-				)
-			return { receipt, commit, listed }
-		}).pipe(
-			Effect.retry({
-				while: (error) => error._tag === "MemoryLayoutChanged",
-				times: LAYOUT_ATTEMPTS,
-			}),
-		)
+				})
 
-	const read = (storeId: MemoryStoreId, memoryId: MemoryId) =>
+			let result = yield* doWrite(sqlPrecondition)
+			if (result.status === "precondition_failed" && precondition.type === "present") {
+				const raced = yield* tenant.getMemoryByPathV2(request.storeId, request.path)
+				if (raced === null || raced.status !== "present") {
+					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+				}
+				if (raced.content_sha256 === request.content_sha256) {
+					return writeOutcomeOf(raced)
+				}
+				result = yield* doWrite({ type: "content_sha256", content_sha256: raced.content_sha256 })
+			}
+
+			if (result.status === "store_not_found") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
+			}
+			if (result.status === "store_archived") {
+				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
+			}
+			if (result.status === "path_conflict") {
+				return yield* new MemoryPathConflict({
+					path: request.path,
+					conflicts_with: result.conflicts_with,
+				})
+			}
+			if (result.status === "limit_reached") {
+				return yield* new MemoryStoreFullError({
+					memory_store_id: request.storeId,
+					memory_count: MAX_MEMORIES_PER_STORE,
+				})
+			}
+			if (result.status === "precondition_failed") {
+				const raced = yield* tenant.getMemoryByPathV2(request.storeId, request.path)
+				if (precondition.type === "exclusive") {
+					return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
+				}
+				if (precondition.type === "absent") {
+					if (
+						raced !== null &&
+						raced.status === "present" &&
+						raced.content_sha256 === request.content_sha256
+					) {
+						return writeOutcomeOf(raced)
+					}
+					return yield* new MemoryAlreadyExistsError({ memory_id: request.memoryId })
+				}
+				if (raced === null || raced.status !== "present") {
+					return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+				}
+				if (raced.content_sha256 === request.content_sha256) {
+					return writeOutcomeOf(raced)
+				}
+				return yield* new MemoryPreconditionFailedError({
+					memory_id: request.memoryId,
+					content_sha256:
+						precondition.type === "content_sha256"
+							? precondition.content_sha256
+							: raced.content_sha256,
+				})
+			}
+			return writeOutcomeOf(result.memory)
+		})
+
+	const remove = (
+		request: MemoryDelete,
+	): Effect.Effect<
+		{
+			readonly memory: TenantMemoryRecord
+			readonly content_sha256: string
+			readonly commitId: string | null
+		},
+		| MemoryStoreNotFoundError
+		| MemoryStoreArchivedError
+		| MemoryNotFoundError
+		| MemoryPreconditionFailedError
+	> =>
 		Effect.gen(function* () {
-			const committed = yield* memories.get(memoryId)
-			if (committed.status !== "present" || committed.memory_store_id !== storeId) {
+			const store = yield* resolveStore(request.storeId, request.workspaceId)
+			if (store === null || store.status === "deleted") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
+			}
+			if (store.status !== "active") {
+				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
+			}
+			const tenant = tenants.forTenant(store.workspace_id)
+			const existing =
+				request.path !== undefined
+					? yield* tenant.getMemoryByPathV2(request.storeId, request.path)
+					: yield* tenant.getMemoryV2(request.storeId, request.memoryId)
+			if (existing === null || existing.status !== "present") {
+				return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+			}
+			if (
+				request.expected_content_sha256 !== null &&
+				existing.content_sha256 !== request.expected_content_sha256
+			) {
+				return yield* new MemoryPreconditionFailedError({
+					memory_id: request.memoryId,
+					content_sha256: request.expected_content_sha256,
+				})
+			}
+			const versioned = versionedStoreFor(store)
+			let commitId: string | null = null
+			if (versioned !== null) {
+				const author = request.sessionId !== null ? `session:${request.sessionId}` : "api"
+				const commit = yield* versioned.deleteMemory({
+					path: existing.path,
+					author,
+				})
+				commitId = commit.commitId
+			}
+			const deleted = yield* tenant.deleteMemoryV2({
+				memory_store_id: request.storeId,
+				id: existing.id,
+				...(request.expected_content_sha256 === null
+					? {}
+					: { expected_content_sha256: request.expected_content_sha256 }),
+			})
+			if (deleted.status === "store_not_found") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
+			}
+			if (deleted.status === "store_archived") {
+				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
+			}
+			if (deleted.status === "not_found") {
+				return yield* new MemoryNotFoundError({ memory_id: request.memoryId })
+			}
+			if (deleted.status === "precondition_failed") {
+				return yield* new MemoryPreconditionFailedError({
+					memory_id: request.memoryId,
+					content_sha256: request.expected_content_sha256 ?? "",
+				})
+			}
+			return {
+				memory: deleted.memory,
+				content_sha256: existing.content_sha256,
+				commitId,
+			}
+		})
+
+	const listMemoryVersions = (
+		storeId: MemoryStoreId,
+		options?: { readonly limit?: number; readonly workspaceId?: WorkspaceId },
+	): Effect.Effect<ReadonlyArray<MemoryVersionSummary>, MemoryStoreNotFoundError> =>
+		Effect.gen(function* () {
+			const store = yield* resolveStore(storeId, options?.workspaceId)
+			if (store === null || store.status === "deleted") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
+			}
+			const versioned = versionedStoreFor(store)
+			if (versioned === null) {
+				return []
+			}
+			return yield* versioned.listVersions(options?.limit)
+		})
+
+	const readMemoryAtVersion = (
+		storeId: MemoryStoreId,
+		commitId: string,
+		path: string,
+		options?: { readonly workspaceId?: WorkspaceId },
+	): Effect.Effect<
+		{ readonly content: string; readonly redacted: boolean } | null,
+		MemoryStoreNotFoundError
+	> =>
+		Effect.gen(function* () {
+			const store = yield* resolveStore(storeId, options?.workspaceId)
+			if (store === null || store.status === "deleted") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
+			}
+			const versioned = versionedStoreFor(store)
+			if (versioned === null) {
 				return null
 			}
-			return yield* views
-				.waitFor(
-					Memory.ref(memoryId),
-					{ version: { gte: committed.version } },
-					{ timeout: VIEW_WAIT },
-				)
-				.pipe(
-					Effect.catchTag("WaitTimeout", () =>
-						Effect.flatMap(memories.get(memoryId), (now) =>
-							now.status === "present"
-								? Effect.fail(new MemoryViewLagging())
-								: Effect.succeed(null),
-						),
-					),
-				)
+			return yield* versioned.readAtVersion(commitId, path)
 		})
 
-	return { currentIndex, write, read }
-})
-
-export const MemoryAccess = Effect.gen(function* () {
-	const entries = yield* MemoryEntries
-	const model = yield* Model.Internals
-
-	const projection = model.views.get(MemoryIndex.viewName)
-	if (projection === undefined) {
-		return yield* Effect.die(new Error("The Memory index is missing from the domain model."))
-	}
-
-	const currentIndex = (
+	const redactMemoryVersion = (
 		storeId: MemoryStoreId,
-		after: ReadonlyArray<{ readonly stream: string; readonly version: number }> = [],
-	) =>
+		input: {
+			readonly commitId: string
+			readonly reason: string
+			readonly author: string
+			readonly workspaceId?: WorkspaceId
+		},
+	): Effect.Effect<void, MemoryStoreNotFoundError | MemoryVersionNotFound> =>
 		Effect.gen(function* () {
-			const wait = yield* RunWait
-			const covered =
-				after.length === 0
-					? null
-					: yield* wait(
-							projection.changes(storeId).pipe(
-								Stream.filter(({ checkpoints }) =>
-									after.every(({ stream, version }) => (checkpoints[stream] ?? 0) >= version),
-								),
-								Stream.runHead,
-								Effect.timeoutOption(RECEIPT_WAIT),
-								Effect.flatMap((result) =>
-									Option.flatMap(Option.flatten(result), ({ state }) =>
-										Option.fromNullOr(state),
-									).pipe(
-										Option.match({
-											onNone: () => Effect.fail(new MemoryViewLagging()),
-											onSome: (state) => decodeIndex(state).pipe(Effect.orDie),
-										}),
-									),
-								),
-							),
-						)
-			return yield* entries.currentIndex(storeId, covered)
+			const store = yield* resolveStore(storeId, input.workspaceId)
+			if (store === null || store.status === "deleted") {
+				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
+			}
+			const versioned = versionedStoreFor(store)
+			if (versioned === null) {
+				return yield* new MemoryVersionNotFound({
+					commitId: input.commitId,
+					message: `Version history is unavailable for memory store ${storeId}`,
+				})
+			}
+			yield* versioned.redactVersion({
+				commitId: input.commitId,
+				reason: input.reason,
+				author: input.author,
+			})
 		})
 
-	return { ...entries, currentIndex }
+	return {
+		currentIndex,
+		write,
+		read,
+		remove,
+		listMemoryVersions,
+		readMemoryAtVersion,
+		redactMemoryVersion,
+	}
 })

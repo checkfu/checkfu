@@ -1,17 +1,14 @@
-import { File, FileId } from "@checkfu/domain/File"
+import { FileId } from "@checkfu/domain/File"
 import {
 	MAX_OUTPUT_FILES,
 	MAX_OUTPUT_REASON_LENGTH,
 	encodeSavedOutputs,
 	encodeSkippedOutputs,
-	RecordSessionOutputs,
-	SessionOutputs,
-	SkipSessionOutputs,
 } from "@checkfu/domain/Outputs"
 import type { SavedOutput, SkippedOutput } from "@checkfu/domain/Outputs"
-import { OutputsSaver, Session, sessionWasAdmitted } from "@checkfu/domain/Session"
+import { OutputsSaver } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
-import { DEFAULT_WORKSPACE_ID, FileName } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, FileName, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -23,6 +20,8 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { HarnessLimits } from "../HarnessCall.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { OutputFile } from "../Workspace/SessionOutputs.ts"
 import { FileStoreError } from "./FileStore.ts"
@@ -90,9 +89,8 @@ const byPath = (left: { readonly path: string }, right: { readonly path: string 
 
 export const makeOutputsSaver = Effect.gen(function* () {
 	const workspaces = yield* SessionWorkspaces
-	const sessions = yield* Session
-	const files = yield* File
-	const outputs = yield* SessionOutputs
+	const sessionClient = yield* SessionClient
+	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
 
@@ -159,7 +157,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						{ type: "output", path: file.path },
 						file.sha256,
 					)
-					const held = yield* files.get(id)
+					const held = yield* tenants.getFileById(id)
 					return { file, owner: { id, held } }
 				}),
 			{ concurrency: OUTPUT_FILE_LOOKUP_CONCURRENCY },
@@ -170,7 +168,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 				continue
 			}
 			const { id, held } = owner
-			if (held.status === "ready") {
+			if (held !== null && held.status === "ready") {
 				saved.push({
 					path: file.path,
 					file_id: id,
@@ -178,7 +176,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					sha256: held.sha256,
 					content_type: held.content_type,
 				})
-			} else if (held.status === "deleted") {
+			} else if (held !== null && held.status === "deleted") {
 				skipped.push({ path: file.path, reason: "Its saved file was deleted." })
 			} else {
 				wanted.push({ ...file, id })
@@ -204,10 +202,8 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		if (skipped.length > MAX_OUTPUT_FILES) {
 			return skippedTurn(`${skipped.length} outputs could not be saved.`)
 		}
-		const sessionState = yield* sessions.get(sessionId)
-		const workspaceId = sessionWasAdmitted(sessionState)
-			? sessionState.workspace_id
-			: DEFAULT_WORKSPACE_ID
+		const resolvedWorkspace = yield* tenants.resolveSessionWorkspace(sessionId)
+		const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
 		for (const file of smallWanted) {
 			const bytes = read.get(file.path)
 			if (bytes === undefined) {
@@ -348,7 +344,8 @@ export const makeOutputsSaver = Effect.gen(function* () {
 	return {
 		save: ({ session_id, turn }: { readonly session_id: SessionId; readonly turn: number }) =>
 			Effect.gen(function* () {
-				if ((yield* outputs.get(session_id)).turn >= turn) {
+				const stub = sessionClient.forSession(session_id)
+				if ((yield* stub.getSessionOutputs(turn)) !== null) {
 					return
 				}
 				const { attempts, baseDelay } = yield* HarnessLimits
@@ -377,15 +374,16 @@ export const makeOutputsSaver = Effect.gen(function* () {
 				)
 				const record =
 					outcome.status === "saved"
-						? outputs.send(
-								new RecordSessionOutputs({
-									session_id,
-									turn,
-									files: outcome.files,
-									skipped: outcome.skipped,
-								}),
-							)
-						: outputs.send(new SkipSessionOutputs({ session_id, turn, reason: outcome.reason }))
+						? stub.putSessionOutputs({
+								turn,
+								saved_json: outcome.files,
+								skipped_json: outcome.skipped,
+							})
+						: stub.putSessionOutputs({
+								turn,
+								saved_json: "[]",
+								skipped_json: JSON.stringify([{ path: "*", reason: outcome.reason }]),
+							})
 				yield* record.pipe(Effect.catchDefect(Effect.fail), Effect.retry(retry), Effect.orDie)
 			}).pipe(
 				Effect.tapCause((cause) =>

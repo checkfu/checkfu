@@ -15,9 +15,7 @@ import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 
-const DOCTOR_HARNESSES: ReadonlyArray<Exclude<AgentHarness, "custom">> = AGENT_HARNESSES.filter(
-	(harness): harness is Exclude<AgentHarness, "custom"> => harness !== "custom",
-)
+const DOCTOR_HARNESSES: ReadonlyArray<AgentHarness> = AGENT_HARNESSES
 
 interface HarnessProbeReport {
 	readonly status: "ok" | "failed" | "timed_out"
@@ -29,7 +27,7 @@ interface HarnessProbeReport {
 }
 
 interface HarnessDoctorReport {
-	readonly harness: Exclude<AgentHarness, "custom">
+	readonly harness: AgentHarness
 	readonly status: "ready" | "unconfigured" | "ok" | "failed" | "timed_out"
 	readonly sample_models: ReadonlyArray<string>
 	readonly probe?: HarnessProbeReport
@@ -60,7 +58,7 @@ const doctorFlags = {
 
 const probeHarness = (
 	client: CheckfuClient,
-	harness: Exclude<AgentHarness, "custom">,
+	harness: AgentHarness,
 	model: string,
 	timeoutSeconds: number,
 ) =>
@@ -245,13 +243,10 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 				),
 			)
 
-		const selectedHarnesses: ReadonlyArray<Exclude<AgentHarness, "custom">> = Option.match(
-			input.harness,
-			{
-				onNone: () => DOCTOR_HARNESSES,
-				onSome: (harness) => [harness],
-			},
-		)
+		const selectedHarnesses: ReadonlyArray<AgentHarness> = Option.match(input.harness, {
+			onNone: () => DOCTOR_HARNESSES,
+			onSome: (harness) => [harness],
+		})
 
 		const harnesses = yield* Effect.forEach(selectedHarnesses, (harness) =>
 			Effect.gen(function* () {
@@ -318,8 +313,9 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 			description: "Verify API auth, saved provider credentials, and runnable models per harness",
 		},
 		{
-			command: `${COMMAND} doctor --probe --harness claude-code`,
-			description: "Run a live no-op turn on claude-code and clean up temporary resources",
+			command: `${COMMAND} doctor --probe`,
+			description:
+				"Run a live no-op turn on the configured Pi model and clean up temporary resources",
 		},
 	]),
 )

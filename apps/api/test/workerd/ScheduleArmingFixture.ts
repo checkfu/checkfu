@@ -1,13 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as Domain from "@alchemy.run/domain"
-import {
-	Automation,
-	AutomationId,
-	CreateAutomation,
-	FireAuthorizedMcpEventDecision,
-	McpEventFiring,
-	McpEventRegistration,
-} from "@checkfu/domain/Automation"
+import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
 import {
 	CredentialId,
 	MAX_VAULT_CREDENTIALS,
@@ -15,52 +7,120 @@ import {
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import * as Config from "effect/Config"
-import * as Option from "effect/Option"
-import * as Redacted from "effect/Redacted"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
-import * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Scope from "effect/Scope"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { sendMcpEventRpc } from "../../src/Connection/McpEventRpc.ts"
 import { makeMcpEventCallbacks } from "../../src/Incoming/McpEventCallbacks.ts"
-import { verifyBoundMcpEventCallback } from "../../src/Incoming/VerifyMcpEventCallback.ts"
 import { makeMcpEventControl } from "../../src/Incoming/McpEventControl.ts"
 import { makeMcpEventRegistration } from "../../src/Incoming/McpEventRegistrationLive.ts"
 import { McpEventRunner, McpEventRunnerLive } from "../../src/Incoming/McpEventRunner.ts"
-import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
-import { PlacedDurableObjects, PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
+import { verifyBoundMcpEventCallback } from "../../src/Incoming/VerifyMcpEventCallback.ts"
+import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
+import { placedStub, placement } from "../../src/Placement.ts"
+import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../../src/Sqlite/AlarmJobs.ts"
+import { rowNumber, sqlOne, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
+import { AutomationDOLive } from "../../src/Workflow/Automation.do.ts"
+import { AutomationClient, AutomationClientLive } from "../../src/Workflow/AutomationClient.ts"
+import { AutomationRunDOLive } from "../../src/Workflow/AutomationRun.do.ts"
+import { AutomationRunExecutor } from "../../src/Workflow/AutomationRunExecutorService.ts"
+import type { AutomationRunExecutorService } from "../../src/Workflow/AutomationRunExecutorService.ts"
 
-class Fired extends Domain.Event("Fired") {}
-class Fire extends Domain.Command("Fire", {
-	input: { counter: Schema.String },
-	events: [Fired],
-}) {}
-class Counter extends Domain.Aggregate("Counter", {
-	id: Schema.String,
-	state: Schema.Struct({ runs: Schema.Int }),
-	initial: { runs: 0 },
-	commands: [Fire],
-	keyOf: ({ counter }) => counter,
-	decide: { Fire: () => [new Fired()] },
-	evolve: { Fired: ({ runs }) => ({ runs: runs + 1 }) },
-}) {}
-class ScheduleArmingModel extends Domain.Model("ScheduleArming", {
-	aggregates: [Counter],
-}) {}
+type AlarmCounterShape = {
+	readonly arm: (at: number) => Effect.Effect<{ readonly rejected: boolean }>
+	readonly cancel: () => Effect.Effect<"Cancelled" | "NotScheduled" | "AlreadyExecuted">
+	readonly count: () => Effect.Effect<{ readonly runs: number }>
+}
 
-class ScheduleArmingWorkflows extends Domain.Model("ScheduleArmingWorkflows", {
-	aggregates: [Automation, McpEventFiring],
-	decisions: [FireAuthorizedMcpEventDecision],
-}) {}
+class AlarmCounterDO extends Cloudflare.DurableObject<AlarmCounterDO, AlarmCounterShape>()(
+	"AlarmCounterDO",
+) {}
+
+const AlarmCounterDOLive = AlarmCounterDO.make(
+	Effect.map(Cloudflare.DurableObjectState, (state) => {
+		const { storage } = state.raw
+		const sql = wrapDurableObjectSql(storage)
+		let initialized = false
+		const ensureSchema = () => {
+			if (initialized) {
+				return
+			}
+			for (const stmt of ALARM_JOBS_STATEMENTS) {
+				sql.exec(stmt)
+			}
+			sql.exec(
+				"CREATE TABLE IF NOT EXISTS counter_state (id INTEGER PRIMARY KEY CHECK (id = 1), runs INTEGER NOT NULL)",
+			)
+			sql.exec("INSERT OR IGNORE INTO counter_state (id, runs) VALUES (1, 0)")
+			sql.exec("CREATE TABLE IF NOT EXISTS executed_jobs (job_id TEXT PRIMARY KEY)")
+			initialized = true
+		}
+		const alarms = makeAlarmJobs(sql, {
+			setAlarm: (at) => storage.setAlarm(at),
+			deleteAlarm: () => storage.deleteAlarm(),
+		})
+		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+			Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+				Effect.promise(async () => {
+					ensureSchema()
+					await alarms.runDue(nowMs, {
+						fire_counter: (job) => {
+							sql.transaction(() => {
+								sql.exec("UPDATE counter_state SET runs = runs + 1 WHERE id = 1")
+								sql.exec("INSERT OR REPLACE INTO executed_jobs (job_id) VALUES (?)", job.jobId)
+							})
+						},
+					})
+				}),
+			)
+		return Effect.succeed<AlarmCounterShape & Cloudflare.DurableObjectShape>({
+			alarm,
+			arm: (at) =>
+				Effect.promise(async () => {
+					ensureSchema()
+					if (!Number.isFinite(at) || at <= 0) {
+						return { rejected: true }
+					}
+					sql.exec("DELETE FROM executed_jobs WHERE job_id = ?", "alarm")
+					await alarms.schedule({
+						jobId: "alarm",
+						kind: "fire_counter",
+						dueAt: at,
+					})
+					return { rejected: false }
+				}),
+			cancel: () =>
+				Effect.promise(async () => {
+					ensureSchema()
+					if (
+						sqlOne(sql, "SELECT job_id FROM executed_jobs WHERE job_id = ?", "alarm") !== undefined
+					) {
+						return "AlreadyExecuted" as const
+					}
+					const cancelled = await alarms.cancel("alarm")
+					return cancelled ? ("Cancelled" as const) : ("NotScheduled" as const)
+				}),
+			count: () =>
+				Effect.sync(() => {
+					ensureSchema()
+					const row = sqlOne(sql, "SELECT runs FROM counter_state WHERE id = 1")
+					return { runs: row === undefined ? 0 : rowNumber(row, "runs") }
+				}),
+		})
+	}),
+)
 
 const subscription_id = "fixture-mcp-event"
 const callbackConfiguration = {
@@ -106,15 +166,71 @@ const tenantLayer = TenantClientLocalLive.pipe(
 	Layer.provide(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))),
 )
 
+const automationClientLayer = AutomationClientLive.pipe(
+	Layer.provide(
+		Layer.mergeAll(AutomationDOLive, AutomationRunDOLive).pipe(Layer.provide(PlacedObjectHost)),
+	),
+)
+
+const unavailableRunExecutor = () =>
+	Effect.die(new Error("Unexpected AutomationRunExecutor call in ScheduleArmingFixture."))
+
+const fixtureExecutorLayer = Layer.effect(
+	AutomationRunExecutor,
+	Effect.gen(function* () {
+		const automations = yield* AutomationClient
+		return {
+			startRun: unavailableRunExecutor,
+			resolveWait: unavailableRunExecutor,
+			requestCancel: unavailableRunExecutor,
+			recoverRun: unavailableRunExecutor,
+			closeAndArchiveSessionAutomations: unavailableRunExecutor,
+			fireMcpEvent: (input) =>
+				Effect.gen(function* () {
+					const stub = automations.forAutomation(input.automation_id)
+					const config = yield* stub.getConfig()
+					if (
+						config === null ||
+						config.tenantId !== input.workspace_id ||
+						config.status === "archived"
+					) {
+						return { status: "not_found" as const }
+					}
+					if (config.status === "paused") {
+						return { status: "conflict" as const }
+					}
+					const existing = yield* stub.listMcpEventFirings(input.subscription_id, 500)
+					const duplicate = existing.find((row) => row.firing_id === input.receipt_id)
+					if (duplicate !== undefined) {
+						return { status: "fired" as const, run_id: duplicate.run_id }
+					}
+					const runNumber = existing.length + 1
+					const runId = `arun_${input.automation_id}_${runNumber}`
+					yield* stub.recordMcpEventFiring({
+						firing_id: input.receipt_id,
+						subscription_id: input.subscription_id,
+						event_id: input.delivery_digest,
+						run_id: runId,
+						payload_json: JSON.stringify(input.delivery),
+						status: "fired",
+					})
+					return { status: "fired" as const, run_id: runId }
+				}),
+			findRecoverableStep: () => Effect.undefined,
+			dispatchPlatformEvent: () => Effect.void,
+		} satisfies AutomationRunExecutorService
+	}),
+).pipe(Layer.provide(automationClientLayer))
+
 const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantLayer, fixtureRegistration]))
 
 const services = Layer.mergeAll(
-	ScheduleArmingModel.layer(Layer.empty),
-	ScheduleArmingWorkflows.layer(Layer.empty),
-	tenantLayer,
+	AlarmCounterDOLive.pipe(Layer.provide(PlacedObjectHost)),
 	runnerLayer,
+	fixtureExecutorLayer,
 ).pipe(
-	Layer.provide(PlacedDurableObjects),
+	Layer.provideMerge(automationClientLayer),
+	Layer.provideMerge(tenantLayer),
 	Layer.provide(SecureRandom.layerWebCrypto),
 	Layer.provideMerge(Digest.layerWebCrypto),
 )
@@ -132,15 +248,25 @@ export default ScheduleArmingFixture.make(
 		...(Option.isNone(provider) ? {} : { env: { OAUTH_PROVIDER_URL: provider.value } }),
 	})),
 	Effect.gen(function* () {
-		const counters = yield* Counter
-		const tenants = yield* TenantClient
-		const runner = yield* McpEventRunner
-		const automations = yield* Automation
+		const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope))
+		if (scope === undefined) {
+			return yield* Effect.die(
+				new Error("ScheduleArmingFixture requires an owning instance Scope."),
+			)
+		}
+		const built = yield* Layer.buildWithScope(services, scope)
+		const runtime = yield* Cloudflare.Worker
+		const where = yield* placement
+		const counterStubs = placedStub(yield* AlarmCounterDO.pipe(Effect.provide(built)), where)
+		const counter = () => counterStubs("counter")
+		const tenants = yield* TenantClient.pipe(Effect.provide(built))
+		const automations = yield* AutomationClient.pipe(Effect.provide(built))
+		const runner = yield* McpEventRunner.pipe(Effect.provide(built))
 		const receive = yield* makeMcpEventCallbacks({
 			secrets: () => Effect.succeed([signingSecret]),
 			authorization: () => Effect.succeed(callbackConfiguration.credential_revision),
 			verify: verifyBoundMcpEventCallback,
-		})
+		}).pipe(Effect.provide(built))
 		const configureFixtures = Effect.gen(function* () {
 			const { vault_id, credential_id, workspace_id, automation_id, address } =
 				callbackConfiguration
@@ -167,26 +293,15 @@ export default ScheduleArmingFixture.make(
 				max_credentials: MAX_VAULT_CREDENTIALS,
 			})
 			yield* tenant.confirmCredentialStored({ credential_id, vault_id })
-			yield* automations.send(
-				new CreateAutomation({
-					automation_id,
-					workspace_id,
-					name: "Fixture workflow",
-					description: null,
-					agent_id: "agent_fixture",
-					agent_version: 1,
-					environment_id: "env_fixture",
-					text: "Record the change.",
-					schedule: null,
-					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-				}),
-			)
-		})
-		const arm = (at: number) =>
-			counters.schedule(new Fire({ counter: "counter" }), {
-				at: DateTime.makeUnsafe(at),
-				commandId: "alarm",
+			yield* automations.forAutomation(automation_id).upsertConfig({
+				automationId: automation_id,
+				tenantId: workspace_id,
+				name: "Fixture workflow",
+				status: "active",
+				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 			})
+			yield* tenants.directory.registerAutomationDirectory(automation_id, workspace_id)
+		})
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -195,25 +310,18 @@ export default ScheduleArmingFixture.make(
 					case "/health":
 						return HttpServerResponse.empty({ status: 200 })
 					case "/invalid":
-						return HttpServerResponse.jsonUnsafe({
-							rejected: Exit.isFailure(yield* Effect.exit(arm(0))),
-						})
-					case "/cancel": {
-						const outcome = yield* counters.unschedule("counter", "alarm").pipe(
-							Effect.as("Cancelled"),
-							Effect.catch((error) => Effect.succeed(error._tag)),
-						)
-						return HttpServerResponse.jsonUnsafe({ outcome })
-					}
+						return HttpServerResponse.jsonUnsafe(yield* counter().arm(0))
+					case "/cancel":
+						return HttpServerResponse.jsonUnsafe({ outcome: yield* counter().cancel() })
 					case "/arm":
 					case "/arm-deferred": {
 						const delay = path === "/arm" ? 250 : 20_000
 						const at = (yield* Clock.currentTimeMillis) + delay
-						yield* arm(at)
+						yield* counter().arm(at)
 						return HttpServerResponse.jsonUnsafe({ at }, { status: 202 })
 					}
 					case "/count":
-						return HttpServerResponse.jsonUnsafe(yield* counters.get("counter"))
+						return HttpServerResponse.jsonUnsafe(yield* counter().count())
 					case "/mcp/configure":
 						yield* configureFixtures
 						yield* tenants
@@ -236,13 +344,17 @@ export default ScheduleArmingFixture.make(
 							new Uint8Array(yield* request.arrayBuffer),
 						)
 						if (reply.status === 200 && path === "/mcp/callback-lost") {
-							return yield* Effect.never
+							return yield* Effect.sleep("60 seconds").pipe(
+								Effect.as(HttpServerResponse.empty({ status: 504 })),
+							)
 						}
 						return HttpServerResponse.jsonUnsafe(reply.body, { status: reply.status })
 					}
 					case "/mcp/run-count": {
-						const { runs } = yield* automations.get(callbackConfiguration.automation_id)
-						return HttpServerResponse.jsonUnsafe({ runs })
+						const firings = yield* automations
+							.forAutomation(callbackConfiguration.automation_id)
+							.listMcpEventFirings(subscription_id, 500)
+						return HttpServerResponse.jsonUnsafe({ runs: firings.length })
 					}
 					case "/mcp/revoke":
 						yield* tenants
@@ -265,7 +377,7 @@ export default ScheduleArmingFixture.make(
 					default:
 						return HttpServerResponse.empty({ status: 404 })
 				}
-			}),
+			}).pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 		}
-	}).pipe(Effect.provide(services)),
+	}),
 )

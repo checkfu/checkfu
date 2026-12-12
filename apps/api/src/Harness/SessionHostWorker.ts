@@ -17,7 +17,7 @@ import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWork
 import { EnvironmentWork } from "../SelfHosted/EnvironmentWork.do.ts"
 import { SelfHostedSandboxesLive } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
-import { customToolFaults } from "@checkfu/harnesses/openapi"
+import { customToolFaults } from "@checkfu/pi/openapi"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
 
 export const SESSION_HOST_WORKER_PROPS = {
@@ -97,22 +97,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),
-			runNativeWorkspaceOperation: (session, op, token, taskId) =>
-				Effect.orDie(workspace(session).nativeWorkspace(op, token, taskId)),
-			runColocatedNativeStep: (session, step, token, receiptToken, conversation, stepId) =>
-				Effect.orDie(
-					workspace(session).runColocatedNativeStep(
-						step,
-						token,
-						receiptToken,
-						conversation,
-						stepId,
-					),
-				),
-			reattachColocatedNativeStep: (session, stepId, token, conversation) =>
-				Effect.orDie(workspace(session).reattachColocatedNativeStep(stepId, token, conversation)),
-			abortColocatedNativeStep: (session, stepId, token) =>
-				Effect.orDie(workspace(session).abortColocatedNativeStep(stepId, token)),
 			stopHarnessWorkspaceTask: (session, token, taskId) =>
 				Effect.orDie(workspace(session).stopTask(token, taskId)),
 			saveToolResultFiles: (session, files, token, taskId) =>

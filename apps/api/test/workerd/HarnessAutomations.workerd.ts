@@ -4,25 +4,25 @@ import { afterAll, beforeAll, expect, it } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import {
+	createHandoffAutomation,
 	pausedWorkspacePrompt,
+	pinnedSkillPath,
 	pinnedSkillPrompt,
 	pinnedSkillReply,
-	pinnedSkillPath,
 	pinnedSkillText,
 	privateHandoffRepo,
 	productJourneyRepo,
 	productJourneyRepoText,
-	createHandoffAutomation,
 	productModels,
 	repositoryPushCases,
 	repositoryPushReply,
 	runProductJourney,
 	startHandoffMcpServer,
+	startProductProviders,
 	verifySavedArtifactReuse,
 	workflowChildPrompt,
 	workflowChildReply,
-} from "./HarnessProductJourney.ts"
-import { startProductProviders } from "./HarnessProductProviders.ts"
+} from "./HarnessProductProviders.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
@@ -44,12 +44,8 @@ const helpers = () =>
 	})
 
 const startRuntime = (stage?: string) => {
-	const { openAI, provider, custom } = providers
+	const { openAI } = providers
 	return startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
-		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-		openRouterBaseUrl: provider.baseUrl,
-		customHarness: custom.registration,
 		// A replacement can accept requests before its bindings are fully applied.
 		waitForApply: stage !== undefined,
 		useProductionMachineIdle: true,
@@ -77,12 +73,7 @@ afterAll(async () => {
 		try {
 			await removeCrashedRuntimes(startedStages)
 		} finally {
-			await Promise.all([
-				providers?.openAI.close(),
-				providers?.provider.close(),
-				providers?.custom.close(),
-				github?.close(),
-			])
+			await Promise.all([providers?.openAI.close(), github?.close()])
 		}
 	}
 }, 120_000)
@@ -375,15 +366,11 @@ it.for(repositoryPushCases)(
 		expect(publicRequests.map(({ authorization }) => authorization)).toEqual(
 			publicRequests.map(() => undefined),
 		)
-		const upstream = JSON.stringify([
-			...providers.openAI.requests
+		const upstream = JSON.stringify(
+			providers.openAI.requests
 				.filter(({ userTexts }) => userTexts.includes(prompt))
 				.map(({ body }) => body),
-			...providers.provider.calls
-				.filter(({ body }) => body.includes(prompt))
-				.map(({ body }) => body),
-			...providers.custom.calls.filter(({ session_id }) => session_id === session.id),
-		])
+		)
 		const exposed = JSON.stringify([session, events, upstream])
 		expect(exposed).not.toContain(TEST_GITHUB_TOKEN)
 		expect(exposed).not.toContain(basic)

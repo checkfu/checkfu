@@ -1,0 +1,3556 @@
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import {
+	AGENT_UNAVAILABLE,
+	AGENT_UNAVAILABLE_MESSAGE,
+	AutomationDelivery,
+	AutomationId,
+	AutomationRunDeadline,
+	DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
+	DEFAULT_DECIDE_MODEL,
+	ENVIRONMENT_UNAVAILABLE,
+	ENVIRONMENT_UNAVAILABLE_MESSAGE,
+	JUDGMENT_UNAVAILABLE,
+	Judgment,
+	NO_SESSION_INPUTS,
+	PlatformAutomationOrigin,
+	RESOURCE_UNAVAILABLE,
+	SessionInputs,
+	WorkflowCode,
+	WorkflowCodeRefused,
+	WorkflowHttp,
+	WorkflowHttpRefused,
+	WorkflowModel,
+	WorkflowModelRefused,
+	WorkflowOutputRefused,
+	WorkflowOutputs,
+	WorkflowResourceRefused,
+	WorkflowResources,
+	WorkflowTool,
+	WorkflowToolRefused,
+	addRunUsage,
+	automationRunId,
+	criteriaArtifactRead,
+	decodeGraph,
+	decodePlatformAutomationConfig,
+	decodeSessionInputs,
+	encodeSessionInputs,
+	hasAutomationSessionInputs,
+	nextPlatformAutomationOrigin,
+	overrideAutomationSessionInputs,
+	renderStartingMessage,
+	retryWorkflowAction,
+	sessionIdOfNextRun,
+	triggerContext,
+	triggerDedupeKey,
+	walkGraph,
+	workflowForkBranchId,
+	workflowForkId,
+	workflowRecoveryPoint,
+} from "@checkfu/domain/Automation"
+import type { AutomationGraph, AutomationSessionPosition } from "@checkfu/domain/Automation"
+import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { MessageText, SessionId } from "@checkfu/domain/Session"
+import {
+	AutomationPlatformTrigger,
+	AutomationRunStep,
+	AutomationWorkflowUsage,
+	MAX_AUTOMATION_CHILD_DEPTH,
+	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
+	MAX_AUTOMATION_DECISION_INPUT_BYTES,
+	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
+	MAX_AUTOMATION_RUN_STEPS,
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+	PositiveInt,
+	ResourceId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import type {
+	AutomationCriteria,
+	AutomationNode,
+	AutomationQuestion,
+	AutomationSchedule,
+} from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
+import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import { forkBackground } from "../CloudflareWaitUntil.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import { AutomationClient } from "./AutomationClient.ts"
+import type { AutomationStub } from "./AutomationClient.ts"
+import { AutomationRunExecutor } from "./AutomationRunExecutorService.ts"
+import type {
+	AutomationRunExecutorService,
+	RecoverableStepCandidate,
+	StartAutomationRunInput,
+	StartAutomationRunResult,
+} from "./AutomationRunExecutorService.ts"
+import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
+
+const utf8 = new TextEncoder()
+const MAX_STATE_KEYS = 32
+const MAX_STATE_BYTES = 64 * 1024
+const MAX_STATE_KEY_LENGTH = 128
+const DEFAULT_YES_NO_SURE_AT = 0.7
+const INTERNAL_STATE_REV_KEY = "$checkfu:rev"
+const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+
+const sha256Hex = async (text: string): Promise<string> => {
+	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)))
+	let out = ""
+	for (const byte of digest) {
+		out += byte.toString(16).padStart(2, "0")
+	}
+	return out
+}
+
+const nodeVisitKey = (node: string, visit: number): string =>
+	visit === 1 ? node : `${node}/${visit}`
+
+const waitKey = (runId: string, waitId: string): string => `${runId}:${waitId}`
+
+const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
+
+const PublicRunStatusSchema = Schema.Union([
+	Schema.Literal("queued"),
+	Schema.Literal("running"),
+	Schema.Literal("waiting"),
+	Schema.Literal("started"),
+	Schema.Literal("succeeded"),
+	Schema.Literal("skipped"),
+	Schema.Literal("failed"),
+	Schema.Literal("cancelled"),
+])
+
+const TriggerTypeSchema = Schema.Union([
+	Schema.Literal("manual"),
+	Schema.Literal("schedule"),
+	Schema.Literal("webhook"),
+	Schema.Literal("poll"),
+	Schema.Literal("mcp"),
+	Schema.Literal("platform"),
+	Schema.Literal("replay"),
+])
+
+const StoredRunRecoverySourceSchema = Schema.Struct({
+	run_id: Schema.String,
+	run: Schema.Finite,
+	node: Schema.String,
+	position: Schema.Finite,
+	branch: Schema.optionalKey(
+		Schema.Struct({
+			branch_id: Schema.String,
+			node: Schema.String,
+			position: Schema.Finite,
+		}),
+	),
+})
+
+const StoredRunTriggerSchema = Schema.Struct({
+	run: Schema.Finite,
+	automation_name: Schema.optionalKey(Schema.String),
+	automation_revision: Schema.optionalKey(Schema.Finite),
+	trigger_type: Schema.optionalKey(TriggerTypeSchema),
+	scheduled_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+	delivery: Schema.optionalKey(AutomationDelivery),
+	trigger_payload: Schema.optionalKey(Schema.Json),
+	session_id: Schema.optionalKey(Schema.String),
+	agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	agent_version: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+	environment_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	session_inputs: Schema.optionalKey(Schema.String),
+	rerun_of: Schema.optionalKey(Schema.Finite),
+	parent_run_id: Schema.optionalKey(Schema.String),
+	ancestors: Schema.optionalKey(Schema.Array(Schema.String)),
+	start_node: Schema.optionalKey(Schema.String),
+	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
+	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
+})
+
+const StoredRunOutcomeSchema = Schema.Struct({
+	public_status: PublicRunStatusSchema,
+	result: Schema.optionalKey(Schema.String),
+	session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	agent: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
+	),
+	error: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
+	),
+	stored_outputs: Schema.optionalKey(Schema.Boolean),
+})
+
+const StoredActiveWaitSchema = Schema.Struct({
+	wait_id: Schema.String,
+	node: Schema.String,
+	kind: Schema.Union([
+		Schema.Literal("delay"),
+		Schema.Literal("approval"),
+		Schema.Literal("signal"),
+	]),
+	visit: Schema.optionalKey(Schema.Finite),
+	message: Schema.NullOr(Schema.String),
+	deadline_at: Schema.Finite,
+	token: Schema.optionalKey(Schema.String),
+})
+
+const StoredRunPositionSchema = Schema.Struct({
+	public_status: Schema.optionalKey(PublicRunStatusSchema),
+	execution_deadline: Schema.optionalKey(Schema.Finite),
+	active_wait: Schema.optionalKey(Schema.NullOr(StoredActiveWaitSchema)),
+	branch_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+	active_session: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ session_id: Schema.String, turn: Schema.Finite })),
+	),
+})
+
+const StoredRunProgressSchema = Schema.Struct({
+	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
+})
+
+const StoredRunRecoveryMetaSchema = Schema.Struct({
+	recovery_run_id: Schema.optionalKey(Schema.String),
+	recovery_run: Schema.optionalKey(Schema.Finite),
+	source_run_id: Schema.optionalKey(Schema.String),
+})
+
+const AutomationInternalStatsSchema = Schema.Struct({
+	last_run_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+	started_count: Schema.optionalKey(Schema.Finite),
+	skipped_count: Schema.optionalKey(Schema.Finite),
+	delivery_erasure_revision: Schema.optionalKey(Schema.Finite),
+	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
+})
+
+const StoredScheduleSchema = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("cron"),
+		expression: Schema.String,
+		timezone: Schema.String,
+	}),
+	Schema.Struct({
+		type: Schema.Literal("once"),
+		at: Schema.Finite,
+	}),
+])
+
+const AutomationSessionPositionSchema = Schema.Struct({
+	after: Schema.NullOr(Schema.String),
+	pending: Schema.Array(Schema.String),
+})
+
+const LightweightNodeSchema = Schema.Struct({
+	type: Schema.String,
+	result: Schema.optionalKey(Schema.String),
+	key: Schema.optionalKey(Schema.String),
+	value: Schema.optionalKey(Schema.Json),
+	for: Schema.optionalKey(Schema.Finite),
+	then: Schema.optionalKey(
+		Schema.Struct({
+			out: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		}),
+	),
+	branches: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+})
+type LightweightNode = typeof LightweightNodeSchema.Type
+
+const LightweightGraphSchema = Schema.Struct({
+	start: Schema.String,
+	nodes: Schema.Record(Schema.String, LightweightNodeSchema),
+})
+type LightweightGraph = typeof LightweightGraphSchema.Type
+
+const ResolveWaitPayloadSchema = Schema.Struct({
+	resolution: Schema.optionalKey(Schema.String),
+	token: Schema.optionalKey(Schema.String),
+})
+
+const decodeAutomationStatsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AutomationInternalStatsSchema),
+)
+const decodeRunTriggerJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredRunTriggerSchema),
+)
+const decodeRunOutcomeJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredRunOutcomeSchema),
+)
+const decodeRunPositionJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredRunPositionSchema),
+)
+const decodeRunProgressJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredRunProgressSchema),
+)
+const decodeRunRecoveryJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredRunRecoveryMetaSchema),
+)
+const decodeStoredScheduleJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(StoredScheduleSchema),
+)
+const decodeJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const decodeSessionPositionJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AutomationSessionPositionSchema),
+)
+const decodeLightweightGraphJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(LightweightGraphSchema),
+)
+const decodeResolveWaitPayload = Schema.decodeUnknownOption(ResolveWaitPayloadSchema)
+
+export type PublicRunStatus =
+	| "queued"
+	| "running"
+	| "waiting"
+	| "started"
+	| "succeeded"
+	| "skipped"
+	| "failed"
+	| "cancelled"
+
+export type DomainTriggerType = "schedule" | "manual" | "platform" | "poll"
+
+export const toDomainTrigger = (
+	triggerType: StartAutomationRunInput["trigger_type"] | string,
+): DomainTriggerType => {
+	if (triggerType === "schedule" || triggerType === "platform" || triggerType === "poll") {
+		return triggerType
+	}
+	return "manual"
+}
+
+export interface StoredRunRecoverySource {
+	readonly run_id: string
+	readonly run: number
+	readonly node: string
+	readonly position: number
+	readonly branch?: {
+		readonly branch_id: string
+		readonly node: string
+		readonly position: number
+	}
+}
+
+export interface StoredRunTrigger {
+	readonly run: number
+	readonly automation_name: string
+	readonly automation_revision: number
+	readonly trigger_type: StartAutomationRunInput["trigger_type"]
+	readonly scheduled_at: number | null
+	readonly delivery?: AutomationDelivery
+	readonly trigger_payload?: unknown
+	readonly session_id: string
+	readonly agent_id: string | null
+	readonly agent_version: number | null
+	readonly environment_id: string | null
+	readonly text: string | null
+	readonly session_inputs?: string
+	readonly rerun_of?: number
+	readonly parent_run_id?: string
+	readonly ancestors?: ReadonlyArray<string>
+	readonly start_node?: string
+	readonly recovery?: StoredRunRecoverySource
+	readonly platform_origin?: PlatformAutomationOrigin
+}
+
+export interface StoredRunOutcome {
+	readonly public_status: PublicRunStatus
+	readonly result?: string
+	readonly session_id?: string | null
+	readonly agent?: { readonly id: string; readonly version: number } | null
+	readonly error?: { readonly type: string; readonly message: string } | null
+	readonly stored_outputs?: boolean
+}
+
+export interface StoredActiveWait {
+	readonly wait_id: string
+	readonly node: string
+	readonly kind: "delay" | "approval" | "signal"
+	readonly visit?: number
+	readonly message: string | null
+	readonly deadline_at: number
+	readonly token?: string
+}
+
+export interface StoredRunPosition {
+	readonly public_status?: PublicRunStatus
+	readonly execution_deadline?: number
+	readonly active_wait?: StoredActiveWait | null
+	readonly branch_ids?: ReadonlyArray<string>
+	readonly active_session?: { readonly session_id: string; readonly turn: number } | null
+}
+
+export interface StoredRunProgress {
+	readonly steps: ReadonlyArray<AutomationRunStep>
+	readonly branch_steps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
+}
+
+export interface StoredRunRecoveryMeta {
+	readonly recovery_run_id?: string
+	readonly recovery_run?: number
+	readonly source_run_id?: string
+}
+
+export interface AutomationInternalStats {
+	readonly last_run_at: number | null
+	readonly started_count: number
+	readonly skipped_count: number
+	readonly delivery_erasure_revision: number
+	readonly workflow_usage?: AutomationWorkflowUsage
+}
+
+export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
+	Effect.map(stub.getPollingCursor(INTERNAL_STATS_CURSOR_KEY), (raw) => {
+		const parsed =
+			raw === null || raw === "" ? undefined : Option.getOrUndefined(decodeAutomationStatsJson(raw))
+		return {
+			last_run_at: parsed?.last_run_at ?? null,
+			started_count: parsed?.started_count ?? 0,
+			skipped_count: parsed?.skipped_count ?? 0,
+			delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
+			...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
+		}
+	})
+
+export const patchAutomationStats = (
+	stub: AutomationStub,
+	update: (current: AutomationInternalStats) => AutomationInternalStats,
+): Effect.Effect<AutomationInternalStats> =>
+	Effect.gen(function* () {
+		const current = yield* readAutomationStats(stub)
+		const next = update(current)
+		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(next))
+		return next
+	})
+
+export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
+	if (raw === "") {
+		return null
+	}
+	const parsed = Option.getOrUndefined(decodeRunTriggerJson(raw))
+	if (parsed === undefined) {
+		return null
+	}
+	return {
+		run: parsed.run,
+		automation_name: parsed.automation_name ?? "",
+		automation_revision: parsed.automation_revision ?? 1,
+		trigger_type: parsed.trigger_type ?? "manual",
+		scheduled_at: parsed.scheduled_at ?? null,
+		...(parsed.delivery === undefined ? {} : { delivery: parsed.delivery }),
+		...(parsed.trigger_payload === undefined ? {} : { trigger_payload: parsed.trigger_payload }),
+		session_id: parsed.session_id ?? "",
+		agent_id: parsed.agent_id ?? null,
+		agent_version: parsed.agent_version ?? null,
+		environment_id: parsed.environment_id ?? null,
+		text: parsed.text ?? null,
+		...(parsed.session_inputs === undefined ? {} : { session_inputs: parsed.session_inputs }),
+		...(parsed.rerun_of === undefined ? {} : { rerun_of: parsed.rerun_of }),
+		...(parsed.parent_run_id === undefined ? {} : { parent_run_id: parsed.parent_run_id }),
+		...(parsed.ancestors === undefined ? {} : { ancestors: parsed.ancestors }),
+		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
+		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
+		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
+	}
+}
+
+export const parseRunOutcome = (raw: string): StoredRunOutcome | null => {
+	if (raw === "") {
+		return null
+	}
+	return Option.getOrNull(decodeRunOutcomeJson(raw))
+}
+
+export const parseRunPosition = (raw: string): StoredRunPosition => {
+	if (raw === "") {
+		return {}
+	}
+	return Option.getOrElse(decodeRunPositionJson(raw), () => ({}))
+}
+
+export const parseRunProgress = (raw: string): StoredRunProgress => {
+	if (raw === "") {
+		return { steps: [] }
+	}
+	const parsed = Option.getOrUndefined(decodeRunProgressJson(raw))
+	if (parsed === undefined) {
+		return { steps: [] }
+	}
+	return {
+		steps: parsed.steps ?? [],
+		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
+	}
+}
+
+export const parseRunRecovery = (raw: string | null): StoredRunRecoveryMeta => {
+	if (raw === null || raw === "") {
+		return {}
+	}
+	return Option.getOrElse(decodeRunRecoveryJson(raw), () => ({}))
+}
+
+export const parseAutomationScheduleJson = (
+	raw: string | null,
+):
+	| { readonly type: "cron"; readonly expression: string; readonly timezone: string }
+	| { readonly type: "once"; readonly at: number }
+	| null => {
+	if (raw === null || raw === "") {
+		return null
+	}
+	return Option.getOrNull(decodeStoredScheduleJson(raw))
+}
+
+export const encodeAutomationScheduleJson = (
+	schedule:
+		| { readonly type: "cron"; readonly expression: string; readonly timezone: string }
+		| { readonly type: "once"; readonly at: number }
+		| AutomationSchedule
+		| null,
+): string | null => (schedule === null ? null : JSON.stringify(schedule))
+
+export const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
+	const text = JSON.stringify(values)
+	if (utf8.encode(text).byteLength > MAX_STATE_BYTES) {
+		return false
+	}
+	const keys = Object.keys(values)
+	return (
+		keys.length <= MAX_STATE_KEYS &&
+		keys.every(
+			(key) => key.length > 0 && key.length <= MAX_STATE_KEY_LENGTH && !key.startsWith("$checkfu:"),
+		)
+	)
+}
+
+export const readAutomationUserState = (
+	stub: AutomationStub,
+): Effect.Effect<{ readonly revision: number; readonly values: Schema.JsonObject }> =>
+	Effect.map(stub.getStateValues(), (rawMap) => {
+		let revision = 0
+		const values: Record<string, Schema.Json> = {}
+		for (const [key, rawVal] of Object.entries(rawMap)) {
+			if (key === INTERNAL_STATE_REV_KEY) {
+				const parsedRev = Number(rawVal)
+				if (Number.isSafeInteger(parsedRev) && parsedRev >= 0) {
+					revision = parsedRev
+				}
+				continue
+			}
+			if (key.startsWith("$checkfu:")) {
+				continue
+			}
+			values[key] = Option.getOrElse(decodeJsonValue(rawVal), () => rawVal)
+		}
+		return { revision, values }
+	})
+
+export const commitAutomationUserState = (
+	stub: AutomationStub,
+	expectedRevision: number,
+	nextValues: Schema.JsonObject,
+): Effect.Effect<
+	| { readonly ok: true; readonly revision: number }
+	| { readonly ok: false; readonly reason: "conflict" | "over_budget" }
+> =>
+	Effect.gen(function* () {
+		if (!fitsAutomationStateValues(nextValues)) {
+			return { ok: false as const, reason: "over_budget" as const }
+		}
+		const current = yield* readAutomationUserState(stub)
+		if (current.revision !== expectedRevision) {
+			return { ok: false as const, reason: "conflict" as const }
+		}
+		const nextRevision = current.revision + 1
+		const hadDeletes = Object.keys(current.values).some((key) => !Object.hasOwn(nextValues, key))
+		if (hadDeletes) {
+			yield* stub.resetStateValues()
+		}
+		for (const [key, value] of Object.entries(nextValues)) {
+			yield* stub.setStateValue(key, JSON.stringify(value))
+		}
+		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
+		return { ok: true as const, revision: nextRevision }
+	})
+
+export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
+	Effect.gen(function* () {
+		const current = yield* readAutomationUserState(stub)
+		const nextRevision = current.revision + 1
+		yield* stub.resetStateValues()
+		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
+		return nextRevision
+	})
+
+export const makeAutomationListingRow = (input: {
+	readonly id: string
+	readonly workspace_id: string
+	readonly created_at: number
+	readonly name: string
+	readonly revision: number
+	readonly agent_id: string | null
+	readonly status: number
+	readonly parent_session_id?: string | null
+}): TenantListingUpsertRow => ({
+	kind: "automation",
+	id: input.id,
+	workspace_id: input.workspace_id,
+	created_at: input.created_at,
+	agent_id: input.agent_id,
+	status: input.status,
+	resource_created_at: input.created_at,
+	resource_name_search: listingSearchKey(input.name),
+	resource_name_version: input.revision,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: input.parent_session_id ?? null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
+
+export const makeDeploymentRunListingRow = (input: {
+	readonly id: string
+	readonly workspace_id: string
+	readonly created_at: number
+	readonly automation_id: string
+	readonly trigger: DomainTriggerType
+	readonly run_status: PublicRunStatus
+	readonly has_error: boolean
+}): TenantListingUpsertRow => ({
+	kind: "deployment_run",
+	id: input.id,
+	workspace_id: input.workspace_id,
+	created_at: input.created_at,
+	agent_id: null,
+	status: LISTED,
+	resource_created_at: input.created_at,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: input.automation_id,
+	run_trigger: input.trigger,
+	run_has_error: input.has_error ? 1 : 0,
+	run_status: input.run_status,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
+
+type WaitResolution = "approved" | "declined" | "elapsed" | "received" | "timed_out" | "cancelled"
+
+const WAIT_RESOLUTIONS = new Set<string>([
+	"approved",
+	"declined",
+	"elapsed",
+	"received",
+	"timed_out",
+	"cancelled",
+])
+
+const isWaitResolution = (value: unknown): value is WaitResolution =>
+	typeof value === "string" && WAIT_RESOLUTIONS.has(value)
+
+interface ChildRunOutcome {
+	readonly status: "started" | "skipped" | "succeeded" | "failed" | "cancelled"
+	readonly result?: string
+	readonly error?: string
+}
+
+const criteriaQuestions = (
+	criteria: AutomationCriteria,
+): Readonly<Record<string, AutomationQuestion>> =>
+	Object.fromEntries(criteria.checks.map(({ name, ask }) => [name, { type: "yes_no", ask }]))
+
+type CriteriaAttemptRecord = NonNullable<AutomationRunStep["criteria"]>[number]
+
+const evaluateCriteriaAttempt = (
+	criteria: AutomationCriteria,
+	attempt: number,
+	answer: {
+		readonly probabilities: Readonly<Record<string, ReadonlyArray<number>>>
+		readonly input_tokens?: number
+		readonly artifact?: CriteriaAttemptRecord["artifact"]
+	},
+) => {
+	const sure = criteria.sure_at ?? DEFAULT_YES_NO_SURE_AT
+	const checks: Array<readonly [string, CriteriaAttemptRecord["checks"][string]]> = []
+	const revise: Array<string> = []
+	for (const check of criteria.checks) {
+		const probability = answer.probabilities[check.name]?.[0]
+		if (
+			probability === undefined ||
+			!Number.isFinite(probability) ||
+			probability < 0 ||
+			probability > 1
+		) {
+			return null
+		}
+		const verdict = probability >= sure ? "yes" : probability <= 1 - sure ? "no" : "unsure"
+		checks.push([check.name, { answer: verdict, probability }])
+		if (verdict === "no" || (verdict === "unsure" && criteria.on_unsure !== "accept")) {
+			revise.push(`- ${check.name}: ${check.ask.slice(0, 512)}`)
+		}
+	}
+	const trace: CriteriaAttemptRecord = {
+		attempt,
+		checks: Object.fromEntries(checks),
+		...(answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens }),
+		...(answer.artifact === undefined ? {} : { artifact: answer.artifact }),
+	}
+	return { trace, revise }
+}
+
+const criteriaArtifactContent = Schema.is(
+	Schema.Struct({ content: Schema.String, version: PositiveInt }),
+)
+
+const workflowRunDeadlineSeconds = (graph: string | undefined, normalDeadline: number): number => {
+	if (normalDeadline !== DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS) {
+		return normalDeadline
+	}
+	const workflow = Option.getOrUndefined(decodeGraph(graph))
+	let longest = 0
+	for (const node of Object.values(workflow?.nodes ?? {})) {
+		if (node.type === "wait") {
+			longest = Math.max(longest, "for" in node ? node.for : node.until.timeout)
+		} else if (node.type === "approve") {
+			longest = Math.max(longest, node.timeout ?? 0)
+		} else if (node.type === "run") {
+			longest = Math.max(longest, node.timeout ?? 0)
+		} else if (node.type === "parallel") {
+			longest = Math.max(
+				longest,
+				...Object.values(node.branches).map((branch) =>
+					"start" in branch ? 0 : (branch.timeout ?? 0),
+				),
+			)
+		} else if (node.type === "each" && node.do.type === "run") {
+			longest = Math.max(longest, node.do.timeout ?? 0)
+		}
+	}
+	return longest > normalDeadline ? longest + normalDeadline : normalDeadline
+}
+
+const AgentTextPayload = Schema.fromJsonString(
+	Schema.Struct({
+		content: Schema.Array(Schema.Struct({ text: Schema.String })),
+	}),
+)
+const decodeAgentTextPayload = Schema.decodeUnknownOption(AgentTextPayload)
+
+const StatusIdlePayload = Schema.fromJsonString(
+	Schema.Struct({
+		stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+		interrupted_by_user: Schema.optionalKey(Schema.Boolean),
+	}),
+)
+const decodeStatusIdlePayload = Schema.decodeUnknownOption(StatusIdlePayload)
+
+const SessionErrorPayload = Schema.fromJsonString(
+	Schema.Struct({
+		error: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
+	}),
+)
+const decodeSessionErrorPayload = Schema.decodeUnknownOption(SessionErrorPayload)
+
+const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDelivery | undefined => {
+	if (input.delivery !== undefined) {
+		return input.delivery
+	}
+	if (input.trigger_payload === undefined) {
+		return undefined
+	}
+	const body =
+		typeof input.trigger_payload === "string"
+			? input.trigger_payload
+			: JSON.stringify(input.trigger_payload)
+	const source =
+		input.trigger_type === "webhook"
+			? "webhook"
+			: input.trigger_type === "mcp"
+				? "mcp"
+				: input.trigger_type === "poll"
+					? "poll"
+					: input.trigger_type === "platform"
+						? "platform"
+						: "manual"
+	return { source, body }
+}
+
+export const makeAutomationRunExecutor = Effect.gen(function* () {
+	const automations = yield* AutomationClient
+	const tenants = yield* TenantClient
+	const sessions = yield* SessionClient
+	const sessionRunner = yield* SessionRunner
+	const scope = yield* Effect.scope
+
+	const runtimeOpt = yield* Effect.serviceOption(RuntimeContext)
+	const randomOpt = yield* Effect.serviceOption(SecureRandom.SecureRandom)
+	const withRuntime = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, E> =>
+		Option.match(runtimeOpt, {
+			onNone: () => effect.pipe(Effect.provide(RuntimeContext.phantom)),
+			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
+		})
+	const nextUuid = (): Effect.Effect<string> =>
+		Option.match(randomOpt, {
+			onNone: () =>
+				Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4()).pipe(
+					Effect.provide(SecureRandom.layerWebCrypto),
+				),
+			onSome: (random) => random.uuidV4(),
+		})
+
+	const judgmentOpt = yield* Effect.serviceOption(Judgment)
+	const modelOpt = yield* Effect.serviceOption(WorkflowModel)
+	const httpOpt = yield* Effect.serviceOption(WorkflowHttp)
+	const codeOpt = yield* Effect.serviceOption(WorkflowCode)
+	const toolOpt = yield* Effect.serviceOption(WorkflowTool)
+	const resourcesOpt = yield* Effect.serviceOption(WorkflowResources)
+	const outputsOpt = yield* Effect.serviceOption(WorkflowOutputs)
+	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
+
+	const activeRunFibers = new Map<string, Fiber.Fiber<void, never>>()
+	const pendingWaits = new Map<string, Deferred.Deferred<WaitResolution>>()
+	const childWaiters = new Map<string, Array<Deferred.Deferred<ChildRunOutcome>>>()
+	const runChildren = new Map<string, Set<string>>()
+
+	const notifyChildWaiters = (runId: string, outcome: ChildRunOutcome) =>
+		Effect.gen(function* () {
+			const waiters = childWaiters.get(runId)
+			if (waiters === undefined) {
+				return
+			}
+			childWaiters.delete(runId)
+			for (const deferred of waiters) {
+				yield* Deferred.succeed(deferred, outcome).pipe(Effect.ignore)
+			}
+		})
+
+	const awaitChildSettlement = (runId: string): Effect.Effect<ChildRunOutcome> =>
+		Effect.gen(function* () {
+			const meta = yield* automations.forRun(runId).getRun()
+			if (
+				meta !== null &&
+				(meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled")
+			) {
+				const parsed = parseRunOutcome(meta.outputsJson)
+				const errorMessage = parsed?.error?.message ?? meta.error ?? undefined
+				return {
+					status:
+						parsed?.public_status === "started" ||
+						parsed?.public_status === "skipped" ||
+						parsed?.public_status === "succeeded" ||
+						parsed?.public_status === "failed" ||
+						parsed?.public_status === "cancelled"
+							? parsed.public_status
+							: meta.status === "completed"
+								? "succeeded"
+								: meta.status,
+					...(parsed?.result === undefined ? {} : { result: parsed.result }),
+					...(errorMessage === undefined ? {} : { error: errorMessage }),
+				}
+			}
+			const deferred = yield* Deferred.make<ChildRunOutcome>()
+			const list = childWaiters.get(runId) ?? []
+			list.push(deferred)
+			childWaiters.set(runId, list)
+			return yield* Deferred.await(deferred)
+		})
+
+	const trackChildRun = (parentRunId: string, childRunId: string) => {
+		const children = runChildren.get(parentRunId) ?? new Set<string>()
+		children.add(childRunId)
+		runChildren.set(parentRunId, children)
+	}
+
+	const untrackChildRun = (parentRunId: string, childRunId: string) => {
+		const children = runChildren.get(parentRunId)
+		if (children !== undefined) {
+			children.delete(childRunId)
+			if (children.size === 0) {
+				runChildren.delete(parentRunId)
+			}
+		}
+	}
+
+	const syncRunListing = (
+		workspaceId: string,
+		runId: string,
+		automationId: string,
+		createdAt: number,
+		triggerType: StartAutomationRunInput["trigger_type"],
+		runStatus: PublicRunStatus,
+		hasError: boolean,
+	) =>
+		tenants
+			.forTenant(workspaceId)
+			.recordListingRows(
+				[
+					makeDeploymentRunListingRow({
+						id: runId,
+						workspace_id: workspaceId,
+						created_at: createdAt,
+						automation_id: automationId,
+						trigger: toDomainTrigger(triggerType),
+						run_status: runStatus,
+						has_error: hasError,
+					}),
+				],
+				[],
+			)
+			.pipe(Effect.ignore)
+
+	const makeOutputStorage = (
+		workspaceId: WorkspaceId,
+		automationId: AutomationId,
+		rootRunId: string,
+		namespace?: string,
+	) => {
+		const outputs = Option.getOrUndefined(outputsOpt)
+		if (outputs === undefined) {
+			return undefined
+		}
+		const owner = { workspace_id: workspaceId, automation_id: automationId, run_id: rootRunId }
+		const scoped = (step: string) => (namespace === undefined ? step : `${namespace}/${step}`)
+		type CompactOutput =
+			| { readonly output: Schema.Json }
+			| { readonly stored_output: NonNullable<AutomationRunStep["stored_output"]> }
+		return {
+			compact: (
+				step: string,
+				output: Schema.Json,
+			): Effect.Effect<CompactOutput, WorkflowOutputRefused> =>
+				utf8.encode(JSON.stringify(output)).byteLength <= MAX_AUTOMATION_INLINE_OUTPUT_BYTES
+					? Effect.succeed<CompactOutput>({ output })
+					: withRuntime(outputs.put({ ...owner, step: scoped(step), output })).pipe(
+							Effect.map((stored_output): CompactOutput => ({ stored_output })),
+						),
+			restore: (value: CompactOutput) => {
+				if ("output" in value) {
+					return Effect.succeed(value)
+				}
+				return withRuntime(outputs.get({ ...owner, reference: value.stored_output })).pipe(
+					Effect.flatMap(({ stored }) =>
+						stored === null
+							? Effect.fail(
+									WorkflowOutputRefused.make({
+										error_type: "workflow_output_unavailable",
+										message: "The stored workflow output is unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							: Effect.succeed({ ...stored, stored_output: value.stored_output }),
+					),
+				)
+			},
+		}
+	}
+
+	const openAgentSession = Effect.fnUntraced(function* (params: {
+		readonly workspaceId: WorkspaceId
+		readonly automationId: AutomationId
+		readonly runId: string
+		readonly rootRunId: string
+		readonly branchId?: string
+		readonly automationName: string
+		readonly config: AutomationConfigRecord
+		readonly details: AutomationDetailsRecord
+		readonly trigger: StoredRunTrigger
+		readonly nodeId: string
+		readonly node: Extract<AutomationNode, { readonly type: "agent" }> | undefined
+		readonly steps: ReadonlyArray<AutomationRunStep>
+		readonly candidateSessionId: SessionId
+	}): Effect.fn.Return<
+		| {
+				readonly opened: true
+				readonly session_id: SessionId
+				readonly turn: number
+				readonly agent: { readonly id: string; readonly version: number }
+		  }
+		| {
+				readonly opened: false
+				readonly error_type: string
+				readonly message: string
+				readonly unrecoverable: boolean
+		  }
+	> {
+		const agentId = params.node?.agent?.id ?? (params.details.agent_id || null)
+		const agentVersion =
+			params.node?.agent?.version ??
+			(params.details.agent_version > 0 ? params.details.agent_version : null)
+		if (agentId === null || agentVersion === null) {
+			return {
+				opened: false as const,
+				error_type: AGENT_UNAVAILABLE,
+				message: AGENT_UNAVAILABLE_MESSAGE,
+				unrecoverable: false,
+			}
+		}
+		const environmentId = params.node?.environment_id ?? (params.details.environment_id || null)
+		if (environmentId === null) {
+			return {
+				opened: false as const,
+				error_type: ENVIRONMENT_UNAVAILABLE,
+				message: ENVIRONMENT_UNAVAILABLE_MESSAGE,
+				unrecoverable: false,
+			}
+		}
+		const promptText = params.node?.prompt ?? (params.details.text || null)
+		if (promptText === null) {
+			return {
+				opened: false as const,
+				error_type: "graph_unusable",
+				message: "The agent node has no prompt.",
+				unrecoverable: false,
+			}
+		}
+		const context = () =>
+			triggerContext({
+				trigger: toDomainTrigger(params.trigger.trigger_type),
+				scheduled_at: params.trigger.scheduled_at,
+				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
+			})
+		const rendered = renderStartingMessage(promptText, context, params.steps)
+		if (!rendered.ok) {
+			return {
+				opened: false as const,
+				error_type: rendered.error_type,
+				message: rendered.message,
+				unrecoverable: false,
+			}
+		}
+
+		// Reusable session binding via AutomationDO when reuseKey is configured
+		let sessionId = params.candidateSessionId
+		if (params.config.reuseKey !== null && params.config.reuseKey !== "") {
+			const bound = yield* automations
+				.forAutomation(params.automationId)
+				.resolveOrBindReusableSession(params.config.reuseKey, sessionId)
+			sessionId = SessionId.make(bound.sessionId)
+			if (bound.reused) {
+				const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+				if (existing !== null && existing.status !== "terminated") {
+					const sent = yield* sessionRunner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: params.workspaceId,
+						text: rendered.text,
+					})
+					if (sent.status === "ok") {
+						return {
+							opened: true as const,
+							session_id: sessionId,
+							turn: sent.turn,
+							agent: { id: agentId, version: agentVersion },
+						}
+					}
+				}
+			}
+		}
+
+		// Resolve session inputs if present
+		const rawInputs =
+			params.details.session_inputs_json !== "" && params.details.session_inputs_json !== "{}"
+				? params.details.session_inputs_json
+				: undefined
+		let resolvedInputsJson = rawInputs
+		if (params.node !== undefined && hasAutomationSessionInputs(params.node)) {
+			const base =
+				resolvedInputsJson === undefined
+					? NO_SESSION_INPUTS
+					: Option.getOrUndefined(decodeSessionInputs(resolvedInputsJson))
+			if (base === undefined) {
+				return {
+					opened: false as const,
+					error_type: RESOURCE_UNAVAILABLE,
+					message: "The agent's resolved session inputs cannot be read.",
+					unrecoverable: false,
+				}
+			}
+			const encoded = encodeSessionInputs(overrideAutomationSessionInputs(base, params.node))
+			if (encoded === undefined) {
+				return {
+					opened: false as const,
+					error_type: RESOURCE_UNAVAILABLE,
+					message: "The agent's resolved session inputs cannot be stored.",
+					unrecoverable: false,
+				}
+			}
+			resolvedInputsJson = encoded
+		}
+
+		const sessionInputs = Option.getOrUndefined(sessionInputsOpt)
+		if (resolvedInputsJson !== undefined && sessionInputs !== undefined) {
+			const opened = yield* Effect.result(
+				withRuntime(
+					sessionInputs.open({
+						session_id: sessionId,
+						workspace_id: params.workspaceId,
+						automation_id: params.automationId,
+						automation_run: {
+							run_id: params.rootRunId,
+							automation_id: params.automationId,
+							...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
+							node: params.nodeId,
+						},
+						agent_id: agentId,
+						agent_version: agentVersion,
+						environment_id: environmentId,
+						title: params.automationName,
+						text: rendered.text,
+						inputs: resolvedInputsJson,
+					}),
+				),
+			)
+			if (Result.isFailure(opened)) {
+				const err = opened.failure
+				if (err._tag === "SessionInputsRefused") {
+					return {
+						opened: false as const,
+						error_type: err.error_type,
+						message: err.message,
+						unrecoverable: err.unrecoverable,
+					}
+				}
+				return {
+					opened: false as const,
+					error_type: RESOURCE_UNAVAILABLE,
+					message: "The automation's session inputs are temporarily unavailable.",
+					unrecoverable: false,
+				}
+			}
+			return {
+				opened: true as const,
+				session_id: sessionId,
+				turn: 1,
+				agent: { id: agentId, version: agentVersion },
+			}
+		}
+
+		// Direct SessionRunner open when no custom session_inputs are needed
+		const tenant = tenants.forTenant(params.workspaceId)
+		const agentHead = yield* tenant.getAgentV2(agentId)
+		if (
+			agentHead === null ||
+			agentHead.workspace_id !== params.workspaceId ||
+			agentHead.status === "archived" ||
+			agentVersion < 1 ||
+			agentVersion > agentHead.version
+		) {
+			return {
+				opened: false as const,
+				error_type: AGENT_UNAVAILABLE,
+				message: AGENT_UNAVAILABLE_MESSAGE,
+				unrecoverable: true,
+			}
+		}
+		const agentVer =
+			agentVersion === agentHead.version
+				? null
+				: yield* tenant.getAgentVersionV2(agentId, agentVersion)
+		if (agentVersion !== agentHead.version && agentVer === null) {
+			return {
+				opened: false as const,
+				error_type: AGENT_UNAVAILABLE,
+				message: AGENT_UNAVAILABLE_MESSAGE,
+				unrecoverable: true,
+			}
+		}
+		const env = yield* tenant.getEnvironmentV2(environmentId)
+		if (env === null || env.workspace_id !== params.workspaceId || env.status !== "active") {
+			return {
+				opened: false as const,
+				error_type: ENVIRONMENT_UNAVAILABLE,
+				message: ENVIRONMENT_UNAVAILABLE_MESSAGE,
+				unrecoverable: true,
+			}
+		}
+		yield* sessionRunner.openSession({
+			session_id: sessionId,
+			workspace_id: params.workspaceId,
+			agent_id: agentId,
+			agent_version: agentVersion,
+			environment_id: environmentId,
+			harness: agentVer?.harness ?? agentHead.harness,
+			model: agentVer?.model_id ?? agentHead.model_id,
+			title: params.automationName,
+			metadata_json: "{}",
+			resources: [],
+			mcp_server_credentials: [],
+			machine_credentials: [],
+			vault_ids: [],
+			...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
+			automation_run: {
+				automation_id: params.automationId,
+				run_id: params.rootRunId,
+				node: params.nodeId,
+			},
+			initial_message: { text: rendered.text },
+		})
+		return {
+			opened: true as const,
+			session_id: sessionId,
+			turn: 1,
+			agent: { id: agentId, version: agentVersion },
+		}
+	})
+
+	const readSettledAgentTurn = Effect.fnUntraced(function* (
+		sessionId: SessionId,
+		turn: number,
+		agent: { readonly id: string; readonly version: number },
+		timeoutSeconds: number,
+		workspaceId: WorkspaceId,
+	) {
+		const settled = yield* sessionRunner.waitForTurnSettlement(
+			sessionId,
+			turn,
+			Duration.seconds(timeoutSeconds),
+		)
+		if (!settled.settled) {
+			yield* sessionRunner
+				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
+				.pipe(Effect.ignore)
+			return {
+				exit: "error" as const,
+				session_id: sessionId,
+				agent,
+				error: {
+					type: "workflow_agent_timeout",
+					message: "The agent did not finish before its timeout.",
+				},
+			}
+		}
+		const page = yield* sessions.forSession(sessionId).listEvents({ order: "desc", limit: 32 })
+		const turnEvents = page.data.filter((ev) => ev.turn === turn)
+		const agentMsg = turnEvents.find((ev) => ev.type === "agent.message")
+		const output =
+			agentMsg === undefined
+				? undefined
+				: Option.map(decodeAgentTextPayload(agentMsg.payloadJson), (p) =>
+						p.content.map((b) => b.text).join(""),
+					).pipe(Option.getOrUndefined)
+		const errorRow = turnEvents.find((ev) => ev.type === "session.error")
+		const errorPayload =
+			errorRow === undefined
+				? undefined
+				: Option.getOrUndefined(decodeSessionErrorPayload(errorRow.payloadJson))?.error
+		const terminatedRow = turnEvents.find((ev) => ev.type === "session.status_terminated")
+		const idleRow = turnEvents.find((ev) => ev.type === "session.status_idle")
+		const idlePayload =
+			idleRow === undefined
+				? undefined
+				: Option.getOrUndefined(decodeStatusIdlePayload(idleRow.payloadJson))
+		const stopType =
+			idlePayload?.interrupted_by_user === true ? "interrupted" : idlePayload?.stop_reason?.type
+
+		if (settled.snapshot?.requires_action === true || stopType === "requires_action") {
+			return {
+				exit: "needs_action" as const,
+				session_id: sessionId,
+				agent,
+				output: output ?? "",
+			}
+		}
+		if (
+			terminatedRow !== undefined ||
+			errorPayload !== undefined ||
+			(stopType !== undefined && stopType !== "end_turn" && stopType !== "max_tokens")
+		) {
+			return {
+				exit: "error" as const,
+				session_id: sessionId,
+				agent,
+				...(output === undefined ? {} : { output }),
+				error: errorPayload ?? {
+					type: stopType ?? "workflow_agent_error",
+					message: "The agent did not finish the turn.",
+				},
+			}
+		}
+		return {
+			exit: "done" as const,
+			session_id: sessionId,
+			agent,
+			...(output === undefined ? {} : { output }),
+		}
+	})
+
+	const executeGraphRun = (params: {
+		readonly runId: string
+		readonly rootRunId: string
+		readonly automationId: AutomationId
+		readonly workspaceId: WorkspaceId
+		readonly config: AutomationConfigRecord
+		readonly details: AutomationDetailsRecord
+		readonly trigger: StoredRunTrigger
+		readonly graphJson: string
+		readonly createdAt: number
+		readonly isInlineBranch: boolean
+		readonly branchStart?: string
+		readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
+		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+		readonly recoverySourceRunId?: string
+		readonly recoveryBranchLeaf?: NonNullable<StoredRunRecoverySource["branch"]>
+	}): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const runStub = automations.forRun(params.runId)
+			const autoStub = automations.forAutomation(params.automationId)
+			const normalDeadline = yield* AutomationRunDeadline
+			const deadlineSeconds = workflowRunDeadlineSeconds(
+				params.graphJson || undefined,
+				normalDeadline,
+			)
+			const startNowMs = yield* Clock.currentTimeMillis
+			const existingDetails = yield* runStub.getDetails()
+			const existingPos = parseRunPosition(existingDetails.position_json)
+			const executionDeadline =
+				existingPos.execution_deadline ?? startNowMs + deadlineSeconds * 1000
+
+			if (existingDetails.cancel_requested) {
+				yield* settleRunOutcome(
+					params,
+					"cancelled",
+					"cancelled",
+					{ public_status: "cancelled" },
+					null,
+				)
+				return
+			}
+
+			yield* runStub.patchDetails({
+				position_json: JSON.stringify({
+					...existingPos,
+					public_status: "running",
+					execution_deadline: executionDeadline,
+				} satisfies StoredRunPosition),
+			})
+			if (!params.isInlineBranch) {
+				yield* syncRunListing(
+					params.workspaceId,
+					params.runId,
+					params.automationId,
+					params.createdAt,
+					params.trigger.trigger_type,
+					"running",
+					false,
+				)
+			}
+
+			const existingProgress = parseRunProgress(existingDetails.progress_json)
+			const recordedSteps: Array<AutomationRunStep> = [...existingProgress.steps]
+			const recordedBranchSteps = new Map<string, ReadonlyArray<AutomationRunStep>>(
+				Object.entries(existingProgress.branch_steps ?? {}),
+			)
+			const outputStorage = makeOutputStorage(
+				params.workspaceId,
+				params.automationId,
+				params.rootRunId,
+				params.isInlineBranch ? params.runId : undefined,
+			)
+			let totalStepsBudget = recordedSteps.length + (params.priorSteps?.length ?? 0)
+			let anyStoredOutputs = false
+
+			const checkStopStatus = () =>
+				Effect.gen(function* () {
+					const at = yield* Clock.currentTimeMillis
+					const d = yield* runStub.getDetails()
+					if (d.cancel_requested) {
+						return { at, stop: "cancelled" as const }
+					}
+					if (at >= executionDeadline) {
+						return { at, stop: "timed_out" as const }
+					}
+					return { at, stop: null }
+				})
+
+			const patchPosition = (update: (cur: StoredRunPosition) => StoredRunPosition) =>
+				Effect.gen(function* () {
+					const d = yield* runStub.getDetails()
+					const next = update(parseRunPosition(d.position_json))
+					yield* runStub.patchDetails({ position_json: JSON.stringify(next) })
+					return next
+				})
+
+			const decodedGraph = decodeGraph(params.graphJson || undefined)
+			if (Option.isNone(decodedGraph)) {
+				// Fallback for lightweight custom graphs containing set_state / fork / wait / end
+				const rawGraph = Option.getOrUndefined(decodeLightweightGraphJson(params.graphJson))
+				if (rawGraph !== undefined) {
+					yield* executeLightweightGraph(params, rawGraph)
+					return
+				}
+				yield* settleRunOutcome(
+					params,
+					"failed",
+					"failed",
+					{
+						public_status: "failed",
+						error: {
+							type: "graph_unusable",
+							message: "The automation's nodes cannot be followed.",
+						},
+					},
+					"The automation's nodes cannot be followed.",
+				)
+				return
+			}
+
+			const baseGraph: AutomationGraph = decodedGraph.value
+			const effectiveStart =
+				params.branchStart ??
+				params.trigger.start_node ??
+				params.trigger.recovery?.node ??
+				baseGraph.start
+			const graph: AutomationGraph = { ...baseGraph, start: effectiveStart }
+
+			const triggerCtx = () =>
+				triggerContext({
+					trigger: toDomainTrigger(params.trigger.trigger_type),
+					scheduled_at: params.trigger.scheduled_at,
+					...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
+				})
+
+			const judge = (
+				node: string,
+				request: {
+					readonly question: AutomationQuestion
+					readonly model?: string
+					readonly provider_credential_id?: string
+				},
+				state: string,
+			) => {
+				const judgment = Option.getOrUndefined(judgmentOpt)
+				if (judgment === undefined) {
+					return Effect.fail({
+						error_type: JUDGMENT_UNAVAILABLE,
+						message: "This deployment has no decision model.",
+						unrecoverable: true,
+					})
+				}
+				return withRuntime(
+					judgment.ask({
+						automation_id: params.automationId,
+						run: params.trigger.run,
+						node,
+						model: request.model ?? DEFAULT_DECIDE_MODEL,
+						state,
+						question: request.question,
+						...(request.provider_credential_id === undefined
+							? {}
+							: { provider_credential_id: request.provider_credential_id }),
+					}),
+				).pipe(
+					Effect.mapError((err) => ({
+						error_type: err.error_type,
+						message: err.message,
+						unrecoverable: err.unrecoverable,
+					})),
+				)
+			}
+
+			const settledBranchesByNode = new Map<string, Record<string, Schema.Json>>()
+			if (params.recoverySourceRunId !== undefined) {
+				const sourceStub = automations.forRun(params.recoverySourceRunId)
+				const sourceDetails = yield* sourceStub.getDetails()
+				const sourceProgress = parseRunProgress(sourceDetails.progress_json)
+				const failedParallel = sourceProgress.steps.at(-1)
+				if (
+					failedParallel !== undefined &&
+					failedParallel.type === "parallel" &&
+					failedParallel.exit === "error"
+				) {
+					const parallelNode = graph.nodes[failedParallel.node]
+					if (parallelNode !== undefined && parallelNode.type === "parallel") {
+						const sourceForkId = workflowForkId(
+							params.recoverySourceRunId,
+							sourceProgress.steps.length,
+						)
+						const settledMap: Record<string, Schema.Json> = {}
+						for (const [idx, [branchName, spec]] of Object.entries(
+							parallelNode.branches,
+						).entries()) {
+							if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
+								continue
+							}
+							const sourceBranchRunId =
+								failedParallel.branch_runs?.[branchName] ??
+								inlineWorkflowRunId(
+									yield* Effect.promise(() =>
+										sha256Hex(workflowForkBranchId(sourceForkId, idx + 1)),
+									),
+								)
+							const sourceBranchStub = automations.forRun(sourceBranchRunId)
+							const sourceBranchMeta = yield* sourceBranchStub.getRun()
+							if (sourceBranchMeta !== null && sourceBranchMeta.status === "completed") {
+								const sourceOutcome = parseRunOutcome(sourceBranchMeta.outputsJson)
+								const sourceBranchDetails = yield* sourceBranchStub.getDetails()
+								const sourceBranchProgress = parseRunProgress(sourceBranchDetails.progress_json)
+								recordedBranchSteps.set(sourceBranchRunId, sourceBranchProgress.steps)
+								settledMap[branchName] =
+									sourceOutcome?.public_status === "succeeded"
+										? { status: "succeeded", result: sourceOutcome.result ?? null }
+										: { status: sourceOutcome?.public_status ?? "succeeded" }
+							}
+						}
+						if (Object.keys(settledMap).length > 0) {
+							settledBranchesByNode.set(failedParallel.node, settledMap)
+						}
+					}
+				}
+			}
+
+			const outcome = yield* walkGraph(
+				graph,
+				triggerCtx,
+				judge,
+				{
+					recordToolCalls: true,
+					...(settledBranchesByNode.size === 0
+						? {}
+						: {
+								settledParallelBranches: (nodeId) => settledBranchesByNode.get(nodeId),
+							}),
+					...(params.priorSteps === undefined ? {} : { priorSteps: params.priorSteps }),
+					reserveSteps: (_activity, count) =>
+						Effect.sync(() => {
+							if (totalStepsBudget + count > MAX_AUTOMATION_RUN_STEPS) {
+								return false
+							}
+							totalStepsBudget += count
+							return true
+						}),
+					...(outputStorage === undefined
+						? {}
+						: {
+								storeOutput: (id, output) =>
+									outputStorage.compact(id, output).pipe(
+										Effect.map((val) => {
+											if ("stored_output" in val) {
+												anyStoredOutputs = true
+												return val.stored_output
+											}
+											return undefined
+										}),
+									),
+							}),
+					startStep: () => checkStopStatus(),
+					finishStep: (position, startedAt, step) =>
+						Effect.gen(function* () {
+							const nowMs = yield* Clock.currentTimeMillis
+							const completed: AutomationRunStep = {
+								...step,
+								started_at: startedAt,
+								finished_at: Math.max(startedAt, nowMs),
+							}
+							if (completed.stored_output !== undefined) {
+								anyStoredOutputs = true
+							}
+							recordedSteps.push(completed)
+							yield* runStub.recordStep({
+								nodeId: completed.node,
+								status: completed.exit === "error" ? "failed" : "completed",
+								inputJson: JSON.stringify({
+									position,
+									type: completed.type,
+									visit: completed.visit ?? 1,
+								}),
+								outputJson: JSON.stringify(completed),
+								error: completed.error?.message ?? null,
+							})
+							yield* runStub.patchDetails({
+								progress_json: JSON.stringify({
+									steps: recordedSteps,
+									...(recordedBranchSteps.size === 0
+										? {}
+										: { branch_steps: Object.fromEntries(recordedBranchSteps) }),
+								} satisfies StoredRunProgress),
+							})
+							return completed
+						}),
+					agent: (id, node, steps, visit) =>
+						Effect.gen(function* () {
+							const sessionPrefix = params.isInlineBranch
+								? `sess_${params.runId}`
+								: params.trigger.session_id
+							const candidateSessionId = SessionId.make(
+								`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}`,
+							)
+							const opened = yield* openAgentSession({
+								workspaceId: params.workspaceId,
+								automationId: params.automationId,
+								runId: params.runId,
+								rootRunId: params.rootRunId,
+								...(params.isInlineBranch ? { branchId: params.runId } : {}),
+								automationName: params.config.name,
+								config: params.config,
+								details: params.details,
+								trigger: params.trigger,
+								nodeId: id,
+								node,
+								steps,
+								candidateSessionId,
+							})
+							if (!opened.opened) {
+								return {
+									exit: "error" as const,
+									error: { type: opened.error_type, message: opened.message },
+								}
+							}
+							let turn = opened.turn
+							const sessionId = opened.session_id
+							const criteria = node.criteria
+							const trace: Array<CriteriaAttemptRecord> = []
+							let attempt = 1
+							for (;;) {
+								yield* patchPosition((cur) => ({
+									...cur,
+									active_session: { session_id: sessionId, turn },
+								}))
+								const reply = yield* readSettledAgentTurn(
+									sessionId,
+									turn,
+									opened.agent,
+									node.timeout ?? 3600,
+									params.workspaceId,
+								)
+								yield* patchPosition((cur) => ({ ...cur, active_session: null }))
+								if (reply.exit !== "done" || criteria === undefined) {
+									return {
+										...reply,
+										...(trace.length === 0 ? {} : { criteria: trace }),
+									}
+								}
+								const judgment = Option.getOrUndefined(judgmentOpt)
+								if (judgment === undefined) {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: {
+											type: JUDGMENT_UNAVAILABLE,
+											message: "This deployment has no decision model.",
+										},
+									}
+								}
+								let criteriaState = reply.output ?? ""
+								let artifactMeta: CriteriaAttemptRecord["artifact"]
+								if (criteria.source !== undefined) {
+									const resources = Option.getOrUndefined(resourcesOpt)
+									if (resources === undefined) {
+										return {
+											...reply,
+											exit: "error" as const,
+											criteria: trace,
+											error: {
+												type: "workflow_criteria_artifact_unavailable",
+												message: "Artifact criteria are unavailable.",
+											},
+										}
+									}
+									if (
+										!Schema.is(ResourceId)(criteria.source.artifact_id) ||
+										!Schema.is(MessageText)(criteria.source.revision_prompt)
+									) {
+										return {
+											...reply,
+											exit: "error" as const,
+											criteria: trace,
+											error: {
+												type: "workflow_criteria_artifact_invalid",
+												message: "Render a valid Artifact ID and revision prompt for criteria.",
+											},
+										}
+									}
+									const readRes = yield* Effect.result(
+										withRuntime(
+											resources.execute({
+												workspace_id: params.workspaceId,
+												automation_id: params.automationId,
+												run_id: params.runId,
+												step: `${nodeVisitKey(id, visit)}/criteria/${attempt}`,
+												request: criteriaArtifactRead(criteria.source),
+											}),
+										),
+									)
+									if (
+										Result.isFailure(readRes) ||
+										readRes.success.exit !== "out" ||
+										!criteriaArtifactContent(readRes.success.output)
+									) {
+										return {
+											...reply,
+											exit: "error" as const,
+											criteria: trace,
+											error: {
+												type: Result.isFailure(readRes)
+													? readRes.failure.error_type
+													: "workflow_criteria_artifact_missing",
+												message: Result.isFailure(readRes)
+													? readRes.failure.message
+													: "The Artifact file for criteria is missing.",
+											},
+										}
+									}
+									if (
+										utf8.encode(readRes.success.output.content).byteLength >
+										MAX_AUTOMATION_DECISION_INPUT_BYTES
+									) {
+										return {
+											...reply,
+											exit: "error" as const,
+											criteria: trace,
+											error: {
+												type: "workflow_criteria_artifact_too_large",
+												message: "The Artifact file for criteria exceeds 64 KiB.",
+											},
+										}
+									}
+									criteriaState = readRes.success.output.content
+									artifactMeta = {
+										artifact_id: criteria.source.artifact_id,
+										path: criteria.source.path,
+										version: readRes.success.output.version,
+									}
+								}
+								const answer = yield* Effect.result(
+									withRuntime(
+										judgment.askMany({
+											automation_id: params.automationId,
+											run: params.trigger.run,
+											node: id,
+											model: DEFAULT_DECIDE_MODEL,
+											state: criteriaState,
+											questions: criteriaQuestions(criteria),
+											...(criteria.provider_credential_id === undefined
+												? {}
+												: { provider_credential_id: criteria.provider_credential_id }),
+										}),
+									),
+								)
+								if (Result.isFailure(answer)) {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: { type: answer.failure.error_type, message: answer.failure.message },
+									}
+								}
+								const reviewed = evaluateCriteriaAttempt(criteria, attempt, {
+									...answer.success,
+									...(artifactMeta === undefined ? {} : { artifact: artifactMeta }),
+								})
+								if (reviewed === null) {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: {
+											type: "judgment_invalid",
+											message: "The model did not return a probability for every criterion.",
+										},
+									}
+								}
+								trace.push(reviewed.trace)
+								if (reviewed.revise.length === 0) {
+									return { ...reply, criteria: trace }
+								}
+								if (attempt >= (criteria.max_attempts ?? 3)) {
+									return { ...reply, exit: "not_met" as const, criteria: trace }
+								}
+								const revisionMessage = [
+									criteria.source?.revision_prompt ??
+										"Revise your previous reply to meet these checks.",
+									...reviewed.revise,
+								].join("\n")
+								if (!Schema.is(MessageText)(revisionMessage)) {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: {
+											type: "workflow_criteria_revision_invalid",
+											message:
+												"The rendered revision prompt and checks exceed the Session message limit.",
+										},
+									}
+								}
+								const sent = yield* sessionRunner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: params.workspaceId,
+									text: revisionMessage,
+								})
+								if (
+									sent.status !== "ok" ||
+									sent.turn !== turn + 1 ||
+									sent.turn > MAX_AUTOMATION_CRITERIA_ATTEMPTS
+								) {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: {
+											type: "workflow_agent_revision_failed",
+											message: "The agent session could not accept the revision.",
+										},
+									}
+								}
+								attempt += 1
+								turn = sent.turn
+							}
+						}),
+					model: (step, request) =>
+						Effect.gen(function* () {
+							const model = Option.getOrUndefined(modelOpt)
+							if (model === undefined) {
+								return yield* Effect.fail(
+									WorkflowModelRefused.make({
+										error_type: "workflow_model_unavailable",
+										message: "Workflow model steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const completed = yield* withRuntime(
+								model.complete({
+									workspace_id: params.workspaceId,
+									request,
+								}),
+							)
+							if (outputStorage === undefined) {
+								return completed
+							}
+							const compacted = yield* outputStorage.compact(step, completed.output)
+							const restored = yield* outputStorage.restore(compacted)
+							if ("stored_output" in compacted) {
+								anyStoredOutputs = true
+							}
+							return {
+								...restored,
+								...(completed.input_tokens === undefined
+									? {}
+									: { input_tokens: completed.input_tokens }),
+								...(completed.output_tokens === undefined
+									? {}
+									: { output_tokens: completed.output_tokens }),
+							}
+						}),
+					http: (id, request) =>
+						Effect.gen(function* () {
+							const http = Option.getOrUndefined(httpOpt)
+							if (http === undefined) {
+								return yield* Effect.fail(
+									WorkflowHttpRefused.make({
+										error_type: "http_unavailable",
+										message: "HTTP workflow actions are unavailable on this deployment.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const { retry, ...req } = request
+							const sendOnce = (attemptId: string) =>
+								withRuntime(
+									http.send({
+										call_id: `${params.runId}/${attemptId}`,
+										workspace_id: params.workspaceId,
+										request: req,
+										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
+									}),
+								).pipe(Effect.map(({ output }) => output))
+							const canRetry = req.method === "GET" || req.method === "HEAD"
+							const result =
+								retry !== undefined && canRetry
+									? yield* retryWorkflowAction(
+											retry,
+											(attempt) => sendOnce(`${id}/attempt-${attempt}`),
+											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
+										)
+									: { output: yield* sendOnce(id) }
+							if (outputStorage === undefined) {
+								return result
+							}
+							const compacted = yield* outputStorage.compact(id, result.output)
+							const restored = yield* outputStorage.restore(compacted)
+							if ("stored_output" in compacted) {
+								anyStoredOutputs = true
+							}
+							return { ...result, ...restored }
+						}),
+					tool: (id, request) =>
+						Effect.gen(function* () {
+							const tool = Option.getOrUndefined(toolOpt)
+							if (tool === undefined) {
+								return yield* Effect.fail(
+									WorkflowToolRefused.make({
+										error_type: "tool_unavailable",
+										message: "Workflow tools are unavailable on this deployment.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const { retry, ...req } = request
+							const callOnce = (attemptId: string) =>
+								withRuntime(
+									tool.call({
+										call_id: `${params.runId}/${attemptId}`,
+										workspace_id: params.workspaceId,
+										request: req,
+										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
+									}),
+								).pipe(Effect.map(({ output }) => output))
+							const result =
+								retry !== undefined && req.idempotent === true
+									? yield* retryWorkflowAction(
+											retry,
+											(attempt) => callOnce(`${id}/attempt-${attempt}`),
+											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
+										)
+									: { output: yield* callOnce(id) }
+							if (outputStorage === undefined) {
+								return result
+							}
+							const compacted = yield* outputStorage.compact(id, result.output)
+							const restored = yield* outputStorage.restore(compacted)
+							if ("stored_output" in compacted) {
+								anyStoredOutputs = true
+							}
+							return { ...result, ...restored }
+						}),
+					code: (id, request) =>
+						Effect.gen(function* () {
+							const code = Option.getOrUndefined(codeOpt)
+							if (code === undefined) {
+								return yield* Effect.fail(
+									WorkflowCodeRefused.make({
+										error_type: "code_unavailable",
+										message: "The workflow script sandbox is unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const currentState = yield* readAutomationUserState(autoStub)
+							const result = yield* withRuntime(
+								code.run({
+									call_id: `${params.runId}/${id}`,
+									workspace_id: params.workspaceId,
+									request: {
+										...request,
+										state: currentState.values,
+										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
+									},
+								}),
+							)
+							const writes = result.state_writes
+							if (
+								writes !== undefined &&
+								(Object.keys(writes.set).length > 0 || writes.delete.length > 0)
+							) {
+								const nextMap = new Map(Object.entries(currentState.values))
+								for (const deleted of writes.delete) {
+									nextMap.delete(deleted)
+								}
+								for (const [key, value] of Object.entries(writes.set)) {
+									nextMap.set(key, value)
+								}
+								const committed = yield* commitAutomationUserState(
+									autoStub,
+									currentState.revision,
+									Object.fromEntries(nextMap),
+								)
+								if (!committed.ok) {
+									return yield* Effect.fail(
+										WorkflowCodeRefused.make({
+											error_type:
+												committed.reason === "over_budget"
+													? "code_state_limit"
+													: "code_state_conflict",
+											message:
+												committed.reason === "over_budget"
+													? "Automation state exceeds 32 keys or 64 KiB, or has an invalid key."
+													: "Automation state changed while the script was running.",
+											unrecoverable: false,
+											...(result.script_calls === undefined
+												? {}
+												: { script_calls: result.script_calls }),
+										}),
+									)
+								}
+							}
+							if (outputStorage === undefined) {
+								return result
+							}
+							const compacted = yield* outputStorage.compact(id, result.output)
+							const restored = yield* outputStorage.restore(compacted)
+							if ("stored_output" in compacted) {
+								anyStoredOutputs = true
+							}
+							return { ...result, ...restored }
+						}),
+					resource: (nodeId, step, request) =>
+						Effect.gen(function* () {
+							const resources = Option.getOrUndefined(resourcesOpt)
+							if (resources === undefined) {
+								return yield* Effect.fail(
+									WorkflowResourceRefused.make({
+										error_type: "workflow_resource_unavailable",
+										message: "Workflow resource steps are unavailable.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							const cursorKey =
+								request.type === "sessions"
+									? JSON.stringify([nodeId, request.agent_id, request.status ?? null])
+									: null
+							const rawPosition =
+								cursorKey === null ? null : yield* autoStub.getSessionCursor(cursorKey)
+							const previousPosition: AutomationSessionPosition | undefined =
+								rawPosition === null || rawPosition === ""
+									? undefined
+									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition))
+							const res = yield* withRuntime(
+								resources.execute({
+									workspace_id: params.workspaceId,
+									automation_id: params.automationId,
+									run_id: params.runId,
+									step,
+									request,
+									...(previousPosition === undefined ? {} : { position: previousPosition }),
+								}),
+							)
+							const bytes = utf8.encode(JSON.stringify(res.output)).byteLength
+							if (bytes > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
+								return yield* Effect.fail(
+									WorkflowResourceRefused.make({
+										error_type: "workflow_resource_output_too_large",
+										message: "The resource step result exceeds 256 KiB.",
+										unrecoverable: false,
+									}),
+								)
+							}
+							if (cursorKey !== null && res.position !== undefined) {
+								yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(res.position))
+							}
+							if (outputStorage === undefined) {
+								return { exit: res.exit, output: res.output }
+							}
+							const compacted = yield* outputStorage.compact(step, res.output)
+							const restored = yield* outputStorage.restore(compacted)
+							if ("stored_output" in compacted) {
+								anyStoredOutputs = true
+							}
+							return { exit: res.exit, ...restored }
+						}),
+					wait: (id, request, visit) =>
+						Effect.gen(function* () {
+							const nowMs = yield* Clock.currentTimeMillis
+							const waitId = nodeVisitKey(id, visit)
+							const deadlineAt = Math.min(nowMs + request.seconds * 1000, executionDeadline)
+							const token = request.kind === "signal" ? yield* nextUuid() : undefined
+							yield* runStub.openWait({
+								waitId,
+								nodeId: id,
+								kind: request.kind,
+								deadlineAt,
+							})
+							const activeWait: StoredActiveWait = {
+								wait_id: waitId,
+								node: id,
+								kind: request.kind,
+								...(visit === 1 ? {} : { visit }),
+								message: request.message,
+								deadline_at: deadlineAt,
+								...(token === undefined ? {} : { token }),
+							}
+							yield* patchPosition((cur) => ({
+								...cur,
+								public_status: "waiting",
+								active_wait: activeWait,
+							}))
+							if (!params.isInlineBranch) {
+								yield* syncRunListing(
+									params.workspaceId,
+									params.runId,
+									params.automationId,
+									params.createdAt,
+									params.trigger.trigger_type,
+									"waiting",
+									false,
+								)
+							}
+							const key = waitKey(params.runId, waitId)
+							const deferred = yield* Deferred.make<WaitResolution>()
+							pendingWaits.set(key, deferred)
+							const sleepMs = Math.max(0, deadlineAt - nowMs)
+							const timeoutOutcome: WaitResolution =
+								request.kind === "delay" ? "elapsed" : "timed_out"
+							const resolution = yield* Effect.raceFirst(
+								Deferred.await(deferred),
+								Effect.sleep(Duration.millis(sleepMs)).pipe(
+									Effect.andThen(
+										runStub.resolveWait(waitId, JSON.stringify({ resolution: timeoutOutcome })),
+									),
+									Effect.as(timeoutOutcome),
+								),
+							).pipe(
+								Effect.ensuring(
+									Effect.sync(() => {
+										pendingWaits.delete(key)
+									}),
+								),
+							)
+							yield* patchPosition((cur) => ({
+								...cur,
+								public_status: "running",
+								active_wait: null,
+							}))
+							if (!params.isInlineBranch) {
+								yield* syncRunListing(
+									params.workspaceId,
+									params.runId,
+									params.automationId,
+									params.createdAt,
+									params.trigger.trigger_type,
+									"running",
+									false,
+								)
+							}
+							return resolution
+						}),
+					child: (_id, request, _position) =>
+						Effect.gen(function* () {
+							const ancestors = [...(params.trigger.ancestors ?? []), params.automationId]
+							if (
+								ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
+								ancestors.includes(request.automation_id)
+							) {
+								return yield* Effect.fail({
+									error_type: "workflow_child_cycle_or_depth",
+									message:
+										"The child automation would repeat an ancestor or exceed the nesting limit.",
+									unrecoverable: false,
+								})
+							}
+							const started = yield* startRunInternal(
+								{
+									automation_id: request.automation_id,
+									workspace_id: params.workspaceId,
+									trigger_type: "manual",
+									delivery: { source: "manual", body: request.body },
+								},
+								{
+									parent_run_id: params.runId,
+									ancestors,
+								},
+							)
+							if (started.status !== "started") {
+								return yield* Effect.fail({
+									error_type: "workflow_child_unavailable",
+									message: "The child automation could not be started.",
+									unrecoverable: false,
+								})
+							}
+							const childRunId = started.run_id
+							trackChildRun(params.runId, childRunId)
+							const join = Effect.gen(function* () {
+								const childResult = yield* Effect.raceFirst(
+									awaitChildSettlement(childRunId).pipe(
+										Effect.map((r) => ({ timedOut: false as const, r })),
+									),
+									Effect.sleep(Duration.seconds(request.timeout)).pipe(
+										Effect.as({ timedOut: true as const }),
+									),
+								).pipe(
+									Effect.ensuring(
+										Effect.sync(() => {
+											untrackChildRun(params.runId, childRunId)
+										}),
+									),
+								)
+								if (childResult.timedOut) {
+									yield* requestCancel(childRunId).pipe(Effect.ignore)
+									return yield* Effect.fail({
+										error_type: "workflow_child_timeout",
+										message: `Child run ${childRunId} did not finish before the deadline.`,
+										unrecoverable: false,
+									})
+								}
+								const childOutcome = childResult.r
+								if (childOutcome.status === "failed" || childOutcome.status === "cancelled") {
+									return yield* Effect.fail({
+										error_type: "workflow_child_failed",
+										message: `Child run ${childRunId} ${childOutcome.status}${childOutcome.error === undefined ? "." : ` (${childOutcome.error}).`}`,
+										unrecoverable: false,
+									})
+								}
+								return {
+									run_id: childRunId,
+									status: childOutcome.status,
+									...(childOutcome.result === undefined ? {} : { result: childOutcome.result }),
+								}
+							})
+							return { join }
+						}),
+					inlineBranch: (branch) =>
+						Effect.gen(function* () {
+							let branchStart = branch.start
+							let branchPriorSteps: ReadonlyArray<AutomationRunStep> | undefined
+							let childRecoverySourceRunId: string | undefined
+							let childRecoveryBranchLeaf:
+								| NonNullable<StoredRunRecoverySource["branch"]>
+								| undefined
+							if (params.recoverySourceRunId !== undefined) {
+								const sourceForkId = workflowForkId(params.recoverySourceRunId, branch.position)
+								const sourceHash = yield* Effect.promise(() =>
+									sha256Hex(workflowForkBranchId(sourceForkId, branch.branch)),
+								)
+								const sourceBranchRunId = inlineWorkflowRunId(sourceHash)
+								const sourceBranchStub = automations.forRun(sourceBranchRunId)
+								const sourceBranchMeta = yield* sourceBranchStub.getRun()
+								if (sourceBranchMeta !== null && sourceBranchMeta.status === "completed") {
+									const sourceOutcome = parseRunOutcome(sourceBranchMeta.outputsJson)
+									const sourceDetails = yield* sourceBranchStub.getDetails()
+									const sourceProgress = parseRunProgress(sourceDetails.progress_json)
+									recordedBranchSteps.set(sourceBranchRunId, sourceProgress.steps)
+									return {
+										branch_id: sourceBranchRunId,
+										join: Effect.succeed(
+											sourceOutcome?.public_status === "succeeded"
+												? { status: "succeeded", result: sourceOutcome.result ?? null }
+												: { status: sourceOutcome?.public_status ?? "succeeded" },
+										),
+									}
+								}
+								if (sourceBranchMeta !== null && sourceBranchMeta.status === "failed") {
+									const sourceDetails = yield* sourceBranchStub.getDetails()
+									const sourceProgress = parseRunProgress(sourceDetails.progress_json)
+									if (params.recoveryBranchLeaf?.branch_id === sourceBranchRunId) {
+										branchStart = params.recoveryBranchLeaf.node
+										branchPriorSteps = sourceProgress.steps.slice(
+											0,
+											Math.max(0, params.recoveryBranchLeaf.position - 1),
+										)
+									} else {
+										childRecoverySourceRunId = sourceBranchRunId
+										childRecoveryBranchLeaf = params.recoveryBranchLeaf
+									}
+								}
+							}
+							const forkId = workflowForkId(params.runId, branch.position)
+							const hash = yield* Effect.promise(() =>
+								sha256Hex(workflowForkBranchId(forkId, branch.branch)),
+							)
+							const branchRunId = inlineWorkflowRunId(hash)
+							yield* runStub.openForkBranch(branchRunId, branch.activity)
+							trackChildRun(params.runId, branchRunId)
+							yield* patchPosition((cur) => ({
+								...cur,
+								branch_ids: [...new Set([...(cur.branch_ids ?? []), branchRunId])],
+							}))
+							const branchStub = automations.forRun(branchRunId)
+							const branchNow = yield* Clock.currentTimeMillis
+							yield* branchStub.initRun({
+								runId: branchRunId,
+								automationId: params.automationId,
+								tenantId: params.workspaceId,
+								triggerJson: JSON.stringify({
+									...params.trigger,
+									parent_run_id: params.runId,
+									start_node: branchStart,
+								} satisfies StoredRunTrigger),
+								graphJson: params.graphJson,
+							})
+							yield* branchStub.patchDetails({
+								automation_version: params.details.revision,
+								trigger_type: params.trigger.trigger_type,
+								delivery_body: existingDetails.delivery_body,
+								delivery_sealed: false,
+								delivery_erased: false,
+								cancel_requested: false,
+								position_json: JSON.stringify({
+									public_status: "running",
+									execution_deadline: executionDeadline,
+								} satisfies StoredRunPosition),
+								progress_json: JSON.stringify({
+									steps: branchPriorSteps ?? [],
+								} satisfies StoredRunProgress),
+							})
+							const branchInputs = [...(params.inheritedInputs ?? []), ...recordedSteps]
+							const branchWork = executeGraphRun({
+								runId: branchRunId,
+								rootRunId: params.rootRunId,
+								automationId: params.automationId,
+								workspaceId: params.workspaceId,
+								config: params.config,
+								details: params.details,
+								trigger: params.trigger,
+								graphJson: params.graphJson,
+								createdAt: branchNow,
+								isInlineBranch: true,
+								branchStart,
+								inheritedInputs: branchInputs,
+								...(branchPriorSteps === undefined ? {} : { priorSteps: branchPriorSteps }),
+								...(childRecoverySourceRunId === undefined
+									? {}
+									: { recoverySourceRunId: childRecoverySourceRunId }),
+								...(childRecoveryBranchLeaf === undefined
+									? {}
+									: { recoveryBranchLeaf: childRecoveryBranchLeaf }),
+							}).pipe(
+								Effect.ensuring(
+									Effect.sync(() => {
+										activeRunFibers.delete(branchRunId)
+									}),
+								),
+							)
+							const branchFiber = yield* forkBackground(branchWork, scope)
+							activeRunFibers.set(branchRunId, branchFiber)
+
+							const join = Effect.gen(function* () {
+								const branchOutcome = yield* awaitChildSettlement(branchRunId).pipe(
+									Effect.ensuring(
+										Effect.sync(() => {
+											untrackChildRun(params.runId, branchRunId)
+										}),
+									),
+								)
+								const branchDetails = yield* branchStub.getDetails()
+								const branchProgress = parseRunProgress(branchDetails.progress_json)
+								recordedBranchSteps.set(branchRunId, branchProgress.steps)
+								const failed =
+									branchOutcome.status === "failed" || branchOutcome.status === "cancelled"
+								yield* runStub
+									.settleForkBranch(
+										branchRunId,
+										failed ? "failed" : "completed",
+										JSON.stringify(branchOutcome),
+									)
+									.pipe(Effect.ignore)
+								if (branchOutcome.status === "failed") {
+									return yield* Effect.fail({
+										error_type: "workflow_branch_failed",
+										message: branchOutcome.error ?? "The inline branch failed.",
+										unrecoverable: false,
+									})
+								}
+								if (branchOutcome.status === "cancelled") {
+									return yield* Effect.fail({
+										error_type: "workflow_branch_incomplete",
+										message: "The branch did not finish.",
+										unrecoverable: false,
+									})
+								}
+								return branchOutcome.status === "succeeded"
+									? { status: "succeeded", result: branchOutcome.result ?? null }
+									: { status: branchOutcome.status }
+							})
+							return { join, branch_id: branchRunId }
+						}),
+				},
+				params.isInlineBranch || params.trigger.parent_run_id !== undefined,
+				undefined,
+				params.inheritedInputs === undefined ? undefined : { inputs: params.inheritedInputs },
+			)
+
+			const latestDetails = yield* runStub.getDetails()
+			if (latestDetails.cancel_requested || outcome.kind === "cancelled") {
+				yield* settleRunOutcome(
+					params,
+					"cancelled",
+					"cancelled",
+					{
+						public_status: "cancelled",
+						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+					},
+					null,
+				)
+				return
+			}
+
+			if (outcome.kind === "agent") {
+				const lastNodeId = outcome.steps.at(-1)?.node ?? graph.start
+				const rawNode = graph.nodes[lastNodeId]
+				const agentNode = rawNode?.type === "agent" ? rawNode : undefined
+				const opened = yield* openAgentSession({
+					workspaceId: params.workspaceId,
+					automationId: params.automationId,
+					runId: params.runId,
+					rootRunId: params.rootRunId,
+					...(params.isInlineBranch ? { branchId: params.runId } : {}),
+					automationName: params.config.name,
+					config: params.config,
+					details: params.details,
+					trigger: params.trigger,
+					nodeId: lastNodeId,
+					node: agentNode,
+					steps: [...(params.priorSteps ?? []), ...outcome.steps],
+					candidateSessionId: SessionId.make(params.trigger.session_id),
+				})
+				if (!opened.opened) {
+					yield* settleRunOutcome(
+						params,
+						"failed",
+						"failed",
+						{
+							public_status: "failed",
+							error: { type: opened.error_type, message: opened.message },
+							...(anyStoredOutputs ? { stored_outputs: true } : {}),
+						},
+						opened.message,
+						{
+							steps: outcome.steps,
+							...(opened.unrecoverable ? { unrecoverableErrorType: opened.error_type } : {}),
+						},
+					)
+					return
+				}
+				if (!params.isInlineBranch) {
+					yield* patchAutomationStats(autoStub, (cur) => ({
+						...cur,
+						started_count: cur.started_count + 1,
+					}))
+				}
+				yield* settleRunOutcome(
+					params,
+					"completed",
+					"started",
+					{
+						public_status: "started",
+						session_id: opened.session_id,
+						agent: opened.agent,
+						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+					},
+					null,
+					{ steps: outcome.steps },
+				)
+				return
+			}
+
+			if (outcome.kind === "completed") {
+				yield* settleRunOutcome(
+					params,
+					"completed",
+					"succeeded",
+					{
+						public_status: "succeeded",
+						...(outcome.result === undefined ? {} : { result: outcome.result }),
+						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+					},
+					null,
+					{ steps: outcome.steps },
+				)
+				return
+			}
+
+			if (outcome.kind === "ended") {
+				if (!params.isInlineBranch) {
+					yield* patchAutomationStats(autoStub, (cur) => ({
+						...cur,
+						skipped_count: cur.skipped_count + 1,
+					}))
+				}
+				yield* settleRunOutcome(
+					params,
+					"completed",
+					"skipped",
+					{
+						public_status: "skipped",
+						...(anyStoredOutputs ? { stored_outputs: true } : {}),
+					},
+					null,
+					{ steps: outcome.steps },
+				)
+				return
+			}
+
+			const failureError =
+				outcome.kind === "failed"
+					? { type: outcome.error_type, message: outcome.message }
+					: {
+							type: "workflow_runtime_unavailable",
+							message: "The workflow could not schedule its wait.",
+						}
+			yield* settleRunOutcome(
+				params,
+				"failed",
+				"failed",
+				{
+					public_status: "failed",
+					error: failureError,
+					...(anyStoredOutputs ? { stored_outputs: true } : {}),
+				},
+				failureError.message,
+				{
+					steps: outcome.steps,
+					...(outcome.kind === "failed" && outcome.unrecoverable
+						? { unrecoverableErrorType: outcome.error_type }
+						: {}),
+				},
+			)
+		}).pipe(
+			Effect.catchDefect((defect) =>
+				Effect.gen(function* () {
+					const message = defect instanceof Error ? defect.message : String(defect)
+					yield* Effect.logError("AutomationRunExecutor defect", params.runId, defect)
+					yield* settleRunOutcome(
+						params,
+						"failed",
+						"failed",
+						{
+							public_status: "failed",
+							error: { type: "workflow_internal_error", message },
+						},
+						message,
+					)
+				}),
+			),
+		)
+
+	const executeLightweightGraph = (
+		params: {
+			readonly runId: string
+			readonly rootRunId: string
+			readonly automationId: AutomationId
+			readonly workspaceId: WorkspaceId
+			readonly config: AutomationConfigRecord
+			readonly details: AutomationDetailsRecord
+			readonly trigger: StoredRunTrigger
+			readonly graphJson: string
+			readonly createdAt: number
+			readonly isInlineBranch: boolean
+		},
+		rawGraph: LightweightGraph,
+	): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const runStub = automations.forRun(params.runId)
+			const autoStub = automations.forAutomation(params.automationId)
+			let current: string | null = params.trigger.start_node ?? rawGraph.start
+			let stepsCount = 0
+			while (current !== null && stepsCount < MAX_AUTOMATION_RUN_STEPS) {
+				stepsCount += 1
+				const details = yield* runStub.getDetails()
+				if (details.cancel_requested) {
+					yield* settleRunOutcome(
+						params,
+						"cancelled",
+						"cancelled",
+						{ public_status: "cancelled" },
+						null,
+					)
+					return
+				}
+				const node: LightweightNode | undefined = rawGraph.nodes[current]
+				if (node === undefined) {
+					break
+				}
+				if (node.type === "end") {
+					const result = node.result
+					yield* runStub.recordStep({
+						nodeId: current,
+						status: "completed",
+						inputJson: "{}",
+						outputJson: JSON.stringify({ node: current, type: "end", exit: null }),
+					})
+					yield* settleRunOutcome(
+						params,
+						"completed",
+						"succeeded",
+						{ public_status: "succeeded", ...(result === undefined ? {} : { result }) },
+						null,
+					)
+					return
+				}
+				if (node.type === "set_state") {
+					const key = node.key ?? ""
+					const value = node.value ?? null
+					if (key !== "" && !key.startsWith("$checkfu:")) {
+						yield* autoStub.setStateValue(key, JSON.stringify(value))
+					}
+					yield* runStub.recordStep({
+						nodeId: current,
+						status: "completed",
+						inputJson: JSON.stringify({ key, value }),
+						outputJson: JSON.stringify({ ok: true }),
+					})
+					current = node.then?.out ?? null
+					continue
+				}
+				if (node.type === "fork" && node.branches !== undefined) {
+					const entries = Object.entries(node.branches)
+					for (const [name, branchVal] of entries) {
+						const branchId = `${params.runId}:fork:${current}:${name}`
+						yield* runStub.openForkBranch(branchId, current)
+						yield* runStub.settleForkBranch(branchId, "completed", JSON.stringify(branchVal))
+					}
+					yield* runStub.recordStep({
+						nodeId: current,
+						status: "completed",
+						inputJson: "{}",
+						outputJson: JSON.stringify({ branches: entries.map(([n]) => n) }),
+					})
+					current = node.then?.out ?? null
+					continue
+				}
+				if (node.type === "wait") {
+					const waitId = current
+					const seconds = node.for ?? 60
+					const nowMs = yield* Clock.currentTimeMillis
+					const deadlineAt = nowMs + seconds * 1000
+					yield* runStub.openWait({ waitId, nodeId: current, kind: "signal", deadlineAt })
+					const key = waitKey(params.runId, waitId)
+					const deferred = yield* Deferred.make<WaitResolution>()
+					pendingWaits.set(key, deferred)
+					yield* Effect.raceFirst(
+						Deferred.await(deferred),
+						Effect.sleep(Duration.millis(Math.max(0, deadlineAt - nowMs))).pipe(
+							Effect.andThen(
+								runStub.resolveWait(waitId, JSON.stringify({ resolution: "timed_out" })),
+							),
+							Effect.as("timed_out" as const),
+						),
+					).pipe(
+						Effect.ensuring(
+							Effect.sync(() => {
+								pendingWaits.delete(key)
+							}),
+						),
+					)
+					yield* runStub.recordStep({
+						nodeId: current,
+						status: "completed",
+						inputJson: "{}",
+						outputJson: JSON.stringify({ node: current, type: "wait", exit: "out" }),
+					})
+					current = node.then?.out ?? null
+					continue
+				}
+				break
+			}
+			yield* settleRunOutcome(
+				params,
+				"completed",
+				"succeeded",
+				{ public_status: "succeeded" },
+				null,
+			)
+		})
+
+	const settleRunOutcome = (
+		params: {
+			readonly runId: string
+			readonly automationId: AutomationId
+			readonly workspaceId: WorkspaceId
+			readonly trigger: StoredRunTrigger
+			readonly createdAt: number
+			readonly isInlineBranch: boolean
+		},
+		doStatus: "completed" | "failed" | "cancelled",
+		publicStatus: PublicRunStatus,
+		outcome: StoredRunOutcome,
+		error: string | null,
+		metaOptions?: {
+			readonly steps?: ReadonlyArray<AutomationRunStep>
+			readonly unrecoverableErrorType?: string
+		},
+	) =>
+		Effect.gen(function* () {
+			const runStub = automations.forRun(params.runId)
+			const details = yield* runStub.getDetails()
+			const pos = parseRunPosition(details.position_json)
+			yield* runStub.finishRun(doStatus, JSON.stringify(outcome), error)
+			yield* runStub.patchDetails({
+				position_json: JSON.stringify({
+					...pos,
+					active_wait: null,
+					active_session: null,
+					public_status: publicStatus,
+				} satisfies StoredRunPosition),
+			})
+			if (!params.isInlineBranch) {
+				const autoStub = automations.forAutomation(params.automationId)
+				yield* autoStub.releaseRun(params.runId, doStatus)
+				const meteredSteps = metaOptions?.steps
+				if (meteredSteps !== undefined) {
+					const stepCount = meteredSteps.length === 0 ? 1 : meteredSteps.length
+					const toolCalls = meteredSteps.reduce((total, step) => total + (step.tool_calls ?? 0), 0)
+					yield* patchAutomationStats(autoStub, (cur) => ({
+						...cur,
+						workflow_usage: addRunUsage(cur.workflow_usage, {
+							steps: stepCount,
+							tool_calls: toolCalls,
+						}),
+					}))
+				}
+				if (metaOptions?.unrecoverableErrorType !== undefined) {
+					const autoConfig = yield* autoStub.getConfig()
+					if (autoConfig !== null && autoConfig.status === "active") {
+						yield* autoStub.upsertConfig({
+							automationId: autoConfig.automationId,
+							tenantId: autoConfig.tenantId,
+							name: autoConfig.name,
+							status: "paused",
+							graphJson: autoConfig.graphJson,
+							maxConcurrency: autoConfig.maxConcurrency,
+							reuseKey: autoConfig.reuseKey,
+							scheduleCron: autoConfig.scheduleCron,
+						})
+						yield* autoStub.patchDetails({ pause_reason: metaOptions.unrecoverableErrorType })
+					}
+				}
+				yield* syncRunListing(
+					params.workspaceId,
+					params.runId,
+					params.automationId,
+					params.createdAt,
+					params.trigger.trigger_type,
+					publicStatus,
+					publicStatus === "failed",
+				)
+			}
+			yield* notifyChildWaiters(params.runId, {
+				status:
+					publicStatus === "started" ||
+					publicStatus === "skipped" ||
+					publicStatus === "succeeded" ||
+					publicStatus === "failed" ||
+					publicStatus === "cancelled"
+						? publicStatus
+						: doStatus === "completed"
+							? "succeeded"
+							: doStatus,
+				...(outcome.result === undefined ? {} : { result: outcome.result }),
+				...(outcome.error?.message === undefined ? {} : { error: outcome.error.message }),
+			})
+		})
+
+	const startRunInternal = (
+		input: StartAutomationRunInput,
+		extra?: {
+			readonly rerun_of?: number
+			readonly parent_run_id?: string
+			readonly ancestors?: ReadonlyArray<string>
+			readonly recovery?: StoredRunRecoverySource
+			readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+			readonly overrideGraphJson?: string
+			readonly overrideRevision?: number
+			readonly scheduled_at?: number | null
+		},
+	): Effect.Effect<StartAutomationRunResult> =>
+		Effect.gen(function* () {
+			const autoStub = automations.forAutomation(input.automation_id)
+			const config = yield* autoStub.getConfig()
+			if (config === null || config.tenantId !== input.workspace_id) {
+				return { status: "not_found" as const }
+			}
+			if (config.status === "archived") {
+				return { status: "archived" as const }
+			}
+			const allowPaused = input.trigger_type === "manual" || input.trigger_type === "replay"
+			if (config.status === "paused" && !allowPaused) {
+				return { status: "paused" as const }
+			}
+			const details = yield* autoStub.getDetails()
+			const nowMs = yield* Clock.currentTimeMillis
+			if (input.run_id !== undefined) {
+				const existingRun = yield* automations.forRun(input.run_id).getRun()
+				if (existingRun !== null) {
+					return { status: "duplicate" as const, run_id: input.run_id }
+				}
+			}
+			const runNumber = details.runs_count + 1
+			const runId = input.run_id ?? automationRunId(input.automation_id, runNumber)
+			const admission = yield* autoStub.admitRun({
+				runId,
+				slotId: input.slot_id ?? null,
+				...(allowPaused ? { allowPaused: true } : {}),
+			})
+			if (!admission.admitted) {
+				if (admission.reason === "paused") {
+					return { status: "paused" as const }
+				}
+				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
+			}
+
+			let sourceDelivery = runDeliveryFromInput(input)
+			let priorSteps = extra?.priorSteps
+			let rerunOf = extra?.rerun_of
+			let graphJson = extra?.overrideGraphJson ?? config.graphJson
+			let revision = extra?.overrideRevision ?? details.revision
+
+			if (input.resume_from_run_id !== undefined) {
+				const sourceStub = automations.forRun(input.resume_from_run_id)
+				const sourceMeta = yield* sourceStub.getRun()
+				const sourceDetails = yield* sourceStub.getDetails()
+				if (sourceMeta !== null) {
+					const sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
+					if (sourceTrigger !== null) {
+						if (extra?.recovery === undefined) {
+							rerunOf ??= sourceTrigger.run
+						}
+						if (
+							sourceDelivery === undefined &&
+							!sourceDetails.delivery_erased &&
+							sourceTrigger.delivery !== undefined
+						) {
+							sourceDelivery = sourceTrigger.delivery
+						}
+					}
+					if (extra?.recovery !== undefined && priorSteps === undefined) {
+						const srcProgress = parseRunProgress(sourceDetails.progress_json)
+						priorSteps = srcProgress.steps.slice(0, Math.max(0, extra.recovery.position - 1))
+						graphJson = sourceMeta.graphJson
+						revision = sourceDetails.automation_version
+					}
+				}
+			}
+
+			yield* autoStub.patchDetails({ runs_count: runNumber })
+			yield* patchAutomationStats(autoStub, (cur) => ({ ...cur, last_run_at: nowMs }))
+
+			const sessionId = sessionIdOfNextRun(input.automation_id, runNumber - 1)
+			const storedTrigger: StoredRunTrigger = {
+				run: runNumber,
+				automation_name: config.name,
+				automation_revision: revision,
+				trigger_type: input.trigger_type,
+				scheduled_at: extra?.scheduled_at ?? (input.trigger_type === "schedule" ? nowMs : null),
+				...(sourceDelivery === undefined ? {} : { delivery: sourceDelivery }),
+				...(input.trigger_payload === undefined ? {} : { trigger_payload: input.trigger_payload }),
+				session_id: sessionId,
+				agent_id: details.agent_id === "" ? null : details.agent_id,
+				agent_version: details.agent_version > 0 ? details.agent_version : null,
+				environment_id: details.environment_id === "" ? null : details.environment_id,
+				text: details.text === "" ? null : details.text,
+				...(details.session_inputs_json !== "" && details.session_inputs_json !== "{}"
+					? { session_inputs: details.session_inputs_json }
+					: {}),
+				...(rerunOf === undefined ? {} : { rerun_of: rerunOf }),
+				...(extra?.parent_run_id === undefined ? {} : { parent_run_id: extra.parent_run_id }),
+				...(extra?.ancestors === undefined ? {} : { ancestors: extra.ancestors }),
+				...(input.start_node === undefined ? {} : { start_node: input.start_node }),
+				...(extra?.recovery === undefined ? {} : { recovery: extra.recovery }),
+				...(input.platform_origin === undefined ? {} : { platform_origin: input.platform_origin }),
+			}
+
+			const runStub = automations.forRun(runId)
+			const normalDeadline = yield* AutomationRunDeadline
+			const deadlineSeconds = workflowRunDeadlineSeconds(graphJson || undefined, normalDeadline)
+			const meta = yield* runStub.initRun({
+				runId,
+				automationId: input.automation_id,
+				tenantId: input.workspace_id,
+				triggerJson: JSON.stringify(storedTrigger),
+				graphJson,
+			})
+			yield* runStub.patchDetails({
+				automation_version: revision,
+				trigger_type: input.trigger_type,
+				delivery_body: sourceDelivery === undefined ? null : JSON.stringify(sourceDelivery),
+				delivery_sealed: false,
+				delivery_erased: false,
+				cancel_requested: false,
+				position_json: JSON.stringify({
+					public_status: "queued",
+					execution_deadline: nowMs + deadlineSeconds * 1000,
+				} satisfies StoredRunPosition),
+				progress_json: JSON.stringify({ steps: [] } satisfies StoredRunProgress),
+				...(input.resume_from_run_id === undefined
+					? {}
+					: {
+							recovery_json: JSON.stringify({
+								source_run_id: input.resume_from_run_id,
+							} satisfies StoredRunRecoveryMeta),
+						}),
+			})
+			yield* syncRunListing(
+				input.workspace_id,
+				runId,
+				input.automation_id,
+				meta.createdAt,
+				input.trigger_type,
+				"queued",
+				false,
+			)
+
+			const work = executeGraphRun({
+				runId,
+				rootRunId: runId,
+				automationId: input.automation_id,
+				workspaceId: input.workspace_id,
+				config,
+				details,
+				trigger: storedTrigger,
+				graphJson,
+				createdAt: meta.createdAt,
+				isInlineBranch: false,
+				...(priorSteps === undefined ? {} : { priorSteps }),
+				...(extra?.recovery?.branch === undefined
+					? {}
+					: {
+							recoverySourceRunId: extra.recovery.run_id,
+							recoveryBranchLeaf: extra.recovery.branch,
+						}),
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						activeRunFibers.delete(runId)
+					}),
+				),
+			)
+			const fiber = yield* forkBackground(work, scope)
+			activeRunFibers.set(runId, fiber)
+
+			return { status: "started" as const, run_id: runId, run_number: runNumber }
+		})
+
+	const startRun: AutomationRunExecutorService["startRun"] = (input) => startRunInternal(input)
+
+	const fireMcpEvent: AutomationRunExecutorService["fireMcpEvent"] = (input) =>
+		Effect.gen(function* () {
+			const autoStub = automations.forAutomation(input.automation_id)
+			const config = yield* autoStub.getConfig()
+			if (
+				config === null ||
+				config.tenantId !== input.workspace_id ||
+				config.status === "archived"
+			) {
+				return { status: "not_found" as const }
+			}
+			if (config.status === "paused") {
+				return { status: "conflict" as const }
+			}
+			const existingFirings = yield* autoStub.listMcpEventFirings(input.subscription_id, 500)
+			const duplicate = existingFirings.find((f) => f.firing_id === input.receipt_id)
+			if (duplicate !== undefined) {
+				return { status: "fired" as const, run_id: duplicate.run_id }
+			}
+			const started = yield* startRunInternal({
+				automation_id: input.automation_id,
+				workspace_id: input.workspace_id,
+				trigger_type: "mcp",
+				delivery: input.delivery,
+			})
+			if (started.status === "not_found" || started.status === "archived") {
+				return { status: "not_found" as const }
+			}
+			if (started.status === "paused") {
+				return { status: "conflict" as const }
+			}
+			if (started.status === "at_capacity") {
+				return { status: "rate_limited" as const, retry_at_ms: started.retry_at_ms }
+			}
+			yield* autoStub.recordMcpEventFiring({
+				firing_id: input.receipt_id,
+				subscription_id: input.subscription_id,
+				event_id: input.delivery_digest,
+				run_id: started.run_id,
+				payload_json: JSON.stringify(input.delivery),
+				status: "fired",
+			})
+			return { status: "fired" as const, run_id: started.run_id }
+		})
+
+	const resolveWait: AutomationRunExecutorService["resolveWait"] = (input) =>
+		Effect.gen(function* () {
+			const runStub = automations.forRun(input.run_id)
+			const meta = yield* runStub.getRun()
+			if (meta === null) {
+				return { resolved: false }
+			}
+			const details = yield* runStub.getDetails()
+			const position = parseRunPosition(details.position_json)
+			const activeWait = position.active_wait
+			const waitId = input.wait_id ?? activeWait?.wait_id
+			if (waitId === undefined) {
+				return { resolved: false }
+			}
+			const payloadObj = Option.getOrUndefined(decodeResolveWaitPayload(input.payload))
+			const rawResolution = payloadObj?.resolution
+			const resolution: WaitResolution = isWaitResolution(rawResolution)
+				? rawResolution
+				: "received"
+			if (
+				resolution === "received" &&
+				activeWait?.token !== undefined &&
+				payloadObj?.token !== undefined &&
+				payloadObj.token !== activeWait.token
+			) {
+				return { resolved: false }
+			}
+			const resolvedInStore = yield* runStub.resolveWait(
+				waitId,
+				JSON.stringify(input.payload ?? { resolution }),
+			)
+			if (!resolvedInStore) {
+				return { resolved: false }
+			}
+			const key = waitKey(input.run_id, waitId)
+			const pending = pendingWaits.get(key)
+			if (pending !== undefined) {
+				pendingWaits.delete(key)
+				yield* Deferred.succeed(pending, resolution).pipe(Effect.ignore)
+				return { resolved: true }
+			}
+
+			// Durable resume when the waiting fiber is no longer in memory (e.g. after restart)
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const autoStub = automations.forAutomation(meta.automationId)
+			const config = yield* autoStub.getConfig()
+			const autoDetails = yield* autoStub.getDetails()
+			if (trigger === null || config === null || activeWait === null || activeWait === undefined) {
+				return { resolved: true }
+			}
+			const progress = parseRunProgress(details.progress_json)
+			const decoded = decodeGraph(meta.graphJson || undefined)
+			const waitNode = Option.getOrUndefined(decoded)?.nodes[activeWait.node]
+			const nowMs = yield* Clock.currentTimeMillis
+			if (resolution === "cancelled") {
+				yield* settleRunOutcome(
+					{
+						runId: input.run_id,
+						automationId: AutomationId.make(meta.automationId),
+						workspaceId: WorkspaceId.make(meta.tenantId),
+						trigger,
+						createdAt: meta.createdAt,
+						isInlineBranch: false,
+					},
+					"cancelled",
+					"cancelled",
+					{ public_status: "cancelled" },
+					null,
+				)
+				return { resolved: true }
+			}
+			const approveExit: "approved" | "declined" | "timed_out" =
+				resolution === "approved" || resolution === "declined" ? resolution : "timed_out"
+			const exit =
+				waitNode?.type === "wait"
+					? "until" in waitNode && resolution !== "received"
+						? "timed_out"
+						: "out"
+					: approveExit
+			const waitStep: AutomationRunStep = {
+				node: activeWait.node,
+				type: waitNode?.type === "approve" ? "approve" : "wait",
+				exit,
+				...(activeWait.visit === undefined ? {} : { visit: activeWait.visit }),
+				started_at: meta.updatedAt,
+				finished_at: nowMs,
+			}
+			const nextSteps = [...progress.steps, waitStep]
+			yield* runStub.recordStep({
+				nodeId: waitStep.node,
+				status: "completed",
+				inputJson: JSON.stringify({ resumed: true, resolution }),
+				outputJson: JSON.stringify(waitStep),
+			})
+			yield* runStub.patchDetails({
+				position_json: JSON.stringify({
+					...position,
+					active_wait: null,
+					public_status: "running",
+				} satisfies StoredRunPosition),
+				progress_json: JSON.stringify({
+					...progress,
+					steps: nextSteps,
+				} satisfies StoredRunProgress),
+			})
+			const nextNode =
+				waitNode?.type === "wait"
+					? exit === "timed_out" && "until" in waitNode
+						? waitNode.then.timed_out
+						: waitNode.then.out
+					: waitNode?.type === "approve"
+						? waitNode.then[approveExit]
+						: null
+			if (nextNode === null || nextNode === undefined) {
+				yield* settleRunOutcome(
+					{
+						runId: input.run_id,
+						automationId: AutomationId.make(meta.automationId),
+						workspaceId: WorkspaceId.make(meta.tenantId),
+						trigger,
+						createdAt: meta.createdAt,
+						isInlineBranch: false,
+					},
+					"completed",
+					"skipped",
+					{ public_status: "skipped" },
+					null,
+				)
+				return { resolved: true }
+			}
+			const resumeWork = executeGraphRun({
+				runId: input.run_id,
+				rootRunId: input.run_id,
+				automationId: AutomationId.make(meta.automationId),
+				workspaceId: WorkspaceId.make(meta.tenantId),
+				config,
+				details: autoDetails,
+				trigger: { ...trigger, start_node: nextNode },
+				graphJson: meta.graphJson,
+				createdAt: meta.createdAt,
+				isInlineBranch: false,
+				priorSteps: nextSteps,
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						activeRunFibers.delete(input.run_id)
+					}),
+				),
+			)
+			const fiber = yield* forkBackground(resumeWork, scope)
+			activeRunFibers.set(input.run_id, fiber)
+			return { resolved: true }
+		})
+
+	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>
+		Effect.gen(function* () {
+			const runStub = automations.forRun(runId)
+			const meta = yield* runStub.getRun()
+			if (
+				meta === null ||
+				meta.status === "completed" ||
+				meta.status === "failed" ||
+				meta.status === "cancelled"
+			) {
+				return { cancelled: false }
+			}
+			yield* runStub.patchDetails({ cancel_requested: true })
+			const details = yield* runStub.getDetails()
+			const pos = parseRunPosition(details.position_json)
+			if (pos.active_wait !== undefined && pos.active_wait !== null) {
+				const wId = pos.active_wait.wait_id
+				yield* runStub.resolveWait(wId, JSON.stringify({ resolution: "cancelled" }))
+				const deferred = pendingWaits.get(waitKey(runId, wId))
+				if (deferred !== undefined) {
+					pendingWaits.delete(waitKey(runId, wId))
+					yield* Deferred.succeed(deferred, "cancelled").pipe(Effect.ignore)
+				}
+			}
+			if (pos.active_session !== undefined && pos.active_session !== null) {
+				yield* sessionRunner
+					.sendUserInterrupt({
+						session_id: SessionId.make(pos.active_session.session_id),
+						workspace_id: WorkspaceId.make(meta.tenantId),
+					})
+					.pipe(Effect.ignore)
+			}
+			const childIds = Array.from(runChildren.get(runId) ?? [])
+			const fiber = activeRunFibers.get(runId)
+			if (fiber !== undefined) {
+				activeRunFibers.delete(runId)
+				yield* Fiber.interrupt(fiber).pipe(Effect.ignore)
+			}
+			for (const childId of childIds) {
+				yield* requestCancel(childId).pipe(Effect.ignore)
+			}
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const isInline = runId.startsWith("wfbranch_")
+			yield* runStub.finishRun(
+				"cancelled",
+				JSON.stringify({ public_status: "cancelled" } satisfies StoredRunOutcome),
+				null,
+			)
+			yield* runStub.patchDetails({
+				position_json: JSON.stringify({
+					...pos,
+					active_wait: null,
+					active_session: null,
+					public_status: "cancelled",
+				} satisfies StoredRunPosition),
+			})
+			if (!isInline) {
+				yield* automations.forAutomation(meta.automationId).releaseRun(runId, "cancelled")
+				yield* syncRunListing(
+					meta.tenantId,
+					runId,
+					meta.automationId,
+					meta.createdAt,
+					trigger?.trigger_type ?? "manual",
+					"cancelled",
+					false,
+				)
+			}
+			yield* notifyChildWaiters(runId, { status: "cancelled" })
+			return { cancelled: true }
+		})
+
+	const findFailedInlineLeaf = (
+		runId: string,
+		graph: AutomationGraph,
+		steps: ReadonlyArray<AutomationRunStep>,
+		depth = 0,
+	): Effect.Effect<NonNullable<RecoverableStepCandidate["branch"]> | undefined> =>
+		Effect.gen(function* () {
+			if (depth > 8) {
+				return undefined
+			}
+			const last = steps.at(-1)
+			if (last === undefined || last.type !== "parallel" || last.exit !== "error") {
+				return undefined
+			}
+			const node = graph.nodes[last.node]
+			if (node === undefined || node.type !== "parallel") {
+				return undefined
+			}
+			const forkId = workflowForkId(runId, steps.length)
+			const failedInline: Array<{
+				readonly branchRunId: string
+				readonly steps: ReadonlyArray<AutomationRunStep>
+			}> = []
+			const declared = Object.entries(node.branches)
+			for (const [index, [branchName, spec]] of declared.entries()) {
+				if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
+					const branchExit = last.branch_exits?.[branchName]
+					if (branchExit !== undefined && branchExit !== "out") {
+						return undefined
+					}
+					continue
+				}
+				const branchRunId =
+					last.branch_runs?.[branchName] ??
+					inlineWorkflowRunId(
+						yield* Effect.promise(() => sha256Hex(workflowForkBranchId(forkId, index + 1))),
+					)
+				const branchStub = automations.forRun(branchRunId)
+				const branchMeta = yield* branchStub.getRun()
+				if (branchMeta === null || branchMeta.status !== "failed") {
+					continue
+				}
+				const branchDetails = yield* branchStub.getDetails()
+				const branchProgress = parseRunProgress(branchDetails.progress_json)
+				failedInline.push({ branchRunId, steps: branchProgress.steps })
+			}
+			if (failedInline.length !== 1) {
+				return undefined
+			}
+			const failed = failedInline[0]
+			if (failed === undefined) {
+				return undefined
+			}
+			const direct = workflowRecoveryPoint(graph, failed.steps)
+			if (direct !== undefined) {
+				return {
+					branch_id: failed.branchRunId,
+					node: direct.node,
+					position: direct.position,
+				}
+			}
+			return yield* findFailedInlineLeaf(failed.branchRunId, graph, failed.steps, depth + 1)
+		})
+
+	const findRecoverableStep: AutomationRunExecutorService["findRecoverableStep"] = ({ run_id }) =>
+		Effect.gen(function* () {
+			const stub = automations.forRun(run_id)
+			const meta = yield* stub.getRun()
+			if (meta === null || meta.status !== "failed") {
+				return undefined
+			}
+			const details = yield* stub.getDetails()
+			const decodedGraph = decodeGraph(meta.graphJson || undefined)
+			if (Option.isNone(decodedGraph)) {
+				return undefined
+			}
+			const progress = parseRunProgress(details.progress_json)
+			const direct = workflowRecoveryPoint(decodedGraph.value, progress.steps)
+			if (direct !== undefined) {
+				return { node: direct.node, position: direct.position }
+			}
+			const last = progress.steps.at(-1)
+			if (last === undefined || last.type !== "parallel" || last.exit !== "error") {
+				return undefined
+			}
+			const leaf = yield* findFailedInlineLeaf(run_id, decodedGraph.value, progress.steps)
+			if (leaf === undefined) {
+				return undefined
+			}
+			return {
+				node: last.node,
+				position: progress.steps.length,
+				branch: leaf,
+			}
+		})
+
+	const recoverRun: AutomationRunExecutorService["recoverRun"] = (input) =>
+		Effect.gen(function* () {
+			const sourceStub = automations.forRun(input.run_id)
+			const sourceMeta = yield* sourceStub.getRun()
+			if (
+				sourceMeta === null ||
+				sourceMeta.automationId !== input.automation_id ||
+				sourceMeta.tenantId !== input.workspace_id
+			) {
+				return { status: "not_found" as const }
+			}
+			const sourceDetails = yield* sourceStub.getDetails()
+			const sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
+			if (
+				sourceDetails.delivery_erased ||
+				sourceDetails.delivery_sealed ||
+				sourceTrigger === null
+			) {
+				return { status: "paused" as const }
+			}
+			const existingRecovery = parseRunRecovery(sourceDetails.recovery_json)
+			if (existingRecovery.recovery_run_id !== undefined) {
+				return { status: "duplicate" as const, run_id: existingRecovery.recovery_run_id }
+			}
+			const progress = parseRunProgress(sourceDetails.progress_json)
+			const candidate = yield* findRecoverableStep({ run_id: input.run_id })
+			if (candidate === undefined) {
+				return { status: "not_found" as const }
+			}
+			const recoveryNode = candidate.node
+			const recoveryPosition = candidate.position
+			const recoveryBranch = candidate.branch
+			const started = yield* startRunInternal(
+				{
+					automation_id: input.automation_id,
+					workspace_id: input.workspace_id,
+					trigger_type: "replay",
+					resume_from_run_id: input.run_id,
+					start_node: recoveryNode,
+					...(sourceTrigger.delivery === undefined ? {} : { delivery: sourceTrigger.delivery }),
+				},
+				{
+					recovery: {
+						run_id: input.run_id,
+						run: sourceTrigger.run,
+						node: recoveryNode,
+						position: recoveryPosition,
+						...(recoveryBranch === undefined ? {} : { branch: recoveryBranch }),
+					},
+					priorSteps: progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),
+					overrideGraphJson: sourceMeta.graphJson,
+					overrideRevision: sourceDetails.automation_version,
+				},
+			)
+			if (started.status === "started") {
+				yield* sourceStub.patchDetails({
+					recovery_json: JSON.stringify({
+						...existingRecovery,
+						recovery_run_id: started.run_id,
+						recovery_run: started.run_number,
+					} satisfies StoredRunRecoveryMeta),
+				})
+			}
+			return started
+		})
+
+	const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
+
+	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+		Effect.gen(function* () {
+			if (!isPlatformEvent(event.eventType)) {
+				return
+			}
+			let producer: { readonly automation_id: AutomationId; readonly run_id: string } | undefined
+			const sessionId =
+				event.originSessionId ?? (event.resourceType === "session" ? event.resourceId : undefined)
+			if (sessionId !== undefined) {
+				const sessionDetails = yield* sessions
+					.forSession(sessionId)
+					.getDetails()
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (sessionDetails !== null) {
+					const ext = decodeSessionExtendedContext(sessionDetails.system_context_json)
+					if (ext.automation_run !== undefined) {
+						producer = {
+							automation_id: AutomationId.make(ext.automation_run.automation_id),
+							run_id: ext.automation_run.run_id,
+						}
+					}
+				}
+			} else if (event.resourceType === "automation_run" && event.automationId !== undefined) {
+				producer = {
+					automation_id: AutomationId.make(event.automationId),
+					run_id: event.resourceId,
+				}
+			}
+
+			let sourceTrigger: StoredRunTrigger | null = null
+			if (producer !== undefined) {
+				const sourceMeta = yield* automations
+					.forRun(producer.run_id)
+					.getRun()
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (sourceMeta !== null) {
+					sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
+				}
+			}
+
+			const body = {
+				id: event.eventId,
+				type: event.eventType,
+				occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurredAt)),
+				resource: { id: event.resourceId, type: event.resourceType },
+				...(producer === undefined ? {} : { automation_id: producer.automation_id }),
+			}
+			const delivery: AutomationDelivery = {
+				source: "platform",
+				event: event.eventType,
+				body: JSON.stringify(body),
+			}
+
+			const tenant = tenants.forTenant(event.workspaceId)
+			let after: { readonly created_at: number; readonly id: string } | undefined
+			for (;;) {
+				const rows = yield* tenant.pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: event.workspaceId,
+						include_archived: false,
+						agent_id: null,
+						order: "asc",
+					},
+					after,
+					100,
+				)
+				for (const row of rows) {
+					const targetId = AutomationId.make(row.id)
+					const autoStub = automations.forAutomation(targetId)
+					const config = yield* autoStub.getConfig()
+					if (
+						config === null ||
+						config.status !== "active" ||
+						config.tenantId !== event.workspaceId
+					) {
+						continue
+					}
+					const details = yield* autoStub.getDetails()
+					const triggers = decodePlatformAutomationConfig(details.platform_config_json ?? undefined)
+					const matched = triggers.find((candidate) => candidate.event === event.eventType)
+					if (matched === undefined) {
+						continue
+					}
+					const nextOrigin = nextPlatformAutomationOrigin(
+						targetId,
+						producer?.automation_id,
+						sourceTrigger?.platform_origin,
+						sourceTrigger?.ancestors?.map((a) => AutomationId.make(a)),
+					)
+					if (nextOrigin === null) {
+						continue
+					}
+					const dedupe = triggerDedupeKey(matched.dedupe, body)
+					const receiptKey =
+						dedupe === undefined
+							? `$internal:platform_event:${event.eventType}:delivery:${event.eventId}`
+							: `$internal:platform_event:${event.eventType}:dedupe:${dedupe}`
+					const already = yield* autoStub.getPollingCursor(receiptKey)
+					if (already !== null) {
+						continue
+					}
+					yield* autoStub.setPollingCursor(receiptKey, "1")
+					yield* startRunInternal({
+						automation_id: targetId,
+						workspace_id: event.workspaceId,
+						trigger_type: "platform",
+						delivery,
+						platform_origin: nextOrigin,
+					})
+				}
+				if (rows.length < 100) {
+					break
+				}
+				const last = rows.at(-1)
+				if (last === undefined) {
+					break
+				}
+				after = { created_at: last.created_at, id: last.id }
+			}
+		}).pipe(Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)))
+
+	const closeAndArchiveSessionAutomations: AutomationRunExecutorService["closeAndArchiveSessionAutomations"] =
+		(sessionId, workspaceId) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspaceId)
+				const rows = yield* tenant.pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: workspaceId,
+						include_archived: false,
+						agent_id: null,
+						session_id: sessionId,
+						order: "asc",
+					},
+					undefined,
+					100,
+				)
+				const nowMs = yield* Clock.currentTimeMillis
+				for (const row of rows) {
+					const autoStub = automations.forAutomation(row.id)
+					const config = yield* autoStub.getConfig()
+					if (config === null || config.tenantId !== workspaceId || config.status === "archived") {
+						continue
+					}
+					const details = yield* autoStub.getDetails()
+					if (details.parent_session_id !== sessionId) {
+						continue
+					}
+					yield* autoStub.upsertConfig({
+						automationId: config.automationId,
+						tenantId: config.tenantId,
+						name: config.name,
+						status: "archived",
+						graphJson: config.graphJson,
+						maxConcurrency: config.maxConcurrency,
+						reuseKey: config.reuseKey,
+						scheduleCron: config.scheduleCron,
+					})
+					yield* autoStub.patchDetails({ archived_at: nowMs })
+					yield* tenant
+						.recordListingRows(
+							[
+								makeAutomationListingRow({
+									id: config.automationId,
+									workspace_id: workspaceId,
+									created_at: config.createdAt,
+									name: config.name,
+									revision: details.revision,
+									agent_id: details.agent_id === "" ? null : details.agent_id,
+									status: ARCHIVED,
+									parent_session_id: sessionId,
+								}),
+							],
+							[],
+						)
+						.pipe(Effect.ignore)
+				}
+			})
+
+	return {
+		startRun,
+		fireMcpEvent,
+		resolveWait,
+		requestCancel,
+		recoverRun,
+		findRecoverableStep,
+		dispatchPlatformEvent,
+		closeAndArchiveSessionAutomations,
+	} satisfies AutomationRunExecutorService
+})
+
+export const AutomationRunExecutorLive = Layer.effect(
+	AutomationRunExecutor,
+	makeAutomationRunExecutor,
+)

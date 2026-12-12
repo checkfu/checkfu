@@ -1,21 +1,8 @@
-import { Agent, AgentId } from "@checkfu/domain/Agent"
-import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import {
-	admissionRefusal,
-	BoundedAgentId,
-	BoundedEnvironmentId,
-	messageContent,
-	SendUserMessage,
-	Session,
-	sessionWasAdmitted,
-	SessionView,
-	SessionId,
-	MAX_MESSAGE_TEXT_LENGTH,
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-	TurnInput,
-} from "@checkfu/domain/Session"
+import { AgentId } from "@checkfu/domain/Agent"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import { FileId } from "@checkfu/domain/File"
+import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
+import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelResourceLifecycle,
@@ -38,7 +25,12 @@ import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { statusOf } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
-import { MAX_MESSAGE_IMAGES, truncateText } from "@checkfu/sdk/Schemas"
+import {
+	MAX_MESSAGE_IMAGES,
+	MachineCredentials,
+	McpServerCredentials,
+	truncateText,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -54,12 +46,16 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { idempotentCommandId, idempotentId } from "../Http/HttpHelpers.ts"
 import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
 	catalogChannel,
@@ -335,13 +331,36 @@ const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =
 		})
 	})
 
+const decodeMcpServerCredentialsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(McpServerCredentials),
+)
+const decodeMachineCredentialsJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(MachineCredentials),
+)
+const UserMessagePayloadSchema = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+	images: Schema.optionalKey(Schema.Array(Schema.Struct({ file_id: Schema.String }))),
+})
+const decodeUserMessagePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(UserMessagePayloadSchema),
+)
+const AgentMessagePayloadSchema = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+})
+const decodeAgentMessagePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AgentMessagePayloadSchema),
+)
+const SessionStatusIdlePayloadSchema = Schema.Struct({
+	stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+})
+const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
+)
+
 const channelObject = Effect.gen(function* () {
-	const agents = yield* Agent
-	const environments = yield* Environment
-	const sessions = yield* Session
-	const views = yield* SessionView
-	const turns = yield* TurnInput
-	const admit = yield* AdmitMountedSessionDecision
+	const tenants = yield* TenantClient
+	const sessionRunner = yield* SessionRunner
+	const sessionClient = yield* SessionClient
 	const inputs = yield* makeSessionInputs
 	const vault = yield* InboundChannelVault
 	const images = yield* makeInboundChannelImages
@@ -350,28 +369,110 @@ const channelObject = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom
 
 	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
-		const agent = {
-			id: AgentId.make(input.agent_id),
-			state: yield* agents.get(AgentId.make(input.agent_id)),
+		const tenant = tenants.forTenant(workspace)
+		const agent = yield* tenant.getAgentV2(input.agent_id)
+		if (agent === null || agent.workspace_id !== workspace || agent.status !== "active") {
+			return null
 		}
-		const environment = {
-			id: EnvironmentId.make(input.environment_id),
-			state: yield* environments.get(EnvironmentId.make(input.environment_id)),
+		const environment = yield* tenant.getEnvironmentV2(input.environment_id)
+		if (
+			environment === null ||
+			environment.workspace_id !== workspace ||
+			environment.status !== "active"
+		) {
+			return null
 		}
-		return admissionRefusal(agent, environment, agent.state.version, {}, workspace) === undefined
-			? agent.state.version
-			: null
+		return agent.version
 	})
 
-	return { sessions, views, turns, admit, inputs, vault, images, digest, secrets, random, target }
+	const readPublishedTurnReply = (sessionId: SessionId, targetTurn: number) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			let afterSeq = 0
+			let pendingReply: string | undefined
+			for (;;) {
+				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				for (const event of page.data) {
+					if (event.turn === targetTurn && event.type === "agent.message") {
+						const decoded = decodeAgentMessagePayload(event.payloadJson)
+						if (Option.isSome(decoded)) {
+							pendingReply = truncateText(
+								decoded.value.content.map(({ text }) => text).join(""),
+								MAX_MESSAGE_TEXT_LENGTH,
+							)
+						}
+					} else if (event.turn === targetTurn && event.type === "session.status_idle") {
+						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
+						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
+						if (
+							stopType !== "requires_action" &&
+							stopType !== "refusal" &&
+							pendingReply !== undefined
+						) {
+							return pendingReply
+						}
+						pendingReply = undefined
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					return undefined
+				}
+				afterSeq = page.nextAfterSeq
+			}
+		})
+
+	const readSessionMessageState = (sessionId: SessionId, currentTurn: number, commandId: string) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			let afterSeq = 0
+			let alreadySent = false
+			const unsentTexts: Array<string> = []
+			const unsentImages: Array<{ readonly file_id: string }> = []
+			for (;;) {
+				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				for (const event of page.data) {
+					if (event.eventId === commandId) {
+						alreadySent = true
+					}
+					if (event.type === "user.message" && event.turn > currentTurn) {
+						const decoded = decodeUserMessagePayload(event.payloadJson)
+						if (Option.isSome(decoded)) {
+							unsentTexts.push(decoded.value.content.map(({ text }) => text).join("\n"))
+							if (decoded.value.images !== undefined) {
+								unsentImages.push(...decoded.value.images)
+							}
+						}
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					break
+				}
+				afterSeq = page.nextAfterSeq
+			}
+			return { alreadySent, unsentTexts, unsentImages }
+		})
+
+	return {
+		tenants,
+		sessionRunner,
+		readPublishedTurnReply,
+		readSessionMessageState,
+		inputs,
+		vault,
+		images,
+		digest,
+		secrets,
+		random,
+		target,
+	}
 }).pipe(
 	Effect.map((services) =>
 		Effect.gen(function* () {
 			const {
-				sessions,
-				views,
-				turns,
-				admit,
+				tenants,
+				sessionRunner,
+				readPublishedTurnReply,
+				readSessionMessageState,
 				inputs,
 				vault,
 				images,
@@ -396,24 +497,15 @@ const channelObject = Effect.gen(function* () {
 						job.thread,
 					]),
 				)
-				const current = yield* sessions.get(session)
-				if (sessionWasAdmitted(current)) {
-					if (current.workspace_id !== owned.workspaceId || current._tag === "Terminated") {
+				const current = yield* sessionRunner.getSession(session)
+				if (current !== null) {
+					if (current.workspace_id !== owned.workspaceId || current.status === "terminated") {
 						return null
 					}
-					const visible = yield* views
-						.waitFor(Session.ref(session), { id: session }, { timeout: "5 seconds" })
-						.pipe(Effect.orElseSucceed(() => null))
-					if (visible === null) {
-						return "retry" as const
-					}
-					return visible.agent_id === owned.channel.agent_id &&
-						visible.environment_id === owned.channel.environment_id
+					return current.agent_id === owned.channel.agent_id &&
+						current.environment_id === owned.channel.environment_id
 						? session
 						: null
-				}
-				if (current._tag !== "Uninitialized") {
-					return null
 				}
 				const version = yield* target(
 					{ ...owned.channel, credential: owned.credential },
@@ -439,26 +531,48 @@ const channelObject = Effect.gen(function* () {
 						? ("retry" as const)
 						: null
 				}
-				const receipt = yield* admit
-					.send(
-						new AdmitMountedSession({
-							session_id: session,
-							workspace_id: owned.workspaceId,
-							agent_id: BoundedAgentId.make(owned.channel.agent_id),
-							agent_version: version,
-							environment_id: BoundedEnvironmentId.make(owned.channel.environment_id),
-							title: null,
-							...prepared.success,
-							vault_ids: owned.sessionInputs.vault_ids,
-							initial: { type: "idle" },
-						}),
-						{ commandId: session },
-					)
+				const tenant = tenants.forTenant(owned.workspaceId)
+				const agentHead = yield* tenant.getAgentV2(owned.channel.agent_id)
+				if (
+					agentHead === null ||
+					agentHead.workspace_id !== owned.workspaceId ||
+					agentHead.status !== "active"
+				) {
+					return null
+				}
+				const agentVersion = yield* tenant.getAgentVersionV2(owned.channel.agent_id, version)
+				const mcpServerCredentials = Option.getOrElse(
+					decodeMcpServerCredentialsJson(
+						prepared.success.mcp_server_credentials || NO_MCP_SERVER_CREDENTIALS,
+					),
+					() => [],
+				)
+				const machineCredentials =
+					"machine_credentials" in prepared.success &&
+					prepared.success.machine_credentials !== undefined
+						? Option.getOrElse(
+								decodeMachineCredentialsJson(prepared.success.machine_credentials),
+								() => [],
+							)
+						: []
+				const opened = yield* sessionRunner
+					.openSession({
+						session_id: session,
+						workspace_id: owned.workspaceId,
+						agent_id: owned.channel.agent_id,
+						agent_version: version,
+						environment_id: owned.channel.environment_id,
+						harness: agentVersion?.harness ?? agentHead.harness,
+						model: agentVersion?.model_id ?? agentHead.model_id,
+						title: null,
+						metadata_json: "{}",
+						resources: prepared.success.resources,
+						mcp_server_credentials: mcpServerCredentials,
+						machine_credentials: machineCredentials,
+						vault_ids: [...owned.sessionInputs.vault_ids],
+					})
 					.pipe(Effect.option)
-				return Option.isSome(receipt) &&
-					receipt.value.events.some((event) => event._tag === "session.created")
-					? session
-					: ("retry" as const)
+				return Option.isSome(opened) ? session : ("retry" as const)
 			})
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
@@ -507,8 +621,7 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key)
 					return
 				}
-				const view = Option.getOrNull(yield* turns.get(Session.ref(job.session)))
-				const text = view?.published.find((turn) => turn.turn === job.turn)?.assistant
+				const text = yield* readPublishedTurnReply(job.session, job.turn)
 				if (text === undefined) {
 					yield* reschedule(reply, key, key)
 					return
@@ -608,9 +721,7 @@ const channelObject = Effect.gen(function* () {
 				])
 				let image = job.image ?? null
 				if (job.file !== undefined && job.image === undefined) {
-					const view = Option.getOrNull(
-						yield* views.get(Session.ref(session)).pipe(Effect.orElseSucceed(Option.none)),
-					)
+					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
 					if (view === null) {
 						return "retry"
 					}
@@ -633,58 +744,51 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Published turns require nonempty user text, including a turn carrying only an image.
 				const text = job.text === "" ? "Image attachment" : job.text
-				if (image !== null && (yield* sessions.get(session))._tag === "Running") {
-					const turn = Option.getOrNull(
-						yield* turns.get(Session.ref(session)).pipe(Effect.orElseSucceed(Option.none)),
+				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
+				if (snapshot === null || snapshot.status === "terminated") {
+					return null
+				}
+				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
+				if (messageState.alreadySent) {
+					return null
+				}
+				if (image !== null && snapshot.status === "running") {
+					const next = [...messageState.unsentImages, image]
+					const tenant = tenants.forTenant(owned.workspaceId)
+					const sizes = yield* Effect.forEach(next, ({ file_id }) =>
+						Effect.map(tenant.getFile(FileId.make(file_id)), (file) => file?.size ?? 0),
 					)
-					if (turn === null) {
+					if (
+						next.length > MAX_MESSAGE_IMAGES ||
+						queuedImagesTooLarge([...messageState.unsentTexts, text], sizes) !== undefined
+					) {
 						return "retry"
-					}
-					if (!turn.unsent_command_ids?.includes(commandId)) {
-						const next = [...(turn.unsent_images ?? []), image]
-						const sizes = yield* Effect.forEach(next, ({ file_id }) =>
-							Effect.map(images.files.get(FileId.make(file_id)), (file) => file.size),
-						)
-						if (
-							next.length > MAX_MESSAGE_IMAGES ||
-							queuedImagesTooLarge([...turn.unsent, text], sizes) !== undefined
-						) {
-							return "retry"
-						}
 					}
 				}
 				const current = yield* vault.active(owned)
 				if (current !== "active") {
 					return current === "unavailable" ? "retry" : null
 				}
-				const sent = yield* sessions
-					.send(
-						new SendUserMessage({
-							session_id: session,
-							content: messageContent(text),
-							...(image === null ? {} : { images: [image] }),
-						}),
-						{ commandId },
-					)
-					.pipe(Effect.result)
-				if (Result.isFailure(sent)) {
-					const { _tag } = sent.failure
-					return _tag === "SessionNotFound" ||
-						_tag === "SessionTerminated" ||
-						_tag === "CommandIdReused"
-						? null
-						: "retry"
+				const sent = yield* sessionRunner.sendUserMessage({
+					session_id: session,
+					workspace_id: owned.workspaceId,
+					text,
+					...(image === null ? {} : { images: [image] }),
+					event_id: commandId,
+				})
+				if (sent.status === "not_found" || sent.status === "terminated") {
+					return null
 				}
-				const turn = sent.success.reply?.turn
-				return turn === undefined
-					? "retry"
-					: {
-							session,
-							thread: job.thread,
-							turn,
-							receivedAt: job.receivedAt,
-							state: "pending",
-						}
+				if (sent.status === "queue_full") {
+					return "retry"
+				}
+				return {
+					session,
+					thread: job.thread,
+					turn: sent.turn,
+					receivedAt: job.receivedAt,
+					state: "pending",
+				}
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
 				const job = yield* storage.get<DeliveryJob>(jobKey(id))

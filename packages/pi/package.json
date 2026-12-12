@@ -1,0 +1,44 @@
+{
+	"name": "@checkfu/pi",
+	"version": "0.0.0",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./container-image": "./src/ContainerImage.ts",
+		"./session-protocol": "./src/Host/SessionProtocol.ts",
+		"./providers": "./src/Host/Providers.ts",
+		"./provider-runtime": "./src/Host/ProviderRuntime.ts",
+		"./usage": "./src/Host/Usage.ts",
+		"./openapi": "./src/Host/OpenApi.ts",
+		"./mcp": "./src/Host/Mcp.ts",
+		"./mcp-client": "./src/Pi/PiMcpCaller.ts",
+		"./workspace": "./src/Host/Workspace.ts",
+		"./pi": "./src/Host/Pi.ts",
+		"./testing/pi": "./src/Testing/Pi.ts",
+		"./testing/openai-responses": "./src/Testing/OpenAIResponses.ts"
+	},
+	"scripts": {
+		"typecheck": "effect-tsgo tsc --noEmit",
+		"test": "vitest run --pool=threads --no-allowOnly"
+	},
+	"dependencies": {
+		"@checkfu/integrations": "catalog:",
+		"@cloudflare/computer": "catalog:",
+		"@earendil-works/chord": "catalog:",
+		"@earendil-works/pi-ai": "catalog:",
+		"@earendil-works/pi-codemode": "catalog:",
+		"@earendil-works/pi-durable": "catalog:",
+		"@earendil-works/pi-schema": "catalog:",
+		"@modelcontextprotocol/server": "catalog:",
+		"agents": "catalog:",
+		"effect": "catalog:"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20261118.1",
+		"@types/node": "catalog:",
+		"vitest": "catalog:"
+	}
+}

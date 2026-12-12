@@ -1,5 +1,6 @@
-import { File, FileId } from "@checkfu/domain/File"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
+import { FileId } from "@checkfu/domain/File"
+import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	ArtifactContentType,
 	FileName,
@@ -11,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { FileStore } from "../Files/FileStore.ts"
-import { makeStoreFile } from "../Files/StoreFile.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
 const unsupported = refuseWorkflowResource(
@@ -79,9 +80,8 @@ export const checkWorkflowFileWrite = (node: AutomationResourceNode) =>
 		: Effect.void
 
 export const makeWorkflowFiles = Effect.gen(function* () {
-	const files = yield* File
+	const tenants = yield* TenantClient
 	const fileStore = yield* FileStore
-	const save = yield* makeStoreFile
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
@@ -89,10 +89,16 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		step: string,
 		node: FileStep,
 	): Effect.fn.Return<WorkflowResourceResult, typeof unsupported, never> {
+		const tenant = tenants.forTenant(workspace)
 		if (node.action === "read") {
 			const id = FileId.make(node.file_id)
-			const file = yield* files.get(id)
-			if (file.workspace_id !== workspace || file.status !== "ready" || file.internal) {
+			const file = yield* tenant.getFile(id)
+			if (
+				file === null ||
+				file.workspace_id !== workspace ||
+				file.status !== "ready" ||
+				file.internal
+			) {
 				return yield* Effect.fail(unavailable)
 			}
 			if (!allowsWorkflowText(file.content_type)) {
@@ -115,18 +121,94 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		}
 		const bytes = yield* fileWriteBytes(node)
 		const id = yield* workflowFileId(digest, workspace, run, step)
-		const outcome = yield* save({
-			id,
-			workspace_id: workspace,
-			filename: node.name,
-			content_type: node.mime_type,
-			origin: null,
-			body: Stream.succeed(bytes),
-			size: bytes.byteLength,
-		}).pipe(Effect.mapError(() => unavailable))
-		if (outcome._tag !== "Stored") {
+		const existing = yield* tenant.getFile(id)
+		if (existing?.status === "deleted") {
 			return yield* Effect.fail(unavailable)
 		}
+		const matchesExisting = (file: NonNullable<typeof existing>, sha256: string): boolean =>
+			file.status === "ready" &&
+			file.workspace_id === workspace &&
+			file.sha256 === sha256 &&
+			file.filename === node.name &&
+			file.content_type === node.mime_type &&
+			file.expires_in_seconds === 0 &&
+			!file.internal
+
+		if (existing?.status === "ready") {
+			const expectedSha = yield* digest.digestHex(Digest.sha256, bytes)
+			if (!matchesExisting(existing, expectedSha)) {
+				return yield* Effect.fail(unavailable)
+			}
+			return { exit: "out", output: { file_id: id } }
+		}
+
+		const reserved = yield* tenant.reserveFile({ id, workspace_id: workspace })
+		if (reserved.status === "already_exists") {
+			const expectedSha = yield* digest.digestHex(Digest.sha256, bytes)
+			if (!matchesExisting(reserved.file, expectedSha)) {
+				return yield* Effect.fail(unavailable)
+			}
+			return { exit: "out", output: { file_id: id } }
+		}
+
+		const stored = yield* fileStore
+			.put(id, reserved.reservation, Stream.succeed(bytes), bytes.byteLength)
+			.pipe(Effect.mapError(() => unavailable))
+		if (stored.size !== bytes.byteLength) {
+			yield* fileStore.release(id, reserved.reservation).pipe(Effect.ignore)
+			return yield* Effect.fail(unavailable)
+		}
+
+		const created = yield* tenant.createFile({
+			id,
+			workspace_id: workspace,
+			reservation: reserved.reservation,
+			filename: node.name,
+			content_type: node.mime_type,
+			size: stored.size,
+			sha256: stored.sha256,
+			origin_session_id: "",
+			origin_turn: 0,
+			origin_path: "",
+			expires_in_seconds: 0,
+			internal: false,
+		})
+		if (created.status !== "created" && created.status !== "already_exists") {
+			return yield* Effect.fail(unavailable)
+		}
+		if (!matchesExisting(created.file, stored.sha256)) {
+			return yield* Effect.fail(unavailable)
+		}
+		yield* tenants.directory.registerFileDirectory(id, workspace)
+		yield* tenant
+			.recordListingRows(
+				[
+					{
+						kind: "file",
+						id,
+						workspace_id: workspace,
+						created_at: created.file.created_at,
+						agent_id: null,
+						status: LISTED,
+						resource_created_at: created.file.created_at,
+						resource_name_search: null,
+						resource_name_version: null,
+						session_agent_version: null,
+						session_title_search: null,
+						file_name_search: listingSearchKey(node.name),
+						file_session_id: null,
+						deployment_id: null,
+						run_trigger: null,
+						run_has_error: null,
+						run_status: null,
+						session_status: null,
+						session_status_seq: null,
+						session_requires_action: null,
+					},
+				],
+				[],
+			)
+			.pipe(Effect.ignore)
 		return { exit: "out", output: { file_id: id } }
 	})
 })

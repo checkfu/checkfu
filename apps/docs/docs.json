@@ -2,7 +2,7 @@
 	"$schema": "https://mintlify.com/docs.json",
 	"theme": "mint",
 	"name": "Checkfu Docs",
-	"description": "Open-source managed agents for any harness. Runs in your own Cloudflare account.",
+	"description": "Open-source managed agent and autonomous bot core on Cloudflare Workers, SQLite Durable Objects, and Pi Durable.",
 	"colors": {
 		"primary": "#282828",
 		"light": "#D6D6D4",
@@ -74,8 +74,8 @@
 					{
 						"group": "Guides",
 						"pages": [
+							"guides/build-a-bot-app",
 							"guides/agents-as-code",
-							"guides/bring-a-custom-harness",
 							"guides/add-an-agent-to-your-app",
 							"guides/resume-a-stream",
 							"guides/work-on-a-github-repo",

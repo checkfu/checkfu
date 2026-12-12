@@ -57,7 +57,6 @@ describe("PackWorkspace", () => {
 	it("orders workspace packages topologically so dependents follow their dependencies", () => {
 		const dirs = WORKSPACE_PACKAGE_SPECS.map((spec) => spec.dir)
 		expect(dirs.indexOf("packages/sdk")).toBeLessThan(dirs.indexOf("packages/domain"))
-		expect(dirs.indexOf("packages/snapshots")).toBeLessThan(dirs.indexOf("packages/domain"))
 		expect(dirs.indexOf("packages/domain")).toBeLessThan(dirs.indexOf("apps/api"))
 		expect(dirs.indexOf("apps/api")).toBeLessThan(dirs.indexOf("apps/app"))
 		expect(dirs.indexOf("packages/ui")).toBeLessThan(dirs.indexOf("apps/app"))

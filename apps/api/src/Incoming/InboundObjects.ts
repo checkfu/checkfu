@@ -1,11 +1,7 @@
 import {
-	Automation,
 	automationRunId,
-	AutomationView,
+	automationRunPosition,
 	AutomationDelivery,
-	RunAutomation,
-	AutomationRunView,
-	AutomationRunControl,
 	automationWaitDeadline,
 	GitHubTriggerEvent,
 	GitHubTriggerNumber,
@@ -14,10 +10,10 @@ import {
 	LinearIssueId,
 	NotionPageEvent,
 	NotionPageId,
+	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation"
-import { Session, SessionView } from "@checkfu/domain/Session"
-import type { SessionId } from "@checkfu/domain/Session"
+import { SessionId } from "@checkfu/domain/Session"
 import {
 	discordInteractionResponses,
 	discordPrivateResponse,
@@ -72,6 +68,10 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { discordReplyText } from "./DiscordReply.ts"
@@ -110,6 +110,7 @@ const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const retiredActivationKey = (id: string) => `subscription-activation-revoked:${id}`
 const notificationKey = (id: string) => `subscription-poll:${id}`
 const jobKey = (id: string) => `discord:${id}`
+const deliveryKey = (commandId: string) => `delivery:${commandId}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
 const registrationPending = response(503, { error: "Registration is pending." })
@@ -312,8 +313,73 @@ type Binding = Stamps &
 		| (NativeBinding & EventRoute)
 	)
 
+const AgentMessagePayloadSchema = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+	truncated: Schema.optionalKey(Schema.Boolean),
+})
+const decodeAgentMessagePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(AgentMessagePayloadSchema),
+)
+
+const SessionStatusIdlePayloadSchema = Schema.Struct({
+	stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+})
+const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
+)
+
+const RunOutputsStringSchema = Schema.fromJsonString(Schema.String)
+const RunOutputsObjectSchema = Schema.fromJsonString(
+	Schema.Struct({
+		result: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		skipped: Schema.optionalKey(Schema.Boolean),
+	}),
+)
+const decodeRunOutputsString = Schema.decodeUnknownOption(RunOutputsStringSchema)
+const decodeRunOutputsObject = Schema.decodeUnknownOption(RunOutputsObjectSchema)
+
+interface ParsedRunOutputs {
+	readonly skipped: boolean
+	readonly result: string | null
+}
+
+const readRunOutputs = (raw: string): ParsedRunOutputs => {
+	const asString = decodeRunOutputsString(raw)
+	if (Option.isSome(asString)) {
+		return { skipped: false, result: asString.value }
+	}
+	const asObj = decodeRunOutputsObject(raw)
+	if (Option.isSome(asObj)) {
+		return {
+			skipped: asObj.value.skipped === true,
+			result: asObj.value.result ?? null,
+		}
+	}
+	return { skipped: false, result: null }
+}
+
+const ApprovalWaitSchema = Schema.Struct({
+	kind: Schema.String,
+	node: Schema.String,
+	visit: Schema.optionalKey(Schema.Finite),
+	message: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	deadline: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+	deadline_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+})
+
+const RunPositionSchema = Schema.Struct({
+	wait: Schema.optionalKey(Schema.NullOr(ApprovalWaitSchema)),
+	active_wait: Schema.optionalKey(Schema.NullOr(ApprovalWaitSchema)),
+	stop: Schema.optionalKey(Schema.Unknown),
+	resolution: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
+	execution_deadline: Schema.optionalKey(Schema.Finite),
+	cancellation_requested: Schema.optionalKey(Schema.Boolean),
+})
+const decodeRunPosition = Schema.decodeUnknownOption(Schema.fromJsonString(RunPositionSchema))
+
 type RunRef = {
 	readonly number: number
+	readonly runId?: string
 	readonly session: SessionId
 }
 
@@ -333,143 +399,78 @@ const REPLY_WINDOW_MS = 14 * 60 * 1000
 const SETUP_WINDOW_MS = 30 * 60 * 1000
 
 const inboundObject = Effect.gen(function* () {
-	const automations = yield* Automation
-	const automationViews = yield* AutomationView
-	const runs = yield* AutomationRunView
-	const controls = yield* AutomationRunControl
-	const sessions = yield* SessionView
+	const automations = yield* AutomationClient
+	const executor = yield* AutomationRunExecutor
+	const sessionClient = yield* SessionClient
+	const sessionRunner = yield* SessionRunner
 	const digest = yield* Digest.Digest
 	const network = yield* DiscordNetwork
 	const secrets = yield* InboundSecrets
 	const subscription = yield* InboundSubscription
 	const random = yield* SecureRandom.SecureRandom
 
-	const firedBy = Effect.fnUntraced(function* (
-		id: InboundBinding["automation_id"],
-		commandId: string,
-	) {
-		const ref = Automation.ref(id)
-		const { runs } = yield* automations.get(id)
-		yield* automationViews
-			.waitFor(ref, { runs: { gte: runs } }, { timeout: "5 seconds" })
-			.pipe(Effect.orDie)
-		let after: number | null = null
-		do {
-			const page: Effect.Success<ReturnType<typeof automationViews.list>> =
-				yield* automationViews.list(ref, {
-					where: { _tag: "automation.fired" },
-					order: "desc",
-					take: 32,
-					...(after === null ? {} : { after }),
-				})
-			for (const { envelope, event } of page.entries) {
-				if (envelope.commandId === commandId && event._tag === "automation.fired") {
-					return { number: event.run, session: event.session_id } satisfies RunRef
-				}
-			}
-			after = page.cursor
-		} while (after !== null)
-		return null
-	})
-
-	const start = Effect.fnUntraced(function* (
-		id: InboundBinding["automation_id"],
-		bindingId: string,
-		deliveryId: string,
-		incoming_event?: IncomingAutomationEvent,
-		delivery?: AutomationDelivery,
-	) {
-		const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
-		return yield* automations
-			.send(
-				new RunAutomation({
-					automation_id: id,
-					...(incoming_event === undefined ? {} : { incoming_event }),
-					...(delivery === undefined ? {} : { delivery }),
-				}),
-				{ commandId },
-			)
-			.pipe(
-				Effect.map((receipt): RunRef | null => {
-					const event = receipt.events.find((item) => item._tag === "automation.fired")
-					return event === undefined ? null : { number: event.run, session: event.session_id }
-				}),
-				Effect.catchTag(["AutomationNotFound", "AutomationArchivedError"], () =>
-					Effect.succeed(null),
-				),
-				Effect.catchTag("CommandIdReused", () => firedBy(id, commandId)),
-			)
-	})
-
-	const dispatch = Effect.fnUntraced(function* (
-		automation: InboundBinding["automation_id"],
-		id: string,
-		delivery: string,
-		incoming?: IncomingAutomationEvent,
-		received?: AutomationDelivery,
-	) {
-		const run = yield* start(automation, id, delivery, incoming, received).pipe(
-			Effect.catchTag("AutomationFiringLimitReached", ({ retry_at }) =>
-				Effect.succeed({ limited: true as const, retry_at }),
-			),
-		)
-		if (run !== null && "limited" in run) {
-			return {
-				...response(429, { error: "This automation reached its firing limit." }),
-				...(run.retry_at === undefined ? {} : { retry_at: run.retry_at }),
-			}
-		}
-		return run === null
-			? response(404, { error: "Automation not found." })
-			: response(200, {
-					run_id: automationRunId(automation, run.number),
-					session_id: run.session,
-				})
-	})
-
 	const result = Effect.fnUntraced(function* (
 		binding: Extract<Binding, { type: "discord" }>,
 		run: RunRef,
 	) {
-		const automation = Automation.ref(targetAutomationId(binding))
-		const attempts = yield* runs.list(automation, { where: { run: run.number }, take: 1 })
-		const attempt = attempts.entries[0]?.event
-		if (attempt?.run === run.number) {
-			if (attempt._tag === "automation.run_failed") {
+		const runId = run.runId ?? automationRunId(targetAutomationId(binding), run.number)
+		const runMeta = yield* automations.forRun(runId).getRun()
+		if (runMeta !== null) {
+			if (runMeta.status === "failed") {
 				return "Checkfu could not start the automation."
 			}
-			if (attempt._tag === "automation.run_skipped") {
-				return "The automation did not start for this request."
-			}
-			if (attempt._tag === "automation.run_completed") {
-				return attempt.result || "The automation completed."
-			}
-			if (attempt._tag === "automation.run_cancelled") {
+			if (runMeta.status === "cancelled") {
 				return "The automation was cancelled."
 			}
+			if (runMeta.status === "completed") {
+				const parsed = readRunOutputs(runMeta.outputsJson)
+				if (parsed.skipped) {
+					return "The automation did not start for this request."
+				}
+				return parsed.result || "The automation completed."
+			}
 		}
-		const ref = Session.ref(run.session)
-		const ended = yield* sessions.list(ref, {
-			where: { _tag: "session.status_idle", turn: 1 },
-			take: 1,
-		})
-		const terminal = ended.entries[0]
-		if (terminal?.event._tag !== "session.status_idle") {
-			const latest = Option.getOrNull(yield* sessions.get(ref))
-			return latest?.status === "terminated" ? "The Checkfu session ended without a reply." : null
+		const latest = yield* sessionRunner.getSession(run.session, bindingWorkspaceOf(binding))
+		if (latest === null) {
+			return null
 		}
-		if (terminal.event.stop_reason.type === "requires_action") {
+		const sessionStub = sessionClient.forSession(run.session)
+		let afterSeq = 0
+		let lastMessage: {
+			readonly content: ReadonlyArray<{ readonly text: string }>
+			readonly truncated: boolean
+		} | null = null
+		let idleStopType: string | null = null
+		for (;;) {
+			const page = yield* sessionStub.listEvents({ afterSeq, limit: 200 })
+			for (const event of page.data) {
+				if (event.type === "agent.message") {
+					const decoded = decodeAgentMessagePayload(event.payloadJson)
+					if (Option.isSome(decoded)) {
+						lastMessage = {
+							content: decoded.value.content,
+							truncated: decoded.value.truncated === true,
+						}
+					}
+				} else if (event.type === "session.status_idle" && event.turn === 1) {
+					const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
+					idleStopType = Option.isSome(decoded) ? (decoded.value.stop_reason?.type ?? "") : ""
+					break
+				}
+			}
+			if (idleStopType !== null || !page.hasMore || page.nextAfterSeq === null) {
+				break
+			}
+			afterSeq = page.nextAfterSeq
+		}
+		if (idleStopType === null) {
+			return latest.status === "terminated" ? "The Checkfu session ended without a reply." : null
+		}
+		if (idleStopType === "requires_action") {
 			return "The Checkfu run needs action. Open its session in Checkfu to continue."
 		}
-		const messages = yield* sessions.list(ref, {
-			where: { _tag: "agent.message" },
-			order: "desc",
-			after: terminal.envelope.seq,
-			take: 1,
-		})
-		const event = messages.entries[0]?.event
-		return event?._tag === "agent.message"
-			? discordReplyText(event.content, event.truncated)
+		return lastMessage !== null
+			? discordReplyText(lastMessage.content, lastMessage.truncated)
 			: discordReplyText([])
 	})
 
@@ -477,14 +478,38 @@ const inboundObject = Effect.gen(function* () {
 		binding: Extract<Binding, { type: "discord" }>,
 		run: RunRef,
 	) {
-		const { wait, stop, cancellation_requested, resolution, execution_deadline } =
-			yield* controls.get(automationRunId(targetAutomationId(binding), run.number))
+		const runId = run.runId ?? automationRunId(targetAutomationId(binding), run.number)
+		const runStub = automations.forRun(runId)
+		const [runMeta, details] = yield* Effect.all([runStub.getRun(), runStub.getDetails()])
+		if (runMeta === null || runMeta.status !== "waiting" || details.cancel_requested) {
+			return null
+		}
+		const fromPosition = decodeRunPosition(details.position_json)
+		const fromProgress = decodeRunPosition(details.progress_json)
+		const state =
+			Option.isSome(fromPosition) &&
+			(fromPosition.value.active_wait !== undefined || fromPosition.value.wait !== undefined)
+				? fromPosition.value
+				: Option.isSome(fromProgress)
+					? fromProgress.value
+					: null
+		const wait = state?.active_wait ?? state?.wait
 		if (
-			wait?.kind !== "approval" ||
-			stop !== undefined ||
-			cancellation_requested === true ||
-			resolution !== null ||
-			automationWaitDeadline(wait.deadline, execution_deadline) <= (yield* Clock.currentTimeMillis)
+			state === null ||
+			wait === undefined ||
+			wait === null ||
+			wait.kind !== "approval" ||
+			state.stop !== undefined ||
+			state.cancellation_requested === true ||
+			(state.resolution !== undefined && state.resolution !== null)
+		) {
+			return null
+		}
+		const deadline = wait.deadline ?? wait.deadline_at
+		if (
+			deadline !== undefined &&
+			deadline !== null &&
+			automationWaitDeadline(deadline, state.execution_deadline) <= (yield* Clock.currentTimeMillis)
 		) {
 			return null
 		}
@@ -496,9 +521,9 @@ const inboundObject = Effect.gen(function* () {
 	})
 
 	return {
-		automationViews,
-		start,
-		dispatch,
+		automations,
+		executor,
+		digest,
 		result,
 		pendingApproval,
 		network,
@@ -510,9 +535,9 @@ const inboundObject = Effect.gen(function* () {
 	Effect.map((dependencies) =>
 		Effect.gen(function* () {
 			const {
-				automationViews,
-				start,
-				dispatch,
+				automations,
+				executor,
+				digest,
 				result,
 				pendingApproval,
 				network,
@@ -532,9 +557,87 @@ const inboundObject = Effect.gen(function* () {
 					storage.get<EventRoute>(routeKey(id)),
 					(route) => route ?? ("event" in binding ? binding : undefined),
 				)
+
+			const start = Effect.fnUntraced(function* (
+				id: InboundBinding["automation_id"],
+				workspaceId: WorkspaceId,
+				bindingId: string,
+				deliveryId: string,
+				incoming_event?: IncomingAutomationEvent,
+				delivery?: AutomationDelivery,
+			): Effect.fn.Return<RunRef | { readonly limited: true; readonly retry_at: number } | null> {
+				const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
+				const cached = yield* storage.get<RunRef>(deliveryKey(commandId))
+				if (cached !== undefined) {
+					return cached
+				}
+				const started = yield* executor.startRun({
+					automation_id: id,
+					workspace_id: workspaceId,
+					trigger_type: "webhook",
+					...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
+					...(delivery === undefined ? {} : { delivery }),
+					slot_id: commandId,
+				})
+				if (
+					started.status === "not_found" ||
+					started.status === "archived" ||
+					started.status === "paused"
+				) {
+					return null
+				}
+				if (started.status === "at_capacity") {
+					return { limited: true as const, retry_at: started.retry_at_ms }
+				}
+				if (started.status === "duplicate") {
+					const position = automationRunPosition(started.run_id)
+					const runNumber = position?.run ?? 1
+					const ref: RunRef = {
+						number: runNumber,
+						runId: started.run_id,
+						session:
+							position === undefined
+								? SessionId.make(`sess_${started.run_id}`)
+								: sessionIdOfNextRun(id, runNumber - 1),
+					}
+					yield* storage.put(deliveryKey(commandId), ref)
+					return ref
+				}
+				const ref: RunRef = {
+					number: started.run_number,
+					runId: started.run_id,
+					session: sessionIdOfNextRun(id, started.run_number - 1),
+				}
+				yield* storage.put(deliveryKey(commandId), ref)
+				return ref
+			})
+
+			const dispatch = Effect.fnUntraced(function* (
+				automation: InboundBinding["automation_id"],
+				workspaceId: WorkspaceId,
+				id: string,
+				delivery: string,
+				incoming?: IncomingAutomationEvent,
+				received?: AutomationDelivery,
+			) {
+				const run = yield* start(automation, workspaceId, id, delivery, incoming, received)
+				if (run !== null && "limited" in run) {
+					return {
+						...response(429, { error: "This automation reached its firing limit." }),
+						retry_at: run.retry_at,
+					}
+				}
+				return run === null
+					? response(404, { error: "Automation not found." })
+					: response(200, {
+							run_id: run.runId ?? automationRunId(automation, run.number),
+							session_id: run.session,
+						})
+			})
+
 			const dispatchCatalogBatch = Effect.fnUntraced(function* (
 				id: string,
-				binding: CatalogBinding,
+				binding: Stamps & CatalogBinding,
 				route: EventRoute,
 				events: ReadonlyArray<VerifiedWebhookEvent>,
 			) {
@@ -570,6 +673,7 @@ const inboundObject = Effect.gen(function* () {
 					}
 					const result = yield* dispatch(
 						targetAutomationId(route),
+						bindingWorkspaceOf(binding),
 						id,
 						event.id,
 						undefined,
@@ -721,11 +825,17 @@ const inboundObject = Effect.gen(function* () {
 					yield* finish(id, job.until)
 					return
 				}
-				const run =
+				const started =
 					job.run ??
-					(yield* start(targetAutomationId(binding), job.binding, id, undefined, job.delivery).pipe(
-						Effect.catchTag("AutomationFiringLimitReached", () => Effect.succeed(null)),
+					(yield* start(
+						targetAutomationId(binding),
+						bindingWorkspaceOf(binding),
+						job.binding,
+						id,
+						undefined,
+						job.delivery,
 					))
+				const run = started !== null && "limited" in started ? null : started
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}
@@ -1053,6 +1163,7 @@ const inboundObject = Effect.gen(function* () {
 							}
 							const reply = yield* dispatch(
 								targetAutomationId(route),
+								bindingWorkspaceOf(binding),
 								job.id,
 								`${job.attempt}:${item.id}`,
 								undefined,
@@ -1111,10 +1222,12 @@ const inboundObject = Effect.gen(function* () {
 			const create = (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
 				Effect.gen(function* () {
 					const targetWorkspace = workspaceId ?? DEFAULT_WORKSPACE_ID
-					const automation = Option.getOrNull(
-						yield* automationViews.get(Automation.ref(input.automation_id)),
-					)
-					if (automation?.status !== "active" || automation.workspace_id !== targetWorkspace) {
+					const automation = yield* automations.forAutomation(input.automation_id).getConfig()
+					if (
+						automation === null ||
+						automation.status !== "active" ||
+						automation.tenantId !== targetWorkspace
+					) {
 						return null
 					}
 					const random =
@@ -1932,6 +2045,7 @@ const inboundObject = Effect.gen(function* () {
 						}
 						return yield* dispatch(
 							targetAutomationId(binding),
+							bindingWorkspaceOf(binding),
 							id,
 							deliveryId,
 							undefined,
@@ -1954,6 +2068,7 @@ const inboundObject = Effect.gen(function* () {
 						}
 						return yield* dispatch(
 							targetAutomationId(binding),
+							bindingWorkspaceOf(binding),
 							id,
 							delivery.id,
 							undefined,
@@ -2181,6 +2296,7 @@ const inboundObject = Effect.gen(function* () {
 								: incomingContext(binding.type, delivery.event, delivery.payload)
 						return yield* dispatch(
 							targetAutomationId(route),
+							bindingWorkspaceOf(binding),
 							id,
 							delivery.id,
 							incoming,

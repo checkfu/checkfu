@@ -1,11 +1,10 @@
 import { builtinToolsOf } from "@checkfu/domain/Mcp"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import { resolveHarnessModel } from "@checkfu/harnesses/providers"
-import type { ProviderSpec } from "@checkfu/harnesses/providers"
-import type { SubagentAgent } from "@checkfu/harnesses/session-protocol"
+import { resolveHarnessModel } from "@checkfu/pi/providers"
+import type { ProviderSpec } from "@checkfu/pi/providers"
+import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import { AgentEffort } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
-import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
 
 export const MAX_SUBAGENT_NAME_LENGTH = 64
 const MAX_SUBAGENT_DESCRIPTION_LENGTH = 1024
@@ -13,13 +12,7 @@ const MAX_SUBAGENT_DESCRIPTION_LENGTH = 1024
 export const MAX_PARALLEL_CHILD_SESSIONS = 16
 export const CHILD_BRANCH_PREFIX = "refs/heads/sub/"
 
-export const ACTIVE_CHILD_HARNESSES = [
-	"pi",
-	"claude-code",
-	"codex",
-	"opencode",
-	"deepseek",
-] as const
+export const ACTIVE_CHILD_HARNESSES = ["pi"] as const
 
 export type ActiveChildHarness = (typeof ACTIVE_CHILD_HARNESSES)[number]
 
@@ -92,12 +85,7 @@ export const subagentAgentOf = (
 	customProviders: ReadonlyArray<ProviderSpec>,
 	harness: ActiveChildHarness = "pi",
 ): SubagentAgent | null => {
-	const target = resolveHarnessModel(
-		harness,
-		listed.model.id,
-		resolveCatalogModel(listed.model.id, customProviders),
-		customProviders,
-	)
+	const target = resolveHarnessModel(harness, listed.model.id, customProviders)
 	if (target === null) {
 		return null
 	}

@@ -388,7 +388,7 @@ describe("Webhooks HTTP API", () => {
 					}
 					expect(artifact.version).toBe(1)
 					const opened = {
-						event_id: `evt_artifact_${artifact.id}_2`,
+						event_id: `evt_artifact_${artifact.id}_1`,
 						event_type: "artifact.created",
 					}
 					yield* Effect.promise(() => creationFanout.promise).pipe(Effect.timeout("2 seconds"))
@@ -410,7 +410,7 @@ describe("Webhooks HTTP API", () => {
 						version: 2,
 					})
 					const added = {
-						event_id: `evt_artifact_${artifact.id}_3`,
+						event_id: `evt_artifact_${artifact.id}_2`,
 						event_type: "artifact.version_added",
 					}
 					yield* Effect.promise(() => versionFanout.promise).pipe(Effect.timeout("2 seconds"))

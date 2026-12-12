@@ -3,9 +3,7 @@
 	"compilerOptions": {
 		"lib": ["ES2024", "DOM", "DOM.Iterable"],
 		"types": ["vite/client"],
-		"paths": {
-			"@checkfu/api/persisted/*": ["../../apps/api/persisted/*.ts"]
-		}
+		"paths": {}
 	},
 	"include": ["src"]
 }

@@ -8,6 +8,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
@@ -15,6 +16,12 @@ import {
 	RECOVERY_STRIKE_WINDOW_MS,
 } from "../Session/SessionState.ts"
 import { AUTOMATION_MIGRATIONS, AUTOMATION_RUN_MIGRATIONS } from "./AutomationMigrations.ts"
+import {
+	makeAutomationRunRuntimeStore,
+	makeAutomationRuntimeStore,
+} from "./AutomationRuntimeStore.ts"
+
+export * from "./AutomationRuntimeStore.ts"
 
 export const deterministicScheduleSlotId = (automationId: string, scheduledForMs: number): string =>
 	`slot:${automationId}:${Math.floor(scheduledForMs)}`
@@ -84,7 +91,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		const existing = sqlOne(sql, "SELECT version, created_at FROM automation_meta WHERE id = 1")
 		const version = existing === undefined ? 1 : rowNumber(existing, "version") + 1
 		const createdAt = existing === undefined ? ts : rowNumber(existing, "created_at")
-		const maxConcurrency = Math.max(1, input.maxConcurrency ?? 4)
+		const maxConcurrency = Math.max(1, input.maxConcurrency ?? MAX_AUTOMATION_INFLIGHT_RUNS)
 		sql.exec(
 			"INSERT INTO automation_meta (id, automation_id, tenant_id, name, status, version, graph_json, max_concurrency, reuse_key, schedule_cron, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, status = excluded.status, version = excluded.version, graph_json = excluded.graph_json, max_concurrency = excluded.max_concurrency, reuse_key = excluded.reuse_key, schedule_cron = excluded.schedule_cron, updated_at = excluded.updated_at",
 			input.automationId,
@@ -186,6 +193,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	const admitRun = (input: {
 		readonly runId: string
 		readonly slotId?: string | null
+		readonly allowPaused?: boolean
 	}):
 		| { readonly admitted: true; readonly activeCount: number }
 		| {
@@ -194,7 +202,11 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				readonly activeCount: number
 		  } => {
 		const config = getConfig()
-		if (config === null || config.status !== "active") {
+		if (
+			config === null ||
+			config.status === "archived" ||
+			(config.status === "paused" && input.allowPaused !== true)
+		) {
 			return { admitted: false, reason: "paused", activeCount: activeRunCount() }
 		}
 		const existing = sqlOne(sql, "SELECT run_id FROM admission_runs WHERE run_id = ?", input.runId)
@@ -291,8 +303,11 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		return { sessionId, reused: false }
 	}
 
+	const runtimeStore = makeAutomationRuntimeStore(sql, now)
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
+			runtimeStore.eraseRuntimeTables()
 			sql.exec("DELETE FROM schedule_slots")
 			sql.exec("DELETE FROM polling_cursors")
 			sql.exec("DELETE FROM admission_runs")
@@ -304,6 +319,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	}
 
 	return {
+		...runtimeStore,
 		migrationReport,
 		upsertConfig,
 		getConfig,
@@ -618,8 +634,11 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		)
 	}
 
+	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
+			runRuntimeStore.eraseRuntimeTables()
 			sql.exec("DELETE FROM run_steps")
 			sql.exec("DELETE FROM run_waits")
 			sql.exec("DELETE FROM run_branches")
@@ -630,6 +649,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 	}
 
 	return {
+		...runRuntimeStore,
 		migrationReport,
 		initRun,
 		getRun,

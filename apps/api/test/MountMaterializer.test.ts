@@ -77,11 +77,10 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 }
 
 describe("Sandbox mount materialization and memory write-back", () => {
-	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores as harness:agent", async () => {
+	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores for the agent user", async () => {
 		const { sandbox, files, commands } = makeFakeSandbox()
 		const snapshot = await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				harness: "claude-code",
 				skills: [
 					{
 						name: "deploy-checks",
@@ -117,13 +116,12 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(snapshot.writtenFiles).toBe(7)
 		expect(files.has("/mnt/skills/deploy-checks/SKILL.md")).toBe(true)
 		expect(files.has("/mnt/skills/deploy-checks/scripts/check.sh")).toBe(true)
-		expect(files.has("/home/harness/.claude/skills/deploy-checks/SKILL.md")).toBe(true)
 		expect(files.has("/mnt/session/uploads/report.csv")).toBe(true)
 		expect(files.has("/mnt/artifacts/build-output/dist/manifest.json")).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/project-notes/decisions.md`)).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/team-handbook/rules.md`)).toBe(true)
 
-		// Read-only roots are locked down as root:root with 0555 directories; writable memory stores are harness:agent
+		// Read-only roots are locked down as root:root with 0555 directories; writable memory stores are owned by agent
 		expect(
 			commands.some(
 				(argv) => argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/skills",
@@ -152,8 +150,8 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(
 			commands.some(
 				(argv) =>
-					argv[0] === "chown" &&
-					argv[2] === "harness:agent" &&
+					argv[0] === "sh" &&
+					argv.includes("agent") &&
 					argv.at(-1) === `${MEMORY_MOUNT_ROOT}/project-notes`,
 			),
 		).toBe(true)
@@ -323,39 +321,32 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(removed).toEqual([])
 	})
 
-	it("cleans stale harness skill directories when skills are removed or switched with cleanMissing", async () => {
+	it("cleans stale skill directories when skills are replaced or removed with cleanMissing", async () => {
 		const { sandbox, files } = makeFakeSandbox()
 		await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				harness: "claude-code",
 				skills: [{ name: "deploy", content: "# Deploy\n" }],
 				cleanMissing: true,
 			}),
 		)
 		expect(files.has("/mnt/skills/deploy/SKILL.md")).toBe(true)
-		expect(files.has("/home/harness/.claude/skills/deploy/SKILL.md")).toBe(true)
 
-		// Switching harness cleans the previous harness's stale skill directory.
 		await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				harness: "codex",
 				skills: [{ name: "review", content: "# Review\n" }],
 				cleanMissing: true,
 			}),
 		)
-		expect(files.has("/home/harness/.claude/skills/deploy/SKILL.md")).toBe(false)
-		expect(files.has("/home/harness/.codex/skills/review/SKILL.md")).toBe(true)
+		expect(files.has("/mnt/skills/deploy/SKILL.md")).toBe(false)
+		expect(files.has("/mnt/skills/review/SKILL.md")).toBe(true)
 
-		// Removing all skills with cleanMissing removes both /mnt/skills and all harness skill dirs.
 		await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				harness: "codex",
 				skills: [],
 				cleanMissing: true,
 			}),
 		)
 		expect(files.has("/mnt/skills/review/SKILL.md")).toBe(false)
-		expect(files.has("/home/harness/.codex/skills/review/SKILL.md")).toBe(false)
 	})
 
 	it("round-trips persisted mount state so memory edits still sync back after DO eviction", async () => {

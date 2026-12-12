@@ -1,27 +1,34 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Artifact, ArtifactId, DeleteArtifact } from "@checkfu/domain/Artifact"
-import { DeleteFile, File, FileId } from "@checkfu/domain/File"
-import { ArchiveMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import {
-	AdmitMountedSessionDecision,
-	FenceSessionAdmission,
-	Session,
-} from "@checkfu/domain/Session"
-import type { SessionId } from "@checkfu/domain/Session"
-import type { SessionMount } from "@checkfu/sdk/Schemas"
+import { SessionId } from "@checkfu/domain/Session"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as Hex from "effect/encoding/Hex"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
 import { API_WORKER_PROPS, ApiWorkerLive } from "../../src/ApiWorker.ts"
 import { makeApiHandler } from "../../src/Http/Router.ts"
+import { SessionClient } from "../../src/Session/SessionClient.ts"
+import { TenantClient } from "../../src/Tenant/TenantClient.ts"
 
 export class SessionAdmissionTestWorker extends Cloudflare.Worker<
 	SessionAdmissionTestWorker,
 	Record<never, never>
 >()("SessionAdmissionTestWorker") {}
 
-const reserved = Session.ref("sess_never_admitted")
+const reservedId = SessionId.make("sess_never_admitted")
+
+const countDeclaredResources = (rawBody: string): number => {
+	try {
+		const parsed = JSON.parse(rawBody) as { readonly resources?: ReadonlyArray<unknown> }
+		return Array.isArray(parsed.resources) ? parsed.resources.length : 0
+	} catch {
+		return 0
+	}
+}
 
 export default SessionAdmissionTestWorker.make(
 	{
@@ -30,92 +37,119 @@ export default SessionAdmissionTestWorker.make(
 		dev: { port: 17_503 },
 	},
 	Effect.gen(function* () {
-		const runtime = yield* Cloudflare.Worker
-		const buildApi = makeApiHandler.pipe(Effect.provideService(RuntimeContext, runtime))
-		const apiContext = yield* Effect.context<Effect.Services<typeof buildApi>>()
-		const api = yield* buildApi
-		const sessions = yield* Session
-		const files = yield* File
-		const artifacts = yield* Artifact
-		const memoryStores = yield* MemoryStore
-		const admitMounted = yield* AdmitMountedSessionDecision
-		const retire = (mount: SessionMount | undefined): Effect.Effect<void> => {
-			switch (mount?.type) {
-				case "file":
-					return files
-						.send(new DeleteFile({ file_id: FileId.make(mount.file_id) }))
-						.pipe(Effect.orDie, Effect.asVoid)
-				case "artifact":
-				case "skill":
-					return artifacts
-						.send(new DeleteArtifact({ artifact_id: ArtifactId.make(mount.artifact_id) }))
-						.pipe(Effect.orDie, Effect.asVoid)
-				case "memory_store":
-					return memoryStores
-						.send(
-							new ArchiveMemoryStore({
-								memory_store_id: MemoryStoreId.make(mount.memory_store_id),
-							}),
-						)
-						.pipe(Effect.orDie, Effect.asVoid)
-				default:
-					return Effect.die(new Error("The stale resource did not reach admission"))
-			}
+		const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope))
+		if (scope === undefined) {
+			return yield* Effect.die(
+				new Error("SessionAdmissionTestWorker requires an owning instance Scope."),
+			)
 		}
+		const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
+		const runtime = yield* Cloudflare.Worker
+		const buildApi = makeApiHandler.pipe(
+			Scope.provide(scope),
+			Effect.provideService(RuntimeContext, runtime),
+		)
+		const api = yield* buildApi.pipe(Effect.provide(services))
+		const sessions = yield* SessionClient.pipe(Effect.provide(services))
+		const tenants = yield* TenantClient.pipe(Effect.provide(services))
+		const random = yield* SecureRandom.SecureRandom.pipe(Effect.provide(services))
+
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const path = new URL(request.url, "http://fixture.test").pathname
 				if (request.method === "POST" && path === "/_fixture/fence") {
-					const fenced = yield* sessions.send(
-						new FenceSessionAdmission({ session_id: reserved.id }),
-					)
+					const claim = yield* sessions.forSession(reservedId).claimIdempotency({
+						key_hash: "fixture:fence",
+						fingerprint: "fenced",
+						result_json: "{}",
+					})
 					return HttpServerResponse.jsonUnsafe({
-						id: reserved.id,
-						events: fenced.events.map((event) => event._tag),
+						id: reservedId,
+						events: claim.status === "claimed" ? ["session.admission_fenced"] : [],
 					})
 				}
 				const staleOwner = request.headers["x-checkfu-fixture-stale-owner"]
 				if (staleOwner !== undefined && request.method === "POST" && path === "/v1/sessions") {
-					let sessionId: SessionId | undefined
-					let mountCount = 0
-					const intercepted = yield* buildApi.pipe(
-						Effect.provideService(AdmitMountedSessionDecision, {
-							...admitMounted,
-							send: (command, options) => {
-								sessionId = command.session_id
-								mountCount = command.resources.length
-								const mount = command.resources.find((resource) => {
-									switch (resource.type) {
-										case "file":
-											return resource.file_id === staleOwner
-										case "artifact":
-										case "skill":
-											return resource.artifact_id === staleOwner
-										case "memory_store":
-											return resource.memory_store_id === staleOwner
-										default:
-											return false
+					const rawBody = yield* request.text
+					const declaredResources = countDeclaredResources(rawBody)
+					let sessionId: string | undefined
+					let retired = false
+					const interceptedTenants: typeof tenants = {
+						...tenants,
+						forTenant: (tenantId) => {
+							const stub = tenants.forTenant(tenantId)
+							return {
+								...stub,
+								getFile: (id) =>
+									id === staleOwner && !retired
+										? Effect.gen(function* () {
+												retired = true
+												yield* stub.deleteFile(id)
+												return yield* stub.getFile(id)
+											})
+										: stub.getFile(id),
+								getArtifactV2: (id) =>
+									id === staleOwner && !retired
+										? Effect.gen(function* () {
+												retired = true
+												yield* stub.deleteArtifactV2(id)
+												return yield* stub.getArtifactV2(id)
+											})
+										: stub.getArtifactV2(id),
+								getMemoryStoreV2: (id) =>
+									id === staleOwner && !retired
+										? Effect.gen(function* () {
+												retired = true
+												yield* stub.archiveMemoryStoreV2({ id })
+												return yield* stub.getMemoryStoreV2(id)
+											})
+										: stub.getMemoryStoreV2(id),
+							}
+						},
+					}
+					const interceptedRandom: typeof random = {
+						...random,
+						randomBytes: (length) =>
+							Effect.tap(random.randomBytes(length), (bytes) =>
+								Effect.sync(() => {
+									if (sessionId === undefined && length === 12) {
+										sessionId = `sess_${Hex.encode(bytes)}`
 									}
-								})
-								return retire(mount).pipe(Effect.andThen(admitMounted.send(command, options)))
-							},
-						}),
-						Effect.provide(apiContext),
+								}),
+							),
+					}
+					const intercepted = yield* buildApi.pipe(
+						Effect.provideService(TenantClient, interceptedTenants),
+						Effect.provideService(SecureRandom.SecureRandom, interceptedRandom),
+						Effect.provide(services),
 					)
-					const response = yield* intercepted.fetch
-					if (sessionId === undefined) {
+					const replayRequest = HttpServerRequest.fromWeb(
+						new Request(new URL(request.url, "http://fixture.test"), {
+							method: request.method,
+							headers: new Headers(request.headers),
+							body: rawBody,
+						}),
+					)
+					const response = yield* intercepted.fetch.pipe(
+						Effect.provideService(HttpServerRequest.HttpServerRequest, replayRequest),
+					)
+					if (!retired || sessionId === undefined) {
 						return response
 					}
-					const state = yield* sessions.get(sessionId)
+					const metaResult = yield* Effect.result(sessions.forSession(sessionId).getMeta())
+					const stateTag =
+						metaResult._tag === "Failure" || metaResult.success.tenantId === ""
+							? "Uninitialized"
+							: "Initialized"
 					return HttpServerResponse.setHeaders(response, {
 						"x-checkfu-fixture-session": sessionId,
-						"x-checkfu-fixture-session-state": state._tag,
-						"x-checkfu-fixture-mount-count": String(mountCount),
+						"x-checkfu-fixture-session-state": stateTag,
+						"x-checkfu-fixture-mount-count": String(declaredResources),
 					})
 				}
 				return yield* api.fetch
-			}),
+			}).pipe(Effect.orDie),
 		}
-	}).pipe(Effect.provide(ApiWorkerLive)),
+	}),
 )

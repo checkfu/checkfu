@@ -1,5 +1,7 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import {
+	DEFAULT_WORKSPACE_ID,
 	MAX_WEBHOOK_DESCRIPTION_LENGTH,
 	MAX_WEBHOOK_EVENT_TYPES,
 	MAX_WEBHOOK_URL_LENGTH,
@@ -7,6 +9,35 @@ import {
 	NonNegativeInt,
 	PositiveInt,
 } from "@checkfu/sdk/Schemas"
+
+export const WebhookEndpointState = Schema.Struct({
+	status: Schema.Literals([
+		"",
+		"active",
+		"paused",
+		"disabled_redirect",
+		"disabled_sustained_failure",
+		"deleted",
+	]),
+	workspace_id: Schema.String.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_WORKSPACE_ID)),
+	),
+	url: Schema.String,
+	description: Schema.String,
+	event_types: Schema.String,
+	definition_revision: NonNegativeInt,
+	secret_revision: NonNegativeInt,
+	secret_salt: Schema.String,
+	previous_secret_revision: NonNegativeInt,
+	previous_secret_salt: Schema.String,
+	previous_secret_expires_at: NonNegativeInt,
+	failure_window_started_at: NonNegativeInt,
+	last_failure_at: NonNegativeInt,
+	consecutive_failures: NonNegativeInt,
+	created_at: NonNegativeInt,
+	updated_at: NonNegativeInt,
+})
+export type WebhookEndpointState = typeof WebhookEndpointState.Type
 
 export {
 	MAX_WEBHOOK_DESCRIPTION_LENGTH,

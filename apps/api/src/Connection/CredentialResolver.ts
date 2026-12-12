@@ -1,9 +1,9 @@
 import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
-import type { McpRefusal } from "@checkfu/harnesses/mcp"
+import type { McpRefusal } from "@checkfu/pi/mcp"
 
-export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/harnesses/mcp"
+export { APPROVAL_AUTHORIZATION_CHANGED } from "@checkfu/pi/mcp"
 
 export interface CredentialLease {
 	readonly held: HeldSecret

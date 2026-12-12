@@ -1,4 +1,4 @@
-import { parseProviderBaseUrl } from "@checkfu/harnesses/provider-runtime"
+import { parseProviderBaseUrl } from "@checkfu/pi/provider-runtime"
 import { isPublicIpAddress } from "@checkfu/sdk/WebhookUrl"
 import { expect, it } from "vitest"
 

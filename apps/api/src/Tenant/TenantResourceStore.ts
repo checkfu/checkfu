@@ -1,0 +1,2306 @@
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+
+// ─── Shared Pagination & Helpers ─────────────────────────────────────────────
+
+const normalizeSearch = (raw: string): string =>
+	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
+
+const escapeLike = (raw: string): string =>
+	raw
+		.replaceAll("\\", String.raw`\\`)
+		.replaceAll("%", String.raw`\%`)
+		.replaceAll("_", String.raw`\_`)
+
+const encodeRowCursor = (createdAt: number, rowid: number): string => `${createdAt}:${rowid}`
+
+const decodeRowCursor = (
+	cursor: string | undefined,
+): { readonly createdAt: number; readonly rowid: number } | null => {
+	if (cursor === undefined || cursor === "") {
+		return null
+	}
+	const sep = cursor.lastIndexOf(":")
+	if (sep <= 0) {
+		return null
+	}
+	const createdAt = Number(cursor.slice(0, sep))
+	const rowid = Number(cursor.slice(sep + 1))
+	if (!Number.isSafeInteger(createdAt) || !Number.isSafeInteger(rowid)) {
+		return null
+	}
+	return { createdAt, rowid }
+}
+
+const holdsOrIsHeldBy = (a: string, b: string): boolean =>
+	a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+
+// ─── File Types ──────────────────────────────────────────────────────────────
+
+export type TenantFileStatus = "" | "ready" | "deleted"
+
+export interface TenantFileRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantFileStatus
+	readonly filename: string
+	readonly content_type: string
+	readonly size: number
+	readonly sha256: string
+	readonly origin_session_id: string
+	readonly origin_turn: number
+	readonly origin_path: string
+	readonly reservations: number
+	readonly open_reservation: number
+	readonly created_at: number
+	readonly updated_at: number
+	readonly expires_in_seconds: number
+	readonly expires_at: number | null
+	readonly internal: boolean
+}
+
+export type TenantFileReserveResult =
+	| { readonly status: "reserved"; readonly reservation: number }
+	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
+
+export type TenantFileCreateResult =
+	| { readonly status: "created"; readonly file: TenantFileRecord }
+	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
+	| { readonly status: "reservation_lapsed" }
+	| { readonly status: "origin_incomplete" }
+
+export interface TenantFilePage {
+	readonly data: ReadonlyArray<TenantFileRecord>
+	readonly next_cursor: string | null
+}
+
+// ─── Environment Types ───────────────────────────────────────────────────────
+
+export type TenantEnvironmentStatus = "active" | "archived" | "deleted"
+
+export interface TenantEnvironmentRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantEnvironmentStatus
+	readonly version: number
+	readonly name: string
+	readonly description: string | null
+	readonly config_json: string
+	readonly metadata_json: string
+	readonly runner_key_digest: string
+	readonly runner_key_created_at: number | null
+	readonly created_at: number
+	readonly updated_at: number
+	readonly archived_at: number | null
+}
+
+export type TenantEnvironmentCreateResult =
+	| { readonly status: "created"; readonly environment: TenantEnvironmentRecord }
+	| { readonly status: "reused"; readonly environment: TenantEnvironmentRecord }
+	| { readonly status: "conflict" }
+	| { readonly status: "already_exists" }
+
+export type TenantEnvironmentMutationResult =
+	| { readonly status: "ok"; readonly environment: TenantEnvironmentRecord }
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+	| { readonly status: "version_conflict" }
+	| { readonly status: "type_change" }
+	| { readonly status: "runner_key_needs_self_hosted" }
+
+export interface TenantEnvironmentPage {
+	readonly data: ReadonlyArray<TenantEnvironmentRecord>
+	readonly next_cursor: string | null
+}
+
+// ─── Agent Types ─────────────────────────────────────────────────────────────
+
+export type TenantAgentStatus = "active" | "archived"
+
+export interface TenantAgentRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantAgentStatus
+	readonly version: number
+	readonly current_version_id: string
+	readonly name: string
+	readonly harness: string
+	readonly replies_only: boolean
+	readonly model_id: string
+	readonly provider_credential_id: string
+	readonly model_effort: string
+	readonly has_system: boolean
+	readonly system: string
+	readonly has_description: boolean
+	readonly description: string
+	readonly mcp_servers: string
+	readonly tools: string
+	readonly skills: string
+	readonly skill_history: string
+	readonly subagents: string
+	readonly metadata_json: string
+	readonly created_at: number
+	readonly updated_at: number
+	readonly archived_at: number | null
+}
+
+export interface TenantAgentVersionRecord {
+	readonly agent_id: string
+	readonly version: number
+	readonly version_id: string
+	readonly workspace_id: string
+	readonly name: string
+	readonly harness: string
+	readonly replies_only: boolean
+	readonly model_id: string
+	readonly provider_credential_id: string
+	readonly model_effort: string
+	readonly has_system: boolean
+	readonly system: string
+	readonly has_description: boolean
+	readonly description: string
+	readonly mcp_servers: string
+	readonly tools: string
+	readonly skills: string
+	readonly subagents: string
+	readonly metadata_json: string
+	readonly created_at: number
+}
+
+export type TenantAgentCreateResult =
+	| { readonly status: "created"; readonly agent: TenantAgentRecord }
+	| { readonly status: "reused"; readonly agent: TenantAgentRecord }
+	| { readonly status: "conflict" }
+	| { readonly status: "already_exists" }
+
+export type TenantAgentMutationResult =
+	| { readonly status: "ok"; readonly agent: TenantAgentRecord }
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+	| { readonly status: "version_conflict" }
+
+export interface TenantAgentPage {
+	readonly data: ReadonlyArray<TenantAgentRecord>
+	readonly next_cursor: string | null
+}
+
+export interface TenantAgentVersionPage {
+	readonly data: ReadonlyArray<TenantAgentVersionRecord>
+	readonly next_cursor: string | null
+}
+
+// ─── Artifact Types ──────────────────────────────────────────────────────────
+
+export type TenantArtifactStatus = "" | "active" | "deleted"
+export type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
+
+export interface TenantArtifactRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantArtifactStatus
+	readonly version: number
+	readonly name: string
+	readonly manifest: string
+	readonly capabilities: string
+	readonly made_from: string
+	readonly creation_request: string
+	readonly version_request: string
+	readonly file_count: number
+	readonly total_bytes: number
+	readonly reservations: number
+	readonly open_reservation: number
+	readonly publication_token: string
+	readonly pinned_version: number
+	readonly published_at: number
+	readonly public_access: TenantArtifactPublicAccess
+	readonly public_grant: string
+	readonly publication_visibility: "public" | "workspace"
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+export interface TenantArtifactVersionRecord {
+	readonly artifact_id: string
+	readonly version: number
+	readonly workspace_id: string
+	readonly manifest: string
+	readonly capabilities: string
+	readonly made_from: string
+	readonly file_count: number
+	readonly total_bytes: number
+	readonly created_at: number
+}
+
+export type TenantArtifactReserveResult =
+	| { readonly status: "reserved"; readonly reservation: number }
+	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
+
+export type TenantArtifactMutationResult =
+	| { readonly status: "ok"; readonly artifact: TenantArtifactRecord }
+	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
+	| { readonly status: "not_found" }
+	| { readonly status: "reservation_lapsed" }
+	| { readonly status: "version_conflict" }
+	| { readonly status: "version_not_found" }
+	| { readonly status: "publication_conflict" }
+
+export interface TenantArtifactPage {
+	readonly data: ReadonlyArray<TenantArtifactRecord>
+	readonly next_cursor: string | null
+}
+
+export interface TenantArtifactVersionPage {
+	readonly data: ReadonlyArray<TenantArtifactVersionRecord>
+	readonly next_cursor: string | null
+}
+
+// ─── Memory Store & Memory Types ─────────────────────────────────────────────
+
+export type TenantMemoryStoreStatus = "active" | "archived" | "deleted"
+
+export interface TenantMemoryStoreRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly status: TenantMemoryStoreStatus
+	readonly name: string
+	readonly description: string
+	readonly metadata_json: string
+	readonly configuration_version: number
+	readonly memory_count: number
+	readonly layout_version: number
+	readonly lineage_id: string
+	readonly created_at: number
+	readonly updated_at: number
+	readonly archived_at: number | null
+}
+
+export interface TenantMemoryRecord {
+	readonly id: string
+	readonly workspace_id: string
+	readonly memory_store_id: string
+	readonly path: string
+	readonly status: "present" | "deleted"
+	readonly content: string
+	readonly content_sha256: string
+	readonly content_size_bytes: number
+	readonly version: number
+	readonly commit_id: string | null
+	readonly session_id: string | null
+	readonly created_at: number
+	readonly updated_at: number
+}
+
+export type TenantMemoryStoreCreateResult =
+	| { readonly status: "created"; readonly store: TenantMemoryStoreRecord }
+	| { readonly status: "reused"; readonly store: TenantMemoryStoreRecord }
+	| { readonly status: "conflict" }
+	| { readonly status: "already_exists" }
+
+export type TenantMemoryStoreMutationResult =
+	| { readonly status: "ok"; readonly store: TenantMemoryStoreRecord }
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+	| { readonly status: "configuration_conflict" }
+
+export type TenantMemoryWritePrecondition =
+	| { readonly type: "none" }
+	| { readonly type: "if_not_exists" }
+	| { readonly type: "content_sha256"; readonly content_sha256: string }
+
+export type TenantMemoryWriteResult =
+	| { readonly status: "written"; readonly memory: TenantMemoryRecord; readonly created: boolean }
+	| { readonly status: "store_not_found" }
+	| { readonly status: "store_archived" }
+	| { readonly status: "path_conflict"; readonly conflicts_with: string }
+	| { readonly status: "precondition_failed" }
+	| { readonly status: "limit_reached" }
+
+export type TenantMemoryDeleteResult =
+	| { readonly status: "deleted"; readonly memory: TenantMemoryRecord }
+	| { readonly status: "store_not_found" }
+	| { readonly status: "store_archived" }
+	| { readonly status: "not_found" }
+	| { readonly status: "precondition_failed" }
+
+export interface TenantMemoryStorePage {
+	readonly data: ReadonlyArray<TenantMemoryStoreRecord>
+	readonly next_cursor: string | null
+}
+
+export interface TenantMemoryPage {
+	readonly data: ReadonlyArray<TenantMemoryRecord>
+	readonly next_after_path: string | null
+}
+
+// ─── Row Decoders ────────────────────────────────────────────────────────────
+
+const decodeFileRow = (row: SqlRow): TenantFileRecord => {
+	const status = rowString(row, "status")
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		status: status === "ready" || status === "deleted" ? status : "",
+		filename: rowString(row, "filename"),
+		content_type: rowString(row, "content_type"),
+		size: rowNumber(row, "size"),
+		sha256: rowString(row, "sha256"),
+		origin_session_id: rowString(row, "origin_session_id"),
+		origin_turn: rowNumber(row, "origin_turn"),
+		origin_path: rowString(row, "origin_path"),
+		reservations: rowNumber(row, "reservations"),
+		open_reservation: rowNumber(row, "open_reservation"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		expires_in_seconds: rowNumber(row, "expires_in_seconds"),
+		expires_at: rowNullableNumber(row, "expires_at"),
+		internal: rowNumber(row, "internal") !== 0,
+	}
+}
+
+const decodeEnvironmentRow = (row: SqlRow): TenantEnvironmentRecord => {
+	const status = rowString(row, "status")
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		status: status === "archived" || status === "deleted" ? status : "active",
+		version: rowNumber(row, "version"),
+		name: rowString(row, "name"),
+		description: rowNullableString(row, "description"),
+		config_json: rowString(row, "config_json"),
+		metadata_json: rowString(row, "metadata_json"),
+		runner_key_digest: rowString(row, "runner_key_digest"),
+		runner_key_created_at: rowNullableNumber(row, "runner_key_created_at"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		archived_at: rowNullableNumber(row, "archived_at"),
+	}
+}
+
+const decodeAgentRow = (row: SqlRow): TenantAgentRecord => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	status: rowString(row, "status") === "archived" ? "archived" : "active",
+	version: rowNumber(row, "version"),
+	current_version_id: rowString(row, "current_version_id"),
+	name: rowString(row, "name"),
+	harness: rowString(row, "harness"),
+	replies_only: rowNumber(row, "replies_only") !== 0,
+	model_id: rowString(row, "model_id"),
+	provider_credential_id: rowString(row, "provider_credential_id"),
+	model_effort: rowString(row, "model_effort"),
+	has_system: rowNumber(row, "has_system") !== 0,
+	system: rowString(row, "system"),
+	has_description: rowNumber(row, "has_description") !== 0,
+	description: rowString(row, "description"),
+	mcp_servers: rowString(row, "mcp_servers"),
+	tools: rowString(row, "tools"),
+	skills: rowString(row, "skills"),
+	skill_history: rowString(row, "skill_history"),
+	subagents: rowString(row, "subagents"),
+	metadata_json: rowString(row, "metadata_json"),
+	created_at: rowNumber(row, "created_at"),
+	updated_at: rowNumber(row, "updated_at"),
+	archived_at: rowNullableNumber(row, "archived_at"),
+})
+
+const decodeAgentVersionRow = (row: SqlRow): TenantAgentVersionRecord => ({
+	agent_id: rowString(row, "agent_id"),
+	version: rowNumber(row, "version"),
+	version_id: rowString(row, "version_id"),
+	workspace_id: rowString(row, "workspace_id"),
+	name: rowString(row, "name"),
+	harness: rowString(row, "harness"),
+	replies_only: rowNumber(row, "replies_only") !== 0,
+	model_id: rowString(row, "model_id"),
+	provider_credential_id: rowString(row, "provider_credential_id"),
+	model_effort: rowString(row, "model_effort"),
+	has_system: rowNumber(row, "has_system") !== 0,
+	system: rowString(row, "system"),
+	has_description: rowNumber(row, "has_description") !== 0,
+	description: rowString(row, "description"),
+	mcp_servers: rowString(row, "mcp_servers"),
+	tools: rowString(row, "tools"),
+	skills: rowString(row, "skills"),
+	subagents: rowString(row, "subagents"),
+	metadata_json: rowString(row, "metadata_json"),
+	created_at: rowNumber(row, "created_at"),
+})
+
+const decodeArtifactRow = (row: SqlRow): TenantArtifactRecord => {
+	const status = rowString(row, "status")
+	const access = rowString(row, "public_access")
+	const visibility = rowString(row, "publication_visibility")
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		status: status === "active" || status === "deleted" ? status : "",
+		version: rowNumber(row, "version"),
+		name: rowString(row, "name"),
+		manifest: rowString(row, "manifest"),
+		capabilities: rowString(row, "capabilities"),
+		made_from: rowString(row, "made_from"),
+		creation_request: rowString(row, "creation_request"),
+		version_request: rowString(row, "version_request"),
+		file_count: rowNumber(row, "file_count"),
+		total_bytes: rowNumber(row, "total_bytes"),
+		reservations: rowNumber(row, "reservations"),
+		open_reservation: rowNumber(row, "open_reservation"),
+		publication_token: rowString(row, "publication_token"),
+		pinned_version: rowNumber(row, "pinned_version"),
+		published_at: rowNumber(row, "published_at"),
+		public_access: access === "view" || access === "read" || access === "write" ? access : "",
+		public_grant: rowString(row, "public_grant"),
+		publication_visibility: visibility === "workspace" ? "workspace" : "public",
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+	}
+}
+
+const decodeArtifactVersionRow = (row: SqlRow): TenantArtifactVersionRecord => ({
+	artifact_id: rowString(row, "artifact_id"),
+	version: rowNumber(row, "version"),
+	workspace_id: rowString(row, "workspace_id"),
+	manifest: rowString(row, "manifest"),
+	capabilities: rowString(row, "capabilities"),
+	made_from: rowString(row, "made_from"),
+	file_count: rowNumber(row, "file_count"),
+	total_bytes: rowNumber(row, "total_bytes"),
+	created_at: rowNumber(row, "created_at"),
+})
+
+const decodeMemoryStoreRow = (row: SqlRow): TenantMemoryStoreRecord => {
+	const status = rowString(row, "status")
+	return {
+		id: rowString(row, "id"),
+		workspace_id: rowString(row, "workspace_id"),
+		status: status === "archived" || status === "deleted" ? status : "active",
+		name: rowString(row, "name"),
+		description: rowString(row, "description"),
+		metadata_json: rowString(row, "metadata_json"),
+		configuration_version: rowNumber(row, "configuration_version"),
+		memory_count: rowNumber(row, "memory_count"),
+		layout_version: rowNumber(row, "layout_version"),
+		lineage_id: rowString(row, "lineage_id"),
+		created_at: rowNumber(row, "created_at"),
+		updated_at: rowNumber(row, "updated_at"),
+		archived_at: rowNullableNumber(row, "archived_at"),
+	}
+}
+
+const decodeMemoryRow = (row: SqlRow): TenantMemoryRecord => ({
+	id: rowString(row, "id"),
+	workspace_id: rowString(row, "workspace_id"),
+	memory_store_id: rowString(row, "memory_store_id"),
+	path: rowString(row, "path"),
+	status: rowString(row, "status") === "deleted" ? "deleted" : "present",
+	content: rowString(row, "content"),
+	content_sha256: rowString(row, "content_sha256"),
+	content_size_bytes: rowNumber(row, "content_size_bytes"),
+	version: rowNumber(row, "version"),
+	commit_id: rowNullableString(row, "commit_id"),
+	session_id: rowNullableString(row, "session_id"),
+	created_at: rowNumber(row, "created_at"),
+	updated_at: rowNumber(row, "updated_at"),
+})
+
+// ─── Store Factory ───────────────────────────────────────────────────────────
+
+export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
+	// ─── Cross-tenant directories (hosted on DEFAULT_WORKSPACE_ID TenantDO) ───
+
+	const registerDirectory = (table: string, col: string, id: string, workspaceId: string) => {
+		sql.exec(
+			`INSERT INTO ${table} (${col}, workspace_id) VALUES (?, ?) ON CONFLICT(${col}) DO UPDATE SET workspace_id = excluded.workspace_id`,
+			id,
+			workspaceId,
+		)
+	}
+
+	const lookupDirectory = (table: string, col: string, id: string): string | null => {
+		const row = sqlOne(sql, `SELECT workspace_id FROM ${table} WHERE ${col} = ?`, id)
+		return row === undefined ? null : rowString(row, "workspace_id")
+	}
+
+	const deleteDirectory = (table: string, col: string, id: string) => {
+		sql.exec(`DELETE FROM ${table} WHERE ${col} = ?`, id)
+	}
+
+	const registerSessionDirectory = (input: {
+		readonly session_id: string
+		readonly workspace_id: string
+		readonly agent_id?: string
+		readonly environment_id?: string
+	}): void => {
+		sql.exec(
+			"INSERT INTO session_directory (session_id, workspace_id, agent_id, environment_id) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET workspace_id = excluded.workspace_id, agent_id = CASE WHEN excluded.agent_id = '' THEN session_directory.agent_id ELSE excluded.agent_id END, environment_id = CASE WHEN excluded.environment_id = '' THEN session_directory.environment_id ELSE excluded.environment_id END",
+			input.session_id,
+			input.workspace_id,
+			input.agent_id ?? "",
+			input.environment_id ?? "",
+		)
+	}
+
+	const lookupSessionDirectory = (
+		sessionId: string,
+	): {
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly environment_id: string
+	} | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT workspace_id, agent_id, environment_id FROM session_directory WHERE session_id = ?",
+			sessionId,
+		)
+		return row === undefined
+			? null
+			: {
+					workspace_id: rowString(row, "workspace_id"),
+					agent_id: rowString(row, "agent_id"),
+					environment_id: rowString(row, "environment_id"),
+				}
+	}
+
+	const deleteSessionDirectory = (sessionId: string): void => {
+		sql.exec("DELETE FROM session_directory WHERE session_id = ?", sessionId)
+	}
+
+	// ─── Idempotency helper ──────────────────────────────────────────────────
+
+	const checkIdempotency = (
+		scope: string,
+		keyHash: string | undefined,
+		fingerprint: string | undefined,
+	):
+		| { readonly state: "none" }
+		| { readonly state: "match"; readonly resourceId: string }
+		| { readonly state: "conflict" } => {
+		if (keyHash === undefined || keyHash === "") {
+			return { state: "none" }
+		}
+		const row = sqlOne(
+			sql,
+			"SELECT fingerprint, resource_id FROM idempotency_keys WHERE scope = ? AND key_hash = ?",
+			scope,
+			keyHash,
+		)
+		if (row === undefined) {
+			return { state: "none" }
+		}
+		if (fingerprint !== undefined && rowString(row, "fingerprint") !== fingerprint) {
+			return { state: "conflict" }
+		}
+		return { state: "match", resourceId: rowString(row, "resource_id") }
+	}
+
+	const saveIdempotency = (
+		scope: string,
+		keyHash: string | undefined,
+		fingerprint: string | undefined,
+		resourceId: string,
+		ts: number,
+	) => {
+		if (keyHash === undefined || keyHash === "") {
+			return
+		}
+		sql.exec(
+			"INSERT OR IGNORE INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES (?, ?, ?, ?, '{}', ?)",
+			scope,
+			keyHash,
+			fingerprint ?? "",
+			resourceId,
+			ts,
+		)
+	}
+
+	// ─── Files ───────────────────────────────────────────────────────────────
+
+	const getFile = (id: string): TenantFileRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM files_v2 WHERE id = ?", id)
+		return row === undefined ? null : decodeFileRow(row)
+	}
+
+	const reserveFile = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly now_ms?: number
+	}): TenantFileReserveResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getFile(input.id)
+			if (existing !== null && existing.status !== "") {
+				return { status: "already_exists" as const, file: existing }
+			}
+			const nextReservation = (existing?.reservations ?? 0) + 1
+			if (existing === null) {
+				sql.exec(
+					"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, origin_session_id, origin_turn, origin_path, reservations, open_reservation, created_at, updated_at, expires_in_seconds, expires_at, internal) VALUES (?, ?, '', '', '', '', 0, '', '', 0, '', ?, ?, ?, ?, 0, NULL, 0)",
+					input.id,
+					input.workspace_id,
+					nextReservation,
+					nextReservation,
+					ts,
+					ts,
+				)
+			} else {
+				sql.exec(
+					"UPDATE files_v2 SET reservations = ?, open_reservation = ?, updated_at = ? WHERE id = ?",
+					nextReservation,
+					nextReservation,
+					ts,
+					input.id,
+				)
+			}
+			return { status: "reserved" as const, reservation: nextReservation }
+		})
+
+	const expireFileReservation = (id: string, reservation: number, nowMs?: number): boolean =>
+		sql.transaction(() => {
+			const existing = getFile(id)
+			if (
+				existing === null ||
+				existing.status !== "" ||
+				existing.open_reservation !== reservation
+			) {
+				return false
+			}
+			sql.exec(
+				"UPDATE files_v2 SET open_reservation = 0, updated_at = ? WHERE id = ?",
+				nowMs ?? now(),
+				id,
+			)
+			return true
+		})
+
+	const createFile = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly reservation: number
+		readonly filename: string
+		readonly content_type: string
+		readonly size: number
+		readonly sha256: string
+		readonly origin_session_id: string
+		readonly origin_turn: number
+		readonly origin_path: string
+		readonly expires_in_seconds: number
+		readonly internal: boolean
+		readonly now_ms?: number
+	}): TenantFileCreateResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getFile(input.id)
+			if (existing !== null && existing.status !== "") {
+				return { status: "already_exists" as const, file: existing }
+			}
+			if (
+				existing === null ||
+				existing.open_reservation === 0 ||
+				existing.open_reservation !== input.reservation
+			) {
+				return { status: "reservation_lapsed" as const }
+			}
+			const hasAnyOrigin =
+				input.origin_session_id !== "" || input.origin_turn !== 0 || input.origin_path !== ""
+			const hasCompleteOrigin =
+				input.origin_session_id !== "" && input.origin_turn >= 1 && input.origin_path !== ""
+			if (hasAnyOrigin && !hasCompleteOrigin) {
+				return { status: "origin_incomplete" as const }
+			}
+			const expiresAt = input.expires_in_seconds > 0 ? ts + input.expires_in_seconds * 1000 : null
+			sql.exec(
+				"UPDATE files_v2 SET workspace_id = ?, status = 'ready', filename = ?, filename_search = ?, content_type = ?, size = ?, sha256 = ?, origin_session_id = ?, origin_turn = ?, origin_path = ?, open_reservation = 0, created_at = ?, updated_at = ?, expires_in_seconds = ?, expires_at = ?, internal = ? WHERE id = ?",
+				input.workspace_id,
+				input.filename,
+				normalizeSearch(input.filename),
+				input.content_type,
+				input.size,
+				input.sha256,
+				input.origin_session_id,
+				input.origin_turn,
+				input.origin_path,
+				ts,
+				ts,
+				input.expires_in_seconds,
+				expiresAt,
+				input.internal ? 1 : 0,
+				input.id,
+			)
+			const file = getFile(input.id)
+			if (file === null) {
+				throw new Error(`Failed to read created file ${input.id}`)
+			}
+			return { status: "created" as const, file }
+		})
+
+	const deleteFile = (id: string, nowMs?: number): TenantFileRecord | null =>
+		sql.transaction(() => {
+			const existing = getFile(id)
+			if (existing === null || existing.status === "") {
+				return null
+			}
+			if (existing.status === "deleted") {
+				return existing
+			}
+			const ts = nowMs ?? now()
+			sql.exec("UPDATE files_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)
+			return getFile(id)
+		})
+
+	const listFiles = (options: {
+		readonly workspace_id: string
+		readonly include_internal?: boolean
+		readonly session_id?: string
+		readonly filename_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}): TenantFilePage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["workspace_id = ?", "status = 'ready'"]
+		const params: Array<string | number | null> = [options.workspace_id]
+		if (options.include_internal !== true) {
+			conditions.push("internal = 0")
+		}
+		if (options.session_id !== undefined && options.session_id !== "") {
+			conditions.push("origin_session_id = ?")
+			params.push(options.session_id)
+		}
+		if (options.filename_contains !== undefined && options.filename_contains !== "") {
+			conditions.push(String.raw`filename_search LIKE ? ESCAPE '\'`)
+			params.push(`%${escapeLike(normalizeSearch(options.filename_contains))}%`)
+		}
+		if (options.created_from !== undefined) {
+			conditions.push("created_at >= ?")
+			params.push(options.created_from)
+		}
+		if (options.created_through !== undefined) {
+			conditions.push("created_at <= ?")
+			params.push(options.created_through)
+		}
+		const decoded = decodeRowCursor(options.cursor)
+		if (decoded !== null) {
+			if (order === "desc") {
+				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
+			} else {
+				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
+			}
+			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS _rowid, * FROM files_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeFileRow),
+			next_cursor:
+				hasMore && last !== undefined
+					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
+					: null,
+		}
+	}
+
+	const listExpiredFiles = (nowMs?: number, limit = 100): ReadonlyArray<TenantFileRecord> =>
+		sqlAll(
+			sql,
+			"SELECT * FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY expires_at ASC LIMIT ?",
+			nowMs ?? now(),
+			limit,
+		).map(decodeFileRow)
+
+	// ─── Environments ────────────────────────────────────────────────────────
+
+	const getEnvironmentV2 = (id: string): TenantEnvironmentRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM environments_v2 WHERE id = ?", id)
+		return row === undefined ? null : decodeEnvironmentRow(row)
+	}
+
+	const createEnvironmentV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly description: string | null
+		readonly config_json: string
+		readonly metadata_json: string
+		readonly runner_key_digest?: string
+		readonly runner_key_created_at?: number | null
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+		readonly now_ms?: number
+	}): TenantEnvironmentCreateResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const scope = `environment:create:${input.workspace_id}`
+			const idem = checkIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+			)
+			if (idem.state === "conflict") {
+				return { status: "conflict" as const }
+			}
+			if (idem.state === "match") {
+				const found = getEnvironmentV2(idem.resourceId)
+				if (found !== null) {
+					return { status: "reused" as const, environment: found }
+				}
+			}
+			const existing = getEnvironmentV2(input.id)
+			if (existing !== null) {
+				return { status: "already_exists" as const }
+			}
+			sql.exec(
+				"INSERT INTO environments_v2 (id, workspace_id, status, version, name, name_search, description, config_json, metadata_json, runner_key_digest, runner_key_created_at, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				input.id,
+				input.workspace_id,
+				input.name,
+				normalizeSearch(input.name),
+				input.description,
+				input.config_json,
+				input.metadata_json,
+				input.runner_key_digest ?? "",
+				input.runner_key_created_at ?? null,
+				ts,
+				ts,
+			)
+			saveIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+				input.id,
+				ts,
+			)
+			const created = getEnvironmentV2(input.id)
+			if (created === null) {
+				throw new Error(`Failed to read created environment ${input.id}`)
+			}
+			return { status: "created" as const, environment: created }
+		})
+
+	const updateEnvironmentV2 = (input: {
+		readonly id: string
+		readonly expected_version: number | null
+		readonly name?: string
+		readonly description?: string | null
+		readonly config_json?: string
+		readonly config_type?: string
+		readonly current_config_type?: string
+		readonly metadata_json?: string
+		readonly now_ms?: number
+	}): TenantEnvironmentMutationResult =>
+		sql.transaction(() => {
+			const existing = getEnvironmentV2(input.id)
+			if (existing === null || existing.status === "deleted") {
+				return { status: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "archived" as const }
+			}
+			if (input.expected_version !== null && existing.version !== input.expected_version) {
+				return { status: "version_conflict" as const }
+			}
+			if (
+				input.config_type !== undefined &&
+				input.current_config_type !== undefined &&
+				input.config_type !== input.current_config_type
+			) {
+				return { status: "type_change" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextName = input.name ?? existing.name
+			const nextDesc = input.description === undefined ? existing.description : input.description
+			const nextConfig = input.config_json ?? existing.config_json
+			const nextMeta = input.metadata_json ?? existing.metadata_json
+			sql.exec(
+				"UPDATE environments_v2 SET version = version + 1, name = ?, name_search = ?, description = ?, config_json = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				nextName,
+				normalizeSearch(nextName),
+				nextDesc,
+				nextConfig,
+				nextMeta,
+				ts,
+				input.id,
+			)
+			const updated = getEnvironmentV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read updated environment ${input.id}`)
+			}
+			return { status: "ok" as const, environment: updated }
+		})
+
+	const setEnvironmentRunnerKey = (input: {
+		readonly id: string
+		readonly digest: string
+		readonly is_self_hosted: boolean
+		readonly now_ms?: number
+	}): TenantEnvironmentMutationResult =>
+		sql.transaction(() => {
+			const existing = getEnvironmentV2(input.id)
+			if (existing === null || existing.status === "deleted") {
+				return { status: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "archived" as const }
+			}
+			if (!input.is_self_hosted) {
+				return { status: "runner_key_needs_self_hosted" as const }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE environments_v2 SET runner_key_digest = ?, runner_key_created_at = ?, updated_at = ? WHERE id = ?",
+				input.digest,
+				ts,
+				ts,
+				input.id,
+			)
+			const updated = getEnvironmentV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read environment ${input.id}`)
+			}
+			return { status: "ok" as const, environment: updated }
+		})
+
+	const archiveEnvironmentV2 = (input: {
+		readonly id: string
+		readonly expected_version?: number | null
+		readonly now_ms?: number
+	}): TenantEnvironmentMutationResult =>
+		sql.transaction(() => {
+			const existing = getEnvironmentV2(input.id)
+			if (existing === null || existing.status === "deleted") {
+				return { status: "not_found" as const }
+			}
+			if (
+				input.expected_version !== undefined &&
+				input.expected_version !== null &&
+				existing.version !== input.expected_version
+			) {
+				return { status: "version_conflict" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "ok" as const, environment: existing }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE environments_v2 SET status = 'archived', archived_at = ?, updated_at = ? WHERE id = ?",
+				ts,
+				ts,
+				input.id,
+			)
+			const updated = getEnvironmentV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read archived environment ${input.id}`)
+			}
+			return { status: "ok" as const, environment: updated }
+		})
+
+	const deleteEnvironmentV2 = (id: string, nowMs?: number): TenantEnvironmentRecord | null =>
+		sql.transaction(() => {
+			const existing = getEnvironmentV2(id)
+			if (existing === null) {
+				return null
+			}
+			if (existing.status === "deleted") {
+				return existing
+			}
+			const ts = nowMs ?? now()
+			sql.exec("UPDATE environments_v2 SET status = 'deleted', updated_at = ? WHERE id = ?", ts, id)
+			return getEnvironmentV2(id)
+		})
+
+	const listEnvironmentsV2 = (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}): TenantEnvironmentPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["workspace_id = ?", "status != 'deleted'"]
+		const params: Array<string | number | null> = [options.workspace_id]
+		if (options.include_archived !== true) {
+			conditions.push("status = 'active'")
+		}
+		if (options.name_contains !== undefined && options.name_contains !== "") {
+			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
+			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+		}
+		if (options.created_from !== undefined) {
+			conditions.push("created_at >= ?")
+			params.push(options.created_from)
+		}
+		if (options.created_through !== undefined) {
+			conditions.push("created_at <= ?")
+			params.push(options.created_through)
+		}
+		const decoded = decodeRowCursor(options.cursor)
+		if (decoded !== null) {
+			if (order === "desc") {
+				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
+			} else {
+				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
+			}
+			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeEnvironmentRow),
+			next_cursor:
+				hasMore && last !== undefined
+					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
+					: null,
+		}
+	}
+
+	// ─── Agents ──────────────────────────────────────────────────────────────
+
+	const getAgentV2 = (id: string): TenantAgentRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM agents_v2 WHERE id = ?", id)
+		return row === undefined ? null : decodeAgentRow(row)
+	}
+
+	const getAgentVersionV2 = (agentId: string, version: number): TenantAgentVersionRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM agent_versions_v2 WHERE agent_id = ? AND version = ?",
+			agentId,
+			version,
+		)
+		return row === undefined ? null : decodeAgentVersionRow(row)
+	}
+
+	const createAgentV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly version_id: string
+		readonly name: string
+		readonly harness: string
+		readonly replies_only: boolean
+		readonly model_id: string
+		readonly provider_credential_id: string
+		readonly model_effort: string
+		readonly has_system: boolean
+		readonly system: string
+		readonly has_description: boolean
+		readonly description: string
+		readonly mcp_servers: string
+		readonly tools: string
+		readonly skills: string
+		readonly skill_history: string
+		readonly subagents: string
+		readonly metadata_json: string
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+		readonly now_ms?: number
+	}): TenantAgentCreateResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const scope = `agent:create:${input.workspace_id}`
+			const idem = checkIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+			)
+			if (idem.state === "conflict") {
+				return { status: "conflict" as const }
+			}
+			if (idem.state === "match") {
+				const found = getAgentV2(idem.resourceId)
+				if (found !== null) {
+					return { status: "reused" as const, agent: found }
+				}
+			}
+			const existing = getAgentV2(input.id)
+			if (existing !== null) {
+				return { status: "already_exists" as const }
+			}
+			sql.exec(
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				input.id,
+				input.workspace_id,
+				input.version_id,
+				input.name,
+				normalizeSearch(input.name),
+				input.harness,
+				input.replies_only ? 1 : 0,
+				input.model_id,
+				input.provider_credential_id,
+				input.model_effort,
+				input.has_system ? 1 : 0,
+				input.system,
+				input.has_description ? 1 : 0,
+				input.description,
+				input.mcp_servers,
+				input.tools,
+				input.skills,
+				input.skill_history,
+				input.subagents,
+				input.metadata_json,
+				ts,
+				ts,
+			)
+			sql.exec(
+				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, metadata_json, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				input.id,
+				input.version_id,
+				input.workspace_id,
+				input.name,
+				input.harness,
+				input.replies_only ? 1 : 0,
+				input.model_id,
+				input.provider_credential_id,
+				input.model_effort,
+				input.has_system ? 1 : 0,
+				input.system,
+				input.has_description ? 1 : 0,
+				input.description,
+				input.mcp_servers,
+				input.tools,
+				input.skills,
+				input.subagents,
+				input.metadata_json,
+				ts,
+			)
+			saveIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+				input.id,
+				ts,
+			)
+			const created = getAgentV2(input.id)
+			if (created === null) {
+				throw new Error(`Failed to read created agent ${input.id}`)
+			}
+			return { status: "created" as const, agent: created }
+		})
+
+	const updateAgentV2 = (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly version_id: string
+		readonly name: string
+		readonly harness: string
+		readonly replies_only: boolean
+		readonly model_id: string
+		readonly provider_credential_id: string
+		readonly model_effort: string
+		readonly has_system: boolean
+		readonly system: string
+		readonly has_description: boolean
+		readonly description: string
+		readonly mcp_servers: string
+		readonly tools: string
+		readonly skills: string
+		readonly skill_history: string
+		readonly subagents: string
+		readonly metadata_json: string
+		readonly now_ms?: number
+	}): TenantAgentMutationResult =>
+		sql.transaction(() => {
+			const existing = getAgentV2(input.id)
+			if (existing === null) {
+				return { status: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "archived" as const }
+			}
+			if (existing.version !== input.expected_version) {
+				return { status: "version_conflict" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextVersion = existing.version + 1
+			sql.exec(
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				nextVersion,
+				input.version_id,
+				input.name,
+				normalizeSearch(input.name),
+				input.harness,
+				input.replies_only ? 1 : 0,
+				input.model_id,
+				input.provider_credential_id,
+				input.model_effort,
+				input.has_system ? 1 : 0,
+				input.system,
+				input.has_description ? 1 : 0,
+				input.description,
+				input.mcp_servers,
+				input.tools,
+				input.skills,
+				input.skill_history,
+				input.subagents,
+				input.metadata_json,
+				ts,
+				input.id,
+			)
+			sql.exec(
+				"INSERT INTO agent_versions_v2 (agent_id, version, version_id, workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				input.id,
+				nextVersion,
+				input.version_id,
+				existing.workspace_id,
+				input.name,
+				input.harness,
+				input.replies_only ? 1 : 0,
+				input.model_id,
+				input.provider_credential_id,
+				input.model_effort,
+				input.has_system ? 1 : 0,
+				input.system,
+				input.has_description ? 1 : 0,
+				input.description,
+				input.mcp_servers,
+				input.tools,
+				input.skills,
+				input.subagents,
+				input.metadata_json,
+				ts,
+			)
+			const updated = getAgentV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read updated agent ${input.id}`)
+			}
+			return { status: "ok" as const, agent: updated }
+		})
+
+	const archiveAgentV2 = (input: {
+		readonly id: string
+		readonly expected_version?: number | null
+		readonly now_ms?: number
+	}): TenantAgentMutationResult =>
+		sql.transaction(() => {
+			const existing = getAgentV2(input.id)
+			if (existing === null) {
+				return { status: "not_found" as const }
+			}
+			if (
+				input.expected_version !== undefined &&
+				input.expected_version !== null &&
+				existing.version !== input.expected_version
+			) {
+				return { status: "version_conflict" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "ok" as const, agent: existing }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE agents_v2 SET status = 'archived', archived_at = ?, updated_at = ? WHERE id = ?",
+				ts,
+				ts,
+				input.id,
+			)
+			const updated = getAgentV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read archived agent ${input.id}`)
+			}
+			return { status: "ok" as const, agent: updated }
+		})
+
+	const listAgentsV2 = (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}): TenantAgentPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["workspace_id = ?"]
+		const params: Array<string | number | null> = [options.workspace_id]
+		if (options.include_archived !== true) {
+			conditions.push("status = 'active'")
+		}
+		if (options.name_contains !== undefined && options.name_contains !== "") {
+			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
+			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+		}
+		if (options.created_from !== undefined) {
+			conditions.push("created_at >= ?")
+			params.push(options.created_from)
+		}
+		if (options.created_through !== undefined) {
+			conditions.push("created_at <= ?")
+			params.push(options.created_through)
+		}
+		const decoded = decodeRowCursor(options.cursor)
+		if (decoded !== null) {
+			if (order === "desc") {
+				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
+			} else {
+				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
+			}
+			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS _rowid, * FROM agents_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeAgentRow),
+			next_cursor:
+				hasMore && last !== undefined
+					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
+					: null,
+		}
+	}
+
+	const listAgentVersionsV2 = (options: {
+		readonly agent_id: string
+		readonly order?: "asc" | "desc"
+		readonly after_version?: number
+		readonly limit?: number
+	}): TenantAgentVersionPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["agent_id = ?"]
+		const params: Array<string | number | null> = [options.agent_id]
+		if (options.after_version !== undefined) {
+			conditions.push(order === "desc" ? "version < ?" : "version > ?")
+			params.push(options.after_version)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT * FROM agent_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeAgentVersionRow),
+			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "version")) : null,
+		}
+	}
+
+	// ─── Artifacts ───────────────────────────────────────────────────────────
+
+	const getArtifactV2 = (id: string): TenantArtifactRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM artifacts_v2 WHERE id = ?", id)
+		return row === undefined ? null : decodeArtifactRow(row)
+	}
+
+	const getArtifactVersionV2 = (
+		artifactId: string,
+		version: number,
+	): TenantArtifactVersionRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM artifact_versions_v2 WHERE artifact_id = ? AND version = ?",
+			artifactId,
+			version,
+		)
+		return row === undefined ? null : decodeArtifactVersionRow(row)
+	}
+
+	const reserveArtifactV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly now_ms?: number
+	}): TenantArtifactReserveResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getArtifactV2(input.id)
+			if (existing !== null && existing.status !== "") {
+				return { status: "already_exists" as const, artifact: existing }
+			}
+			const nextReservation = (existing?.reservations ?? 0) + 1
+			if (existing === null) {
+				sql.exec(
+					"INSERT INTO artifacts_v2 (id, workspace_id, status, version, name, name_search, manifest, capabilities, made_from, creation_request, version_request, file_count, total_bytes, reservations, open_reservation, publication_token, pinned_version, published_at, public_access, public_grant, publication_visibility, created_at, updated_at) VALUES (?, ?, '', 0, '', '', '', '', '', '', '', 0, 0, ?, ?, '', 0, 0, '', '', 'public', ?, ?)",
+					input.id,
+					input.workspace_id,
+					nextReservation,
+					nextReservation,
+					ts,
+					ts,
+				)
+			} else {
+				sql.exec(
+					"UPDATE artifacts_v2 SET reservations = ?, open_reservation = ?, updated_at = ? WHERE id = ?",
+					nextReservation,
+					nextReservation,
+					ts,
+					input.id,
+				)
+			}
+			return { status: "reserved" as const, reservation: nextReservation }
+		})
+
+	const expireArtifactReservationV2 = (id: string, reservation: number, nowMs?: number): boolean =>
+		sql.transaction(() => {
+			const existing = getArtifactV2(id)
+			if (
+				existing === null ||
+				existing.status !== "" ||
+				existing.open_reservation !== reservation
+			) {
+				return false
+			}
+			sql.exec(
+				"UPDATE artifacts_v2 SET open_reservation = 0, updated_at = ? WHERE id = ?",
+				nowMs ?? now(),
+				id,
+			)
+			return true
+		})
+
+	const createArtifactV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly reservation: number
+		readonly name: string
+		readonly manifest: string
+		readonly capabilities: string
+		readonly made_from: string
+		readonly creation_request: string
+		readonly file_count: number
+		readonly total_bytes: number
+		readonly now_ms?: number
+	}): TenantArtifactMutationResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const existing = getArtifactV2(input.id)
+			if (existing !== null && existing.status !== "") {
+				return { status: "already_exists" as const, artifact: existing }
+			}
+			if (
+				existing === null ||
+				existing.open_reservation === 0 ||
+				existing.open_reservation !== input.reservation
+			) {
+				return { status: "reservation_lapsed" as const }
+			}
+			sql.exec(
+				"UPDATE artifacts_v2 SET workspace_id = ?, status = 'active', version = 1, name = ?, name_search = ?, manifest = ?, capabilities = ?, made_from = ?, creation_request = ?, file_count = ?, total_bytes = ?, open_reservation = 0, created_at = ?, updated_at = ? WHERE id = ?",
+				input.workspace_id,
+				input.name,
+				normalizeSearch(input.name),
+				input.manifest,
+				input.capabilities,
+				input.made_from,
+				input.creation_request,
+				input.file_count,
+				input.total_bytes,
+				ts,
+				ts,
+				input.id,
+			)
+			sql.exec(
+				"INSERT INTO artifact_versions_v2 (artifact_id, version, workspace_id, manifest, capabilities, made_from, file_count, total_bytes, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)",
+				input.id,
+				input.workspace_id,
+				input.manifest,
+				input.capabilities,
+				input.made_from,
+				input.file_count,
+				input.total_bytes,
+				ts,
+			)
+			const created = getArtifactV2(input.id)
+			if (created === null) {
+				throw new Error(`Failed to read created artifact ${input.id}`)
+			}
+			return { status: "ok" as const, artifact: created }
+		})
+
+	const addArtifactVersionV2 = (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly manifest: string
+		readonly capabilities: string
+		readonly made_from: string
+		readonly version_request: string
+		readonly file_count: number
+		readonly total_bytes: number
+		readonly now_ms?: number
+	}): TenantArtifactMutationResult =>
+		sql.transaction(() => {
+			const existing = getArtifactV2(input.id)
+			if (existing === null || existing.status !== "active") {
+				return { status: "not_found" as const }
+			}
+			if (existing.version !== input.expected_version) {
+				return { status: "version_conflict" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextVersion = existing.version + 1
+			sql.exec(
+				"UPDATE artifacts_v2 SET version = ?, manifest = ?, capabilities = ?, made_from = ?, version_request = ?, file_count = ?, total_bytes = ?, updated_at = ? WHERE id = ?",
+				nextVersion,
+				input.manifest,
+				input.capabilities,
+				input.made_from,
+				input.version_request,
+				input.file_count,
+				input.total_bytes,
+				ts,
+				input.id,
+			)
+			sql.exec(
+				"INSERT INTO artifact_versions_v2 (artifact_id, version, workspace_id, manifest, capabilities, made_from, file_count, total_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				input.id,
+				nextVersion,
+				existing.workspace_id,
+				input.manifest,
+				input.capabilities,
+				input.made_from,
+				input.file_count,
+				input.total_bytes,
+				ts,
+			)
+			const updated = getArtifactV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read updated artifact ${input.id}`)
+			}
+			return { status: "ok" as const, artifact: updated }
+		})
+
+	const publishArtifactV2 = (input: {
+		readonly id: string
+		readonly token: string
+		readonly pinned_version: number
+		readonly access: TenantArtifactPublicAccess | "keep"
+		readonly grant: string | "keep"
+		readonly visibility: "public" | "workspace" | "keep"
+		readonly condition:
+			| { readonly type: "any" }
+			| { readonly type: "unpublished" }
+			| { readonly type: "published"; readonly token: string }
+		readonly now_ms?: number
+	}): TenantArtifactMutationResult =>
+		sql.transaction(() => {
+			const existing = getArtifactV2(input.id)
+			if (existing === null || existing.status !== "active") {
+				return { status: "not_found" as const }
+			}
+			if (input.pinned_version > existing.version) {
+				return { status: "version_not_found" as const }
+			}
+			if (input.condition.type === "unpublished" && existing.publication_token !== "") {
+				return { status: "publication_conflict" as const }
+			}
+			if (
+				input.condition.type === "published" &&
+				existing.publication_token !== input.condition.token
+			) {
+				return { status: "publication_conflict" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextToken = existing.publication_token !== "" ? existing.publication_token : input.token
+			const nextAccess: TenantArtifactPublicAccess =
+				input.access === "keep" ? existing.public_access || "view" : input.access
+			const nextGrant =
+				nextAccess === "view" || nextAccess === ""
+					? ""
+					: input.grant === "keep"
+						? existing.public_grant
+						: input.grant
+			const nextVisibility =
+				input.visibility === "keep" ? existing.publication_visibility : input.visibility
+			const publishedAt = existing.published_at > 0 ? existing.published_at : ts
+			sql.exec(
+				"UPDATE artifacts_v2 SET publication_token = ?, pinned_version = ?, published_at = ?, public_access = ?, public_grant = ?, publication_visibility = ?, updated_at = ? WHERE id = ?",
+				nextToken,
+				input.pinned_version,
+				publishedAt,
+				nextAccess,
+				nextGrant,
+				nextVisibility,
+				ts,
+				input.id,
+			)
+			const updated = getArtifactV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read published artifact ${input.id}`)
+			}
+			return { status: "ok" as const, artifact: updated }
+		})
+
+	const unpublishArtifactV2 = (id: string, nowMs?: number): TenantArtifactMutationResult =>
+		sql.transaction(() => {
+			const existing = getArtifactV2(id)
+			if (existing === null || existing.status !== "active") {
+				return { status: "not_found" as const }
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE artifacts_v2 SET publication_token = '', pinned_version = 0, published_at = 0, public_access = '', public_grant = '', updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			const updated = getArtifactV2(id)
+			if (updated === null) {
+				throw new Error(`Failed to read unpublished artifact ${id}`)
+			}
+			return { status: "ok" as const, artifact: updated }
+		})
+
+	const deleteArtifactV2 = (id: string, nowMs?: number): TenantArtifactRecord | null =>
+		sql.transaction(() => {
+			const existing = getArtifactV2(id)
+			if (existing === null || existing.status === "") {
+				return null
+			}
+			if (existing.status === "deleted") {
+				return existing
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE artifacts_v2 SET status = 'deleted', publication_token = '', pinned_version = 0, published_at = 0, public_access = '', public_grant = '', updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			return getArtifactV2(id)
+		})
+
+	const listArtifactsV2 = (options: {
+		readonly workspace_id: string
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}): TenantArtifactPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["workspace_id = ?", "status = 'active'"]
+		const params: Array<string | number | null> = [options.workspace_id]
+		if (options.name_contains !== undefined && options.name_contains !== "") {
+			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
+			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+		}
+		if (options.created_from !== undefined) {
+			conditions.push("created_at >= ?")
+			params.push(options.created_from)
+		}
+		if (options.created_through !== undefined) {
+			conditions.push("created_at <= ?")
+			params.push(options.created_through)
+		}
+		const decoded = decodeRowCursor(options.cursor)
+		if (decoded !== null) {
+			if (order === "desc") {
+				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
+			} else {
+				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
+			}
+			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS _rowid, * FROM artifacts_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeArtifactRow),
+			next_cursor:
+				hasMore && last !== undefined
+					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
+					: null,
+		}
+	}
+
+	const listArtifactVersionsV2 = (options: {
+		readonly artifact_id: string
+		readonly order?: "asc" | "desc"
+		readonly after_version?: number
+		readonly limit?: number
+	}): TenantArtifactVersionPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["artifact_id = ?"]
+		const params: Array<string | number | null> = [options.artifact_id]
+		if (options.after_version !== undefined) {
+			conditions.push(order === "desc" ? "version < ?" : "version > ?")
+			params.push(options.after_version)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT * FROM artifact_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeArtifactVersionRow),
+			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "version")) : null,
+		}
+	}
+
+	// ─── Memory Stores & Memories ────────────────────────────────────────────
+
+	const getMemoryStoreV2 = (id: string): TenantMemoryStoreRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM memory_stores_v2 WHERE id = ?", id)
+		return row === undefined ? null : decodeMemoryStoreRow(row)
+	}
+
+	const createMemoryStoreV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly description: string
+		readonly metadata_json: string
+		readonly lineage_id?: string
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+		readonly now_ms?: number
+	}): TenantMemoryStoreCreateResult =>
+		sql.transaction(() => {
+			const ts = input.now_ms ?? now()
+			const scope = `memory_store:create:${input.workspace_id}`
+			const idem = checkIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+			)
+			if (idem.state === "conflict") {
+				return { status: "conflict" as const }
+			}
+			if (idem.state === "match") {
+				const found = getMemoryStoreV2(idem.resourceId)
+				if (found !== null) {
+					return { status: "reused" as const, store: found }
+				}
+			}
+			const existing = getMemoryStoreV2(input.id)
+			if (existing !== null) {
+				return { status: "already_exists" as const }
+			}
+			sql.exec(
+				"INSERT INTO memory_stores_v2 (id, workspace_id, status, name, name_search, description, metadata_json, configuration_version, memory_count, layout_version, lineage_id, created_at, updated_at, archived_at) VALUES (?, ?, 'active', ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NULL)",
+				input.id,
+				input.workspace_id,
+				input.name,
+				normalizeSearch(input.name),
+				input.description,
+				input.metadata_json,
+				input.lineage_id ?? `mem:${input.id}`,
+				ts,
+				ts,
+			)
+			saveIdempotency(
+				scope,
+				input.idempotency_key_hash,
+				input.idempotency_fingerprint,
+				input.id,
+				ts,
+			)
+			const created = getMemoryStoreV2(input.id)
+			if (created === null) {
+				throw new Error(`Failed to read created memory store ${input.id}`)
+			}
+			return { status: "created" as const, store: created }
+		})
+
+	const updateMemoryStoreV2 = (input: {
+		readonly id: string
+		readonly expected_configuration_version?: number
+		readonly name?: string
+		readonly description?: string
+		readonly metadata_json?: string
+		readonly now_ms?: number
+	}): TenantMemoryStoreMutationResult =>
+		sql.transaction(() => {
+			const existing = getMemoryStoreV2(input.id)
+			if (existing === null || existing.status === "deleted") {
+				return { status: "not_found" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "archived" as const }
+			}
+			if (
+				input.expected_configuration_version !== undefined &&
+				existing.configuration_version !== input.expected_configuration_version
+			) {
+				return { status: "configuration_conflict" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextName = input.name ?? existing.name
+			const nextDesc = input.description ?? existing.description
+			const nextMeta = input.metadata_json ?? existing.metadata_json
+			sql.exec(
+				"UPDATE memory_stores_v2 SET name = ?, name_search = ?, description = ?, metadata_json = ?, configuration_version = configuration_version + 1, updated_at = ? WHERE id = ?",
+				nextName,
+				normalizeSearch(nextName),
+				nextDesc,
+				nextMeta,
+				ts,
+				input.id,
+			)
+			const updated = getMemoryStoreV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read updated memory store ${input.id}`)
+			}
+			return { status: "ok" as const, store: updated }
+		})
+
+	const archiveMemoryStoreV2 = (input: {
+		readonly id: string
+		readonly expected_configuration_version?: number
+		readonly now_ms?: number
+	}): TenantMemoryStoreMutationResult =>
+		sql.transaction(() => {
+			const existing = getMemoryStoreV2(input.id)
+			if (existing === null || existing.status === "deleted") {
+				return { status: "not_found" as const }
+			}
+			if (
+				input.expected_configuration_version !== undefined &&
+				existing.configuration_version !== input.expected_configuration_version
+			) {
+				return { status: "configuration_conflict" as const }
+			}
+			if (existing.status === "archived") {
+				return { status: "ok" as const, store: existing }
+			}
+			const ts = input.now_ms ?? now()
+			sql.exec(
+				"UPDATE memory_stores_v2 SET status = 'archived', archived_at = ?, updated_at = ? WHERE id = ?",
+				ts,
+				ts,
+				input.id,
+			)
+			const updated = getMemoryStoreV2(input.id)
+			if (updated === null) {
+				throw new Error(`Failed to read archived memory store ${input.id}`)
+			}
+			return { status: "ok" as const, store: updated }
+		})
+
+	const deleteMemoryStoreV2 = (id: string, nowMs?: number): TenantMemoryStoreRecord | null =>
+		sql.transaction(() => {
+			const existing = getMemoryStoreV2(id)
+			if (existing === null) {
+				return null
+			}
+			const ts = nowMs ?? now()
+			sql.exec(
+				"UPDATE memory_stores_v2 SET status = 'deleted', memory_count = 0, updated_at = ? WHERE id = ?",
+				ts,
+				id,
+			)
+			sql.exec("DELETE FROM memories_v2 WHERE memory_store_id = ?", id)
+			return getMemoryStoreV2(id)
+		})
+
+	const listMemoryStoresV2 = (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}): TenantMemoryStorePage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 50, 200))
+		const order = options.order ?? "asc"
+		const conditions = ["workspace_id = ?", "status != 'deleted'"]
+		const params: Array<string | number | null> = [options.workspace_id]
+		if (options.include_archived !== true) {
+			conditions.push("status = 'active'")
+		}
+		if (options.name_contains !== undefined && options.name_contains !== "") {
+			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
+			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+		}
+		if (options.created_from !== undefined) {
+			conditions.push("created_at >= ?")
+			params.push(options.created_from)
+		}
+		if (options.created_through !== undefined) {
+			conditions.push("created_at <= ?")
+			params.push(options.created_through)
+		}
+		const decoded = decodeRowCursor(options.cursor)
+		if (decoded !== null) {
+			if (order === "desc") {
+				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
+			} else {
+				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
+			}
+			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+		}
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS _rowid, * FROM memory_stores_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeMemoryStoreRow),
+			next_cursor:
+				hasMore && last !== undefined
+					? encodeRowCursor(rowNumber(last, "created_at"), rowNumber(last, "_rowid"))
+					: null,
+		}
+	}
+
+	const getMemoryV2 = (storeId: string, memoryId: string): TenantMemoryRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM memories_v2 WHERE id = ? AND memory_store_id = ? AND status = 'present'",
+			memoryId,
+			storeId,
+		)
+		return row === undefined ? null : decodeMemoryRow(row)
+	}
+
+	const getMemoryByPathV2 = (storeId: string, path: string): TenantMemoryRecord | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ? AND status = 'present'",
+			storeId,
+			path,
+		)
+		return row === undefined ? null : decodeMemoryRow(row)
+	}
+
+	const writeMemoryV2 = (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly memory_store_id: string
+		readonly path: string
+		readonly content: string
+		readonly content_sha256: string
+		readonly content_size_bytes: number
+		readonly precondition: TenantMemoryWritePrecondition
+		readonly max_memories: number
+		readonly commit_id?: string | null
+		readonly session_id?: string | null
+		readonly now_ms?: number
+	}): TenantMemoryWriteResult =>
+		sql.transaction(() => {
+			const store = getMemoryStoreV2(input.memory_store_id)
+			if (store === null || store.status === "deleted") {
+				return { status: "store_not_found" as const }
+			}
+			if (store.status === "archived") {
+				return { status: "store_archived" as const }
+			}
+			const existingRow = sqlOne(
+				sql,
+				"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ?",
+				input.memory_store_id,
+				input.path,
+			)
+			const existing = existingRow === undefined ? null : decodeMemoryRow(existingRow)
+			const isPresent = existing !== null && existing.status === "present"
+			if (input.precondition.type === "if_not_exists" && isPresent) {
+				return { status: "precondition_failed" as const }
+			}
+			if (
+				input.precondition.type === "content_sha256" &&
+				(!isPresent || existing.content_sha256 !== input.precondition.content_sha256)
+			) {
+				return { status: "precondition_failed" as const }
+			}
+			if (!isPresent) {
+				if (store.memory_count >= input.max_memories) {
+					return { status: "limit_reached" as const }
+				}
+				const livePaths = sqlAll(
+					sql,
+					"SELECT path FROM memories_v2 WHERE memory_store_id = ? AND status = 'present'",
+					input.memory_store_id,
+				)
+				for (const row of livePaths) {
+					const other = rowString(row, "path")
+					if (holdsOrIsHeldBy(other, input.path)) {
+						return { status: "path_conflict" as const, conflicts_with: other }
+					}
+				}
+			}
+			const ts = input.now_ms ?? now()
+			const nextVersion = (existing?.version ?? 0) + 1
+			const createdAt = isPresent && existing !== null ? existing.created_at : ts
+			if (existing === null) {
+				sql.exec(
+					"INSERT INTO memories_v2 (id, workspace_id, memory_store_id, path, status, content, content_sha256, content_size_bytes, version, commit_id, session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'present', ?, ?, ?, ?, ?, ?, ?, ?)",
+					input.id,
+					input.workspace_id,
+					input.memory_store_id,
+					input.path,
+					input.content,
+					input.content_sha256,
+					input.content_size_bytes,
+					nextVersion,
+					input.commit_id ?? null,
+					input.session_id ?? null,
+					createdAt,
+					ts,
+				)
+			} else {
+				sql.exec(
+					"UPDATE memories_v2 SET id = ?, status = 'present', content = ?, content_sha256 = ?, content_size_bytes = ?, version = ?, commit_id = ?, session_id = ?, created_at = ?, updated_at = ? WHERE memory_store_id = ? AND path = ?",
+					input.id,
+					input.content,
+					input.content_sha256,
+					input.content_size_bytes,
+					nextVersion,
+					input.commit_id ?? null,
+					input.session_id ?? null,
+					createdAt,
+					ts,
+					input.memory_store_id,
+					input.path,
+				)
+			}
+			if (!isPresent) {
+				sql.exec(
+					"UPDATE memory_stores_v2 SET memory_count = memory_count + 1, layout_version = layout_version + 1, updated_at = ? WHERE id = ?",
+					ts,
+					input.memory_store_id,
+				)
+			}
+			const written = getMemoryByPathV2(input.memory_store_id, input.path)
+			if (written === null) {
+				throw new Error(`Failed to read written memory ${input.path}`)
+			}
+			return { status: "written" as const, memory: written, created: !isPresent }
+		})
+
+	const deleteMemoryV2 = (input: {
+		readonly memory_store_id: string
+		readonly path?: string
+		readonly id?: string
+		readonly expected_content_sha256?: string
+		readonly now_ms?: number
+	}): TenantMemoryDeleteResult =>
+		sql.transaction(() => {
+			const store = getMemoryStoreV2(input.memory_store_id)
+			if (store === null || store.status === "deleted") {
+				return { status: "store_not_found" as const }
+			}
+			if (store.status === "archived") {
+				return { status: "store_archived" as const }
+			}
+			const existing =
+				input.path !== undefined
+					? getMemoryByPathV2(input.memory_store_id, input.path)
+					: input.id !== undefined
+						? getMemoryV2(input.memory_store_id, input.id)
+						: null
+			if (existing === null) {
+				return { status: "not_found" as const }
+			}
+			if (
+				input.expected_content_sha256 !== undefined &&
+				existing.content_sha256 !== input.expected_content_sha256
+			) {
+				return { status: "precondition_failed" as const }
+			}
+			const ts = input.now_ms ?? now()
+			const nextVersion = existing.version + 1
+			sql.exec(
+				"UPDATE memories_v2 SET status = 'deleted', content = '', content_sha256 = '', content_size_bytes = 0, version = ?, updated_at = ? WHERE id = ?",
+				nextVersion,
+				ts,
+				existing.id,
+			)
+			sql.exec(
+				"UPDATE memory_stores_v2 SET memory_count = MAX(0, memory_count - 1), layout_version = layout_version + 1, updated_at = ? WHERE id = ?",
+				ts,
+				input.memory_store_id,
+			)
+			return {
+				status: "deleted" as const,
+				memory: { ...existing, status: "deleted", version: nextVersion, updated_at: ts },
+			}
+		})
+
+	const listMemoriesV2 = (options: {
+		readonly memory_store_id: string
+		readonly prefix?: string
+		readonly direct_children_only?: boolean
+		readonly after_path?: string
+		readonly limit?: number
+	}): TenantMemoryPage => {
+		const limit = Math.max(1, Math.min(options.limit ?? 100, 1000))
+		const conditions = ["memory_store_id = ?", "status = 'present'"]
+		const params: Array<string | number | null> = [options.memory_store_id]
+		const normalizedPrefix =
+			options.prefix !== undefined && options.prefix !== "" && options.prefix !== "/"
+				? options.prefix.endsWith("/")
+					? options.prefix
+					: `${options.prefix}/`
+				: options.prefix === "/"
+					? "/"
+					: undefined
+		if (normalizedPrefix !== undefined && normalizedPrefix !== "/") {
+			conditions.push(String.raw`(path = ? OR path LIKE ? ESCAPE '\')`)
+			params.push(normalizedPrefix.slice(0, -1), `${escapeLike(normalizedPrefix)}%`)
+		}
+		if (options.after_path !== undefined && options.after_path !== "") {
+			conditions.push("path > ?")
+			params.push(options.after_path)
+		}
+		const rows = sqlAll(
+			sql,
+			`SELECT * FROM memories_v2 WHERE ${conditions.join(" AND ")} ORDER BY path ASC`,
+			...params,
+		)
+		const filtered = rows.map(decodeMemoryRow).filter((entry) => {
+			if (options.direct_children_only !== true) {
+				return true
+			}
+			const base = normalizedPrefix ?? "/"
+			if (!entry.path.startsWith(base)) {
+				return false
+			}
+			return !entry.path.slice(base.length).includes("/")
+		})
+		const hasMore = filtered.length > limit
+		const slice = hasMore ? filtered.slice(0, limit) : filtered
+		return {
+			data: slice,
+			next_after_path: hasMore ? (slice.at(-1)?.path ?? null) : null,
+		}
+	}
+
+	return {
+		// Directories
+		registerFileDirectory: (fileId: string, workspaceId: string) =>
+			registerDirectory("file_directory", "file_id", fileId, workspaceId),
+		lookupFileWorkspace: (fileId: string) => lookupDirectory("file_directory", "file_id", fileId),
+		deleteFileDirectory: (fileId: string) => deleteDirectory("file_directory", "file_id", fileId),
+		registerEnvironmentDirectory: (environmentId: string, workspaceId: string) =>
+			registerDirectory("environment_directory", "environment_id", environmentId, workspaceId),
+		lookupEnvironmentWorkspace: (environmentId: string) =>
+			lookupDirectory("environment_directory", "environment_id", environmentId),
+		deleteEnvironmentDirectory: (environmentId: string) =>
+			deleteDirectory("environment_directory", "environment_id", environmentId),
+		registerAgentDirectory: (agentId: string, workspaceId: string) =>
+			registerDirectory("agent_directory", "agent_id", agentId, workspaceId),
+		lookupAgentWorkspace: (agentId: string) =>
+			lookupDirectory("agent_directory", "agent_id", agentId),
+		deleteAgentDirectory: (agentId: string) =>
+			deleteDirectory("agent_directory", "agent_id", agentId),
+		registerArtifactDirectory: (artifactId: string, workspaceId: string) =>
+			registerDirectory("artifact_directory", "artifact_id", artifactId, workspaceId),
+		lookupArtifactWorkspace: (artifactId: string) =>
+			lookupDirectory("artifact_directory", "artifact_id", artifactId),
+		deleteArtifactDirectory: (artifactId: string) =>
+			deleteDirectory("artifact_directory", "artifact_id", artifactId),
+		registerMemoryStoreDirectory: (storeId: string, workspaceId: string) =>
+			registerDirectory("memory_store_directory", "memory_store_id", storeId, workspaceId),
+		lookupMemoryStoreWorkspace: (storeId: string) =>
+			lookupDirectory("memory_store_directory", "memory_store_id", storeId),
+		deleteMemoryStoreDirectory: (storeId: string) =>
+			deleteDirectory("memory_store_directory", "memory_store_id", storeId),
+		registerSessionDirectory,
+		lookupSessionDirectory,
+		deleteSessionDirectory,
+		registerAutomationDirectory: (automationId: string, workspaceId: string) =>
+			registerDirectory("automation_directory", "automation_id", automationId, workspaceId),
+		lookupAutomationWorkspace: (automationId: string) =>
+			lookupDirectory("automation_directory", "automation_id", automationId),
+		deleteAutomationDirectory: (automationId: string) =>
+			deleteDirectory("automation_directory", "automation_id", automationId),
+		// Files
+		getFile,
+		reserveFile,
+		expireFileReservation,
+		createFile,
+		deleteFile,
+		listFiles,
+		listExpiredFiles,
+		// Environments
+		getEnvironmentV2,
+		createEnvironmentV2,
+		updateEnvironmentV2,
+		setEnvironmentRunnerKey,
+		archiveEnvironmentV2,
+		deleteEnvironmentV2,
+		listEnvironmentsV2,
+		// Agents
+		getAgentV2,
+		getAgentVersionV2,
+		createAgentV2,
+		updateAgentV2,
+		archiveAgentV2,
+		listAgentsV2,
+		listAgentVersionsV2,
+		// Artifacts
+		getArtifactV2,
+		getArtifactVersionV2,
+		reserveArtifactV2,
+		expireArtifactReservationV2,
+		createArtifactV2,
+		addArtifactVersionV2,
+		publishArtifactV2,
+		unpublishArtifactV2,
+		deleteArtifactV2,
+		listArtifactsV2,
+		listArtifactVersionsV2,
+		// Memory Stores & Memories
+		getMemoryStoreV2,
+		createMemoryStoreV2,
+		updateMemoryStoreV2,
+		archiveMemoryStoreV2,
+		deleteMemoryStoreV2,
+		listMemoryStoresV2,
+		getMemoryV2,
+		getMemoryByPathV2,
+		writeMemoryV2,
+		deleteMemoryV2,
+		listMemoriesV2,
+	}
+}
+
+export type TenantResourceStore = ReturnType<typeof makeTenantResourceStore>

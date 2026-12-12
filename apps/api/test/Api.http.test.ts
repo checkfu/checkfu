@@ -1,28 +1,8 @@
 import { readFile, readdir } from "node:fs/promises"
-import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
-import { AutomationInventoryChanged } from "@checkfu/domain/Automation"
-import {
-	Agent,
-	AgentId,
-	AgentVersionId,
-	AgentView,
-	CreateAgent,
-	CreateAgentDecision,
-} from "@checkfu/domain/Agent"
-import {
-	CreateEnvironment,
-	Environment,
-	EnvironmentId,
-	EnvironmentView,
-} from "@checkfu/domain/Environment"
-import {
-	CreateSession,
-	Harness,
-	Session,
-	SessionView,
-	SessionId,
-	MAX_IDENTIFIER_LENGTH,
-} from "@checkfu/domain/Session"
+import { AgentId } from "@checkfu/domain/Agent"
+import { EnvironmentId } from "@checkfu/domain/Environment"
+import { Harness, SessionId, MAX_IDENTIFIER_LENGTH } from "@checkfu/domain/Session"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -34,11 +14,20 @@ import * as Logger from "effect/Logger"
 import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import * as Tracer from "effect/Tracer"
-import { REQUEST_ID_HEADER, RequestId, apiError, statusOf } from "../src/Http/Api.ts"
+import {
+	REQUEST_ID_HEADER,
+	RequestId,
+	SessionEventTypes,
+	apiError,
+	statusOf,
+} from "../src/Http/Api.ts"
 import { MAX_AGENT_BODY_BYTES, handled, toApiError } from "../src/Http/HttpHelpers.ts"
 import { MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
 import { ApiTracerDisabledWhen, makeApiHandler } from "../src/Http/Router.ts"
 import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -1033,7 +1022,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 		const sessionEventSchema = resolve(listItemsRef)
 		const members = (sessionEventSchema?.anyOf ?? []).map((member) => resolve(member))
-		const expectedTags = (SessionView.definition.events ?? []).map((event) => event.tag)
+		const expectedTags = [...SessionEventTypes.value.literals]
 		expect(members).toHaveLength(expectedTags.length)
 
 		const byType = new Map<string, JsonSchemaNode>()
@@ -1157,13 +1146,6 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			expect(envelope.request_id).toBe(requestId)
 		}
 		expect(() => RequestId.make("")).toThrow(/Schema validation failed/)
-		expect(toApiError(new AutomationInventoryChanged(), requestId)).toEqual(
-			apiError(
-				503,
-				"The automation inventory changed. Retry after the list catches up.",
-				requestId,
-			),
-		)
 		expect(
 			toApiError(
 				{ type: "error", error: { type: "conflict_error", message: "Conflict." } },
@@ -1242,12 +1224,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const createAgent = yield* CreateAgentDecision
-					const environments = yield* Environment
-					const sessions = yield* Session
-					const agentViews = yield* AgentView
-					const envViews = yield* EnvironmentView
-					const sessionViews = yield* SessionView
+					const tenants = yield* TenantClient
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+					const runner = yield* SessionRunner
 					const { fetch: apiFetch } = yield* makeApiHandler
 
 					const longAgentId = AgentId.make(`agent_${"a".repeat(MAX_IDENTIFIER_LENGTH - 6)}`)
@@ -1261,55 +1240,60 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					expect(longSessionId.length).toBe(MAX_IDENTIFIER_LENGTH)
 
 					for (const [agentId, versionId] of [
-						[longAgentId, AgentVersionId.make("aver_long_1")],
-						[extraLongAgentId, AgentVersionId.make("aver_extra_long_1")],
+						[longAgentId, "aver_long_1"],
+						[extraLongAgentId, "aver_extra_long_1"],
 					] as const) {
-						yield* createAgent.send(
-							new CreateAgent({
-								harness: "pi",
-								mcp_servers: NO_MCP_SERVERS,
-								tools: NO_AGENT_TOOLS,
-								agent_id: agentId,
-								version_id: versionId,
-								name: "Long ID Agent",
-								model: { id: "gpt-4o-mini" },
-								system: null,
-								description: null,
-							}),
-						)
-						yield* agentViews.waitFor(Agent.ref(agentId), { version: 1 }, { timeout: "2 seconds" })
+						yield* tenant.createAgentV2({
+							id: agentId,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							version_id: versionId,
+							name: "Long ID Agent",
+							harness: "pi",
+							replies_only: false,
+							model_id: "gpt-4o-mini",
+							provider_credential_id: "",
+							model_effort: "",
+							has_system: false,
+							system: "",
+							has_description: false,
+							description: "",
+							mcp_servers: "[]",
+							tools: "[]",
+							skills: "[]",
+							skill_history: "[]",
+							subagents: "",
+							metadata_json: "{}",
+						})
+						yield* tenants.directory.registerAgentDirectory(agentId, DEFAULT_WORKSPACE_ID)
 					}
 
 					for (const envId of [longEnvId, extraLongEnvId]) {
-						yield* environments.send(
-							new CreateEnvironment({
-								environment_id: envId,
-								name: "Long ID Env",
-								description: null,
-								config: { type: "cloud", networking: { type: "unrestricted" } },
-							}),
-						)
-						yield* envViews.waitFor(
-							Environment.ref(envId),
-							{ version: 1 },
-							{ timeout: "2 seconds" },
-						)
+						yield* tenant.createEnvironmentV2({
+							id: envId,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							name: "Long ID Env",
+							description: null,
+							config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+							metadata_json: "{}",
+						})
+						yield* tenants.directory.registerEnvironmentDirectory(envId, DEFAULT_WORKSPACE_ID)
 					}
 
-					yield* sessions.send(
-						new CreateSession({
-							session_id: longSessionId,
-							agent_id: longAgentId,
-							agent_version: 1,
-							environment_id: longEnvId,
-							title: "Long ID Session",
-						}),
-					)
-					yield* sessionViews.waitFor(
-						Session.ref(longSessionId),
-						{ status: "idle" },
-						{ timeout: "2 seconds" },
-					)
+					yield* runner.openSession({
+						session_id: longSessionId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: longAgentId,
+						agent_version: 1,
+						environment_id: longEnvId,
+						harness: "pi",
+						model: "gpt-4o-mini",
+						title: "Long ID Session",
+						metadata_json: "{}",
+						resources: [],
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+					})
 
 					for (const agentId of [longAgentId, extraLongAgentId]) {
 						expect(
@@ -1370,33 +1354,24 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const realAgentViews = yield* AgentView
+					const realTenants = yield* TenantClient
 					let broken = false
-					const brokenAgentViews = {
-						...realAgentViews,
-						get: (
-							ref: Parameters<typeof realAgentViews.get>[0],
-							options?: Parameters<typeof realAgentViews.get>[1],
-						) =>
-							broken
-								? Effect.succeedSome({
-										id: ref.id,
-										type: "agent",
-										version: 0,
-										name: "Broken",
-										model: { id: "gpt-4o-mini" },
-										system: null,
-										description: null,
-										created_at: "2026-01-01T00:00:00.000Z",
-										updated_at: "2026-01-01T00:00:00.000Z",
-										archived_at: null,
-										current_version_id: "aver_broken",
-									} as unknown as never)
-								: realAgentViews.get(ref, options),
-					} as unknown as typeof realAgentViews
+					const brokenTenants: TenantClientService = {
+						...realTenants,
+						forTenant: (tenantId) => {
+							const stub = realTenants.forTenant(tenantId)
+							return {
+								...stub,
+								getAgentV2: (id) =>
+									Effect.map(stub.getAgentV2(id), (record) =>
+										broken && record !== null ? { ...record, version: 0 } : record,
+									),
+							}
+						},
+					}
 
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, brokenAgentViews),
+						Effect.provideService(TenantClient, brokenTenants),
 					)
 					const createdRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -1602,23 +1577,29 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const realAgentViews = yield* AgentView
+					const realTenants = yield* TenantClient
 					let failMode: "none" | "defect" | "error" = "none"
-					const flakyAgentViews = {
-						...realAgentViews,
-						get: (
-							ref: Parameters<typeof realAgentViews.get>[0],
-							options?: Parameters<typeof realAgentViews.get>[1],
-						) =>
-							failMode === "defect"
-								? Effect.die(new Error("simulated agent view crash"))
-								: failMode === "error"
-									? Effect.fail(new Error("simulated agent view failure") as unknown as never)
-									: realAgentViews.get(ref, options),
-					} as unknown as typeof realAgentViews
+					const flakyTenants: TenantClientService = {
+						...realTenants,
+						forTenant: (tenantId) => {
+							const stub = realTenants.forTenant(tenantId)
+							return {
+								...stub,
+								getAgentV2: (id) =>
+									failMode === "defect"
+										? Effect.die(new Error("simulated agent store crash"))
+										: failMode === "error"
+											? (Effect.fail({
+													_tag: "SimulatedFailure",
+													message: "simulated agent store failure",
+												}) as unknown as ReturnType<typeof stub.getAgentV2>)
+											: stub.getAgentV2(id),
+							}
+						},
+					}
 
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, flakyAgentViews),
+						Effect.provideService(TenantClient, flakyTenants),
 					)
 
 					const seenIds = new Set<string>()
@@ -1814,48 +1795,50 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const realAgentViews = yield* AgentView
+					const realTenants = yield* TenantClient
 					let mode:
 						| "normal"
 						| "router-defect"
 						| "handler-error"
 						| "conflict-without-request-id"
-						| "conflict-with-stale-request-id"
-						| "read-after-commit-defect" = "normal"
-					const instrumentedAgentViews = {
-						...realAgentViews,
-						get: (
-							ref: Parameters<typeof realAgentViews.get>[0],
-							options?: Parameters<typeof realAgentViews.get>[1],
-						) => {
-							if (mode === "router-defect") {
-								return Effect.die(new Error("router defect"))
+						| "conflict-with-stale-request-id" = "normal"
+					const instrumentedTenants: TenantClientService = {
+						...realTenants,
+						forTenant: (tenantId) => {
+							const stub = realTenants.forTenant(tenantId)
+							return {
+								...stub,
+								getAgentV2: (id) => {
+									if (mode === "router-defect") {
+										return Effect.die(new Error("router defect"))
+									}
+									if (mode === "handler-error") {
+										return Effect.fail({
+											_tag: "SimulatedHandlerFailure",
+											message: "handler error",
+										}) as unknown as ReturnType<typeof stub.getAgentV2>
+									}
+									if (mode === "conflict-without-request-id") {
+										return Effect.fail({
+											type: "error",
+											error: { type: "conflict_error", message: "Version conflict." },
+										}) as unknown as ReturnType<typeof stub.getAgentV2>
+									}
+									if (mode === "conflict-with-stale-request-id") {
+										return Effect.fail({
+											type: "error",
+											error: { type: "conflict_error", message: "Stale version conflict." },
+											request_id: "req_stale_other_request",
+										}) as unknown as ReturnType<typeof stub.getAgentV2>
+									}
+									return stub.getAgentV2(id)
+								},
 							}
-							if (mode === "handler-error") {
-								return Effect.fail(new Error("handler error") as unknown as never)
-							}
-							if (mode === "conflict-without-request-id") {
-								return Effect.fail({
-									type: "error",
-									error: { type: "conflict_error", message: "Version conflict." },
-								} as unknown as never)
-							}
-							if (mode === "conflict-with-stale-request-id") {
-								return Effect.fail({
-									type: "error",
-									error: { type: "conflict_error", message: "Stale version conflict." },
-									request_id: "req_stale_other_request",
-								} as unknown as never)
-							}
-							if (mode === "read-after-commit-defect") {
-								return Effect.die(new Error("read after commit crash"))
-							}
-							return realAgentViews.get(ref, options)
 						},
-					} as unknown as typeof realAgentViews
+					}
 
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, instrumentedAgentViews),
+						Effect.provideService(TenantClient, instrumentedTenants),
 						Effect.annotateLogs({ service: "checkfu-api", request_id: "req_build_stale" }),
 					)
 
@@ -1946,30 +1929,6 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						error: { type: "conflict_error", message: "Stale version conflict." },
 						request_id: staleConflictId,
 					})
-
-					mode = "read-after-commit-defect"
-					logs.length = 0
-					const pendingRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: { name: "Pending Agent", model: "gpt-4o-mini" },
-					})
-					expect(pendingRes.status).toBe(201)
-					const pendingId = pendingRes.headers.get(REQUEST_ID_HEADER)
-					expect(pendingId).toMatch(/^req_[0-9a-f]{24}$/)
-					expect(
-						logs.some((entry) =>
-							JSON.stringify(entry.message).includes("Read after commit failed"),
-						),
-					).toBe(true)
-					expect(
-						logs.every(
-							(entry) =>
-								entry.annotations.request_id === pendingId &&
-								entry.annotations.service === "checkfu-api",
-						),
-					).toBe(true)
 				}).pipe(Effect.scoped, Effect.provide([layer, captureLogger])),
 			)
 		} finally {

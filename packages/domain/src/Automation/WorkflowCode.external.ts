@@ -1,7 +1,7 @@
-import * as Domain from "@alchemy.run/domain"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import {
 	AutomationActionAttempt,
 	AutomationScriptCall,
@@ -12,9 +12,8 @@ import {
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS,
 	PositiveInt,
-	ResourceId,
-	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const WorkflowCodeRequest = Schema.Struct({
@@ -53,16 +52,23 @@ export const WorkflowCodeOutput = Schema.Struct({
 })
 export type WorkflowCodeOutput = typeof WorkflowCodeOutput.Type
 
-// The saga owns dispatch claims. The adapter uses the bound functions during a script activity.
+// The run executor owns dispatch claims. The adapter uses the bound functions during a script activity.
 export const WorkflowScriptDispatch = Context.Reference<{
 	readonly claimed: Effect.Effect<boolean, never, RuntimeContext>
 	readonly claim: Effect.Effect<boolean, never, RuntimeContext>
 } | null>("@checkfu/domain/WorkflowScriptDispatch", { defaultValue: () => null })
 
-export class WorkflowCode extends Domain.ExternalSystem("WorkflowCode", {
-	run: {
-		args: { call_id: ResourceId, workspace_id: WorkspaceId, request: WorkflowCodeRequest },
-		success: WorkflowCodeOutput.fields,
-		error: [WorkflowCodeRefused],
-	},
-}) {}
+export interface WorkflowCodeService {
+	readonly run: (args: {
+		readonly call_id: string
+		readonly workspace_id: WorkspaceId
+		readonly request: WorkflowCodeRequest
+	}) => Effect.Effect<WorkflowCodeOutput, WorkflowCodeRefused>
+}
+
+export class WorkflowCode extends Context.Service<WorkflowCode, WorkflowCodeService>()(
+	"@checkfu/domain/WorkflowCode",
+) {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<WorkflowCodeService, E, R>) =>
+		Layer.effect(WorkflowCode, impl)
+}

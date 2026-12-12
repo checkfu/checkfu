@@ -1,11 +1,12 @@
-import { Artifact } from "@checkfu/domain/Artifact"
 import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import { PinnedArtifact } from "../Artifacts/PinnedArtifact.ts"
+import { cacheArtifactManifests } from "../Artifacts/ArtifactManifestCache.ts"
+import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
 import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
 import { SkillReader } from "../Skills/SkillReader.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { stored } from "./ArtifactReadSupport.ts"
 import { reject } from "./HttpHelpers.ts"
 
@@ -21,10 +22,13 @@ const skillMarkdown = (bytes: Uint8Array) => {
 }
 
 export const makeArtifactInputs = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const manifestAt = yield* ArtifactManifestAt
-	const pinnedArtifact = yield* PinnedArtifact
+	const store = yield* cacheArtifactManifests(yield* ArtifactStore)
 	const skills = yield* SkillReader
+
+	const isActiveArtifact = (artifactId: string) =>
+		Effect.map(tenants.getArtifactById(artifactId), (record) => record?.status === "active")
 
 	const artifactVersion = Effect.fn(function* (
 		wanted: {
@@ -33,8 +37,12 @@ export const makeArtifactInputs = Effect.gen(function* () {
 		},
 		workspaceId?: WorkspaceId,
 	) {
-		const artifact = yield* artifacts.get(wanted.artifact_id)
+		const artifact =
+			workspaceId === undefined
+				? yield* tenants.getArtifactById(wanted.artifact_id)
+				: yield* tenants.forTenant(workspaceId).getArtifactV2(wanted.artifact_id)
 		if (
+			artifact === null ||
 			artifact.status !== "active" ||
 			(workspaceId !== undefined && artifact.workspace_id !== workspaceId)
 		) {
@@ -60,34 +68,48 @@ export const makeArtifactInputs = Effect.gen(function* () {
 		}
 	})
 
-	const inspectSkill = Effect.fn(
-		function* (pinned: { readonly artifact_id: ArtifactId; readonly manifest: string }) {
-			const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`)
-			const manifest = yield* stored(pinnedArtifact.manifest(pinned.artifact_id, pinned.manifest))
-			if (manifest === null) {
+	const inspectSkill = Effect.fn(function* (pinned: {
+		readonly artifact_id: ArtifactId
+		readonly manifest: string
+	}) {
+		const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`)
+		const manifest = yield* stored(store.getManifest(pinned.artifact_id, pinned.manifest))
+		if (!(yield* isActiveArtifact(pinned.artifact_id))) {
+			return yield* gone
+		}
+		if (manifest === null) {
+			yield* Effect.logError("Artifact bytes are missing", {
+				artifact_id: pinned.artifact_id,
+				missing: `manifest ${pinned.manifest}`,
+			})
+			return yield* reject(500, "Failed to load artifact files.")
+		}
+		const file = manifest.files.find(({ path }) => path === SKILL_FILE)
+		if (file === undefined) {
+			return invalid(`it has no ${SKILL_FILE} at its root`)
+		}
+		if (file.size > MAX_SKILL_FILE_BYTES) {
+			return invalid(
+				`its ${SKILL_FILE} is ${file.size} bytes; the limit is ${MAX_SKILL_FILE_BYTES}`,
+			)
+		}
+		const bytes = yield* stored(store.getBlob(pinned.artifact_id, file.sha256))
+		if (bytes === null) {
+			if (!(yield* isActiveArtifact(pinned.artifact_id))) {
 				return yield* gone
 			}
-			const file = manifest.files.find(({ path }) => path === SKILL_FILE)
-			if (file === undefined) {
-				return invalid(`it has no ${SKILL_FILE} at its root`)
-			}
-			if (file.size > MAX_SKILL_FILE_BYTES) {
-				return invalid(
-					`its ${SKILL_FILE} is ${file.size} bytes; the limit is ${MAX_SKILL_FILE_BYTES}`,
-				)
-			}
-			const bytes = yield* stored(pinnedArtifact.blob(pinned.artifact_id, file.sha256))
-			if (bytes === null) {
-				return yield* gone
-			}
-			const markdown = skillMarkdown(bytes)
-			if (markdown === undefined) {
-				return invalid(`its ${SKILL_FILE} is not UTF-8 text`)
-			}
-			return yield* skills.read(markdown)
-		},
-		Effect.catchTag("ArtifactBytesMissing", () => reject(500, "Failed to load artifact files.")),
-	)
+			yield* Effect.logError("Artifact bytes are missing", {
+				artifact_id: pinned.artifact_id,
+				missing: `blob ${file.sha256}`,
+			})
+			return yield* reject(500, "Failed to load artifact files.")
+		}
+		const markdown = skillMarkdown(bytes)
+		if (markdown === undefined) {
+			return invalid(`its ${SKILL_FILE} is not UTF-8 text`)
+		}
+		return yield* skills.read(markdown)
+	})
 
 	return { artifactVersion, inspectSkill }
 })

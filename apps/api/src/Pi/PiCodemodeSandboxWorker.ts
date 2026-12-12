@@ -1,5 +1,5 @@
 import { WorkflowStateWrites } from "@checkfu/domain/Automation"
-import { withScriptBounds } from "@checkfu/harnesses/pi"
+import { withScriptBounds } from "@checkfu/pi/pi"
 import {
 	MAX_AUTOMATION_CODE_OUTPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,

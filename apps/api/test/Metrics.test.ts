@@ -1,7 +1,4 @@
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
-import { SessionTerminated } from "@checkfu/domain/Session"
-import { AgentArchivedError } from "@checkfu/domain/Agent"
-import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -20,14 +17,14 @@ it.effect("writes each metric as one data point named by its index", () =>
 		const points: Array<DataPoint> = []
 		yield* Effect.gen(function* () {
 			const metrics = yield* Metrics
-			yield* metrics.turnFinished({ harness: "codex", outcome: "completed", durationMs: 1250 })
+			yield* metrics.turnFinished({ harness: "pi", outcome: "completed", durationMs: 1250 })
 			yield* metrics.toolCallFailed({ tool: "bash", reason: "error" })
 			yield* metrics.commandRejected({ aggregate: "Session", rejection: "SessionTerminated" })
 		}).pipe(Effect.provide(recordingSink(points)))
 		expect(points).toEqual([
 			{
 				indexes: ["turn_finished"],
-				blobs: ["turn_finished", "codex", "completed"],
+				blobs: ["turn_finished", "pi", "completed"],
 				doubles: [1250],
 			},
 			{ indexes: ["tool_call_failed"], blobs: ["tool_call_failed", "bash", "error"], doubles: [1] },
@@ -88,31 +85,34 @@ it("names failed tools only from the built-in list", () => {
 	])
 })
 
-it("names a rejection by its tag and the aggregate whose command declares it", () => {
-	expect(
-		commandRejectionOf(new SessionTerminated({ session_id: SessionId.make("ses_1") })),
-	).toEqual({ aggregate: "Session", rejection: "SessionTerminated" })
-	expect(commandRejectionOf(new AgentArchivedError({ agent_id: AgentId.make("agent_1") }))).toEqual(
-		{
-			aggregate: "decision",
-			rejection: "AgentArchivedError",
-		},
-	)
-	expect(commandRejectionOf({ _tag: "CommandIdReused" })).toBeUndefined()
+it("names a rejection by its tag for tagged errors and ignores untagged errors", () => {
+	expect(commandRejectionOf({ _tag: "SessionTerminated" })).toEqual({
+		aggregate: "domain",
+		rejection: "SessionTerminated",
+	})
+	expect(commandRejectionOf({ _tag: "AgentArchivedError" })).toEqual({
+		aggregate: "domain",
+		rejection: "AgentArchivedError",
+	})
+	expect(commandRejectionOf({ _tag: "CommandIdReused" })).toEqual({
+		aggregate: "domain",
+		rejection: "CommandIdReused",
+	})
 	expect(commandRejectionOf(new Error("boom"))).toBeUndefined()
+	expect(commandRejectionOf("boom")).toBeUndefined()
 })
 
 it.effect("counts a rejection the HTTP layer maps to an error response", () =>
 	Effect.gen(function* () {
 		const points: Array<DataPoint> = []
 		const error = yield* Effect.flip(
-			handled(Effect.fail(new SessionTerminated({ session_id: SessionId.make("ses_1") }))),
+			handled(Effect.fail({ _tag: "CommandIdReused" as const })),
 		).pipe(Effect.annotateLogs("request_id", "req_1"), Effect.provide(recordingSink(points)))
 		expect(statusOf(error)).toBe(409)
 		expect(points).toEqual([
 			{
 				indexes: ["command_rejected"],
-				blobs: ["command_rejected", "Session", "SessionTerminated"],
+				blobs: ["command_rejected", "domain", "CommandIdReused"],
 				doubles: [1],
 			},
 		])

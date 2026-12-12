@@ -1,19 +1,20 @@
-import * as Model from "@alchemy.run/domain/Model"
-import type * as Query from "@alchemy.run/domain/Query"
-import {
+import { listingCursor, listingSearchKey, parseListingCursor } from "@checkfu/domain/Listing"
+import type {
 	ListingEntry,
-	listingCursor,
-	listingSearchKey,
-	ListResources,
+	ListingFilter,
+	ListingKind,
+	ListingOrder,
 } from "@checkfu/domain/Listing"
-import type { ListingFilter, ListingKind, ListingOrder } from "@checkfu/domain/Listing"
 import { ERRORS } from "@checkfu/sdk/Api"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as DateTime from "effect/DateTime"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantListingFilter } from "../Tenant/TenantStore.ts"
 
 export interface ListQuery {
 	readonly workspace_id?: WorkspaceId
@@ -84,18 +85,20 @@ export const pageBytesWith = (bytes: number, count: number, size: number): numbe
 
 const isNotFound = Schema.is(ERRORS[404])
 
-const decodePage = Schema.decodeUnknownEffect(
-	Schema.Struct({ entries: Schema.Array(ListingEntry), cursor: Schema.NullOr(Schema.String) }),
-)
+interface PageRequest {
+	readonly take: number
+	readonly after?: string | undefined
+}
+
+interface PageResult<T> {
+	readonly entries: ReadonlyArray<T>
+	readonly cursor: string | null
+}
 
 type PageOf<RP> = (
 	filter: ListingFilter,
-	page: Query.PageRequest,
-) => Effect.Effect<
-	{ readonly entries: ReadonlyArray<ListingEntry>; readonly cursor: string | null },
-	never,
-	RP
->
+	page: PageRequest,
+) => Effect.Effect<PageResult<ListingEntry>, never, RP>
 
 type OwnedBy = (resource: unknown, parent: string) => boolean
 
@@ -141,7 +144,7 @@ export const hydratePage = <Entry, A extends object, E, R>(
 	})
 
 const scanListingPage = <A extends object, E, R>(
-	page: Query.Page<ListingEntry>,
+	page: PageResult<ListingEntry>,
 	input: Pick<ListQuery, "include_archived" | "agent_id" | "name_contains">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
@@ -180,7 +183,7 @@ const scanListingPage = <A extends object, E, R>(
 	})
 
 export const hydrateListingPage = <A extends object, E, R>(
-	page: Query.Page<ListingEntry>,
+	page: PageResult<ListingEntry>,
 	input: Pick<ListQuery, "include_archived" | "agent_id">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 ) => Effect.map(scanListingPage(page, input, retrieve), ({ page }) => page)
@@ -238,14 +241,48 @@ const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
 }
 
 export const makeLister = Effect.gen(function* () {
-	const query = (yield* Model.Internals).queries.get(ListResources.queryName)
-	if (query === undefined) {
-		return yield* Effect.die(new Error("ListResources is not hosted by the model."))
-	}
-	return listWith((filter, { take, after }) =>
-		Effect.orDie(query.run(filter, { take, ...(after === undefined ? {} : { after }) })).pipe(
-			Effect.flatMap(decodePage),
-			Effect.orDie,
-		),
-	)
+	const tenants = yield* TenantClient
+	return listWith((filter, { take, after }) => {
+		const workspaceId = filter.workspace_id ?? DEFAULT_WORKSPACE_ID
+		const tenantFilter: TenantListingFilter = {
+			kind: filter.kind,
+			workspace_id: workspaceId,
+			include_archived: filter.include_archived,
+			agent_id: filter.agent_id,
+			order: filter.order,
+			...(filter.agent_version === undefined ? {} : { agent_version: filter.agent_version }),
+			...(filter.name_contains === undefined ? {} : { name_contains: filter.name_contains }),
+			...(filter.title_contains === undefined ? {} : { title_contains: filter.title_contains }),
+			...(filter.filename_contains === undefined
+				? {}
+				: { filename_contains: filter.filename_contains }),
+			...(filter.deployment_id === undefined ? {} : { deployment_id: filter.deployment_id }),
+			...(filter.memory_store_id === undefined ? {} : { memory_store_id: filter.memory_store_id }),
+			...(filter.session_id === undefined ? {} : { session_id: filter.session_id }),
+			...(filter.statuses === undefined ? {} : { statuses: filter.statuses }),
+			...(filter.requires_action === undefined ? {} : { requires_action: filter.requires_action }),
+			...(filter.trigger_type === undefined ? {} : { trigger_type: filter.trigger_type }),
+			...(filter.has_error === undefined ? {} : { has_error: filter.has_error }),
+			...(filter.run_status === undefined ? {} : { run_status: filter.run_status }),
+			...(filter.run_statuses === undefined ? {} : { run_statuses: filter.run_statuses }),
+			...(filter.created_from === undefined ? {} : { created_from: filter.created_from }),
+			...(filter.created_through === undefined ? {} : { created_through: filter.created_through }),
+		}
+		const afterEntry = after === undefined ? undefined : parseListingCursor(after)
+		return Effect.map(
+			tenants.forTenant(workspaceId).pageListingRows(tenantFilter, afterEntry, take + 1),
+			(rows): PageResult<ListingEntry> => {
+				const hasMore = rows.length > take
+				const page = hasMore ? rows.slice(0, take) : rows
+				const last = page.at(-1)
+				return {
+					entries: page.map((entry) => ({
+						id: entry.id,
+						created_at: entry.created_at,
+					})),
+					cursor: hasMore && last !== undefined ? listingCursor(last) : null,
+				}
+			},
+		)
+	})
 })

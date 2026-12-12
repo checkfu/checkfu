@@ -49,7 +49,6 @@ export {
 	MAX_AUTOMATION_POLL_SECONDS,
 	MIN_AUTOMATION_POLL_SECONDS,
 } from "./AutomationPolling.ts"
-import { AGENT_HARNESSES } from "./AgentInput.ts"
 import { AgentEffort } from "./ModelEffort.ts"
 export { AGENT_EFFORTS, AgentEffort } from "./ModelEffort.ts"
 export { AGENT_HARNESSES, SESSION_AUTOMATION_MCP_SERVER } from "./AgentInput.ts"
@@ -183,7 +182,7 @@ export const AgentDescription = Schema.String.check(
 )
 export const AgentSystem = Schema.String.check(Schema.isMaxCodePoints(MAX_AGENT_SYSTEM_LENGTH))
 
-export const AgentHarness = Schema.Literals(AGENT_HARNESSES)
+export const AgentHarness = Schema.Literal("pi")
 export type AgentHarness = typeof AgentHarness.Type
 
 export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))

@@ -1,11 +1,7 @@
 import {
+	decodeMachineCredentials,
 	encodeMachineCredentials,
-	BoundedAgentId,
-	BoundedEnvironmentId,
-	repositoryTokensOf,
 	sessionToolConfiguration,
-	Session,
-	sessionWasAdmitted,
 	ARTIFACT_MOUNT_ROOT,
 	FileMountPath,
 	SessionResources,
@@ -13,11 +9,8 @@ import {
 	fileMountPath,
 	memoryMountPath,
 	skillMountPath,
-	messageContent,
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-	admissionRefusal,
 } from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import type {
 	MachineCredentialPlace,
@@ -29,17 +22,10 @@ import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import {
-	Agent,
-	AgentId,
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-	agentVersionSnapshotFromState,
-	decodeAgentSkills,
-} from "@checkfu/domain/Agent"
+import { AgentId, decodeAgentSkills } from "@checkfu/domain/Agent"
 import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import type { AutomationId } from "@checkfu/domain/Automation"
 import {
@@ -52,39 +38,38 @@ import {
 	ENVIRONMENT_UNAVAILABLE,
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
 	RESOURCE_UNAVAILABLE,
-	RESOURCE_UNAVAILABLE_MESSAGE,
-	SESSION_CONFLICT,
-	SESSION_CONFLICT_MESSAGE,
 } from "@checkfu/domain/Automation"
 import { ArtifactId } from "@checkfu/domain/Artifact"
-import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { File } from "@checkfu/domain/File"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
-	decodeAgentTools,
-	decodeMcpServers,
+	decodeMcpServerCredentials,
 	encodeMcpServerCredentials,
 	mcpHostAllowed,
 	openApiServers,
 	resolveMcpServerCredentials,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
-import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import type { SessionId } from "@checkfu/domain/Session"
+import { MemoryStoreId } from "@checkfu/domain/Memory"
 import {
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	credentialUrlClaimId,
 } from "@checkfu/domain/Vault"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import {
+	parseTenantEnvironmentConfig,
+	tenantAgentHeadToVersionSnapshot,
+	tenantAgentVersionToSnapshot,
+} from "../Tenant/TenantResourceHelpers.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
 import type { CreateSessionResource } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { idempotentId, reject } from "./HttpHelpers.ts"
@@ -128,13 +113,8 @@ export const withAgentSkills = (
 }
 
 export const makeSessionInputs = Effect.gen(function* () {
-	const agentVersionsByNumber = yield* AgentVersionByNumberView
-	const memoryStores = yield* MemoryStore
-	const files = yield* File
 	const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 	const digest = yield* Digest.Digest
-	const agents = yield* Agent
-	const environments = yield* Environment
 	const tenants = yield* TenantClient
 	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
 
@@ -197,7 +177,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const workspaceId = request.workspace_id ?? DEFAULT_WORKSPACE_ID
 			const { servers } = request
-			const networking = (yield* environments.get(request.environment_id)).config?.networking
+			const envRecord = yield* tenants
+				.forTenant(workspaceId)
+				.getEnvironmentV2(request.environment_id)
+			const networking = parseTenantEnvironmentConfig(envRecord)?.networking
 			const apis = openApiServers(request.tools)
 			for (const server of [...servers, ...apis]) {
 				const { host } = new URL(server.url)
@@ -282,45 +265,47 @@ export const makeSessionInputs = Effect.gen(function* () {
 		>,
 	) =>
 		Effect.gen(function* () {
-			const head = yield* agents.get(agentId)
-			const environment = yield* environments.get(environmentId)
-			const pinned = agentVersion ?? head.version
-			const refusal = admissionRefusal(
-				{ id: agentId, state: head },
-				{ id: environmentId, state: environment },
-				pinned,
-				{},
-				workspaceId,
-			)
-			if (refusal !== undefined) {
-				return yield* refusal
+			const tenant = tenants.forTenant(workspaceId)
+			const head = yield* tenant.getAgentV2(agentId)
+			if (head === null || head.workspace_id !== workspaceId) {
+				return yield* reject(404, `Agent ${agentId} not found.`)
 			}
-			const selfHosted = environment.config?.type === "self_hosted"
+			if (head.status === "archived") {
+				return yield* reject(409, `Agent ${agentId} is archived.`)
+			}
+			const environment = yield* tenant.getEnvironmentV2(environmentId)
+			if (
+				environment === null ||
+				environment.status === "deleted" ||
+				environment.workspace_id !== workspaceId
+			) {
+				return yield* reject(404, `Environment ${environmentId} not found.`)
+			}
+			if (environment.status === "archived") {
+				return yield* reject(409, `Environment ${environmentId} is archived.`)
+			}
+			const pinned = agentVersion ?? head.version
+			if (pinned < 1 || pinned > head.version) {
+				return yield* reject(404, `Agent ${agentId} has no version ${pinned}.`)
+			}
+			const envConfig = parseTenantEnvironmentConfig(environment)
+			const selfHosted = envConfig?.type === "self_hosted"
 			const problem = selfHosted ? selfHostedProblem(payload) : undefined
 			if (problem !== undefined) {
 				return yield* reject(400, problem)
 			}
-			const headSnapshot =
-				pinned === head.version ? agentVersionSnapshotFromState(agentId, head) : null
-			const version =
-				headSnapshot ??
-				(pinned === head.version
-					? {
-							mcp_servers: decodeMcpServers(head.mcp_servers),
-							tools: decodeAgentTools(head.tools),
-							skills: decodeAgentSkills(head.skills),
-						}
-					: yield* agentVersionsByNumber
-							.waitFor(
-								agentVersionLookupKey(agentId, pinned),
-								{ version: pinned },
-								{ timeout: yield* AgentVersionWaitTimeout },
-							)
-							.pipe(Effect.orElseSucceed(() => null)))
+			const versionRecord =
+				pinned === head.version ? null : yield* tenant.getAgentVersionV2(agentId, pinned)
+			const version: AgentVersionSnapshot | null =
+				pinned === head.version
+					? tenantAgentHeadToVersionSnapshot(head)
+					: versionRecord === null
+						? null
+						: tenantAgentVersionToSnapshot(versionRecord)
 			if (version === null) {
-				return yield* reject(503, `Agent ${agentId} version ${pinned} is not ready yet.`)
+				return yield* reject(404, `Agent ${agentId} version ${pinned} not found.`)
 			}
-			const agent = "agent_id" in version ? version : undefined
+			const agent = version
 			const overrides = configure === undefined ? undefined : yield* configure(pinned, agent)
 			const configured = sessionToolConfiguration(version, overrides)
 			const text = yield* mcpCredentialsFor({
@@ -356,7 +341,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 				requested: [...requested, ...implied.map((entry) => entry.asked)],
 				vaultIds: payload.vault_ids ?? [],
 				places,
-				allowedHosts: allowedHostsOf(environment.config ?? null),
+				allowedHosts: allowedHostsOf(envConfig),
 			})
 			if (Result.isFailure(machine)) {
 				return yield* reject(400, machine.failure, { code: ERROR_CODES.machineCredentialInvalid })
@@ -408,8 +393,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "file") {
-			const file = yield* files.get(resource.file_id)
-			if (file.status !== "ready" || file.internal || file.workspace_id !== workspaceId) {
+			const file = yield* tenants.forTenant(workspaceId).getFile(resource.file_id)
+			if (
+				file === null ||
+				file.status !== "ready" ||
+				file.internal ||
+				file.workspace_id !== workspaceId
+			) {
 				return yield* reject(404, `File ${resource.file_id} not found.`)
 			}
 			const path = relativeFileMountPath(resource.file_id, resource.mount_path)
@@ -450,8 +440,8 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		const storeId = MemoryStoreId.make(resource.memory_store_id)
-		const store = yield* memoryStores.get(storeId)
-		if (store.status === "" || store.status === "deleted" || store.workspace_id !== workspaceId) {
+		const store = yield* tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
+		if (store === null || store.status === "deleted" || store.workspace_id !== workspaceId) {
 			return yield* reject(404, `Memory store ${storeId} not found.`)
 		}
 		if (store.status !== "active") {
@@ -504,17 +494,23 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
-	const pinnedSkills = (agentId: AgentId, agentVersion: number | null) =>
+	const pinnedSkills = (
+		agentId: AgentId,
+		agentVersion: number | null,
+		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+	) =>
 		Effect.gen(function* () {
-			const head = yield* agents.get(agentId)
+			const tenant = tenants.forTenant(workspaceId)
+			const head = yield* tenant.getAgentV2(agentId)
+			if (head === null) {
+				return []
+			}
 			const pinned = agentVersion ?? head.version
 			if (pinned === head.version) {
 				return decodeAgentSkills(head.skills)
 			}
-			const version = Option.getOrNull(
-				yield* agentVersionsByNumber.get(agentVersionLookupKey(agentId, pinned)),
-			)
-			return version?.skills ?? []
+			const version = yield* tenant.getAgentVersionV2(agentId, pinned)
+			return version === null ? [] : decodeAgentSkills(version.skills)
 		})
 
 	return {
@@ -534,7 +530,7 @@ const refusal = (error_type: string, message: string, unrecoverable = true) =>
 
 const refusalOf = (
 	error: SessionInputsRefused | ApiError,
-): Effect.Effect<never, SessionInputsRefused | typeof SessionInputsUnavailable.Type> => {
+): Effect.Effect<never, SessionInputsRefused | SessionInputsUnavailable> => {
 	if (Predicate.isTagged(error, "SessionInputsRefused")) {
 		return Effect.fail(error)
 	}
@@ -547,8 +543,8 @@ const refusalOf = (
 export const SessionInputsLive = SessionInputs.toLayer(
 	Effect.gen(function* () {
 		const inputs = yield* makeSessionInputs
-		const admit = yield* AdmitMountedSessionDecision
-		const sessions = yield* Session
+		const runner = yield* SessionRunner
+		const tenants = yield* TenantClient
 		return {
 			open: (args) =>
 				Effect.gen(function* () {
@@ -559,86 +555,65 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							"The automation's stored session inputs cannot be read.",
 						)
 					}
-					const workspaceId = args.workspace_id ?? DEFAULT_WORKSPACE_ID
-					const wasAdmitted = Effect.map(sessions.get(args.session_id), sessionWasAdmitted)
-					const replay = { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS, resources: [] }
-					const given = (yield* wasAdmitted)
-						? replay
-						: yield* inputs
-								.resolve(
-									args.session_id,
-									AgentId.make(args.agent_id),
-									args.agent_version,
-									EnvironmentId.make(args.environment_id),
-									asked,
-									undefined,
-									workspaceId,
-								)
-								.pipe(
-									Effect.catch((error) =>
-										Effect.flatMap(wasAdmitted, (admitted) =>
-											admitted ? Effect.succeed(replay) : Effect.fail(error),
-										),
-									),
-								)
-					const receipt = yield* admit.send(
-						new AdmitMountedSession({
-							session_id: args.session_id,
-							workspace_id: workspaceId,
-							automation_id: args.automation_id,
-							...(args.automation_run === undefined ? {} : { automation_run: args.automation_run }),
-							...(asked.custom_tools === "wait" ? { custom_tools: "wait" as const } : {}),
-							...(asked.approvals === "wait" ? { approvals: "wait" as const } : {}),
-							agent_id: BoundedAgentId.make(args.agent_id),
-							agent_version: args.agent_version,
-							environment_id: BoundedEnvironmentId.make(args.environment_id),
-							title: args.title,
-							mcp_server_credentials: given.mcp_server_credentials,
-							...("machine_credentials" in given
-								? { machine_credentials: given.machine_credentials }
-								: {}),
-							resources: given.resources,
-							...repositoryTokensOf(given.resources),
-							vault_ids: [...new Set(asked.vault_ids)],
-							initial: {
-								type: "start",
-								content: messageContent(args.text),
-								...(args.incoming_event === undefined
-									? {}
-									: { incoming_event: args.incoming_event }),
-							},
-						}),
-						{ commandId: args.session_id },
-					)
-					if (
-						!receipt.events.some(
-							(event) =>
-								event._tag === "session.created" && event.automation_id === args.automation_id,
-						)
-					) {
-						return yield* refusal(SESSION_CONFLICT, SESSION_CONFLICT_MESSAGE, false)
+					const workspaceId = WorkspaceId.make(args.workspace_id ?? DEFAULT_WORKSPACE_ID)
+					const existing = yield* runner.getSession(args.session_id, workspaceId)
+					if (existing !== null) {
+						return
 					}
+					const given = yield* inputs.resolve(
+						args.session_id,
+						AgentId.make(args.agent_id),
+						args.agent_version,
+						EnvironmentId.make(args.environment_id),
+						asked,
+						undefined,
+						workspaceId,
+					)
+					const tenant = tenants.forTenant(workspaceId)
+					const agentHead = yield* tenant.getAgentV2(args.agent_id)
+					if (agentHead === null) {
+						return yield* refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE)
+					}
+					const resolvedAgentVersion = args.agent_version ?? agentHead.version
+					const agentRecord = yield* tenant.getAgentVersionV2(args.agent_id, resolvedAgentVersion)
+					const env = yield* tenant.getEnvironmentV2(args.environment_id)
+					if (env === null || env.status !== "active") {
+						return yield* refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE)
+					}
+					yield* runner.openSession({
+						session_id: args.session_id,
+						workspace_id: workspaceId,
+						agent_id: args.agent_id,
+						agent_version: resolvedAgentVersion,
+						environment_id: args.environment_id,
+						harness: agentRecord?.harness ?? agentHead.harness,
+						model: agentRecord?.model_id ?? agentHead.model_id,
+						title: args.title,
+						metadata_json: "{}",
+						resources: given.resources,
+						mcp_server_credentials: decodeMcpServerCredentials(
+							given.mcp_server_credentials || NO_MCP_SERVER_CREDENTIALS,
+						),
+						machine_credentials:
+							"machine_credentials" in given && given.machine_credentials !== undefined
+								? decodeMachineCredentials(given.machine_credentials)
+								: [],
+						vault_ids: [...new Set(asked.vault_ids)],
+						...(args.automation_run === undefined
+							? {}
+							: {
+									automation_run: {
+										automation_id: args.automation_run.automation_id,
+										run_id: args.automation_run.run_id,
+										node: args.automation_run.node,
+									},
+								}),
+						initial_message: {
+							text: args.text,
+							...(args.incoming_event === undefined ? {} : { incoming_event: args.incoming_event }),
+						},
+					})
 				}).pipe(
-					Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
-						refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE),
-					),
-					Effect.catchTag(
-						["EnvironmentNotFound", "EnvironmentArchivedError", "SelfHostedSecretsUnavailable"],
-						() => refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE),
-					),
-					Effect.catchTag(
-						[
-							"FileNotFound",
-							"ArtifactNotFound",
-							"ArtifactVersionNotFound",
-							"MemoryStoreNotFound",
-							"MemoryStoreArchived",
-						],
-						() => refusal(RESOURCE_UNAVAILABLE, RESOURCE_UNAVAILABLE_MESSAGE),
-					),
-					Effect.catchTag("SessionAlreadyExists", () =>
-						refusal(SESSION_CONFLICT, SESSION_CONFLICT_MESSAGE, false),
-					),
 					Effect.catch(refusalOf),
 					Effect.annotateLogs("request_id", `automation_run_${args.session_id}`),
 				),

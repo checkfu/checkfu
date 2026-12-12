@@ -22,9 +22,7 @@ describe("checkfu doctor", () => {
 				}>
 			}
 			expect(report.auth).toBe("ok")
-			expect(report.harnesses.some((item) => item.harness === "pi")).toBe(true)
-			expect(report.harnesses.some((item) => item.harness === "claude-code")).toBe(true)
-			expect(report.harnesses.some((item) => item.harness === "codex")).toBe(true)
+			expect(report.harnesses.map((item) => item.harness)).toEqual(["pi"])
 		}),
 	)
 

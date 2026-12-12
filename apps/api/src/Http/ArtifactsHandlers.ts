@@ -1,52 +1,37 @@
 import {
-	AddArtifactVersion,
-	Artifact,
 	ArtifactId,
-	decodeGrant,
-	encodeGrant,
-	grantAt,
 	decodeCapabilities,
-	ArtifactVersionView,
-	artifactVersionLookupKey,
-	DeleteArtifact,
-	ClaimArtifactIdempotencyKey,
-	CreateArtifact,
-	ArtifactPublicationConflict,
-	ArtifactVersionNotFound,
-	KEEP_ACCESS,
-	PublishArtifact,
-	ReserveArtifact,
-	UnpublishArtifact,
+	decodeGrant,
 	decodeMadeFrom,
+	encodeGrant,
 	encodeMadeFrom,
+	grantAt,
 } from "@checkfu/domain/Artifact"
-import type {
-	ArtifactState,
-	ArtifactAccessLevel,
-	ArtifactDataGrant,
-	PublicationCondition,
-	MadeFrom,
-} from "@checkfu/domain/Artifact"
-import { File } from "@checkfu/domain/File"
-import type { FileState, FileId } from "@checkfu/domain/File"
-import * as Digest from "effect/crypto/Digest"
-import * as SecureRandom from "effect/crypto/SecureRandom"
-import * as Clock from "effect/Clock"
-import * as DateTime from "effect/DateTime"
-import * as Effect from "effect/Effect"
-import * as Base64 from "effect/encoding/Base64"
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import * as Option from "effect/Option"
-import * as Stream from "effect/Stream"
+import type { ArtifactAccessLevel, ArtifactDataGrant, MadeFrom } from "@checkfu/domain/Artifact"
+import type { FileId } from "@checkfu/domain/File"
+import { DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import {
 	ARTIFACT_DECLARATION_FILE,
 	MAX_ARTIFACT_DECLARATION_BYTES,
 	PublicationAddress,
-	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import type { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
+import type { ArtifactPublicationVisibility, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Base64 from "effect/encoding/Base64"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
+import * as Schedule from "effect/Schedule"
+import * as Stream from "effect/Stream"
+import { ArtifactDatabase } from "../ArtifactData/ArtifactDatabase.ts"
 import {
 	MAX_INLINE_FILE_BYTES,
 	buildArtifactVersion,
@@ -60,7 +45,10 @@ import type {
 	BuiltArtifactVersion,
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
-import { publicationVisibility } from "../Artifacts/ResolvePublication.ts"
+import {
+	encodePublicationVisibility,
+	publicationVisibility,
+} from "../Artifacts/ResolvePublication.ts"
 import {
 	DEFAULT_LINK_TTL_SECONDS,
 	newPublicationToken,
@@ -68,24 +56,35 @@ import {
 	publicationAddress,
 } from "../Content/ArtifactLink.ts"
 import { ArtifactLinks } from "../Content/ArtifactLinks.ts"
+import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import type {
+	TenantArtifactRecord,
+	TenantArtifactVersionRecord,
+	TenantFileRecord,
+	TenantListingUpsertRow,
+} from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
-import { ArtifactReadWaitTimeout, stored } from "./ArtifactReadSupport.ts"
-import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
+import { stored } from "./ArtifactReadSupport.ts"
 import {
-	reusedKey,
-	verifyIdempotencyClaim,
 	canonicalJsonDigest,
 	handled,
-	idempotentCommandId,
 	orCommitted,
-	retryAfterCommit,
 	reject,
+	retryAfterCommit,
+	reusedKey,
 	sha256Json,
 } from "./HttpHelpers.ts"
+import { hydratePage, listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+const KEEP_ACCESS = "" as const
+const MAX_PUBLICATION_IDEMPOTENCY_ENTRIES = 4096
+const PUBLICATION_CONFLICT_MESSAGE = "The artifact version or public address settings have changed."
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -97,6 +96,15 @@ const encodeContent = (bytes: Uint8Array) => {
 	}
 }
 
+interface PublicationCondition {
+	readonly head_version: number
+	readonly token: string
+	readonly pinned_version: number
+	readonly access: ArtifactAccessLevel | typeof KEEP_ACCESS
+	readonly grant: string
+	readonly visibility?: ArtifactPublicationVisibility
+}
+
 interface LocatedVersion {
 	readonly version: number
 	readonly manifest: string
@@ -106,6 +114,16 @@ interface LocatedVersion {
 	readonly total_bytes: number
 	readonly created_at: DateTime.Utc
 }
+
+const locatedVersionFromRow = (row: TenantArtifactVersionRecord): LocatedVersion => ({
+	version: row.version,
+	manifest: row.manifest,
+	capabilities: row.capabilities,
+	made_from: row.made_from,
+	file_count: row.file_count,
+	total_bytes: row.total_bytes,
+	created_at: DateTime.makeUnsafe(row.created_at),
+})
 
 const filesOf = (manifest: ArtifactManifest) => ({
 	file_count: manifest.files.length,
@@ -125,7 +143,7 @@ interface Publication {
 
 const artifactResource = (
 	id: ArtifactId,
-	state: ArtifactState,
+	state: TenantArtifactRecord,
 	manifest: ArtifactManifest,
 	publication: Publication | null,
 ) => ({
@@ -143,7 +161,7 @@ const artifactResource = (
 
 const artifactSummary = (
 	id: ArtifactId,
-	state: ArtifactState,
+	state: TenantArtifactRecord,
 	publication: Publication | null,
 ) => ({
 	id,
@@ -185,23 +203,53 @@ const versionPage = (id: ArtifactId, version: number): string =>
 
 const interrupted = reject(503, "The create took too long; retry the request.")
 
-const notReadable = (id: ArtifactId) => retryAfterCommit(`Artifact ${id} is not readable yet.`)
+export const artifactListingRow = (
+	record: TenantArtifactRecord,
+	status: typeof LISTED | typeof DELETED,
+): TenantListingUpsertRow => ({
+	kind: "artifact",
+	id: record.id,
+	workspace_id: record.workspace_id,
+	created_at: record.created_at,
+	agent_id: null,
+	status,
+	resource_created_at: record.created_at,
+	resource_name_search: listingSearchKey(record.name),
+	resource_name_version: record.version,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
 
 export const artifactReads = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
 	const links = yield* ArtifactLinks
 	const { ownsVisibility, read: readVisibility } = yield* publicationVisibility
 
 	const requireActive = (id: ArtifactId, workspaceId?: WorkspaceId) =>
-		artifacts.get(id).pipe(
-			Effect.filterOrElse(
-				(state) =>
-					state.status === "active" &&
-					(workspaceId === undefined || state.workspace_id === workspaceId),
-				() => reject(404, `Artifact ${id} not found.`),
-			),
-		)
+		Effect.gen(function* () {
+			const state =
+				workspaceId === undefined
+					? yield* tenants.getArtifactById(id)
+					: yield* tenants.forTenant(workspaceId).getArtifactV2(id)
+			if (
+				state === null ||
+				state.status !== "active" ||
+				(workspaceId !== undefined && state.workspace_id !== workspaceId)
+			) {
+				return yield* reject(404, `Artifact ${id} not found.`)
+			}
+			return state
+		})
 
 	const missingBytes = (id: ArtifactId, detail: Record<string, string>) =>
 		Effect.gen(function* () {
@@ -216,7 +264,7 @@ export const artifactReads = Effect.gen(function* () {
 			return manifest ?? (yield* missingBytes(id, { manifest: manifestHash }))
 		})
 
-	const publicationOf = (id: ArtifactId, state: ArtifactState) =>
+	const publicationOf = (id: ArtifactId, state: TenantArtifactRecord) =>
 		Effect.gen(function* () {
 			if (state.publication_token === "") {
 				return null
@@ -234,7 +282,7 @@ export const artifactReads = Effect.gen(function* () {
 			return publication
 		})
 
-	const readArtifact = (id: ArtifactId, state: ArtifactState) =>
+	const readArtifact = (id: ArtifactId, state: TenantArtifactRecord) =>
 		Effect.gen(function* () {
 			return artifactResource(
 				id,
@@ -319,13 +367,14 @@ export const startedFrom = (from: ArtifactId, manifest: ArtifactManifest, own: R
 
 export const resolveFiles = (
 	entries: ReadonlyArray<ArtifactVersionFileInput>,
-	states: ReadonlyMap<FileId, FileState>,
+	states: ReadonlyMap<FileId, TenantFileRecord | null>,
 	workspaceId?: WorkspaceId,
 ) =>
 	Effect.gen(function* () {
 		const resolved: Array<ArtifactVersionEntry> = []
 		const unavailable = Array.from(states).find(
 			([, file]) =>
+				file !== null &&
 				file.status === "deleted" &&
 				(workspaceId === undefined || file.workspace_id === workspaceId),
 		)?.[0]
@@ -338,6 +387,7 @@ export const resolveFiles = (
 			const file = states.get(entry.file_id)
 			if (
 				file === undefined ||
+				file === null ||
 				file.status === "" ||
 				(workspaceId !== undefined && file.workspace_id !== workspaceId)
 			) {
@@ -358,8 +408,8 @@ export const resolveFiles = (
 	})
 
 export const artifactWrites = Effect.gen(function* () {
+	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
-	const files = yield* File
 	const fileStore = yield* FileStore
 	const digest = yield* Digest.Digest
 	const { loadManifest, missingBytes } = yield* artifactReads
@@ -369,21 +419,28 @@ export const artifactWrites = Effect.gen(function* () {
 			Effect.catchTag("InvalidArtifactFiles", (error) => reject(400, error.message)),
 		)
 
-	const loadFiles = (ids: ReadonlyArray<FileId>) =>
+	const loadFiles = (ids: ReadonlyArray<FileId>, workspaceId?: WorkspaceId) =>
 		Effect.gen(function* () {
 			return new Map(
 				yield* Effect.forEach(
 					new Set(ids),
-					(file_id) => Effect.map(files.get(file_id), (state) => [file_id, state] as const),
+					(file_id) =>
+						Effect.map(
+							workspaceId === undefined
+								? tenants.getFileById(file_id)
+								: tenants.forTenant(workspaceId).getFile(file_id),
+							(state) => [file_id, state] as const,
+						),
 					{ concurrency: 8 },
 				),
 			)
 		})
 
 	const fromFiles = (entries: ReadonlyArray<ArtifactVersionFileInput>, workspaceId?: WorkspaceId) =>
-		loadFiles(entries.flatMap((entry) => ("file_id" in entry ? [entry.file_id] : []))).pipe(
-			Effect.flatMap((states) => resolveFiles(entries, states, workspaceId)),
-		)
+		loadFiles(
+			entries.flatMap((entry) => ("file_id" in entry ? [entry.file_id] : [])),
+			workspaceId,
+		).pipe(Effect.flatMap((states) => resolveFiles(entries, states, workspaceId)))
 
 	const copyIn = (
 		id: ArtifactId,
@@ -538,13 +595,69 @@ export const artifactWrites = Effect.gen(function* () {
 
 export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (handlers) =>
 	Effect.gen(function* () {
-		const artifacts = yield* Artifact
-		const versionViews = yield* ArtifactVersionView
+		const tenants = yield* TenantClient
 		const store = yield* ArtifactStore
+		const database = Option.getOrUndefined(yield* Effect.serviceOption(ArtifactDatabase))
+		const automationExecutor = Option.getOrUndefined(
+			yield* Effect.serviceOption(AutomationRunExecutor),
+		)
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const links = yield* ArtifactLinks
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const list = yield* makeLister
+		const publishArtifactEvent = (input: {
+			readonly event_id?: string
+			readonly event_type: WebhookPublicationEventType
+			readonly resource_id: string
+			readonly workspace_id: WorkspaceId
+			readonly occurred_at: number
+		}) =>
+			Effect.gen(function* () {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const eventId =
+					input.event_id ??
+					`evt_artifact_${input.resource_id}_${(yield* random.uuidV4()).slice(0, 8)}`
+				yield* webhookEvents
+					.publish({
+						event_id: eventId,
+						event_type: input.event_type,
+						resource_type: "artifact",
+						resource_id: input.resource_id,
+						workspace_id: input.workspace_id,
+						occurred_at: input.occurred_at,
+					})
+					.pipe(Effect.ignore)
+			})
+		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: ArtifactId) => {
+			const retryLoop = Effect.gen(function* () {
+				const current = yield* tenants
+					.forTenant(workspaceId)
+					.getArtifactV2(id)
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (current === null || current.status !== "deleted") {
+					return
+				}
+				if (database !== undefined) {
+					yield* database.erase(id).pipe(Effect.ignore)
+				}
+				yield* store
+					.purge(id)
+					.pipe(
+						Effect.retry(
+							Schedule.recurs(200).pipe(
+								Schedule.addDelay(() => Effect.succeed("20 millis" as const)),
+							),
+						),
+						Effect.ignore,
+					)
+			}).pipe(Effect.ignore)
+			return Effect.gen(function* () {
+				const fiber = yield* Effect.forkDetach(retryLoop)
+				yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
+			})
+		}
 		const {
 			requireActive,
 			missingBytes,
@@ -559,12 +672,29 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		const { build, fromFiles, copyIn, stage, keptIn, capabilitiesOf } = yield* artifactWrites
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 
-		const manifestOf = (id: ArtifactId, hash: string, built?: BuiltArtifactVersion) =>
-			built !== undefined && built.manifest_hash === hash
-				? Effect.succeed(built.manifest)
-				: loadManifest(id, hash)
+		const publicationIdempotency = new Map<
+			string,
+			{ readonly fingerprint: string; readonly applied: boolean }
+		>()
 
-		const sentWith = (
+		const rememberPublicationClaim = (
+			key: string,
+			claim: { readonly fingerprint: string; readonly applied: boolean },
+		) => {
+			if (
+				!publicationIdempotency.has(key) &&
+				publicationIdempotency.size >= MAX_PUBLICATION_IDEMPOTENCY_ENTRIES
+			) {
+				const oldest = publicationIdempotency.keys().next().value
+				if (oldest !== undefined) {
+					publicationIdempotency.delete(oldest)
+				}
+			}
+			publicationIdempotency.set(key, claim)
+		}
+
+		const checkPublicationIdempotency = (
+			workspaceId: WorkspaceId,
 			id: ArtifactId,
 			idempotencyKey: string | undefined,
 			request:
@@ -579,27 +709,34 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		) =>
 			Effect.gen(function* () {
 				if (idempotencyKey === undefined) {
-					return undefined
+					return { key: undefined, fingerprint: undefined, replayed: false } as const
 				}
+				const key = `${workspaceId}:${id}:${idempotencyKey}`
 				const fingerprint = yield* sha256Json(digest, request)
-				const claim = yield* artifacts.send(
-					new ClaimArtifactIdempotencyKey({ artifact_id: id, fingerprint }),
-					{ commandId: yield* idempotentCommandId(digest, "publication", [id, idempotencyKey]) },
-				)
-				yield* verifyIdempotencyClaim(claim.events, "artifact.idempotency_key_claimed", fingerprint)
-				const commandId = yield* idempotentCommandId(digest, `${request.operation}-artifact`, [
-					request.operation,
-					"artifact",
-					id,
-					idempotencyKey,
-				])
-				return { commandId }
+				const existing = publicationIdempotency.get(key)
+				if (existing !== undefined) {
+					if (existing.fingerprint !== fingerprint) {
+						return yield* reusedKey
+					}
+					return { key, fingerprint, replayed: existing.applied } as const
+				}
+				rememberPublicationClaim(key, { fingerprint, applied: false })
+				return { key, fingerprint, replayed: false } as const
 			})
 
-		const locateVersion = (id: ArtifactId, state: ArtifactState, version: number) =>
+		const manifestOf = (id: ArtifactId, hash: string, built?: BuiltArtifactVersion) =>
+			built !== undefined && built.manifest_hash === hash
+				? Effect.succeed(built.manifest)
+				: loadManifest(id, hash)
+
+		const locateVersion = (id: ArtifactId, state: TenantArtifactRecord, version: number) =>
 			Effect.gen(function* () {
-				if (version > state.version) {
+				if (version < 1 || version > state.version) {
 					return yield* reject(404, `Artifact ${id} has no version ${version}.`)
+				}
+				const row = yield* tenants.forTenant(state.workspace_id).getArtifactVersionV2(id, version)
+				if (row !== null) {
+					return locatedVersionFromRow(row)
 				}
 				if (version === state.version) {
 					const head: LocatedVersion = {
@@ -613,20 +750,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					}
 					return head
 				}
-				const key = artifactVersionLookupKey(id, version)
-				const found =
-					Option.getOrNull(yield* versionViews.get(key)) ??
-					(yield* versionViews
-						.waitFor(key, { version: { gte: 1 } }, { timeout: yield* ArtifactReadWaitTimeout })
-						.pipe(
-							Effect.tapErrorTag("WaitTimeout", () =>
-								requireActive(id, WorkspaceId.make(state.workspace_id)),
-							),
-						))
-				if (found === null) {
-					return yield* reject(503, `Artifact ${id} version ${version} projection is not ready.`)
-				}
-				return found
+				return yield* reject(404, `Artifact ${id} has no version ${version}.`)
 			})
 
 		const startingFrom = (
@@ -679,7 +803,11 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				),
 			})
 
-		const createdArtifact = (id: ArtifactId, state: ArtifactState, built?: BuiltArtifactVersion) =>
+		const createdArtifact = (
+			id: ArtifactId,
+			state: TenantArtifactRecord,
+			built?: BuiltArtifactVersion,
+		) =>
 			Effect.gen(function* () {
 				if (state.status === "deleted") {
 					return yield* reject(404, `Artifact ${id} was deleted after creation committed.`)
@@ -704,6 +832,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const idempotencyKey = headers["idempotency-key"]
 					const id =
 						idempotencyKey === undefined
@@ -712,12 +841,12 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 									yield* keyedWorkspaceCreationId(digest, "artifact", idempotencyKey, workspaceId),
 								)
 					const request = idempotencyKey === undefined ? "" : yield* writeRequest(payload)
-					const existing = yield* artifacts.get(id)
-					if (idempotencyKey !== undefined && existing.status !== "") {
+					const existing = yield* tenant.getArtifactV2(id)
+					if (idempotencyKey !== undefined && existing !== null && existing.status !== "") {
 						if (existing.creation_request !== request || existing.workspace_id !== workspaceId) {
 							return yield* reusedKey
 						}
-						return yield* createdArtifact(id, existing).pipe(orCommitted(notReadable(id)))
+						return yield* createdArtifact(id, existing)
 					}
 					const resolved = yield* startingFrom(
 						payload.made_from,
@@ -727,50 +856,65 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const built = yield* build(resolved.files)
 					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					let reservation = 0
-					if (existing.status === "") {
-						reservation = yield* artifacts.send(new ReserveArtifact({ artifact_id: id })).pipe(
-							Effect.map((reserved) => reserved.reply.reservation),
-							Effect.catchTag("ArtifactAlreadyExists", () => Effect.succeed(0)),
-						)
-						if (reservation !== 0) {
+					if (existing === null || existing.status === "") {
+						const reserved = yield* tenant.reserveArtifactV2({ id, workspace_id: workspaceId })
+						if (reserved.status === "reserved") {
+							reservation = reserved.reservation
 							yield* stage(id, null, reservation)
 							yield* copyIn(id, resolved, reservation)
 							yield* stage(id, built, reservation)
 						}
 					}
-					const replayed = Effect.flatMap(artifacts.get(id), (current) =>
-						idempotencyKey !== undefined &&
-						current.creation_request === request &&
-						current.workspace_id === workspaceId
-							? Effect.void
-							: reusedKey,
+					const created = yield* tenant.createArtifactV2({
+						id,
+						workspace_id: workspaceId,
+						reservation,
+						name: payload.name,
+						manifest: built.manifest_hash,
+						capabilities,
+						made_from: resolved.made_from,
+						creation_request: request,
+						file_count: built.file_count,
+						total_bytes: built.total_bytes,
+					})
+					if (created.status === "reservation_lapsed") {
+						return yield* interrupted
+					}
+					if (created.status === "already_exists") {
+						if (
+							idempotencyKey !== undefined &&
+							created.artifact.creation_request === request &&
+							created.artifact.workspace_id === workspaceId
+						) {
+							return yield* createdArtifact(id, created.artifact, built)
+						}
+						return yield* reusedKey
+					}
+					if (created.status !== "ok") {
+						return yield* interrupted
+					}
+					yield* tenants.directory.registerArtifactDirectory(id, workspaceId)
+					yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
+					yield* publishArtifactEvent({
+						event_id: `evt_artifact_${id}_${created.artifact.version}`,
+						event_type: "artifact.created",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: created.artifact.created_at,
+					})
+					if (automationExecutor !== undefined) {
+						yield* automationExecutor.dispatchPlatformEvent({
+							workspaceId,
+							eventId: `evt_artifact_${id}_${created.artifact.version}`,
+							eventType: "artifact.created",
+							resourceId: id,
+							resourceType: "artifact",
+							occurredAt: created.artifact.created_at,
+						})
+					}
+					return yield* createdArtifact(id, created.artifact, built).pipe(
+						orCommitted(retryAfterCommit(`Artifact ${id} could not be read back.`)),
 					)
-					yield* artifacts
-						.send(
-							new CreateArtifact({
-								artifact_id: id,
-								workspace_id: workspaceId,
-								name: payload.name,
-								manifest: built.manifest_hash,
-								file_count: built.file_count,
-								total_bytes: built.total_bytes,
-								capabilities,
-								made_from: resolved.made_from,
-								request,
-								reservation,
-							}),
-							{ commandId: `create-artifact:${id}:${request}` },
-						)
-						.pipe(
-							Effect.catchTags({
-								ArtifactReservationLapsed: () => interrupted,
-								ArtifactAlreadyExists: () => replayed,
-								CommandIdReused: () => replayed,
-							}),
-						)
-					return yield* Effect.flatMap(artifacts.get(id), (state) =>
-						createdArtifact(id, state, built),
-					).pipe(orCommitted(notReadable(id)))
 				}).pipe(
 					Effect.catchTag("ArtifactReservationStale", () => interrupted),
 					handled,
@@ -779,16 +923,20 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					return yield* list(
-						"artifact",
-						{ ...byResourceName(query), workspace_id: workspaceId },
-						(id) =>
-							Effect.gen(function* () {
-								const artifactId = ArtifactId.make(id)
-								const state = yield* requireActive(artifactId, workspaceId)
-								return artifactSummary(artifactId, state, yield* publicationOf(artifactId, state))
-							}),
-					)
+					const page = yield* tenants.forTenant(workspaceId).listArtifactsV2({
+						workspace_id: workspaceId,
+						order: query.order ?? "desc",
+						...(query.name === undefined ? {} : { name_contains: query.name }),
+						...(query.page === undefined ? {} : { cursor: query.page }),
+						...(query.limit === undefined ? {} : { limit: query.limit }),
+					})
+					const summaries = yield* Effect.forEach(page.data, (state) => {
+						const artifactId = ArtifactId.make(state.id)
+						return Effect.map(publicationOf(artifactId, state), (publication) =>
+							artifactSummary(artifactId, state, publication),
+						)
+					})
+					return listPage(summaries, page.next_cursor)
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
@@ -806,6 +954,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			.handle("publish", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const id = params.artifact_id
 					yield* requireActive(id, workspaceId)
 					const visibility = payload.visibility
@@ -837,7 +986,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							const address = parsePublicationAddress(publication.address)
 							const grant = encodeGrant(publication.grants)
 							if (address?.artifactId !== id || grant === undefined) {
-								return yield* new ArtifactPublicationConflict({ artifact_id: id })
+								return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
 							}
 							condition = {
 								head_version: expected.version,
@@ -853,21 +1002,38 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					}
 					const precondition = condition === undefined ? {} : { if_current: condition }
 					const setting = visibility === undefined ? {} : { visibility }
-					const sendOptions = yield* sentWith(id, headers["idempotency-key"], {
-						operation: "publish",
-						pinned_version,
-						access,
-						...setting,
-						...precondition,
-					})
+					const claim = yield* checkPublicationIdempotency(
+						workspaceId,
+						id,
+						headers["idempotency-key"],
+						{
+							operation: "publish",
+							pinned_version,
+							access,
+							...setting,
+							...precondition,
+						},
+					)
 					const state = yield* requireActive(id, workspaceId)
-					const legacyPrivate =
-						condition?.visibility !== undefined &&
-						state.publication_visibility === undefined &&
-						(yield* readVisibility(id, state)) === "private"
+					if (claim.replayed) {
+						return yield* readArtifact(id, state)
+					}
+					if (condition !== undefined) {
+						const currentVisibility = yield* readVisibility(id, state)
+						const matches =
+							state.version === condition.head_version &&
+							state.publication_token === condition.token &&
+							state.pinned_version === condition.pinned_version &&
+							state.public_access === condition.access &&
+							state.public_grant === condition.grant &&
+							(condition.visibility === undefined || condition.visibility === currentVisibility)
+						if (!matches) {
+							return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
+						}
+					}
 					const served = pinned_version === 0 ? state.version : pinned_version
 					if (served > state.version) {
-						return yield* new ArtifactVersionNotFound({ artifact_id: id, version: served })
+						return yield* reject(404, "Artifact version does not exist.")
 					}
 					const grant =
 						access === "read" || access === "write"
@@ -878,81 +1044,150 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 									),
 								) ?? "")
 							: ""
-					yield* artifacts
-						.send(
-							new PublishArtifact({
-								artifact_id: id,
-								token: yield* newPublicationToken(random),
-								pinned_version,
-								access,
-								grant,
-								...setting,
-								...(legacyPrivate ? { legacy_visibility: "private" as const } : {}),
-								...precondition,
-							}),
-							sendOptions,
-						)
-						.pipe(Effect.catchTag("CommandIdReused", () => Effect.void))
-					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
+					const published = yield* tenant.publishArtifactV2({
+						id,
+						token: yield* newPublicationToken(random),
+						pinned_version,
+						access: access === KEEP_ACCESS ? "keep" : access,
+						grant: access === KEEP_ACCESS ? "keep" : grant,
+						visibility: visibility === undefined ? "keep" : encodePublicationVisibility(visibility),
+						condition:
+							condition === undefined
+								? { type: "any" }
+								: condition.token === ""
+									? { type: "unpublished" }
+									: { type: "published", token: condition.token },
+					})
+					if (published.status === "not_found") {
+						return yield* reject(404, `Artifact ${id} not found.`)
+					}
+					if (published.status === "version_not_found") {
+						return yield* reject(404, "Artifact version does not exist.")
+					}
+					if (published.status === "publication_conflict") {
+						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
+					}
+					if (published.status !== "ok") {
+						return yield* reject(500, "Failed to publish artifact.")
+					}
+					if (claim.key !== undefined && claim.fingerprint !== undefined) {
+						rememberPublicationClaim(claim.key, {
+							fingerprint: claim.fingerprint,
+							applied: true,
+						})
+					}
+					yield* publishArtifactEvent({
+						event_type: "artifact.published",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: published.artifact.updated_at,
+					})
+					return yield* readArtifact(id, published.artifact)
 				}).pipe(handled),
 			)
 			.handle("unpublish", ({ params, query, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const id = params.artifact_id
 					yield* requireActive(id, workspaceId)
 					const expected = query.if_current
 					const address = expected === undefined ? undefined : parsePublicationAddress(expected)
-					if (expected !== undefined && address?.artifactId !== id) {
-						return yield* new ArtifactPublicationConflict({ artifact_id: id })
+					if (
+						expected !== undefined &&
+						(address === undefined || address === null || address.artifactId !== id)
+					) {
+						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
 					}
-					const condition = address ? { if_current: address.token } : {}
-					const sendOptions = yield* sentWith(id, headers["idempotency-key"], {
-						operation: "unpublish",
-						...condition,
-					})
-					yield* artifacts.send(
-						new UnpublishArtifact({ artifact_id: id, ...condition }),
-						sendOptions,
+					const expectedToken =
+						address === undefined || address === null ? undefined : address.token
+					const condition = expectedToken === undefined ? {} : { if_current: expectedToken }
+					const claim = yield* checkPublicationIdempotency(
+						workspaceId,
+						id,
+						headers["idempotency-key"],
+						{
+							operation: "unpublish",
+							...condition,
+						},
 					)
-					return yield* readArtifact(id, yield* requireActive(id, workspaceId))
+					const state = yield* requireActive(id, workspaceId)
+					if (claim.replayed) {
+						return yield* readArtifact(id, state)
+					}
+					if (expectedToken !== undefined && state.publication_token !== expectedToken) {
+						return yield* reject(409, PUBLICATION_CONFLICT_MESSAGE)
+					}
+					const unpublished = yield* tenant.unpublishArtifactV2(id)
+					if (unpublished.status !== "ok") {
+						return yield* reject(404, `Artifact ${id} not found.`)
+					}
+					if (claim.key !== undefined && claim.fingerprint !== undefined) {
+						rememberPublicationClaim(claim.key, {
+							fingerprint: claim.fingerprint,
+							applied: true,
+						})
+					}
+					yield* publishArtifactEvent({
+						event_type: "artifact.unpublished",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: unpublished.artifact.updated_at,
+					})
+					return yield* readArtifact(id, unpublished.artifact)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const id = params.artifact_id
-					const state = yield* artifacts.get(id)
-					if (state.status === "" || state.workspace_id !== workspaceId) {
+					const state = yield* tenant.getArtifactV2(id)
+					if (state === null || state.status === "" || state.workspace_id !== workspaceId) {
 						return yield* reject(404, `Artifact ${id} not found.`)
 					}
-					if (state.status !== "deleted") {
-						yield* artifacts
-							.send(new DeleteArtifact({ artifact_id: id }))
-							.pipe(
-								Effect.catchTag("ArtifactNotFound", (refused) =>
-									Effect.flatMap(artifacts.get(id), (now) =>
-										now.status === "deleted" ? Effect.void : Effect.fail(refused),
-									),
-								),
-							)
-					}
-					yield* stored(store.purge(id))
-					return { id, type: "artifact_deleted" as const }
+					let deleteAttempted = state.status === "deleted"
+					let purged = false
+					return yield* Effect.gen(function* () {
+						if (state.status !== "deleted") {
+							deleteAttempted = true
+							const deleted = yield* tenant.deleteArtifactV2(id)
+							if (deleted !== null) {
+								yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
+								yield* publishArtifactEvent({
+									event_type: "artifact.deleted",
+									resource_id: id,
+									workspace_id: workspaceId,
+									occurred_at: deleted.updated_at,
+								})
+							}
+						}
+						if (database !== undefined) {
+							yield* database.erase(id).pipe(Effect.ignore)
+						}
+						yield* stored(store.purge(id))
+						purged = true
+						return { id, type: "artifact_deleted" as const }
+					}).pipe(
+						Effect.ensuring(
+							Effect.suspend(() =>
+								deleteAttempted && !purged ? scheduleBackgroundPurge(workspaceId, id) : Effect.void,
+							),
+						),
+					)
 				}).pipe(handled),
 			)
 			.handle("createVersion", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const id = params.artifact_id
 					const state = yield* requireActive(id, workspaceId)
 					const sent = payload.files ?? []
 					const request = yield* writeRequest(payload)
 					if (state.version !== payload.version) {
 						if (state.version === payload.version + 1 && state.version_request === request) {
-							const replay = yield* loadVersion(id, state.version, workspaceId).pipe(
-								orCommitted(notReadable(id)),
-							)
+							const replay = yield* loadVersion(id, state.version, workspaceId)
 							return versionResource(id, replay.found, replay.manifest)
 						}
 						return yield* reject(
@@ -969,28 +1204,62 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const capabilities = yield* capabilitiesOf(id, built, resolved.sources)
 					yield* copyIn(id, resolved, null)
 					yield* stage(id, built, null)
-					const receipt = yield* artifacts.send(
-						new AddArtifactVersion({
-							artifact_id: id,
-							expected_version: payload.version,
-							manifest: built.manifest_hash,
-							file_count: built.file_count,
-							total_bytes: built.total_bytes,
-							capabilities,
-							made_from: resolved.made_from,
-							request,
-						}),
-						{
-							commandId: yield* idempotentCommandId(digest, "add-artifact-version", [
-								id,
-								payload.version,
-								request,
-							]),
-						},
-					)
-					const version = receipt.reply.version
-					const result = yield* loadVersion(id, version, workspaceId, built).pipe(
-						orCommitted(notReadable(id)),
+					const added = yield* tenant.addArtifactVersionV2({
+						id,
+						expected_version: payload.version,
+						manifest: built.manifest_hash,
+						capabilities,
+						made_from: resolved.made_from,
+						version_request: request,
+						file_count: built.file_count,
+						total_bytes: built.total_bytes,
+					})
+					if (added.status === "not_found") {
+						return yield* reject(404, `Artifact ${id} not found.`)
+					}
+					if (added.status === "version_conflict") {
+						const current = yield* tenant.getArtifactV2(id)
+						if (
+							current !== null &&
+							current.status === "active" &&
+							current.version === payload.version + 1 &&
+							current.version_request === request
+						) {
+							const replay = yield* loadVersion(id, current.version, workspaceId)
+							return versionResource(id, replay.found, replay.manifest)
+						}
+						return yield* reject(
+							409,
+							`Artifact ${id} is at version ${current?.version ?? state.version}, not ${payload.version}.`,
+						)
+					}
+					if (added.status !== "ok") {
+						return yield* reject(500, "Failed to save artifact version.")
+					}
+					yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
+					yield* publishArtifactEvent({
+						event_id: `evt_artifact_${id}_${added.artifact.version}`,
+						event_type: "artifact.version_added",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: added.artifact.updated_at,
+					})
+					if (automationExecutor !== undefined) {
+						yield* automationExecutor.dispatchPlatformEvent({
+							workspaceId,
+							eventId: `evt_artifact_${id}_${added.artifact.version}`,
+							eventType: "artifact.version_added",
+							resourceId: id,
+							resourceType: "artifact",
+							occurredAt: added.artifact.updated_at,
+						})
+					}
+					const result = yield* loadVersion(id, added.artifact.version, workspaceId, built).pipe(
+						orCommitted(
+							retryAfterCommit(
+								`Artifact ${id} version ${added.artifact.version} could not be read back.`,
+							),
+						),
 					)
 					return versionResource(id, result.found, result.manifest)
 				}).pipe(
@@ -1001,6 +1270,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			.handle("listVersions", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const id = params.artifact_id
 					const state = yield* requireActive(id, workspaceId)
 					const start =
@@ -1017,12 +1287,21 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						return yield* reject(400, "Invalid artifact version page.")
 					}
 					const size = Math.min(start, query.limit ?? 50)
-					const { data, firstOmitted } = yield* hydratePage(
-						Array.from({ length: size }, (_, index) => start - index),
-						(version) =>
-							Effect.map(locateVersion(id, state, version), (found) => versionSummary(id, found)),
+					const page = yield* tenant.listArtifactVersionsV2({
+						artifact_id: id,
+						order: "desc",
+						after_version: start + 1,
+						limit: size,
+					})
+					const { data, firstOmitted } = yield* hydratePage(page.data, (row) =>
+						Effect.succeed(versionSummary(id, locatedVersionFromRow(row))),
 					)
-					const next = firstOmitted ?? start - size
+					const next =
+						firstOmitted !== undefined
+							? firstOmitted.version
+							: page.next_cursor === null
+								? 0
+								: Number(page.next_cursor) - 1
 					return listPage(data, next > 0 ? versionPage(id, next) : null)
 				}).pipe(handled),
 			)

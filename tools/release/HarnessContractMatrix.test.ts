@@ -48,11 +48,7 @@ it("runs valid path-filtered harness contract legs on pull requests", () => {
 	const knownGroups = new Set<string>(groupNames)
 	expect(workflow.on.pull_request.paths.length).toBeGreaterThan(0)
 	const legs = workflow.jobs.contract.strategy.matrix.leg.map((leg) => leg.group)
-	expect(legs.toSorted()).toEqual([
-		"tool-contract",
-		"tool-contract-native-a",
-		"tool-contract-native-b",
-	])
+	expect(legs.toSorted()).toEqual(["tool-contract"])
 	for (const leg of legs) {
 		expect(knownGroups.has(leg)).toBe(true)
 	}

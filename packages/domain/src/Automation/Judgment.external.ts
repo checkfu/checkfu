@@ -1,9 +1,15 @@
-import { AutomationId } from "./Automation.id.ts"
-import * as Domain from "@alchemy.run/domain"
-import { AutomationNodeId, AutomationQuestion, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { AutomationId } from "./Automation.id.ts"
+import type {
+	AutomationNodeId,
+	AutomationQuestion,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
+import { AutomationNodeId as AutomationNodeIdSchema } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { ErrorMessage, ErrorType, NonNegativeInt, PositiveInt } from "../Session/SessionTypes.ts"
+import { ErrorMessage, ErrorType, NonNegativeInt } from "../Session/SessionTypes.ts"
 
 export const JUDGMENT_UNAVAILABLE = "judgment_unavailable"
 
@@ -14,39 +20,41 @@ export const JudgmentRefused = Schema.TaggedStruct("JudgmentRefused", {
 })
 export type JudgmentRefused = typeof JudgmentRefused.Type
 
-const questionInput = {
-	automation_id: Schema.optionalKey(AutomationId),
-	run: Schema.optionalKey(PositiveInt),
-	node: AutomationNodeId,
-	model: Schema.String,
-	state: Schema.String,
-	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
-}
-
 export const JudgmentBatchAnswer = Schema.Struct({
-	probabilities: Schema.Record(AutomationNodeId, Schema.Array(Schema.Finite)),
+	probabilities: Schema.Record(AutomationNodeIdSchema, Schema.Array(Schema.Finite)),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
 })
 export type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
 
-export class Judgment extends Domain.ExternalSystem("Judgment", {
-	ask: {
-		args: {
-			...questionInput,
-			question: AutomationQuestion,
+export interface JudgmentQuestionInput {
+	readonly automation_id?: AutomationId
+	readonly run?: number
+	readonly node: AutomationNodeId
+	readonly model: string
+	readonly state: string
+	readonly provider_credential_id?: ProviderCredentialId
+}
+
+export interface JudgmentService {
+	readonly ask: (
+		args: JudgmentQuestionInput & { readonly question: AutomationQuestion },
+	) => Effect.Effect<
+		{ readonly probabilities: ReadonlyArray<number>; readonly input_tokens?: number },
+		JudgmentRefused
+	>
+	readonly askMany: (
+		args: JudgmentQuestionInput & {
+			readonly questions: Readonly<Record<AutomationNodeId, AutomationQuestion>>
 		},
-		success: {
-			probabilities: Schema.Array(Schema.Finite),
-			input_tokens: Schema.optionalKey(NonNegativeInt),
-		},
-		error: [JudgmentRefused],
-	},
-	askMany: {
-		args: { ...questionInput, questions: Schema.Record(AutomationNodeId, AutomationQuestion) },
-		success: JudgmentBatchAnswer.fields,
-		error: [JudgmentRefused],
-	},
-}) {}
+	) => Effect.Effect<JudgmentBatchAnswer, JudgmentRefused>
+}
+
+export class Judgment extends Context.Service<Judgment, JudgmentService>()(
+	"@checkfu/domain/Judgment",
+) {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<JudgmentService, E, R>) =>
+		Layer.effect(Judgment, impl)
+}
 
 const unresolved = () =>
 	Effect.fail(
@@ -56,7 +64,7 @@ const unresolved = () =>
 			unrecoverable: true,
 		}),
 	)
-export const JudgmentUnresolved: typeof Judgment.Service = {
+export const JudgmentUnresolved: JudgmentService = {
 	ask: unresolved,
 	askMany: unresolved,
 }

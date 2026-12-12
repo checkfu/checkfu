@@ -862,10 +862,7 @@ export const AgentForm = Html.component({
 														{
 															id: "agent-model",
 															label: "Model",
-															description:
-																draft.harness === "custom"
-																	? "Enter a harness model ID or choose a Checkfu-managed model."
-																	: "Choose a suggestion or enter a configured model ID.",
+															description: "Choose a suggestion or enter a configured model ID.",
 														},
 														(attrs) => [
 															Input(h, { style: ui.code })

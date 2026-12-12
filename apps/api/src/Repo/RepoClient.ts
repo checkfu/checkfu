@@ -1,0 +1,116 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { placedStub, placement } from "../Placement.ts"
+import { RepoLineageDO } from "./RepoLineage.do.ts"
+import type { RepoLineageShape } from "./RepoLineage.do.ts"
+import type { RepoStore } from "./RepoStore.ts"
+import { RepoWorker } from "./RepoWorkerDef.ts"
+
+export type RepoStub = RepoLineageShape
+
+export interface RepoClientService {
+	readonly forLineage: (lineageId: string) => RepoStub
+}
+
+export class RepoClient extends Context.Service<RepoClient, RepoClientService>()(
+	"@checkfu/api/RepoClient",
+) {}
+
+const makeRepoClientLayer = <E, R>(
+	resolveNamespace: Effect.Effect<Effect.Success<typeof RepoLineageDO>, E, R>,
+) =>
+	Layer.effect(
+		RepoClient,
+		Effect.gen(function* () {
+			const namespace = yield* resolveNamespace
+			const where = yield* Effect.orDie(placement)
+			const runtime = yield* Cloudflare.Worker
+			const stubs = placedStub(namespace, where)
+			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
+				effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+
+			const forLineage = (lineageId: string): RepoStub => {
+				const call = <A, E2>(
+					fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E2, RuntimeContext>,
+				): Effect.Effect<A> => Effect.suspend(() => run(fn(stubs(lineageId))))
+				return {
+					init: (tenantId, id) => call((s) => s.init(tenantId, id)),
+					putBlob: (bytes, expectedSha256) => call((s) => s.putBlob(bytes, expectedSha256)),
+					getBlob: (sha256) => call((s) => s.getBlob(sha256)),
+					hasBlobs: (shas) => call((s) => s.hasBlobs(shas)),
+					createTree: (entries) => call((s) => s.createTree(entries)),
+					getTree: (treeId) => call((s) => s.getTree(treeId)),
+					getCommit: (commitId) => call((s) => s.getCommit(commitId)),
+					getRef: (refName) => call((s) => s.getRef(refName)),
+					listRefs: () => call((s) => s.listRefs()),
+					acquireRefLease: (input) => call((s) => s.acquireRefLease(input)),
+					commitRef: (input) => call((s) => s.commitRef(input)),
+					forkRef: (input) => call((s) => s.forkRef(input)),
+					deleteRef: (refName) => call((s) => s.deleteRef(refName)),
+					listCommitHistory: (refName, limit) => call((s) => s.listCommitHistory(refName, limit)),
+					entriesOfRef: (refName) => call((s) => s.entriesOfRef(refName)),
+					readFileAtRef: (refName, path) => call((s) => s.readFileAtRef(refName, path)),
+					applyFileChanges: (input) => call((s) => s.applyFileChanges(input)),
+					diffCommits: (fromCommitId, toCommitId) =>
+						call((s) => s.diffCommits(fromCommitId, toCommitId)),
+					grepRef: (input) => call((s) => s.grepRef(input)),
+					flushOutbox: () => call((s) => s.flushOutbox()),
+					collectGarbage: () => call((s) => s.collectGarbage()),
+					deleteRefsAndGc: (refs) => call((s) => s.deleteRefsAndGc(refs)),
+				}
+			}
+
+			return { forLineage }
+		}),
+	)
+
+export const RepoClientLive = makeRepoClientLayer(
+	RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker)),
+)
+
+export const RepoClientLocalLive = makeRepoClientLayer(RepoLineageDO)
+
+/**
+ * Wraps an in-process `(lineageId) => RepoStore` provider (e.g. `:memory:` SQLite or a
+ * Durable Object's local SQLite in a fixture) as a `RepoClientService`.
+ */
+export const makeRepoClientFromStores = (
+	getStore: (lineageId: string) => RepoStore,
+): RepoClientService => ({
+	forLineage: (lineageId) => {
+		const s = () => getStore(lineageId)
+		return {
+			init: (tenantId, id) =>
+				Effect.sync(() => {
+					const meta = s().ensureLineage(tenantId, id)
+					return { tenantId: meta.tenantId, lineageId: meta.lineageId }
+				}),
+			putBlob: (bytes, expectedSha256) => Effect.promise(() => s().putBlob(bytes, expectedSha256)),
+			getBlob: (sha256) => Effect.promise(async () => (await s().getBlob(sha256))?.bytes ?? null),
+			hasBlobs: (shas) => Effect.sync(() => s().hasBlobs(shas)),
+			createTree: (entries) => Effect.promise(() => s().createTree(entries)),
+			getTree: (treeId) => Effect.sync(() => s().getTree(treeId)),
+			getCommit: (commitId) => Effect.sync(() => s().getCommit(commitId)),
+			getRef: (refName) => Effect.sync(() => s().getRef(refName)),
+			listRefs: () => Effect.sync(() => s().listRefs()),
+			acquireRefLease: (input) => Effect.sync(() => s().acquireRefLease(input)),
+			commitRef: (input) => Effect.promise(() => s().commitRef(input)),
+			forkRef: (input) => Effect.sync(() => s().forkRef(input)),
+			deleteRef: (refName) => Effect.sync(() => s().deleteRef(refName)),
+			listCommitHistory: (refName, limit) =>
+				Effect.sync(() => s().listCommitHistory(refName, limit)),
+			entriesOfRef: (refName) => Effect.sync(() => s().entriesOfRef(refName)),
+			readFileAtRef: (refName, path) => Effect.promise(() => s().readFileAtRef(refName, path)),
+			applyFileChanges: (input) => Effect.promise(() => s().applyFileChanges(input)),
+			diffCommits: (fromCommitId, toCommitId) =>
+				Effect.sync(() => s().diffCommits(fromCommitId, toCommitId)),
+			grepRef: (input) => Effect.promise(() => s().grepRef(input)),
+			flushOutbox: () => Effect.promise(() => s().flushR2Outbox()),
+			collectGarbage: () => Effect.promise(() => s().collectGarbage()),
+			deleteRefsAndGc: (refs) => Effect.promise(() => s().deleteRefsAndGc(refs)),
+		}
+	},
+})

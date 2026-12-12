@@ -1,49 +1,51 @@
 import type { AutomationRunStep } from "@checkfu/sdk/AutomationRuns"
 import {
-	WorkflowCode,
 	DEFAULT_DECIDE_MODEL,
+	Judgment,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
+	WorkflowCode,
+	automationTriggerType,
 	renderStartingMessage,
 	renderTemplate,
-	automationTriggerType,
 	walkGraph,
-	Judgment,
 } from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/domain/Automation"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Digest from "effect/crypto/Digest"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type * as Schema from "effect/Schema"
-import type { TestAutomationBody } from "./Api.ts"
 import { checkAutomationHttpRequest } from "../Workflow/AutomationHttp.ts"
 import { workflowModelPromptProblem } from "../Workflow/AutomationModel.ts"
 import { checkWorkflowMemory } from "../Workflow/AutomationResources.ts"
-import { checkWorkflowArtifact } from "../Workflow/WorkflowArtifacts.ts"
-import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import {
 	AutomationToolCatalog,
 	automationMcpTools,
-	previewAutomationOpenApiRequest,
 	checkAutomationMcpTools,
+	previewAutomationOpenApiRequest,
 } from "../Workflow/AutomationTool.ts"
+import { checkWorkflowArtifact } from "../Workflow/WorkflowArtifacts.ts"
+import { checkWorkflowFileWrite } from "../Workflow/WorkflowFiles.ts"
 import type { makeWorkflowResourceAccess } from "../Workflow/WorkflowResourceAccess.ts"
 import { workflowResourceUnavailable } from "../Workflow/WorkflowResourceAccess.ts"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { HandlerError, TestAutomationBody } from "./Api.ts"
+import type { workflowCredentialValidation } from "./AutomationGraphValidation.ts"
+import { requireJudgment, storedGraph, validateGraph } from "./AutomationGraphValidation.ts"
 import { reject } from "./HttpHelpers.ts"
-import type {
-	workflowCredentialValidation,
-	workflowResourceValidation,
-} from "./AutomationGraphValidation.ts"
-import { validateGraph, requireJudgment, storedGraph } from "./AutomationGraphValidation.ts"
+
+export type WorkflowResourceCheck = (
+	graph: AutomationGraph,
+	workspace: WorkspaceId,
+) => Effect.Effect<void, HandlerError>
 
 export const testAutomationTools = Effect.fnUntraced(function* (
 	graph: AutomationGraph,
 	random: SecureRandom.SecureRandom["Service"],
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
-	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
+	checkWorkflowResources: WorkflowResourceCheck,
 ) {
 	yield* validateGraph(graph)
 	yield* storedGraph(graph)
@@ -63,7 +65,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 	{ start, nodes, connections, text, trigger, step }: TestAutomationBody,
 	workspaceId: WorkspaceId,
 	checkWorkflowCredentials: ReturnType<typeof workflowCredentialValidation>,
-	checkWorkflowResources: ReturnType<typeof workflowResourceValidation>,
+	checkWorkflowResources: WorkflowResourceCheck,
 	digest: Digest.Digest["Service"],
 	canUseWorkflowResource: Effect.Success<typeof makeWorkflowResourceAccess>,
 	preview?: { readonly id: string; readonly values: Schema.JsonObject },

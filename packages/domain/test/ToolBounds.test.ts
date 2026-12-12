@@ -2,15 +2,16 @@ import { describe, expect, it } from "@effect/vitest"
 import { clampHarnessReply } from "../src/Session/Harness.external.ts"
 import {
 	boundToolEvents,
-	toolCallCommandId,
 	toolCallsOf,
 	toolRecordsOf,
-	toolResultCommandId,
 	toolUseId,
 	toolUseOf,
 	turnCalls,
-} from "../src/Session/RecordToolEvents.ts"
-import type { TranscriptToolResult, TranscriptToolUse } from "../src/Session/RecordToolEvents.ts"
+} from "../src/Session/ToolEventBounds.ts"
+import type { TranscriptToolResult, TranscriptToolUse } from "../src/Session/ToolEventBounds.ts"
+
+const toolCallCommandId = (id: string): string => `tool:call:${id}`
+const toolResultCommandId = (id: string): string => `tool:result:${id}`
 import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_TOOL_CALLS_PER_TURN,
@@ -24,7 +25,7 @@ import {
 } from "../src/Session/SessionTypes.ts"
 import type { ToolEvent } from "../src/Session/SessionTypes.ts"
 import { truncateText } from "@checkfu/sdk/Schemas"
-import { truncateText as harnessTruncateText } from "@checkfu/harnesses/session-protocol"
+import { truncateText as harnessTruncateText } from "@checkfu/pi/session-protocol"
 import * as Effect from "effect/Effect"
 
 const use = (

@@ -1,10 +1,11 @@
-import { AdmitSessionDecision } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
 import type * as Scope from "effect/Scope"
 import { OpenApiDocumentFetch } from "../src/Http/OpenApiTools.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -40,9 +41,7 @@ const world = async <A>(
 		call: Call,
 		vaults: ReturnType<typeof makeVaultsTestLayer>,
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
-	wrapAdmit?: (
-		admit: typeof AdmitSessionDecision.Service,
-	) => Effect.Effect<typeof AdmitSessionDecision.Service, never, Hosted>,
+	wrapRunner?: (runner: SessionRunnerService) => Effect.Effect<SessionRunnerService, never, Hosted>,
 	fetchDocument?: typeof fetch,
 ): Promise<A> => {
 	const vaults = makeVaultsTestLayer()
@@ -53,10 +52,10 @@ const world = async <A>(
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
-				const realAdmit = yield* AdmitSessionDecision
-				const admit = wrapAdmit === undefined ? realAdmit : yield* wrapAdmit(realAdmit)
+				const realRunner = yield* SessionRunner
+				const runner = wrapRunner === undefined ? realRunner : yield* wrapRunner(realRunner)
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(AdmitSessionDecision, admit),
+					Effect.provideService(SessionRunner, runner),
 					Effect.provideService(OpenApiDocumentFetch, fetchDocument ?? fetch),
 				)
 				return yield* body(
@@ -546,14 +545,14 @@ describe("Session credentials", () => {
 					])
 					expect(admitted).toEqual([2, 1])
 				}),
-			(realAdmit) =>
+			(realRunner) =>
 				Effect.succeed({
-					...realAdmit,
-					send: (command, options) => {
-						admitted.push(command.agent_version)
+					...realRunner,
+					openSession: (input) => {
+						admitted.push(input.agent_version)
 						const racing = beforeAdmission
 						beforeAdmission = Effect.void
-						return Effect.andThen(racing, realAdmit.send(command, options))
+						return Effect.andThen(racing, realRunner.openSession(input))
 					},
 				}),
 		)
@@ -619,16 +618,14 @@ describe("Session credentials", () => {
 						key,
 					)
 					expect([empty.status, empty.body]).toEqual([first.status, first.body])
-					expect(sent).toHaveLength(2)
-					expect(sent[0]).toEqual(expect.any(String))
-					expect(sent[1]).toEqual(sent[0])
+					expect(sent).toEqual([first.body.id])
 				}),
-			(realAdmit) =>
+			(realRunner) =>
 				Effect.succeed({
-					...realAdmit,
-					send: (command, options) => {
-						sent.push(options?.commandId)
-						return realAdmit.send(command, options)
+					...realRunner,
+					openSession: (input) => {
+						sent.push(input.session_id)
+						return realRunner.openSession(input)
 					},
 				}),
 		)
@@ -708,11 +705,11 @@ describe("OpenAPI toolsets on agents", () => {
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const alternate = { harness: "opencode", model: "anthropic/claude-sonnet-5-5" }
+					const alternate = { harness: "pi", model: "claude-sonnet-4-6" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						harness: "opencode",
-						model: "gpt-4o-mini",
+						harness: "pi",
+						model: "unsupported-model-fixture",
 						tools,
 					})
 					expect(unsupported.status).toBe(400)
@@ -725,13 +722,25 @@ describe("OpenAPI toolsets on agents", () => {
 					expect(created.status).toBe(201)
 					const agent = `/v1/agents/${created.body.id}`
 					const edited = yield* call("POST", agent, { ...alternate, version: 1 })
-					expect(edited.body).toMatchObject({ version: 2, harness: "opencode" })
+					expect(edited.body).toMatchObject({
+						version: 2,
+						harness: "pi",
+						model: { id: "claude-sonnet-4-6" },
+					})
 					expect(edited.body.tools).toHaveLength(1)
-					const rejected = yield* call("POST", agent, { version: 2, model: "gpt-4o-mini", tools })
+					const rejected = yield* call("POST", agent, {
+						version: 2,
+						model: "unsupported-model-fixture",
+						tools,
+					})
 					expect(rejected.status).toBe(400)
 					expect(imports).toBe(1)
 					const current = yield* call("GET", agent)
-					expect(current.body).toMatchObject({ version: 2, harness: "opencode" })
+					expect(current.body).toMatchObject({
+						version: 2,
+						harness: "pi",
+						model: { id: "claude-sonnet-4-6" },
+					})
 
 					const imported = yield* call("POST", agent, {
 						version: 2,

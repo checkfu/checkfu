@@ -1,24 +1,14 @@
-import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { FileBytesKept } from "@checkfu/domain/File"
-import { OutputsUnsaved, SessionId, Harness } from "@checkfu/domain/Session"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation"
-import { AgentVersionByNumberView } from "@checkfu/domain/Agent"
+import { SessionId, Harness } from "@checkfu/domain/Session"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as Digest from "effect/crypto/Digest"
-import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as TestClock from "effect/testing/TestClock"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing"
-import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
-import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AgentVersionLookupTimeout,
@@ -26,12 +16,17 @@ import {
 	HarnessTurnTimeout,
 	SessionHarnessLive,
 } from "../src/Harness/SessionHarness.ts"
+import { FileStore } from "../src/Files/FileStore.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantClientService } from "../src/Tenant/TenantClient.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
 	TestRuntimeContext,
+	checkfuWithHarness,
 	createIdleSession,
 	extractLastUserText,
 	makeAssistantReply,
@@ -45,12 +40,56 @@ import {
 	createInMemoryPiDurableBackend,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
-import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts"
-import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
-import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
+} from "@checkfu/pi/testing/pi"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
+
+const makeRecoveryLayer = (
+	executorLayer: ReturnType<typeof makeTurnExecutorLayer>,
+	options: {
+		readonly env?: Record<string, string>
+		readonly limits?: ReturnType<typeof HarnessLimits.defaultValue>
+		readonly agentVersionLookupTimeout?: Duration.Input
+		readonly turnTimeout?: Duration.Input
+		readonly turnDeadlineMargin?: Duration.Input
+	} = {},
+) => {
+	const core = checkfuWithHarness(executorLayer)
+	const webhooks = makeWebhooksTestSupport(core)
+	const env = options.env ?? {
+		CHECKFU_API_KEY: TEST_API_KEY,
+		OPENAI_API_KEY: "sk-openai-test",
+	}
+	const limits = options.limits ?? {
+		attempts: 2,
+		baseDelay: "1 millis",
+		interruptTimeout: "50 millis",
+		settleMargin: "50 millis",
+	}
+	return webhooks.layer.pipe(
+		Layer.provideMerge(core),
+		Layer.provideMerge(ArtifactLinksTest),
+		Layer.provideMerge(VaultsTestLive),
+		Layer.provideMerge(TestRuntimeContext),
+		Layer.provideMerge(Layer.succeed(HarnessLimits, limits)),
+		Layer.provideMerge(
+			Layer.succeed(
+				AgentVersionLookupTimeout,
+				options.agentVersionLookupTimeout ?? AgentVersionLookupTimeout.defaultValue(),
+			),
+		),
+		Layer.provideMerge(
+			Layer.succeed(HarnessTurnTimeout, options.turnTimeout ?? HarnessTurnTimeout.defaultValue()),
+		),
+		Layer.provideMerge(
+			Layer.succeed(
+				HarnessTurnDeadlineMargin,
+				options.turnDeadlineMargin ?? HarnessTurnDeadlineMargin.defaultValue(),
+			),
+		),
+		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+	)
+}
 
 describe("interrupted turns and turn recovery", () => {
 	it("keeps a prompt interrupted mid-stream out of the conversation", async () => {
@@ -215,53 +254,9 @@ describe("interrupted turns and turn recovery", () => {
 					}
 				}),
 		})
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 2,
-					baseDelay: "1 millis",
-					interruptTimeout: "50 millis",
-					settleMargin: "50 millis",
-				}),
-			),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRecoveryLayer(executorLayer, {
+			env: { CHECKFU_API_KEY: TEST_API_KEY, OPENAI_API_KEY: "sk-test" },
+		})
 
 		try {
 			await Effect.runPromise(
@@ -367,73 +362,19 @@ describe("interrupted turns and turn recovery", () => {
 				),
 		})
 
-		let breakViews: false | "timeout" | "unreachable" = false
-		const BrokenVersionView = Layer.effect(
-			AgentVersionByNumberView,
-			Effect.map(AgentVersionByNumberView, (real) => ({
-				...real,
-				waitFor: (key, predicate, options) =>
-					breakViews === "unreachable"
-						? Effect.die(new Error("Agent version view RPC is unavailable."))
-						: breakViews
-							? Effect.fail(new Domain.WaitTimeout({ view: "AgentVersionByNumberView", key }))
-							: real.waitFor(key, predicate, options),
-			})),
-		)
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(Layer.succeed(AgentVersionLookupTimeout, "40 millis")),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 2,
-					baseDelay: "1 millis",
-					interruptTimeout: "50 millis",
-					settleMargin: "50 millis",
-				}),
-			),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		let breakVersionLookup = false
+		const layer = makeRecoveryLayer(executorLayer, {
+			agentVersionLookupTimeout: "40 millis",
+		})
 
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const provider = yield* Harness
+					const realTenants = yield* TenantClient
+					const realSessions = yield* SessionClient
+					const realFiles = yield* FileStore
 
 					const agentRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -478,8 +419,23 @@ describe("interrupted turns and turn recovery", () => {
 					expect(modelCalls).toBe(1)
 
 					apiKeyConfigured = false
+					const brokenTenants: TenantClientService = {
+						...realTenants,
+						forTenant: (tenantId) => {
+							const stub = realTenants.forTenant(tenantId)
+							return {
+								...stub,
+								getAgentVersionV2: (agentId, version) =>
+									breakVersionLookup
+										? Effect.succeed(null)
+										: stub.getAgentVersionV2(agentId, version),
+							}
+						},
+					}
 					const restartedProviderLayer = Layer.fresh(SessionHarnessLive).pipe(
-						Layer.provide(BrokenVersionView),
+						Layer.provide(Layer.succeed(TenantClient, brokenTenants)),
+						Layer.provide(Layer.succeed(SessionClient, realSessions)),
+						Layer.provide(Layer.succeed(FileStore, realFiles)),
 						Layer.provide(executorLayer),
 						Layer.provideMerge(Layer.succeed(AgentVersionLookupTimeout, "40 millis")),
 						Layer.provideMerge(
@@ -495,27 +451,25 @@ describe("interrupted turns and turn recovery", () => {
 						),
 					)
 
-					for (const failure of ["timeout", "unreachable"] as const) {
-						breakViews = failure
-						const replayed = yield* Harness.pipe(
-							Effect.flatMap((restarted) =>
-								restarted.runTurn({
-									last_reply_turn: 0,
-									segment: 1,
-									session_id: SessionId.make(session.id),
-									agent_id: agent.id,
-									agent_version: 1,
-									environment_id: env.id,
-									resources: [],
-									turn: 1,
-									input: ["before restart"],
-								}),
-							),
-							Effect.provide(restartedProviderLayer),
-						)
-						expect(replayed).toEqual(initialReply)
-						expect(modelCalls).toBe(1)
-					}
+					breakVersionLookup = true
+					const replayed = yield* Harness.pipe(
+						Effect.flatMap((restarted) =>
+							restarted.runTurn({
+								last_reply_turn: 0,
+								segment: 1,
+								session_id: SessionId.make(session.id),
+								agent_id: agent.id,
+								agent_version: 1,
+								environment_id: env.id,
+								resources: [],
+								turn: 1,
+								input: ["before restart"],
+							}),
+						),
+						Effect.provide(restartedProviderLayer),
+					)
+					expect(replayed).toEqual(initialReply)
+					expect(modelCalls).toBe(1)
 
 					const brokenViewTurn2 = yield* Effect.flip(
 						Harness.pipe(
@@ -537,7 +491,7 @@ describe("interrupted turns and turn recovery", () => {
 					)
 					expect(providerError(brokenViewTurn2).error_type).toBe("agent_version_not_found")
 
-					breakViews = false
+					breakVersionLookup = false
 					const missingKeyTurn2 = yield* Effect.flip(
 						Harness.pipe(
 							Effect.flatMap((restarted) =>
@@ -594,53 +548,14 @@ describe("interrupted turns and turn recovery", () => {
 				}),
 			abortTurn: () => Effect.void,
 		})
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 0,
-					baseDelay: "1 millis",
-					interruptTimeout: "50 millis",
-					settleMargin: "50 millis",
-				}),
-			),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRecoveryLayer(executorLayer, {
+			limits: {
+				attempts: 0,
+				baseDelay: "1 millis",
+				interruptTimeout: "50 millis",
+				settleMargin: "50 millis",
+			},
+		})
 
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -712,54 +627,15 @@ describe("interrupted turns and turn recovery", () => {
 			runTurn: () => Effect.andThen(Deferred.succeed(submitted, undefined), Effect.never),
 			abortTurn: () => Effect.void,
 		})
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 1,
-					baseDelay: "1 millis",
-					interruptTimeout: "50 millis",
-					settleMargin: "500 millis",
-				}),
-			),
-			Layer.provideMerge(Layer.succeed(HarnessTurnTimeout, "1 second")),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRecoveryLayer(executorLayer, {
+			limits: {
+				attempts: 1,
+				baseDelay: "1 millis",
+				interruptTimeout: "50 millis",
+				settleMargin: "500 millis",
+			},
+			turnTimeout: "1 second",
+		})
 
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -870,55 +746,16 @@ describe("interrupted turns and turn recovery", () => {
 				discardWorkspace: () => Effect.void,
 			},
 		)
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 1,
-					baseDelay: "1 millis",
-					interruptTimeout: "100 millis",
-					settleMargin: "500 millis",
-				}),
-			),
-			Layer.provideMerge(Layer.succeed(HarnessTurnTimeout, "300 millis")),
-			Layer.provideMerge(Layer.succeed(HarnessTurnDeadlineMargin, "100 millis")),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRecoveryLayer(executorLayer, {
+			limits: {
+				attempts: 1,
+				baseDelay: "1 millis",
+				interruptTimeout: "100 millis",
+				settleMargin: "500 millis",
+			},
+			turnTimeout: "300 millis",
+			turnDeadlineMargin: "100 millis",
+		})
 
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -1016,55 +853,16 @@ describe("interrupted turns and turn recovery", () => {
 				),
 			abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
 		})
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const PiProviderLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			PiProviderLive,
-		).pipe(
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 1,
-					baseDelay: "1 millis",
-					interruptTimeout: "100 millis",
-					settleMargin: "500 millis",
-				}),
-			),
-			Layer.provideMerge(Layer.succeed(HarnessTurnTimeout, "1 second")),
-			Layer.provideMerge(Layer.succeed(HarnessTurnDeadlineMargin, "250 millis")),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRecoveryLayer(executorLayer, {
+			limits: {
+				attempts: 1,
+				baseDelay: "1 millis",
+				interruptTimeout: "100 millis",
+				settleMargin: "500 millis",
+			},
+			turnTimeout: "1 second",
+			turnDeadlineMargin: "250 millis",
+		})
 
 		await Effect.runPromise(
 			Effect.gen(function* () {

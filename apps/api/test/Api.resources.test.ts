@@ -1,8 +1,5 @@
-import { WaitTimeout } from "@alchemy.run/domain"
-import { SessionView } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
@@ -185,15 +182,8 @@ describe("Session resources", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const base = yield* createAgentAndEnvironment(apiFetch)
-					const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
 					beforeTokenStored.push(async () => {
-						const preparing = await runPromise(
-							Effect.repeat(
-								Effect.sync(() => workspaceCalls.some((call) => call.startsWith("prepare "))),
-								{ until: (started) => started, times: 100, schedule: Schedule.spaced("10 millis") },
-							),
-						)
-						expect(preparing).toBe(true)
+						expect(workspaceCalls).toEqual([])
 						expect(preparedWorkspaces).toHaveLength(0)
 						return new Response(null)
 					})
@@ -225,23 +215,7 @@ describe("Session resources", () => {
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const sessionViews = yield* SessionView
-					let lagging = true
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionView, {
-							...sessionViews,
-							get: (ref, options) =>
-								!lagging
-									? sessionViews.get(ref, options)
-									: options?.atLeast === undefined
-										? Effect.succeedNone
-										: Effect.fail(new WaitTimeout({ view: "SessionView", key: ref.id })),
-							waitFor: (ref, filter, options) =>
-								lagging
-									? Effect.fail(new WaitTimeout({ view: "SessionView", key: ref.id }))
-									: sessionViews.waitFor(ref, filter, options),
-						}),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					const base = yield* createAgentAndEnvironment(apiFetch)
 					const create = (token: string, access?: "read_only" | "read_write") =>
 						sendRequest(apiFetch, {
@@ -276,7 +250,6 @@ describe("Session resources", () => {
 					expect(repairedBody.id).toMatch(/^sess_/)
 					expect([...repositoryTokens.values()]).toEqual([TOKEN])
 
-					lagging = false
 					const first = yield* json<SessionBody>(yield* create(TOKEN))
 					expect(first.id).toBe(repairedBody.id)
 					expect(first.resources).toEqual(repairedBody.resources)
@@ -297,7 +270,6 @@ describe("Session resources", () => {
 						body: { authorization_token: "ghp_rotated" },
 					})
 					expect(rotated.status).toBe(200)
-					lagging = true
 					const late = yield* create("ghp_from_a_late_retry")
 					expect(late.status).toBe(201)
 					const lateBody = yield* json<SessionBody>(late)

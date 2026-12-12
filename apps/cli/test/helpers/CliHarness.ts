@@ -1,58 +1,63 @@
-import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import { posix } from "node:path"
-import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
-import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
-import { customToolFaults } from "@checkfu/harnesses/openapi"
-import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { FileBytesKept } from "@checkfu/domain/File"
-import {
-	OutputsUnsaved,
-	segmentKey,
-	Session,
-	boundedHarness,
-	PublishMcpToolResultDecision,
-	recordToolEvents,
-	RequestToolAction,
-	RequestToolActionDecision,
-	ToolConfirmation,
-	toolConfirmationId,
-} from "@checkfu/domain/Session"
-import { SessionInputsUnresolved, WorkflowTool } from "@checkfu/domain/Automation"
-import { RuntimeContext } from "alchemy/RuntimeContext"
-import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
-import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
-import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
+import { makeDataThrottleMemory } from "@checkfu/api/ArtifactData/DataThrottle"
+import { ArtifactBytesLive } from "@checkfu/api/Artifacts/ArtifactBytesLive"
+import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
+import { makeAuditStoreMemory } from "@checkfu/api/Audit/AuditStore"
 import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
+import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
+import {
+	VaultCustodySettler,
+	makeVaultCustodySettler,
+} from "@checkfu/api/Connection/VaultCustodySettler"
+import { ArtifactLinksTest } from "@checkfu/api/Content/ArtifactLinks"
+import { FileBytesLive } from "@checkfu/api/Files/FileBytesLive"
+import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
+import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
-import { SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
-import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
-import { makeWorkspacesTestSupport } from "@checkfu/api/Workspaces/WorkspaceTestLayer"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing"
-import { MemoryStoreView } from "@checkfu/domain/Memory"
-import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
+import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
+import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
+import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
+import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
+import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
+import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
+import { SessionClient } from "@checkfu/api/Session/SessionClient"
+import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
+import { SessionEventBus, SessionEventBusLive } from "@checkfu/api/Session/SessionEventBus"
+import { SessionRunnerLive } from "@checkfu/api/Session/SessionRunner"
+import { readSkill } from "@checkfu/api/Skills/ReadSkill"
+import { SkillReader } from "@checkfu/api/Skills/SkillReader"
+import { makeTenantClientMemory } from "@checkfu/api/Tenant/TenantClientMemory"
+import { TenantListingStore } from "@checkfu/api/Tenant/TenantDataStores"
+import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
+import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
+import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
+import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { WorkflowTool } from "@checkfu/domain/Automation"
+import {
+	OutputsUnsaved,
+	boundedHarness,
+	submittedSessionEventId,
+	toolConfirmationId,
+} from "@checkfu/domain/Session"
 import type {
 	HarnessReply,
 	HarnessUnavailable,
-	TurnFailed,
-	TurnInterrupted,
 	SessionId,
 	ToolEvent,
+	TurnFailed,
+	TurnInterrupted,
 } from "@checkfu/domain/Session"
+import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
+import { customToolFaults } from "@checkfu/pi/openapi"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as ByteSize from "effect/ByteSize"
-import {
-	makeVaultCustodySettler,
-	VaultCustodySettler,
-} from "@checkfu/api/Connection/VaultCustodySettler"
 import type * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Duration from "effect/Duration"
@@ -63,16 +68,17 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Queue from "effect/Queue"
 import * as Path from "effect/Path"
-import * as Predicate from "effect/Predicate"
 import * as PlatformError from "effect/PlatformError"
+import * as Predicate from "effect/Predicate"
 import type * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as Queue from "effect/Queue"
 import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
+import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { runCli } from "../../src/Cli.ts"
 import { Checkout, CheckoutResolver } from "../../src/Commands/Deploy.ts"
 import type { ResolveCheckout } from "../../src/Commands/Deploy.ts"
@@ -217,48 +223,88 @@ export const makeTestServer = (
 			toolEvents: handler?.toolEvents ?? defaultModelHandler.toolEvents,
 			asks: handler?.asks ?? defaultModelHandler.asks,
 		}
+		const tenantClient = makeTenantClientMemory()
+		const repoClient = makeRepoClientMemory()
+		const sessionClient = makeSessionClientMemory()
+		const automationClient = makeAutomationClientMemory()
+		const usageStore = makeUsageStoreMemory()
+		const auditStore = makeAuditStoreMemory()
+		const artifactStore = makeArtifactStoreMemory()
+		const fileStore = makeFileStoreMemory()
+		const artifactDatabase = makeArtifactDatabaseMemory()
+		const dataThrottle = makeDataThrottleMemory()
+		const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
+		const webhooksTest = makeWebhooksTestSupport(tenantClient.layer)
+		const skillReaderLayer = Layer.succeed(SkillReader, {
+			read: (markdown) => Effect.promise(() => readSkill(markdown)),
+		})
 		const HarnessLive = boundedHarness(
 			Effect.gen(function* () {
-				const sessions = yield* Session
-				const requestAction = yield* RequestToolActionDecision
-				const confirmations = yield* ToolConfirmation
-				const publishResult = yield* PublishMcpToolResultDecision
+				const sessions = yield* SessionClient
+				const bus = yield* SessionEventBus
 				return {
 					runTurn: (args: ModelTurnInput & { readonly segment: number }) =>
 						Effect.gen(function* () {
+							const stub = sessions.forSession(args.session_id)
 							const segment = args.segment
 							const asks = segment === 1 ? effective.asks(args) : []
 							if (asks.length === 0) {
-								yield* recordToolEvents({
-									segment,
-									session_id: args.session_id,
-									turn: args.turn,
-									events: effective.toolEvents(args),
-								}).pipe(
-									Effect.provideService(Session, sessions),
-									Effect.provideService(ToolConfirmation, confirmations),
-									Effect.provideService(PublishMcpToolResultDecision, publishResult),
-								)
+								for (const [index, event] of effective.toolEvents(args).entries()) {
+									const isToolUse = event.type === "tool_use"
+									const eventType = isToolUse
+										? event.mcp_server_name !== undefined
+											? "agent.mcp_tool_use"
+											: "agent.tool_use"
+										: event.mcp === true
+											? "agent.mcp_tool_result"
+											: "agent.tool_result"
+									const row = yield* stub.appendEvent({
+										eventId: submittedSessionEventId(
+											args.session_id,
+											`tool:${args.turn}:${segment}:${index}:${eventType}`,
+										),
+										turn: args.turn,
+										type: eventType,
+										payload: {
+											...event,
+											type: eventType,
+											...(isToolUse && event.mcp_server_name !== undefined
+												? { evaluated_permission: event.evaluated_permission ?? "allow" }
+												: {}),
+										},
+									})
+									yield* bus.publish(args.session_id, row)
+								}
 								return yield* effective.generate(args)
 							}
 							for (const call of asks) {
-								yield* requestAction
-									.send(
-										new RequestToolAction({
-											session_id: args.session_id,
-											confirmation_id: toolConfirmationId(args.session_id, call.tool_use_id),
-											turn: args.turn,
-											model_request_start_id: `${segmentKey(args.session_id, args.turn, segment)}:req:${segment}`,
-											tool_use_id: call.tool_use_id,
-											name: call.name,
-											input: call.input,
-											awaits: "confirmation",
-											mcp_server_name: call.mcp_server_name,
-											display: {},
-										}),
-										{ commandId: `action:${args.session_id}:${call.tool_use_id}` },
-									)
-									.pipe(Effect.orDie)
+								yield* stub.putToolConfirmation({
+									id: toolConfirmationId(args.session_id, call.tool_use_id),
+									turn: args.turn,
+									tool_use_id: call.tool_use_id,
+									tool_name: call.name,
+									server_name: call.mcp_server_name,
+									input_json: JSON.stringify(call.input),
+									kind: "confirmation",
+								})
+								const row = yield* stub.appendEvent({
+									eventId: submittedSessionEventId(
+										args.session_id,
+										`action:${args.turn}:${call.tool_use_id}`,
+									),
+									turn: args.turn,
+									type: "agent.mcp_tool_use",
+									payload: {
+										type: "agent.mcp_tool_use",
+										tool_use_id: call.tool_use_id,
+										name: call.name,
+										mcp_server_name: call.mcp_server_name,
+										input: call.input,
+										evaluated_permission: "ask",
+										display: {},
+									},
+								})
+								yield* bus.publish(args.session_id, row)
 							}
 							return yield* Effect.fail({
 								_tag: "TurnPaused" as const,
@@ -271,26 +317,60 @@ export const makeTestServer = (
 					storeRepositoryToken: () => Effect.void,
 				}
 			}),
+		).pipe(Layer.provide([sessionClient.layer, SessionEventBusLive]))
+		const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
+			Layer.provide([
+				sessionClient.layer,
+				tenantClient.layer,
+				repoClient.layer,
+				SessionEventBusLive,
+				usageStore.layer,
+				WebhookEventsNoop,
+				OutputsUnsaved,
+				HarnessLive,
+			]),
 		)
-		const listingStore = ListingStore.memory
-		const workspacesTest = makeWorkspacesTestSupport(listingStore)
-		const webhooksTest = makeWebhooksTestSupport(workspacesTest.tenantClient.layer)
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(listingStore),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(HarnessLive),
-				Layer.provide(
-					options?.workflowTool === undefined
-						? Layer.empty
-						: Layer.succeed(WorkflowTool, options.workflowTool),
-				),
-			),
+		const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+			Layer.provide([
+				tenantClient.layer,
+				sessionClient.layer,
+				skillReaderLayer,
+				fileStore.layer,
+				artifactStore.layer,
+			]),
 		)
+		const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+			Layer.provide([
+				tenantClient.layer,
+				sessionClient.layer,
+				SessionRunnerRuntimeLive,
+				fileStore.layer,
+				artifactStore.layer,
+				listingStore,
+				ArtifactLinksTest,
+			]),
+		)
+		const WorkflowToolLayer =
+			options?.workflowTool === undefined
+				? Layer.empty
+				: Layer.succeed(WorkflowTool, options.workflowTool)
+		const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+			Layer.provide([
+				automationClient.layer,
+				tenantClient.layer,
+				sessionClient.layer,
+				SessionRunnerRuntimeLive,
+				SessionInputsRuntimeLive,
+				SystemOneJudgmentLive,
+				AutomationResourcesRuntimeLive,
+				WorkflowToolLayer,
+				SecureRandom.layerWebCrypto,
+			]),
+		)
+		const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
+			Layer.provide([artifactStore.layer, artifactDatabase.layer]),
+		)
+		const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 		const connectionLayer = makeConnectionExecutorLayer({
 			put: () => Effect.succeed({ refused: null }),
 			putOAuth: () => Effect.succeed({ refused: null }),
@@ -302,26 +382,61 @@ export const makeTestServer = (
 			CredentialSecretsLive,
 			Layer.effect(VaultCustodySettler, makeVaultCustodySettler()),
 		).pipe(Layer.provideMerge(connectionLayer))
+		const providerCredentials = yield* ProviderCredentialRegistry
 		const ServerLayer = Layer.mergeAll(
+			listingStore,
+			repoClient.layer,
+			SessionEventBusLive,
+			automationClient.layer,
+			AutomationRunExecutorRuntimeLive,
+			usageStore.layer,
+			auditStore.layer,
 			webhooksTest.layer,
-			workspacesTest.layer,
+			WebhookEventsNoop,
+			OutputsUnsaved,
+			SessionInputsRuntimeLive,
+			SystemOneJudgmentLive,
+			AutomationResourcesRuntimeLive,
+			WorkflowToolLayer,
+			ArtifactBytesRuntimeLive,
+			FileBytesRuntimeLive,
 			VaultsLive,
-			HarnessLive.pipe(Layer.provideMerge(CheckfuLive)),
-			makeArtifactStoreMemory().layer,
-			makeFileStoreMemory().layer,
-			makeArtifactDatabaseMemory().layer,
-			ArtifactLinksTest,
+			HarnessLive,
 			Layer.succeed(CustomToolFaults, (tools, taken) =>
 				Effect.succeed(customToolFaults(tools, taken)),
 			),
+			Layer.effect(ModelImageSupport, makePiModelImageSupport),
 			Layer.succeed(OpenApiImporter, importOpenApi),
-			options?.systemOneNetwork === undefined
-				? Layer.empty
-				: Layer.succeed(SystemOneNetwork, options.systemOneNetwork),
+			ArtifactLinksTest,
 		).pipe(
-			Layer.provide(Domain.InMemory),
+			Layer.provideMerge(SessionRunnerRuntimeLive),
+			Layer.provideMerge(sessionClient.layer),
+			Layer.provideMerge(tenantClient.layer),
+			Layer.provideMerge(artifactStore.layer),
+			Layer.provideMerge(fileStore.layer),
+			Layer.provideMerge(artifactDatabase.layer),
+			Layer.provideMerge(dataThrottle.layer),
+			Layer.provideMerge(skillReaderLayer),
+			Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
+			Layer.provide(
+				Layer.effectDiscard(
+					Effect.addFinalizer(() =>
+						Effect.sync(() => {
+							tenantClient.close()
+							sessionClient.close()
+							automationClient.close()
+							repoClient.close()
+						}),
+					),
+				),
+			),
 			Layer.provideMerge(Digest.layerWebCrypto),
 			Layer.provideMerge(SecureRandom.layerWebCrypto),
+			Layer.provideMerge(
+				options?.systemOneNetwork === undefined
+					? Layer.empty
+					: Layer.succeed(SystemOneNetwork, options.systemOneNetwork),
+			),
 			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
@@ -335,26 +450,8 @@ export const makeTestServer = (
 			Layer.provideMerge(TestRuntimeContext),
 		)
 
-		const providerCredentials = yield* ProviderCredentialRegistry
-		const apiContext = yield* Layer.build(
-			ServerLayer.pipe(
-				Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
-			),
-		)
-		const memoryStores = Context.get(apiContext, MemoryStoreView)
-		const api = yield* (
-			options?.pendingProjectWrites === true
-				? makeApiHandler.pipe(
-						Effect.provideService(MemoryStoreView, {
-							...memoryStores,
-							get: (ref, query) =>
-								query?.atLeast === undefined
-									? memoryStores.get(ref, query)
-									: Effect.fail(new Domain.WaitTimeout({ view: "MemoryStoreView", key: ref.id })),
-						}),
-					)
-				: makeApiHandler
-		).pipe(Effect.provide(apiContext))
+		const apiContext = yield* Layer.build(ServerLayer)
+		const api = yield* makeApiHandler.pipe(Effect.provide(apiContext))
 		const runWithApi = Effect.runPromiseWith(apiContext)
 
 		const dispatchWeb = (request: Request): Promise<Response> =>

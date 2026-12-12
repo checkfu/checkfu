@@ -10,17 +10,9 @@ import {
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
-import { Session, SessionView, MarkSessionModelSpendBlocked } from "@checkfu/domain/Session"
-import type { ModelSpendStopReason } from "@checkfu/domain/Session"
-import {
-	ModelRequest,
-	BeginModelUsage,
-	SettleModelUsage,
-	BeginModelUsageDecision,
-	SettleModelUsageDecision,
-} from "@checkfu/domain/Usage"
+import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
-import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -29,12 +21,10 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
-import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
 import { MetricsLive } from "./Metrics.ts"
 import {
@@ -61,6 +51,10 @@ import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { AutomationDOLive } from "./Workflow/Automation.do.ts"
+import { AutomationRunDOLive } from "./Workflow/AutomationRun.do.ts"
+import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
+import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
 import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
 import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
@@ -83,6 +77,11 @@ import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { ArtifactVersionResolver } from "./Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "./Artifacts/ResolvePublication.ts"
 import { ArtifactLinksLive } from "./Content/ArtifactLinks.ts"
+import { RepoClientLive } from "./Repo/RepoClient.ts"
+import { SessionDOLive } from "./Session/Session.do.ts"
+import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
+import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
+import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
 import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
@@ -90,25 +89,16 @@ import {
 	TenantUsageStore,
 } from "./Tenant/TenantDataStores.ts"
 import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
-import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
 import {
-	UsageStore,
-	enforceRunawaySpendAbort,
 	getSettlementBudgetTargets,
-	isBlockedByWorkspaceBudget,
 	recordSpendAgainstWorkspaceBudgets,
 } from "./Usage/UsageStore.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
-import { requestPath } from "./Http/HttpHelpers.ts"
-import { conversationName } from "@checkfu/harnesses/session-protocol"
-import { isRunnerRelayPath, makeRunnerRelayHttpHandler } from "./Http/RunnerRelay.ts"
-import { RunnerKeyVerifier } from "./RunnerKey.ts"
-import { bindAlternateRelay } from "./Harness/AlternateHarness.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { SessionHostWorker } from "./Harness/SessionHost.ts"
-import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
+import { PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
@@ -188,62 +178,113 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 )
 
-const WorkflowCodeLive = AutomationCodeLive.pipe(
-	Layer.provide(TenantClientLive),
-	Layer.provide(PlacedDurableObjects),
+const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
+
+const SessionClientRuntimeLive = SessionClientLive.pipe(
+	Layer.provide(
+		SessionDOLive.pipe(
+			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+			Layer.provide(PlacedObjectHost),
+		),
+	),
 )
 
-const CheckfuLive = Checkfu.layer(
-	CheckfuHandlersLive.pipe(
-		Layer.provide(SessionHarnessLive.pipe(Layer.provide(TenantClientLive))),
-		Layer.provide(OutputsSaverLive),
-		Layer.provide(
-			SessionInputsLive.pipe(Layer.provide(TenantClientLive), Layer.provide(SkillReaderLive)),
-		),
-		Layer.provide(
-			SystemOneJudgmentLive.pipe(
-				Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
-			),
-		),
-		Layer.provide(AutomationHttpLive.pipe(Layer.provide(TenantClientLive))),
-		Layer.provide(AutomationCatalogPollLive.pipe(Layer.provide(TenantClientLive))),
-		Layer.provide(WorkflowCodeLive),
-		Layer.provide(AutomationModelLive),
-		Layer.provide(WorkflowOutputsLive),
-		Layer.provide(
-			AutomationResourcesLive.pipe(
-				Layer.provide([
-					FileStoreLive,
-					ArtifactStoreLive,
-					ListingLive,
-					ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
-				]),
-			),
-		),
-		Layer.provide(AutomationToolLive.pipe(Layer.provide(TenantClientLive))),
-		Layer.provide(ArtifactBytesLive),
-		Layer.provide(FileBytesLive),
-		Layer.provide(ListingLive),
-		Layer.provide(WebhookEventsRuntimeLive),
+const AutomationClientRuntimeLive = AutomationClientLive.pipe(
+	Layer.provide(
+		Layer.mergeAll(AutomationDOLive, AutomationRunDOLive).pipe(Layer.provide(PlacedObjectHost)),
 	),
-	{ legacyData: false },
-).pipe(
-	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
-	Layer.provide(PlacedDurableObjects),
-	Layer.provide(ArtifactStoreLive),
-	Layer.provide(ArtifactDatabaseLive),
-	Layer.provide(FileStoreLive),
+)
+
+const OutputsSaverRuntimeLive = OutputsSaverLive.pipe(
+	Layer.provide([
+		FileStoreLive,
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		WebhookEventsRuntimeLive,
+	]),
 )
 
 const HarnessLive = SessionHarnessLive.pipe(
 	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
-	Layer.provide(CheckfuLive),
 	Layer.provide(TenantClientLive),
+	Layer.provide(SessionClientRuntimeLive),
 	Layer.provide(FileStoreLive),
 )
 
+const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
+	Layer.provide([
+		SessionClientRuntimeLive,
+		TenantClientLive,
+		RepoClientLive,
+		SessionEventBusLive,
+		UsageStoreLive,
+		WebhookEventsRuntimeLive,
+		OutputsSaverRuntimeLive,
+		HarnessLive,
+	]),
+)
+
+const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SkillReaderLive,
+		FileStoreLive,
+		ArtifactStoreLive,
+	]),
+)
+
+const SystemOneJudgmentRuntimeLive = SystemOneJudgmentLive.pipe(
+	Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
+)
+
+const AutomationHttpRuntimeLive = AutomationHttpLive.pipe(Layer.provide(TenantClientLive))
+const AutomationCatalogPollRuntimeLive = AutomationCatalogPollLive.pipe(
+	Layer.provide(TenantClientLive),
+)
+const AutomationToolRuntimeLive = AutomationToolLive.pipe(Layer.provide(TenantClientLive))
+
+const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SessionRunnerRuntimeLive,
+		FileStoreLive,
+		ArtifactStoreLive,
+		ListingLive,
+		ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
+	]),
+)
+
+const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+	Layer.provide([
+		AutomationClientRuntimeLive,
+		TenantClientLive,
+		SessionClientRuntimeLive,
+		SessionRunnerRuntimeLive,
+		SessionInputsRuntimeLive,
+		SystemOneJudgmentRuntimeLive,
+		AutomationHttpRuntimeLive,
+		AutomationCatalogPollRuntimeLive,
+		WorkflowCodeLive,
+		AutomationModelLive,
+		WorkflowOutputsLive,
+		AutomationResourcesRuntimeLive,
+		AutomationToolRuntimeLive,
+		SecureRandom.layerWebCrypto,
+	]),
+)
+
+const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
+	Layer.provide([ArtifactStoreLive, ArtifactDatabaseLive]),
+)
+const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
+
 export const ApiWorkerLive = Layer.mergeAll(
-	TenantClientLive,
+	RepoClientLive,
+	SessionEventBusLive,
+	AutomationClientRuntimeLive,
+	AutomationRunExecutorRuntimeLive,
 	ListingLive,
 	UsageStoreLive,
 	AuditStoreLive,
@@ -256,11 +297,12 @@ export const ApiWorkerLive = Layer.mergeAll(
 	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),
 	VaultCustodyRuntimeLive,
 	McpEventRunnerRuntimeLive,
-	CheckfuLive,
 	ArtifactStoreLive,
 	ArtifactDatabaseLive,
+	ArtifactBytesRuntimeLive,
 	DataThrottleLive,
 	FileStoreLive,
+	FileBytesRuntimeLive,
 	CustomToolFaultsLive,
 	ModelImageSupportLive,
 	OpenApiImporterLive,
@@ -269,13 +311,22 @@ export const ApiWorkerLive = Layer.mergeAll(
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,
 	WorkflowOutputsLive,
+	AutomationHttpRuntimeLive,
+	AutomationCatalogPollRuntimeLive,
+	AutomationModelLive,
+	AutomationResourcesRuntimeLive,
+	AutomationToolRuntimeLive,
+	SystemOneJudgmentRuntimeLive,
+	SessionInputsRuntimeLive,
+	OutputsSaverRuntimeLive,
 	McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive)),
 	McpEventIngressLive.pipe(
 		Layer.provide(McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive))),
 		Layer.provide([
 			TenantClientLive,
 			McpEventRunnerRuntimeLive,
-			CheckfuLive,
+			AutomationClientRuntimeLive,
+			AutomationRunExecutorRuntimeLive,
 			ListingLive,
 			McpSigningLive,
 			Digest.layerWebCrypto,
@@ -283,7 +334,9 @@ export const ApiWorkerLive = Layer.mergeAll(
 	),
 	InboundObjectsLive.pipe(
 		Layer.provide([
-			CheckfuLive,
+			TenantClientLive,
+			AutomationClientRuntimeLive,
+			AutomationRunExecutorRuntimeLive,
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
@@ -291,8 +344,9 @@ export const ApiWorkerLive = Layer.mergeAll(
 	),
 	InboundChannelsLive.pipe(
 		Layer.provide([
-			CheckfuLive,
 			TenantClientLive,
+			SessionClientRuntimeLive,
+			SessionRunnerRuntimeLive,
 			ArtifactStoreLive,
 			FileStoreLive,
 			ModelImageSupportLive,
@@ -301,13 +355,16 @@ export const ApiWorkerLive = Layer.mergeAll(
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
 		]),
 	),
-	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,
 ).pipe(
+	Layer.provideMerge(SessionRunnerRuntimeLive),
+	Layer.provideMerge(SessionClientRuntimeLive),
+	Layer.provideMerge(SessionWorkspacesLive),
+	Layer.provideMerge(TenantClientLive),
 	Layer.provideMerge(MetricsLive),
 	Layer.provideMerge(SkillReaderLive),
 	Layer.provideMerge(Digest.layerWebCrypto),
@@ -353,45 +410,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const fromContent = from("content")
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
-	const verifyRunnerKey = yield* RunnerKeyVerifier.pipe(Effect.provide(services))
-	const forwardRelay = yield* bindAlternateRelay
-	const runnerRelayFetch = makeRunnerRelayHttpHandler({
-		verifyRunnerKey,
-		sessionEnvironmentId: (sessionId) =>
-			Effect.flatMap(SessionView, (views) =>
-				views.get(Session.ref(SessionId.make(sessionId))),
-			).pipe(
-				Effect.map((view) =>
-					Option.isSome(view) && view.value !== null && view.value.status !== "terminated"
-						? view.value.environment_id
-						: null,
-				),
-				Effect.provide(services),
-				Effect.provideService(RuntimeContext, runtime),
-				Effect.orElseSucceed(() => null),
-			),
-		resolveConversation: (sessionId) =>
-			Effect.flatMap(SessionView, (views) =>
-				views.get(Session.ref(SessionId.make(sessionId))),
-			).pipe(
-				Effect.map((view) =>
-					Option.isSome(view) && view.value !== null
-						? conversationName(sessionId, view.value.runtime?.generation)
-						: sessionId,
-				),
-				Effect.provide(services),
-				Effect.provideService(RuntimeContext, runtime),
-				Effect.orElseSucceed(() => sessionId),
-			),
-		forwardRelay,
-	})
-	const apiFetch = Effect.gen(function* () {
-		const request = yield* HttpServerRequest.HttpServerRequest
-		if (isRunnerRelayPath(requestPath(request))) {
-			return yield* runnerRelayFetch
-		}
-		return yield* handler.fetch
-	})
 	return {
 		startMcpAuthorization: (request) =>
 			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
@@ -412,55 +430,29 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return checkCatalogCredential(request, fetch)
 				}),
 			),
-		fetch: apiFetch,
+		fetch: handler.fetch,
 		beginModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {
 					yield* decodeUsagePricing(input.pricing_json)
-					const decision = yield* BeginModelUsageDecision
-					const refuse = (reason: typeof ModelSpendStopReason.Type) =>
-						Effect.gen(function* () {
-							const sessions = yield* Session
-							yield* sessions.send(
-								new MarkSessionModelSpendBlocked({
-									session_id: input.session_id,
-									turn: input.turn,
-									reason,
-								}),
-							)
-							return { ok: false as const, stop_reason: reason }
-						})
-					const sessionState = yield* Effect.flatMap(Session, (s) => s.get(input.session_id))
-					if (
-						sessionState._tag !== "Uninitialized" &&
-						sessionState._tag !== "AdmissionFenced" &&
-						sessionState._tag !== "Deleted"
-					) {
-						const sessionView = Option.getOrNull(
-							yield* Effect.flatMap(SessionView, (v) => v.get(Session.ref(input.session_id))).pipe(
-								Effect.orElseSucceed(() => Option.none()),
-							),
-						)
-						const blocked = yield* isBlockedByWorkspaceBudget({
-							workspaceId: sessionState.workspace_id,
-							agentId: sessionView?.agent_id ?? "",
-							sessionId: input.session_id,
-							nowMs: yield* Clock.currentTimeMillis,
-						})
-						if (blocked) {
-							return yield* refuse("budget_reached")
-						}
+					const runner = yield* SessionRunner
+					const client = yield* SessionClient
+					const meta = yield* client.forSession(input.session_id).getMeta()
+					if (meta.tenantId === "") {
+						return { ok: false as const }
 					}
-					return yield* decision.send(new BeginModelUsage(input)).pipe(
-						Effect.as({ ok: true as const }),
-						Effect.catchTags({
-							ModelSpendLimitReached: () => refuse("budget_reached"),
-							ModelSpendUnconfirmed: ({ reason }) =>
-								reason === "unknown"
-									? refuse("budget_unavailable")
-									: Effect.succeed({ ok: false as const }),
-						}),
-					)
+					const outcome = yield* runner.beginModelUsage({
+						session_id: DomainSessionId.make(input.session_id),
+						workspace_id: WorkspaceId.make(meta.tenantId),
+						request_id: input.request_id,
+						turn: input.turn,
+						provider: input.provider,
+						model: input.model,
+						pricing_json: input.pricing_json,
+					})
+					return outcome.allowed
+						? { ok: true as const }
+						: { ok: false as const, stop_reason: outcome.reason }
 				}).pipe(
 					Effect.provide(services),
 					Effect.provideService(RuntimeContext, runtime),
@@ -470,80 +462,51 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		settleModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {
-					const decision = yield* SettleModelUsageDecision
-					const sessions = yield* Session
-					const requests = yield* ModelRequest
-					const usageStore = yield* UsageStore
-					const sessionState = yield* sessions.get(input.session_id)
-					const hasWorkspace =
-						sessionState._tag !== "Uninitialized" &&
-						sessionState._tag !== "AdmissionFenced" &&
-						sessionState._tag !== "Deleted"
-					const sessionView = hasWorkspace
-						? Option.getOrNull(
-								yield* Effect.flatMap(SessionView, (v) =>
-									v.get(Session.ref(input.session_id)),
-								).pipe(Effect.orElseSucceed(() => Option.none())),
-							)
-						: null
-					const agentIdStr = sessionView?.agent_id ?? "unknown"
-					const previous = yield* requests.get(input.request_id)
-					const budgetTargets =
-						hasWorkspace &&
-						previous.status === "pending" &&
-						previous.session_id === input.session_id &&
-						input.usage_known
-							? yield* getSettlementBudgetTargets({
-									workspaceId: sessionState.workspace_id,
-									agentId: agentIdStr,
-									sessionId: input.session_id,
-								})
-							: undefined
-					yield* decision.send(
-						new SettleModelUsage({
-							...input,
-							...(budgetTargets === undefined ? {} : { budget_targets: budgetTargets }),
-						}),
-					)
-					const reqState = yield* requests.get(input.request_id)
-					if (hasWorkspace && reqState.status === "settled" && reqState.usage_known) {
-						const inputTokens =
-							reqState.input_tokens +
-							reqState.cache_creation_input_tokens +
-							reqState.cache_read_input_tokens
-						const outputTokens = reqState.output_tokens
-						const totalTokens = inputTokens + outputTokens
-						const costMicroUsd = reqState.cost_micro_usd ?? 0
-						const settledAtMs = reqState.settled_at
-						yield* usageStore
-							.record({
-								id: input.request_id,
-								workspace_id: sessionState.workspace_id,
-								session_id: SessionId.make(input.session_id),
-								agent_id: AgentId.make(agentIdStr),
-								model: reqState.model === "" ? "unknown" : reqState.model,
-								input_tokens: inputTokens,
-								output_tokens: outputTokens,
-								total_tokens: totalTokens,
-								cost_micro_usd: costMicroUsd,
-								occurred_at_ms: settledAtMs,
+					const runner = yield* SessionRunner
+					const client = yield* SessionClient
+					const stub = client.forSession(input.session_id)
+					const meta = yield* stub.getMeta()
+					if (meta.tenantId === "") {
+						return { ok: false as const }
+					}
+					const workspaceId = WorkspaceId.make(meta.tenantId)
+					const agentId = meta.agentId === "" ? "unknown" : meta.agentId
+					const prev = yield* stub.getModelRequest(input.request_id)
+					const inputTokens =
+						input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
+					const outputTokens = input.output_tokens
+					const totalTokens = inputTokens + outputTokens
+					const priced = input.cost.type !== "unknown"
+					const costMicroUsd = input.cost.micro_usd ?? 0
+					const nowMs = yield* Clock.currentTimeMillis
+					const budgetTargets = input.usage_known
+						? yield* getSettlementBudgetTargets({
+								workspaceId,
+								agentId,
+								sessionId: input.session_id,
 							})
-							.pipe(Effect.ignore)
+						: []
+					yield* runner.settleModelUsage({
+						session_id: DomainSessionId.make(input.session_id),
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						request_id: input.request_id,
+						model: prev === null || prev.model === "" ? "unknown" : prev.model,
+						status: input.usage_known && !input.close_unadmitted ? "settled" : "failed",
+						input_tokens: inputTokens,
+						output_tokens: outputTokens,
+						total_tokens: totalTokens,
+						cost_micro_usd: costMicroUsd,
+						priced,
+					})
+					if (input.usage_known && budgetTargets.length > 0) {
 						yield* recordSpendAgainstWorkspaceBudgets({
 							requestId: input.request_id,
-							budgetTargets: reqState.budget_targets,
-							workspaceId: sessionState.workspace_id,
+							budgetTargets,
+							workspaceId,
 							totalTokens,
 							costMicroUsd,
-							nowMs: settledAtMs,
-						})
-					}
-					if (hasWorkspace && reqState.status === "settled") {
-						yield* enforceRunawaySpendAbort({
-							sessionId: SessionId.make(input.session_id),
-							workspaceId: sessionState.workspace_id,
-							agentId: agentIdStr,
-							nowMs: reqState.settled_at,
+							nowMs,
 						})
 					}
 					return { ok: true as const }

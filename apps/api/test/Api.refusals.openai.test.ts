@@ -1,24 +1,14 @@
-import * as Domain from "@alchemy.run/domain"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { FileBytesKept } from "@checkfu/domain/File"
-import { OutputsUnsaved, SessionId, Harness } from "@checkfu/domain/Session"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation"
+import { SessionId, Harness } from "@checkfu/domain/Session"
 import { createRegistry } from "@earendil-works/pi-durable"
 import { describe, expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as Digest from "effect/crypto/Digest"
-import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing"
-import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
-import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
-import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import type { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
+import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import {
@@ -37,16 +27,28 @@ import {
 	TestRuntimeContext,
 	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
-import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts"
-import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
-import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import {
 	createInMemoryPiDurableBackend,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
+} from "@checkfu/pi/testing/pi"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
+
+const makeRefusalLayer = (
+	executorLayer: ReturnType<typeof makeTurnExecutorLayer>,
+	env: Record<string, string>,
+) => {
+	const core = checkfuWithHarness(executorLayer)
+	const webhooks = makeWebhooksTestSupport(core)
+	return webhooks.layer.pipe(
+		Layer.provideMerge(core),
+		Layer.provideMerge(ArtifactLinksTest),
+		Layer.provideMerge(VaultsTestLive),
+		Layer.provideMerge(TestRuntimeContext),
+		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+	)
+}
 
 describe("Provider refusals and OpenAI Responses codec", () => {
 	it("preserves provider refusals without draining queued prompts and keeps the session alive after a provider error", async () => {
@@ -358,45 +360,10 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				}),
 		})
 
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(SessionHarnessLive),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			HarnessLive,
-		).pipe(
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-					}),
-				),
-			),
-		)
+		const layer = makeRefusalLayer(executorLayer, {
+			CHECKFU_API_KEY: TEST_API_KEY,
+			OPENAI_API_KEY: "sk-openai-test",
+		})
 
 		try {
 			await Effect.runPromise(
@@ -1701,29 +1668,10 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 								)
 					}),
 			})
-			const unnormalizedLayer = Layer.mergeAll(
-				makeWebhooksTestSupport().layer,
-				makeWorkspacesTestSupport().layer,
-				checkfuWithHarness(unnormalizedExecutor).pipe(Layer.provide(WebhookEventsNoop)),
-			).pipe(
-				Layer.provide(Domain.InMemory),
-				Layer.provideMerge(makeArtifactStoreMemory().layer),
-				Layer.provideMerge(makeFileStoreMemory().layer),
-				Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-				Layer.provideMerge(ArtifactLinksTest),
-				Layer.provideMerge(VaultsTestLive),
-				Layer.provideMerge(TestRuntimeContext),
-				Layer.provideMerge(Digest.layerWebCrypto),
-				Layer.provideMerge(SecureRandom.layerWebCrypto),
-				Layer.provideMerge(
-					ConfigProvider.layer(
-						ConfigProvider.fromUnknown({
-							CHECKFU_API_KEY: TEST_API_KEY,
-							OPENAI_API_KEY: "sk-openai-test",
-						}),
-					),
-				),
-			)
+			const unnormalizedLayer = makeRefusalLayer(unnormalizedExecutor, {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				OPENAI_API_KEY: "sk-openai-test",
+			})
 
 			await Effect.runPromise(
 				Effect.gen(function* () {
