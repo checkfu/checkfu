@@ -12,6 +12,8 @@ import {
 } from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
@@ -145,6 +147,41 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
+// A Session's lifecycle events also start the Automations whose platform triggers name them.
+const SESSION_PLATFORM_EVENTS: ReadonlySet<string> = new Set([
+	"session.status_idled",
+	"session.status_terminated",
+])
+
+const dispatchSessionPlatformEvent = (event: WebhookEventPublication) =>
+	Effect.suspend(() =>
+		automationRunDriverExecutor === undefined ||
+		event.workspace_id === undefined ||
+		event.resource_type !== "session" ||
+		!SESSION_PLATFORM_EVENTS.has(event.event_type)
+			? Effect.void
+			: automationRunDriverExecutor.dispatchPlatformEvent({
+					workspaceId: event.workspace_id,
+					eventId: event.event_id,
+					eventType: event.event_type,
+					resourceId: event.resource_id,
+					resourceType: event.resource_type,
+					occurredAt: event.occurred_at,
+				}),
+	)
+
+const SessionWebhookEventsLive = Layer.effect(
+	WebhookEvents,
+	Effect.gen(function* () {
+		const events = yield* WebhookEvents
+		return {
+			...events,
+			publish: (event: WebhookEventPublication) =>
+				Effect.andThen(events.publish(event), dispatchSessionPlatformEvent(event)),
+		}
+	}),
+).pipe(Layer.provide(WebhookEventsRuntimeLive))
+
 const McpSigningLive = McpEventSigningLive.pipe(
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),
@@ -211,7 +248,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 				TenantClientLive,
 				RepoClientLive,
 				FileStoreLive,
-				WebhookEventsRuntimeLive,
+				SessionWebhookEventsLive,
 				AutomationClientRuntimeLive,
 				SessionWorkspacesLive,
 				TurnExecutorRuntimeLive,
