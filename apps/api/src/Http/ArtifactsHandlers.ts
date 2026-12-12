@@ -1077,6 +1077,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						})
 					}
 					yield* publishArtifactEvent({
+						event_id: `evt_artifact_published_${id}_${published.artifact.published_at}`,
 						event_type: "artifact.published",
 						resource_id: id,
 						workspace_id: workspaceId,
@@ -1129,6 +1130,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						})
 					}
 					yield* publishArtifactEvent({
+						event_id: `evt_artifact_unpublished_${id}_${unpublished.artifact.updated_at}`,
 						event_type: "artifact.unpublished",
 						resource_id: id,
 						workspace_id: workspaceId,
@@ -1155,6 +1157,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							if (deleted !== null) {
 								yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
 								yield* publishArtifactEvent({
+									event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
 									event_type: "artifact.deleted",
 									resource_id: id,
 									workspace_id: workspaceId,
