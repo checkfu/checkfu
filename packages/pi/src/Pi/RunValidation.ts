@@ -1,4 +1,19 @@
-import type { AssistantMessage } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessage, Model, StreamOptions } from "@earendil-works/pi-ai"
+import type { Models } from "@earendil-works/pi-ai/models"
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import { contentText } from "@earendil-works/pi-ai/utils/text"
+import { GenerationTask, UserEntry, defineExtension, hook } from "@earendil-works/pi-durable"
+import type { EntryRecord, Extension } from "@earendil-works/pi-durable"
+import { withProviderFailure } from "../Providers/ProviderFailures.ts"
+import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+
+export const STREAM_LOOP_ABORT_MESSAGE =
+	"Model stream was aborted after repeating itself across multiple cycles."
+
+export const LENGTH_CONTINUATION_PROMPT = "Continue from where you stopped and provide your answer."
+
+export const MAX_LENGTH_CONTINUATIONS = 2
 
 export type ModelStopValidationResult =
 	| { readonly ok: true }
@@ -32,6 +47,13 @@ export const validateModelStop = (message: AssistantMessage): ModelStopValidatio
 				ok: false,
 				reason: "truncated_tool_call",
 				message: "Model hit length limit while emitting a tool call.",
+			}
+		}
+		if (message.stopReason !== "toolUse") {
+			return {
+				ok: false,
+				reason: "truncated_tool_call",
+				message: `Model stopped (${message.stopReason}) with an unexecuted tool call for "${block.name}".`,
 			}
 		}
 		if (block.name.trim().length === 0) {
@@ -93,6 +115,28 @@ const DEFAULT_WINDOW_CHARS = 2000
 const DEFAULT_REPEAT_THRESHOLD = 4
 const DEFAULT_MIN_PATTERN_CHARS = 16
 const SMALL_DELTA_THRESHOLD = 64
+const MIN_DISTINCT_PATTERN_CHARS = 3
+
+/** Defaults for live model streams: requires a multi-character phrase repeating for many cycles. */
+export const LIVE_STREAM_LOOP_OPTIONS: StreamLoopDetectorOptions = {
+	windowChars: 4096,
+	repeatThreshold: 8,
+	minPatternChars: 24,
+}
+
+const hasSufficientPatternDiversity = (gram: string): boolean => {
+	const distinct = new Set<string>()
+	for (const ch of gram) {
+		if (ch.trim().length === 0) {
+			continue
+		}
+		distinct.add(ch)
+		if (distinct.size >= MIN_DISTINCT_PATTERN_CHARS) {
+			return true
+		}
+	}
+	return false
+}
 
 const countNonOverlapping = (haystack: string, needle: string, limit: number): number => {
 	let count = 0
@@ -123,7 +167,11 @@ const detectLoopInBuffer = (
 		const checked = new Set<string>()
 		for (let i = buffer.length - ngramLen; i >= start; i--) {
 			const gram = buffer.slice(i, i + ngramLen)
-			if (checked.has(gram) || gram.trim().length < minNonWhitespace) {
+			if (
+				checked.has(gram) ||
+				gram.trim().length < minNonWhitespace ||
+				!hasSufficientPatternDiversity(gram)
+			) {
 				continue
 			}
 			checked.add(gram)
@@ -137,7 +185,7 @@ const detectLoopInBuffer = (
 	const seen = new Map<string, { count: number; nextAllowed: number }>()
 	for (let i = 0; i <= buffer.length - ngramLen; i++) {
 		const gram = buffer.slice(i, i + ngramLen)
-		if (gram.trim().length < minNonWhitespace) {
+		if (gram.trim().length < minNonWhitespace || !hasSufficientPatternDiversity(gram)) {
 			continue
 		}
 		const entry = seen.get(gram)
@@ -196,3 +244,231 @@ export const createStreamLoopDetector = (
 		},
 	}
 }
+
+const loopAbortedMessage = (
+	model: Model<Api>,
+	partial: AssistantMessage | undefined,
+): AssistantMessage => {
+	const message: AssistantMessage = {
+		role: "assistant",
+		content: [],
+		api: partial?.api ?? model.api,
+		provider: partial?.provider ?? model.provider,
+		model: partial?.model ?? model.id,
+		usage: partial?.usage ?? {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "error",
+		timestamp: partial?.timestamp ?? Date.now(),
+	}
+	withProviderFailure(message, {
+		error_type: "model_request_failed_error",
+		retryable: false,
+		message: STREAM_LOOP_ABORT_MESSAGE,
+	})
+	return message
+}
+
+const guardStream = (
+	model: Model<Api>,
+	parentSignal: AbortSignal | undefined,
+	detectorOptions: StreamLoopDetectorOptions,
+	start: (signal: AbortSignal) => AssistantMessageEventStream,
+): AssistantMessageEventStream => {
+	const output = createAssistantMessageEventStream()
+	const controller = new AbortController()
+	const onParentAbort = () => {
+		controller.abort(parentSignal?.reason)
+	}
+	if (parentSignal?.aborted === true) {
+		controller.abort(parentSignal.reason)
+	} else {
+		parentSignal?.addEventListener("abort", onParentAbort, { once: true })
+	}
+
+	const detector = createStreamLoopDetector(detectorOptions)
+
+	void (async () => {
+		try {
+			const source = start(controller.signal)
+			for await (const event of source) {
+				if (event.type === "text_delta") {
+					if (detector.push("text", event.delta).looped) {
+						controller.abort()
+						output.push({
+							type: "error",
+							reason: "error",
+							error: loopAbortedMessage(model, event.partial),
+						})
+						output.end()
+						return
+					}
+				} else if (event.type === "thinking_delta") {
+					if (detector.push("thinking", event.delta).looped) {
+						controller.abort()
+						output.push({
+							type: "error",
+							reason: "error",
+							error: loopAbortedMessage(model, event.partial),
+						})
+						output.end()
+						return
+					}
+				} else if (event.type === "toolcall_delta") {
+					// Tool-call argument streams are explicitly exempt from loop detection.
+					detector.push("tool_arguments", event.delta)
+				}
+				output.push(event)
+			}
+			output.end()
+		} catch (error) {
+			const failed: AssistantMessage = {
+				role: "assistant",
+				content: [],
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: controller.signal.aborted ? "aborted" : "error",
+				errorMessage: error instanceof Error ? error.message : String(error),
+				timestamp: Date.now(),
+			}
+			output.push({
+				type: "error",
+				reason: controller.signal.aborted ? "aborted" : "error",
+				error: failed,
+			})
+			output.end()
+		} finally {
+			parentSignal?.removeEventListener("abort", onParentAbort)
+		}
+	})()
+
+	return output
+}
+
+const withStreamSignal = <Options extends StreamOptions | undefined>(
+	options: Options,
+	signal: AbortSignal,
+): Options & { readonly signal: AbortSignal } => ({ ...options, signal })
+
+/**
+ * Wraps `models` so live `stream` and `streamSimple` calls abort repetitive text or
+ * thinking degeneration loops while explicitly exempting `toolcall_delta` streams.
+ */
+export const withStreamLoopGuard = <M extends Models>(
+	models: M,
+	detectorOptions: StreamLoopDetectorOptions = LIVE_STREAM_LOOP_OPTIONS,
+): M => {
+	const guarded: M = {
+		...models,
+		stream: (model, context, options) =>
+			guardStream(model, options?.signal, detectorOptions, (signal) =>
+				models.stream(model, context, withStreamSignal(options, signal)),
+			),
+		streamSimple: (model, context, options) =>
+			guardStream(model, options?.signal, detectorOptions, (signal) =>
+				models.streamSimple(model, context, withStreamSignal(options, signal)),
+			),
+		complete: (model, context, options) => guarded.stream(model, context, options).result(),
+		completeSimple: (model, context, options) =>
+			guarded.streamSimple(model, context, options).result(),
+	}
+	return guarded
+}
+
+const isLengthEmptyCandidate = (message: AssistantMessage): boolean => {
+	if (message.stopReason !== "length") {
+		return false
+	}
+	for (const block of message.content) {
+		if (block.type === "toolCall") {
+			return false
+		}
+		if (block.type === "text" && block.text.trim().length > 0) {
+			return false
+		}
+	}
+	return true
+}
+
+const isContinuationUserEntry = (entry: EntryRecord): boolean => {
+	if (entry.kind !== UserEntry.kind) {
+		return false
+	}
+	const message = entry.model?.[0]
+	if (message?.role !== "user") {
+		return false
+	}
+	return contentText(message.content, "") === LENGTH_CONTINUATION_PROMPT
+}
+
+/**
+ * Pi Durable extension enforcing run stop validation on live turns:
+ * - Rejects empty non-length stops and truncated/unexecuted/malformed tool calls before settling.
+ * - Allows an empty output-limit (`stopReason === "length"`) stop with no tool calls to continue
+ *   up to `MAX_LENGTH_CONTINUATIONS` times.
+ */
+export const runValidationExtension = (): Extension =>
+	defineExtension({
+		name: "checkfu-run-validation",
+		hooks: [
+			hook(GenerationTask, {
+				afterResponse(message) {
+					if (
+						message.stopReason === "error" ||
+						message.stopReason === "aborted" ||
+						isRefusalAssistantMessage(message)
+					) {
+						return
+					}
+					const validation = validateModelStop(message)
+					if (validation.ok) {
+						return
+					}
+					message.stopReason = "error"
+					withProviderFailure(message, {
+						error_type: "model_request_failed_error",
+						retryable: false,
+						message: validation.message,
+					})
+					delete message.errorMessage
+				},
+				async onYield(answer, api, context) {
+					if (isRefusalAssistantMessage(answer) || !isLengthEmptyCandidate(answer)) {
+						return undefined
+					}
+					const page = await api.entries(
+						{ order: "descending" },
+						MAX_LENGTH_CONTINUATIONS * 2 + 2,
+						undefined,
+						context,
+					)
+					let continuations = 0
+					for (const entry of page.items) {
+						if (isContinuationUserEntry(entry)) {
+							continuations += 1
+						} else if (entry.kind === UserEntry.kind) {
+							break
+						}
+					}
+					if (continuations >= MAX_LENGTH_CONTINUATIONS) {
+						return undefined
+					}
+					return { kind: "continue", continue: LENGTH_CONTINUATION_PROMPT }
+				},
+			}),
+		],
+	})

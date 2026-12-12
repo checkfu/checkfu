@@ -14,6 +14,7 @@ import { abortOperation } from "../Pi/PiDurableEngine.ts"
 import type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../Pi/PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "../Pi/PiRequestRecovery.ts"
+import { withStreamLoopGuard } from "../Pi/RunValidation.ts"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
 export interface InMemoryPiDurableBackend extends PiDurableBackend {
@@ -183,7 +184,7 @@ export const createInMemoryPiDurableBackend = async (
 		storage,
 		{
 			models: withCompactionShortCircuit(
-				capOutputTokens(models),
+				withStreamLoopGuard(capOutputTokens(models)),
 				compactionShortCircuitFor(registry),
 			),
 			registry,
