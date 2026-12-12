@@ -10,7 +10,12 @@ import {
 	bearerCredentialTarget,
 	environmentVariableBinding,
 } from "@checkfu/sdk/CredentialRepresentation"
-import type { OAuthTokens, ScopedVaultCredential, VaultCredential } from "@checkfu/sdk/Api"
+import type {
+	CreateCredentialBody,
+	OAuthTokens,
+	ScopedVaultCredential,
+	VaultCredential,
+} from "@checkfu/sdk/Api"
 import type {
 	EnvironmentVariableCredentialAuth,
 	OAuthCredentialAuth,
@@ -219,6 +224,186 @@ const suppliedGrant = (
 		} satisfies SuppliedOAuthGrant
 	})
 
+export const CredentialCreator = Effect.gen(function* () {
+	const tenants = yield* TenantClient
+	const connections = yield* ConnectionExecutor
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const digest = yield* Digest.Digest
+	const random = yield* SecureRandom.SecureRandom
+	const catalogNetwork = yield* CatalogCredentialNetwork
+	return Effect.fnUntraced(function* (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		payload: CreateCredentialBody,
+		idempotencyKey?: string,
+	) {
+		let input
+		let display_name = payload.display_name ?? null
+		if (payload.auth.type === "catalog") {
+			const { token, type: _, ...request } = payload.auth
+			const checked = yield* Effect.promise(async () => {
+				const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
+				return checkedCatalogCredential(
+					{ ...request, token: Redacted.value(token) },
+					catalogNetwork,
+				)
+			})
+			if (!checked.ok) {
+				return yield* reject(400, checked.message)
+			}
+			input = { ...checked.auth, token }
+			display_name ??= checked.display_name
+		} else {
+			input = payload.auth
+		}
+		const mcpAddress =
+			input.type === "mcp_oauth"
+				? input.mcp_server_url
+				: input.type === "static_secret" && input.scope.match === "exact"
+					? input.scope.targets[0]
+					: undefined
+		if (mcpAddress !== undefined && !mcpAddressAllowed(mcpAddress, yield* allowLoopbackMcp)) {
+			return yield* reject(400, MCP_ADDRESS_REQUIRED)
+		}
+		let auth: CredentialAuth
+		let stored_auth: string
+		let supplied: SuppliedOAuthGrant | null = null
+		let kind: OAuthCredentialAuth | EnvironmentVariableCredentialAuth | null = null
+		let secret: string
+		if (input.type === "mcp_oauth") {
+			const settings = yield* refreshSettings(input.refresh)
+			supplied = yield* suppliedGrant(input.mcp_server_url, settings, {
+				access_token: input.access_token,
+				expires_at: input.expires_at,
+				refresh_token: input.refresh?.refresh_token,
+				client_secret: input.refresh?.client_secret,
+			})
+			auth = {
+				type: "static_secret",
+				scope: { match: "exact", targets: [input.mcp_server_url] },
+				send: BEARER_SEND,
+			}
+			kind = { type: "mcp_oauth", mcp_server_url: input.mcp_server_url, refresh: settings }
+			stored_auth = encodeCredentialAuth(kind)
+			secret = JSON.stringify(supplied)
+		} else if (input.type === "environment_variable") {
+			const { token, ...variable } = input
+			kind = { ...variable, send: variable.send ?? BEARER_SEND }
+			auth = environmentVariableBinding(kind)
+			const refused = tokenProblem(auth.send, Redacted.value(token))
+			if (refused !== undefined) {
+				return yield* reject(400, refused)
+			}
+			stored_auth = encodeCredentialAuth(kind)
+			secret = Redacted.value(token)
+		} else {
+			const { token, ...scoped } = input
+			const refused = tokenProblem(scoped.send, Redacted.value(token))
+			if (refused !== undefined) {
+				return yield* reject(400, refused)
+			}
+			auth = scoped
+			stored_auth = encodeCredentialAuth(scoped)
+			secret = Redacted.value(token)
+		}
+		const metadata =
+			payload.metadata === undefined
+				? EMPTY_RESOURCE_METADATA
+				: encodeResourceMetadata(payload.metadata)
+		const identity = yield* createIdentity(digest, random, {
+			resource: "vault_credential",
+			key: idempotencyKey,
+			scope: [vaultId],
+			body: {
+				vault_id: vaultId,
+				auth: kind ?? auth,
+				display_name,
+				...(payload.metadata === undefined ? {} : { metadata }),
+				token: yield* sha256Json(digest, ["vault_credential.token", secret]),
+			},
+		})
+		const id = CredentialId.make(identity.id)
+		const claimId = yield* credentialClaimId(vaultId, id, auth)
+		const created = yield* tenants.forTenant(workspaceId).createCredential({
+			id,
+			workspace_id: workspaceId,
+			vault_id: vaultId,
+			auth_json: stored_auth,
+			display_name,
+			url_claim: claimId,
+			metadata_json: metadata,
+			max_credentials: MAX_VAULT_CREDENTIALS,
+			...(identity.options === undefined
+				? {}
+				: {
+						idempotency_key_hash: identity.id,
+						idempotency_fingerprint: identity.options.commandId,
+					}),
+		})
+		if (created.status === "vault_not_found") {
+			return yield* reject(404, `Vault ${vaultId} not found.`)
+		}
+		if (created.status === "vault_archived") {
+			return yield* reject(409, "Vault is archived and cannot be modified.")
+		}
+		if (created.status === "limit_reached") {
+			return yield* reject(
+				409,
+				`Vault ${vaultId} already holds ${MAX_VAULT_CREDENTIALS} credentials.`,
+			)
+		}
+		if (created.status === "claim_taken") {
+			return auth.scope.match === "exact"
+				? yield* reject(
+						409,
+						"The vault already holds an active credential for this MCP server URL.",
+						{ code: ERROR_CODES.credentialUrlTaken },
+					)
+				: yield* reusedKey
+		}
+		if (created.status === "idempotency_conflict" || created.status === "already_exists") {
+			return yield* reusedKey
+		}
+		if (created.status === "created") {
+			yield* publishVaultEvent(
+				{ webhookEvents, random },
+				{
+					event_type: "vault_credential.created",
+					resource_type: "vault_credential",
+					resource_id: id,
+					vault_id: vaultId,
+					workspace_id: workspaceId,
+				},
+			)
+		}
+		if (created.credential.custody === "storing") {
+			const put =
+				supplied === null
+					? connections.put(vaultId, id, { auth, token: secret }, "create")
+					: connections.putOAuth(vaultId, id, auth, supplied, "create")
+			yield* put.pipe(
+				Effect.catchTag("ConnectionCallFailed", (error) =>
+					Effect.andThen(
+						Effect.logError("Credential secret not put", id, error.cause),
+						reject(
+							503,
+							`Credential ${id} was created, but its token was not stored. Send the token again: ${
+								identity.options === undefined
+									? "update the credential with it"
+									: "retry this request with the same Idempotency-Key"
+							}.`,
+						),
+					),
+				),
+			)
+			yield* tenants
+				.forTenant(workspaceId)
+				.confirmCredentialStored({ vault_id: vaultId, credential_id: id })
+		}
+		return id
+	})
+})
+
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -227,7 +412,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const catalogNetwork = yield* CatalogCredentialNetwork
+		const createCredential = yield* CredentialCreator
 
 		const publishEvent = (input: Parameters<typeof publishVaultEvent>[1]) =>
 			publishVaultEvent({ webhookEvents, random }, input)
@@ -591,166 +776,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
-					let input
-					let display_name = payload.display_name ?? null
-					if (payload.auth.type === "catalog") {
-						const { token, type: _, ...request } = payload.auth
-						const checked = yield* Effect.promise(async () => {
-							const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
-							return checkedCatalogCredential(
-								{ ...request, token: Redacted.value(token) },
-								catalogNetwork,
-							)
-						})
-						if (!checked.ok) {
-							return yield* reject(400, checked.message)
-						}
-						input = { ...checked.auth, token }
-						display_name ??= checked.display_name
-					} else {
-						input = payload.auth
-					}
-					const mcpAddress =
-						input.type === "mcp_oauth"
-							? input.mcp_server_url
-							: input.type === "static_secret" && input.scope.match === "exact"
-								? input.scope.targets[0]
-								: undefined
-					if (mcpAddress !== undefined && !mcpAddressAllowed(mcpAddress, yield* allowLoopbackMcp)) {
-						return yield* reject(400, MCP_ADDRESS_REQUIRED)
-					}
-					let auth: CredentialAuth
-					let stored_auth: string
-					let supplied: SuppliedOAuthGrant | null = null
-					let kind: OAuthCredentialAuth | EnvironmentVariableCredentialAuth | null = null
-					let secret: string
-					if (input.type === "mcp_oauth") {
-						const settings = yield* refreshSettings(input.refresh)
-						supplied = yield* suppliedGrant(input.mcp_server_url, settings, {
-							access_token: input.access_token,
-							expires_at: input.expires_at,
-							refresh_token: input.refresh?.refresh_token,
-							client_secret: input.refresh?.client_secret,
-						})
-						auth = {
-							type: "static_secret",
-							scope: { match: "exact", targets: [input.mcp_server_url] },
-							send: BEARER_SEND,
-						}
-						kind = { type: "mcp_oauth", mcp_server_url: input.mcp_server_url, refresh: settings }
-						stored_auth = encodeCredentialAuth(kind)
-						secret = JSON.stringify(supplied)
-					} else if (input.type === "environment_variable") {
-						const { token, ...variable } = input
-						kind = { ...variable, send: variable.send ?? BEARER_SEND }
-						auth = environmentVariableBinding(kind)
-						const refused = tokenProblem(auth.send, Redacted.value(token))
-						if (refused !== undefined) {
-							return yield* reject(400, refused)
-						}
-						stored_auth = encodeCredentialAuth(kind)
-						secret = Redacted.value(token)
-					} else {
-						const { token, ...scoped } = input
-						const refused = tokenProblem(scoped.send, Redacted.value(token))
-						if (refused !== undefined) {
-							return yield* reject(400, refused)
-						}
-						auth = scoped
-						stored_auth = encodeCredentialAuth(scoped)
-						secret = Redacted.value(token)
-					}
-					const metadata =
-						payload.metadata === undefined
-							? EMPTY_RESOURCE_METADATA
-							: encodeResourceMetadata(payload.metadata)
-					const identity = yield* createIdentity(digest, random, {
-						resource: "vault_credential",
-						key: headers["idempotency-key"],
-						scope: [params.vault_id],
-						body: {
-							vault_id: params.vault_id,
-							auth: kind ?? auth,
-							display_name,
-							...(payload.metadata === undefined ? {} : { metadata }),
-							token: yield* sha256Json(digest, ["vault_credential.token", secret]),
-						},
-					})
-					const id = CredentialId.make(identity.id)
-					const claimId = yield* credentialClaimId(params.vault_id, id, auth)
-					const created = yield* tenants.forTenant(workspaceId).createCredential({
-						id,
-						workspace_id: workspaceId,
-						vault_id: params.vault_id,
-						auth_json: stored_auth,
-						display_name,
-						url_claim: claimId,
-						metadata_json: metadata,
-						max_credentials: MAX_VAULT_CREDENTIALS,
-						...(identity.options === undefined
-							? {}
-							: {
-									idempotency_key_hash: identity.id,
-									idempotency_fingerprint: identity.options.commandId,
-								}),
-					})
-					if (created.status === "vault_not_found") {
-						return yield* reject(404, `Vault ${params.vault_id} not found.`)
-					}
-					if (created.status === "vault_archived") {
-						return yield* reject(409, "Vault is archived and cannot be modified.")
-					}
-					if (created.status === "limit_reached") {
-						return yield* reject(
-							409,
-							`Vault ${params.vault_id} already holds ${MAX_VAULT_CREDENTIALS} credentials.`,
-						)
-					}
-					if (created.status === "claim_taken") {
-						return auth.scope.match === "exact"
-							? yield* reject(
-									409,
-									"The vault already holds an active credential for this MCP server URL.",
-									{ code: ERROR_CODES.credentialUrlTaken },
-								)
-							: yield* reusedKey
-					}
-					if (created.status === "idempotency_conflict" || created.status === "already_exists") {
-						return yield* reusedKey
-					}
-					if (created.status === "created") {
-						yield* publishEvent({
-							event_type: "vault_credential.created",
-							resource_type: "vault_credential",
-							resource_id: id,
-							vault_id: params.vault_id,
-							workspace_id: workspaceId,
-						})
-					}
-					if (created.credential.custody === "storing") {
-						const put =
-							supplied === null
-								? connections.put(params.vault_id, id, { auth, token: secret }, "create")
-								: connections.putOAuth(params.vault_id, id, auth, supplied, "create")
-						yield* put.pipe(
-							Effect.catchTag("ConnectionCallFailed", (error) =>
-								Effect.andThen(
-									Effect.logError("Credential secret not put", id, error.cause),
-									reject(
-										503,
-										`Credential ${id} was created, but its token was not stored. Send the token again: ${
-											identity.options === undefined
-												? "update the credential with it"
-												: "retry this request with the same Idempotency-Key"
-										}.`,
-									),
-								),
-							),
-						)
-						yield* tenants
-							.forTenant(workspaceId)
-							.confirmCredentialStored({ vault_id: params.vault_id, credential_id: id })
-					}
+					const id = yield* createCredential(
+						workspaceId,
+						params.vault_id,
+						payload,
+						headers["idempotency-key"],
+					)
 					const latestCred = yield* tenants.forTenant(workspaceId).getCredential(id)
 					if (latestCred === null || latestCred.status === "deleted") {
 						return yield* reject(404, `Credential ${id} was deleted after creation committed.`)
