@@ -142,7 +142,11 @@ it("keeps provider lists out of the files that used to carry one", () => {
 	expect(literals(read("apps/api/src/Connection/ProviderCredentials.ts"), catalogIds)).toEqual([
 		"openrouter",
 	])
-	expect(literals(read("apps/app/src/model-provider-names.ts"), catalogIds)).toEqual([])
+	// The dashboard leaves out the two that need deployment settings besides a key.
+	expect(literals(read("apps/app/src/model-provider-names.ts"), catalogIds)).toEqual([
+		"cloudflare-ai-gateway",
+		"cloudflare-workers-ai",
+	])
 	// The decision helper is kept for hosts and names one routed provider.
 	expect(literals(read("packages/sdk/src/Schemas.ts"), catalogIds)).toEqual(["openrouter"])
 	// Five providers keep a hand-written specification. Every other one is derived.
