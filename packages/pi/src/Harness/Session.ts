@@ -16,7 +16,6 @@ export interface HarnessSession {
 		operationId: string,
 		segment?: number,
 	) => Effect.Effect<typeof HarnessRecoveredTurn.Type>
-	readonly closeUnsubmittedTurn: (operationId: string) => Effect.Effect<boolean>
 	readonly pauseUsage: (
 		operationId: string,
 		pause: string,

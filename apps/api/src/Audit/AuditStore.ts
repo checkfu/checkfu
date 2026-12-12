@@ -1,4 +1,5 @@
-import { AuditRecordId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { AuditRecordId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import * as Clock from "effect/Clock"
@@ -8,7 +9,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as SqlClient from "effect/sql/SqlClient"
 import { randomId } from "../Http/HttpHelpers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 
@@ -150,124 +150,6 @@ export const makeAuditStoreMemory = () => {
 		layer: Layer.succeed(AuditStore, service),
 	}
 }
-
-interface SqlAuditRow {
-	readonly id: string
-	readonly workspace_id: string
-	readonly sequence: number | string | bigint
-	readonly action: string
-	readonly actor_id: string
-	readonly resource_id: string
-	readonly detail_json: string
-	readonly previous_head_hash: string
-	readonly content_hash: string
-	readonly head_hash: string
-	readonly redaction_target_record_id: string
-	readonly redaction_original_hash: string
-	readonly redaction_replacement_hash: string
-	readonly occurred_at_ms: number | string | bigint
-}
-
-const toStoredAuditRow = (row: SqlAuditRow): StoredAuditRow => ({
-	id: AuditRecordId.make(row.id),
-	workspace_id: WorkspaceId.make(row.workspace_id),
-	sequence: Number(row.sequence),
-	action: row.action,
-	actor_id: row.actor_id,
-	resource_id: row.resource_id,
-	detail_json: row.detail_json,
-	previous_head_hash: row.previous_head_hash,
-	content_hash: row.content_hash,
-	head_hash: row.head_hash,
-	redaction_target_record_id: row.redaction_target_record_id,
-	redaction_original_hash: row.redaction_original_hash,
-	redaction_replacement_hash: row.redaction_replacement_hash,
-	occurred_at_ms: Number(row.occurred_at_ms),
-})
-
-export const SqlAuditStore = Layer.effect(
-	AuditStore,
-	Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		return AuditStore.of({
-			insert: (row) =>
-				Effect.orDie(
-					sql`INSERT INTO audit_records (
-						id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-						previous_head_hash, content_hash, head_hash,
-						redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-						occurred_at_ms
-					) VALUES (
-						${row.id}, ${row.workspace_id}, ${row.sequence}, ${row.action}, ${row.actor_id},
-						${row.resource_id}, ${row.detail_json}, ${row.previous_head_hash},
-						${row.content_hash}, ${row.head_hash},
-						${row.redaction_target_record_id}, ${row.redaction_original_hash},
-						${row.redaction_replacement_hash}, ${row.occurred_at_ms}
-					) ON CONFLICT (workspace_id, sequence) DO NOTHING`,
-				).pipe(Effect.asVoid),
-			list: (workspaceId, options) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const cursorSeq = options?.page === undefined ? null : Number(options.page)
-						const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
-						const where = sql.and([
-							sql`workspace_id = ${workspaceId}`,
-							...(options?.action === undefined ? [] : [sql`action = ${options.action}`]),
-							...(cursorSeq === null || !Number.isSafeInteger(cursorSeq)
-								? []
-								: [sql`sequence < ${cursorSeq}`]),
-						])
-						const fetched = yield* sql<SqlAuditRow>`
-							SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-								previous_head_hash, content_hash, head_hash,
-								redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-								occurred_at_ms
-							FROM audit_records
-							WHERE ${where}
-							ORDER BY sequence DESC
-							LIMIT ${limit + 1}
-						`
-						const hasMore = fetched.length > limit
-						const records = fetched.slice(0, limit).map(toStoredAuditRow)
-						const last = records.at(-1)
-						return {
-							records,
-							next_page: hasMore && last !== undefined ? String(last.sequence) : null,
-						}
-					}),
-				),
-			listChronological: (workspaceId, action) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const where = sql.and([
-							sql`workspace_id = ${workspaceId}`,
-							...(action === undefined ? [] : [sql`action = ${action}`]),
-						])
-						const fetched = yield* sql<SqlAuditRow>`
-							SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
-								previous_head_hash, content_hash, head_hash,
-								redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
-								occurred_at_ms
-							FROM audit_records
-							WHERE ${where}
-							ORDER BY sequence ASC
-						`
-						return fetched.map(toStoredAuditRow)
-					}),
-				),
-			deleteByWorkspace: (workspaceId) =>
-				Effect.orDie(
-					Effect.gen(function* () {
-						const countRows = yield* sql<{ readonly n: number | string }>`
-							SELECT COUNT(*) AS n FROM audit_records WHERE workspace_id = ${workspaceId}
-						`
-						yield* sql`DELETE FROM audit_records WHERE workspace_id = ${workspaceId}`
-						return Number(countRows[0]?.n ?? 0)
-					}),
-				),
-		})
-	}),
-)
 
 export const appendWorkspaceAudit = (input: {
 	readonly workspace_id: WorkspaceId
