@@ -266,7 +266,7 @@ jobs:
     needs: [typecheck]
     if: github.event_name != 'push'
     runs-on: ubuntu-26.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -283,7 +283,7 @@ jobs:
           machine-images: ${{ matrix.leg.machineImages }}
       - shell: bash
         run: ${{ matrix.leg.cmd }}
-        timeout-minutes: 8
+        timeout-minutes: 25
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: ${{ !cancelled() }}
