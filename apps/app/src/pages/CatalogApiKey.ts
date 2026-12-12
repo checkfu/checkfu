@@ -1,4 +1,3 @@
-import { CatalogCredentialPreview } from "@checkfu/api/Connection/CatalogCredentialPreview"
 import { apiSetup, bodyCredentialCheckField } from "@checkfu/integrations/api"
 import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -15,24 +14,9 @@ import { vaultCredentialWrites } from "../vault-credential-api.ts"
 
 const Values = Schema.Record(Schema.String, Schema.String)
 const Result = UiSchema.TaggedEnum({
-	Saved: { account: Schema.NullOr(Schema.String) },
+	Saved: { name: Schema.NullOr(Schema.String) },
 	Failed: { message: Schema.String },
 })
-const previewResult = Schema.decodeUnknownOption(CatalogCredentialPreview)
-
-async function validateKey(
-	input: { service: string; credential: string; settings: typeof Values.Type; token: string },
-	signal: AbortSignal,
-): Promise<Response> {
-	return fetch("/dashboard/catalog-credential-check", {
-		method: "POST",
-		credentials: "same-origin",
-		redirect: "error",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(input),
-		signal,
-	})
-}
 
 class SaveApiKey extends Command.Service<SaveApiKey>()("dashboard/SaveCatalogApiKey", {
 	args: {
@@ -46,26 +30,15 @@ class SaveApiKey extends Command.Service<SaveApiKey>()("dashboard/SaveCatalogApi
 	success: Result,
 }) {
 	static readonly layer = this.toLayer(({ service, credential, settings, token, vault, key }) =>
-		Effect.promise(async (signal) => {
+		Effect.promise(async () => {
 			const secret = Redacted.value(token)
 			try {
-				const response = await validateKey({ service, credential, settings, token: secret }, signal)
-				if (response.status === 401) {
-					return Result.Failed({ message: "Sign in again to check the credential." })
-				}
-				const checked = previewResult(await response.json())
-				if (checked._tag === "None") {
-					return Result.Failed({ message: "The service could not confirm the credential." })
-				}
-				if (!checked.value.ok) {
-					return Result.Failed({ message: checked.value.message })
-				}
-				await vaultCredentialWrites.create(
+				const saved = await vaultCredentialWrites.create(
 					vault,
-					{ auth: { ...checked.value.auth, token: secret }, display_name: service },
+					{ auth: { type: "catalog", service, credential, settings, token: secret } },
 					key,
 				)
-				return Result.Saved({ account: checked.value.account })
+				return Result.Saved({ name: saved.display_name })
 			} catch (error) {
 				return Result.Failed({ message: errorMessage(error).replaceAll(secret, "[redacted]") })
 			}
@@ -156,9 +129,9 @@ export const CatalogApiKey = Html.component({
 					.attr("role", "status")
 					.attrs(sx(ui.hint))
 					.children(
-						model.result.account === null
+						model.result.name === null
 							? "Credential checked and saved."
-							: `Credential checked and saved for ${model.result.account}.`,
+							: `Credential checked and saved as ${model.result.name}.`,
 					)
 			}
 			const listing = valueOf(h.queries.vaults)

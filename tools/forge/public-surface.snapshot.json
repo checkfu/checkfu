@@ -3278,6 +3278,132 @@
 					}
 				}
 			},
+			"GET /v1/catalog": {
+				"operationId": "catalog.list",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "kind",
+						"required": false,
+						"schemaHash": "02c9da7370b69cea3352e42fff7279c92f261dceee67335d5435afa7d2a33c2c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "3cb9bf5476448f3b3eefd665c14af9aff24730dc29baccbf1b086556eca8dd24"
+					},
+					{
+						"in": "query",
+						"name": "query",
+						"required": false,
+						"schemaHash": "d856c03b0c724c8340e28108d55f8a4cb64e873131187fe1634ee46fb8e62660"
+					},
+					{
+						"in": "query",
+						"name": "tier",
+						"required": false,
+						"schemaHash": "e754e6fca0d11b6497866bafb95c2a033e76ad05b67cd117df6bcdeecb93d0be"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "341117b120b774a4435158e277e117511a97d7b6f88344e0273245cbab2a5fea"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/catalog/{catalog_id}": {
+				"operationId": "catalog.get",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "catalog_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "d276a88dd56b30ee45207b9fac0b6a9c44f426b1d348ad515f24d0385b955317"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/environments": {
 				"operationId": "environments.list",
 				"parameters": [
@@ -11989,7 +12115,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata"],
 					"requiredFields": ["auth"],
-					"schemaHash": "eef376d742010e33ddbfacb8cdfc4a4a2bf367b8715353737724ad3898214f63"
+					"schemaHash": "ec89a5235e1574f82b42956e670f998a91ae1ae0d561ee8accb9f4f10d738d9d"
 				},
 				"responses": {
 					"201": {
@@ -13882,6 +14008,32 @@
 				"required": ["metered_runs", "steps", "tool_calls"],
 				"schemaHash": "4a53ba45007a2be087c946c18f18b1baa39bdd9bc8f421fc9fc74700dc01f80a"
 			},
+			"CatalogEntry": {
+				"fields": [
+					"api",
+					"categories",
+					"domain",
+					"id",
+					"kinds",
+					"mcp",
+					"name",
+					"provider",
+					"tier",
+					"type"
+				],
+				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
+				"schemaHash": "86222cd09b4847d1c6789c41892032aabc213fe16dcb4fab91cd87ffc43e8090"
+			},
+			"CatalogSetting": {
+				"fields": ["choices", "default", "help", "id", "label", "placeholder"],
+				"required": ["id", "label"],
+				"schemaHash": "3ac6e84c9277d99d76d5e9dd0521e512e13a12b50485f6ee59dd96fd9ec268f7"
+			},
+			"CatalogSummary": {
+				"fields": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
+				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
+				"schemaHash": "043ab7226f5b04339137a01d94d25abd98290c104072a315d5649bb19538b66c"
+			},
 			"EnvironmentVariableVaultCredential": {
 				"fields": [
 					"archived_at",
@@ -15194,6 +15346,7 @@
 					"BudgetWindowKind",
 					"BuiltinToolName",
 					"CacheCreationUsage",
+					"CatalogListParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuClientConfig",
@@ -16855,6 +17008,7 @@
 					"BudgetWindowKind",
 					"BuiltinToolName",
 					"CacheCreationUsage",
+					"CatalogListParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuClientConfig",
@@ -18382,6 +18536,16 @@
 			"budgets.update": {
 				"httpMethod": "POST",
 				"path": "/v1/budgets/{budget_id}",
+				"kind": "unary"
+			},
+			"catalog.list": {
+				"httpMethod": "GET",
+				"path": "/v1/catalog",
+				"kind": "paginated"
+			},
+			"catalog.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/catalog/{catalog_id}",
 				"kind": "unary"
 			},
 			"environments.archive": {
@@ -20861,6 +21025,59 @@
 					"aliases": [],
 					"required": false,
 					"type": "INT"
+				}
+			]
+		},
+		"checkfu catalog": {
+			"command": "checkfu catalog",
+			"args": [],
+			"flags": []
+		},
+		"checkfu catalog list": {
+			"command": "checkfu catalog list",
+			"args": [],
+			"flags": [
+				{
+					"name": "kind",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "query",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "tier",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				}
+			]
+		},
+		"checkfu catalog retrieve": {
+			"command": "checkfu catalog retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "catalog-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
 				}
 			]
 		},
@@ -24174,6 +24391,20 @@
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true
+			},
+			"catalog_getCatalogEntry": {
+				"method": "GET",
+				"path": "/v1/catalog/{catalog_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"catalog_listCatalog": {
+				"method": "GET",
+				"path": "/v1/catalog",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
 			},
 			"environments_archiveEnvironment": {
 				"method": "POST",

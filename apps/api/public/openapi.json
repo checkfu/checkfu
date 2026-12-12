@@ -23720,6 +23720,941 @@
 				}
 			}
 		},
+		"/v1/catalog": {
+			"get": {
+				"tags": ["catalog"],
+				"operationId": "catalog.list",
+				"parameters": [
+					{
+						"name": "query",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"maxLength": 100,
+							"description": "Case-insensitive text matched in the ID, name, and domain"
+						},
+						"required": false
+					},
+					{
+						"name": "kind",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["api", "mcp", "provider", "channel"]
+						},
+						"required": false
+					},
+					{
+						"name": "tier",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["curated", "indexed"]
+						},
+						"required": false
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"maxLength": 512,
+							"pattern": "^[A-Za-z0-9_-]+$",
+							"description": "Page token returned by a previous list request with the same query, kind, and tier."
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/CatalogSummary"
+											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Token for the next page, or null when there are no more results."
+										}
+									},
+									"required": ["data", "next_page"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
+				"summary": "List catalog entries",
+				"x-forge-group-name": "catalog",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": {
+					"group": "catalog",
+					"endpoint": "list"
+				},
+				"x-checkfu-mcp": {
+					"name": "catalog_listCatalog"
+				},
+				"x-checkfu-cli": {
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100
+						}
+					}
+				}
+			}
+		},
+		"/v1/catalog/{catalog_id}": {
+			"get": {
+				"tags": ["catalog"],
+				"operationId": "catalog.get",
+				"parameters": [
+					{
+						"name": "catalog_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Catalog entry ID. Percent-encode the slash in an indexed ID."
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "CatalogEntry",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CatalogEntry"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
+				"summary": "Retrieve a catalog entry",
+				"x-forge-group-name": "catalog",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": {
+					"group": "catalog",
+					"endpoint": "get"
+				},
+				"x-checkfu-mcp": {
+					"name": "catalog_getCatalogEntry"
+				}
+			}
+		},
 		"/v1/provider_credentials": {
 			"post": {
 				"tags": ["provider_credentials"],
@@ -111551,6 +112486,49 @@
 												"required": ["type", "name", "allowed_hosts", "token"],
 												"additionalProperties": false,
 												"description": "A token for command line tools on the session's machine. The machine sees only a placeholder in the variable; the token is added to its HTTPS requests to allowed_hosts outside the machine."
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["catalog"]
+													},
+													"service": {
+														"type": "string",
+														"pattern": "^[a-z][a-z0-9_-]{0,79}$",
+														"description": "Catalog entry ID"
+													},
+													"credential": {
+														"type": "string",
+														"pattern": "^[a-z][a-z0-9_-]{0,79}$",
+														"description": "ID of one of the entry's checkable API credentials"
+													},
+													"settings": {
+														"type": "object",
+														"patternProperties": {
+															"^[a-z][a-z0-9_-]{0,79}$": {
+																"type": "string",
+																"maxLength": 512
+															}
+														},
+														"additionalProperties": false,
+														"description": "Values for the entry's API settings, by setting ID"
+													},
+													"token": {
+														"type": "string",
+														"description": "8 to 16384 visible ASCII characters, with no spaces or line breaks",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$"
+													}
+												},
+												"required": ["type", "service", "credential", "token"],
+												"additionalProperties": false,
+												"description": "A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule."
 											}
 										]
 									},
@@ -111565,7 +112543,7 @@
 												"type": "null"
 											}
 										],
-										"description": "Human-readable credential name"
+										"description": "Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one."
 									},
 									"metadata": {
 										"type": "object",
@@ -140277,6 +141255,252 @@
 				],
 				"additionalProperties": false
 			},
+			"CatalogEntry": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"type": {
+						"type": "string",
+						"enum": ["catalog_entry"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"domain": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"kinds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": ["api", "mcp", "provider", "channel"]
+						},
+						"description": "The ways the service can be connected"
+					},
+					"tier": {
+						"type": "string",
+						"enum": ["curated", "indexed"],
+						"description": "curated entries carry connection details; indexed entries are public MCP servers found in a registry"
+					},
+					"categories": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"api": {
+						"type": "object",
+						"properties": {
+							"settings": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/CatalogSetting"
+								}
+							},
+							"credentials": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string"
+										},
+										"label": {
+											"type": "string"
+										},
+										"checkable": {
+											"type": "boolean",
+											"description": "Whether a vault credential can be created from this credential with auth.type catalog"
+										}
+									},
+									"required": ["id", "label", "checkable"],
+									"additionalProperties": false
+								},
+								"description": "Credentials that are one secret token"
+							}
+						},
+						"required": ["settings", "credentials"],
+						"additionalProperties": false
+					},
+					"mcp": {
+						"type": "object",
+						"properties": {
+							"url": {
+								"type": "string",
+								"description": "MCP server URL. A curated URL can hold {setting} placeholders."
+							},
+							"settings": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/CatalogSetting"
+								}
+							},
+							"authentication": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": ["oauth", "header", "basic", "manual"]
+										},
+										"label": {
+											"type": "string"
+										},
+										"permissions": {
+											"type": "string"
+										},
+										"client_setup": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"header": {
+											"type": "string"
+										},
+										"format": {
+											"type": "string",
+											"enum": ["raw", "bearer"]
+										}
+									},
+									"required": ["kind", "label"],
+									"additionalProperties": false
+								}
+							},
+							"registration": {
+								"type": "string",
+								"enum": ["client_id_document", "dynamic", "preregistered", "key", "none"]
+							},
+							"checked": {
+								"type": "string",
+								"description": "Date the indexed server last answered"
+							},
+							"status": {
+								"type": "string",
+								"enum": ["active", "stale", "gone"]
+							}
+						},
+						"required": ["url"],
+						"additionalProperties": false
+					},
+					"provider": {
+						"type": "object",
+						"properties": {
+							"formats": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Inference formats the provider speaks"
+							},
+							"settings": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/CatalogSetting"
+								}
+							}
+						},
+						"required": ["formats", "settings"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["id", "type", "name", "domain", "kinds", "tier", "categories"],
+				"additionalProperties": false
+			},
+			"CatalogSetting": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					},
+					"help": {
+						"type": "string"
+					},
+					"placeholder": {
+						"type": "string"
+					},
+					"default": {
+						"type": "string"
+					},
+					"choices": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"value": {
+									"type": "string"
+								},
+								"label": {
+									"type": "string"
+								}
+							},
+							"required": ["value", "label"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["id", "label"],
+				"additionalProperties": false
+			},
+			"CatalogSummary": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"type": {
+						"type": "string",
+						"enum": ["catalog_entry"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"domain": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"kinds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": ["api", "mcp", "provider", "channel"]
+						},
+						"description": "The ways the service can be connected"
+					},
+					"tier": {
+						"type": "string",
+						"enum": ["curated", "indexed"],
+						"description": "curated entries carry connection details; indexed entries are public MCP servers found in a registry"
+					},
+					"categories": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": ["id", "type", "name", "domain", "kinds", "tier", "categories"],
+				"additionalProperties": false
+			},
 			"WebhookEventEnvelope": {
 				"type": "object",
 				"properties": {
@@ -140419,6 +141643,10 @@
 		{
 			"name": "models",
 			"description": "Discover models for agent authoring"
+		},
+		{
+			"name": "catalog",
+			"description": "Discover services and how to connect them"
 		},
 		{
 			"name": "provider_credentials",

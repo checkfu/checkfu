@@ -54,6 +54,7 @@ import {
 	requestPath,
 } from "./HttpHelpers.ts"
 import type { RetryHintState } from "./HttpHelpers.ts"
+import { CatalogLive } from "./CatalogHandlers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
 import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
@@ -110,6 +111,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	AuthLive,
 	AgentsLive,
 	ModelsLive,
+	CatalogLive,
 	ProviderCredentialsLive,
 	InboundBindingsLive,
 	InboundChannelsHandlersLive,

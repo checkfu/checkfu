@@ -374,6 +374,13 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/budgets/{budget_id}",
 			},
+			{ group: "catalog", name: "list", httpMethod: "GET", path: "/v1/catalog" },
+			{
+				group: "catalog",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/catalog/{catalog_id}",
+			},
 			{
 				group: "environments",
 				name: "archive",
@@ -1003,6 +1010,7 @@ describe("Cloudflare Forge pipeline", () => {
 									{ properties: { type: { enum: ["static_secret"] }, token } },
 									{ properties: { type: { enum: ["mcp_oauth"] }, access_token: token } },
 									{ properties: { type: { enum: ["environment_variable"] }, token } },
+									{ properties: { type: { enum: ["catalog"] }, token } },
 								],
 							},
 						},

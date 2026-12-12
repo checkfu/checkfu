@@ -249,34 +249,6 @@ it("previews an OpenAPI document only in the signed-in dashboard and bounds the 
 	expect(compile).toHaveBeenCalledExactlyOnceWith(input)
 })
 
-it("checks a catalog credential only for a same-origin authenticated Dashboard post", async () => {
-	const f = fixture()
-	const session = await f.signIn()
-	const input = { service: "stripe", credential: "api_key", token: "fixture-credential" }
-	const checked = { ok: false, message: "The service rejected the token." }
-	const check = vi.fn(async (_: unknown) => checked)
-	const env = { ...f.env, OWNER_API: { ...f.env.OWNER_API, checkCatalogCredential: check } }
-	const submit = (cookie: string, submittedOrigin: string, body: unknown = input) =>
-		worker.fetch(
-			new Request(origin + "/dashboard/catalog-credential-check", {
-				method: "POST",
-				headers: { cookie, origin: submittedOrigin, "content-type": "application/json" },
-				body: JSON.stringify(body),
-			}),
-			env,
-		)
-	expect((await submit("", origin)).status).toBe(401)
-	expect((await submit(session, "https://other.example")).status).toBe(403)
-	expect((await submit(session, origin, { ...input, settings: { host: 42 } })).status).toBe(400)
-	expect((await submit(session, origin, "x".repeat(64 * 1024))).status).toBe(413)
-	expect(check).not.toHaveBeenCalled()
-	const response = await submit(session, origin)
-	expect(response.headers.get("cache-control")).toBe("no-store")
-	expect(response.status).toBe(422)
-	expect(await response.json()).toEqual(checked)
-	expect(check).toHaveBeenCalledExactlyOnceWith(input)
-})
-
 describe(
 	"dashboard owner authorization with production custody and PKCE",
 	{ tags: ["acceptance"] },

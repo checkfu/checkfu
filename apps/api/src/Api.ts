@@ -11,10 +11,6 @@ import { SessionId } from "@checkfu/sdk/Schemas"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
-import {
-	CatalogCredentialPreview,
-	CatalogCredentialRequest,
-} from "./Connection/CatalogCredentialPreview.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
 import { SessionAutomationMcpReply } from "./Workflow/SessionAutomationConnector.ts"
 
@@ -38,10 +34,6 @@ export const ApiCalls = {
 	...OAuthApiCalls,
 	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
 	previewOpenApi: { args: Schema.Tuple([Schema.JsonObject]), result: OpenApiPreview },
-	checkCatalogCredential: {
-		args: Schema.Tuple([CatalogCredentialRequest]),
-		result: CatalogCredentialPreview,
-	},
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,

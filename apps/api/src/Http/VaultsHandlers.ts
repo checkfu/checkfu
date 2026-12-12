@@ -65,6 +65,11 @@ import {
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
+export const CatalogCredentialNetwork = Context.Reference<typeof fetch>(
+	"@checkfu/api/CatalogCredentialNetwork",
+	{ defaultValue: () => (input, init) => fetch(input, init) },
+)
+
 export const VaultReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/VaultReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
@@ -222,6 +227,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const catalogNetwork = yield* CatalogCredentialNetwork
 
 		const publishEvent = (input: {
 			readonly event_type: WebhookPublicationEventType
@@ -574,7 +580,25 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
-					const input = payload.auth
+					let input
+					let display_name = payload.display_name ?? null
+					if (payload.auth.type === "catalog") {
+						const { token, type: _, ...request } = payload.auth
+						const checked = yield* Effect.promise(async () => {
+							const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
+							return checkedCatalogCredential(
+								{ ...request, token: Redacted.value(token) },
+								catalogNetwork,
+							)
+						})
+						if (!checked.ok) {
+							return yield* reject(400, checked.message)
+						}
+						input = { ...checked.auth, token }
+						display_name ??= checked.display_name
+					} else {
+						input = payload.auth
+					}
 					const mcpAddress =
 						input.type === "mcp_oauth"
 							? input.mcp_server_url
@@ -625,7 +649,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						stored_auth = encodeCredentialAuth(scoped)
 						secret = Redacted.value(token)
 					}
-					const display_name = payload.display_name ?? null
 					const metadata =
 						payload.metadata === undefined
 							? EMPTY_RESOURCE_METADATA
