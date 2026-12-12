@@ -29,7 +29,50 @@ export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
 /** Default maximum matching lines returned by `grepRef`. */
 export const DEFAULT_GREP_MAX_MATCHES = 200
 
+/**
+ * Maximum UTF-8 size of a tree's serialized entries. A tree is one SQLite row, and a Durable
+ * Object row holds at most 2 MB; the margin covers the row's other columns.
+ */
+export const MAX_TREE_ENTRIES_BYTES = 2_000_000 - 1024
+
+const MISSING_BLOBS_LISTED = 3
+const TREE_PREIMAGE_PREFIX_BYTES = "tree\0".length
 const SHA256_RE = /^[0-9a-f]{64}$/
+
+/** Thrown by `createTree` when the serialized entries exceed `MAX_TREE_ENTRIES_BYTES`. */
+export class RepoTreeTooLarge extends Error {
+	override readonly name = "RepoTreeTooLarge"
+	readonly entryCount: number
+	readonly entriesBytes: number
+	readonly limitBytes = MAX_TREE_ENTRIES_BYTES
+	constructor(entryCount: number, entriesBytes: number) {
+		super(
+			`Tree too large: ${entryCount} entries serialize to ${entriesBytes} bytes, over the ${MAX_TREE_ENTRIES_BYTES}-byte limit of one tree`,
+		)
+		this.entryCount = entryCount
+		this.entriesBytes = entriesBytes
+	}
+}
+
+/**
+ * Thrown by `commitRef` when the tree names blobs the store holds neither in SQLite nor in R2.
+ * `firstMissing` lists the lowest few missing digests; `missingCount` counts them all.
+ */
+export class RepoCommitMissingBlobs extends Error {
+	override readonly name = "RepoCommitMissingBlobs"
+	readonly treeId: string
+	readonly missingCount: number
+	readonly firstMissing: ReadonlyArray<string>
+	constructor(treeId: string, missing: ReadonlyArray<string>) {
+		const firstMissing = missing.slice(0, MISSING_BLOBS_LISTED)
+		super(
+			`Tree ${treeId} references ${missing.length} blobs missing from the store: ${firstMissing.join(", ")}${missing.length > firstMissing.length ? ", ..." : ""}`,
+		)
+		this.treeId = treeId
+		this.missingCount = missing.length
+		this.firstMissing = firstMissing
+	}
+}
 
 /** Builds the tenant- and lineage-scoped R2 object key for a content-addressed blob. */
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
@@ -483,7 +526,12 @@ export const makeRepoStore = (
 			}
 		}
 		const entriesJson = JSON.stringify(normalized)
-		const treeId = await sha256BytesHex(new TextEncoder().encode(`tree\0${entriesJson}`))
+		const preimage = new TextEncoder().encode(`tree\0${entriesJson}`)
+		const entriesBytes = preimage.byteLength - TREE_PREIMAGE_PREFIX_BYTES
+		if (entriesBytes > MAX_TREE_ENTRIES_BYTES) {
+			throw new RepoTreeTooLarge(normalized.length, entriesBytes)
+		}
+		const treeId = await sha256BytesHex(preimage)
 		const totalBytes = normalized.reduce((sum, entry) => sum + entry.size, 0)
 		sql.exec(
 			"INSERT INTO trees (tree_id, entries_json, file_count, total_bytes, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
@@ -500,6 +548,20 @@ export const makeRepoStore = (
 		const row = sqlOne(sql, "SELECT entries_json FROM trees WHERE tree_id = ?", treeId)
 		return row === undefined ? null : parseTreeEntries(rowString(row, "entries_json"))
 	}
+
+	// A blob can be restored when its bytes are in SQLite or its upload to R2 has completed.
+	const missingBlobsOfTree = (entries: ReadonlyArray<TreeEntry>): ReadonlyArray<string> =>
+		[...new Set(entries.map((entry) => entry.sha256))]
+			.filter(
+				(sha) =>
+					sqlOne(
+						sql,
+						"SELECT 1 AS held FROM blobs_cache WHERE sha256 = ? UNION ALL SELECT 1 FROM blobs_index WHERE sha256 = ? AND r2_synced = 1 LIMIT 1",
+						sha,
+						sha,
+					) === undefined,
+			)
+			.toSorted()
 
 	const getCommit = (commitId: string): CommitRecord | null => {
 		const row = sqlOne(
@@ -615,6 +677,11 @@ export const makeRepoStore = (
 			),
 		)
 		sql.transaction(() => {
+			// Checked in the transaction that moves the ref, so no eviction or GC can run between.
+			const missing = missingBlobsOfTree(getTree(input.treeId) ?? [])
+			if (missing.length > 0) {
+				throw new RepoCommitMissingBlobs(input.treeId, missing)
+			}
 			sql.exec(
 				"INSERT INTO commits (commit_id, parent_id, tree_id, author, message, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 				commitId,
