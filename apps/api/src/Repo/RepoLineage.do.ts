@@ -4,7 +4,9 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
-import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
+import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { makeRepoStore } from "./RepoStore.ts"
 import type {
 	ApplyFileChangesInput,
@@ -19,7 +21,8 @@ import type {
 	TreeEntry,
 } from "./RepoStore.ts"
 
-const OUTBOX_FLUSH_JOB_ID = "repo:r2-outbox-flush"
+/** Stable `alarm_jobs.job_id` for the `RepoLineageDO` R2 outbox flush alarm. */
+export const OUTBOX_FLUSH_JOB_ID = "repo:r2-outbox-flush"
 const OUTBOX_FLUSH_JOB_KIND = "r2_outbox_flush"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
@@ -102,6 +105,174 @@ export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoL
 	"RepoLineageDO",
 ) {}
 
+/** Constructs the in-process `RepoLineageDO` handler + alarm controller for live DOs and tests. */
+export const makeRepoLineageController = (options: {
+	readonly sql: DoSql
+	readonly r2: RepoR2Port
+	readonly alarmPlatform: AlarmPlatformPort
+	readonly now?: () => number
+	readonly maxSqliteCacheBytes?: number
+}): RepoLineageShape & { readonly alarm: () => Effect.Effect<void> } => {
+	const readNow = (fallbackClock: Effect.Effect<number>): Effect.Effect<number> =>
+		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
+
+	let storeInstance: RepoStore | undefined
+	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+	let activeOutboxJobDueAt: number | null = null
+
+	const store = () =>
+		(storeInstance ??= makeRepoStore(options.sql, options.r2, {
+			...(options.now === undefined ? {} : { now: options.now }),
+			...(options.maxSqliteCacheBytes === undefined
+				? {}
+				: { maxSqliteCacheBytes: options.maxSqliteCacheBytes }),
+		}))
+	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+
+	const existingOutboxFlushDueAt = (): number | null => {
+		const row = sqlOne(
+			options.sql,
+			"SELECT due_at FROM alarm_jobs WHERE job_id = ?",
+			OUTBOX_FLUSH_JOB_ID,
+		)
+		return row === undefined ? null : rowNumber(row, "due_at")
+	}
+
+	const scheduleOutboxFlush = async (nowMs: number) => {
+		const desiredDueAt = Math.floor(nowMs + OUTBOX_INITIAL_DELAY_MS)
+		const existing = existingOutboxFlushDueAt()
+		if (existing !== null && existing !== activeOutboxJobDueAt && existing <= desiredDueAt) {
+			return
+		}
+		const targetDueAt =
+			activeOutboxJobDueAt === null
+				? desiredDueAt
+				: Math.max(desiredDueAt, activeOutboxJobDueAt + 1)
+		await alarms().schedule({
+			jobId: OUTBOX_FLUSH_JOB_ID,
+			kind: OUTBOX_FLUSH_JOB_KIND,
+			dueAt: targetDueAt,
+			policy: "retry",
+		})
+	}
+
+	const alarm = (): Effect.Effect<void> =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				const currentStore = store()
+				const currentAlarms = alarms()
+				try {
+					await currentAlarms.runDue(nowMs, {
+						[OUTBOX_FLUSH_JOB_KIND]: async (job) => {
+							activeOutboxJobDueAt = job.dueAt
+							const report = await currentStore.flushR2Outbox(nowMs)
+							if (report.remaining > 0) {
+								const nextAttemptAt = currentStore.nextR2OutboxAttemptAt()
+								const retryDueAt = Math.floor(
+									Math.max(
+										nowMs + OUTBOX_RETRY_DELAY_MS,
+										nextAttemptAt ?? nowMs + OUTBOX_RETRY_DELAY_MS,
+										job.dueAt + 1,
+									),
+								)
+								const existing = existingOutboxFlushDueAt()
+								if (existing === null || existing === job.dueAt || retryDueAt < existing) {
+									await currentAlarms.schedule({
+										jobId: OUTBOX_FLUSH_JOB_ID,
+										kind: OUTBOX_FLUSH_JOB_KIND,
+										dueAt: retryDueAt,
+										policy: "retry",
+									})
+								}
+							}
+						},
+						[CACHE_PRUNE_JOB_KIND]: () => {
+							currentStore.pruneBlobCache()
+						},
+					})
+				} finally {
+					activeOutboxJobDueAt = null
+				}
+			}),
+		)
+
+	return {
+		alarm,
+		init: (tenantId, lineageId) =>
+			Effect.sync(() => {
+				const meta = store().ensureLineage(tenantId, lineageId)
+				return { tenantId: meta.tenantId, lineageId: meta.lineageId }
+			}),
+		putBlob: (bytes, expectedSha256) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const result = await store().putBlob(bytes, expectedSha256)
+					if (result.queuedOutbox) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return {
+						sha256: result.sha256,
+						size: result.size,
+						deduplicated: result.deduplicated,
+					}
+				}),
+			),
+		getBlob: (sha256) => Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
+		hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
+		createTree: (entries) => Effect.promise(() => store().createTree(entries)),
+		getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
+		getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
+		getRef: (refName) => Effect.sync(() => store().getRef(refName)),
+		listRefs: () => Effect.sync(() => store().listRefs()),
+		acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
+		commitRef: (input) => Effect.promise(() => store().commitRef(input)),
+		forkRef: (input) =>
+			Effect.promise(() => {
+				const currentStore = store()
+				return currentStore.withMutationGate(() => currentStore.forkRef(input))
+			}),
+		deleteRef: (refName) =>
+			Effect.promise(() => {
+				const currentStore = store()
+				return currentStore.withMutationGate(() => currentStore.deleteRef(refName))
+			}),
+		listCommitHistory: (refName, limit) =>
+			Effect.sync(() => store().listCommitHistory(refName, limit)),
+		entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
+		readFileAtRef: (refName, path) => Effect.promise(() => store().readFileAtRef(refName, path)),
+		applyFileChanges: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					try {
+						const result = await currentStore.applyFileChanges(input)
+						if (result.queuedOutbox) {
+							await scheduleOutboxFlush(nowMs)
+						}
+						return {
+							commit: result.commit,
+							durationMs: result.durationMs,
+						}
+					} catch (error) {
+						if (
+							currentStore.nextR2OutboxAttemptAt() !== null &&
+							existingOutboxFlushDueAt() === null
+						) {
+							await scheduleOutboxFlush(nowMs)
+						}
+						throw error
+					}
+				}),
+			),
+		diffCommits: (fromCommitId, toCommitId) =>
+			Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
+		grepRef: (input) => Effect.promise(() => store().grepRef(input)),
+		flushOutbox: () => Effect.promise(() => store().flushR2Outbox()),
+		collectGarbage: () => Effect.promise(() => store().collectGarbage()),
+		deleteRefsAndGc: (refs) => Effect.promise(() => store().deleteRefsAndGc(refs)),
+	}
+}
+
 /** Live Alchemy Durable Object implementation for `RepoLineageDO`. */
 export const RepoLineageDOLive = RepoLineageDO.make(
 	Effect.map(
@@ -138,99 +309,14 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 								),
 				}
 
-				let storeInstance: RepoStore | undefined
-				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
-
-				const store = () => (storeInstance ??= makeRepoStore(sql, r2Port))
-				const alarms = () =>
-					(alarmsInstance ??= makeAlarmJobs(sql, {
+				return makeRepoLineageController({
+					sql,
+					r2: r2Port,
+					alarmPlatform: {
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
-					}))
-
-				const scheduleOutboxFlush = (nowMs: number) =>
-					alarms().schedule({
-						jobId: OUTBOX_FLUSH_JOB_ID,
-						kind: OUTBOX_FLUSH_JOB_KIND,
-						dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
-						policy: "retry",
-					})
-
-				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						Effect.promise(async () => {
-							const currentStore = store()
-							const currentAlarms = alarms()
-							await currentAlarms.runDue(nowMs, {
-								[OUTBOX_FLUSH_JOB_KIND]: async () => {
-									const report = await currentStore.flushR2Outbox(nowMs)
-									if (report.remaining > 0) {
-										await currentAlarms.schedule({
-											jobId: OUTBOX_FLUSH_JOB_ID,
-											kind: OUTBOX_FLUSH_JOB_KIND,
-											dueAt: nowMs + OUTBOX_RETRY_DELAY_MS,
-											policy: "retry",
-										})
-									}
-								},
-								[CACHE_PRUNE_JOB_KIND]: () => {
-									currentStore.pruneBlobCache()
-								},
-							})
-						}),
-					)
-
-				return {
-					alarm,
-					init: (tenantId, lineageId) =>
-						Effect.sync(() => {
-							const meta = store().ensureLineage(tenantId, lineageId)
-							return { tenantId: meta.tenantId, lineageId: meta.lineageId }
-						}),
-					putBlob: (bytes, expectedSha256) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const result = await store().putBlob(bytes, expectedSha256)
-								if (!result.deduplicated) {
-									await scheduleOutboxFlush(nowMs)
-								}
-								return result
-							}),
-						),
-					getBlob: (sha256) =>
-						Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
-					hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
-					createTree: (entries) => Effect.promise(() => store().createTree(entries)),
-					getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
-					getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
-					getRef: (refName) => Effect.sync(() => store().getRef(refName)),
-					listRefs: () => Effect.sync(() => store().listRefs()),
-					acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
-					commitRef: (input) => Effect.promise(() => store().commitRef(input)),
-					forkRef: (input) => Effect.sync(() => store().forkRef(input)),
-					deleteRef: (refName) => Effect.sync(() => store().deleteRef(refName)),
-					listCommitHistory: (refName, limit) =>
-						Effect.sync(() => store().listCommitHistory(refName, limit)),
-					entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
-					readFileAtRef: (refName, path) =>
-						Effect.promise(() => store().readFileAtRef(refName, path)),
-					applyFileChanges: (input) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const result = await store().applyFileChanges(input)
-								if ((input.writes?.length ?? 0) > 0) {
-									await scheduleOutboxFlush(nowMs)
-								}
-								return result
-							}),
-						),
-					diffCommits: (fromCommitId, toCommitId) =>
-						Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
-					grepRef: (input) => Effect.promise(() => store().grepRef(input)),
-					flushOutbox: () => Effect.promise(() => store().flushR2Outbox()),
-					collectGarbage: () => Effect.promise(() => store().collectGarbage()),
-					deleteRefsAndGc: (refs) => Effect.promise(() => store().deleteRefsAndGc(refs)),
-				} satisfies RepoLineageShape & Cloudflare.DurableObjectShape
+					},
+				}) satisfies RepoLineageShape & Cloudflare.DurableObjectShape
 			}),
 	),
 )
