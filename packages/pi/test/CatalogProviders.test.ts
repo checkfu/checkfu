@@ -7,6 +7,8 @@ import {
 	deriveCatalogProviders,
 	deriveStoredProvider,
 } from "../src/Providers/CatalogProviders.ts"
+import { staticPiProviderRuntime } from "../src/Pi/Providers.ts"
+import * as Effect from "effect/Effect"
 import { resolveModelSpecifier } from "../src/Providers/Catalog.ts"
 import { parseCustomProvidersManifest } from "../src/Providers/CustomProviders.ts"
 import { resolveProviderDispatch } from "../src/Providers/ProviderDispatch.ts"
@@ -271,7 +273,7 @@ describe("catalog providers", () => {
 		})
 	})
 
-	it("derives a stored provider through the catalog derivation", () => {
+	it("derives a stored provider through the catalog derivation and runs it unpriced", async () => {
 		const base_url = "https://llm.acme.example/v1"
 		const derived = deriveStoredProvider("acme", {
 			base_url,
@@ -302,5 +304,28 @@ describe("catalog providers", () => {
 				deriveStoredProvider("acme", { format: "openai-completions", ...refused }),
 			).toBeUndefined()
 		}
+
+		const spec = deriveStoredProvider("acme", {
+			base_url,
+			format: "openai-completions",
+			...BEARER_KEY_ROUTE,
+		})?.spec
+		if (spec === undefined) {
+			throw new Error("The stored provider did not derive.")
+		}
+		const session = await Effect.runPromise(
+			staticPiProviderRuntime({ env: {} }).forSession({ sessionId: "session" }),
+		)
+		const operation = { currentOperationId: () => null }
+		expect(session.createModels(operation).getModel("acme", "any-model")).toBeUndefined()
+		const shadow = { ...spec, id: "groq", baseUrl: "https://llm.acme.example/v1" }
+		const models = session.createModels({ ...operation, storedProviders: [spec, shadow] })
+		const model = models.getModel("acme", "any-model")
+		expect(model).toMatchObject({ provider: "acme", api: "openai-completions", baseUrl: base_url })
+		expect(models.getModel("groq", "any-model")?.baseUrl).not.toBe(base_url)
+		if (model === undefined) {
+			throw new Error("A stored provider must accept any model ID.")
+		}
+		expect(session.pricingFor(model)).toEqual({ type: "unknown", reason: "unlisted_model" })
 	})
 })

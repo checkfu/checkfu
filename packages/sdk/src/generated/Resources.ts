@@ -6732,7 +6732,7 @@ export class EffectProviderCredentialsResource {
 		this.#runtime = runtime
 	}
 
-	/** Store a model provider API key that agents can select. The key is never returned. */
+	/** Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else. */
 	create(
 		params: RequestBody<"provider_credentials", "create">,
 		options: WithResponseRequestOptions,
@@ -11724,7 +11724,7 @@ export class ProviderCredentialsResource {
 		this.#runtime = runtime
 	}
 
-	/** Store a model provider API key that agents can select. The key is never returned. */
+	/** Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else. */
 	create(
 		params: RequestBody<"provider_credentials", "create">,
 		options?: PromiseRequestOptions,

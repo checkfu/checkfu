@@ -36,6 +36,7 @@ import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
+import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { conversationName, subagentCredentialConflict } from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
@@ -1302,7 +1303,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			workspaceId: WorkspaceId,
 		) =>
 			Effect.gen(function* () {
-				const resolved = resolveModelSpecifier(modelId, { customProviders })
+				const providers =
+					modelId.length > MAX_MODEL_ID_LENGTH
+						? customProviders
+						: yield* providersForModel(modelId, customProviders, workspaceId)
+				const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
 				if (modelId.length > MAX_MODEL_ID_LENGTH || resolved === null) {
 					return yield* reject(
 						400,

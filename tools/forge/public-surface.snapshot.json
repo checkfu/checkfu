@@ -10845,9 +10845,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["display_name", "key", "metadata", "provider"],
+					"fields": ["definition", "display_name", "key", "metadata", "provider"],
 					"requiredFields": ["display_name", "key", "provider"],
-					"schemaHash": "a37a2ee1b8c6ae836c7c95179302dd28b4aa8a0cffa61dcba88769d63a1b3638"
+					"schemaHash": "cd8608fcf6656904bb2ebcd0f5eb5c179fddfd82bcac195417795bb34e9cd4b4"
 				},
 				"responses": {
 					"201": {
@@ -15838,6 +15838,7 @@
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
+					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"REQUEST_ID_HEADER",
@@ -15997,6 +15998,7 @@
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
+					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
@@ -16161,6 +16163,7 @@
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
+					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"REQUEST_ID_HEADER",
@@ -16320,6 +16323,7 @@
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
+					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
@@ -22378,6 +22382,12 @@
 			"command": "checkfu provider-credentials create",
 			"args": [],
 			"flags": [
+				{
+					"name": "definition",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
 				{
 					"name": "display-name",
 					"aliases": [],

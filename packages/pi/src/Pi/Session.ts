@@ -1,6 +1,8 @@
 import type { HarnessSession } from "../Harness/Session.ts"
 import type { HarnessWorkspace } from "../Workspace/Host.ts"
-import type { ProviderCredentials } from "../Providers/Credentials.ts"
+import { BEARER_KEY_ROUTE, deriveStoredProvider } from "../Providers/CatalogProviders.ts"
+import type { ProviderCredentials, StoredProviderAddress } from "../Providers/Credentials.ts"
+import { ownProperty } from "../Providers/Types.ts"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
@@ -112,6 +114,7 @@ class PiLifecycleHost {
 }
 
 const ADMITTED_EXECUTION = "workspace-execution"
+const STORED_PROVIDERS = "stored-providers"
 const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"
@@ -314,6 +317,46 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		)
 		const subagentRequests = new Set<string>()
 		let catalog: ReturnType<typeof sessionProviders.createModels> | undefined
+		let harnessModels: ReturnType<typeof sessionProviders.createModels> | undefined
+		const storedAddresses = () =>
+			rawCtx.storage.kv.get<Readonly<Record<string, StoredProviderAddress>>>(STORED_PROVIDERS) ?? {}
+		const storedProviders = () =>
+			Object.entries(storedAddresses()).flatMap(([id, address]) => {
+				const derived = deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })
+				return derived === undefined ? [] : [derived.spec]
+			})
+		const sessionModels = () =>
+			(catalog ??= sessionProviders.createModels({
+				currentOperationId,
+				storedProviders: storedProviders(),
+			}))
+		// The credential store sends the key its own way, so the placement here is never used.
+		const keepStoredProvider = (provider: string, address: StoredProviderAddress) => {
+			const saved = storedAddresses()
+			const current = ownProperty(saved, provider)
+			if (current?.base_url === address.base_url && current.format === address.format) {
+				return
+			}
+			rawCtx.storage.kv.put(STORED_PROVIDERS, { ...saved, [provider]: address })
+			catalog = undefined
+			const built = sessionProviders
+				.createModels({
+					currentOperationId,
+					managedProviderFetch,
+					storedProviders: storedProviders(),
+				})
+				.getProvider(provider)
+			if (built !== undefined) {
+				harnessModels?.setProvider(built)
+			}
+		}
+		const findModelCredential = async (id: string, provider: string) => {
+			const found = (await modelCredentials?.find(id, provider)) ?? null
+			if (found?.stored !== undefined) {
+				keepStoredProvider(provider, found.stored)
+			}
+			return found !== null
+		}
 		let registry = createCheckfuRegistry()
 		const installTools = () => {
 			for (const extension of withToolSurface(sandbox, [
@@ -321,9 +364,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 				...(mcp?.extensions({
 					admittedTurn,
 					acceptsImages: (provider, modelId) =>
-						(catalog ??= sessionProviders.createModels())
-							.getModel(provider, modelId)
-							?.input.includes("image") === true,
+						sessionModels().getModel(provider, modelId)?.input.includes("image") === true,
 					saveFiles: (files, turn, taskId, signal) =>
 						workspace.saveToolResultFiles(turn, files, taskId, signal),
 				}) ?? []),
@@ -336,8 +377,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			registry.install(
 				subagentExtension({
 					config: () => admittedExecution()?.subagents,
-					model: (provider, modelId) =>
-						(catalog ??= sessionProviders.createModels()).getModel(provider, modelId),
+					model: (provider, modelId) => sessionModels().getModel(provider, modelId),
 					onChild: (providerSessionId) => {
 						subagentRequests.add(providerSessionId)
 					},
@@ -410,16 +450,17 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		// PiHarness calls this factory again when it reopens after a storage error.
 		const harness = new PiHarnessClass({
 			harness: async ({ storage, context, onWake }) => {
+				harnessModels = sessionProviders.createModels({
+					currentOperationId,
+					managedProviderFetch,
+					storedProviders: storedProviders(),
+				})
 				registry = createCheckfuRegistry()
 				installTools()
 				const models = withCompactionShortCircuit(
 					previewModelRequests(
 						recordModelRequests(
-							withStreamLoopGuard(
-								capOutputTokens(
-									sessionProviders.createModels({ currentOperationId, managedProviderFetch }),
-								),
-							),
+							withStreamLoopGuard(capOutputTokens(harnessModels)),
 							sessionId,
 							admittedTurn,
 							(model) => sessionProviders.pricingFor(model),
@@ -489,9 +530,8 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		)
 		const backend: PiDurableBackend = {
 			...harnessBackend,
-			hasModelCredential: modelCredentials?.has ?? (async () => false),
-			model: (provider, modelId) =>
-				(catalog ??= sessionProviders.createModels()).getModel(provider, modelId),
+			hasModelCredential: findModelCredential,
+			model: (provider, modelId) => sessionModels().getModel(provider, modelId),
 			enterPreviewSegment: (operationId, segment) => {
 				const current = admittedExecution()
 				if (current?.operationId === operationId && current.segment < segment) {
