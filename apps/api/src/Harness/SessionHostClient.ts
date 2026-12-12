@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer"
 import { ConnectionCallFailed, ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { harnessCall } from "../HarnessCall.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
+import { SessionBrowserSource } from "../Http/SessionBrowserSource.ts"
 import { SessionPreviewSource } from "../Http/SessionPreviewSource.ts"
 import { CustomToolFaults, OpenApiImporter } from "../Http/ToolSchemas.ts"
 import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway.ts"
@@ -202,6 +203,17 @@ export const SkillReaderLive = Layer.effect(
 					Effect.orDie,
 				),
 		}
+	}),
+)
+
+export const BrowserSourceLive = Layer.effect(
+	SessionBrowserSource,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return (conversation) =>
+			harnessCall(Effect.suspend(() => harness.browserLiveView(conversation))).pipe(
+				Effect.withSpan("SessionBrowserSource.liveView"),
+			)
 	}),
 )
 

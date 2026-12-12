@@ -946,6 +946,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_createBrowserLiveView",
+		title: "Get a live view link for a session's browser",
+		description:
+			"Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/browser/live_view",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_createRun",
 		title: "Run a prompt on a session",
 		description:

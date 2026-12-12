@@ -665,6 +665,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{ group: "sessions", name: "update", httpMethod: "POST", path: "/v1/sessions/{session_id}" },
 			{
+				group: "sessions:browser",
+				name: "create-live-view",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/browser/live_view",
+			},
+			{
 				group: "sessions:events",
 				name: "list",
 				httpMethod: "GET",
@@ -1123,7 +1129,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `events`, `outputs`, `resources`, `usage`, `usage.requests` |\n",
+			"| `sessions` | `browser`, `events`, `outputs`, `resources`, `usage`, `usage.requests` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})

@@ -180,7 +180,17 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const envRecord = yield* tenants
 				.forTenant(workspaceId)
 				.getEnvironmentV2(request.environment_id)
-			const networking = parseTenantEnvironmentConfig(envRecord)?.networking
+			const environmentConfig = parseTenantEnvironmentConfig(envRecord)
+			const networking = environmentConfig?.networking
+			if (
+				request.tools.some((tool) => tool.type === "browser_toolset") &&
+				environmentConfig?.browser === undefined
+			) {
+				return yield* reject(
+					400,
+					'The agent has a browser_toolset, but the session\'s environment has no browser. Set config.browser to { "type": "cloud" } on the environment, or remove the browser_toolset.',
+				)
+			}
 			const apis = openApiServers(request.tools)
 			for (const server of [...servers, ...apis]) {
 				const { host } = new URL(server.url)

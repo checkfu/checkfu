@@ -1420,6 +1420,20 @@ export const SessionTokenResource = Schema.Struct({
 /** Decoded response type for a minted scoped session token. */
 export type SessionTokenResource = typeof SessionTokenResource.Type
 
+/** Response schema for the live view links of a session's browser. */
+export const SessionBrowserLiveViewResource = Schema.Struct({
+	type: Schema.Literal("session_browser_live_view"),
+	url: Schema.String.annotate({
+		description:
+			"A page a person opens or embeds to watch and use the tab the agent is on. It is a bearer credential: do not store it or show it to the agent.",
+	}),
+	expires_at: Schema.DateTimeUtcFromString.annotate({
+		description: "When the link stops accepting new connections. Ask again for a fresh link.",
+	}),
+})
+/** Decoded response type for the live view link of a session's browser. */
+export type SessionBrowserLiveViewResource = typeof SessionBrowserLiveViewResource.Type
+
 /** Request body schema for submitting a prompt run to a session. */
 export const CreateSessionRunBody = Schema.Struct({
 	prompt: Schema.String.check(
@@ -5263,6 +5277,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_createToken", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.post("createBrowserLiveView", "/v1/sessions/:session_id/browser/live_view", {
+			params: sessionParams,
+			success: SessionBrowserLiveViewResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Get a live view link for a session's browser")
+			.annotate(
+				OpenApi.Description,
+				"Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.browser",
+				"x-forge-method-name": "createLiveView",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "createBrowserLiveView" },
+				"x-checkfu-mcp": { name: "sessions_createBrowserLiveView", destructive: false },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("createRun", "/v1/sessions/:session_id/runs", {

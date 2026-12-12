@@ -33,11 +33,11 @@ const unavailable = (name: string, description: string): ToolRegistration => ({
 const handoffTool = (available: boolean): ToolRegistration => ({
 	name: BROWSER_HANDOFF_TOOL,
 	description:
-		"Hand your browser to the user so they can do something you cannot: sign in, pass a second factor, or solve a CAPTCHA. Open the right page with the browser tool first. This pauses until the user says they are done.",
+		"Ask a person to take over the browser for a step only a person can do, such as entering a password, approving a second factor or solving a CAPTCHA. Leave the browser on the page where that step happens before calling. Your turn waits until the person reports back.",
 	parameters: obj({
 		instructions: str({
 			description:
-				"One sentence telling the user what to do and why, for example: Sign in to Salesforce so I can see the accounts you own.",
+				"What the person should do in the browser and why, in one sentence. For example: Sign in to your bank so I can download last month's statement.",
 		}),
 	}),
 	callers: ["model"],
@@ -48,7 +48,7 @@ const handoffTool = (available: boolean): ToolRegistration => ({
 					output: [
 						{
 							type: "text",
-							text: "The user says they are done. Look at the page with the browser tool to confirm before you continue.",
+							text: "The person reports the step is done. Check the page with the browser tool before going on.",
 						},
 					],
 				}

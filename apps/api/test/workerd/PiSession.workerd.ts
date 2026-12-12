@@ -726,9 +726,13 @@ describe("PiSession real Durable Object under workerd", () => {
 						}
 					: { kind: "reply", text: "Carrying on." }
 		})
+		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "With browser",
+			config: { type: "cloud", browser: { type: "cloud" } },
+		})
 		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
 			agent: agent.id,
-			environment_id: environmentId,
+			environment_id: environment.id,
 		})
 		const events = `/v1/sessions/${session.id}/events`
 		const stopOf = async () =>

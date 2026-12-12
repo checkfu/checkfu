@@ -227,6 +227,7 @@ describe("PiProviderRuntime", () => {
 								modelAcceptsImages: planOnly,
 								abortTurn: () => Effect.succeed(false),
 								eraseConversation: () => Effect.void,
+								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),
 								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
 									Effect.succeed({
 										ok: true,

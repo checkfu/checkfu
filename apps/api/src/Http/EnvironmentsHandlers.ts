@@ -301,6 +301,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								type: input.type,
 								...(input.packages === undefined ? {} : { packages: input.packages }),
 								...(input.setup === undefined ? {} : { setup: input.setup }),
+								...(input.browser === undefined ? {} : { browser: input.browser }),
 							}
 						}
 						if (patch !== undefined) {

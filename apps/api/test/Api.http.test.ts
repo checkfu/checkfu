@@ -877,6 +877,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions",
 						"/v1/sessions/{session_id}",
 						"/v1/sessions/{session_id}/archive",
+						"/v1/sessions/{session_id}/browser/live_view",
 						"/v1/sessions/{session_id}/events",
 						"/v1/sessions/{session_id}/events/stream",
 						"/v1/sessions/{session_id}/fork",

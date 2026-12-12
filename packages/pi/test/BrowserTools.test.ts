@@ -5,6 +5,7 @@ import {
 	browserToolOf,
 	browserToolsetOf,
 	enabledBrowserTools,
+	liveViewOf,
 } from "../src/Protocol/BrowserTools.ts"
 import type { BrowserToolsetConfig } from "../src/Protocol/BrowserTools.ts"
 
@@ -66,5 +67,52 @@ describe("browser toolset", () => {
 			expect(result).toMatchObject({ isError: true })
 		}
 		expect(browserExtension(["browser"], undefined).tools).toHaveLength(1)
+	})
+})
+
+describe("browser live view", () => {
+	it("shows nothing when the browser never started or has closed", () => {
+		expect(liveViewOf(undefined)).toEqual({ tabs: [], expires_in_ms: 0 })
+		expect(liveViewOf({ targets: [], expiresInMs: 300_000 })).toEqual({
+			tabs: [],
+			expires_in_ms: 0,
+		})
+	})
+
+	it("shows the pages the agent used, not the blank first tab or workers", () => {
+		const view = liveViewOf({
+			expiresInMs: 300_000,
+			targets: [
+				{ targetId: "blank", url: "https://live/blank", pageUrl: "about:blank", type: "page" },
+				{
+					targetId: "worker",
+					url: "https://live/worker",
+					pageUrl: "https://shop.test/sw.js",
+					type: "service_worker",
+				},
+				{
+					targetId: "shop",
+					url: "https://live/shop",
+					pageUrl: "https://shop.test/",
+					title: "Shop",
+					type: "page",
+				},
+			],
+		})
+		expect(view).toEqual({
+			tabs: [
+				{ id: "shop", url: "https://live/shop", page_url: "https://shop.test/", title: "Shop" },
+			],
+			expires_in_ms: 300_000,
+		})
+	})
+
+	it("shows the blank tab when it is the only one, so a person can still take over", () => {
+		expect(
+			liveViewOf({
+				expiresInMs: 1000,
+				targets: [{ targetId: "blank", url: "https://live/blank", pageUrl: "about:blank" }],
+			}).tabs.map((tab) => tab.id),
+		).toEqual(["blank"])
 	})
 })

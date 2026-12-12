@@ -30,7 +30,13 @@ import type {
 	McpServerError,
 	McpTurn,
 } from "../Harness/TurnContract.ts"
-import { browserToolOf, browserToolsetOf, enabledBrowserTools } from "../Protocol/BrowserTools.ts"
+import {
+	browserToolOf,
+	browserToolsetOf,
+	enabledBrowserTools,
+	liveViewOf,
+} from "../Protocol/BrowserTools.ts"
+import type { SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 import { builtinToolOf } from "../Protocol/BuiltinTools.ts"
 import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import type { AgentTool, CustomTool } from "../Protocol/Connectors.ts"
@@ -223,8 +229,13 @@ export const runPiSessionTurn = (
 					failedHarnessTurn("harness_mismatch", "The Pi runtime accepts only Pi turns.", true),
 				)
 
+/** A Pi session, plus the one call that is about its browser and not about a turn. */
+export type PiHarnessSession = HarnessSession & {
+	readonly browserLiveView: () => Effect.Effect<SessionBrowserLiveView>
+}
+
 /** Constructs a full `HarnessSession` wiring Pi Durable, codemode, MCP, subagents, usage, and preview streams. */
-export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessSession> =>
+export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnessSession> =>
 	Effect.gen(function* () {
 		const rawCtx = options.state
 		const sessionId = canonicalSessionOf(rawCtx.id.name)
@@ -648,5 +659,9 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			pauseUsage: (operationId, pause, segment) =>
 				pausePiDurableTurn(backend, operationId, pause, segment),
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
+			browserLiveView: () =>
+				Effect.promise(async () =>
+					liveViewOf(await sessionBrowser?.browser.liveView({ mode: "tab" })),
+				),
 		}
 	})
