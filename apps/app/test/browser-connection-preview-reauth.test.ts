@@ -76,7 +76,14 @@ it.skipIf(!required && !chrome)(
 								return input.tool_name === undefined
 									? {
 											status: "listed",
-											tools: [{ name: "lookup_book", description: "Read a shelf entry." }],
+											catalog: false,
+											tools: [
+												{
+													name: "lookup_book",
+													description: "Read a shelf entry.",
+													effect: "destructive",
+												},
+											],
 										}
 									: {
 											status: "schema",

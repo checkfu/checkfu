@@ -699,7 +699,10 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 									lists.push(request)
 									return {
 										status: "listed",
-										tools: [{ name: "find_order", description: "Find an order" }],
+										catalog: false,
+										tools: [
+											{ name: "find_order", description: "Find an order", effect: "destructive" },
+										],
 									}
 								},
 							},
