@@ -50,7 +50,6 @@ const agent: JsonAgent = {
 }
 
 const vault = (id: string): JsonVault => ({
-	end_user: null,
 	id,
 	type: "vault",
 	metadata: {},
