@@ -59,39 +59,36 @@ const importHmacKey = (secret: string) =>
 		["sign", "verify"],
 	)
 
-/**
- * Mints a browser-safe session-scoped bearer token (`ses_tok_...`, PR 4.1) restricted strictly to
- * one tenant + session + scope set + expiry window.
- */
-export const mintSessionToken = async (
-	claims: SessionTokenClaims,
+/** Signs payload text as `<prefix><payload>.<signature>`, both base64url, with HMAC-SHA256. */
+export const signToken = async (
+	prefix: string,
+	payload: string,
 	signingSecret: string,
 ): Promise<string> => {
-	const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)))
+	const encoded = toBase64Url(new TextEncoder().encode(payload))
 	const key = await importHmacKey(signingSecret)
 	const sigBytes = new Uint8Array(
-		await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)),
+		await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded)),
 	)
-	return `${SESSION_TOKEN_PREFIX}${payload}.${toBase64Url(sigBytes)}`
+	return `${prefix}${encoded}.${toBase64Url(sigBytes)}`
 }
 
-/** Verifies a session token's HMAC-SHA256 signature and expiry, returning its claims or null. */
-export const verifySessionToken = async (
+/** Returns the payload text of a token with this prefix and a valid HMAC-SHA256 signature, or null. */
+export const verifyToken = async (
+	prefix: string,
 	token: string,
 	signingSecret: string,
-	nowSec: number = Math.floor(Date.now() / 1000),
-): Promise<SessionTokenClaims | null> => {
-	if (!token.startsWith(SESSION_TOKEN_PREFIX)) {
+): Promise<string | null> => {
+	if (!token.startsWith(prefix)) {
 		return null
 	}
-	const rest = token.slice(SESSION_TOKEN_PREFIX.length)
+	const rest = token.slice(prefix.length)
 	const dot = rest.indexOf(".")
 	if (dot <= 0 || dot === rest.length - 1) {
 		return null
 	}
 	const payloadB64 = rest.slice(0, dot)
-	const sigB64 = rest.slice(dot + 1)
-	const sigBytes = fromBase64Url(sigB64)
+	const sigBytes = fromBase64Url(rest.slice(dot + 1))
 	if (sigBytes === null) {
 		return null
 	}
@@ -104,15 +101,31 @@ export const verifySessionToken = async (
 		sigCopy,
 		new TextEncoder().encode(payloadB64),
 	)
-	if (!valid) {
-		return null
-	}
-	const payloadBytes = fromBase64Url(payloadB64)
-	if (payloadBytes === null) {
+	const payloadBytes = valid ? fromBase64Url(payloadB64) : null
+	return payloadBytes === null ? null : new TextDecoder().decode(payloadBytes)
+}
+
+/**
+ * Mints a browser-safe session-scoped bearer token (`ses_tok_...`, PR 4.1) restricted strictly to
+ * one tenant + session + scope set + expiry window.
+ */
+export const mintSessionToken = (
+	claims: SessionTokenClaims,
+	signingSecret: string,
+): Promise<string> => signToken(SESSION_TOKEN_PREFIX, JSON.stringify(claims), signingSecret)
+
+/** Verifies a session token's HMAC-SHA256 signature and expiry, returning its claims or null. */
+export const verifySessionToken = async (
+	token: string,
+	signingSecret: string,
+	nowSec: number = Math.floor(Date.now() / 1000),
+): Promise<SessionTokenClaims | null> => {
+	const payload = await verifyToken(SESSION_TOKEN_PREFIX, token, signingSecret)
+	if (payload === null) {
 		return null
 	}
 	try {
-		const claims = decodeSessionTokenClaims(new TextDecoder().decode(payloadBytes))
+		const claims = decodeSessionTokenClaims(payload)
 		if (claims.exp <= nowSec) {
 			return null
 		}
