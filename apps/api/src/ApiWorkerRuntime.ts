@@ -185,6 +185,16 @@ const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
 			}
 			return automationRunDriverExecutor.resumeAfterWait(input)
 		}),
+	resumeInterruptedRun: (input) =>
+		Effect.suspend(() =>
+			automationRunDriverExecutor === undefined
+				? Effect.die(
+						new Error(
+							"AutomationRunExecutor is not initialized yet for alarm-driven automation run recovery.",
+						),
+					)
+				: automationRunDriverExecutor.resumeInterruptedRun(input),
+		),
 })
 
 const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {

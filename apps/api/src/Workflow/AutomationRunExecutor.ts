@@ -20,6 +20,7 @@ import {
 	WorkflowCodeRefused,
 	WorkflowHttp,
 	WorkflowHttpRefused,
+	WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 	WorkflowModel,
 	WorkflowModelRefused,
 	WorkflowOutputRefused,
@@ -48,6 +49,7 @@ import {
 	workflowForkBranchId,
 	workflowForkId,
 	workflowRecoveryPoint,
+	workflowToolOutcomeUnconfirmed,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationGraph,
@@ -330,6 +332,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
+	in_flight: Schema.optionalKey(Schema.Struct({ node: Schema.String, visit: Schema.Finite })),
 })
 
 const StoredRunProgressSchema = Schema.Struct({
@@ -506,6 +509,8 @@ export interface StoredRunPosition {
 	readonly branch_ids?: ReadonlyArray<string>
 	readonly active_session?: { readonly session_id: string; readonly turn: number } | null
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
+	/** The node whose action was last sent; a run re-driven after a Worker crash resumes here. */
+	readonly in_flight?: { readonly node: string; readonly visit: number }
 }
 
 export interface StoredRunProgress {
@@ -1708,6 +1713,31 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return next
 				})
 
+			// walkGraph asks resumeStepStartedAt once per node, just before the node runs its action.
+			let currentStep: { readonly node: string; readonly visit: number } | undefined
+			let recordedInFlight: { readonly node: string; readonly visit: number } | undefined
+			// Records the running node before its action is sent. A run re-driven after a Worker crash
+			// resumes at that node, where a claimed write reports its outcome as unconfirmed.
+			const markInFlight = Effect.suspend(() => {
+				const step = currentStep
+				if (
+					step === undefined ||
+					(recordedInFlight?.node === step.node && recordedInFlight.visit === step.visit)
+				) {
+					return Effect.void
+				}
+				recordedInFlight = step
+				return patchPosition((cur) => ({ ...cur, in_flight: step }))
+			})
+			const dispatchOnce = <A, E>(
+				marker: string,
+				effect: Effect.Effect<A, E>,
+				unconfirmed: E,
+			): Effect.Effect<A, E> =>
+				Effect.flatMap(runStub.claimDispatch(`${params.runId}/${marker}`), (claimed) =>
+					claimed ? effect : Effect.fail(unconfirmed),
+				)
+
 			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			if (Option.isNone(decodedGraph)) {
 				// Fallback for lightweight custom graphs containing set_state / fork / wait / end
@@ -1861,6 +1891,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					...(effectivePriorSteps === undefined ? {} : { priorSteps: effectivePriorSteps }),
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
+						currentStep = { node: id, visit }
 						if (
 							!consumedResumedWait &&
 							params.resumedWait !== undefined &&
@@ -2229,11 +2260,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									}),
 								)
 							}
-							const completed = yield* withRuntime(
-								model.complete({
-									workspace_id: params.workspaceId,
-									request,
-								}),
+							yield* markInFlight
+							const completed = yield* dispatchOnce(
+								step,
+								withRuntime(
+									model.complete({
+										workspace_id: params.workspaceId,
+										request,
+									}),
+								),
+								WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 							)
 							if (outputStorage === undefined) {
 								return completed
@@ -2276,6 +2312,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									}),
 								).pipe(Effect.map(({ output }) => output))
 							const canRetry = req.method === "GET" || req.method === "HEAD"
+							yield* markInFlight
 							const result =
 								retry !== undefined && canRetry
 									? yield* retryWorkflowAction(
@@ -2283,7 +2320,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											(attempt) => sendOnce(`${id}/attempt-${attempt}`),
 											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
 										)
-									: { output: yield* sendOnce(id) }
+									: {
+											output: yield* canRetry
+												? sendOnce(id)
+												: dispatchOnce(
+														id,
+														sendOnce(id),
+														WorkflowHttpRefused.make({
+															error_type: "http_outcome_unconfirmed",
+															message:
+																"Check the HTTP destination to confirm whether the previous request took effect.",
+															unrecoverable: false,
+														}),
+													),
+										}
 							if (outputStorage === undefined) {
 								return result
 							}
@@ -2316,6 +2366,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										...(outputStorage === undefined ? {} : { large_outputs: true as const }),
 									}),
 								).pipe(Effect.map(({ output }) => output))
+							yield* markInFlight
 							const result =
 								retry !== undefined && req.idempotent === true
 									? yield* retryWorkflowAction(
@@ -2323,7 +2374,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											(attempt) => callOnce(`${id}/attempt-${attempt}`),
 											(_attempt, seconds) => Effect.sleep(Duration.seconds(seconds)),
 										)
-									: { output: yield* callOnce(id) }
+									: {
+											output: yield* req.idempotent === true
+												? callOnce(id)
+												: dispatchOnce(id, callOnce(id), workflowToolOutcomeUnconfirmed),
+										}
 							if (outputStorage === undefined) {
 								return result
 							}
@@ -2360,6 +2415,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							// A script's first non-idempotent tool call claims this marker, so a script
 							// restarted after a Worker crash reports its writes as unconfirmed.
 							const marker = `${call_id}/script-writes`
+							yield* markInFlight
 							const result = yield* withRuntime(
 								Object.keys(request.tools ?? {}).length === 0
 									? execute
@@ -2449,7 +2505,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								(rawPosition === null || rawPosition === ""
 									? undefined
 									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
-							const res = yield* withRuntime(
+							const execute = withRuntime(
 								resources.execute({
 									workspace_id: params.workspaceId,
 									automation_id: params.automationId,
@@ -2459,6 +2515,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									...(previousPosition === undefined ? {} : { position: previousPosition }),
 								}),
 							)
+							yield* markInFlight
+							const res = yield* (request.type === "file" && request.action === "write") ||
+							(request.type === "memory" && request.action !== "read")
+								? dispatchOnce(
+										step,
+										execute,
+										WorkflowResourceRefused.make({
+											error_type: "workflow_resource_write_unconfirmed",
+											message:
+												"Check the resource to confirm whether the previous write took effect.",
+											unrecoverable: false,
+										}),
+									)
+								: execute
 							const bytes = utf8.encode(JSON.stringify(res.output)).byteLength
 							if (bytes > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
 								return yield* Effect.fail(
@@ -4086,6 +4156,68 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const resumeAfterWait: AutomationRunExecutorService["resumeAfterWait"] = (input) =>
 		resumeAfterWaitInternal(input)
 
+	// The run's recovery alarm calls this when the executor fell silent while an action was in
+	// flight, as after a Worker crash. The run resumes at that node with its recorded steps.
+	const resumeInterruptedRun: AutomationRunExecutorService["resumeInterruptedRun"] = ({ runId }) =>
+		Effect.gen(function* () {
+			if (activeRunFibers.has(runId)) {
+				return
+			}
+			const runStub = automations.forRun(runId)
+			const meta = yield* runStub.getRun()
+			if (meta === null || meta.status !== "running") {
+				return
+			}
+			const details = yield* runStub.getDetails()
+			const position = parseRunPosition(details.position_json)
+			const inFlight = position.in_flight
+			if (
+				details.cancel_requested ||
+				inFlight === undefined ||
+				(position.active_wait !== undefined && position.active_wait !== null) ||
+				(position.pending_join !== undefined && position.pending_join !== null)
+			) {
+				return
+			}
+			const progress = parseRunProgress(details.progress_json)
+			if (
+				progress.steps.some(
+					(step) => step.node === inFlight.node && (step.visit ?? 1) === inFlight.visit,
+				)
+			) {
+				return
+			}
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const autoStub = automations.forAutomation(meta.automationId)
+			const config = yield* autoStub.getConfig()
+			if (trigger === null || config === null) {
+				return
+			}
+			const autoDetails = yield* autoStub.getDetails()
+			const resumeWork = executeGraphRun({
+				runId,
+				rootRunId: trigger.root_run_id ?? runId,
+				automationId: AutomationId.make(meta.automationId),
+				workspaceId: WorkspaceId.make(meta.tenantId),
+				config,
+				details: autoDetails,
+				trigger: { ...trigger, start_node: inFlight.node },
+				graphJson: meta.graphJson,
+				createdAt: meta.createdAt,
+				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+				...(progress.inherited_steps === undefined
+					? {}
+					: { inheritedInputs: progress.inherited_steps }),
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						activeRunFibers.delete(runId)
+					}),
+				),
+			)
+			activeRunFibers.set(runId, yield* forkBackground(resumeWork, scope))
+		})
+
 	const resolveWait: AutomationRunExecutorService["resolveWait"] = (input) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(input.run_id)
@@ -4569,6 +4701,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		fireMcpEvent,
 		resolveWait,
 		resumeAfterWait,
+		resumeInterruptedRun,
 		requestCancel,
 		recoverRun,
 		findRecoverableStep,
