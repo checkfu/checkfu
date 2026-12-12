@@ -9,7 +9,11 @@ import {
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
 import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { conversationName, turnOperationId } from "@checkfu/pi/session-protocol"
+import {
+	MAX_IMAGE_INPUT_BYTES,
+	conversationName,
+	turnOperationId,
+} from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
@@ -47,6 +51,7 @@ import type {
 	ArtifactMount,
 	FileMount,
 	MemoryStoreResource,
+	MessageImage,
 	SessionResource,
 	SkillMount,
 } from "@checkfu/domain/Session"
@@ -62,14 +67,17 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
+import * as Base64 from "effect/encoding/Base64"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
+import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
+	HarnessImage,
 	HarnessParkedCall,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
@@ -78,10 +86,12 @@ import type {
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { Metrics, toolFailuresOf } from "../Metrics.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import type { FileStoreService } from "../Files/FileStore.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import {
 	parseTenantEnvironmentConfig,
 	tenantAgentVersionToSnapshot,
@@ -120,12 +130,69 @@ const decodeCustomToolResultJson = Schema.decodeUnknownOption(
 
 const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
 	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
-import { readTurnImages, storedImages } from "./TurnImages.ts"
 import { subagentAgentOf } from "./Subagents.ts"
-import { turnText } from "../Http/MessageImages.ts"
+import { imageInputBytes, tooLargeMessage, turnText } from "../Http/MessageImages.ts"
 import { WORKSPACE_PROMPT } from "../Workspace/WorkspacePolicy.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
+
+const imageUnavailable = (file_id: string): TurnFailed => ({
+	_tag: "TurnFailed",
+	error_type: "image_unavailable",
+	message: `Image file ${file_id} is no longer available. Send the image again.`,
+	terminal: false,
+})
+
+const concatChunks = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
+	const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
+	let offset = 0
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset)
+		offset += chunk.byteLength
+	}
+	return bytes
+}
+
+const readTurnImages = (
+	store: FileStoreService,
+	tenants: TenantClientService,
+	images: ReadonlyArray<MessageImage>,
+	text: string,
+	where: string,
+): Effect.Effect<ReadonlyArray<HarnessImage>, TurnFailed> =>
+	Effect.gen(function* () {
+		const read = yield* Effect.forEach(
+			images,
+			({ file_id, media_type }) =>
+				Effect.gen(function* () {
+					const state = yield* tenants.getFileById(file_id)
+					const body =
+						state !== null && state.status === "ready" ? yield* store.content(file_id) : null
+					if (body === null) {
+						return yield* Effect.fail(imageUnavailable(file_id))
+					}
+					const bytes = concatChunks(yield* Stream.runCollect(body))
+					return { media_type, data: Base64.encode(bytes), size: bytes.byteLength }
+				}).pipe(
+					Effect.catchTag("FileStoreError", () => Effect.fail(imageUnavailable(file_id))),
+					Effect.catchDefect(() => Effect.fail(imageUnavailable(file_id))),
+				),
+			{ concurrency: 4 },
+		)
+		const bytes = imageInputBytes(
+			text,
+			read.map(({ size }) => size),
+		)
+		if (bytes > MAX_IMAGE_INPUT_BYTES) {
+			return yield* Effect.fail<TurnFailed>({
+				_tag: "TurnFailed",
+				error_type: "images_too_large",
+				message: tooLargeMessage(where, bytes),
+				terminal: false,
+			})
+		}
+		return read.map(({ media_type, data }): HarnessImage => ({ media_type, data }))
+	})
 
 const RECORD_RETRY_CAP = "10 seconds"
 
@@ -609,7 +676,7 @@ export const SessionHarnessLive = boundedHarness(
 					} else if (state !== null && state.status === "returned" && state.result_json !== null) {
 						const parsed = parseCustomToolResultJson(state.result_json)
 						const resultText = parsed.text ?? ""
-						const attached = parsed.images ?? storedImages(undefined)
+						const attached = parsed.images ?? []
 						const images =
 							attached.length === 0
 								? []

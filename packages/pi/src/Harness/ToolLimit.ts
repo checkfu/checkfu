@@ -1,9 +1,6 @@
-import * as Schema from "effect/Schema"
 import type { DurableObjectStorage } from "@cloudflare/workers-types"
 import type { ModelUsage } from "../Protocol/SessionFields.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
-
-export const ToolLimitMarker = Schema.Literal(true)
 
 export const TOOL_LIMIT_MESSAGE = "The harness reached its tool call limit."
 
