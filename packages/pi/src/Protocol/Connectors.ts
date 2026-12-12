@@ -13,6 +13,10 @@ export const McpServerBinding = Schema.Struct({
 	url: McpServerUrl,
 	credential_id: Schema.NullOr(Schema.String.check(Schema.isMinLength(1))),
 	vault_id: Schema.NullOr(Schema.String.check(Schema.isMinLength(1))),
+	catalog: Schema.Boolean.annotate({
+		description:
+			"Whether the host matched url to an MCP server of the curated catalog, whose tool annotations it trusts.",
+	}),
 })
 export type McpServerBinding = typeof McpServerBinding.Type
 

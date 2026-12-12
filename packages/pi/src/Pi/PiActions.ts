@@ -1,4 +1,4 @@
-import type { AgentTool, CustomTool } from "../Protocol/Connectors.ts"
+import type { AgentTool, CustomTool, McpServerBinding } from "../Protocol/Connectors.ts"
 import { toolUseDisplay, toolUseId, toolUseOf, turnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ToolDisplay, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import {
@@ -12,6 +12,7 @@ import {
 	UNATTENDED_RESULT_REFUSAL,
 } from "../Protocol/SessionFields.ts"
 import type { Unattended } from "../Protocol/SessionFields.ts"
+import { toolEffect } from "@checkfu/integrations/connectors"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { isJsonValue } from "@earendil-works/chord/json"
 import {
@@ -97,45 +98,50 @@ export interface PermissionDecision {
 	readonly source: PermissionSource
 }
 
-/** Evaluates the configured permission policy for a tool belonging to an MCP or OpenAPI toolset. */
+/**
+ * Evaluates the permission policy for a tool of an MCP server or OpenAPI toolset. With no policy,
+ * a call whose effect is read runs and every other call asks. An MCP tool's effect comes from its
+ * annotations only when the server is from the catalog.
+ */
 export const mcpPermission = (
 	tools: ReadonlyArray<AgentTool>,
-	server: string,
+	server: Pick<McpServerBinding, "name" | "catalog">,
 	tool: { readonly name: string; readonly annotations?: { readonly readOnlyHint?: boolean } },
 ): PermissionDecision | null => {
 	const toolset = tools.find(
 		(declared) =>
-			(declared.type === "mcp_toolset" && declared.mcp_server_name === server) ||
-			(declared.type === "openapi_toolset" && declared.name === server),
+			(declared.type === "mcp_toolset" && declared.mcp_server_name === server.name) ||
+			(declared.type === "openapi_toolset" && declared.name === server.name),
 	)
-	if (toolset?.type !== "mcp_toolset" && toolset?.type !== "openapi_toolset") {
-		return { permission: "ask", source: "default" }
-	}
-	const named = toolset.configs?.find((config) => config.name === tool.name)
-	const defaults = toolset.default_config
-	if ((named?.enabled ?? defaults?.enabled) === false) {
+	const configured =
+		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined
+	const named = configured?.configs?.find((config) => config.name === tool.name)
+	if ((named?.enabled ?? configured?.default_config?.enabled) === false) {
 		return null
 	}
-	const policy = named?.permission_policy?.type ?? defaults?.permission_policy?.type
-	if (
-		toolset.type === "openapi_toolset" &&
-		(policy === undefined || policy === "allow_read_only")
-	) {
-		const operation = toolset.operations.find((operation) => operation.name === tool.name)
+	const policy =
+		named?.permission_policy?.type ?? configured?.default_config?.permission_policy?.type
+	const api = toolset?.type === "openapi_toolset" ? toolset : undefined
+	const operation = api?.operations.find((operation) => operation.name === tool.name)
+	if (policy === undefined) {
 		const reads =
-			policy === undefined
-				? operation?.effect === "read"
+			api === undefined
+				? toolEffect(tool, { trusted: server.catalog }) === "read"
+				: operation?.effect === "read"
+		return {
+			permission: reads ? "allow" : "ask",
+			source: !reads ? "default" : api === undefined ? "annotation" : "method",
+		}
+	}
+	if (policy === "allow_read_only") {
+		const reads =
+			api === undefined
+				? tool.annotations?.readOnlyHint === true
 				: (operation?.method === "get" || operation?.method === "head") &&
 					(operation.effect ?? "read") === "read"
 		return {
 			permission: reads ? "allow" : "ask",
-			source: policy === undefined && !reads ? "default" : "method",
-		}
-	}
-	if (policy === "allow_read_only") {
-		return {
-			permission: tool.annotations?.readOnlyHint === true ? "allow" : "ask",
-			source: "annotation",
+			source: api === undefined ? "annotation" : "method",
 		}
 	}
 	return {

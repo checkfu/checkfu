@@ -13788,7 +13788,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 															},
 															"configs": {
 																"type": "array",
@@ -15262,7 +15262,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+															"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 														},
 														"configs": {
 															"type": "array",
@@ -16563,7 +16563,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																			"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -18020,7 +18020,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 															},
 															"configs": {
 																"type": "array",
@@ -19426,7 +19426,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 															},
 															"configs": {
 																"type": "array",
@@ -20920,7 +20920,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+															"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 														},
 														"configs": {
 															"type": "array",
@@ -22191,7 +22191,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																			"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -23650,7 +23650,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 															},
 															"configs": {
 																"type": "array",
@@ -46352,7 +46352,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -47434,7 +47434,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -49163,7 +49163,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -50985,7 +50985,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -52074,7 +52074,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																					"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -53801,7 +53801,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -54883,7 +54883,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -56560,7 +56560,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -57642,7 +57642,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -59351,7 +59351,7 @@
 																		}
 																	},
 																	"additionalProperties": false,
-																	"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																	"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																},
 																"configs": {
 																	"type": "array",
@@ -61027,7 +61027,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -62109,7 +62109,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -65581,7 +65581,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -66663,7 +66663,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -68470,7 +68470,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -69552,7 +69552,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
+																		"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled by default. With no permission_policy, a tool that a curated catalog MCP server annotates as read-only runs without asking, and every other tool requires confirmation. Annotations from any other server are not trusted."
 																	},
 																	"configs": {
 																		"type": "array",
