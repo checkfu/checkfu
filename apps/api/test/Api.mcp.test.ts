@@ -762,6 +762,95 @@ describe("OpenAPI toolsets on agents", () => {
 		)
 	})
 
+	it("describes the document's sign-in on the toolset and saves a credential from it", async () => {
+		const document = {
+			...BILLING,
+			components: {
+				securitySchemes: {
+					apiKey: { type: "apiKey", in: "query", name: "api_key" },
+					login: { type: "http", scheme: "basic" },
+					partner: {
+						type: "oauth2",
+						flows: {
+							authorizationCode: {
+								authorizationUrl: "https://billing.example.com/authorize",
+								tokenUrl: "https://billing.example.com/token",
+								scopes: {},
+							},
+						},
+					},
+					device: { type: "mutualTLS" },
+				},
+			},
+		}
+		await world((call) =>
+			Effect.gen(function* () {
+				const created = yield* call("POST", "/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [{ type: "openapi_toolset", name: "billing", document }],
+				})
+				expect(created.status).toBe(201)
+				const base_url = "https://billing.example.com/v1"
+				const scope = { match: "prefix", targets: [base_url] }
+				const signIn = created.body.tools[0].sign_in
+				expect(signIn).toEqual({
+					base_url,
+					credentials: [
+						{
+							id: "api_key",
+							label: "API key",
+							credential: {
+								type: "static_secret",
+								scope,
+								send: { type: "query", name: "api_key" },
+							},
+							supported: true,
+						},
+						{
+							id: "login",
+							label: "User name and password",
+							credential: {
+								type: "static_secret",
+								scope,
+								send: { type: "basic", username: "", password: "{token}" },
+							},
+							supported: true,
+						},
+						{
+							id: "partner",
+							label: "OAuth",
+							supported: false,
+							reason: "an OAuth authorization code flow",
+						},
+						{ id: "device", label: "device", supported: false, reason: "mutual TLS" },
+					],
+				})
+				const resupplied = yield* call("POST", `/v1/agents/${created.body.id}`, {
+					version: 1,
+					tools: created.body.tools,
+				})
+				expect(resupplied.body.tools[0].sign_in).toEqual(signIn)
+
+				const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
+				const path = `/v1/vaults/${vault.body.id}/credentials`
+				const [apiKey, login] = signIn.credentials
+				const key = yield* call("POST", path, { auth: { ...apiKey.credential, token: TOKEN } })
+				expect(key.status).toBe(201)
+				expect(key.body.auth).toEqual(apiKey.credential)
+				const basic = { ...login.credential, send: { ...login.credential.send, username: "ops" } }
+				const saved = yield* call("POST", path, { auth: { ...basic, token: TOKEN } })
+				expect(saved.status).toBe(201)
+				expect(saved.body.auth).toEqual(basic)
+				expect(JSON.stringify([key.body, saved.body])).not.toContain(TOKEN)
+				const refused = yield* call("POST", path, {
+					auth: { type: "openapi", agent_id: created.body.id, toolset: "billing", token: TOKEN },
+				})
+				expect(refused.status).toBe(400)
+			}),
+		)
+	})
+
 	it("replays a keyed create from its committed source without fetching the document again", async () => {
 		const headers = { "idempotency-key": "openapi-billing-agent" }
 		let imports = 0

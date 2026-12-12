@@ -517,11 +517,53 @@ export const OpenApiSource = Schema.Union([
 })
 export type OpenApiSource = typeof OpenApiSource.Type
 
+export const MAX_OPENAPI_SIGN_IN_CREDENTIALS = 32
+
+export const OpenApiSignInCredential = Schema.Struct({
+	id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+		description: "The security scheme's name in the document, as a credential ID",
+	}),
+	label: Schema.String.check(Schema.isMaxLength(128)),
+	credential: Schema.optionalKey(
+		Schema.Struct({
+			type: Schema.Literal("static_secret"),
+			scope: Schema.Struct({ match: Schema.Literal("prefix"), targets: CredentialTargets }),
+			send: CredentialSend,
+		}).annotate({
+			description:
+				"The auth of the vault credential to create for this sign-in: add token and send it as written. For HTTP Basic the username is empty; set it to the account's user name.",
+		}),
+	),
+	supported: Schema.Boolean.annotate({
+		description:
+			"Whether a vault credential can send this sign-in. When true, credential is present.",
+	}),
+	reason: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxLength(256)).annotate({
+			description: "What the document asks for that a vault credential cannot send",
+		}),
+	),
+})
+
+export const OpenApiSignIn = Schema.Struct({
+	base_url: OpenApiBaseUrl.annotate({
+		description: "The address a saved credential is scoped to: the toolset's base_url.",
+	}),
+	credentials: Schema.Array(OpenApiSignInCredential).check(
+		Schema.isMaxLength(MAX_OPENAPI_SIGN_IN_CREDENTIALS),
+	),
+}).annotate({
+	description:
+		"The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it.",
+})
+export type OpenApiSignIn = typeof OpenApiSignIn.Type
+
 export const OpenApiToolset = Schema.Struct({
 	type: Schema.Literal("openapi_toolset"),
 	name: McpServerName,
 	base_url: OpenApiBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
+	sign_in: Schema.optionalKey(OpenApiSignIn),
 	operations: Schema.Array(OpenApiOperation).check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),

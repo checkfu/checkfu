@@ -199,11 +199,19 @@ const imported = (tool: ImportInput) =>
 		const source: OpenApiSource = remote
 			? { document_url: tool.document_url, ...chosen }
 			: { document_sha256: yield* sha256(inline ?? ""), ...chosen }
+		const sign_in =
+			read.security === undefined
+				? undefined
+				: (yield* Effect.promise(() => import("../OpenApi/OpenApiSignIn.ts"))).signInOf(
+						read.security,
+						base_url,
+					)
 		return {
 			type: "openapi_toolset",
 			name: tool.name,
 			base_url,
 			source,
+			...(sign_in === undefined ? {} : { sign_in }),
 			operations: read.operations,
 			...(tool.default_config === undefined ? {} : { default_config: tool.default_config }),
 			...(tool.configs === undefined ? {} : { configs: tool.configs }),
@@ -239,6 +247,7 @@ const supplied = (
 			base_url: tool.base_url,
 			operations,
 			...(source === undefined ? {} : { source }),
+			...(tool.sign_in?.base_url === tool.base_url ? { sign_in: tool.sign_in } : {}),
 			...(tool.default_config === undefined ? {} : { default_config: tool.default_config }),
 			...(tool.configs === undefined ? {} : { configs: tool.configs }),
 		} satisfies OpenApiToolset

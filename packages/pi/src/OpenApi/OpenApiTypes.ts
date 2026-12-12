@@ -30,6 +30,7 @@ export class OpenApiImportError extends Schema.TaggedError<
 
 export const OpenApiImported = Schema.Struct({
 	base_url: Schema.optionalKey(OpenApiBaseUrl),
+	security: Schema.optionalKey(Schema.JsonObject),
 	operations: Schema.Array(OpenApiOperation),
 	skipped: Schema.Array(
 		Schema.Struct({ method: Schema.String, path: Schema.String, reason: Schema.String }),

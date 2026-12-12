@@ -225,6 +225,35 @@ const selects = (selection: OpenApiSelection, name: string, tags: ReadonlyArray<
 	(selection.operations?.includes(name) ?? false) ||
 	(selection.tags?.some((tag) => tags.includes(tag)) ?? false)
 
+const MAX_SECURITY_EXCERPT_LENGTH = 64 * 1024
+
+// The parts of the document that describe sign-in, with the toolset's base_url as its one server.
+const securityExcerpt = (
+	root: Schema.JsonObject,
+	base_url: string,
+): Schema.JsonObject | undefined => {
+	const base = new URL(base_url)
+	const info = isJsonObject(root["info"]) ? { title: root["info"]["title"] ?? null } : {}
+	const components = isJsonObject(root["components"]) ? root["components"] : {}
+	const excerpt: Schema.JsonObject =
+		root["swagger"] === "2.0"
+			? {
+					swagger: "2.0",
+					info,
+					host: base.host,
+					basePath: base.pathname,
+					schemes: ["https"],
+					securityDefinitions: root["securityDefinitions"] ?? {},
+				}
+			: {
+					openapi: root["openapi"] ?? null,
+					info,
+					servers: [{ url: base_url }],
+					components: { securitySchemes: components["securitySchemes"] ?? {} },
+				}
+	return JSON.stringify(excerpt).length > MAX_SECURITY_EXCERPT_LENGTH ? undefined : excerpt
+}
+
 export const importOpenApi = (
 	input: string | Schema.JsonObject,
 	include?: OpenApiSelection,
@@ -675,8 +704,10 @@ export const importOpenApi = (
 			operations.push(compiled.operation)
 		}
 
+		const security = base_url === undefined ? undefined : securityExcerpt(root, base_url)
 		return {
 			...(base_url === undefined ? {} : { base_url }),
+			...(security === undefined ? {} : { security }),
 			operations,
 			skipped,
 		}
