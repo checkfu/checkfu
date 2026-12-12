@@ -309,8 +309,8 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 			)
 		}
 
-		await sendTurn(`compaction-marker-alpha: ${"u".repeat(40_000)}`, 1)
-		await sendTurn(`compaction-marker-beta: ${"u".repeat(40_000)}`, 2)
+		await sendTurn(`compaction-marker-alpha: ${"u".repeat(14_000)}`, 1)
+		await sendTurn(`compaction-marker-beta: ${"u".repeat(14_000)}`, 2)
 		await sendTurn("Continue work after bounded compaction.", 3)
 
 		// Initial chunk overflow-rejected -> halved into >=2 sub-chunks folded forward on the same model.
