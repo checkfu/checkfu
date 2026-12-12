@@ -6,7 +6,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 /** Mutable per-session details row stored in `SessionDO.session_details`. */
 export interface SessionDetailsRecord {
@@ -194,72 +194,71 @@ const decodeModelRequest = (row: SqlRow): SessionModelRequestRecord => {
 	}
 }
 
-/** Creates the SQLite store managing session details, confirmations, outputs, requests, and idempotency. */
-export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
-	const ensureDetailsRow = () => {
-		sql.exec("INSERT OR IGNORE INTO session_details (id) VALUES (1)")
+const pushColumn = (
+	columns: Array<string>,
+	bindings: Array<SqlBinding>,
+	column: string,
+	value: string | number | boolean | null | undefined,
+): void => {
+	if (value === undefined) {
+		return
 	}
+	columns.push(column)
+	bindings.push(typeof value === "boolean" ? (value ? 1 : 0) : value)
+}
 
+/** Creates the SQLite store managing session details, confirmations, outputs, requests, and idempotency. */
+export const makeSessionRuntimeStore = (
+	sql: DoSql,
+	now: () => number,
+	options?: {
+		readonly onModelRequestSettled?: (record: SessionModelRequestRecord, settledAt: number) => void
+	},
+) => {
 	const getDetails = (): SessionDetailsRecord => {
 		const row = sqlOne(sql, "SELECT * FROM session_details WHERE id = 1")
 		return row === undefined ? DEFAULT_DETAILS : decodeDetails(row)
 	}
 
-	const patchDetails = (patch: Partial<SessionDetailsRecord>): SessionDetailsRecord =>
-		sql.transaction(() => {
-			ensureDetailsRow()
-			const current = getDetails()
-			const next: SessionDetailsRecord = {
-				title: patch.title === undefined ? current.title : patch.title,
-				metadata_json: patch.metadata_json ?? current.metadata_json,
-				overrides_json: patch.overrides_json ?? current.overrides_json,
-				resources_json: patch.resources_json ?? current.resources_json,
-				system_context_json: patch.system_context_json ?? current.system_context_json,
-				runtime_json: patch.runtime_json === undefined ? current.runtime_json : patch.runtime_json,
-				archived: patch.archived ?? current.archived,
-				archived_at: patch.archived_at === undefined ? current.archived_at : patch.archived_at,
-				deleted: patch.deleted ?? current.deleted,
-				initial_messages_remaining:
-					patch.initial_messages_remaining ?? current.initial_messages_remaining,
-				model_spend_limit_json:
-					patch.model_spend_limit_json === undefined
-						? current.model_spend_limit_json
-						: patch.model_spend_limit_json,
-				open_model_request_id:
-					patch.open_model_request_id === undefined
-						? current.open_model_request_id
-						: patch.open_model_request_id,
-				model_requests_started: patch.model_requests_started ?? current.model_requests_started,
-				awaiting_ids_json: patch.awaiting_ids_json ?? current.awaiting_ids_json,
-				paused: patch.paused ?? current.paused,
-				asked_calls: patch.asked_calls ?? current.asked_calls,
-				interrupted: patch.interrupted ?? current.interrupted,
-				model_spend_stop:
-					patch.model_spend_stop === undefined ? current.model_spend_stop : patch.model_spend_stop,
-			}
-			sql.exec(
-				"UPDATE session_details SET title = ?, metadata_json = ?, overrides_json = ?, resources_json = ?, system_context_json = ?, runtime_json = ?, archived = ?, archived_at = ?, deleted = ?, initial_messages_remaining = ?, model_spend_limit_json = ?, open_model_request_id = ?, model_requests_started = ?, awaiting_ids_json = ?, paused = ?, asked_calls = ?, interrupted = ?, model_spend_stop = ? WHERE id = 1",
-				next.title,
-				next.metadata_json,
-				next.overrides_json,
-				next.resources_json,
-				next.system_context_json,
-				next.runtime_json,
-				next.archived ? 1 : 0,
-				next.archived_at,
-				next.deleted ? 1 : 0,
-				next.initial_messages_remaining,
-				next.model_spend_limit_json,
-				next.open_model_request_id,
-				next.model_requests_started,
-				next.awaiting_ids_json,
-				next.paused ? 1 : 0,
-				next.asked_calls,
-				next.interrupted ? 1 : 0,
-				next.model_spend_stop,
-			)
-			return next
-		})
+	const patchDetails = (patch: Partial<SessionDetailsRecord>): SessionDetailsRecord => {
+		const columns: Array<string> = []
+		const bindings: Array<SqlBinding> = []
+		pushColumn(columns, bindings, "title", patch.title)
+		pushColumn(columns, bindings, "metadata_json", patch.metadata_json)
+		pushColumn(columns, bindings, "overrides_json", patch.overrides_json)
+		pushColumn(columns, bindings, "resources_json", patch.resources_json)
+		pushColumn(columns, bindings, "system_context_json", patch.system_context_json)
+		pushColumn(columns, bindings, "runtime_json", patch.runtime_json)
+		pushColumn(columns, bindings, "archived", patch.archived)
+		pushColumn(columns, bindings, "archived_at", patch.archived_at)
+		pushColumn(columns, bindings, "deleted", patch.deleted)
+		pushColumn(columns, bindings, "initial_messages_remaining", patch.initial_messages_remaining)
+		pushColumn(columns, bindings, "model_spend_limit_json", patch.model_spend_limit_json)
+		pushColumn(columns, bindings, "open_model_request_id", patch.open_model_request_id)
+		pushColumn(columns, bindings, "model_requests_started", patch.model_requests_started)
+		pushColumn(columns, bindings, "awaiting_ids_json", patch.awaiting_ids_json)
+		pushColumn(columns, bindings, "paused", patch.paused)
+		pushColumn(columns, bindings, "asked_calls", patch.asked_calls)
+		pushColumn(columns, bindings, "interrupted", patch.interrupted)
+		pushColumn(columns, bindings, "model_spend_stop", patch.model_spend_stop)
+
+		if (columns.length === 0) {
+			return getDetails()
+		}
+
+		const columnList = columns.join(", ")
+		const placeholders = columns.map(() => "?").join(", ")
+		const updateSet = columns.map((column) => `${column} = excluded.${column}`).join(", ")
+		const row = sqlOne(
+			sql,
+			`INSERT INTO session_details (id, ${columnList}) VALUES (1, ${placeholders}) ON CONFLICT(id) DO UPDATE SET ${updateSet} RETURNING *`,
+			...bindings,
+		)
+		if (row === undefined) {
+			throw new Error("Failed to update session_details")
+		}
+		return decodeDetails(row)
+	}
 
 	const putToolConfirmation = (input: {
 		readonly id: string
@@ -269,26 +268,43 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 		readonly server_name?: string | null
 		readonly input_json: string
 		readonly kind: "confirmation" | "custom_tool"
-	}): SessionToolConfirmationRecord =>
-		sql.transaction(() => {
-			const ts = now()
-			sql.exec(
-				"INSERT OR IGNORE INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL)",
-				input.id,
-				input.turn,
-				input.tool_use_id,
-				input.tool_name,
-				input.server_name ?? null,
-				input.input_json,
-				input.kind,
-				ts,
-			)
-			const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", input.id)
-			if (row === undefined) {
-				throw new Error(`Failed to store tool confirmation ${input.id}`)
+	}): SessionToolConfirmationRecord => {
+		const ts = now()
+		const serverName = input.server_name ?? null
+		const inserted = sqlOne(
+			sql,
+			"INSERT INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL) ON CONFLICT(id) DO NOTHING RETURNING id",
+			input.id,
+			input.turn,
+			input.tool_use_id,
+			input.tool_name,
+			serverName,
+			input.input_json,
+			input.kind,
+			ts,
+		)
+		if (inserted !== undefined) {
+			return {
+				id: input.id,
+				turn: input.turn,
+				tool_use_id: input.tool_use_id,
+				tool_name: input.tool_name,
+				server_name: serverName,
+				input_json: input.input_json,
+				kind: input.kind,
+				status: "pending",
+				approved: null,
+				result_json: null,
+				created_at: ts,
+				resolved_at: null,
 			}
-			return decodeToolConfirmation(row)
-		})
+		}
+		const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", input.id)
+		if (row === undefined) {
+			throw new Error(`Failed to store tool confirmation ${input.id}`)
+		}
+		return decodeToolConfirmation(row)
+	}
 
 	const getToolConfirmation = (id: string): SessionToolConfirmationRecord | null => {
 		const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", id)
@@ -300,26 +316,22 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 		readonly status: "approved" | "denied" | "returned" | "cancelled"
 		readonly approved?: boolean | null
 		readonly result_json?: string | null
-	}): SessionToolConfirmationRecord | null =>
-		sql.transaction(() => {
-			const existing = getToolConfirmation(input.id)
-			if (existing === null) {
-				return null
-			}
-			if (existing.status !== "pending") {
-				return existing
-			}
-			const ts = now()
-			sql.exec(
-				"UPDATE tool_confirmations SET status = ?, approved = ?, result_json = ?, resolved_at = ? WHERE id = ?",
-				input.status,
-				input.approved === undefined || input.approved === null ? null : input.approved ? 1 : 0,
-				input.result_json ?? null,
-				ts,
-				input.id,
-			)
-			return getToolConfirmation(input.id)
-		})
+	}): SessionToolConfirmationRecord | null => {
+		const ts = now()
+		const updated = sqlOne(
+			sql,
+			"UPDATE tool_confirmations SET status = ?, approved = ?, result_json = ?, resolved_at = ? WHERE id = ? AND status = 'pending' RETURNING *",
+			input.status,
+			input.approved === undefined || input.approved === null ? null : input.approved ? 1 : 0,
+			input.result_json ?? null,
+			ts,
+			input.id,
+		)
+		if (updated !== undefined) {
+			return decodeToolConfirmation(updated)
+		}
+		return getToolConfirmation(input.id)
+	}
 
 	const listPendingToolConfirmations = (
 		turn?: number,
@@ -399,15 +411,34 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 		readonly pricing_json?: string
 	}): SessionModelRequestRecord => {
 		const ts = now()
-		sql.exec(
-			"INSERT OR IGNORE INTO session_model_requests (request_id, turn, provider, model, status, pricing_json, started_at) VALUES (?, ?, ?, ?, 'started', ?, ?)",
+		const pricingJson = input.pricing_json ?? "{}"
+		const inserted = sqlOne(
+			sql,
+			"INSERT INTO session_model_requests (request_id, turn, provider, model, status, pricing_json, started_at) VALUES (?, ?, ?, ?, 'started', ?, ?) ON CONFLICT(request_id) DO NOTHING RETURNING request_id",
 			input.request_id,
 			input.turn,
 			input.provider,
 			input.model,
-			input.pricing_json ?? "{}",
+			pricingJson,
 			ts,
 		)
+		if (inserted !== undefined) {
+			return {
+				request_id: input.request_id,
+				turn: input.turn,
+				provider: input.provider,
+				model: input.model,
+				status: "started",
+				input_tokens: 0,
+				output_tokens: 0,
+				total_tokens: 0,
+				cost_micro_usd: 0,
+				priced: true,
+				pricing_json: pricingJson,
+				started_at: ts,
+				settled_at: null,
+			}
+		}
 		const row = sqlOne(
 			sql,
 			"SELECT * FROM session_model_requests WHERE request_id = ?",
@@ -429,20 +460,52 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 		readonly priced: boolean
 	}): SessionModelRequestRecord | null => {
 		const ts = now()
-		sql.exec(
-			"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ?",
+		const pricedInt = input.priced ? 1 : 0
+		if (input.status === "settled" && options?.onModelRequestSettled !== undefined) {
+			const onSettled = options.onModelRequestSettled
+			return sql.transaction(() => {
+				const transitioned = sqlOne(
+					sql,
+					"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? AND status != 'settled' RETURNING *",
+					input.status,
+					input.input_tokens,
+					input.output_tokens,
+					input.total_tokens,
+					input.cost_micro_usd,
+					pricedInt,
+					ts,
+					input.request_id,
+				)
+				if (transitioned !== undefined) {
+					const record = decodeModelRequest(transitioned)
+					onSettled(record, ts)
+					return record
+				}
+				const row = sqlOne(
+					sql,
+					"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? RETURNING *",
+					input.status,
+					input.input_tokens,
+					input.output_tokens,
+					input.total_tokens,
+					input.cost_micro_usd,
+					pricedInt,
+					ts,
+					input.request_id,
+				)
+				return row === undefined ? null : decodeModelRequest(row)
+			})
+		}
+		const row = sqlOne(
+			sql,
+			"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? RETURNING *",
 			input.status,
 			input.input_tokens,
 			input.output_tokens,
 			input.total_tokens,
 			input.cost_micro_usd,
-			input.priced ? 1 : 0,
+			pricedInt,
 			ts,
-			input.request_id,
-		)
-		const row = sqlOne(
-			sql,
-			"SELECT * FROM session_model_requests WHERE request_id = ?",
 			input.request_id,
 		)
 		return row === undefined ? null : decodeModelRequest(row)
@@ -521,34 +584,41 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 		| { readonly status: "reused"; readonly result_json: string }
 		| { readonly status: "conflict" } =>
 		sql.transaction(() => {
-			const existing = sqlOne(
-				sql,
-				"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ?",
-				input.key_hash,
-			)
-			if (existing !== undefined) {
-				if (rowString(existing, "fingerprint") !== input.fingerprint) {
-					return { status: "conflict" as const }
-				}
-				const stored = rowString(existing, "result_json")
-				if (stored === "{}" && input.result_json !== "{}") {
-					sql.exec(
-						"UPDATE session_idempotency SET result_json = ? WHERE key_hash = ?",
-						input.result_json,
-						input.key_hash,
-					)
+			if (input.result_json !== "{}") {
+				const populated = sqlOne(
+					sql,
+					"UPDATE session_idempotency SET result_json = ? WHERE key_hash = ? AND fingerprint = ? AND result_json = '{}' RETURNING key_hash",
+					input.result_json,
+					input.key_hash,
+					input.fingerprint,
+				)
+				if (populated !== undefined) {
 					return { status: "reused" as const, result_json: input.result_json }
 				}
-				return { status: "reused" as const, result_json: stored }
 			}
-			sql.exec(
-				"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?)",
+			const inserted = sqlOne(
+				sql,
+				"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(key_hash) DO NOTHING RETURNING key_hash",
 				input.key_hash,
 				input.fingerprint,
 				input.result_json,
 				now(),
 			)
-			return { status: "claimed" as const }
+			if (inserted !== undefined) {
+				return { status: "claimed" as const }
+			}
+			const existing = sqlOne(
+				sql,
+				"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ?",
+				input.key_hash,
+			)
+			if (existing === undefined) {
+				throw new Error(`Idempotency key ${input.key_hash} missing after conflict`)
+			}
+			if (rowString(existing, "fingerprint") !== input.fingerprint) {
+				return { status: "conflict" as const }
+			}
+			return { status: "reused" as const, result_json: rowString(existing, "result_json") }
 		})
 
 	const eraseRuntimeTables = (): void => {
