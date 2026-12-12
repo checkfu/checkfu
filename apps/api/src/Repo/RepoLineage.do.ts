@@ -161,11 +161,13 @@ export const makeRepoLineageController = (options: {
 			Effect.promise(async () => {
 				const currentStore = store()
 				const currentAlarms = alarms()
+				console.log("DIAG alarm fired", nowMs, JSON.stringify(options.sql.exec("SELECT * FROM r2_outbox").toArray()), JSON.stringify(options.sql.exec("SELECT job_id,due_at,attempts FROM alarm_jobs").toArray()))
 				try {
 					await currentAlarms.runDue(nowMs, {
 						[OUTBOX_FLUSH_JOB_KIND]: async (job) => {
 							activeOutboxJobDueAt = job.dueAt
 							const report = await currentStore.flushR2Outbox(nowMs)
+							console.log("DIAG flush report", Date.now(), JSON.stringify(report), JSON.stringify(options.sql.exec("SELECT sha256,attempts,next_attempt_at,last_error FROM r2_outbox").toArray()))
 							if (report.remaining > 0) {
 								const nextAttemptAt = currentStore.nextR2OutboxAttemptAt()
 								const retryDueAt = Math.floor(
@@ -210,6 +212,7 @@ export const makeRepoLineageController = (options: {
 					if (result.queuedOutbox) {
 						await scheduleOutboxFlush(nowMs)
 					}
+					console.log("DIAG putBlob", nowMs, result.queuedOutbox)
 					return {
 						sha256: result.sha256,
 						size: result.size,
@@ -218,7 +221,7 @@ export const makeRepoLineageController = (options: {
 				}),
 			),
 		getBlob: (sha256) => Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
-		hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
+		hasBlobs: (shas) => Effect.sync(() => { console.log("DIAG hasBlobs", Date.now(), JSON.stringify(options.sql.exec("SELECT * FROM r2_outbox").toArray()), JSON.stringify(options.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs").toArray())); return store().hasBlobs(shas) }),
 		createTree: (entries) => Effect.promise(() => store().createTree(entries)),
 		getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
 		getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
@@ -287,12 +290,25 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
 				const { storage } = state.raw
 				const sql = wrapDurableObjectSql(storage)
+				void Promise.resolve(storage.getAlarm()).then((a) => {
+					let rows = "n/a"
+					let jobs = "n/a"
+					try { rows = JSON.stringify(storage.sql.exec("SELECT * FROM r2_outbox").toArray()) } catch (e) { rows = String(e) }
+					try { jobs = JSON.stringify(storage.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs").toArray()) } catch (e) { jobs = String(e) }
+					console.log("DIAG construct", Date.now(), "alarm=", a, "outbox=", rows, "jobs=", jobs)
+				})
 				const r2Port: RepoR2Port = {
 					put: (key, bytes) =>
 						runWith(
 							bucket
 								.put(key, bytes)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+						).then(
+							() => console.log("DIAG r2 put ok", Date.now(), key),
+							(e) => {
+								console.log("DIAG r2 put failed", Date.now(), String(e))
+								throw e
+							},
 						),
 					get: (key) =>
 						runWith(

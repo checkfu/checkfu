@@ -230,4 +230,57 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 			}
 		},
 	)
+	it.each(Array.from({ length: 8 }, (_, n) => n))(
+		"DIAG repro %i delivers RepoLineageDO r2_outbox exactly once after SIGKILL",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async (_n) => {
+			let worker = await startOutboxWorker()
+			try {
+				const commitRes = await fetch(`${worker.baseUrl}/repo/commit`, { method: "POST" })
+				const commitRaw = await commitRes.text()
+				expect(commitRes.status, commitRaw).toBe(200)
+				const committed = parseResponseJson<{
+					readonly sha256: string
+					readonly r2Key: string
+					readonly r2ExistedBefore: boolean
+				}>("POST", "/repo/commit", commitRes.status, commitRaw)
+
+				expect(committed.r2ExistedBefore).toBe(false)
+
+				// Hard SIGKILL between SQLite blob/outbox commit and alarm-driven R2 upload.
+				const { stage } = worker
+				const firstLogs = worker.logs
+				process.stderr.write(`\n--- DIAG first worker logs ---\n${firstLogs.filter((l) => l.includes("DIAG") || l.includes("rror")).join("")}\n`)
+				const crashAt = Date.now()
+				await worker.crash()
+				process.stderr.write(`DIAG crash took ${Date.now() - crashAt}ms\n`)
+				worker = await startOutboxWorker(stage)
+
+				const readRepoStatus = async () => {
+					const res = await fetch(
+						`${worker.baseUrl}/repo/status?key=${encodeURIComponent(committed.r2Key)}&sha=${encodeURIComponent(committed.sha256)}`,
+					)
+					const raw = await res.text()
+					expect(res.status, raw).toBe(200)
+					return parseResponseJson<{
+						readonly r2Exists: boolean
+						readonly r2Text: string | null
+						readonly missingFromIndex: ReadonlyArray<string>
+					}>("GET", "/repo/status", res.status, raw)
+				}
+
+				const pollStart = Date.now()
+				await expect
+					.poll(async () => (await readRepoStatus()).r2Exists, { timeout: 80_000, interval: 1000 })
+					.toBe(true)
+				process.stderr.write(`DIAG delivered after ${Date.now() - pollStart}ms of polling\n`)
+
+				const uploaded = await readRepoStatus()
+				expect(uploaded.r2Text).toBe("outbox-crash-recovery-payload-exact-once")
+			} finally {
+				process.stderr.write(`\n--- DIAG restarted worker logs ---\n${worker.logs.filter((l) => l.includes("DIAG") || l.includes("rror")).join("")}\n`)
+				await worker.stop()
+			}
+		},
+	)
 })
