@@ -6,6 +6,7 @@ import {
 	isWorkflowOutputSchema,
 	matchesWorkflowOutputSchema,
 } from "@checkfu/domain/Automation"
+import type { WorkflowModelService } from "@checkfu/domain/Automation"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -64,7 +65,7 @@ export interface WorkflowModelDispatch {
 	readonly isBudgetBlocked?: (workspaceId: WorkspaceId) => Effect.Effect<boolean>
 }
 
-export const makeAutomationModelService = (deps: WorkflowModelDispatch) =>
+export const makeAutomationModelService = (deps: WorkflowModelDispatch): WorkflowModelService =>
 	WorkflowModel.of({
 		complete: Effect.fn(function* ({ workspace_id, request }) {
 			const { model, prompt, output_schema, provider_credential_id } = request
