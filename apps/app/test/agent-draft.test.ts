@@ -349,6 +349,17 @@ describe("agent drafts", () => {
 		expect(rebase(original, mine, moved).overlapping).toEqual(["workspace tool policies"])
 	})
 
+	it("keeps built-in tool settings the form has no editor for through a saved draft", () => {
+		const base = agent(1, {})
+		// A setting this dashboard does not know, as a newer API could return it.
+		const builtins = {
+			type: "agent_toolset",
+			configs: [{ name: "read", enabled: false, future_setting: ["example.com"] }],
+		}
+		const draft = Schema.decodeUnknownSync(Draft)({ ...draftOf(base), builtins })
+		expect(editSourceBody(draft).tools).toEqual([builtins])
+	})
+
 	it("sends nothing for an unedited agent, even with padding in its name", () => {
 		const base = agent(1, {})
 		expect(changesFrom(base, draftOf(base))).toEqual({})

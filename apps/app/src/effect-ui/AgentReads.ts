@@ -1,5 +1,5 @@
 import { Command, Query } from "effect/ui"
-import type { AgentTool } from "@checkfu/sdk/Schemas"
+import type { AgentTool, AgentToolset as ApiAgentToolset } from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -39,13 +39,11 @@ export const WorkspaceToolName = Schema.Literals([
 	"codemode",
 ])
 export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
-export const AgentToolset = Schema.Struct({
-	type: Schema.Literal("agent_toolset"),
-	default_config: Schema.optionalKey(WorkspaceToolPermission),
-	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: WorkspaceToolName, ...PermissionConfig })),
-	),
-})
+const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
+	typeof value === "object" && value !== null && "type" in value && value.type === "agent_toolset"
+// Read by kind with the SDK's type, so a built-in tool or a setting the form has no editor for
+// is kept as saved instead of dropped.
+export const AgentToolset = Schema.declare(isAgentToolset)
 export const CustomTool = Schema.Struct({
 	type: Schema.Literal("custom"),
 	name: Schema.String,
