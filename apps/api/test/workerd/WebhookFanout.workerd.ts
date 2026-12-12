@@ -1,11 +1,17 @@
 import * as Schema from "effect/Schema"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
+import { WEBHOOK_OUTCOME_DEDUP_RETENTION_MS } from "../../src/Tenant/TenantStore.ts"
+import type {
+	TenantWebhookCreateResult,
+	TenantWebhookEndpointRecord,
+	TenantWebhookMutationResult,
+} from "../../src/Tenant/TenantStore.ts"
 import { WEBHOOK_MAX_STORED_DELIVERIES } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { WEBHOOK_FANOUT_PAGE_SIZE } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_EGRESS_TARGET_HEADER } from "../../src/Webhooks/WebhookEgressConfig.ts"
 import { STANDARD_WEBHOOK_HEADERS } from "../../src/Webhooks/WebhookSigning.ts"
-import type { FanoutStatus } from "./WebhookFanoutFixture.ts"
+import type { DedupInspection, DedupRow, FanoutStatus } from "./WebhookFanoutFixture.ts"
 import {
 	TEST_CUSTOM_PROVIDER_ID,
 	sha256Hex,
@@ -23,6 +29,11 @@ const pauseMs = (ms: number) =>
 	new Promise<void>((resolve) => {
 		setTimeout(resolve, ms)
 	})
+
+const dedupIdsFor = (rows: ReadonlyArray<DedupRow>, webhookId?: string): ReadonlyArray<string> =>
+	rows.flatMap((row) =>
+		webhookId === undefined || row.webhook_id === webhookId ? [row.outcome_id] : [],
+	)
 
 it("retries one failed enqueue after the durable fan-out scan completes", async () => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -603,5 +614,338 @@ it("isolates failed dead-letter deliveries from succeeded FIFO eviction and supp
 		await new Promise<void>((resolveClose) => {
 			receiver.close(() => resolveClose())
 		})
+	}
+}, 240_000)
+
+it("bounds webhook_outcome_dedup with 14d TTL pruning, late-outcome guard, delete cleanup, and restart durability on TenantDO SQLite", async () => {
+	const unusedProvider = "http://127.0.0.1:1"
+	const dayMs = 24 * 60 * 60 * 1000
+	const t0 = Date.UTC(2026, 11, 1, 0, 0, 0)
+	let worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
+		fixture: webhookFanoutFixture,
+	})
+	const post = async <T>(path: string, payload: unknown): Promise<T> => {
+		const response = await fetch(`${worker.baseUrl}${path}`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(payload),
+		})
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		return parseResponseJson<T>("POST", path, response.status, raw)
+	}
+	const inspect = async (): Promise<DedupInspection> => {
+		const response = await fetch(`${worker.baseUrl}/dedup/inspect`)
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		return parseResponseJson<DedupInspection>("GET", "/dedup/inspect", response.status, raw)
+	}
+	const createWebhook = (id: string, at: number) =>
+		post<TenantWebhookCreateResult>("/dedup/create", {
+			id,
+			workspace_id: "ws_default",
+			url: `https://receiver.example.test/${id}`,
+			description: id,
+			event_types: "agent.created",
+			secret_salt: "0123456789abcdef0123456789abcdef",
+			now_ms: at,
+		})
+	const recordOutcome = (input: {
+		readonly id: string
+		readonly outcome_id: string
+		readonly definition_revision: number
+		readonly outcome: "delivered" | "redirect" | "failed"
+		readonly observed_at: number
+		readonly now_ms: number
+	}) => post<TenantWebhookEndpointRecord | null>("/dedup/outcome", input)
+
+	try {
+		expect(WEBHOOK_OUTCOME_DEDUP_RETENTION_MS).toBe(14 * dayMs)
+
+		// 1. Verify append-only migration v14 and covering index query plans on real workerd DO SQLite.
+		const initial = await inspect()
+		expect(initial.schemaVersion).toBeGreaterThanOrEqual(14)
+		expect(initial.indexes).toContain("webhook_outcome_dedup_recorded_at_idx")
+		expect(initial.pruneQueryPlan.join("\n")).toMatch(
+			/COVERING INDEX webhook_outcome_dedup_recorded_at_idx/u,
+		)
+		expect(initial.deleteQueryPlan.join("\n")).toMatch(/webhook_outcome_dedup/u)
+		expect(initial.deleteQueryPlan.join("\n")).not.toMatch(/SCAN webhook_outcome_dedup\b/u)
+		expect(initial.count).toBe(0)
+
+		for (const id of ["wh_alpha", "wh_beta", "wh_gamma"]) {
+			expect((await createWebhook(id, t0)).ok).toBe(true)
+		}
+
+		// 2. Active outcomes are deduplicated; stale revisions and paused/disabled endpoints do not pollute dedup rows.
+		const alphaFirst = await recordOutcome({
+			id: "wh_alpha",
+			outcome_id: "out_a1",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 100,
+			now_ms: t0 + 100,
+		})
+		expect(alphaFirst?.consecutive_failures).toBe(1)
+		const alphaSecond = await recordOutcome({
+			id: "wh_alpha",
+			outcome_id: "out_a2",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 200,
+			now_ms: t0 + 200,
+		})
+		expect(alphaSecond?.consecutive_failures).toBe(2)
+		const alphaReplay = await recordOutcome({
+			id: "wh_alpha",
+			outcome_id: "out_a1",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 250,
+			now_ms: t0 + 250,
+		})
+		expect(alphaReplay?.consecutive_failures).toBe(2)
+		const alphaStaleRev = await recordOutcome({
+			id: "wh_alpha",
+			outcome_id: "out_a_stale_rev",
+			definition_revision: 99,
+			outcome: "failed",
+			observed_at: t0 + 260,
+			now_ms: t0 + 260,
+		})
+		expect(alphaStaleRev?.consecutive_failures).toBe(2)
+
+		expect(
+			(
+				await post<TenantWebhookMutationResult>("/dedup/pause", {
+					id: "wh_gamma",
+					workspace_id: "ws_default",
+					now_ms: t0 + 10,
+				})
+			).ok,
+		).toBe(true)
+		await recordOutcome({
+			id: "wh_gamma",
+			outcome_id: "out_g_while_paused",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 20,
+			now_ms: t0 + 20,
+		})
+		const resumedGamma = await post<TenantWebhookMutationResult>("/dedup/resume", {
+			id: "wh_gamma",
+			workspace_id: "ws_default",
+			now_ms: t0 + 30,
+		})
+		expect(resumedGamma.ok).toBe(true)
+		await recordOutcome({
+			id: "wh_gamma",
+			outcome_id: "out_g_stale_after_resume",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 40,
+			now_ms: t0 + 40,
+		})
+		const gammaRedirect = await recordOutcome({
+			id: "wh_gamma",
+			outcome_id: "out_g_redirect",
+			definition_revision: 2,
+			outcome: "redirect",
+			observed_at: t0,
+			now_ms: t0,
+		})
+		expect(gammaRedirect?.status).toBe("disabled_redirect")
+		await recordOutcome({
+			id: "wh_gamma",
+			outcome_id: "out_g_after_disabled",
+			definition_revision: 2,
+			outcome: "failed",
+			observed_at: t0 + 50,
+			now_ms: t0 + 50,
+		})
+
+		const betaFirst = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b1",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 300,
+			now_ms: t0 + 300,
+		})
+		expect(betaFirst?.consecutive_failures).toBe(1)
+
+		const beforeDelete = await inspect()
+		expect(dedupIdsFor(beforeDelete.rows, "wh_alpha")).toEqual(["out_a1", "out_a2"])
+		expect(dedupIdsFor(beforeDelete.rows, "wh_beta")).toEqual(["out_b1"])
+		expect(dedupIdsFor(beforeDelete.rows, "wh_gamma")).toEqual(["out_g_redirect"])
+
+		// 3. Deleting wh_alpha atomically removes its dedup rows; late outcomes cannot re-orphan rows.
+		expect(
+			(
+				await post<TenantWebhookMutationResult>("/dedup/delete", {
+					id: "wh_alpha",
+					workspace_id: "ws_default",
+					now_ms: t0 + 400,
+				})
+			).ok,
+		).toBe(true)
+		const afterDelete = await inspect()
+		expect(dedupIdsFor(afterDelete.rows, "wh_alpha")).toEqual([])
+		expect(dedupIdsFor(afterDelete.rows, "wh_beta")).toEqual(["out_b1"])
+		expect(dedupIdsFor(afterDelete.rows, "wh_gamma")).toEqual(["out_g_redirect"])
+
+		const lateAlpha = await recordOutcome({
+			id: "wh_alpha",
+			outcome_id: "out_a_late_after_delete",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 500,
+			now_ms: t0 + 500,
+		})
+		expect(lateAlpha?.status).toBe("deleted")
+		expect(dedupIdsFor((await inspect()).rows, "wh_alpha")).toEqual([])
+
+		const betaReplay = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b1",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 600,
+			now_ms: t0 + 600,
+		})
+		expect(betaReplay?.consecutive_failures).toBe(1)
+
+		// 4. Exact 14-day boundary retains rows at recorded_at === cutoff; >14d prunes globally across endpoints.
+		await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b_clear",
+			definition_revision: 1,
+			outcome: "delivered",
+			observed_at: t0 + 1000,
+			now_ms: t0 + 1000,
+		})
+		await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b_mid",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: t0 + 10 * dayMs,
+			now_ms: t0 + 10 * dayMs,
+		})
+		await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b_boundary",
+			definition_revision: 1,
+			outcome: "delivered",
+			observed_at: t0 + 10 * dayMs + 1000,
+			now_ms: t0 + WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+		})
+		expect(dedupIdsFor((await inspect()).rows)).toEqual([
+			"out_g_redirect",
+			"out_b1",
+			"out_b_clear",
+			"out_b_mid",
+			"out_b_boundary",
+		])
+
+		const freshAt = t0 + WEBHOOK_OUTCOME_DEDUP_RETENTION_MS + 2000
+		const betaFresh = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_b_fresh",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: freshAt,
+			now_ms: freshAt,
+		})
+		expect(betaFresh?.consecutive_failures).toBe(1)
+		expect(dedupIdsFor((await inspect()).rows)).toEqual([
+			"out_b_mid",
+			"out_b_boundary",
+			"out_b_fresh",
+		])
+		expect(
+			(
+				await recordOutcome({
+					id: "wh_beta",
+					outcome_id: "out_b_fresh",
+					definition_revision: 1,
+					outcome: "failed",
+					observed_at: freshAt + 500,
+					now_ms: freshAt + 500,
+				})
+			)?.consecutive_failures,
+		).toBe(1)
+
+		// 5. Bounded batch pruning drains a 520-row expired backlog in two bounded transactions (500 + 20).
+		const seededRows = Array.from({ length: 520 }, (_, index) => ({
+			webhook_id: "wh_legacy_backlog",
+			outcome_id: `seed_${String(index).padStart(3, "0")}`,
+			recorded_at: t0 - 10_000 + index,
+		}))
+		expect(await post<{ readonly inserted: number }>("/dedup/seed", { rows: seededRows })).toEqual({
+			inserted: 520,
+		})
+		const afterFirstBatch = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_batch_1",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: freshAt + 1000,
+			now_ms: freshAt + 1000,
+		})
+		expect(afterFirstBatch?.consecutive_failures).toBe(2)
+		const midDrain = await inspect()
+		expect(midDrain.count).toBe(24)
+		expect(dedupIdsFor(midDrain.rows, "wh_legacy_backlog")).toEqual(
+			Array.from({ length: 20 }, (_, index) => `seed_${String(500 + index).padStart(3, "0")}`),
+		)
+
+		const afterSecondBatch = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_batch_2",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: freshAt + 2000,
+			now_ms: freshAt + 2000,
+		})
+		expect(afterSecondBatch?.consecutive_failures).toBe(3)
+		const drained = await inspect()
+		expect(dedupIdsFor(drained.rows, "wh_legacy_backlog")).toEqual([])
+		expect(dedupIdsFor(drained.rows)).toEqual([
+			"out_b_mid",
+			"out_b_boundary",
+			"out_b_fresh",
+			"out_batch_1",
+			"out_batch_2",
+		])
+
+		// 6. Halt and reopen the same workerd stage to verify persisted index and dedup state across restart.
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startAlchemyDev(unusedProvider, unusedProvider, stage, {
+			fixture: webhookFanoutFixture,
+		})
+		const reopened = await inspect()
+		expect(reopened.schemaVersion).toBeGreaterThanOrEqual(14)
+		expect(reopened.indexes).toContain("webhook_outcome_dedup_recorded_at_idx")
+		expect(dedupIdsFor(reopened.rows)).toEqual([
+			"out_b_mid",
+			"out_b_boundary",
+			"out_b_fresh",
+			"out_batch_1",
+			"out_batch_2",
+		])
+		const postRestartReplay = await recordOutcome({
+			id: "wh_beta",
+			outcome_id: "out_batch_2",
+			definition_revision: 1,
+			outcome: "failed",
+			observed_at: freshAt + 3000,
+			now_ms: freshAt + 3000,
+		})
+		expect(postRestartReplay?.consecutive_failures).toBe(3)
+		expect((await inspect()).count).toBe(5)
+	} finally {
+		await worker.stop()
 	}
 }, 240_000)

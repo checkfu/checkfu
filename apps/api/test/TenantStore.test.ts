@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { makeTenantStore, parseTenantApiKey, sha256Hex } from "../src/Tenant/TenantStore.ts"
+import {
+	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+	makeTenantStore,
+	parseTenantApiKey,
+	sha256Hex,
+} from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {
@@ -260,6 +265,91 @@ describe("TenantDO SQLite store", () => {
 			})
 			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(true)
 			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
+		} finally {
+			close()
+		}
+	})
+
+	it("cleans webhook_outcome_dedup on deleteWebhookEndpoint and prunes rows past 14d retention", () => {
+		const { sql, close } = makeTestDoSql()
+		const dayMs = 24 * 60 * 60 * 1000
+		const t0 = Date.UTC(2026, 11, 1, 0, 0, 0)
+		const dedupIds = (webhookId?: string) =>
+			Array.from(
+				webhookId === undefined
+					? sql.exec(
+							"SELECT outcome_id FROM webhook_outcome_dedup ORDER BY recorded_at ASC, outcome_id ASC",
+						)
+					: sql.exec(
+							"SELECT outcome_id FROM webhook_outcome_dedup WHERE webhook_id = ? ORDER BY outcome_id ASC",
+							webhookId,
+						),
+				(row) => String(row["outcome_id"]),
+			)
+		try {
+			expect(WEBHOOK_OUTCOME_DEDUP_RETENTION_MS).toBe(14 * dayMs)
+			const store = makeTenantStore(sql, () => t0)
+			for (const id of ["wh_1", "wh_2"]) {
+				expect(
+					store.createWebhookEndpoint({
+						id,
+						workspace_id: "ws_acme",
+						url: `https://example.com/${id}`,
+						description: id,
+						event_types: "agent.created",
+						secret_salt: "salt",
+						now_ms: t0,
+					}).ok,
+				).toBe(true)
+			}
+			const record = (
+				id: string,
+				outcomeId: string,
+				outcome: "failed" | "delivered",
+				observedAt: number,
+				nowMs = observedAt,
+			) =>
+				store.recordWebhookOutcome({
+					id,
+					outcome_id: outcomeId,
+					definition_revision: 1,
+					outcome,
+					observed_at: observedAt,
+					now_ms: nowMs,
+				})
+
+			record("wh_1", "out_1a", "failed", t0)
+			record("wh_1", "out_1b", "failed", t0 + 100)
+			record("wh_2", "out_expired_1", "failed", t0)
+			record("wh_2", "out_expired_2", "delivered", t0 + 1000)
+
+			// Deleting wh_1 clears its dedup rows; late outcomes do not re-orphan rows; wh_2 stays intact.
+			expect(store.deleteWebhookEndpoint("wh_1", "ws_acme", t0 + 1500).ok).toBe(true)
+			expect(dedupIds("wh_1")).toEqual([])
+			record("wh_1", "out_1c_late", "failed", t0 + 2000)
+			expect(dedupIds("wh_1")).toEqual([])
+			expect(dedupIds("wh_2")).toEqual(["out_expired_1", "out_expired_2"])
+
+			// Exact 14-day boundary retains out_expired_1; past 14d prunes expired rows while keeping in-window rows idempotent.
+			record("wh_2", "out_in_window", "failed", t0 + 10 * dayMs)
+			record(
+				"wh_2",
+				"out_boundary",
+				"delivered",
+				t0 + 10 * dayMs + 1000,
+				t0 + WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+			)
+			expect(dedupIds()).toEqual([
+				"out_expired_1",
+				"out_expired_2",
+				"out_in_window",
+				"out_boundary",
+			])
+
+			const freshAt = t0 + WEBHOOK_OUTCOME_DEDUP_RETENTION_MS + 2000
+			expect(record("wh_2", "out_fresh", "failed", freshAt)?.consecutive_failures).toBe(1)
+			expect(dedupIds()).toEqual(["out_in_window", "out_boundary", "out_fresh"])
+			expect(record("wh_2", "out_fresh", "failed", freshAt + 1000)?.consecutive_failures).toBe(1)
 		} finally {
 			close()
 		}
