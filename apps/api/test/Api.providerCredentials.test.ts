@@ -263,8 +263,7 @@ describe("Provider credentials", () => {
 							name: "Acme",
 							base_url: "https://llm.acme.example",
 							format: "anthropic-messages",
-							auth: "header",
-							header: "x-api-key",
+							auth: { type: "header", name: "x-api-key" },
 						},
 					})
 					expect(described.status).toBe(201)
@@ -303,8 +302,7 @@ describe("Provider credentials", () => {
 			name: "Acme",
 			base_url: "https://llm.acme.example/v1",
 			format: "openai-completions",
-			auth: "header",
-			header: "x-acme-key",
+			auth: { type: "header", name: "x-acme-key" },
 		}
 		try {
 			await run((call) =>
@@ -339,7 +337,7 @@ describe("Provider credentials", () => {
 							format: definition.format,
 						},
 					})
-					expect(JSON.stringify(custom.body)).not.toContain(definition.header)
+					expect(JSON.stringify(custom.body)).not.toContain(definition.auth.name)
 					const customId = (custom.body as CredentialBody).id
 					expect(yield* call("GET", `${path}/${customId}`)).toEqual({
 						status: 200,
@@ -373,7 +371,10 @@ describe("Provider credentials", () => {
 							"",
 						] as const,
 						[
-							{ provider: "acme-two", definition: { ...definition, header: "bad header" } },
+							{
+								provider: "acme-two",
+								definition: { ...definition, auth: { type: "header", name: "bad header" } },
+							},
 							"not valid",
 						] as const,
 					]
