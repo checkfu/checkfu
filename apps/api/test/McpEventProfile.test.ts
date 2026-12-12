@@ -387,7 +387,9 @@ it.effect(
 				SecureRandom.layerWebCrypto,
 			]),
 		)
-		const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantClient.layer, registration]))
+		const runnerLayer = McpEventRunnerLive.pipe(
+			Layer.provide([tenantClient.layer, automationClient.layer, registration]),
+		)
 		const baseLayer = Layer.mergeAll(
 			tenantClient.layer,
 			automationClient.layer,

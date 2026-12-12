@@ -224,7 +224,9 @@ const fixtureExecutorLayer = Layer.effect(
 	}),
 ).pipe(Layer.provide(automationClientLayer))
 
-const runnerLayer = McpEventRunnerLive.pipe(Layer.provide([tenantLayer, fixtureRegistration]))
+const runnerLayer = McpEventRunnerLive.pipe(
+	Layer.provide([tenantLayer, automationClientLayer, fixtureRegistration]),
+)
 
 const services = Layer.mergeAll(
 	AlarmCounterDOLive.pipe(Layer.provide(PlacedObjectHost)),

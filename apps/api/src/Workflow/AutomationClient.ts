@@ -42,6 +42,7 @@ export const AutomationClientLive = Layer.effect(
 				upsertConfig: (input) => call((s) => s.upsertConfig(input)),
 				getConfig: () => call((s) => s.getConfig()),
 				armNextSchedule: (nextDueAtMs) => call((s) => s.armNextSchedule(nextDueAtMs)),
+				armMcpEventRecovery: (input) => call((s) => s.armMcpEventRecovery(input)),
 				claimScheduledSlot: (input) => call((s) => s.claimScheduledSlot(input)),
 				getPollingCursor: (cursorKey) => call((s) => s.getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
@@ -124,6 +125,7 @@ export const makeAutomationClientFromStores = (
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
 			getConfig: () => runSync(() => s().getConfig()),
 			armNextSchedule: () => Effect.void,
+			armMcpEventRecovery: () => Effect.void,
 			claimScheduledSlot: (input) => runSync(() => s().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
