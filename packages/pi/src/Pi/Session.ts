@@ -30,6 +30,7 @@ import type {
 	McpServerError,
 	McpTurn,
 } from "../Harness/TurnContract.ts"
+import { browserToolOf, browserToolsetOf, enabledBrowserTools } from "../Protocol/BrowserTools.ts"
 import { builtinToolOf } from "../Protocol/BuiltinTools.ts"
 import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import type { AgentTool, CustomTool } from "../Protocol/Connectors.ts"
@@ -62,6 +63,8 @@ import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
 import { withStreamLoopGuard } from "./RunValidation.ts"
+import { browserExtension } from "./PiBrowser.ts"
+import type { PiBrowserBindings } from "./PiBrowser.ts"
 import { subagentExtension } from "./Subagent.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
 
@@ -100,6 +103,8 @@ export interface PiSessionOptions {
 	readonly codeMode: (sessionId: string) => CodemodeRemote
 	readonly usage: ModelUsageRecorder
 	readonly modelCredentials?: ProviderCredentials
+	/** Browser Run and Worker Loader bindings. Without them the browser tools report they are unavailable. */
+	readonly browser?: PiBrowserBindings
 	readonly createMcp?: (
 		sessionId: string,
 		turn: () => number,
@@ -246,6 +251,25 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			]),
 		)
 
+		// One browser for the session, on the same Lifecycle as the harness. Nothing starts until
+		// the model first uses it.
+		const browserBindings = options.browser
+		const sessionBrowser =
+			browserBindings === undefined
+				? undefined
+				: yield* Effect.promise(async () => {
+						const [{ Browser, browserRun }, { browserTool }] = await Promise.all([
+							import("agents/browser"),
+							import("agents/browser/pi"),
+						])
+						const browser = new Browser({ provider: browserRun(browserBindings.browser) })
+						return {
+							browser,
+							tool: browserTool({ browser, loader: browserBindings.loader }),
+						}
+					})
+		const sessionBrowserTool = sessionBrowser?.tool
+
 		const workspace = options.workspace(sessionId)
 		const workspaceDeclarations = yield* Effect.promise(() => workspace.declarations())
 		const admittedExecution = () =>
@@ -263,7 +287,9 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		})
 		let unattended = Option.getOrUndefined(decodeUnattended(rawCtx.storage.kv.get(UNATTENDED)))
 		const gatedToolOf = (name: string) =>
-			builtinToolOf(admittedExecution()?.builtins, name) ?? mcp?.toolOf(name)
+			builtinToolOf(admittedExecution()?.builtins, name) ??
+			browserToolOf(browserToolsetOf(agentTools()), name) ??
+			mcp?.toolOf(name)
 		let declared: ReadonlyArray<AgentTool> | undefined
 		const agentTools = (): ReadonlyArray<AgentTool> => {
 			if (declared === undefined) {
@@ -372,6 +398,14 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 				customToolsExtension(
 					agentTools().filter((tool): tool is CustomTool => tool.type === "custom"),
 				),
+				...(browserToolsetOf(agentTools()) === undefined
+					? []
+					: [
+							browserExtension(
+								enabledBrowserTools(browserToolsetOf(agentTools())),
+								sessionBrowserTool,
+							),
+						]),
 			])) {
 				registry.install(extension)
 			}
@@ -509,6 +543,9 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		const lifecycle = new LifecycleClass(new PiLifecycleHost(rawCtx))
 			.use(harness)
 			.use(receiptRecovery)
+		if (sessionBrowser !== undefined) {
+			lifecycle.use(sessionBrowser.browser)
+		}
 		const fence = new SqliteTurnFence({
 			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
 		})

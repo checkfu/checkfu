@@ -111,4 +111,9 @@ export const validateBuiltinToolset = (
 				400,
 				"A replies_only agent has no built-in tools. Remove the agent_toolset entry or replies_only.",
 			)
-		: Effect.void
+		: repliesOnly === true && tools.some((tool) => tool.type === "browser_toolset")
+			? reject(
+					400,
+					"A replies_only agent has no browser. Remove the browser_toolset entry or replies_only.",
+				)
+			: Effect.void

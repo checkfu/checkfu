@@ -1099,7 +1099,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "288df4fad4c43b8c7963b2200b5ad42b0c8899f1c618a55831e5332486d5f86d"
+						"schemaHash": "9421eb9869925ef98013144eb325438c6f141e6ee42c71e976fb7a277764741c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1189,7 +1189,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
+						"schemaHash": "5933344d711d64582be3a307dbc04bddf5a208ed159951c13e36a22182783b77"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1252,7 +1252,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "1f0ee93216fb37266d0756ae8d04256078cd9161b18b8e31bcd196bd41d0b18d"
+						"schemaHash": "cf6d1ab020f58bd3a67cc89679b2df3657fe5239f51c1d0e7b9f34c37f928f51"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4932,7 +4932,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "b68104e269cbec06c3dfe7f533d9c24186ae27b1d75e26f63c408a43a5a342a6"
+						"schemaHash": "8c5cf36af56c90d6955bdfddeffbbb0c09a19367325f938f5920c05dd7817253"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5021,7 +5021,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6556,7 +6556,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "755f9a6d68cd7dfd3c09e2e14e60839bd5fbc73ec209c7e30a834c86d1d0f6dc"
+					"schemaHash": "3fef1ddd7ba642f755ba7583fda3cce30d3ebec3e0cdd30ba5d743ecef457ca2"
 				},
 				"responses": {
 					"201": {
@@ -6596,7 +6596,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
+						"schemaHash": "5933344d711d64582be3a307dbc04bddf5a208ed159951c13e36a22182783b77"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6668,7 +6668,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "7a9561932b04fcb4d362fc386af2d2df34ca1408e7e141d7fa79404f777fda0d"
+					"schemaHash": "3fafeae1de7542f5bc799eb97d09750aa09545176d93370132a9ac8639af48e3"
 				},
 				"responses": {
 					"200": {
@@ -6708,7 +6708,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
+						"schemaHash": "5933344d711d64582be3a307dbc04bddf5a208ed159951c13e36a22182783b77"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6806,7 +6806,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
+						"schemaHash": "5933344d711d64582be3a307dbc04bddf5a208ed159951c13e36a22182783b77"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11151,7 +11151,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "36354c40be75075512bb79ce12c4c1744b81f248d3255bdccc09342464e5bd8f"
+					"schemaHash": "32583ac2ad469d38cb15a470254670bb6273b40c63919e652f637fc833485f8d"
 				},
 				"responses": {
 					"201": {
@@ -11196,7 +11196,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11262,7 +11262,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "f6b406dd06ea0a6b6469d391c780ed0086b5449f54a4b91858f44a6e67630120"
+					"schemaHash": "a601ec2476eba98866af09b5b21fcc696a9961d8c5a5c0adf1486e71674294a4"
 				},
 				"responses": {
 					"200": {
@@ -11307,7 +11307,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11404,7 +11404,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11578,7 +11578,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11968,7 +11968,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
+						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15029,6 +15029,9 @@
 					"AutomationTriggerDedupe",
 					"AutomationWorkflowUsage",
 					"BadRequestError",
+					"BROWSER_TOOL_NAMES",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetId",
@@ -15611,6 +15614,8 @@
 					"AutomationUpdateSampleParams",
 					"AutomationWorkflowUsage",
 					"BodyOf",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetCreateParams",
@@ -16756,6 +16761,9 @@
 					"AutomationTriggerDedupe",
 					"AutomationWorkflowUsage",
 					"BadRequestError",
+					"BROWSER_TOOL_NAMES",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetId",
@@ -17308,6 +17316,8 @@
 					"AutomationUpdateSampleParams",
 					"AutomationWorkflowUsage",
 					"BodyOf",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetCreateParams",
@@ -17899,6 +17909,9 @@
 					"AutomationTrigger",
 					"AutomationTriggerDedupe",
 					"AutomationWorkflowUsage",
+					"BROWSER_TOOL_NAMES",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetId",
@@ -18328,6 +18341,8 @@
 					"AutomationToolPreview",
 					"AutomationTrigger",
 					"AutomationWorkflowUsage",
+					"BrowserToolName",
+					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
 					"BudgetId",
@@ -24354,7 +24369,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "c9e5ac7ec6604ac696b3ce68fb970ffaf9341431fb26827f6272a9c962add300"
+			"schemaHash": "506379715686d822fd969415cd2b86a9a64a69e68af0f2c28512d28aea8917a1"
 		},
 		"automation": {
 			"fields": [

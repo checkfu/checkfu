@@ -619,7 +619,31 @@ export const AgentToolset = Schema.Struct({
 })
 export type AgentToolset = typeof AgentToolset.Type
 
-export const AgentTool = Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])
+export const BROWSER_TOOL_NAMES = ["browser", "request_browser_handoff"] as const
+export const BrowserToolName = Schema.Literals(BROWSER_TOOL_NAMES)
+export type BrowserToolName = typeof BrowserToolName.Type
+
+export const BrowserToolset = Schema.Struct({
+	type: Schema.Literal("browser_toolset"),
+	default_config: Schema.optionalKey(PermissionConfig).annotate({
+		description:
+			"Defaults for the browser tools. Named configs can override enabled and permission_policy independently. The browser tool is enabled and runs without confirmation by default. request_browser_handoff always waits for the person, whatever its permission_policy.",
+	}),
+	configs: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ name: BrowserToolName, ...PermissionConfig.fields })).check(
+			Schema.isMaxLength(BROWSER_TOOL_NAMES.length),
+		),
+	),
+})
+export type BrowserToolset = typeof BrowserToolset.Type
+
+export const AgentTool = Schema.Union([
+	McpToolset,
+	CustomTool,
+	OpenApiToolset,
+	AgentToolset,
+	BrowserToolset,
+])
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(

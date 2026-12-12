@@ -705,6 +705,64 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(events.some((event) => event.type === "agent.message")).toBe(true)
 	}, 60_000)
 
+	it("pauses on a browser handoff until the person says they are done, and never asks for the browser tool", async () => {
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Browser operator",
+			model: "gpt-4o-mini",
+			tools: [{ type: "browser_toolset" }],
+		})
+		const seen: Array<ReadonlyArray<string>> = []
+		const offered: Array<ReadonlyArray<string>> = []
+		fakeOpenAI.setHandler((request) => {
+			seen.push(request.toolOutputs)
+			offered.push(request.toolNames)
+			return request.toolOutputs.length === 0
+				? { kind: "tool_call", name: "browser", arguments: { code: "async () => 1" } }
+				: request.toolOutputs.length === 1
+					? {
+							kind: "tool_call",
+							name: "request_browser_handoff",
+							arguments: { instructions: "Sign in to the shop." },
+						}
+					: { kind: "reply", text: "Carrying on." }
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		const events = `/v1/sessions/${session.id}/events`
+		const stopOf = async () =>
+			(await listAllEvents(session.id)).findLast((event) => event.type === "session.status_idle")
+				?.stop_reason?.type
+		expect(
+			(await apiJson(events, { method: "POST", body: { events: [userMessage("Buy the tea.")] } }))
+				.status,
+		).toBe(200)
+		await expect.poll(stopOf, { timeout: 30_000 }).toBe("requires_action")
+		// The browser call ran without a question; only the handoff waits.
+		expect(seen).toHaveLength(2)
+		expect(offered[0]).toEqual(expect.arrayContaining(["browser", "request_browser_handoff"]))
+		const calls = (await listAllEvents(session.id)).filter(
+			(event) => event.tool_use_id !== undefined && event.type.endsWith("tool_use"),
+		)
+		expect(calls.map((event) => event.name)).toEqual(["browser", "request_browser_handoff"])
+		const pending = calls[1]
+		if (pending?.tool_use_id === undefined) {
+			throw new Error("No pending handoff")
+		}
+		const confirmed = await apiJson(events, {
+			method: "POST",
+			body: {
+				events: [
+					{ type: "user.tool_confirmation", tool_use_id: pending.tool_use_id, result: "allow" },
+				],
+			},
+		})
+		expect(confirmed.status).toBe(200)
+		await expect.poll(stopOf, { timeout: 30_000 }).toBe("end_turn")
+		expect(seen).toHaveLength(3)
+	}, 90_000)
+
 	it("waits for approval of an always_ask MCP tool when the automation asks it to", async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
