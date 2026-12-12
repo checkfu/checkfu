@@ -787,6 +787,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/vaults/by-end-user/{end_user}",
 			},
 			{
+				group: "vaults:connect-sessions",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/vaults/{vault_id}/connect_sessions",
+			},
+			{
 				group: "vaults:credentials",
 				name: "archive",
 				httpMethod: "POST",

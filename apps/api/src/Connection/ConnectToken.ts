@@ -1,8 +1,11 @@
 import { VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Mac from "effect/crypto/Mac"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
+import { deriveWebhookSigningSecret, WebhookSigningMasterKey } from "../Webhooks/WebhookSigning.ts"
 
 export const CONNECT_TOKEN_PREFIX = "cns_tok_"
 
@@ -14,6 +17,19 @@ const ConnectClaims = Schema.Struct({
 	exp: Schema.Finite,
 })
 type ConnectClaims = typeof ConnectClaims.Type
+
+export const connectSigningSecret = Effect.gen(function* () {
+	const mac = yield* Mac.Mac
+	const { key } = yield* WebhookSigningMasterKey
+	return () =>
+		Effect.flatMap(key, (master) =>
+			deriveWebhookSigningSecret(mac, master, {
+				webhookId: "connect-session",
+				secretRevision: 1,
+				secretSalt: "connect-session-token",
+			}),
+		)
+})
 
 export const mintConnectToken = (claims: ConnectClaims, signingSecret: string) =>
 	signToken(CONNECT_TOKEN_PREFIX, JSON.stringify(claims), signingSecret)

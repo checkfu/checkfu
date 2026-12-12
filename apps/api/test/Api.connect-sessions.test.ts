@@ -8,8 +8,7 @@ import * as Schema from "effect/Schema"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { vi } from "vitest"
-import { mintConnectToken } from "../src/Connection/ConnectToken.ts"
-import { connectSigningSecret } from "../src/Http/ConnectSessionsHandlers.ts"
+import { connectSigningSecret, mintConnectToken } from "../src/Connection/ConnectToken.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
 import {
@@ -25,11 +24,7 @@ const TOKEN = "connect_SECRET_do_not_leak_4f9a"
 const WRONG = "connect_WRONG_do_not_leak_77c1"
 
 interface ConnectSession {
-	readonly type: string
-	readonly token: string
 	readonly url: string
-	readonly vault_id: string
-	readonly end_user: string | null
 	readonly expires_at: string
 }
 
@@ -78,87 +73,85 @@ const world = async <A, E>(body: (send: Send) => Effect.Effect<A, E>): Promise<A
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
 
-const created = (send: Send, body: unknown, headers?: Record<string, string>) =>
+const vaultOf = (send: Send, headers?: Record<string, string>) =>
 	Effect.gen(function* () {
-		const response = yield* send("POST", "/v1/connect_sessions", body, headers)
+		const response = yield* send("POST", "/v1/vaults", { display_name: "Keys" }, headers)
+		return (yield* json<{ readonly id: string }>(response)).id
+	})
+
+const created = (send: Send, vault: string, body: unknown = {}) =>
+	Effect.gen(function* () {
+		const response = yield* send("POST", `/v1/vaults/${vault}/connect_sessions`, body)
 		expect(response.status).toBe(201)
 		return yield* json<ConnectSession>(response)
 	})
 
+const pathOf = ({ url }: ConnectSession) => new URL(url).pathname
+const tokenOf = (session: ConnectSession) => pathOf(session).slice("/connect/".length)
+
 const decodeClaims = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
-const claimsOf = (token: string) =>
+const claimsOf = (session: ConnectSession) =>
 	decodeClaims(
-		Buffer.from(token.slice("cns_tok_".length).split(".")[0] ?? "", "base64url").toString(),
+		Buffer.from(
+			tokenOf(session).slice("cns_tok_".length).split(".")[0] ?? "",
+			"base64url",
+		).toString(),
 	)
 
-describe("Connect sessions", () => {
-	it("creates a link for an end user's vault, creating the vault once", async () => {
+describe("Vault connect sessions", () => {
+	it("creates a link that names only its page and when it expires", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				expect((yield* send("POST", "/v1/connect_sessions", { end_user: "u1" }, {})).status).toBe(
-					401,
-				)
+				const vault = yield* vaultOf(send)
+				const route = `/v1/vaults/${vault}/connect_sessions`
+				expect((yield* send("POST", route, {}, {})).status).toBe(401)
 				const before = yield* Clock.currentTimeMillis
-				const first = yield* created(send, { end_user: "user_alice" })
-				expect(first).toMatchObject({ type: "connect_session", end_user: "user_alice" })
-				expect(first.token).toMatch(/^cns_tok_[\w-]+\.[\w-]+$/u)
-				expect(first.url).toBe(`http://localhost/v1/connect/${first.token}`)
+				const first = yield* created(send, vault)
+				expect(Object.keys(first).toSorted()).toEqual(["expires_at", "type", "url"])
+				expect(first).toMatchObject({ type: "vault_connect_session" })
+				expect(first.url).toMatch(/^http:\/\/localhost\/connect\/cns_tok_[\w-]+\.[\w-]+$/u)
 				const lifetime = Date.parse(first.expires_at) - before
 				expect(lifetime).toBeGreaterThan(898_000)
 				expect(lifetime).toBeLessThan(960_000)
-				const vaults = yield* json<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
-					yield* send("GET", "/v1/vaults?end_user=user_alice"),
-				)
-				expect(vaults.data.map(({ id }) => id)).toEqual([first.vault_id])
-				const second = yield* created(send, {
-					end_user: "user_alice",
+				const second = yield* created(send, vault, {
 					services: ["stripe", "meilisearch", "stripe"],
 					return_url: "https://app.example.com/done?step=2",
-					expires_in: 60,
+					expires_in_seconds: 60,
 				})
-				expect(second.vault_id).toBe(first.vault_id)
-				expect(claimsOf(second.token)).toEqual({
+				expect(claimsOf(second)).toEqual({
 					workspace_id: "ws_default",
-					vault_id: first.vault_id,
+					vault_id: vault,
 					services: ["stripe", "meilisearch"],
 					return_url: "https://app.example.com/done?step=2",
 					exp: Math.floor(Date.parse(second.expires_at) / 1000),
 				})
-				expect(claimsOf(first.token)).toMatchObject({ services: null, return_url: null })
+				expect(claimsOf(first)).toMatchObject({ services: null, return_url: null })
 			}),
 		)
 	})
 
-	it("creates a link for a vault by ID, in the caller's workspace only", async () => {
+	it("creates a link in the vault's workspace only, while the vault takes credentials", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const vault = yield* json<{ readonly id: string }>(
-					yield* send("POST", "/v1/vaults", { display_name: "Keys" }),
-				)
-				expect(yield* created(send, { vault_id: vault.id })).toMatchObject({
-					vault_id: vault.id,
-					end_user: null,
-				})
+				const vault = yield* vaultOf(send)
+				const route = `/v1/vaults/${vault}/connect_sessions`
 				const other = yield* json<{ readonly id: string }>(
 					yield* send("POST", "/v1/workspaces", { name: "Other" }),
 				)
 				const elsewhere = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: other.id }
-				const foreign = yield* send(
-					"POST",
-					"/v1/connect_sessions",
-					{ vault_id: vault.id },
-					elsewhere,
+				expect((yield* send("POST", route, {}, elsewhere)).status).toBe(404)
+				const theirs = yield* vaultOf(send, elsewhere)
+				const scoped = yield* send("POST", `/v1/vaults/${theirs}/connect_sessions`, {}, elsewhere)
+				expect(claimsOf(yield* json<ConnectSession>(scoped))).toMatchObject({
+					workspace_id: other.id,
+					vault_id: theirs,
+				})
+				expect((yield* send("POST", `/v1/vaults/${vault}/archive`)).status).toBe(200)
+				expect((yield* send("POST", route, {})).status).toBe(409)
+				expect((yield* send("POST", "/v1/vaults/vault_absent/connect_sessions", {})).status).toBe(
+					404,
 				)
-				expect(foreign.status).toBe(404)
-				const scoped = yield* created(send, { end_user: "user_alice" }, elsewhere)
-				expect(claimsOf(scoped.token)).toMatchObject({ workspace_id: other.id })
-				expect((yield* send("POST", `/v1/vaults/${vault.id}/archive`)).status).toBe(200)
-				expect((yield* send("POST", "/v1/connect_sessions", { vault_id: vault.id })).status).toBe(
-					409,
-				)
-				expect(
-					(yield* send("POST", "/v1/connect_sessions", { vault_id: "vault_absent" })).status,
-				).toBe(404)
+				expect((yield* send("POST", "/v1/connect_sessions", { vault_id: vault })).status).toBe(404)
 			}),
 		)
 	})
@@ -166,31 +159,25 @@ describe("Connect sessions", () => {
 	it("refuses a request it cannot turn into a safe link", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const vault = yield* json<{ readonly id: string }>(
-					yield* send("POST", "/v1/vaults", { display_name: "Keys" }),
-				)
+				const vault = yield* vaultOf(send)
 				for (const body of [
-					{},
-					{ end_user: "user_alice", vault_id: vault.id },
-					{ end_user: "user_alice", return_url: "http://app.example.com/done" },
-					{ end_user: "user_alice", return_url: "https://localhost/done" },
-					{ end_user: "user_alice", return_url: "https://app.example.com/done#part" },
-					{ end_user: "user_alice", return_url: "javascript:alert(1)" },
-					{ end_user: "user_alice", expires_in: 59 },
-					{ end_user: "user_alice", expires_in: 3601 },
-					{ end_user: "user_alice", services: [] },
-					{ end_user: "user_alice", services: ["no-such-service"] },
-					{ end_user: "user_alice", services: ["stripe", "openrouter"] },
-					{ end_user: "user_alice", services: ["<script>"] },
-					{ end_user: "user_alice", extra: true },
+					{ return_url: "http://app.example.com/done" },
+					{ return_url: "https://localhost/done" },
+					{ return_url: "https://app.example.com/done#part" },
+					{ return_url: "javascript:alert(1)" },
+					{ expires_in_seconds: 59 },
+					{ expires_in_seconds: 3601 },
+					{ expires_in: 60 },
+					{ services: [] },
+					{ services: ["no-such-service"] },
+					{ services: ["stripe", "openrouter"] },
+					{ services: ["<script>"] },
+					{ end_user: "user_alice" },
+					{ vault_id: vault },
 				]) {
-					const response = yield* send("POST", "/v1/connect_sessions", body)
+					const response = yield* send("POST", `/v1/vaults/${vault}/connect_sessions`, body)
 					expect(response.status, JSON.stringify(body)).toBe(400)
 				}
-				const listed = yield* json<{ readonly data: ReadonlyArray<unknown> }>(
-					yield* send("GET", "/v1/vaults?end_user=user_alice"),
-				)
-				expect(listed.data).toEqual([])
 			}),
 		)
 	})
@@ -240,11 +227,8 @@ describe("Connect pages", () => {
 	it("lists the allowed services, or shows the form when one is allowed or chosen", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const many = yield* created(send, {
-					end_user: "user_alice",
-					services: ["stripe", "meilisearch"],
-				})
-				const path = new URL(many.url).pathname
+				const vault = yield* vaultOf(send)
+				const path = pathOf(yield* created(send, vault, { services: ["stripe", "meilisearch"] }))
 				const list = yield* page(send, path)
 				expect(list.body).toContain('<a href="?service=meilisearch">Meilisearch</a>')
 				const chosen = yield* page(send, `${path}?service=meilisearch`, undefined, {
@@ -255,11 +239,10 @@ describe("Connect pages", () => {
 				expect(chosen.body).toContain('<input name="setting.host"')
 				expect(chosen.body).toContain('<input type="hidden" name="credential" value="api_key">')
 				expect(chosen.body.match(/type="password"/gu)).toHaveLength(1)
-				const one = yield* created(send, { end_user: "user_alice", services: ["stripe"] })
-				const only = yield* page(send, new URL(one.url).pathname)
+				const one = yield* created(send, vault, { services: ["stripe"] })
+				const only = yield* page(send, pathOf(one))
 				expect(only.body).toContain('<input type="hidden" name="service" value="stripe">')
-				const any = yield* created(send, { end_user: "user_alice" })
-				const all = yield* page(send, new URL(any.url).pathname)
+				const all = yield* page(send, pathOf(yield* created(send, vault)))
 				expect(all.body.match(/<li>/gu)?.length).toBeGreaterThan(100)
 				expect(all.body).not.toContain("?service=openrouter")
 			}),
@@ -269,11 +252,8 @@ describe("Connect pages", () => {
 	it("escapes what it reflects and refuses a service outside the link's list", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const session = yield* created(send, {
-					end_user: "user_alice",
-					services: ["meilisearch"],
-				})
-				const path = new URL(session.url).pathname
+				const vault = yield* vaultOf(send)
+				const path = pathOf(yield* created(send, vault, { services: ["meilisearch"] }))
 				const script = '"><script>alert(1)</script>'
 				for (const service of [script, "stripe", "no-such-service"]) {
 					const shown = yield* page(send, `${path}?service=${encodeURIComponent(service)}`)
@@ -298,7 +278,7 @@ describe("Connect pages", () => {
 				)
 				expect(refused.status).toBe(400)
 				expect(refused.body).toContain("&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;")
-				expect(yield* credentials(send, session.vault_id)).toEqual([])
+				expect(yield* credentials(send, vault)).toEqual([])
 			}),
 		)
 	})
@@ -306,12 +286,13 @@ describe("Connect pages", () => {
 	it("checks a submitted key, saves it into the link's vault and sends the browser back", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const session = yield* created(send, {
-					end_user: "user_alice",
-					services: ["stripe"],
-					return_url: "https://app.example.com/done?step=2",
-				})
-				const path = new URL(session.url).pathname
+				const vault = yield* vaultOf(send)
+				const path = pathOf(
+					yield* created(send, vault, {
+						services: ["stripe"],
+						return_url: "https://app.example.com/done?step=2",
+					}),
+				)
 				const form = (token: string, credential = "api_key") =>
 					new URLSearchParams({ service: "stripe", credential, token })
 				const bad = yield* page(send, path, form(WRONG))
@@ -319,7 +300,7 @@ describe("Connect pages", () => {
 				expect(bad.body).toContain("Invalid API key")
 				expect((yield* page(send, path, form(TOKEN, "other_kind"))).status).toBe(400)
 				expect((yield* page(send, path, form(""))).status).toBe(400)
-				expect(yield* credentials(send, session.vault_id)).toEqual([])
+				expect(yield* credentials(send, vault)).toEqual([])
 				const saved = yield* page(send, path, form(TOKEN), {
 					authorization: "Bearer not-a-key",
 				})
@@ -328,9 +309,9 @@ describe("Connect pages", () => {
 					body: "",
 					location: "https://app.example.com/done?step=2&status=connected&service=stripe",
 				})
-				expect(yield* credentials(send, session.vault_id)).toEqual(["Stripe (acct_fixture)"])
-				const plain = yield* created(send, { vault_id: session.vault_id, services: ["stripe"] })
-				const done = yield* page(send, new URL(plain.url).pathname, form(TOKEN))
+				expect(yield* credentials(send, vault)).toEqual(["Stripe (acct_fixture)"])
+				const plain = yield* created(send, vault, { services: ["stripe"] })
+				const done = yield* page(send, pathOf(plain), form(TOKEN))
 				expect(done.body).toContain("Stripe is connected.")
 				expect((yield* send("POST", path, { token: TOKEN }, PUBLIC)).status).toBe(415)
 				expect((yield* page(send, path, form("x".repeat(17_000)))).status).toBe(413)
@@ -341,18 +322,19 @@ describe("Connect pages", () => {
 	it("refuses a tampered, expired or misdirected link without saying why", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
-				const session = yield* created(send, { end_user: "user_alice", services: ["stripe"] })
+				const vault = yield* vaultOf(send)
+				const session = yield* created(send, vault, { services: ["stripe"] })
 				const other = yield* json<{ readonly id: string }>(
 					yield* send("POST", "/v1/workspaces", { name: "Other" }),
 				)
 				const claims = {
 					workspace_id: WorkspaceId.make("ws_default"),
-					vault_id: VaultId.make(session.vault_id),
+					vault_id: VaultId.make(vault),
 					services: ["stripe"],
 					return_url: null,
 					exp: Math.floor((yield* Clock.currentTimeMillis) / 1000) + 600,
 				}
-				const [payload = "", signature = ""] = session.token.split(".")
+				const [payload = "", signature = ""] = tokenOf(session).split(".")
 				const widened = Buffer.from(JSON.stringify({ ...claims, services: null })).toString(
 					"base64url",
 				)
@@ -366,17 +348,17 @@ describe("Connect pages", () => {
 				]
 				const bodies = new Set<string>()
 				for (const [token, status] of refusals) {
-					const shown = yield* page(send, `/v1/connect/${token}`)
-					const sent = yield* page(send, `/v1/connect/${token}`, form)
+					const shown = yield* page(send, `/connect/${token}`)
+					const sent = yield* page(send, `/connect/${token}`, form)
 					expect([shown.status, sent.status], token).toEqual([status, status])
 					bodies.add(shown.body).add(sent.body)
 				}
 				expect(bodies.size).toBe(1)
 				const valid = yield* minted(claims)
-				expect((yield* page(send, `/v1/connect/${valid}`)).status).toBe(200)
-				expect((yield* send("POST", `/v1/vaults/${session.vault_id}/archive`)).status).toBe(200)
-				expect((yield* page(send, `/v1/connect/${valid}`, form)).status).toBe(410)
-				expect(yield* credentials(send, session.vault_id)).toEqual([])
+				expect((yield* page(send, `/connect/${valid}`)).status).toBe(200)
+				expect((yield* send("POST", `/v1/vaults/${vault}/archive`)).status).toBe(200)
+				expect((yield* page(send, `/connect/${valid}`, form)).status).toBe(410)
+				expect(yield* credentials(send, vault)).toEqual([])
 			}),
 		)
 	})
