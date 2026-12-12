@@ -72,7 +72,6 @@ import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_SESSION_VAULTS,
 	DEFAULT_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
 import { makeStoreFile } from "../Files/StoreFile.ts"
@@ -88,7 +87,6 @@ import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Cache from "effect/Cache"
@@ -159,7 +157,6 @@ import {
 	toApiError,
 	recordCommandRejection,
 } from "./HttpHelpers.ts"
-import { upsertEndUserVault } from "./EndUserVaults.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
 import {
@@ -1125,7 +1122,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const intake = { digest, tenants, storeFile: yield* makeStoreFile }
 		const sseKeepaliveInterval = yield* SseKeepaliveInterval
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
@@ -1133,35 +1129,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const watchPreviews = yield* SessionPreviewSource
 		const { credentialsFor, mcpCredentialsFor, requestedResource } = yield* makeSessionInputs
 		const documentFetch = yield* OpenApiDocumentFetch
-
-		const sessionVaultIds = Effect.fnUntraced(function* (
-			workspaceId: WorkspaceId,
-			asked: { readonly end_user?: string; readonly vault_ids?: ReadonlyArray<string> },
-		) {
-			const listed = [...new Set(asked.vault_ids)]
-			if (asked.end_user === undefined) {
-				return listed
-			}
-			const existing = yield* tenants
-				.forTenant(workspaceId)
-				.getActiveVaultByEndUser(workspaceId, asked.end_user)
-			const others =
-				existing === null ? listed : listed.filter((vaultId) => vaultId !== existing.id)
-			if (others.length + 1 > MAX_SESSION_VAULTS) {
-				return yield* reject(
-					400,
-					`A session can use at most ${MAX_SESSION_VAULTS} vaults, counting the vault of end_user.`,
-				)
-			}
-			const { vault } =
-				existing === null
-					? yield* upsertEndUserVault(
-							{ tenants, webhookEvents, random },
-							{ workspace_id: workspaceId, end_user: asked.end_user },
-						)
-					: { vault: existing }
-			return [vault.id, ...listed.filter((vaultId) => vaultId !== vault.id)]
-		})
 
 		const declareSessionTools = (
 			asked: {
@@ -1640,7 +1607,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										content.filter((block) => block.type === "image"),
 									),
 								}),
-						...(payload.end_user === undefined ? {} : { end_user: payload.end_user }),
 						...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
 						...((payload.mcp_server_credentials?.length ?? 0) === 0
 							? {}
@@ -1753,7 +1719,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 					}
 
-					const vaultIds = yield* sessionVaultIds(workspaceId, payload)
+					const vaultIds = [...new Set(payload.vault_ids)]
 					const given = yield* credentialsFor(
 						agentId,
 						agentVersion,
@@ -1854,7 +1820,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						machine_credentials:
 							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 						vault_ids: vaultIds,
-						...(payload.end_user === undefined ? {} : { end_user: payload.end_user }),
 						...(spendLimit.model_spend_limit_micro_usd === undefined
 							? {}
 							: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),

@@ -375,12 +375,17 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "POST",
 				path: "/v1/budgets/{budget_id}",
 			},
-			{ group: "catalog", name: "list", httpMethod: "GET", path: "/v1/catalog" },
 			{
-				group: "catalog",
+				group: "catalog-entries",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/catalog_entries",
+			},
+			{
+				group: "catalog-entries",
 				name: "retrieve",
 				httpMethod: "GET",
-				path: "/v1/catalog/{catalog_id}",
+				path: "/v1/catalog_entries/{catalog_entry_id}",
 			},
 			{
 				group: "environments",
@@ -775,12 +780,6 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/vaults/{vault_id}",
 			},
 			{
-				group: "vaults",
-				name: "upsert-by-end-user",
-				httpMethod: "PUT",
-				path: "/v1/vaults/by-end-user/{end_user}",
-			},
-			{
 				group: "vaults:catalog-credentials",
 				name: "create",
 				httpMethod: "POST",
@@ -1029,7 +1028,6 @@ describe("Cloudflare Forge pipeline", () => {
 									{ properties: { type: { enum: ["static_secret"] }, token } },
 									{ properties: { type: { enum: ["mcp_oauth"] }, access_token: token } },
 									{ properties: { type: { enum: ["environment_variable"] }, token } },
-									{ properties: { type: { enum: ["catalog"] }, token } },
 								],
 							},
 						},

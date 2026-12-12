@@ -166,7 +166,6 @@ export interface OpenSessionInput {
 	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
-	readonly end_user?: string
 	readonly model_spend_limit_micro_usd?: number
 	readonly max_steps?: number
 	readonly reuse_key?: string | null
@@ -1752,7 +1751,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				mcp_server_credentials: input.mcp_server_credentials,
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
-				...(input.end_user === undefined ? {} : { end_user: input.end_user }),
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
@@ -2801,7 +2799,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				mcp_server_credentials: sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
-				...(sourceExt.end_user === undefined ? {} : { end_user: sourceExt.end_user }),
 				...(sourceExt.model_spend_limit_micro_usd === undefined
 					? {}
 					: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),

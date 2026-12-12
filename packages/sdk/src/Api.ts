@@ -51,7 +51,6 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_SESSION_VAULTS,
 	MAX_QUERY_INTEGER,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MIN_FILE_LIFETIME_SECONDS,
@@ -189,7 +188,6 @@ import {
 	InputBlock,
 	MAX_IMAGE_INPUT_BYTES,
 	MAX_MESSAGE_IMAGES,
-	EndUser,
 	VaultDisplayName,
 	VaultId,
 	VaultSnapshot,
@@ -1310,11 +1308,6 @@ export const CreateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle).annotate({ description: "Optional session title" }),
 	),
-	end_user: Schema.optionalKey(
-		EndUser.annotate({
-			description: `Your own identifier for the end user this session works for. The end user's vault is used as if its ID were first in vault_ids, and is created when there is none. Together with vault_ids it can name at most ${MAX_SESSION_VAULTS} vaults.`,
-		}),
-	),
 	vault_ids: Schema.optionalKey(
 		SessionVaultIds.annotate({
 			description:
@@ -1819,35 +1812,12 @@ export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 /** Request body schema for creating a new credential vault. */
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
-	end_user: Schema.optionalKey(
-		Schema.NullOr(EndUser).annotate({
-			description:
-				"Your own identifier for the person or account these credentials belong to. It cannot change later, and no other vault that is not archived may have it.",
-		}),
-	),
 	metadata: Schema.optionalKey(
 		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
 	),
 })
 /** Decoded request body type for creating a credential vault. */
 export type CreateVaultBody = typeof CreateVaultBody.Type
-
-/** Request body schema for creating or retrieving a vault keyed by end-user identifier. */
-export const UpsertVaultByEndUserBody = Schema.Struct({
-	display_name: Schema.optionalKey(
-		VaultDisplayName.annotate({
-			description:
-				"Name for the vault when this request creates it. Defaults to the end user value.",
-		}),
-	),
-	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({
-			description: "Key-value metadata for the vault when this request creates it.",
-		}),
-	),
-})
-/** Decoded request body type for upserting a vault by end-user identifier. */
-export type UpsertVaultByEndUserBody = typeof UpsertVaultByEndUserBody.Type
 
 /** Request body schema for updating a vault's display name or metadata. */
 export const UpdateVaultBody = Schema.Struct({
@@ -2001,7 +1971,27 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 
 const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
 
-const catalogCredentialFields = {
+/** Request body schema for creating a credential inside a vault. */
+export const CreateCredentialBody = Schema.Struct({
+	auth: Schema.Union([
+		ScopedCredentialAuthInput,
+		OAuthCredentialAuthInput,
+		EnvironmentVariableCredentialAuthInput,
+	]),
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({
+			description: "Human-readable credential name.",
+		}),
+	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
+	),
+})
+/** Decoded request body type for creating a vault credential. */
+export type CreateCredentialBody = typeof CreateCredentialBody.Type
+
+/** Request body schema for checking a catalog service's token and storing it in a vault. */
+export const CreateCatalogCredentialBody = Schema.Struct({
 	service: CatalogReference.annotate({ description: "Catalog entry ID" }),
 	credential: CatalogReference.annotate({
 		description: "ID of one of the entry's checkable API credentials",
@@ -2014,40 +2004,6 @@ const catalogCredentialFields = {
 	token: CredentialSecret.annotate({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
-}
-
-const CatalogCredentialAuthInput = Schema.Struct({
-	type: Schema.Literal("catalog"),
-	...catalogCredentialFields,
-}).annotate({
-	description:
-		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
-})
-
-/** Request body schema for creating a credential inside a vault. */
-export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([
-		ScopedCredentialAuthInput,
-		OAuthCredentialAuthInput,
-		EnvironmentVariableCredentialAuthInput,
-		CatalogCredentialAuthInput,
-	]),
-	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
-			description:
-				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
-		}),
-	),
-	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
-	),
-})
-/** Decoded request body type for creating a vault credential. */
-export type CreateCredentialBody = typeof CreateCredentialBody.Type
-
-/** Request body schema for checking a catalog service's token and storing it in a vault. */
-export const CreateCatalogCredentialBody = Schema.Struct({
-	...catalogCredentialFields,
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description:
@@ -2135,17 +2091,6 @@ export type UpdateCredentialBody = typeof UpdateCredentialBody.Type
 export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
 /** Decoded API resource type for a credential vault. */
 export type Vault = typeof VaultResource.Type
-
-/** Response schema for an end-user vault upsert operation. */
-export const VaultUpsert = Schema.Struct({
-	type: Schema.Literal("vault_upsert"),
-	created: Schema.Boolean.annotate({
-		description: "True when this request created the vault, false when it already existed",
-	}),
-	vault: VaultResource,
-}).annotate({ identifier: "VaultUpsert" })
-/** Decoded response type for an end-user vault upsert operation. */
-export type VaultUpsert = typeof VaultUpsert.Type
 
 /** Response schema for a scoped static-secret vault credential. */
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
@@ -2237,9 +2182,6 @@ export const SessionResource = Schema.Struct({
 	...Struct.omit(SessionSnapshot.fields, ["agent_id", "agent_version", "resources"]),
 	vault_ids: SessionSnapshot.fields.vault_ids.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed([])),
-	),
-	end_user: SessionSnapshot.fields.end_user.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
 	metadata: SessionSnapshot.fields.metadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	agent: Schema.Struct({
@@ -3527,7 +3469,7 @@ const CatalogEntry = Schema.Struct({
 					label: Schema.String,
 					checkable: Schema.Boolean.annotate({
 						description:
-							"Whether a vault credential can be created from this credential with auth.type catalog",
+							"Whether POST /v1/vaults/{vault_id}/catalog_credentials can check and store this credential",
 					}),
 				}),
 			).annotate({ description: "Credentials that are one secret token" }),
@@ -3580,9 +3522,9 @@ const CatalogListPage = Schema.String.check(
 		"Page token returned by a previous list request with the same query, kind, and tier.",
 })
 
-const Catalog = HttpApiGroup.make("catalog")
+const CatalogEntries = HttpApiGroup.make("catalog_entries")
 	.add(
-		HttpApiEndpoint.get("list", "/v1/catalog", {
+		HttpApiEndpoint.get("list", "/v1/catalog_entries", {
 			query: {
 				query: Schema.optionalKey(
 					Schema.String.check(Schema.isMaxLength(MAX_CATALOG_QUERY_LENGTH)).annotate({
@@ -3603,17 +3545,17 @@ const Catalog = HttpApiGroup.make("catalog")
 				"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "list",
-				"x-checkfu-endpoint": { group: "catalog", endpoint: "list" },
-				"x-checkfu-mcp": { name: "catalog_listCatalog" },
+				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "list" },
+				"x-checkfu-mcp": { name: "catalogEntries_listCatalogEntries" },
 				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 100 } } },
 			}),
 	)
 	.add(
-		HttpApiEndpoint.get("get", "/v1/catalog/:catalog_id", {
+		HttpApiEndpoint.get("get", "/v1/catalog_entries/:catalog_entry_id", {
 			params: {
-				catalog_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
+				catalog_entry_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
 					description: "Catalog entry ID. Percent-encode the slash in an indexed ID.",
 				}),
 			},
@@ -3626,10 +3568,10 @@ const Catalog = HttpApiGroup.make("catalog")
 				"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "catalog",
+				"x-forge-group-name": "catalogEntries",
 				"x-forge-method-name": "retrieve",
-				"x-checkfu-endpoint": { group: "catalog", endpoint: "get" },
-				"x-checkfu-mcp": { name: "catalog_getCatalogEntry" },
+				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "get" },
+				"x-checkfu-mcp": { name: "catalogEntries_getCatalogEntry" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover services and how to connect them")
@@ -3651,15 +3593,17 @@ export const ProviderCredentialDefinition = Schema.Struct({
 	}),
 	format: ProviderWireFormat.annotate({ description: "Inference format the provider speaks" }),
 	auth: Schema.optionalKey(
-		Schema.Literals(["bearer", "header"]).annotate({
-			description:
-				"How the key is sent: bearer in the Authorization header (the default), or header as the bare key in the named header",
-		}),
-	),
-	header: Schema.optionalKey(
-		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
-			description: "Header that carries the key when auth is header",
-		}),
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("bearer") }).annotate({
+				description: "The key as a bearer token in the Authorization header",
+			}),
+			Schema.Struct({
+				type: Schema.Literal("header"),
+				name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+					description: "Header that carries the key",
+				}),
+			}).annotate({ description: "The bare key in the named header" }),
+		]).annotate({ description: "How the key is sent. Defaults to bearer." }),
 	),
 })
 /** Decoded request body type describing a provider of the workspace's own. */
@@ -6917,35 +6861,8 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.add(
-		HttpApiEndpoint.put("upsertByEndUser", "/v1/vaults/by-end-user/:end_user", {
-			params: {
-				end_user: EndUser.annotate({ description: "Your own identifier for the end user" }),
-			},
-			payload: UpsertVaultByEndUserBody,
-			success: VaultUpsert,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Upsert a vault by end user")
-			.annotate(
-				OpenApi.Description,
-				"Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "vaults",
-				"x-forge-method-name": "upsertByEndUser",
-				"x-checkfu-endpoint": { group: "vaults", endpoint: "upsertByEndUser" },
-				"x-checkfu-mcp": { name: "vaults_upsertByEndUser", destructive: false },
-				"x-checkfu-idempotent": true,
-			}),
-	)
-	.add(
 		HttpApiEndpoint.get("list", "/v1/vaults", {
-			query: {
-				...resourceListQuery,
-				end_user: Schema.optionalKey(
-					EndUser.annotate({ description: "Only the vaults with exactly this end user" }),
-				),
-			},
+			query: resourceListQuery,
 			success: ListVaultsResponse,
 			error: HandlerErrors,
 		})
@@ -8351,7 +8268,7 @@ type CheckfuApiGroup =
 	| typeof Audit
 	| typeof Agents
 	| typeof Models
-	| typeof Catalog
+	| typeof CatalogEntries
 	| typeof ProviderCredentials
 	| typeof InboundBindings
 	| typeof InboundChannels
@@ -8382,7 +8299,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Audit,
 		Agents,
 		Models,
-		Catalog,
+		CatalogEntries,
 		ProviderCredentials,
 		InboundBindings,
 		InboundChannels,

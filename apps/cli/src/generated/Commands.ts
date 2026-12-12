@@ -4287,9 +4287,9 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
-const catalogListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "catalog list",
-	apiGroup: "catalog",
+const catalogEntriesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog-entries list",
+	apiGroup: "catalog_entries",
 	apiEndpoint: "list",
 	hasBody: false,
 	flags: [
@@ -4338,7 +4338,7 @@ const catalogListCommandSpec: GeneratedOperationDescriptor = {
 	],
 }
 
-const catalogListCommand = CommandMake(
+const catalogEntriesListCommand = CommandMake(
 	"list",
 	{
 		query: FlagString("query").pipe(
@@ -4365,23 +4365,23 @@ const catalogListCommand = CommandMake(
 			FlagOptional,
 		),
 	},
-	(flags) => invokeGeneratedOperation(catalogListCommandSpec, flags),
+	(flags) => invokeGeneratedOperation(catalogEntriesListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
 		"List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results.",
 	),
 )
 
-const catalogRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "catalog retrieve",
-	apiGroup: "catalog",
+const catalogEntriesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog-entries retrieve",
+	apiGroup: "catalog_entries",
 	apiEndpoint: "get",
 	hasBody: false,
 	flags: [
 		{
-			propName: "catalogId",
-			flagName: "catalog-id",
-			wireName: "catalog_id",
+			propName: "catalogEntryId",
+			flagName: "catalog-entry-id",
+			wireName: "catalog_entry_id",
 			location: "path",
 			kind: "string",
 			required: true,
@@ -4389,15 +4389,15 @@ const catalogRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	],
 }
 
-const catalogRetrieveCommand = CommandMake(
+const catalogEntriesRetrieveCommand = CommandMake(
 	"retrieve",
 	{
-		catalogId: FlagString("catalog-id").pipe(
+		catalogEntryId: FlagString("catalog-entry-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Catalog entry ID. Percent-encode the slash in an indexed ID."),
 		),
 	},
-	(flags) => invokeGeneratedOperation(catalogRetrieveCommandSpec, flags),
+	(flags) => invokeGeneratedOperation(catalogEntriesRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
 		"Retrieve one catalog entry with what a connection form needs: its settings, the credentials it accepts, and its MCP server.",
@@ -7024,14 +7024,6 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "endUser",
-			flagName: "end-user",
-			wireName: "end_user",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
 			propName: "vaultIds",
 			flagName: "vault-ids",
 			wireName: "vault_ids",
@@ -7106,12 +7098,6 @@ const sessionsCreateCommand = CommandMake(
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(FlagWithDescription("Optional session title"), FlagOptional),
-		endUser: FlagString("end-user").pipe(
-			FlagWithDescription(
-				"Your own identifier for the end user this session works for. The end user's vault is used as if its ID were first in vault_ids, and is created when there is none. Together with vault_ids it can name at most 20 vaults.",
-			),
-			FlagOptional,
-		),
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -8786,14 +8772,6 @@ const vaultsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "endUser",
-			flagName: "end-user",
-			wireName: "end_user",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
 			propName: "metadata",
 			flagName: "metadata",
 			wireName: "metadata",
@@ -8817,12 +8795,6 @@ const vaultsCreateCommand = CommandMake(
 	{
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable vault name"),
-			FlagOptional,
-		),
-		endUser: FlagString("end-user").pipe(
-			FlagWithDescription(
-				"Your own identifier for the person or account these credentials belong to. It cannot change later, and no other vault that is not archived may have it.",
-			),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -8912,14 +8884,6 @@ const vaultsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
-		{
-			propName: "endUser",
-			flagName: "end-user",
-			wireName: "end_user",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
 	],
 }
 
@@ -8941,10 +8905,6 @@ const vaultsListCommand = CommandMake(
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
-			FlagOptional,
-		),
-		endUser: FlagString("end-user").pipe(
-			FlagWithDescription("Only the vaults with exactly this end user"),
 			FlagOptional,
 		),
 	},
@@ -9046,67 +9006,6 @@ const vaultsUpdateCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(vaultsUpdateCommandSpec, flags),
 ).pipe(CommandWithDescription("Rename a vault (accepts flags and/or JSON/YAML on stdin)"))
-
-const vaultsUpsertByEndUserCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "vaults upsert-by-end-user",
-	apiGroup: "vaults",
-	apiEndpoint: "upsertByEndUser",
-	hasBody: true,
-	flags: [
-		{
-			propName: "endUser",
-			flagName: "end-user",
-			wireName: "end_user",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "displayName",
-			flagName: "display-name",
-			wireName: "display_name",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "metadata",
-			flagName: "metadata",
-			wireName: "metadata",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const vaultsUpsertByEndUserCommand = CommandMake(
-	"upsert-by-end-user",
-	{
-		endUser: FlagString("end-user").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Your own identifier for the end user"),
-		),
-		displayName: FlagString("display-name").pipe(
-			FlagWithDescription(
-				"Name for the vault when this request creates it. Defaults to the end user value.",
-			),
-			FlagOptional,
-		),
-		metadata: FlagString("metadata").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Key-value metadata for the vault when this request creates it. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(vaultsUpsertByEndUserCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
 
 const vaultsCatalogCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "vaults:catalog-credentials create",
@@ -9371,9 +9270,7 @@ const vaultsCredentialsCreateCommand = CommandMake(
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
 		displayName: FlagString("display-name").pipe(
-			FlagWithDescription(
-				"Human-readable credential name. A catalog credential defaults to the service's name, with the checked account in parentheses when the service reports one.",
-			),
+			FlagWithDescription("Human-readable credential name."),
 			FlagOptional,
 		),
 		metadata: FlagString("metadata").pipe(
@@ -10544,7 +10441,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const CatalogExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10578,7 +10475,7 @@ export const buildGeneratedResourceCommands = <
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
-	readonly catalog?: CatalogExtras
+	readonly "catalog-entries"?: CatalogEntriesExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
@@ -10729,12 +10626,12 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["budgets"] ?? ([] as const)),
 			]),
 		),
-		CommandMake("catalog").pipe(
-			CommandWithDescription("Manage catalog"),
+		CommandMake("catalog-entries").pipe(
+			CommandWithDescription("Manage catalog-entries"),
 			CommandWithSubcommands([
-				catalogListCommand,
-				catalogRetrieveCommand,
-				...(extras?.["catalog"] ?? ([] as const)),
+				catalogEntriesListCommand,
+				catalogEntriesRetrieveCommand,
+				...(extras?.["catalog-entries"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("environments").pipe(
@@ -10907,7 +10804,6 @@ export const buildGeneratedResourceCommands = <
 				vaultsListCommand,
 				vaultsRetrieveCommand,
 				vaultsUpdateCommand,
-				vaultsUpsertByEndUserCommand,
 				...(extras?.["vaults"] ?? ([] as const)),
 			]),
 		),

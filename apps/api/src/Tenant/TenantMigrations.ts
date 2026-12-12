@@ -191,4 +191,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_final_dead_v1_tables",
 		statements: ["DROP TABLE IF EXISTS sessions_index", "DROP TABLE IF EXISTS audit_events"],
 	},
+	{
+		version: 12,
+		name: "drop_vault_end_user",
+		statements: [
+			"DROP INDEX IF EXISTS vaults_active_end_user_idx",
+			"ALTER TABLE vaults DROP COLUMN end_user",
+		],
+	},
 ]

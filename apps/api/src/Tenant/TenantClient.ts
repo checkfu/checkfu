@@ -339,10 +339,6 @@ const makeTenantClientLayer = <E, R>(
 							s.deleteMcpEventSubscriptionDirectory(subId),
 						),
 					getVault: (id) => call("getVault", (s) => s.getVault(id)),
-					getActiveVaultByEndUser: (workspaceId, endUser) =>
-						call("getActiveVaultByEndUser", (s) => s.getActiveVaultByEndUser(workspaceId, endUser)),
-					upsertVaultByEndUser: (input) =>
-						call("upsertVaultByEndUser", (s) => s.upsertVaultByEndUser(input)),
 					createVault: (input) => call("createVault", (s) => s.createVault(input)),
 					updateVault: (input) => call("updateVault", (s) => s.updateVault(input)),
 					archiveVault: (input) => call("archiveVault", (s) => s.archiveVault(input)),
@@ -719,12 +715,6 @@ export const makeTenantClientFromStores = (
 			deleteMcpEventSubscriptionDirectory: (subId) =>
 				Effect.sync(() => s().deleteMcpEventSubscriptionDirectory(subId)),
 			getVault: (id) => Effect.sync(() => s().getVault(id)),
-			getActiveVaultByEndUser: (workspaceId, endUser) =>
-				Effect.sync(() => s().getActiveVaultByEndUser(workspaceId, endUser)),
-			upsertVaultByEndUser: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().upsertVaultByEndUser({ ...input, now_ms: nowMs }),
-				),
 			createVault: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().createVault({ ...input, now_ms: nowMs }),
