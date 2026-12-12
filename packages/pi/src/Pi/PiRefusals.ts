@@ -16,15 +16,14 @@ import {
 } from "../Providers/ProviderFailures.ts"
 import type { Api, AssistantMessage } from "@earendil-works/pi-ai"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
-import {
-	CompactionTask,
-	GenerationTask,
-	createRegistry,
-	defineExtension,
-	hook,
-} from "@earendil-works/pi-durable"
+import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
 
 import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
+import {
+	bindCompactionShortCircuit,
+	boundedCompactionExtension,
+	createCompactionShortCircuit,
+} from "./Compaction.ts"
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 import { promptCacheExtension } from "./PromptCache.ts"
@@ -65,7 +64,9 @@ const normalizeRefusalAssistantMessage = (message: AssistantMessage): AssistantM
 	normalizeWireRefusalAssistantMessage(message, logRefusalFallback)
 
 export const createCheckfuRegistry = () => {
+	const shortCircuit = createCompactionShortCircuit()
 	const registry = createRegistry()
+	bindCompactionShortCircuit(registry, shortCircuit)
 	registry.install(
 		resultBoundsExtension(() =>
 			registry
@@ -76,6 +77,7 @@ export const createCheckfuRegistry = () => {
 	)
 	registry.install(rejectionProvenanceExtension)
 	registry.install(promptCacheExtension())
+	registry.install(boundedCompactionExtension(shortCircuit))
 
 	registry.install(
 		defineExtension({
@@ -102,9 +104,6 @@ export const createCheckfuRegistry = () => {
 		defineExtension({
 			name: "checkfu-provider-failures",
 			hooks: [
-				hook(CompactionTask, {
-					beforeCompact: ({ reason }) => (reason === "overflow" ? { kind: "decline" } : undefined),
-				}),
 				hook(GenerationTask, {
 					afterResponse(message) {
 						if (message.stopReason === "error" && !isContextOverflow(message)) {

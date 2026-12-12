@@ -44,6 +44,7 @@ import * as Fiber from "effect/Fiber"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
+import { compactionTailBudgetTokens } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
 import { deliverAnswer, parkedActions, waitedOnAnAnswer } from "./PiActions.ts"
 import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
@@ -814,6 +815,7 @@ const admitPiTurnUnderWay = (
 ): Effect.Effect<PiTurnAdmission> => {
 	const operationId = request.operationId
 	const system = request.systemContext
+	const resolvedModel = backend.model?.(request.provider, request.modelId)
 	const agent: AgentChange = {
 		tools:
 			request.repliesOnly === true
@@ -823,14 +825,14 @@ const admitPiTurnUnderWay = (
 						...(request.subagents === undefined ? [SUBAGENT_TOOL_NAME] : []),
 					]),
 		model: { provider: request.provider, modelId: request.modelId },
-		thinkingLevel: turnThinkingLevel(
-			request.effort,
-			backend.model?.(request.provider, request.modelId),
-		),
+		thinkingLevel: turnThinkingLevel(request.effort, resolvedModel),
 		instructions: request.system !== null && request.system.length > 0 ? request.system : null,
 		compaction: {
 			...PI_HARNESS_SETTINGS.compaction,
 			reserveTokens: DEFAULT_COMPACTION_POLICY.reserveTokens + estimateTextTokens(system ?? ""),
+			...(resolvedModel === undefined
+				? {}
+				: { keepRecentTokens: compactionTailBudgetTokens(resolvedModel.contextWindow) }),
 		},
 	}
 	return Effect.gen(function* () {

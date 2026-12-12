@@ -1,21 +1,5 @@
 export { ActionMemo } from "../Pi/PiActions.ts"
 export { MCP_TURN_KEY, PiAdmittedExecution } from "../Pi/Admission.ts"
-export {
-	COMPACTION_DEFAULT_CONTEXT_WINDOW_TOKENS,
-	COMPACTION_DEFAULT_MAX_CHUNK_CHARS,
-	COMPACTION_DEFAULT_MAX_ITEM_CHARS,
-	COMPACTION_DEFAULT_TAIL_FRACTION,
-	COMPACTION_MAX_TAIL_TOKENS,
-	COMPACTION_SYSTEM_PROMPT,
-	clipCompactionItem,
-	compactTranscript,
-} from "../Pi/Compaction.ts"
-export type {
-	CompactTranscriptOptions,
-	CompactTranscriptResult,
-	CompactionSummarizeInput,
-	CompactionTranscriptEntry,
-} from "../Pi/Compaction.ts"
 export type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
 export { createStreamLoopDetector, validateModelStop } from "../Pi/RunValidation.ts"
 export type {

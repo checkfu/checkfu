@@ -38,6 +38,7 @@ import { MCP_TURN_KEY, PiAdmittedExecution } from "./Admission.ts"
 import { loadToolSurface, scriptOutputEnv, withScriptBounds } from "./Codemode.ts"
 import type { ScriptOutputLocation } from "./Codemode.ts"
 import type { ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
+import { compactionShortCircuitFor, withCompactionShortCircuit } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS, capOutputTokens } from "./PiContextBudget.ts"
 import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import {
@@ -402,27 +403,30 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 		// PiHarness calls this factory again when it reopens after a storage error.
 		const harness = new PiHarnessClass({
 			harness: async ({ storage, context, onWake }) => {
-				const models = previewModelRequests(
-					recordModelRequests(
-						capOutputTokens(
-							sessionProviders.createModels({ currentOperationId, managedProviderFetch }),
-						),
-						sessionId,
-						admittedTurn,
-						(model) => sessionProviders.pricingFor(model),
-						meteredUsage,
-						currentToolLimitReached,
-					),
-					sessionId,
-					admittedExecution,
-					(packet) => {
-						PubSub.publishUnsafe(previews, packet)
-					},
-					(providerSessionId) =>
-						providerSessionId !== undefined && subagentRequests.has(providerSessionId),
-				)
 				registry = createCheckfuRegistry()
 				installTools()
+				const models = withCompactionShortCircuit(
+					previewModelRequests(
+						recordModelRequests(
+							capOutputTokens(
+								sessionProviders.createModels({ currentOperationId, managedProviderFetch }),
+							),
+							sessionId,
+							admittedTurn,
+							(model) => sessionProviders.pricingFor(model),
+							meteredUsage,
+							currentToolLimitReached,
+						),
+						sessionId,
+						admittedExecution,
+						(packet) => {
+							PubSub.publishUnsafe(previews, packet)
+						},
+						(providerSessionId) =>
+							providerSessionId !== undefined && subagentRequests.has(providerSessionId),
+					),
+					compactionShortCircuitFor(registry),
+				)
 				const pi = await Harness.open(
 					storage,
 					{
