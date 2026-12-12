@@ -1551,8 +1551,7 @@ describe("automation workflows through native Workers", () => {
 				"ApiWorker",
 			)
 			Object.assign(task.meta, { apiWorkerNamespaces: namespaces })
-			expect(retiring).toContain("Checkfu.AutomationRunControlAggregate")
-			expect(namespaces).toContain("Checkfu.Domain")
+			expect(namespaces).toContain("AutomationRunDO")
 			expect(namespaces.filter((name) => retiring.includes(name))).toEqual([])
 			const subscribeToCompletion = (name: string, graph: WorkflowGraph) =>
 				createWorkflow(
