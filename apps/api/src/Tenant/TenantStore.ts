@@ -2,8 +2,10 @@ import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { makeTenantControlPlaneStore } from "./TenantControlPlaneStore.ts"
+import type { TenantWebhookPage } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
+import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
@@ -167,6 +169,25 @@ export interface TenantUsageTotals {
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+}
+
+/** Input for folding turn-start workspace admission, agent version, environment, and webhook page reads. */
+export interface TenantTurnContextInput {
+	readonly workspace_id: string
+	readonly agent_id: string
+	readonly agent_version: number
+	readonly environment_id: string
+	readonly include_workspace_paused: boolean
+	readonly webhook_limit: number | null
+	readonly now_ms?: number
+}
+
+/** Combined turn-start metadata returned by `TenantDO.readTurnContext`. */
+export interface TenantTurnContextResult {
+	readonly workspace_paused: boolean
+	readonly agent_version: TenantAgentVersionRecord | null
+	readonly environment: TenantEnvironmentRecord | null
+	readonly webhooks: TenantWebhookPage | null
 }
 
 /** Cursor-paginated page of workspace audit hash chain rows. */
@@ -812,10 +833,42 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const vaults = makeTenantVaultStore(sql, now)
 	const resources = makeTenantResourceStore(sql, now)
 
+	const readTurnContext = (input: TenantTurnContextInput): TenantTurnContextResult => {
+		if (input.include_workspace_paused) {
+			const workspace = controlPlane.getWorkspace(input.workspace_id)
+			if (workspace?.paused === true) {
+				return {
+					workspace_paused: true,
+					agent_version: null,
+					environment: null,
+					webhooks: null,
+				}
+			}
+		}
+		const agentVersion = resources.getAgentVersionV2(input.agent_id, input.agent_version)
+		const environment = resources.getEnvironmentV2(input.environment_id)
+		const webhooks =
+			input.webhook_limit === null
+				? null
+				: controlPlane.listWebhookEndpoints({
+						workspace_id: input.workspace_id,
+						order: "asc",
+						limit: input.webhook_limit,
+						...(input.now_ms === undefined ? {} : { now_ms: input.now_ms }),
+					})
+		return {
+			workspace_paused: false,
+			agent_version: agentVersion,
+			environment,
+			webhooks,
+		}
+	}
+
 	return {
 		...controlPlane,
 		...vaults,
 		...resources,
+		readTurnContext,
 		migrationReport,
 		createApiKey,
 		verifyApiKeyHash,

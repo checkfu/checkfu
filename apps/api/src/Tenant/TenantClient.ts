@@ -287,6 +287,9 @@ const makeTenantClientLayer = <E, R>(
 						call("isBlockedByWorkspaceBudget", (s) => s.isBlockedByWorkspaceBudget(input)),
 					isRunawayOverWorkspaceBudget: (input) =>
 						call("isRunawayOverWorkspaceBudget", (s) => s.isRunawayOverWorkspaceBudget(input)),
+					settleWorkspaceBudgets: (input) =>
+						call("settleWorkspaceBudgets", (s) => s.settleWorkspaceBudgets(input)),
+					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					getErasureJob: (id) => call("getErasureJob", (s) => s.getErasureJob(id)),
 					openErasureJob: (input) => call("openErasureJob", (s) => s.openErasureJob(input)),
 					advanceErasureJobStage: (input) =>
@@ -651,6 +654,14 @@ export const makeTenantClientFromStores = (
 			isRunawayOverWorkspaceBudget: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().isRunawayOverWorkspaceBudget({
+						...input,
+						now_ms: input.now_ms ?? nowMs,
+					}),
+				),
+			settleWorkspaceBudgets: (input) => Effect.sync(() => s().settleWorkspaceBudgets(input)),
+			readTurnContext: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().readTurnContext({
 						...input,
 						now_ms: input.now_ms ?? nowMs,
 					}),

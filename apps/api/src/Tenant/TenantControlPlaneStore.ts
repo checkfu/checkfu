@@ -118,6 +118,26 @@ export type TenantWorkspaceBudgetAction = "alert" | "block"
 /** Lifecycle status of a workspace budget. */
 export type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
 
+/** Input for atomically debiting matching active workspace budgets and checking runaway thresholds. */
+export interface TenantSettleWorkspaceBudgetsInput {
+	readonly workspace_id: string
+	readonly agent_id: string
+	readonly session_id: string
+	readonly request_id: string
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+	readonly record_spend: boolean
+	readonly check_runaway: boolean
+	readonly max_count: number
+	readonly now_ms: number
+}
+
+/** Result of atomically debiting matching active workspace budgets and evaluating runaway abort. */
+export interface TenantSettleWorkspaceBudgetsResult {
+	readonly recorded_budget_ids: ReadonlyArray<string>
+	readonly runaway: boolean
+}
+
 /** Persisted workspace budget policy and current-period spend counter row. */
 export type TenantWorkspaceBudgetRecord = {
 	readonly id: string
@@ -1408,6 +1428,99 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		return false
 	}
 
+	const settleWorkspaceBudgets = (
+		input: TenantSettleWorkspaceBudgetsInput,
+	): TenantSettleWorkspaceBudgetsResult => {
+		if (!input.record_spend && !input.check_runaway) {
+			return { recorded_budget_ids: [], runaway: false }
+		}
+		const maxCount = clampPageLimit(input.max_count, 100, 200)
+		const ts = input.now_ms
+		return sql.transaction(() => {
+			const rows = sqlAll(
+				sql,
+				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
+				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+				 FROM workspace_budgets
+				 WHERE workspace_id = ? AND status = 'active'
+				 ORDER BY created_at ASC, id ASC LIMIT ?`,
+				input.workspace_id,
+				maxCount,
+			)
+			const recordedIds: Array<string> = []
+			let runaway = false
+			for (const row of rows) {
+				const budget = decodeWorkspaceBudget(row)
+				const applies =
+					budget.scope_kind === "workspace" ||
+					(budget.scope_kind === "agent" && budget.scope_resource_id === input.agent_id) ||
+					(budget.scope_kind === "session" && budget.scope_resource_id === input.session_id)
+				if (!applies) {
+					continue
+				}
+				const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
+				let currentPeriodKey = budget.period_key
+				let currentSpentUnits = budget.spent_units
+				if (input.record_spend) {
+					const delta = budget.metric === "total_tokens" ? input.total_tokens : input.cost_micro_usd
+					if (delta > 0) {
+						const already = sqlOne(
+							sql,
+							"SELECT 1 AS seen FROM budget_spend_dedup WHERE budget_id = ? AND request_id = ?",
+							budget.id,
+							input.request_id,
+						)
+						if (already === undefined) {
+							const incomingOrder = computeCalendarPeriodOrder(currentPeriod)
+							const currentOrder =
+								budget.period_order > 0
+									? budget.period_order
+									: computeCalendarPeriodOrder(budget.period_key)
+							const isStalePeriod =
+								budget.window_kind !== "lifetime" &&
+								incomingOrder > 0 &&
+								incomingOrder < currentOrder
+							if (!isStalePeriod) {
+								const resetPeriod =
+									budget.window_kind !== "lifetime" && currentPeriod !== budget.period_key
+								const nextPeriodKey = resetPeriod ? currentPeriod : budget.period_key
+								const nextPeriodOrder = incomingOrder > 0 ? incomingOrder : currentOrder
+								const nextSpent = resetPeriod ? delta : budget.spent_units + delta
+								sql.exec(
+									"INSERT INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES (?, ?, ?)",
+									budget.id,
+									input.request_id,
+									ts,
+								)
+								sql.exec(
+									"UPDATE workspace_budgets SET period_key = ?, period_order = ?, spent_units = ?, updated_at = ? WHERE id = ?",
+									nextPeriodKey,
+									nextPeriodOrder,
+									nextSpent,
+									ts,
+									budget.id,
+								)
+								recordedIds.push(budget.id)
+								currentPeriodKey = nextPeriodKey
+								currentSpentUnits = nextSpent
+							}
+						}
+					}
+				}
+				if (input.check_runaway && !runaway && budget.action === "block") {
+					const effectiveSpent =
+						budget.window_kind === "lifetime" || currentPeriodKey === currentPeriod
+							? currentSpentUnits
+							: 0
+					if (shouldAbortRunaway(effectiveSpent, budget.hard_limit)) {
+						runaway = true
+					}
+				}
+			}
+			return { recorded_budget_ids: recordedIds, runaway }
+		})
+	}
+
 	// =========================================================================
 	// 5. Erasure Jobs (per workspace TenantDO)
 	// =========================================================================
@@ -2428,6 +2541,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly session_id: string
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "runaway"),
+		settleWorkspaceBudgets,
 		getErasureJob,
 		openErasureJob,
 		advanceErasureJobStage,
