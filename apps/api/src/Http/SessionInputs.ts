@@ -72,6 +72,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { CreateSessionResource } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
+import { isDefaultSessionInputs } from "./AutomationSessionInputs.ts"
 import { idempotentId, reject } from "./HttpHelpers.ts"
 
 const isFileMountPath = Schema.is(FileMountPath)
@@ -485,9 +486,27 @@ export const makeSessionInputs = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs, workspaceId)
-			const resources = yield* Effect.forEach(
-				withAgentSkills(inputs.resources, given.skills),
-				(resource) => resolveResource(resource, purpose, workspaceId),
+			return {
+				mcp_server_credentials: given.text,
+				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
+				resources: yield* placeResources(
+					ownerId,
+					withAgentSkills(inputs.resources, given.skills),
+					purpose,
+					workspaceId,
+				),
+			}
+		})
+
+	const placeResources = (
+		ownerId: SessionId | AutomationId,
+		requested: ReadonlyArray<CreateSessionResource>,
+		purpose: "automation-create" | undefined,
+		workspaceId: WorkspaceId,
+	) =>
+		Effect.gen(function* () {
+			const resources = yield* Effect.forEach(requested, (resource) =>
+				resolveResource(resource, purpose, workspaceId),
 			)
 			const placed = yield* Effect.forEach(resources, (resource, index) =>
 				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
@@ -495,14 +514,21 @@ export const makeSessionInputs = Effect.gen(function* () {
 					...resource,
 				})),
 			)
-			return {
-				mcp_server_credentials: given.text,
-				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
-				resources: yield* decodeResources(placed).pipe(
-					Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
-				),
-			}
+			return yield* decodeResources(placed).pipe(
+				Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
+			)
 		})
+
+	// The Agent's pinned Skills, mounted in a Session that an Automation opens with no inputs of its own.
+	const agentSkillResources = (
+		ownerId: SessionId | AutomationId,
+		agentId: AgentId,
+		agentVersion: number | null,
+		workspaceId: WorkspaceId,
+	) =>
+		Effect.flatMap(pinnedSkills(agentId, agentVersion, workspaceId), (skills) =>
+			placeResources(ownerId, withAgentSkills([], skills), undefined, workspaceId),
+		)
 
 	const pinnedSkills = (
 		agentId: AgentId,
@@ -527,6 +553,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		credentialsFor,
 		mcpCredentialsFor,
 		pinnedSkills,
+		agentSkillResources,
 		requestedResource: (
 			resource: CreateSessionResource,
 			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
@@ -570,15 +597,26 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					if (existing !== null) {
 						return
 					}
-					const given = yield* inputs.resolve(
-						args.session_id,
-						AgentId.make(args.agent_id),
-						args.agent_version,
-						EnvironmentId.make(args.environment_id),
-						asked,
-						undefined,
-						workspaceId,
-					)
+					// Default inputs carry no credentials to check: the Session gets the Agent's Skills.
+					const given = isDefaultSessionInputs(asked)
+						? {
+								mcp_server_credentials: "",
+								resources: yield* inputs.agentSkillResources(
+									args.session_id,
+									AgentId.make(args.agent_id),
+									args.agent_version,
+									workspaceId,
+								),
+							}
+						: yield* inputs.resolve(
+								args.session_id,
+								AgentId.make(args.agent_id),
+								args.agent_version,
+								EnvironmentId.make(args.environment_id),
+								asked,
+								undefined,
+								workspaceId,
+							)
 					const tenant = tenants.forTenant(workspaceId)
 					const agentHead = yield* tenant.getAgentV2(args.agent_id)
 					if (agentHead === null) {
@@ -609,6 +647,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 								? decodeMachineCredentials(given.machine_credentials)
 								: [],
 						vault_ids: [...new Set(asked.vault_ids)],
+						...(args.reuse_key === undefined ? {} : { reuse_key: args.reuse_key }),
 						...(args.automation_run === undefined
 							? {}
 							: {
