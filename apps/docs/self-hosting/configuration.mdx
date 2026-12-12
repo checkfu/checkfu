@@ -100,3 +100,20 @@ An incoming delivery that would start an Automation run gets `409` with the erro
 Pausing does not stop work that is already running. A turn in progress finishes, and a run in progress continues until its next step that needs a new Session turn, which fails with `workspace_paused`. Interrupt a Session or cancel a run to stop it sooner. Reads, archives, deletes, cancels, interrupts, answers to tool calls a turn is waiting on, and configuration changes keep working.
 
 Nothing is queued while paused. After the workspace resumes, send the refused request again.
+
+## Workspace limits
+
+```sh
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"limits": {"requests_per_minute": 15000, "max_running_sessions": 20}}'
+# {"id": "ws_123", "limits": {"requests_per_minute": 15000, "max_running_sessions": 20}, ...}
+```
+
+Every workspace has two limits. Only the root `CHECKFU_API_KEY` can change them; a named key gets `403`. A field you leave out keeps its value.
+
+- `requests_per_minute` is `3000` (the default), `15000`, or `60000`. A request past it gets `429` with the code [`workspace_rate_limited`](/reference/errors#error-codes) and a `Retry-After` header. The default workspace always uses `3000`; create a workspace to choose another rate.
+- `max_running_sessions` is how many Sessions may run a turn at once, from `1` to `10000`, and defaults to `100`. Sending a `user.message`, calling `POST /v1/sessions/{session_id}/runs`, or creating a Session with `initial_events` that would start one more turn gets `429` with the code [`workspace_concurrency_limited`](/reference/errors#error-codes). A refused create still makes the Session; retry with the same `Idempotency-Key`, or send the events to the Session, once a running Session goes idle. A channel message is retried.
+
+Messages queued behind a turn that is already running, turns resumed after a tool call is answered, and Automation runs are not refused, but they count while they run. A Session stops counting a few seconds after it goes idle.
