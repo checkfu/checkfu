@@ -10,6 +10,7 @@ export const WebhookResourceType = Schema.Literals([
 	"environment",
 	"session",
 	"session_schedule",
+	"session_interaction",
 	"channel",
 	"artifact",
 	"vault",

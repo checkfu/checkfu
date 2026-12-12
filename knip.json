@@ -17,7 +17,7 @@
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		},
 		"packages/domain": {
-			"entry": ["vitest.mutation.config.ts", "src/**/*.ts"]
+			"entry": ["src/**/*.ts"]
 		},
 		"packages/pi": {
 			"entry": ["src/**/*.ts"]

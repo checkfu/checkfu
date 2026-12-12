@@ -45,8 +45,13 @@ export {
 	BUILTIN_TOOL_SERVER,
 	BuiltinToolName,
 	BuiltinTools,
+	builtinPermission,
 } from "../Protocol/BuiltinTools.ts"
-export type { BuiltinToolConfig } from "../Protocol/BuiltinTools.ts"
+export type {
+	BuiltinPermission,
+	BuiltinToolConfig,
+	BuiltinToolOfOptions,
+} from "../Protocol/BuiltinTools.ts"
 export {
 	MAX_CONCURRENT_SUBAGENTS,
 	MAX_SUBAGENT_AGENTS,

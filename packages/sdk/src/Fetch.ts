@@ -7,7 +7,7 @@ import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
 import { SDK_FETCH_ROUTES, SdkFetchFlags } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
-import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
+import { isPathParameterValue, pathParameterMessage } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
@@ -84,7 +84,6 @@ export type FetchClient = <Op extends JsonOperationId>(
 
 export interface CheckfuFetchErrorDetails {
 	readonly code?: ErrorCode | undefined
-	readonly automationId?: string | undefined
 	readonly requestId?: string | undefined
 	readonly accepted?: ReadonlyArray<unknown> | undefined
 	readonly failedIndex?: number | undefined
@@ -95,7 +94,6 @@ export class CheckfuFetchError extends Error {
 	readonly status: number
 	readonly type: string | null
 	readonly code: ErrorCode | undefined
-	readonly automationId: string | undefined
 	readonly requestId: string | undefined
 	readonly accepted: ReadonlyArray<unknown> | undefined
 	readonly failedIndex: number | undefined
@@ -112,7 +110,6 @@ export class CheckfuFetchError extends Error {
 		this.status = status
 		this.type = type
 		this.code = details.code
-		this.automationId = details.automationId
 		this.requestId = details.requestId
 		this.accepted = details.accepted
 		this.failedIndex = details.failedIndex
@@ -146,7 +143,6 @@ interface ErrorEnvelope {
 		readonly type?: unknown
 		readonly message?: unknown
 		readonly code?: unknown
-		readonly automation_id?: unknown
 	}
 	readonly request_id?: unknown
 	readonly accepted?: unknown
@@ -363,20 +359,12 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				operationId === "sessions.events.send" ? MAX_BATCH_ERROR_BODY_BYTES : MAX_ERROR_BODY_BYTES
 			const envelope = (await readErrorEnvelope(response.body, limit)) ?? {}
 			const error = envelope.error
-			const automationId = stringOr(error?.automation_id)
 			throw new CheckfuFetchError(
 				response.status,
 				stringOr(error?.type) ?? null,
 				stringOr(error?.message) ?? `Request failed with status ${response.status}.`,
 				{
 					code: Object.values(ERROR_CODES).find((code) => code === error?.code),
-					automationId:
-						response.status === 409 &&
-						error?.code === ERROR_CODES.automationDependencyInUse &&
-						automationId !== undefined &&
-						isSinglePathSegment(automationId)
-							? automationId
-							: undefined,
 					requestId:
 						stringOr(envelope.request_id) ??
 						response.headers.get("request-id") ??

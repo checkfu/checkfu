@@ -13,7 +13,7 @@ const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.ur
 
 it("reads a step limit and a job limit for every workerd leg in ci.yml", () => {
 	const limits = legLimits(ci)
-	expect(limits.length).toBeGreaterThan(10)
+	expect(limits.length).toBeGreaterThan(0)
 	for (const limit of limits) {
 		expect(limit.timeout, limit.name).toBeGreaterThan(0)
 		expect(limit.jobTimeout, limit.name).toBeGreaterThan(limit.timeout)

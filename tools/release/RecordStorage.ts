@@ -3,8 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import * as Schema from "effect/Schema"
 
-// Records what this release's server stores, as packages/domain/test/fixtures/server-v<version>.json,
-// so later releases prove they still read it (packages/domain/test/ReleasedStorage.test.ts).
+// Records what this release's server stores, as packages/domain/test/fixtures/server-v<version>.json.
 const root = new URL("../../", import.meta.url)
 const { version } = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),

@@ -439,6 +439,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"files", "get">,
 		EndpointJsonBody<"files", "get">
 	>
+	readonly "interactions.list": OperationShape<
+		EndpointParams<"interactions", "list">,
+		RelaxOptionalProps<EndpointQuery<"interactions", "list">>,
+		RequestBody<"interactions", "list">,
+		EndpointSuccess<"interactions", "list">,
+		EndpointJsonSuccess<"interactions", "list">,
+		EndpointJsonBody<"interactions", "list">
+	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
@@ -663,6 +671,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "update">,
 		EndpointJsonBody<"sessions", "update">
 	>
+	readonly "sessions.upsertByKey": OperationShape<
+		EndpointParams<"sessions", "upsertByKey">,
+		EndpointQuery<"sessions", "upsertByKey">,
+		RequestBody<"sessions", "upsertByKey">,
+		EndpointSuccess<"sessions", "upsertByKey">,
+		EndpointJsonSuccess<"sessions", "upsertByKey">,
+		EndpointJsonBody<"sessions", "upsertByKey">
+	>
 	readonly "sessions.events.list": OperationShape<
 		EndpointParams<"sessions", "listEvents">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
@@ -684,6 +700,30 @@ export interface CheckfuOperations {
 		StreamSessionEventsParams,
 		never,
 		EndpointSseEvent<"sessions", "streamEvents">
+	>
+	readonly "sessions.interactions.create": OperationShape<
+		EndpointParams<"session_interactions", "create">,
+		EndpointQuery<"session_interactions", "create">,
+		RequestBody<"session_interactions", "create">,
+		EndpointSuccess<"session_interactions", "create">,
+		EndpointJsonSuccess<"session_interactions", "create">,
+		EndpointJsonBody<"session_interactions", "create">
+	>
+	readonly "sessions.interactions.list": OperationShape<
+		EndpointParams<"session_interactions", "list">,
+		RelaxOptionalProps<EndpointQuery<"session_interactions", "list">>,
+		RequestBody<"session_interactions", "list">,
+		EndpointSuccess<"session_interactions", "list">,
+		EndpointJsonSuccess<"session_interactions", "list">,
+		EndpointJsonBody<"session_interactions", "list">
+	>
+	readonly "sessions.interactions.resolve": OperationShape<
+		EndpointParams<"session_interactions", "resolve">,
+		EndpointQuery<"session_interactions", "resolve">,
+		RequestBody<"session_interactions", "resolve">,
+		EndpointSuccess<"session_interactions", "resolve">,
+		EndpointJsonSuccess<"session_interactions", "resolve">,
+		EndpointJsonBody<"session_interactions", "resolve">
 	>
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
@@ -3202,6 +3242,48 @@ export class EffectFilesResource {
 	}
 }
 
+export class EffectInteractionsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Cross-session inbox of pending or historical interactions across the current workspace. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"interactions", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"interactions", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"interactions", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"interactions", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"interactions", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"interactions", "list"> | WithResponse<EndpointSuccess<"interactions", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("interactions.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.interactions.list", "idempotent", options, () =>
+					this.#runtime.raw.interactions.list({
+						query: {
+							...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectMemoryStoresMemoriesResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -4327,6 +4409,157 @@ export class EffectSessionsEventsResource {
 	}
 }
 
+export class EffectSessionsInteractionsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a structured non-blocking interaction (approval, question, secret request, or handoff) on a session. */
+	create(
+		sessionId: PathParam<"session_interactions", "create", "session_id">,
+		params: RequestBody<"session_interactions", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_interactions", "create">>, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"session_interactions", "create", "session_id">,
+		params: RequestBody<"session_interactions", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_interactions", "create">, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"session_interactions", "create", "session_id">,
+		params: RequestBody<"session_interactions", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_interactions", "create">
+		| WithResponse<EndpointSuccess<"session_interactions", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_interactions", "create", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.interactions.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.interactions.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.session_interactions.create({
+									params: pathParams,
+									payload: requestPayload("session_interactions", "create", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "session_interactions", endpoint: "create" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List interactions recorded on a session. */
+	list(
+		sessionId: PathParam<"session_interactions", "list", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"session_interactions", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_interactions", "list">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"session_interactions", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_interactions", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_interactions", "list">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"session_interactions", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_interactions", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_interactions", "list">
+		| WithResponse<EndpointSuccess<"session_interactions", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_interactions", "list", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.interactions.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.interactions.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.session_interactions.list({
+									params: pathParams,
+									query: {
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Atomically resolve or cancel a pending interaction with first-writer-wins semantics. */
+	resolve(
+		sessionId: PathParam<"session_interactions", "resolve", "session_id">,
+		interactionId: PathParam<"session_interactions", "resolve", "interaction_id">,
+		params: RequestBody<"session_interactions", "resolve">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_interactions", "resolve">>, CheckfuSdkError>
+	resolve(
+		sessionId: PathParam<"session_interactions", "resolve", "session_id">,
+		interactionId: PathParam<"session_interactions", "resolve", "interaction_id">,
+		params: RequestBody<"session_interactions", "resolve">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_interactions", "resolve">, CheckfuSdkError>
+	resolve(
+		sessionId: PathParam<"session_interactions", "resolve", "session_id">,
+		interactionId: PathParam<"session_interactions", "resolve", "interaction_id">,
+		params: RequestBody<"session_interactions", "resolve">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_interactions", "resolve">
+		| WithResponse<EndpointSuccess<"session_interactions", "resolve">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_interactions", "resolve", {
+					session_id: sessionId,
+					interaction_id: interactionId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.interactions.resolve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.interactions.resolve",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.session_interactions.resolve({
+									params: pathParams,
+									payload: requestPayload("session_interactions", "resolve", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "session_interactions", endpoint: "resolve" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsOutputsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -5239,6 +5472,7 @@ export class EffectSessionsUsageResource {
 export class EffectSessionsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly events: EffectSessionsEventsResource
+	readonly interactions: EffectSessionsInteractionsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
 	readonly schedules: EffectSessionsSchedulesResource
@@ -5247,6 +5481,7 @@ export class EffectSessionsResource {
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.events = new EffectSessionsEventsResource(runtime)
+		this.interactions = new EffectSessionsInteractionsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.schedules = new EffectSessionsSchedulesResource(runtime)
@@ -5541,6 +5776,9 @@ export class EffectSessionsResource {
 							...(params?.["requires_action"] === undefined
 								? {}
 								: { requires_action: params["requires_action"] }),
+							...(params?.["needs_input"] === undefined
+								? {}
+								: { needs_input: params["needs_input"] }),
 							...(params?.["created_at[gt]"] === undefined
 								? {}
 								: { "created_at[gt]": params["created_at[gt]"] }),
@@ -5713,6 +5951,51 @@ export class EffectSessionsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Idempotently look up or create an active session bound to a caller-chosen stable key, optionally minting a scoped ses_tok_ token in the same round-trip. */
+	upsertByKey(
+		sessionKey: PathParam<"sessions", "upsertByKey", "session_key">,
+		params: RequestBody<"sessions", "upsertByKey">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "upsertByKey">>, CheckfuSdkError>
+	upsertByKey(
+		sessionKey: PathParam<"sessions", "upsertByKey", "session_key">,
+		params: RequestBody<"sessions", "upsertByKey">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "upsertByKey">, CheckfuSdkError>
+	upsertByKey(
+		sessionKey: PathParam<"sessions", "upsertByKey", "session_key">,
+		params: RequestBody<"sessions", "upsertByKey">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "upsertByKey">
+		| WithResponse<EndpointSuccess<"sessions", "upsertByKey">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "upsertByKey", { session_key: sessionKey }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.upsertByKey", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.upsertByKey",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.upsertByKey({
+									params: pathParams,
+									payload: requestPayload("sessions", "upsertByKey", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "upsertByKey" }),
 						),
 					),
 			),
@@ -7326,6 +7609,7 @@ export class EffectResources {
 	readonly channels: EffectChannelsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
+	readonly interactions: EffectInteractionsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
@@ -7344,6 +7628,7 @@ export class EffectResources {
 		this.channels = new EffectChannelsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
+		this.interactions = new EffectInteractionsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
@@ -8137,6 +8422,27 @@ export class FilesResource {
 	}
 }
 
+export class InteractionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Cross-session inbox of pending or historical interactions across the current workspace. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"interactions", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"interactions", "list">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInteractionsResource(effectRuntime).list(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class MemoryStoresMemoriesResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -8539,6 +8845,59 @@ export class SessionsEventsResource {
 	}
 }
 
+export class SessionsInteractionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a structured non-blocking interaction (approval, question, secret request, or handoff) on a session. */
+	create(
+		sessionId: PathParam<"session_interactions", "create", "session_id">,
+		params: RequestBody<"session_interactions", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_interactions", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsInteractionsResource(effectRuntime).create(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List interactions recorded on a session. */
+	list(
+		sessionId: PathParam<"session_interactions", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_interactions", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_interactions", "list">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsInteractionsResource(effectRuntime).list(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Atomically resolve or cancel a pending interaction with first-writer-wins semantics. */
+	resolve(
+		sessionId: PathParam<"session_interactions", "resolve", "session_id">,
+		interactionId: PathParam<"session_interactions", "resolve", "interaction_id">,
+		params: RequestBody<"session_interactions", "resolve">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_interactions", "resolve">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsInteractionsResource(effectRuntime).resolve(
+				sessionId,
+				interactionId,
+				params,
+				{ ...effectOpts, withResponse: true },
+			),
+		)
+	}
+}
+
 export class SessionsOutputsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -8843,6 +9202,7 @@ export class SessionsUsageResource {
 export class SessionsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly events: SessionsEventsResource
+	readonly interactions: SessionsInteractionsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
 	readonly schedules: SessionsSchedulesResource
@@ -8851,6 +9211,7 @@ export class SessionsResource {
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.events = new SessionsEventsResource(runtime)
+		this.interactions = new SessionsInteractionsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
 		this.schedules = new SessionsSchedulesResource(runtime)
@@ -8997,6 +9358,20 @@ export class SessionsResource {
 	): APIPromise<EndpointJsonResult<"sessions", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).update(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Idempotently look up or create an active session bound to a caller-chosen stable key, optionally minting a scoped ses_tok_ token in the same round-trip. */
+	upsertByKey(
+		sessionKey: PathParam<"sessions", "upsertByKey", "session_key">,
+		params: RequestBody<"sessions", "upsertByKey">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "upsertByKey">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).upsertByKey(sessionKey, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -9571,6 +9946,7 @@ export class PromiseResources {
 	readonly channels: ChannelsResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
+	readonly interactions: InteractionsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly providerCredentials: ProviderCredentialsResource
@@ -9589,6 +9965,7 @@ export class PromiseResources {
 		this.channels = new ChannelsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
+		this.interactions = new InteractionsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)

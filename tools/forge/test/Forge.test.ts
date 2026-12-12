@@ -229,6 +229,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "files", name: "list", httpMethod: "GET", path: "/v1/files" },
 			{ group: "files", name: "retrieve", httpMethod: "GET", path: "/v1/files/{file_id}" },
 			{
+				group: "interactions",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/interactions",
+			},
+			{
 				group: "memory-stores",
 				name: "archive",
 				httpMethod: "POST",
@@ -367,6 +373,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{ group: "sessions", name: "update", httpMethod: "POST", path: "/v1/sessions/{session_id}" },
 			{
+				group: "sessions",
+				name: "upsert-by-key",
+				httpMethod: "PUT",
+				path: "/v1/sessions/by-key/{session_key}",
+			},
+			{
 				group: "sessions:events",
 				name: "list",
 				httpMethod: "GET",
@@ -383,6 +395,24 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "stream",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/events/stream",
+			},
+			{
+				group: "sessions:interactions",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/interactions",
+			},
+			{
+				group: "sessions:interactions",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/interactions",
+			},
+			{
+				group: "sessions:interactions",
+				name: "resolve",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/interactions/{interaction_id}/resolve",
 			},
 			{
 				group: "sessions:outputs",

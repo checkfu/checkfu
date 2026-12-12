@@ -249,7 +249,7 @@ export const MachineCredentials = Schema.Array(MachineCredential).check(
 	Schema.isMaxLength(MAX_MACHINE_CREDENTIALS),
 )
 
-export const PermissionPolicy = Schema.Literals(["always_allow", "always_ask"])
+export const PermissionPolicy = Schema.Literals(["always_allow", "always_ask", "review"])
 export type PermissionPolicy = typeof PermissionPolicy.Type
 
 export const MAX_MCP_TOOL_POLICIES = 128
@@ -262,9 +262,10 @@ export const ConnectorPermissionPolicy = Schema.Literals([
 	"always_allow",
 	"always_ask",
 	"allow_read_only",
+	"review",
 ]).annotate({
 	description:
-		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest.",
+		"always_allow runs calls without asking; always_ask waits for a person; allow_read_only runs MCP tools the server marks read-only and GET or HEAD operations, and asks for the rest; review runs an opt-in reviewer check and fails closed to asking if no reviewer approves.",
 })
 export type ConnectorPermissionPolicy = typeof ConnectorPermissionPolicy.Type
 
@@ -495,6 +496,9 @@ export const BUILTIN_TOOL_NAMES = [
 	"copy_file",
 	"save_artifact",
 	"codemode",
+	"web_search",
+	"web_fetch",
+	"remember",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
@@ -1040,10 +1044,23 @@ const SubagentId = Schema.optionalKey(
 	}),
 )
 
+export const ActorKind = Schema.Literals(["user", "agent", "channel", "schedule"])
+export type ActorKind = typeof ActorKind.Type
+
+export const Actor = Schema.Struct({
+	id: NonEmptyString.check(Schema.isMaxLength(256)),
+	name: Schema.optionalKey(NonEmptyString.check(Schema.isMaxLength(256))),
+	kind: Schema.optionalKey(ActorKind),
+}).annotate({
+	description: "Identity that submitted a message or resolved an interaction.",
+})
+export type Actor = typeof Actor.Type
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
+		actor: Schema.optionalKey(Actor),
 	},
 	"user.interrupt": {},
 	"user.tool_confirmation": {
@@ -1829,6 +1846,8 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 	"session.status_terminated",
 	"session.outputs_recorded",
 	"session.schedule_fired",
+	"session.interaction_requested",
+	"session.interaction_resolved",
 	"channel.message_received",
 	"artifact.created",
 	"artifact.version_added",
@@ -2467,3 +2486,62 @@ export const AuditExportResponse = Schema.Struct({
 	records: Schema.Array(AuditRecord),
 })
 export type AuditExportResponse = typeof AuditExportResponse.Type
+
+export const InteractionId = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(128),
+	SinglePathSegmentCheck,
+).pipe(Schema.brand("InteractionId"))
+export type InteractionId = typeof InteractionId.Type
+
+export const InteractionKind = Schema.Literals([
+	"approve",
+	"ask_user",
+	"request_secret",
+	"request_handoff",
+])
+export type InteractionKind = typeof InteractionKind.Type
+
+export const InteractionStatus = Schema.Literals(["pending", "resolved", "expired", "cancelled"])
+export type InteractionStatus = typeof InteractionStatus.Type
+
+export const InteractionQuestion = Schema.Struct({
+	id: NonEmptyString.check(Schema.isMaxLength(128)),
+	prompt: NonEmptyString.check(Schema.isMaxLength(2048)),
+	options: Schema.optionalKey(
+		Schema.Array(NonEmptyString.check(Schema.isMaxLength(256))).check(Schema.isMaxLength(16)),
+	),
+	allow_freeform: Schema.optionalKey(Schema.Boolean),
+})
+export type InteractionQuestion = typeof InteractionQuestion.Type
+
+export const InteractionSnapshot = Schema.Struct({
+	id: InteractionId,
+	type: Schema.Literal("session_interaction"),
+	session_id: SessionId,
+	kind: InteractionKind,
+	status: InteractionStatus,
+	title: NonEmptyString.check(Schema.isMaxLength(256)),
+	prompt: Schema.NullOr(Schema.String),
+	tool_name: Schema.NullOr(Schema.String),
+	tool_use_id: Schema.NullOr(Schema.String),
+	questions: Schema.Array(InteractionQuestion),
+	payload: Schema.JsonObject,
+	resolution: Schema.NullOr(Schema.JsonObject),
+	actor: Schema.NullOr(Actor),
+	resolved_by: Schema.NullOr(Actor),
+	expires_at: Schema.NullOr(Schema.DateTimeUtc),
+	created_at: Schema.DateTimeUtc,
+	resolved_at: Schema.NullOr(Schema.DateTimeUtc),
+})
+export type InteractionSnapshot = typeof InteractionSnapshot.Type
+
+export const SessionKey = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(256),
+	SinglePathSegmentCheck,
+).annotate({
+	description:
+		"Caller-chosen stable key identifying an active session (e.g. thread or conversation key).",
+})
+export type SessionKey = typeof SessionKey.Type

@@ -53,6 +53,9 @@ import type {
 	TenantFilePage,
 	TenantFileRecord,
 	TenantFileReserveResult,
+	TenantInteractionRecord,
+	TenantInteractionStatus,
+	UpsertTenantInteractionInput,
 	TenantListingEntry,
 	TenantListingFilter,
 	TenantListingMemoryMount,
@@ -1014,6 +1017,16 @@ export type TenantObjectShape = {
 		readonly session_key: string
 		readonly session_id: string
 	}) => Effect.Effect<void>
+	readonly upsertWorkspaceInteraction: (input: UpsertTenantInteractionInput) => Effect.Effect<void>
+	readonly listWorkspaceInteractions: (options: {
+		readonly workspace_id: string
+		readonly status?: TenantInteractionStatus
+		readonly session_id?: string
+		readonly limit?: number
+	}) => Effect.Effect<ReadonlyArray<TenantInteractionRecord>>
+	readonly listSessionIdsWithPendingInteractions: (
+		workspaceId: string,
+	) => Effect.Effect<ReadonlyArray<string>>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -1592,6 +1605,16 @@ export const TenantDOLive = TenantDO.make(
 			bindChannelSession: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					store().bindChannelSession({ ...input, now_ms: nowMs }),
+				),
+			upsertWorkspaceInteraction: (input) =>
+				Effect.sync(() => store().upsertWorkspaceInteraction(input)),
+			listWorkspaceInteractions: (options) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().listWorkspaceInteractions({ ...options, now_ms: nowMs }),
+				),
+			listSessionIdsWithPendingInteractions: (workspaceId) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().listSessionIdsWithPendingInteractions(workspaceId, nowMs),
 				),
 		})
 	}),

@@ -124,24 +124,25 @@ const credential = await client.vaults.credentials.retrieve(credentialId, { vaul
 await client.agents.archive(agentId, { version: 2 })
 ```
 
-| Property              | Subresources                                                             |
-| :-------------------- | :----------------------------------------------------------------------- |
-| `agents`              | `versions`                                                               |
-| `environments`        |                                                                          |
-| `sessions`            | `events`, `outputs`, `resources`, `schedules`, `usage`, `usage.requests` |
-| `channels`            |                                                                          |
-| `memoryStores`        | `memories`                                                               |
-| `files`               |                                                                          |
-| `artifacts`           | `versions`                                                               |
-| `vaults`              | `credentials`                                                            |
-| `models`              |                                                                          |
-| `providerCredentials` |                                                                          |
-| `webhooks`            | `deliveries`                                                             |
-| `workspaces`          |                                                                          |
-| `apiKeys`             |                                                                          |
-| `budgets`             |                                                                          |
-| `usage`               |                                                                          |
-| `audit`               |                                                                          |
+| Property              | Subresources                                                                             |
+| :-------------------- | :--------------------------------------------------------------------------------------- |
+| `agents`              | `versions`                                                                               |
+| `environments`        |                                                                                          |
+| `sessions`            | `events`, `interactions`, `outputs`, `resources`, `schedules`, `usage`, `usage.requests` |
+| `interactions`        |                                                                                          |
+| `channels`            |                                                                                          |
+| `memoryStores`        | `memories`                                                                               |
+| `files`               |                                                                                          |
+| `artifacts`           | `versions`                                                                               |
+| `vaults`              | `credentials`                                                                            |
+| `models`              |                                                                                          |
+| `providerCredentials` |                                                                                          |
+| `webhooks`            | `deliveries`                                                                             |
+| `workspaces`          |                                                                                          |
+| `apiKeys`             |                                                                                          |
+| `budgets`             |                                                                                          |
+| `usage`               |                                                                                          |
+| `audit`               |                                                                                          |
 
 Use `client.channels` to manage inbound channels that route messages into keyed Sessions, `client.sessions.schedules` to attach cron or one-shot routines to a Session, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 

@@ -210,6 +210,11 @@ export interface SessionRunnerService {
 		readonly text: string
 		readonly blocks?: ReadonlyArray<TextBlock>
 		readonly images?: ReadonlyArray<MessageImage>
+		readonly actor?: {
+			readonly id: string
+			readonly name?: string
+			readonly kind?: "user" | "agent" | "channel" | "schedule"
+		}
 		readonly incoming_event?: unknown
 		readonly event_id?: string
 	}) => Effect.Effect<
@@ -1822,6 +1827,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...(input.images !== undefined && input.images.length > 0
 								? { images: input.images }
 								: {}),
+							...(input.actor === undefined ? {} : { actor: input.actor }),
 							...(input.incoming_event === undefined
 								? {}
 								: { incoming_event: input.incoming_event }),

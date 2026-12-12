@@ -81,13 +81,13 @@ it("offers every group when verifying a candidate by hand", () => {
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
 })
 
-it("gives candidate Automation journeys at least the time they get on main", () => {
+it("gives candidate Workerd journeys at least the time they get on main", () => {
 	const main = workflow("ci.yml", Ci).jobs["workerd-tests"]
 	const budgets = workflow("verify-candidate.yml", Candidate).jobs.packages.env
 		.WORKERD_JOURNEY_BUDGETS
 	const defaultStep = main.steps.find(({ run }) => run?.includes("bun run verify"))
 	const defaultTimeout = Number(defaultStep?.["timeout-minutes"]?.match(/\|\| (\d+)/u)?.[1])
-	for (const group of ["project", "workflow-workerd", "workflow-restarts"]) {
+	for (const group of ["project", "tool-contract", "workerd-rest"]) {
 		const mainLeg = main.strategy.matrix.leg.find((leg) => leg.group === group)
 		const candidateLeg = budgets?.[group]
 		expect(mainLeg, group).toBeDefined()

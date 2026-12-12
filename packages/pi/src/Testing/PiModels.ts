@@ -63,7 +63,12 @@ export const makeScriptedPiModels = (
 				} else {
 					stream.push({
 						type: "done",
-						reason: message.stopReason === "length" ? "length" : "stop",
+						reason:
+							message.stopReason === "length" ||
+							message.stopReason === "toolUse" ||
+							message.stopReason === "deferred"
+								? message.stopReason
+								: "stop",
 						message,
 					})
 				}

@@ -995,7 +995,9 @@ function toolSummary(h: Html.H<Message>, agent: Agent) {
 															? "Disabled"
 															: permission === "allow"
 																? "Always run"
-																: "Ask first",
+																: permission === "review"
+																	? "Review first"
+																	: "Ask first",
 													),
 											)
 									}),
@@ -1018,9 +1020,11 @@ function policySummary(agent: Agent, server: string) {
 			? "Always run"
 			: type === "always_ask"
 				? "Always ask first"
-				: type === "allow_read_only"
-					? "Run reads, ask before changes"
-					: "Ask first (default)"
+				: type === "review"
+					? "Review first (fail closed)"
+					: type === "allow_read_only"
+						? "Run reads, ask before changes"
+						: "Ask first (default)"
 	if (toolset?.type !== "mcp_toolset") {
 		return `All tools · ${fallback}`
 	}

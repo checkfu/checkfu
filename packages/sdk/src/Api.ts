@@ -44,6 +44,7 @@ import {
 	MAX_WORK_BODY_BYTES,
 } from "./Limits.ts"
 import {
+	Actor,
 	AgentDescription,
 	AgentEffort,
 	AgentId,
@@ -213,6 +214,12 @@ import {
 	WorkspaceDescription,
 	WorkspaceId,
 	WorkspaceName,
+	InteractionId,
+	InteractionKind,
+	InteractionQuestion,
+	InteractionSnapshot,
+	InteractionStatus,
+	SessionKey,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
@@ -1208,6 +1215,45 @@ export const SessionTokenResource = Schema.Struct({
 })
 export type SessionTokenResource = typeof SessionTokenResource.Type
 
+export const UpsertSessionByKeyBody = Schema.Struct({
+	agent: CreateSessionBody.fields.agent,
+	environment_id: Schema.optionalKey(EnvironmentId),
+	title: CreateSessionBody.fields.title,
+	metadata: CreateSessionBody.fields.metadata,
+	resources: CreateSessionBody.fields.resources,
+	initial_events: CreateSessionBody.fields.initial_events,
+	issue_token: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "When true, mint a scoped ses_tok_ bearer token in the same round-trip.",
+		}),
+	),
+	token_scopes: CreateSessionTokenBody.fields.scopes,
+	token_ttl_seconds: CreateSessionTokenBody.fields.ttl_seconds,
+})
+export type UpsertSessionByKeyBody = typeof UpsertSessionByKeyBody.Type
+
+export const CreateInteractionBody = Schema.Struct({
+	kind: InteractionKind,
+	title: NonEmptyString.check(Schema.isMaxLength(256)),
+	prompt: Schema.optionalKey(Schema.NullOr(NonEmptyString.check(Schema.isMaxLength(4096)))),
+	tool_name: Schema.optionalKey(Schema.NullOr(NonEmptyString.check(Schema.isMaxLength(128)))),
+	tool_use_id: Schema.optionalKey(Schema.NullOr(NonEmptyString.check(Schema.isMaxLength(128)))),
+	questions: Schema.optionalKey(Schema.Array(InteractionQuestion).check(Schema.isMaxLength(16))),
+	payload: Schema.optionalKey(Schema.JsonObject),
+	actor: Schema.optionalKey(Actor),
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(10), Schema.isLessThanOrEqualTo(604_800)),
+	),
+})
+export type CreateInteractionBody = typeof CreateInteractionBody.Type
+
+export const ResolveInteractionBody = Schema.Struct({
+	status: Schema.optionalKey(Schema.Literals(["resolved", "cancelled"])),
+	resolution: Schema.optionalKey(Schema.JsonObject),
+	actor: Schema.optionalKey(Actor),
+})
+export type ResolveInteractionBody = typeof ResolveInteractionBody.Type
+
 export const CreateSessionRunBody = Schema.Struct({
 	prompt: Schema.String.check(
 		Schema.isMinLength(1),
@@ -1470,6 +1516,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
 				content: MessageInput,
+				actor: Schema.optionalKey(Actor),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -2128,6 +2175,7 @@ export const UserMessageEventReceipt = Schema.Struct({
 	turn: PositiveInt,
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
+	actor: Schema.optionalKey(Actor),
 })
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 
@@ -3472,6 +3520,36 @@ const Sessions = HttpApiGroup.make("sessions")
 			.middleware(SessionBodyLimit),
 	)
 	.add(
+		HttpApiEndpoint.put("upsertByKey", "/v1/sessions/by-key/:session_key", {
+			params: {
+				session_key: SessionKey,
+			},
+			payload: UpsertSessionByKeyBody,
+			success: Schema.Struct({
+				type: Schema.Literal("session_upsert"),
+				created: Schema.Boolean,
+				session: SessionResource,
+				session_token: Schema.NullOr(SessionTokenResource),
+			}),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Upsert a session by stable key")
+			.annotate(
+				OpenApi.Description,
+				"Idempotently look up or create an active session bound to a caller-chosen stable key, optionally minting a scoped ses_tok_ token in the same round-trip.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "upsertByKey",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "upsertByKey" },
+				"x-checkfu-mcp": { name: "sessions_upsertByKey", destructive: false },
+				"x-checkfu-cli": {
+					textOrObjectFields: ["agent"],
+				},
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
 		HttpApiEndpoint.get("list", "/v1/sessions", {
 			query: {
 				...resourceListQuery,
@@ -3508,6 +3586,11 @@ const Sessions = HttpApiGroup.make("sessions")
 				),
 				requires_action: Schema.optionalKey(
 					booleanQuery("Filter by whether a turn is waiting for a tool approval or result."),
+				),
+				needs_input: Schema.optionalKey(
+					booleanQuery(
+						"Filter by whether the session has pending interactions or awaits user input.",
+					),
 				),
 				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
 				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
@@ -4131,6 +4214,107 @@ const SessionSchedules = HttpApiGroup.make("session_schedules")
 			}),
 	)
 	.annotate(OpenApi.Description, "Manage scheduled routines attached to sessions.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+const sessionInteractionParams = {
+	...sessionParams,
+	interaction_id: InteractionId.annotate({ description: "Interaction ID" }),
+}
+const ListInteractionsResponse = listResponse(InteractionSnapshot)
+
+const SessionInteractions = HttpApiGroup.make("session_interactions")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/sessions/:session_id/interactions", {
+			params: sessionParams,
+			payload: CreateInteractionBody,
+			success: InteractionSnapshot.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a session interaction")
+			.annotate(
+				OpenApi.Description,
+				"Create a structured non-blocking interaction (approval, question, secret request, or handoff) on a session.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.interactions",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "session_interactions", endpoint: "create" },
+				"x-checkfu-mcp": { name: "sessions_createInteraction", destructive: false },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/sessions/:session_id/interactions", {
+			params: sessionParams,
+			query: {
+				status: Schema.optionalKey(InteractionStatus),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListInteractionsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List session interactions")
+			.annotate(OpenApi.Description, "List interactions recorded on a session.")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.interactions",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "session_interactions", endpoint: "list" },
+				"x-checkfu-mcp": { name: "sessions_listInteractions" },
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"resolve",
+			"/v1/sessions/:session_id/interactions/:interaction_id/resolve",
+			{
+				params: sessionInteractionParams,
+				payload: ResolveInteractionBody,
+				success: InteractionSnapshot,
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Resolve a session interaction")
+			.annotate(
+				OpenApi.Description,
+				"Atomically resolve or cancel a pending interaction with first-writer-wins semantics.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.interactions",
+				"x-forge-method-name": "resolve",
+				"x-checkfu-endpoint": { group: "session_interactions", endpoint: "resolve" },
+				"x-checkfu-mcp": { name: "sessions_resolveInteraction", destructive: false },
+			}),
+	)
+	.annotate(OpenApi.Description, "Manage structured non-blocking interactions on a session.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
+const Interactions = HttpApiGroup.make("interactions")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/interactions", {
+			query: {
+				status: Schema.optionalKey(InteractionStatus),
+				session_id: Schema.optionalKey(SessionId),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListInteractionsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List workspace interactions")
+			.annotate(
+				OpenApi.Description,
+				"Cross-session inbox of pending or historical interactions across the current workspace.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "interactions",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "interactions", endpoint: "list" },
+				"x-checkfu-mcp": { name: "interactions_listInteractions" },
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.annotate(OpenApi.Description, "Cross-session interaction inbox for approvals and handoffs.")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
@@ -5884,6 +6068,8 @@ type CheckfuApiGroup =
 	| typeof Environments
 	| typeof Sessions
 	| typeof SessionSchedules
+	| typeof SessionInteractions
+	| typeof Interactions
 	| typeof Artifacts
 	| typeof Files
 	| typeof Vaults
@@ -5911,6 +6097,8 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Environments,
 		Sessions,
 		SessionSchedules,
+		SessionInteractions,
+		Interactions,
 		Artifacts,
 		Files,
 		Vaults,

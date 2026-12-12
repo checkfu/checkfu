@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
+import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
+import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
 import {
 	rowBytes,
 	rowNullableNumber,
@@ -124,13 +126,7 @@ export interface ApplyFileChangesInput {
 	readonly leaseEpoch?: number
 }
 
-export interface OutboxFlushReport {
-	readonly attempted: number
-	readonly flushed: number
-	readonly failed: number
-	readonly remaining: number
-	readonly maxLagMs: number
-}
+export type OutboxFlushReport = SqlOutboxDrainResult
 
 export const runBoundedConcurrency = async <T, R>(
 	items: ReadonlyArray<T>,
@@ -380,60 +376,69 @@ export const makeRepoStore = (
 
 	const flushR2Outbox = async (nowMs: number = now()): Promise<OutboxFlushReport> => {
 		const lineage = getLineage()
-		const pending = sqlAll(
+		const uploadedShas = new Set<string>()
+		const report = await drainSqlOutbox<{
+			readonly sha256: string
+			readonly queuedAt: number
+			readonly attempts: number
+		}>({
 			sql,
-			"SELECT sha256, queued_at, attempts FROM r2_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, sha256 ASC LIMIT ?",
 			nowMs,
-			MAX_R2_OUTBOX_BATCH,
-		)
-		let flushed = 0
-		let failed = 0
-		let maxLagMs = 0
-
-		await runBoundedConcurrency(pending, MAX_R2_CONCURRENCY, async (row) => {
-			const sha = rowString(row, "sha256")
-			const queuedAt = rowNumber(row, "queued_at")
-			const attempts = rowNumber(row, "attempts")
-			maxLagMs = Math.max(maxLagMs, Math.max(0, nowMs - queuedAt))
-			const cached = sqlOne(sql, "SELECT bytes FROM blobs_cache WHERE sha256 = ?", sha)
-			if (cached === undefined) {
-				sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
-				return
-			}
-			try {
+			batchSize: MAX_R2_OUTBOX_BATCH,
+			concurrency: MAX_R2_CONCURRENCY,
+			selectDue: (dueBeforeMs, limit) =>
+				sqlAll(
+					sql,
+					"SELECT sha256, queued_at, attempts FROM r2_outbox WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC, sha256 ASC LIMIT ?",
+					dueBeforeMs,
+					limit,
+				).map((row) => ({
+					sha256: rowString(row, "sha256"),
+					queuedAt: rowNumber(row, "queued_at"),
+					attempts: rowNumber(row, "attempts"),
+				})),
+			claimRow: (item, claimUntilMs) => {
+				sql.exec(
+					"UPDATE r2_outbox SET next_attempt_at = ? WHERE sha256 = ?",
+					claimUntilMs,
+					item.sha256,
+				)
+			},
+			deliver: async (item) => {
+				const cached = sqlOne(sql, "SELECT bytes FROM blobs_cache WHERE sha256 = ?", item.sha256)
+				if (cached === undefined) {
+					return
+				}
 				await r2.put(
-					lineageBlobKey(lineage.tenantId, lineage.lineageId, sha),
+					lineageBlobKey(lineage.tenantId, lineage.lineageId, item.sha256),
 					rowBytes(cached, "bytes"),
 				)
+				uploadedShas.add(item.sha256)
+			},
+			deleteRow: (item) => {
 				sql.transaction(() => {
-					sql.exec("UPDATE blobs_index SET r2_synced = 1 WHERE sha256 = ?", sha)
-					sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", sha)
+					if (uploadedShas.has(item.sha256)) {
+						sql.exec("UPDATE blobs_index SET r2_synced = 1 WHERE sha256 = ?", item.sha256)
+					}
+					sql.exec("DELETE FROM r2_outbox WHERE sha256 = ?", item.sha256)
 				})
-				flushed += 1
-			} catch (error) {
-				const nextAttempts = attempts + 1
-				const backoff = Math.min(300_000, 1000 * 2 ** Math.min(8, nextAttempts - 1))
-				const message = error instanceof Error ? error.message : String(error)
+			},
+			recordFailure: (item, failure) => {
 				sql.exec(
 					"UPDATE r2_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE sha256 = ?",
-					nextAttempts,
-					nowMs + backoff,
-					message.slice(0, 512),
-					sha,
+					failure.attempts,
+					failure.nextAttemptAt,
+					failure.lastError,
+					item.sha256,
 				)
-				failed += 1
-			}
+			},
+			countRemaining: () => {
+				const remainingRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM r2_outbox")
+				return remainingRow === undefined ? 0 : rowNumber(remainingRow, "count")
+			},
 		})
-
 		pruneBlobCache()
-		const remainingRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM r2_outbox")
-		return {
-			attempted: pending.length,
-			flushed,
-			failed,
-			remaining: remainingRow === undefined ? 0 : rowNumber(remainingRow, "count"),
-			maxLagMs,
-		}
+		return report
 	}
 
 	// --- Trees, Commits & Single-Writer CAS Ref Leases ---

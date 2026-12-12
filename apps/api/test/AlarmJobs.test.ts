@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest"
+import { ALARM_JOBS_STATEMENTS, makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import type { AlarmJobPolicy, AlarmJobRecord } from "../src/Sqlite/AlarmJobs.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+const ONE_HOUR_MS = 60 * 60 * 1000
+
+const initAlarmJobs = () => {
+	const db = makeTestDoSql()
+	for (const statement of ALARM_JOBS_STATEMENTS) {
+		db.sql.exec(statement)
+	}
+	const armedAt: Array<number | null> = []
+	const jobs = makeAlarmJobs(db.sql, {
+		setAlarm: (atMs) => {
+			armedAt.push(atMs)
+		},
+		deleteAlarm: () => {
+			armedAt.push(null)
+		},
+	})
+	return { ...db, jobs, armedAt }
+}
+
+describe("AlarmJobs retry policies", () => {
+	it("retries policy:'retry' past 10+ consecutive failures, caps backoff at 1h, and succeeds on recovery", async () => {
+		const { jobs, close } = initAlarmJobs()
+		try {
+			const policy: AlarmJobPolicy = "retry"
+			await jobs.schedule({
+				jobId: "outbox-flush",
+				kind: "flush",
+				dueAt: 10_000,
+				policy,
+				backoffMs: 1000,
+			})
+
+			const scheduled = jobs.list()
+			expect(scheduled).toHaveLength(1)
+			expect(scheduled[0]?.policy).toBe("retry")
+			expect(scheduled[0]?.maxAttempts).toBe(0)
+
+			let nowMs = 10_000
+			const delays: Array<number> = []
+			const failureCallbacks: Array<{ readonly attempts: number; readonly deadLettered: boolean }> =
+				[]
+
+			for (let failure = 1; failure <= 15; failure += 1) {
+				const report = await jobs.runDue(
+					nowMs,
+					{
+						flush: () => {
+							throw new Error(`downstream outage #${failure}`)
+						},
+					},
+					{
+						onFailure: (job: AlarmJobRecord, _error, deadLettered) => {
+							failureCallbacks.push({ attempts: job.attempts, deadLettered })
+						},
+					},
+				)
+				expect(report.executed).toBe(1)
+				expect(report.succeeded).toBe(0)
+				expect(report.retried).toBe(1)
+				expect(report.deadLettered).toBe(0)
+				expect(report.nextDueAt).not.toBeNull()
+				delays.push((report.nextDueAt ?? 0) - nowMs)
+				nowMs = report.nextDueAt ?? nowMs
+			}
+
+			expect(failureCallbacks).toHaveLength(15)
+			expect(failureCallbacks.every((entry) => entry.deadLettered === false)).toBe(true)
+			expect(delays[0]).toBe(1000)
+			expect(delays[1]).toBe(2000)
+			expect(delays[2]).toBe(4000)
+			expect(delays[11]).toBe(2_048_000)
+			expect(delays[12]).toBe(ONE_HOUR_MS)
+			expect(delays[13]).toBe(ONE_HOUR_MS)
+			expect(delays[14]).toBe(ONE_HOUR_MS)
+
+			const stillQueued = jobs.list()
+			expect(stillQueued).toHaveLength(1)
+			expect(stillQueued[0]?.attempts).toBe(15)
+			expect(stillQueued[0]?.policy).toBe("retry")
+			expect(stillQueued[0]?.lastError).toBe("downstream outage #15")
+
+			let recovered = false
+			const finalReport = await jobs.runDue(nowMs, {
+				flush: () => {
+					recovered = true
+				},
+			})
+			expect(recovered).toBe(true)
+			expect(finalReport).toEqual({
+				executed: 1,
+				succeeded: 1,
+				retried: 0,
+				deadLettered: 0,
+				nextDueAt: null,
+			})
+			expect(jobs.list()).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
+	it("dead-letters policy:'best_effort' after maxAttempts and invokes onFailure(..., true)", async () => {
+		const { jobs, armedAt, close } = initAlarmJobs()
+		try {
+			await jobs.schedule({
+				jobId: "cleanup-1",
+				kind: "cleanup",
+				dueAt: 5000,
+				policy: "best_effort",
+				maxAttempts: 3,
+				backoffMs: 500,
+			})
+
+			const listed = jobs.list()
+			expect(listed[0]?.policy).toBe("best_effort")
+			expect(listed[0]?.maxAttempts).toBe(3)
+
+			const events: Array<{ readonly jobId: string; readonly deadLettered: boolean }> = []
+			let nowMs = 5000
+
+			for (let attempt = 1; attempt <= 3; attempt += 1) {
+				const report = await jobs.runDue(
+					nowMs,
+					{
+						cleanup: () => {
+							throw new Error(`fail-${attempt}`)
+						},
+					},
+					{
+						onFailure: (job, _error, deadLettered) => {
+							events.push({ jobId: job.jobId, deadLettered })
+						},
+					},
+				)
+				if (attempt < 3) {
+					expect(report.retried).toBe(1)
+					expect(report.deadLettered).toBe(0)
+					expect(report.nextDueAt).not.toBeNull()
+					nowMs = report.nextDueAt ?? nowMs
+				} else {
+					expect(report.retried).toBe(0)
+					expect(report.deadLettered).toBe(1)
+					expect(report.nextDueAt).toBeNull()
+				}
+			}
+
+			expect(events).toEqual([
+				{ jobId: "cleanup-1", deadLettered: false },
+				{ jobId: "cleanup-1", deadLettered: false },
+				{ jobId: "cleanup-1", deadLettered: true },
+			])
+			expect(jobs.list()).toEqual([])
+			expect(armedAt.at(-1)).toBeNull()
+		} finally {
+			close()
+		}
+	})
+
+	it("defaults omitted policy to best_effort with 5 maxAttempts for backwards compatibility", async () => {
+		const { jobs, close } = initAlarmJobs()
+		try {
+			await jobs.schedule({
+				jobId: "legacy-job",
+				kind: "legacy",
+				dueAt: 1000,
+			})
+			const [record] = jobs.list()
+			expect(record?.policy).toBe("best_effort")
+			expect(record?.maxAttempts).toBe(5)
+		} finally {
+			close()
+		}
+	})
+})

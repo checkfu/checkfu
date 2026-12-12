@@ -58,8 +58,6 @@ jobs:
           commit-message: Move the @checkfu/${{ matrix.pin }} pin to ${{ env.next }}
           body: |
             Opened by the Pins workflow, which also starts CI on this branch.
-
-            If `persisted:check` fails, a stored shape changed upstream: read the failure before cutting the lock.
       - name: Start CI on the pull request
         if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
         env:

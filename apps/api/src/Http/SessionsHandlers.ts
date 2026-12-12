@@ -48,6 +48,7 @@ import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
+	Actor,
 	AgentEffort,
 	DEFAULT_WORKSPACE_ID,
 	MAX_AGENT_SYSTEM_LENGTH,
@@ -239,6 +240,7 @@ type PreparedEvent =
 			readonly type: "user.message"
 			readonly content: UserMessageContent
 			readonly images?: MessageImages
+			readonly actor?: Actor
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -264,9 +266,11 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
-			return item.images === undefined
-				? { content: item.content }
-				: { content: item.content, images: item.images }
+			return {
+				content: item.content,
+				...(item.images === undefined ? {} : { images: item.images }),
+				...(item.actor === undefined ? {} : { actor: item.actor }),
+			}
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -813,7 +817,9 @@ const serializeStoredEventRow = (
 				type,
 				content: extractTextBlocks(parsed.content),
 			}
-		case "user.message":
+		case "user.message": {
+			const decodedActor =
+				parsed.actor === undefined ? Option.none() : Schema.decodeUnknownOption(Actor)(parsed.actor)
 			return {
 				...base,
 				type,
@@ -821,8 +827,10 @@ const serializeStoredEventRow = (
 					extractTextBlocks(parsed.content),
 					extractMessageImages(parsed.images),
 				),
+				...(Option.isSome(decodedActor) ? { actor: decodedActor.value } : {}),
 				processed_at: completedAt ?? null,
 			}
+		}
 		case "user.interrupt":
 			return { ...base, type, processed_at: completedAt ?? null }
 		case "user.tool_confirmation": {
@@ -1909,6 +1917,189 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return creationReceipt
 				}).pipe(handled),
 			)
+			.handle("upsertByKey", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
+					const mintTokenIfRequested = (sessionId: SessionId) =>
+						Effect.gen(function* () {
+							if (payload.issue_token !== true) {
+								return null
+							}
+							const nowMs = yield* Clock.currentTimeMillis
+							const iat = Math.floor(nowMs / 1000)
+							const ttl = payload.token_ttl_seconds ?? 3600
+							const exp = iat + ttl
+							const scopes: ReadonlyArray<SessionTokenScope> =
+								payload.token_scopes !== undefined && payload.token_scopes.length > 0
+									? payload.token_scopes
+									: ["events:read", "events:write", "actions:respond"]
+							const token = yield* Effect.promise(() =>
+								mintSessionToken(
+									{
+										tenantId: workspaceId,
+										sessionId,
+										scopes,
+										iat,
+										exp,
+									},
+									sessionTokenSecret,
+								),
+							)
+							return {
+								type: "session_token" as const,
+								token,
+								session_id: sessionId,
+								scopes: [...scopes],
+								expires_at: DateTime.makeUnsafe(exp * 1000),
+							}
+						})
+
+					const existingSessionId = yield* tenant.getChannelSession(workspaceId, params.session_key)
+					if (existingSessionId !== null) {
+						const existingSnap = yield* runner.getSession(
+							SessionId.make(existingSessionId),
+							workspaceId,
+						)
+						if (
+							existingSnap !== null &&
+							existingSnap.workspace_id === workspaceId &&
+							existingSnap.archived_at === null &&
+							existingSnap.status !== "terminated"
+						) {
+							const pinned = yield* resolvePinnedAgent(
+								existingSnap.agent_id,
+								existingSnap.agent_version,
+								workspaceId,
+							)
+							const sessionToken = yield* mintTokenIfRequested(existingSnap.id)
+							return {
+								type: "session_upsert" as const,
+								created: false,
+								session: serializeSession(existingSnap, pinned),
+								session_token: sessionToken,
+							}
+						}
+					}
+
+					const agentId =
+						typeof payload.agent === "string"
+							? AgentId.make(payload.agent)
+							: AgentId.make(payload.agent.id)
+					const agentVersion = typeof payload.agent === "string" ? null : payload.agent.version
+					let environmentId: EnvironmentId
+					if (payload.environment_id !== undefined) {
+						environmentId = EnvironmentId.make(payload.environment_id)
+					} else {
+						const envs = yield* tenant.listEnvironmentsV2({ workspace_id: workspaceId, limit: 1 })
+						const firstEnv = envs.data[0]
+						if (firstEnv === undefined) {
+							return yield* reject(
+								400,
+								"Specify environment_id or create an active environment in this workspace.",
+							)
+						}
+						environmentId = EnvironmentId.make(firstEnv.id)
+					}
+
+					const agentRow = yield* tenant.getAgentV2(agentId)
+					if (
+						agentRow === null ||
+						agentRow.workspace_id !== workspaceId ||
+						agentRow.status !== "active"
+					) {
+						return yield* reject(404, `Agent ${agentId} not found.`)
+					}
+					const targetVersion = agentVersion ?? agentRow.version
+					const pinned = yield* resolvePinnedAgent(agentId, targetVersion, workspaceId)
+					const envRow = yield* tenant.getEnvironmentV2(environmentId)
+					if (
+						envRow === null ||
+						envRow.workspace_id !== workspaceId ||
+						envRow.status !== "active"
+					) {
+						return yield* reject(404, `Environment ${environmentId} not found.`)
+					}
+
+					const id = SessionId.make(yield* randomId(random, "sess"))
+					const title = payload.title ?? null
+					const resources = yield* decodeResources(
+						yield* Effect.forEach(
+							yield* Effect.forEach(payload.resources ?? [], (resource) =>
+								requestedResource(resource, workspaceId),
+							),
+							(resource) =>
+								Effect.map(randomId(random, "sesrsc"), (resourceId) => ({
+									id: resourceId,
+									...resource,
+								})),
+						),
+					).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+
+					const opened = yield* runner.openSession({
+						session_id: id,
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						agent_version: targetVersion,
+						environment_id: environmentId,
+						harness: pinned.harness,
+						model: pinned.model.id,
+						title,
+						metadata_json:
+							payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
+						resources,
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+					})
+					yield* tenant.bindChannelSession({
+						workspace_id: workspaceId,
+						session_key: params.session_key,
+						session_id: id,
+					})
+					const initialEvents = payload.initial_events ?? []
+					if (initialEvents.length > 0) {
+						const messages = yield* Effect.forEach(initialEvents, (event, idx) =>
+							Effect.gen(function* () {
+								const split = yield* splitImages(
+									intake,
+									event.content,
+									`initial_events[${idx}]`,
+									workspaceId,
+								)
+								const blocks = yield* messageContent(split.text, split.pending.length > 0).pipe(
+									Effect.catch(() => reject(400, `initial_events[${idx}] text is invalid.`)),
+								)
+								return {
+									text: blocks.map((b) => b.text).join("\n"),
+									blocks,
+								}
+							}),
+						)
+						yield* runner.sendInitialMessages({
+							session_id: id,
+							workspace_id: workspaceId,
+							messages,
+						})
+					}
+					const sessionToken = yield* mintTokenIfRequested(id)
+					const createdSession = {
+						...serializeSession(opened, pinned),
+						status: initialEvents.length === 0 ? ("idle" as const) : ("running" as const),
+						requires_action: false,
+						turn: initialEvents.length === 0 ? 0 : 1,
+						usage: { input_tokens: 0, output_tokens: 0 },
+						updated_at: opened.created_at,
+						archived_at: null,
+					}
+					return {
+						type: "session_upsert" as const,
+						created: true,
+						session: createdSession,
+						session_token: sessionToken,
+					}
+				}).pipe(handled),
+			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
@@ -1966,6 +2157,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								workspaceId,
 							),
 					})
+					const pendingInteractionSessions =
+						query.needs_input === undefined
+							? null
+							: new Set(
+									yield* tenants
+										.forTenant(workspaceId)
+										.listSessionIdsWithPendingInteractions(workspaceId),
+								)
 					const readPage = (pageOrder: ListingOrder, page?: string, limit?: number) =>
 						list.scan(
 							"session",
@@ -1982,7 +2181,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							(resource) =>
 								(query.statuses?.includes(resource.status) ?? true) &&
 								(query.requires_action === undefined ||
-									query.requires_action === resource.requires_action),
+									query.requires_action === resource.requires_action) &&
+								(query.needs_input === undefined ||
+									query.needs_input ===
+										(resource.requires_action ||
+											(pendingInteractionSessions?.has(resource.id) ?? false))),
 						)
 					const { page, lastScanned } = yield* readPage(
 						previous ? reverseOrder : order,
@@ -2586,6 +2789,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							commandId,
 							content,
 							...(images.length === 0 ? {} : { images }),
+							...(event.actor === undefined ? {} : { actor: event.actor }),
 						})
 					}
 
@@ -2776,6 +2980,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								text: item.content.map((b) => b.text).join("\n"),
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
+								...(item.actor === undefined ? {} : { actor: item.actor }),
 								event_id: eventId,
 							})
 							if (res.status === "not_found") {
@@ -2799,6 +3004,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								turn: res.turn,
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
+								...(item.actor === undefined ? {} : { actor: item.actor }),
 							})
 						})
 

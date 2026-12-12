@@ -299,8 +299,15 @@ function ListedTools(
 			page.items.map(({ name, description }, index) => {
 				const rule = server?.overrides.find((item) => item.name === name)
 				const enabled = (rule?.enabled ?? server?.defaultEnabled) !== false
+				const policy = rule?.policy || server?.fallback
 				const permission =
-					(rule?.policy || server?.fallback) === "always_allow" ? "Always run" : "Ask first"
+					policy === "always_allow"
+						? "Always run"
+						: policy === "review"
+							? "Review first (fail closed)"
+							: policy === "allow_read_only"
+								? "Run reads, ask before changes"
+								: "Ask first"
 				const usableName = name.length > 0 && name.length <= MAX_MCP_TOOL_NAME_LENGTH
 				const canAdd =
 					server !== undefined &&

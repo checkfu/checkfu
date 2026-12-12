@@ -66,6 +66,8 @@ export type EnvironmentListParams = RelaxOptionalProps<EndpointQuery<"environmen
 export type EnvironmentUpdateParams = RequestBody<"environments", "update">
 /** Parameters for `files.list`. */
 export type FileListParams = RelaxOptionalProps<EndpointQuery<"files", "list">>
+/** Parameters for `interactions.list`. */
+export type InteractionListParams = RelaxOptionalProps<EndpointQuery<"interactions", "list">>
 /** Parameters for `memoryStores.archive`. */
 export type MemoryStoreArchiveParams = RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>
 /** Parameters for `memoryStores.create`. */
@@ -116,12 +118,22 @@ export type SessionListParams = RelaxOptionalProps<EndpointQuery<"sessions", "li
 export type SessionSelectRuntimeParams = RequestBody<"sessions", "selectRuntime">
 /** Parameters for `sessions.update`. */
 export type SessionUpdateParams = RequestBody<"sessions", "update">
+/** Parameters for `sessions.upsertByKey`. */
+export type SessionUpsertByKeyParams = RequestBody<"sessions", "upsertByKey">
 /** Parameters for `sessions.events.list`. */
 export type SessionEventsListParams = RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>
 /** Parameters for `sessions.events.send`. */
 export type SessionEventsSendParams = RequestBody<"sessions", "sendEvents">
 /** Parameters for `sessions.events.stream`. */
 export type SessionEventsStreamParams = StreamSessionEventsParams
+/** Parameters for `sessions.interactions.create`. */
+export type SessionInteractionsCreateParams = RequestBody<"session_interactions", "create">
+/** Parameters for `sessions.interactions.list`. */
+export type SessionInteractionsListParams = RelaxOptionalProps<
+	EndpointQuery<"session_interactions", "list">
+>
+/** Parameters for `sessions.interactions.resolve`. */
+export type SessionInteractionsResolveParams = RequestBody<"session_interactions", "resolve">
 /** Parameters for `sessions.outputs.history`. */
 export type SessionOutputsHistoryParams = RelaxOptionalProps<
 	EndpointQuery<"sessions", "listOutputHistory">
@@ -236,6 +248,7 @@ export interface ParamsByOperation {
 	readonly "environments.list": EnvironmentListParams
 	readonly "environments.update": EnvironmentUpdateParams
 	readonly "files.list": FileListParams
+	readonly "interactions.list": InteractionListParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams
 	readonly "memoryStores.create": MemoryStoreCreateParams
 	readonly "memoryStores.list": MemoryStoreListParams
@@ -255,9 +268,13 @@ export interface ParamsByOperation {
 	readonly "sessions.list": SessionListParams
 	readonly "sessions.selectRuntime": SessionSelectRuntimeParams
 	readonly "sessions.update": SessionUpdateParams
+	readonly "sessions.upsertByKey": SessionUpsertByKeyParams
 	readonly "sessions.events.list": SessionEventsListParams
 	readonly "sessions.events.send": SessionEventsSendParams
 	readonly "sessions.events.stream": SessionEventsStreamParams
+	readonly "sessions.interactions.create": SessionInteractionsCreateParams
+	readonly "sessions.interactions.list": SessionInteractionsListParams
+	readonly "sessions.interactions.resolve": SessionInteractionsResolveParams
 	readonly "sessions.outputs.history": SessionOutputsHistoryParams
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams

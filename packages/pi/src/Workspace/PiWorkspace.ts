@@ -9,6 +9,8 @@ export const REPLAY_SAFE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
 	"ls",
 	"find",
 	"grep",
+	"web_search",
+	"web_fetch",
 ])
 
 const INTERRUPTED: ToolExecutionResult = {

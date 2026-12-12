@@ -512,6 +512,44 @@ assert.deepEqual(await run(["sessions:schedules", "delete", ...scheduleId]), {
 	id: schedule.id,
 	type: "session_schedule_deleted",
 })
+const keyedUpsert = await run([
+	"sessions",
+	"upsert-by-key",
+	"--session-key",
+	"cli:keyed:1",
+	"--agent",
+	agent.id,
+	"--environment-id",
+	environment.id,
+	"--issue-token",
+])
+assert.equal(keyedUpsert.type, "session_upsert")
+assert.equal(keyedUpsert.created, true)
+assert.match(keyedUpsert.session_token.token, /^ses_tok_/)
+const keyedAgain = await run([
+	"sessions",
+	"upsert-by-key",
+	"--session-key",
+	"cli:keyed:1",
+	"--agent",
+	agent.id,
+])
+assert.equal(keyedAgain.created, false)
+assert.equal(keyedAgain.session.id, keyedUpsert.session.id)
+await run(["sessions", "delete", "--session-id", keyedUpsert.session.id])
+const interaction = await run(["sessions:interactions", "create", ...sessionId], {
+	kind: "ask_user",
+	title: "CLI confirm rollout",
+	prompt: "Proceed with release?",
+})
+const interactionId = [...sessionId, "--interaction-id", interaction.id]
+assert.equal(interaction.status, "pending")
+await listed(["sessions:interactions", "list", ...sessionId], interaction.id)
+await listed(["interactions", "list", "--status", "pending"], interaction.id)
+const resolvedInteraction = await run(["sessions:interactions", "resolve", ...interactionId], {
+	resolution: { approved: true },
+})
+assert.equal(resolvedInteraction.status, "resolved")
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data
 assert.equal(events.filter(({ type }) => type === "agent.message").length, 3)

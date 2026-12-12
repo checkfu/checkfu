@@ -435,6 +435,30 @@ describe("agent drafts with MCP servers and tools", () => {
 		expect(bodyOf(draft).tools).toEqual([toolset])
 	})
 
+	it("keeps review policies and built-in bot tools through a load and save", () => {
+		const mcpToolset = {
+			...reportsToolset,
+			default_config: { permission_policy: { type: "review" } },
+			configs: [{ name: "delete", permission_policy: { type: "review" } }],
+		} as const satisfies JsonAgent["tools"][number]
+		const builtins = {
+			type: "agent_toolset",
+			default_config: { permission_policy: { type: "review" } },
+			configs: [
+				{ name: "web_search", permission_policy: { type: "always_allow" } },
+				{ name: "web_fetch", permission_policy: { type: "review" } },
+				{ name: "remember", enabled: false },
+			],
+		} as const satisfies JsonAgent["tools"][number]
+		const stored = agent(1, { mcp_servers: [reportsServer], tools: [mcpToolset, builtins] })
+		const draft = draftOf(stored)
+		expect(rowNamed(draft, "reports").fallback).toBe("review")
+		expect(rowNamed(draft, "reports").overrides[0]?.policy).toBe("review")
+		expect(draft.builtins).toEqual(builtins)
+		expect(changesFrom(stored, draft)).toEqual({})
+		expect(bodyOf(draft).tools).toEqual([mcpToolset, builtins])
+	})
+
 	it("retains visibility when clearing permissions, renaming and reordering named rules", () => {
 		const stored = agent(1, {
 			mcp_servers: [reportsServer],
@@ -1176,10 +1200,15 @@ describe("carrying server edits onto a newer version", () => {
 	})
 })
 
-const policy = fc.constantFrom("always_allow" as const, "always_ask" as const)
+const policy = fc.constantFrom("always_allow" as const, "always_ask" as const, "review" as const)
 const word = fc.stringMatching(/^[a-z][a-z0-9]{0,7}$/u)
 const permissions = fc.record({
-	fallback: fc.constantFrom("" as const, "always_allow" as const, "always_ask" as const),
+	fallback: fc.constantFrom(
+		"" as const,
+		"always_allow" as const,
+		"always_ask" as const,
+		"review" as const,
+	),
 	overrides: fc.uniqueArray(fc.record({ name: word, policy }), {
 		maxLength: 3,
 		selector: (override) => override.name,

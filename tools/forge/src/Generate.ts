@@ -17,7 +17,6 @@ import { generateApplySchemas } from "./ApplySchemas.ts"
 import { generateCliFiles } from "./CliTransformer.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
-import { generatePythonSdkFiles } from "./PythonTransformer.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
 
 const THIS_DIR = import.meta.dirname
@@ -26,7 +25,6 @@ export const REPO_ROOT = resolve(THIS_DIR, "../../..")
 const generatedDirectories = {
 	cli: "apps/cli/src/generated",
 	sdk: "packages/sdk/src/generated",
-	sdkPython: "packages/sdk-python/src/checkfu",
 	mcp: "apps/mcp/src/generated",
 }
 
@@ -65,7 +63,6 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	const forge = parse(openApiJson)
 	const cliFiles = generateCliFiles(forge)
 	const sdkFiles = generateSdkFiles(forge)
-	const pythonSdkFiles = generatePythonSdkFiles(forge)
 	const mcpFiles = generateMcpFiles(forge, openApiJson)
 
 	return [
@@ -94,10 +91,6 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			relativePath: `${generatedDirectories.sdk}/${file.path}`,
 			content: file.content,
 		})),
-		...pythonSdkFiles.map((file) => ({
-			relativePath: `${generatedDirectories.sdkPython}/${file.path}`,
-			content: file.content,
-		})),
 		...mcpFiles.map((file) => ({
 			relativePath: `${generatedDirectories.mcp}/${file.path}`,
 			content: file.content,
@@ -116,9 +109,7 @@ const formatArtifacts = (
 			const dest = join(scratch, artifact.relativePath)
 			mkdirSync(dirname(dest), { recursive: true })
 			writeFileSync(dest, artifact.content, "utf8")
-			if (!artifact.relativePath.endsWith(".py")) {
-				scratchPaths.push(dest)
-			}
+			scratchPaths.push(dest)
 		}
 		const oxfmtBin = join(repoRoot, "node_modules", ".bin", "oxfmt")
 		const result = spawnSync(oxfmtBin, scratchPaths, {

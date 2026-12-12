@@ -55,55 +55,18 @@ jobs:
               "ghcr.io/checkfu/sandbox:$SANDBOX_TAG" infinity)
             trap 'docker rm -f "$sandbox_container" >/dev/null' EXIT
             docker exec "$sandbox_container" sh -euc '
-              id -u harness | grep -qx 1000
               id -u agent | grep -qx 1001
-              node --version && git --version && rg --version && jq --version && tar --version && zstd --version
-              test -f /srv/container/src/Serve.ts
-              test -d /var/lib/checkfu-harness/state
-              test -x /opt/checkfu-grok/grok
-              test -x /opt/checkfu-antigravity/bin/python
+              id -u workspace-agent | grep -qx 1002
+              node --version && git --version && rg --version && jq --version && tar --version && zstd --version && python3 --version && uv --version && gh --version
+              test -d /run/checkfu-workspace
+              stat -c "%a %u:%g" /run/checkfu-workspace | grep -qx "700 1002:1002"
+              test -d /workspace
+              test -d /mnt/session/outputs
               mkdir -p /mnt/memory/notes
               printf "persisted\n" > "/mnt/memory/notes/spaced .md"
-              chown -R harness:agent /mnt/memory
+              chown -R workspace-agent:agent /mnt/memory
               find -P /mnt/memory/notes -mindepth 1 -type f -print0 | grep -zq "/mnt/memory/notes/spaced .md"
             '
-            if ! docker exec \
-              --env CHECKFU_NATIVE_CONTROL_TOKEN=sandbox-image-check \
-              --env CHECKFU_NATIVE_STATE_DIR=/var/lib/checkfu-harness/state \
-              "$sandbox_container" su -s /bin/sh harness -c '
-              node --input-type=module -e '\''
-                import { spawn } from "node:child_process"
-                import { setTimeout } from "node:timers/promises"
-                const token = process.env.CHECKFU_NATIVE_CONTROL_TOKEN
-                const child = spawn(process.execPath, ["--report-exclude-network", "/srv/container/src/Serve.ts"], {
-                  stdio: "ignore",
-                  detached: true,
-                  env: process.env,
-                })
-                child.unref()
-                const deadline = performance.now() + 45_000
-                while (performance.now() < deadline) {
-                  const caps = await fetch("http://127.0.0.1:8080/capabilities", {
-                    headers: { authorization: `Bearer ${token}` },
-                    signal: AbortSignal.timeout(500),
-                  }).catch(() => undefined)
-                  if (caps?.status === 200) {
-                    const body = await caps.json()
-                    for (const f of ["claude-g2", "codex-g2", "grok-g2", "antigravity-g2"]) {
-                      if (!body.features.includes(f)) throw new Error(`Missing feature ${f}`)
-                    }
-                    const unauth = await fetch("http://127.0.0.1:8080/step", { method: "POST" })
-                    if (unauth.status !== 401) throw new Error(`Expected 401, got ${unauth.status}`)
-                    process.exit(0)
-                  }
-                  await setTimeout(250)
-                }
-                throw new Error("Unified native server did not start inside SandboxMachine image.")
-              '\''
-            '; then
-              docker logs "$sandbox_container" >&2
-              exit 1
-            fi
           fi
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         if: steps.registry.outputs.sandbox == 'missing'

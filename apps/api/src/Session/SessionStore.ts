@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
+import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
+import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -10,6 +12,15 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
+import { makeSessionInteractionStore } from "./SessionInteractionStore.ts"
+export type {
+	CreateSessionInteractionInput,
+	ResolveSessionInteractionInput,
+	ResolveSessionInteractionResult,
+	SessionInteractionKind,
+	SessionInteractionRecord,
+	SessionInteractionStatus,
+} from "./SessionInteractionStore.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import { makeSessionScheduleStore } from "./SessionScheduleStore.ts"
 export type {
@@ -21,12 +32,10 @@ export type {
 	UpdateSessionSchedulePatch,
 } from "./SessionScheduleStore.ts"
 import {
-	ACTIVE_HARNESSES,
 	CURRENT_STEP_SCHEMA_VERSION,
 	MAX_PARALLEL_CHILDREN,
 	buildContainerRebuildSeed,
 	initialSessionCoreState,
-	isParkedHarness,
 	reduceSession,
 } from "./SessionState.ts"
 import type {
@@ -120,13 +129,7 @@ export interface SessionForkSnapshot {
 	readonly lineageId: string
 }
 
-export interface OutboxFlushResult {
-	readonly attempted: number
-	readonly flushed: number
-	readonly failed: number
-	readonly remaining: number
-	readonly maxLagMs: number
-}
+export type OutboxFlushResult = SqlOutboxDrainResult
 
 export interface InitSessionResult {
 	readonly meta: SessionMeta
@@ -246,11 +249,6 @@ export const makeSessionStore = (
 		readonly limitMicroUsd?: number
 		readonly maxSteps?: number
 	}): InitSessionResult => {
-		if (isParkedHarness(input.harness)) {
-			throw new Error(
-				`Harness "${input.harness}" is parked and unsupported in SessionDO. Active harnesses: ${ACTIVE_HARNESSES.join(", ")}.`,
-			)
-		}
 		const existing = sqlOne(sql, "SELECT session_id FROM session_meta WHERE id = 1")
 		if (existing !== undefined) {
 			return { meta: getMeta(), state: getState() }
@@ -668,9 +666,6 @@ export const makeSessionStore = (
 		if (meta.parentSessionId !== null) {
 			throw new Error("Nested child sessions are not allowed.")
 		}
-		if (isParkedHarness(input.harness)) {
-			throw new Error(`Child harness "${input.harness}" is parked and unsupported.`)
-		}
 		const activeRow = sqlOne(
 			sql,
 			"SELECT COUNT(*) AS count FROM children WHERE status IN ('running', 'paused')",
@@ -740,65 +735,69 @@ export const makeSessionStore = (
 		})
 	}
 
-	const flushTenantOutbox = async (
+	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
 		nowMs: number = now(),
-	): Promise<OutboxFlushResult> => {
-		const due = sqlAll(
+		options?: {
+			readonly onStuck?: (item: SessionOutboxItem, error: unknown, attempts: number) => void
+		},
+	): Promise<OutboxFlushResult> =>
+		drainSqlOutbox<SessionOutboxItem>({
 			sql,
-			"SELECT seq, kind, payload_json, queued_at, attempts FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
 			nowMs,
-			MAX_OUTBOX_FLUSH_BATCH,
-		)
-		let flushed = 0
-		let failed = 0
-		let maxLagMs = 0
-		for (const row of due) {
-			const seq = rowNumber(row, "seq")
-			const kindRaw = rowString(row, "kind")
-			const item: SessionOutboxItem = {
-				seq,
-				kind: kindRaw === "usage_settlement" ? "usage_settlement" : "status_sync",
-				payloadJson: rowString(row, "payload_json"),
-				queuedAt: rowNumber(row, "queued_at"),
-				attempts: rowNumber(row, "attempts"),
-			}
-			maxLagMs = Math.max(maxLagMs, Math.max(0, nowMs - item.queuedAt))
-			try {
-				await deliver(item)
-				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
-				flushed += 1
-			} catch (error) {
-				const attempts = item.attempts + 1
-				const backoff = Math.min(300_000, 1000 * 2 ** Math.min(8, attempts - 1))
-				const msg = error instanceof Error ? error.message : String(error)
+			batchSize: MAX_OUTBOX_FLUSH_BATCH,
+			selectDue: (ts, limit) =>
+				sqlAll(
+					sql,
+					"SELECT seq, kind, payload_json, queued_at, attempts FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
+					ts,
+					limit,
+				).map((row) => {
+					const kindRaw = rowString(row, "kind")
+					return {
+						seq: rowNumber(row, "seq"),
+						kind: kindRaw === "usage_settlement" ? "usage_settlement" : "status_sync",
+						payloadJson: rowString(row, "payload_json"),
+						queuedAt: rowNumber(row, "queued_at"),
+						attempts: rowNumber(row, "attempts"),
+					}
+				}),
+			claimRow: (item, claimUntilMs) => {
+				sql.exec(
+					"UPDATE tenant_outbox SET next_attempt_at = ? WHERE seq = ?",
+					claimUntilMs,
+					item.seq,
+				)
+			},
+			deliver,
+			deleteRow: (item) => {
+				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", item.seq)
+			},
+			recordFailure: (item, failure) => {
 				sql.exec(
 					"UPDATE tenant_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE seq = ?",
-					attempts,
-					nowMs + backoff,
-					msg.slice(0, 512),
-					seq,
+					failure.attempts,
+					failure.nextAttemptAt,
+					failure.lastError,
+					item.seq,
 				)
-				failed += 1
-			}
-		}
-		const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
-		return {
-			attempted: due.length,
-			flushed,
-			failed,
-			remaining: remRow === undefined ? 0 : rowNumber(remRow, "count"),
-			maxLagMs,
-		}
-	}
+			},
+			countRemaining: () => {
+				const remRow = sqlOne(sql, "SELECT COUNT(*) AS count FROM tenant_outbox")
+				return remRow === undefined ? 0 : rowNumber(remRow, "count")
+			},
+			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
+		})
 
 	const runtimeStore = makeSessionRuntimeStore(sql, now)
 	const scheduleStore = makeSessionScheduleStore(sql, now)
+	const interactionStore = makeSessionInteractionStore(sql, now)
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
 			scheduleStore.eraseSchedules()
+			interactionStore.eraseInteractions()
 			sql.exec("DELETE FROM events")
 			sql.exec("DELETE FROM runs")
 			sql.exec("DELETE FROM steps")
@@ -813,6 +812,7 @@ export const makeSessionStore = (
 	return {
 		...runtimeStore,
 		...scheduleStore,
+		...interactionStore,
 		migrationReport,
 		initSession,
 		getMeta,

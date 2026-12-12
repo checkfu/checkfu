@@ -39,4 +39,12 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS session_schedules_next_run_idx ON session_schedules (status, next_run_at_ms)",
 		],
 	},
+	{
+		version: 4,
+		name: "session_interactions_table",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS session_interactions (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', title TEXT NOT NULL, prompt TEXT, tool_name TEXT, tool_use_id TEXT, questions_json TEXT NOT NULL DEFAULT '[]', payload_json TEXT NOT NULL DEFAULT '{}', resolution_json TEXT, actor_json TEXT, resolved_by_json TEXT, expires_at_ms INTEGER, created_at_ms INTEGER NOT NULL, resolved_at_ms INTEGER)",
+			"CREATE INDEX IF NOT EXISTS session_interactions_status_idx ON session_interactions (status, created_at_ms, id)",
+		],
+	},
 ]

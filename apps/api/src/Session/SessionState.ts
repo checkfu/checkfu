@@ -5,14 +5,6 @@ export const RECOVERY_TICK_INTERVAL_MS = 30_000
 export const RUNAWAY_SPEND_MULTIPLIER = 2
 export const MAX_PARALLEL_CHILDREN = 16
 
-export const ACTIVE_HARNESSES = ["pi"] as const
-export type ActiveHarness = (typeof ACTIVE_HARNESSES)[number]
-
-export const isActiveHarness = (harness: string): harness is ActiveHarness =>
-	(ACTIVE_HARNESSES as ReadonlyArray<string>).includes(harness)
-
-export const isParkedHarness = (harness: string): boolean => !isActiveHarness(harness)
-
 export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
 
 export type SessionStopReason =

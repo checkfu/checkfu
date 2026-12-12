@@ -38,23 +38,17 @@ A `503` with the header `x-should-retry: true` means the write was saved but the
 
 ## Error codes
 
-| `code`                             | Status       | When                                                                                                                               |
-| :--------------------------------- | :----------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| `idempotency_key_reused`           | `409`        | The key was used with a different body (or retried for a deleted File).                                                            |
-| `session_awaiting_action`          | `409`        | The turn is waiting on tool calls. Answer them before sending new messages.                                                        |
-| `agent_model_unavailable`          | `400`        | A keyed Agent create names a model this deployment does not support.                                                               |
-| `automation_reference_unavailable` | `404`, `409` | An Automation create refers to an unavailable Agent, Agent version, or Environment.                                                |
-| `automation_memory_store_archived` | `409`        | An Automation create refers to an archived Memory Store.                                                                           |
-| `automation_schedule_unusable`     | `400`        | Use an IANA time zone and at most one firing per minute. A workflow that starts with an `agent` node can fire once per clock hour. |
-| `automation_graph_unusable`        | `400`        | The workflow graph or a reference in the starting message is invalid. The response identifies the affected nodes.                  |
-| `decision_model_unavailable`       | `400`        | A decision step needs a valid TypeSafe provider credential or a deployment key in `TYPESAFE_API_KEY`.                              |
-| `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                                                          |
-| `automation_dependency_in_use`     | `409`        | An Automation blocks a guarded Agent or Environment archive. See `error.automation_id` for its ID.                                 |
-| `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                                                                |
-| `mcp_server_blocked`               | `400`        | The Environment's network rules block the Agent's MCP server.                                                                      |
-| `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                                                          |
-| `mcp_server_credentials_ambiguous` | `400`        | Several Credentials match. Pick one with `mcp_server_credentials`.                                                                 |
-| `machine_credential_invalid`       | `400`        | The selected machine Credential cannot be used for the Session or automated Session configuration. Update the selection and retry. |
+| `code`                             | Status | When                                                                                                          |
+| :--------------------------------- | :----- | :------------------------------------------------------------------------------------------------------------ |
+| `idempotency_key_reused`           | `409`  | The key was used with a different body (or retried for a deleted File).                                       |
+| `session_awaiting_action`          | `409`  | The turn is waiting on tool calls. Answer them before sending new messages.                                   |
+| `agent_model_unavailable`          | `400`  | A keyed Agent create names a model this deployment does not support.                                          |
+| `credential_url_taken`             | `409`  | The Vault already has an active Credential for this MCP server URL.                                           |
+| `mcp_server_blocked`               | `400`  | The Environment's network rules block the Agent's MCP server.                                                 |
+| `mcp_server_credential_invalid`    | `400`  | The chosen Credential cannot be used for that MCP server.                                                     |
+| `mcp_server_credentials_ambiguous` | `400`  | Several Credentials match. Pick one with `mcp_server_credentials`.                                            |
+| `machine_credential_invalid`       | `400`  | The selected machine Credential cannot be used for the Session configuration. Update the selection and retry. |
+| `interaction_already_resolved`     | `409`  | Another actor already resolved, cancelled, or expired this Interaction.                                       |
 
 ## Retries
 
