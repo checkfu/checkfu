@@ -3024,16 +3024,34 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sessionId,
 		turn,
 		timeout = "120 seconds",
-	) =>
-		Effect.gen(function* () {
-			const sub = yield* bus.open(sessionId)
+	) => {
+		const isSettled = (snap: SessionViewSnapshot | null) =>
+			snap !== null && snap.turn >= turn && (snap.status === "idle" || snap.status === "terminated")
+		return Effect.gen(function* () {
+			const opened = yield* Effect.result(bus.open(sessionId))
+			if (Result.isFailure(opened)) {
+				const current = yield* readSnapshot(sessionId)
+				if (isSettled(current)) {
+					return { settled: true, snapshot: current }
+				}
+				const polled = yield* Effect.gen(function* () {
+					for (;;) {
+						yield* Effect.sleep("50 millis")
+						const next = yield* readSnapshot(sessionId)
+						if (isSettled(next)) {
+							return next
+						}
+					}
+				}).pipe(Effect.timeoutOption(timeout))
+				if (Option.isSome(polled)) {
+					return { settled: true, snapshot: polled.value }
+				}
+				return { settled: false, snapshot: yield* readSnapshot(sessionId) }
+			}
+			const sub = opened.success
 			return yield* Effect.gen(function* () {
 				const current = yield* readSnapshot(sessionId)
-				if (
-					current !== null &&
-					current.turn >= turn &&
-					(current.status === "idle" || current.status === "terminated")
-				) {
+				if (isSettled(current)) {
 					return { settled: true, snapshot: current }
 				}
 				const arrived = yield* sub.stream.pipe(
@@ -3047,9 +3065,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					Effect.timeoutOption(timeout),
 				)
 				const after = yield* readSnapshot(sessionId)
-				return { settled: Option.isSome(arrived), snapshot: after }
+				return {
+					settled: isSettled(after) || (Option.isSome(arrived) && arrived.value.length > 0),
+					snapshot: after,
+				}
 			}).pipe(Effect.ensuring(sub.close))
 		})
+	}
 
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {

@@ -22,7 +22,11 @@ import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectController, SessionObjectShape } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
-import { SessionEventBus, makeSessionEventBusRemote } from "../src/Session/SessionEventBus.ts"
+import {
+	SessionEventBus,
+	makeSessionEventBus,
+	makeSessionEventBusRemote,
+} from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, makeSessionRunnerRemote } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantClientService, TenantStub } from "../src/Tenant/TenantClient.ts"
@@ -806,12 +810,138 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						resumedFrames.find((f) => f.event === "span.model_request_end")?.data.start_event_id,
 					).toBe(startFrame?.data.id)
 					expect(countOf("listEvents")).toBe(2)
+
+					// Historical catch-up with event_deltas[]=agent.message skips runner.getSession per historical event,
+					// while post-catch-up live events still invoke runner.getSession for preview ordering.
+					rpcCounts.clear()
+					const deltaCatchUp = yield* stream("?event_deltas%5B%5D=agent.message")
+					expect(deltaCatchUp.status).toBe(200)
+					const deltaReader = deltaCatchUp.body!.getReader()
+					const decoder = new TextDecoder()
+					const waitIdle = async () => {
+						let buf = ""
+						for (;;) {
+							const sep = buf.indexOf("\n\n")
+							if (sep >= 0) {
+								const block = buf.slice(0, sep)
+								buf = buf.slice(sep + 2)
+								if (block.includes("event: session.status_idle")) {
+									return
+								}
+								continue
+							}
+							const part = await deltaReader.read()
+							if (part.done) {
+								throw new Error("EOF before session.status_idle")
+							}
+							buf += decoder.decode(part.value, { stream: true })
+						}
+					}
+					yield* Effect.promise(waitIdle)
+					expect(countOf("getSnapshot")).toBe(1)
+					rpcCounts.clear()
+					expect(
+						(yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers: AUTH_HEADERS,
+							body: {
+								events: [{ type: "user.message", content: [{ type: "text", text: "live" }] }],
+							},
+						})).status,
+					).toBe(200)
+					yield* Effect.promise(waitIdle)
+					expect(countOf("getSnapshot")).toBeGreaterThan(1)
+					yield* Effect.promise(() => deltaReader.cancel())
+
+					// Invalid cursor must reject before opening any SessionDO.subscribeEvents subscription.
+					rpcCounts.clear()
+					expect((yield* stream("?after=not-a-number")).status).toBe(400)
+					expect(countOf("subscribeEvents")).toBe(0)
 				}).pipe(Effect.scoped, Effect.provide(base.layer)),
 			)
 		} finally {
 			for (const db of dbs.values()) {
 				db.close()
 			}
+			await base.closeAll()
+		}
+	})
+
+	it("closes SSE liveSub on setup error and returns 429 when subscriber cap is reached", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		let opens = 0
+		let closes = 0
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const sessions = yield* SessionClient
+					const capped = makeSessionEventBus({ maxSubscribers: 1 })
+					let failLatestSeq = false
+					const wrappedSessions: SessionClientService = {
+						forSession: (sessionId) => {
+							const stub = sessions.forSession(sessionId)
+							return {
+								...stub,
+								getLatestSeq: () =>
+									failLatestSeq ? Effect.die(new Error("boom")) : stub.getLatestSeq(),
+							}
+						},
+					}
+					const wrappedBus: typeof capped = {
+						...capped,
+						open: (sessionId) =>
+							Effect.map(capped.open(sessionId), (sub) => {
+								opens += 1
+								return {
+									...sub,
+									close: Effect.sync(() => (closes += 1)).pipe(Effect.andThen(sub.close)),
+								}
+							}),
+					}
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionClient, wrappedSessions),
+						Effect.provideService(SessionEventBus, wrappedBus),
+					)
+					const post = <T>(path: string, body: ResourceCreateBody) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(res) => Effect.promise(() => res.json() as Promise<T>),
+						)
+					const agent = yield* post<{ readonly id: string }>("/v1/agents", {
+						name: "Leak Agent",
+						model: "gpt-4o-mini",
+					})
+					const env = yield* post<{ readonly id: string }>("/v1/environments", {
+						name: "Leak Env",
+					})
+					const session = yield* post<{ readonly id: string }>("/v1/sessions", {
+						agent: agent.id,
+						environment_id: env.id,
+					})
+					const getSse = () =>
+						sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/events/stream`,
+							headers: AUTH_HEADERS,
+						})
+					failLatestSeq = true
+					expect((yield* getSse()).status).toBe(500)
+					expect([opens, closes]).toEqual([1, 1])
+
+					failLatestSeq = false
+					const first = yield* getSse()
+					expect(first.status).toBe(200)
+					expect((yield* getSse()).status).toBe(429)
+					yield* Effect.promise(() => first.body?.cancel() ?? Promise.resolve())
+					const reopened = yield* getSse()
+					expect(reopened.status).toBe(200)
+					yield* Effect.promise(() => reopened.body?.cancel() ?? Promise.resolve())
+				}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			)
+		} finally {
 			await base.closeAll()
 		}
 	})

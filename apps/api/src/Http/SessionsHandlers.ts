@@ -3242,189 +3242,225 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					const { snapshot: headState, turnCompletedAt } = yield* existingWithDetails(id)
-					const liveSub = yield* eventBus.open(id)
-					const headCursor = liveSub.latestSeq ?? (yield* sessions.forSession(id).getLatestSeq())
 					const header = request.headers["last-event-id"]
 					const rawCursor = header !== undefined && header.length > 0 ? header : query.after
 					const after =
 						rawCursor === undefined
 							? undefined
 							: yield* decodeCursor(rawCursor).pipe(
-									Effect.catch(() =>
-										Effect.andThen(
-											liveSub.close,
-											reject(400, "Cursor must be a non-negative integer."),
-										),
-									),
+									Effect.catch(() => reject(400, "Cursor must be a non-negative integer.")),
 								)
 					const from = after ?? 0
-					if (
-						(headState.archived_at !== null || headState.status === "terminated") &&
-						headCursor <= from
-					) {
-						yield* liveSub.close
-						return HttpServerResponse.empty({ status: 204 })
-					}
-					let cursor = Math.min(from, headCursor)
-					const pagesAfterCursor = () =>
-						Stream.suspend(() =>
-							Stream.paginate(cursor, (seq: number) =>
-								Effect.map(
-									sessions.forSession(id).listEvents({
-										afterSeq: seq,
-										limit: SSE_CATCHUP_PAGE_SIZE,
-										order: "asc",
-									}),
-									(page) => [page.data, Option.fromNullOr(page.nextAfterSeq)] as const,
-								),
-							),
-						).pipe(Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))))
-					const deltaTypes = query["event_deltas[]"] ?? []
-					let caughtUp = false
-					const previewOrder = sessionPreviewOrder(id, deltaTypes)
-					const pinnedPreviews = Stream.unwrap(
-						resolvePinnedAgent(headState.agent_id, headState.agent_version, workspaceId).pipe(
-							Effect.map(({ harness: agentHarness }) =>
-								isAgentHarness(agentHarness)
-									? keepSessionPreviews(() => watchPreviews(id, agentHarness))
-									: Stream.empty,
-							),
-						),
-					)
-					const preview = yield* SubscriptionRef.make(headState.runtime)
-					const previews = SubscriptionRef.changes(preview).pipe(
-						Stream.changesWith(
-							(fromRuntime, toRuntime) => fromRuntime?.generation === toRuntime?.generation,
-						),
-						Stream.switchMap((runtime) => {
-							const source =
-								runtime === undefined
-									? pinnedPreviews
-									: keepSessionPreviews(() =>
-											watchPreviews(conversationName(id, runtime.generation), runtime.harness),
-										)
-							return source.pipe(Stream.catchCause(() => Stream.empty))
-						}),
-						Stream.filter(() => caughtUp),
-						Stream.map((packet) => ({ type: "preview", packet }) as const),
-					)
-					const catchUp = cursor < headCursor ? pagesAfterCursor() : Stream.empty
-					const live = liveSub.stream.pipe(
-						Stream.filter((row) => row.seq > cursor),
-						Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
-					)
-					const startEventIds = new Map<string, string>()
-					const frames = Stream.concat(
-						catchUp.pipe(
-							Stream.onEnd(
-								Effect.sync(() => {
-									caughtUp = true
-								}),
-							),
-						),
-						live,
-					).pipe(
-						Stream.ensuring(liveSub.close),
-						Stream.takeUntil((row) => row.type === "session.archived"),
-						Stream.filter((row) => row.seq > from),
-						Stream.mapEffect((row) =>
-							Effect.gen(function* () {
-								if (row.type === "span.model_request_start") {
-									const parsedStart = parseJsonObj(row.payloadJson)
-									if (
-										typeof parsedStart.model_request_start_id === "string" &&
-										parsedStart.model_request_start_id !== ""
-									) {
-										if (startEventIds.size >= 256) {
-											const oldest = startEventIds.keys().next().value
-											if (oldest !== undefined) {
-												startEventIds.delete(oldest)
-											}
-										}
-										startEventIds.set(parsedStart.model_request_start_id, row.eventId)
-									}
-								}
-								const startEventId = yield* hydrateStartEventId(id, row, startEventIds)
-								let completedAt: DateTime.Utc | null = null
-								if (
-									(row.type === "user.message" || row.type === "user.interrupt") &&
-									row.seq <= headCursor
-								) {
-									const completedMs = turnCompletedAt[String(row.turn)]
-									if (completedMs !== undefined) {
-										completedAt = DateTime.makeUnsafe(completedMs)
-									}
-								}
-								const payload = serializeStoredEventRow(id, row, completedAt, startEventId)
-								const snap =
-									deltaTypes.length > 0 ? yield* runner.getSession(id, workspaceId) : null
-								if (
-									deltaTypes.length > 0 &&
-									row.seq > headCursor &&
-									row.type === "session.status_running"
-								) {
-									const parsedRow = parseJsonObj(row.payloadJson)
-									const eventRuntime =
-										parsedRow.runtime === undefined
-											? snap?.runtime
-											: (decodeSessionRuntimeJson(JSON.stringify(parsedRow.runtime)) ??
-												snap?.runtime)
-									yield* SubscriptionRef.set(preview, eventRuntime)
-								}
-								return { type: "committed" as const, row, payload, snap }
-							}),
-						),
-						Stream.interruptWhen(Effect.sleep(sseMaxConnectionDuration)),
-					)
-					const ordered = (
-						deltaTypes.length === 0
-							? frames
-							: Stream.merge(frames, previews, { haltStrategy: "left" })
-					).pipe(
-						Stream.map((frame) => {
-							const ready =
-								frame.type === "preview"
-									? previewOrder.preview(frame.packet)
-									: deltaTypes.length > 0
-										? previewOrder.advance(frame.row.seq, frame.snap)
-										: []
-							const deltas = ready.map((event) =>
-								Sse.encoder.write({
-									_tag: "Event",
-									id: undefined,
-									event: event.type,
-									data: JSON.stringify(event),
-								}),
+					return yield* Effect.uninterruptibleMask((restore) =>
+						Effect.gen(function* () {
+							const liveSub = yield* restore(
+								eventBus
+									.open(id)
+									.pipe(
+										Effect.catchTag("SessionEventBusLimitExceeded", () =>
+											reject(429, `Session ${id} has too many active event stream subscribers.`),
+										),
+									),
 							)
-							if (frame.type !== "committed") {
-								return deltas
-							}
-							const { payload } = frame
-							return [
-								Sse.encoder.write({
-									_tag: "Event",
-									id: String(payload.seq),
-									event: payload.type,
-									data: encodeSessionEventJson(payload),
+							let transferredToStream = false
+							return yield* restore(
+								Effect.gen(function* () {
+									const headCursor =
+										liveSub.latestSeq ?? (yield* sessions.forSession(id).getLatestSeq())
+									if (
+										(headState.archived_at !== null || headState.status === "terminated") &&
+										headCursor <= from
+									) {
+										return HttpServerResponse.empty({ status: 204 })
+									}
+									let cursor = Math.min(from, headCursor)
+									const pagesAfterCursor = () =>
+										Stream.suspend(() =>
+											Stream.paginate(cursor, (seq: number) =>
+												Effect.map(
+													sessions.forSession(id).listEvents({
+														afterSeq: seq,
+														limit: SSE_CATCHUP_PAGE_SIZE,
+														order: "asc",
+													}),
+													(page) => [page.data, Option.fromNullOr(page.nextAfterSeq)] as const,
+												),
+											),
+										).pipe(
+											Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+										)
+									const deltaTypes = query["event_deltas[]"] ?? []
+									let caughtUp = false
+									const previewOrder = sessionPreviewOrder(id, deltaTypes)
+									if (deltaTypes.length > 0 && headCursor > 0) {
+										previewOrder.advance(headCursor, headState)
+									}
+									const pinnedPreviews = Stream.unwrap(
+										resolvePinnedAgent(
+											headState.agent_id,
+											headState.agent_version,
+											workspaceId,
+										).pipe(
+											Effect.map(({ harness: agentHarness }) =>
+												isAgentHarness(agentHarness)
+													? keepSessionPreviews(() => watchPreviews(id, agentHarness))
+													: Stream.empty,
+											),
+										),
+									)
+									const preview = yield* SubscriptionRef.make(headState.runtime)
+									const previews = SubscriptionRef.changes(preview).pipe(
+										Stream.changesWith(
+											(fromRuntime, toRuntime) => fromRuntime?.generation === toRuntime?.generation,
+										),
+										Stream.switchMap((runtime) => {
+											const source =
+												runtime === undefined
+													? pinnedPreviews
+													: keepSessionPreviews(() =>
+															watchPreviews(
+																conversationName(id, runtime.generation),
+																runtime.harness,
+															),
+														)
+											return source.pipe(Stream.catchCause(() => Stream.empty))
+										}),
+										Stream.filter(() => caughtUp),
+										Stream.map((packet) => ({ type: "preview", packet }) as const),
+									)
+									const catchUp = cursor < headCursor ? pagesAfterCursor() : Stream.empty
+									const live = liveSub.stream.pipe(
+										Stream.filter((row) => row.seq > cursor),
+										Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+									)
+									const startEventIds = new Map<string, string>()
+									const frames = Stream.concat(
+										catchUp.pipe(
+											Stream.onEnd(
+												Effect.sync(() => {
+													caughtUp = true
+												}),
+											),
+										),
+										live,
+									).pipe(
+										Stream.ensuring(liveSub.close),
+										Stream.takeUntil((row) => row.type === "session.archived"),
+										Stream.filter((row) => row.seq > from),
+										Stream.mapEffect((row) =>
+											Effect.gen(function* () {
+												if (row.type === "span.model_request_start") {
+													const parsedStart = parseJsonObj(row.payloadJson)
+													if (
+														typeof parsedStart.model_request_start_id === "string" &&
+														parsedStart.model_request_start_id !== ""
+													) {
+														if (startEventIds.size >= 256) {
+															const oldest = startEventIds.keys().next().value
+															if (oldest !== undefined) {
+																startEventIds.delete(oldest)
+															}
+														}
+														startEventIds.set(parsedStart.model_request_start_id, row.eventId)
+													}
+												}
+												const startEventId = yield* hydrateStartEventId(id, row, startEventIds)
+												let completedAt: DateTime.Utc | null = null
+												if (
+													(row.type === "user.message" || row.type === "user.interrupt") &&
+													row.seq <= headCursor
+												) {
+													const completedMs = turnCompletedAt[String(row.turn)]
+													if (completedMs !== undefined) {
+														completedAt = DateTime.makeUnsafe(completedMs)
+													}
+												}
+												const payload = serializeStoredEventRow(id, row, completedAt, startEventId)
+												const isLiveEvent = row.seq > headCursor
+												const snap =
+													deltaTypes.length > 0 && isLiveEvent
+														? yield* runner.getSession(id, workspaceId)
+														: null
+												if (
+													deltaTypes.length > 0 &&
+													isLiveEvent &&
+													row.type === "session.status_running"
+												) {
+													const parsedRow = parseJsonObj(row.payloadJson)
+													const eventRuntime =
+														parsedRow.runtime === undefined
+															? snap?.runtime
+															: (decodeSessionRuntimeJson(JSON.stringify(parsedRow.runtime)) ??
+																snap?.runtime)
+													yield* SubscriptionRef.set(preview, eventRuntime)
+												}
+												return { type: "committed" as const, row, payload, snap }
+											}),
+										),
+										Stream.interruptWhen(Effect.sleep(sseMaxConnectionDuration)),
+									)
+									const ordered = (
+										deltaTypes.length === 0
+											? frames
+											: Stream.merge(frames, previews, { haltStrategy: "left" })
+									).pipe(
+										Stream.map((frame) => {
+											const ready =
+												frame.type === "preview"
+													? previewOrder.preview(frame.packet)
+													: deltaTypes.length > 0 && frame.snap !== null
+														? previewOrder.advance(frame.row.seq, frame.snap)
+														: []
+											const deltas = ready.map((event) =>
+												Sse.encoder.write({
+													_tag: "Event",
+													id: undefined,
+													event: event.type,
+													data: JSON.stringify(event),
+												}),
+											)
+											if (frame.type !== "committed") {
+												return deltas
+											}
+											const { payload } = frame
+											return [
+												Sse.encoder.write({
+													_tag: "Event",
+													id: String(payload.seq),
+													event: payload.type,
+													data: encodeSessionEventJson(payload),
+												}),
+												...deltas,
+											]
+										}),
+										Stream.flattenIterable,
+									)
+									const keepalive = Stream.tick(sseKeepaliveInterval).pipe(
+										Stream.drop(1),
+										Stream.as(SSE_KEEPALIVE_FRAME),
+									)
+									const response = HttpServerResponse.stream(
+										Stream.merge(ordered, keepalive, { haltStrategy: "left" }).pipe(
+											Stream.encodeText,
+											Stream.ensuring(liveSub.close),
+										),
+										{
+											status: 200,
+											headers: {
+												"content-type": "text/event-stream; charset=utf-8",
+												"cache-control": "no-cache, no-store",
+											},
+										},
+									)
+									transferredToStream = true
+									return response
 								}),
-								...deltas,
-							]
+							).pipe(
+								Effect.ensuring(
+									Effect.suspend(() => (transferredToStream ? Effect.void : liveSub.close)),
+								),
+							)
 						}),
-						Stream.flattenIterable,
-					)
-					const keepalive = Stream.tick(sseKeepaliveInterval).pipe(
-						Stream.drop(1),
-						Stream.as(SSE_KEEPALIVE_FRAME),
-					)
-					return HttpServerResponse.stream(
-						Stream.merge(ordered, keepalive, { haltStrategy: "left" }).pipe(Stream.encodeText),
-						{
-							status: 200,
-							headers: {
-								"content-type": "text/event-stream; charset=utf-8",
-								"cache-control": "no-cache, no-store",
-							},
-						},
 					)
 				}).pipe(handled),
 			)
