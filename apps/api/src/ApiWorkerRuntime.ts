@@ -39,7 +39,8 @@ import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
 import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
-import { McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
+import { McpEventRunner, McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
+import type { McpEventRunnerService } from "./Incoming/McpEventRunner.ts"
 import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
 import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
 import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
@@ -49,7 +50,11 @@ import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
-import { AutomationDOLive, AutomationScheduleDriver } from "./Workflow/Automation.do.ts"
+import {
+	AutomationDOLive,
+	AutomationScheduleDriver,
+	McpEventRecoveryDriver,
+} from "./Workflow/Automation.do.ts"
 import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
 import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
@@ -152,13 +157,6 @@ const McpSigningLive = McpEventSigningLive.pipe(
 
 const VaultCustodyRuntimeLive = VaultCustodySettlerLive.pipe(Layer.provide(ConnectionExecutorLive))
 
-const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
-	Layer.provide([
-		TenantClientLive,
-		McpEventRegistrationLive.pipe(Layer.provide([TenantClientLive, McpSigningLive])),
-	]),
-)
-
 const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 	Layer.provide(WorkflowOutputObjectsLive),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
@@ -193,13 +191,36 @@ const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {
 			return fireScheduleTick(automationRunDriverExecutor.startRun)(input)
 		}),
 })
+let mcpEventRecoveryRunner: McpEventRunnerService | undefined
+
+const McpEventRecoveryDriverLive = Layer.succeed(McpEventRecoveryDriver, {
+	recover: (workspaceId, subscriptionId) =>
+		Effect.suspend(() => {
+			if (mcpEventRecoveryRunner === undefined) {
+				return Effect.die(
+					new Error("McpEventRunner is not initialized yet for MCP event subscription recovery."),
+				)
+			}
+			return mcpEventRecoveryRunner.recoverSubscription(workspaceId, subscriptionId)
+		}),
+})
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
-			AutomationDOLive.pipe(Layer.provide(AutomationScheduleDriverLive)),
+			AutomationDOLive.pipe(
+				Layer.provide([AutomationScheduleDriverLive, McpEventRecoveryDriverLive]),
+			),
 			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),
+)
+
+const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
+	Layer.provide([
+		TenantClientLive,
+		AutomationClientRuntimeLive,
+		McpEventRegistrationLive.pipe(Layer.provide([TenantClientLive, McpSigningLive])),
+	]),
 )
 
 const TurnExecutorRuntimeLive = TurnExecutorLive.pipe(Layer.provide(MetricsLive))
@@ -391,6 +412,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
 	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
+	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	const handler = yield* makeApiHandler.pipe(
 		Scope.provide(scope),

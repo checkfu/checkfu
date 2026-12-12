@@ -12,10 +12,17 @@ import * as Option from "effect/Option"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMcpEventConfiguration } from "../Tenant/TenantStore.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
 
 const RECONCILIATION_DELAY_MS = 30_000
 const MAX_RENEWAL_LEAD_MS = 60 * 60 * 1000
 const MAX_MCP_EVENT_RECONCILIATIONS = 3
+// The durable recovery alarm trails the in-memory timer so a live isolate normally acts first.
+const RECOVERY_GRACE_MS = 5000
+
+const renewalDue = (refreshBefore: number, confirmedAt: number) =>
+	refreshBefore -
+	Math.max(1, Math.min(MAX_RENEWAL_LEAD_MS, Math.floor((refreshBefore - confirmedAt) / 4)))
 
 const toDomainConfig = (cfg: TenantMcpEventConfiguration): McpEventSubscriptionConfiguration => ({
 	workspace_id: WorkspaceId.make(cfg.workspace_id),
@@ -55,6 +62,7 @@ export const McpEventRunner = Context.Reference<McpEventRunnerService>(
 
 export const makeMcpEventRunner = Effect.gen(function* () {
 	const tenants = yield* TenantClient
+	const automations = yield* AutomationClient
 	const remote = yield* Effect.serviceOption(McpEventRegistration)
 	const runtime = yield* Effect.serviceOption(RuntimeContext)
 	const inRuntime = <A, E>(
@@ -125,6 +133,34 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			trackFiber(subscriptionId, fiber)
 		})
 
+	interface Target {
+		readonly workspaceId: string
+		readonly automationId: string
+		readonly subscriptionId: string
+	}
+
+	const armRecovery = (target: Target, dueAtMs: number): Effect.Effect<void> =>
+		automations
+			.forAutomation(target.automationId)
+			.armMcpEventRecovery({
+				workspaceId: target.workspaceId,
+				subscriptionId: target.subscriptionId,
+				dueAtMs: dueAtMs + RECOVERY_GRACE_MS,
+			})
+			.pipe(
+				Effect.catchDefect((defect) =>
+					Effect.logWarning("Could not arm the MCP event subscription recovery alarm.", defect),
+				),
+			)
+
+	// In-memory timers die with the isolate; the AutomationDO alarm resumes the work after a restart.
+	const later = (target: Target, delayMs: number, task: Effect.Effect<void>): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const nowMs = yield* Clock.currentTimeMillis
+			yield* armRecovery(target, nowMs + Math.max(0, delayMs))
+			yield* scheduleDelayed(target.subscriptionId, delayMs, task)
+		})
+
 	const runCleanup = (workspaceId: string, subscriptionId: string): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const tenant = tenants.forTenant(workspaceId)
@@ -164,6 +200,31 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			})
 		})
 
+	const expireLease = (
+		target: Target,
+		attempt: number,
+		reconcileDelayMs: number,
+	): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const { workspaceId, subscriptionId } = target
+			const expired = yield* tenants
+				.forTenant(workspaceId)
+				.expireMcpEventLease({ id: subscriptionId, attempt })
+			if (expired.outcome === "revoked_elapsed") {
+				yield* runCleanup(workspaceId, subscriptionId)
+			} else if (
+				expired.outcome === "uncertain" &&
+				expired.subscription?.configuration?.reconcile_by_subscribe === true &&
+				expired.subscription.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
+			) {
+				yield* later(
+					target,
+					reconcileDelayMs,
+					runLeaseAttempt(workspaceId, subscriptionId, expired.subscription.attempt),
+				)
+			}
+		})
+
 	const runLeaseAttempt = (
 		workspaceId: string,
 		subscriptionId: string,
@@ -188,27 +249,13 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			}
 			const subConfig = sub.configuration
 			const attempt = sub.attempt
+			const target = { workspaceId, automationId: subConfig.automation_id, subscriptionId }
 			const nowMs = yield* Clock.currentTimeMillis
 			if (sub.settle_by > nowMs) {
-				yield* scheduleDelayed(
-					subscriptionId,
+				yield* later(
+					target,
 					sub.settle_by - nowMs,
-					Effect.gen(function* () {
-						const expired = yield* tenant.expireMcpEventLease({ id: subscriptionId, attempt })
-						if (expired.outcome === "revoked_elapsed") {
-							yield* runCleanup(workspaceId, subscriptionId)
-						} else if (
-							expired.outcome === "uncertain" &&
-							expired.subscription?.configuration?.reconcile_by_subscribe === true &&
-							expired.subscription.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
-						) {
-							yield* scheduleDelayed(
-								subscriptionId,
-								RECONCILIATION_DELAY_MS,
-								runLeaseAttempt(workspaceId, subscriptionId, expired.subscription.attempt),
-							)
-						}
-					}),
+					expireLease(target, attempt, RECONCILIATION_DELAY_MS),
 				)
 			}
 			const { lease } = yield* Option.match(remote, {
@@ -233,15 +280,13 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			}
 			const afterNow = yield* Clock.currentTimeMillis
 			if (settled.outcome === "confirmed" && settled.subscription.lease !== null) {
-				const expires = settled.subscription.lease.refresh_before
-				const lead = Math.max(
-					1,
-					Math.min(MAX_RENEWAL_LEAD_MS, Math.floor((expires - afterNow) / 4)),
+				const due = Math.max(
+					afterNow,
+					renewalDue(settled.subscription.lease.refresh_before, afterNow),
 				)
-				const due = Math.max(afterNow, expires - lead)
 				const nextAttempt = settled.subscription.attempt
-				yield* scheduleDelayed(
-					subscriptionId,
+				yield* later(
+					target,
 					Math.max(0, due - afterNow),
 					runLeaseAttempt(workspaceId, subscriptionId, nextAttempt),
 				)
@@ -251,8 +296,8 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 				settled.subscription.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
 			) {
 				const nextAttempt = settled.subscription.attempt
-				yield* scheduleDelayed(
-					subscriptionId,
+				yield* later(
+					target,
 					RECONCILIATION_DELAY_MS,
 					runLeaseAttempt(workspaceId, subscriptionId, nextAttempt),
 				)
@@ -261,56 +306,62 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			}
 		})
 
+	const targetOf = (workspaceId: string, subscriptionId: string) =>
+		Effect.map(tenants.forTenant(workspaceId).getMcpEventSubscription(subscriptionId), (binding) =>
+			binding === null || binding.status === "erased" || binding.configuration === null
+				? null
+				: {
+						binding,
+						configuration: binding.configuration,
+						target: {
+							workspaceId,
+							automationId: binding.configuration.automation_id,
+							subscriptionId,
+						},
+					},
+		)
+
 	const recoverSubscription = (workspaceId: string, subscriptionId: string): Effect.Effect<void> =>
 		Effect.gen(function* () {
+			const found = yield* targetOf(workspaceId, subscriptionId)
+			if (found === null) {
+				return
+			}
+			const { binding, configuration, target } = found
+			const nowMs = yield* Clock.currentTimeMillis
 			const existing = timers.get(subscriptionId)
 			if (existing !== undefined && existing.size > 0) {
+				// This isolate still holds the work; look again in case it is evicted before finishing.
+				yield* armRecovery(target, nowMs + RECONCILIATION_DELAY_MS)
 				return
 			}
-			const tenant = tenants.forTenant(workspaceId)
-			const binding = yield* tenant.getMcpEventSubscription(subscriptionId)
-			if (binding === null || binding.status === "erased" || binding.configuration === null) {
-				return
-			}
-			const nowMs = yield* Clock.currentTimeMillis
-			if (binding.status === "ready") {
-				yield* scheduleDelayed(
-					subscriptionId,
-					0,
-					runLeaseAttempt(workspaceId, subscriptionId, binding.attempt),
-				)
-				return
-			}
-			if (binding.status === "requesting" && nowMs >= binding.settle_by) {
-				const expired = yield* tenant.expireMcpEventLease({
-					id: subscriptionId,
-					attempt: binding.attempt,
-				})
-				if (expired.outcome === "revoked_elapsed") {
-					yield* runCleanup(workspaceId, subscriptionId)
-				} else if (
-					expired.outcome === "uncertain" &&
-					expired.subscription?.configuration?.reconcile_by_subscribe === true &&
-					expired.subscription.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
-				) {
-					yield* scheduleDelayed(
-						subscriptionId,
-						0,
-						runLeaseAttempt(workspaceId, subscriptionId, expired.subscription.attempt),
-					)
+			if (binding.settle_by !== 0) {
+				if (nowMs < binding.settle_by) {
+					yield* armRecovery(target, binding.settle_by)
+					return
 				}
+				yield* expireLease(target, binding.attempt, 0)
+				return
+			}
+			if (binding.status === "ready") {
+				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
+				return
+			}
+			if (binding.status === "active" && binding.lease !== null) {
+				const due = renewalDue(binding.lease.refresh_before, binding.updated_at)
+				if (nowMs < due) {
+					yield* armRecovery(target, due)
+					return
+				}
+				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
 				return
 			}
 			if (
 				binding.status === "uncertain" &&
-				binding.configuration.reconcile_by_subscribe &&
+				configuration.reconcile_by_subscribe &&
 				binding.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
 			) {
-				yield* scheduleDelayed(
-					subscriptionId,
-					0,
-					runLeaseAttempt(workspaceId, subscriptionId, binding.attempt),
-				)
+				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
 				return
 			}
 			if (
@@ -318,15 +369,24 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 				binding.cleanup === "unclaimed" &&
 				binding.lease !== null
 			) {
-				yield* scheduleDelayed(subscriptionId, 0, runCleanup(workspaceId, subscriptionId))
+				yield* later(target, 0, runCleanup(workspaceId, subscriptionId))
 			}
 		})
 
+	const startNow = (
+		workspaceId: string,
+		subscriptionId: string,
+		task: Effect.Effect<void>,
+	): Effect.Effect<void> =>
+		Effect.flatMap(targetOf(workspaceId, subscriptionId), (found) =>
+			found === null ? Effect.void : later(found.target, 0, task),
+		)
+
 	return {
 		onConfigured: (workspaceId, subscriptionId) =>
-			scheduleDelayed(subscriptionId, 0, runLeaseAttempt(workspaceId, subscriptionId, 0)),
+			startNow(workspaceId, subscriptionId, runLeaseAttempt(workspaceId, subscriptionId, 0)),
 		onRevoked: (workspaceId, subscriptionId) =>
-			scheduleDelayed(subscriptionId, 0, runCleanup(workspaceId, subscriptionId)),
+			startNow(workspaceId, subscriptionId, runCleanup(workspaceId, subscriptionId)),
 		recoverSubscription,
 		cancelSubscription,
 	} satisfies McpEventRunnerService

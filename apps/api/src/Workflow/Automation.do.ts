@@ -29,6 +29,19 @@ const decodeScheduleTickPayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(ScheduleTickPayload),
 )
 
+const MCP_EVENT_RECOVERY_JOB_KIND = "automation_mcp_event_recovery"
+const mcpEventRecoveryJobId = (subscriptionId: string) => `mcp-event:${subscriptionId}`
+
+/** Payload of an MCP event subscription recovery alarm job. */
+const McpEventRecoveryPayload = Schema.Struct({
+	workspaceId: Schema.String,
+	subscriptionId: Schema.String,
+})
+
+const decodeMcpEventRecoveryPayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(McpEventRecoveryPayload),
+)
+
 /** Starts the run an `AutomationDO` schedule alarm came due for and says where the alarm goes next. */
 export interface AutomationScheduleDriverService {
 	readonly fire: (input: ScheduleTickInput) => Effect.Effect<ScheduleRearm>
@@ -39,6 +52,17 @@ export class AutomationScheduleDriver extends Context.Service<
 	AutomationScheduleDriver,
 	AutomationScheduleDriverService
 >()("@checkfu/api/Workflow/AutomationScheduleDriver") {}
+
+/** Resumes an MCP event subscription's lease work when its `AutomationDO` recovery alarm comes due. */
+export interface McpEventRecoveryDriverService {
+	readonly recover: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
+}
+
+/** Gives `AutomationDO` a way to resume MCP event subscriptions; without it a recovery alarm does nothing. */
+export class McpEventRecoveryDriver extends Context.Service<
+	McpEventRecoveryDriver,
+	McpEventRecoveryDriverService
+>()("@checkfu/api/Workflow/McpEventRecoveryDriver") {}
 
 export type AutomationObjectShape = {
 	readonly upsertConfig: (input: {
@@ -53,6 +77,11 @@ export type AutomationObjectShape = {
 	}) => Effect.Effect<AutomationConfigRecord>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
+	readonly armMcpEventRecovery: (input: {
+		readonly workspaceId: string
+		readonly subscriptionId: string
+		readonly dueAtMs: number
+	}) => Effect.Effect<void>
 	readonly claimScheduledSlot: (input: {
 		readonly scheduledForMs: number
 		readonly runId: string
@@ -133,11 +162,12 @@ export class AutomationDO extends Cloudflare.DurableObject<AutomationDO, Automat
 const automationObjectInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
 	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
-	return { state, driver }
+	const mcpEvents = Option.getOrUndefined(yield* Effect.serviceOption(McpEventRecoveryDriver))
+	return { state, driver, mcpEvents }
 })
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver }) => {
+	Effect.map(automationObjectInit, ({ state, driver, mcpEvents }) => {
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(storage)
 		let storeInstance: AutomationStore | undefined
@@ -206,6 +236,23 @@ export const AutomationDOLive = AutomationDO.make(
 			}
 		}
 
+		const recoverMcpEvent = async (
+			job: AlarmJobRecord,
+			run: (effect: Effect.Effect<void>) => Promise<void>,
+		): Promise<void> => {
+			const payload = Option.getOrUndefined(decodeMcpEventRecoveryPayload(job.payloadJson))
+			if (mcpEvents === undefined || payload === undefined) {
+				return
+			}
+			await run(
+				mcpEvents
+					.recover(payload.workspaceId, payload.subscriptionId)
+					.pipe(
+						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+					),
+			)
+		}
+
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			Effect.flatMap(
 				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
@@ -214,6 +261,8 @@ export const AutomationDOLive = AutomationDO.make(
 						store()
 						await alarms().runDue(nowMs, {
 							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
+							[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
+								recoverMcpEvent(job, Effect.runPromiseWith(context)),
 						})
 					}),
 			)
@@ -226,6 +275,17 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.promise(async () => {
 					store()
 					await armSchedule(nextDueAtMs, nextDueAtMs)
+				}),
+			armMcpEventRecovery: (input) =>
+				Effect.promise(async () => {
+					store()
+					await alarms().schedule({
+						jobId: mcpEventRecoveryJobId(input.subscriptionId),
+						kind: MCP_EVENT_RECOVERY_JOB_KIND,
+						dueAt: input.dueAtMs,
+						payload: { workspaceId: input.workspaceId, subscriptionId: input.subscriptionId },
+						policy: "retry",
+					})
 				}),
 			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
